@@ -1008,6 +1008,7 @@ a.primary, a.btn { text-decoration: none; }
 .about-list { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; font-size: 13.5px; }
 .about-list dt { color: var(--muted); }
 .about-list dd { margin: 0; overflow-wrap: anywhere; }
+.about-update-progress { width: 100%; height: 6px; accent-color: var(--accent, #00a884); }
 .settings-block h4 { margin: 4px 0 0; font-size: 13.5px; }
 .settings-block > p:not(.hint):not(.error) { margin: 0; font-size: 13.5px; }
 .settings-machine { margin-top: 6px; }

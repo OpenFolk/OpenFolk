@@ -6,11 +6,19 @@ dieselben.
 ## [Unreleased]
 
 ### Neu
+- Desktop-App: Das Update zeigt, was es tut. „Jetzt neu starten“ öffnet ein kleines Fenster „OpenFolk {version} wird
+  installiert …“, solange das Backend endet; der Windows-Installer läuft danach mit eigenem Fortschrittsfenster (nicht
+  mehr still). Der Download-Fortschritt steht in Einstellungen › Über, auf der Taskleistenschaltfläche und im Dialog von
+  „Nach Updates suchen“ (#68).
 - Die Store-Apps fragen einmal nach den Nutzungsbedingungen, bevor die erste Nachricht an eine Person geht (Apples Regeln
   für Inhalte anderer Personen); Browser und Desktop-Apps fragen nicht.
 - Einstellungen › Über verlinkt die Datenschutzerklärung und die Seite zum Löschen des Kontos auf openfolk.app.
 
 ### Geändert
+- Desktop-App: „Später“ im Dialog „Update bereit“ heißt: nicht jetzt. Beim Beenden wird das Update nicht mehr installiert
+  (keine überraschende Administrator-Abfrage unter Windows); die App fragt beim nächsten Start erneut. Das ändert #58 und
+  gilt für alle Systeme. Der Dialog kommt nach vorn und sagt, dass die Administrator-Abfrage hinter anderen Fenstern
+  erscheinen kann. Das Warten auf das Backend nach „Jetzt neu starten“ lässt sich abbrechen (#68).
 - „Melden“ ohne weiteren Admin auf dem Relay bleibt in der App: Das Backend schickt die Meldung über den Push-Dienst von
   openfolk.app an das OpenFolk-Team (`POST /report`, dort in `reports.jsonl` abgelegt; Grund, Notiz, die Nachricht,
   Modell und Version, nichts, was dich, einen Bot oder einen Chat nennt). Die Mail an die Support-Adresse bleibt der

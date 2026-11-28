@@ -18,7 +18,7 @@ const { Backend, aiSetup, dataDir, freePort, guardQuit, joinServer, profileRoots
 const task = require('./task.js');
 const { watchHandovers } = require('./handover.js');
 const { startQrJoin, stopQrJoin } = require('./qr-join.js');
-const { startUpdates, updateMenuItems, updateState, checkFromApp, setAutoFromApp, restartToUpdate } = require('./updater.js');
+const { startUpdates, updateMenuItems, updateState, checkFromApp, setAutoFromApp, restartToUpdate, restarting, abortRestart } = require('./updater.js');
 
 const CONFIG = () => path.join(app.getPath('userData'), 'config.json');
 const SETUP = path.join(__dirname, 'setup.html');
@@ -230,6 +230,8 @@ const TEXTS = {
         quitWaitText: 'OpenFolk quits as soon as the bots are done.',
         quitWait: 'Wait',
         quitNow: 'Quit now',
+        quitCancel: 'Cancel',
+        quitWaitUpdateText: 'OpenFolk installs the update as soon as the bots are done. "Cancel" keeps OpenFolk running; the update waits.',
         thisComputer: 'this computer',
         startWithWindows: 'Start with Windows',
         startAtLogin: 'Start at login',
@@ -292,12 +294,15 @@ const TEXTS = {
         checkUpdatesTitle: 'Updates',
         updateReadyMenu: 'Restart to update to {version}',
         updateReadyTitle: 'Update ready',
-        updateReadyText: 'OpenFolk {version} has been downloaded. Restart now, or it is installed the next time you quit. A working bot finishes first.',
-        updateReadyTextAdmin: 'OpenFolk {version} has been downloaded. Restart now, or it is installed the next time you quit. A working bot finishes first. Windows asks for administrator rights for the install; declined, the update waits for the next time.',
+        updateReadyText: 'OpenFolk {version} has been downloaded. Restart now to install it. With "Later" nothing is installed when you quit; the app asks again the next time it starts. A working bot finishes first.',
+        updateReadyTextAdmin: 'OpenFolk {version} has been downloaded. Restart now to install it. With "Later" nothing is installed when you quit; the app asks again the next time it starts. A working bot finishes first. Windows asks for administrator rights for the install; the prompt may appear behind other windows. Declined, the update waits for the next start.',
+        installingTitle: 'Installing OpenFolk {version} …',
+        installingText: 'Please wait. On Windows the administrator prompt may appear behind other windows.',
         updateRestart: 'Restart now',
         updateLater: 'Later',
         updateNone: 'OpenFolk {version} is the latest version.',
         updateDownloading: 'OpenFolk {version} is being downloaded. The app asks to restart once it is ready.',
+        updateDownloadingPercent: 'OpenFolk {version} is being downloaded ({percent} %). The app asks to restart once it is ready.',
         updateFailed: 'The update servers could not be reached. Try again later, or download the new version from openfolk.app.\n\nopenfolk.app: {feed}\nGitHub: {github}',
         updateNotHere: 'This build of OpenFolk {version} does not update itself. New versions are on openfolk.app.',
         countActive: 'Count this installation anonymously',
@@ -398,6 +403,8 @@ const TEXTS = {
         quitWaitText: 'OpenFolk beendet sich, sobald die Bots fertig sind.',
         quitWait: 'Warten',
         quitNow: 'Jetzt beenden',
+        quitCancel: 'Abbrechen',
+        quitWaitUpdateText: 'OpenFolk installiert das Update, sobald die Bots fertig sind. „Abbrechen“ lässt OpenFolk weiterlaufen; das Update wartet.',
         thisComputer: 'dieser Rechner',
         startWithWindows: 'Mit Windows starten',
         startAtLogin: 'Beim Anmelden starten',
@@ -460,12 +467,15 @@ const TEXTS = {
         checkUpdatesTitle: 'Updates',
         updateReadyMenu: 'Neu starten für Version {version}',
         updateReadyTitle: 'Update bereit',
-        updateReadyText: 'OpenFolk {version} ist geladen. Jetzt neu starten, oder es wird beim nächsten Beenden installiert. Ein arbeitender Bot macht vorher fertig.',
-        updateReadyTextAdmin: 'OpenFolk {version} ist geladen. Jetzt neu starten, oder es wird beim nächsten Beenden installiert. Ein arbeitender Bot macht vorher fertig. Für die Installation fragt Windows nach Administratorrechten; abgelehnt, wartet das Update bis zum nächsten Mal.',
+        updateReadyText: 'OpenFolk {version} ist geladen. Jetzt neu starten, um es zu installieren. Mit „Später“ wird beim Beenden nichts installiert; die App fragt beim nächsten Start erneut. Ein arbeitender Bot macht vorher fertig.',
+        updateReadyTextAdmin: 'OpenFolk {version} ist geladen. Jetzt neu starten, um es zu installieren. Mit „Später“ wird beim Beenden nichts installiert; die App fragt beim nächsten Start erneut. Ein arbeitender Bot macht vorher fertig. Für die Installation fragt Windows nach Administratorrechten; die Abfrage kann hinter anderen Fenstern erscheinen. Abgelehnt, wartet das Update bis zum nächsten Start.',
+        installingTitle: 'OpenFolk {version} wird installiert …',
+        installingText: 'Bitte warten. Unter Windows kann die Abfrage nach Administratorrechten hinter anderen Fenstern erscheinen.',
         updateRestart: 'Jetzt neu starten',
         updateLater: 'Später',
         updateNone: 'OpenFolk {version} ist die aktuelle Version.',
-        updateDownloading: 'OpenFolk {version} wird geladen. Die App fragt nach dem Neustart, sobald es fertig ist.',
+        updateDownloading: 'OpenFolk {version} wird geladen. Die App fragt, ob sie neu starten soll, sobald es fertig ist.',
+        updateDownloadingPercent: 'OpenFolk {version} wird geladen ({percent} %). Die App fragt, ob sie neu starten soll, sobald es fertig ist.',
         updateFailed: 'Die Update-Server sind nicht erreichbar. Versuche es später noch einmal oder lade die neue Version auf openfolk.app.\n\nopenfolk.app: {feed}\nGitHub: {github}',
         updateNotHere: 'Dieser Build von OpenFolk {version} aktualisiert sich nicht selbst. Neue Versionen gibt es auf openfolk.app.',
         countActive: 'Installation anonym mitzählen',
@@ -1091,6 +1101,11 @@ function quit() {
     app.quit();
 }
 
+/** The settings of the app's own page show the update too (webapp/js/settings.js). */
+function sendUpdateState() {
+    if (win && !win.isDestroyed() && win.webContents.getURL().startsWith(APP)) win.webContents.send('update-state', updateState());
+}
+
 /** "Run without signing in": Windows or Linux (task.js), the backend in the app, and a relay on a server that can wake this computer. */
 const taskOffered = () => task.available() && config.mode === 'local' && Boolean(remoteUrl());
 
@@ -1336,8 +1351,10 @@ if (!app.requestSingleInstanceLock()) {
             onChange: () => {
                 createMenu();
                 // The settings of the app's own page show the update too (webapp/js/settings.js)
-                if (win && !win.isDestroyed() && win.webContents.getURL().startsWith(APP)) win.webContents.send('update-state', updateState());
+                sendUpdateState();
             },
+            // Every whole percent of a download: the page only, the menus stay as they are
+            onProgress: sendUpdateState,
         });
         createMenu();
         if (!MAC) createTray();
@@ -1606,10 +1623,17 @@ if (!app.requestSingleInstanceLock()) {
         endSignIn();
     });
     guardQuit(() => backend, async () => {
+        // After "Restart now" the quit can be called off, which also takes the install back (updater.js abortRestart)
+        const cancellable = restarting();
         const { response } = await dialog.showMessageBox({
-            type: 'info', title: 'OpenFolk', message: t('quitWaitTitle'), detail: t('quitWaitText'), buttons: [t('quitWait'), t('quitNow')], defaultId: 0, cancelId: 0,
+            type: 'info', title: 'OpenFolk', message: t('quitWaitTitle'), detail: t(cancellable ? 'quitWaitUpdateText' : 'quitWaitText'),
+            buttons: [t('quitWait'), t('quitNow'), ...(cancellable ? [t('quitCancel')] : [])], defaultId: 0, cancelId: 0,
         });
-        return response === 1;
+        return response === 1 ? 'now' : response === 2 ? 'cancel' : 'wait';
+    }, () => {
+        // The window's close hides it again (it would be closed for good while `quitting` is set)
+        quitting = false;
+        abortRestart();
     });
     app.on('window-all-closed', () => { /* keeps running in the tray or the Dock */ });
 }

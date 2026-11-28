@@ -6,11 +6,18 @@ and the project uses [Semantic Versioning](https://semver.org/) once it leaves 0
 ## [Unreleased]
 
 ### Added
+- Desktop app: the update shows what it does. "Restart now" opens a small "Installing OpenFolk {version} …" window while the
+  backend ends, and the Windows installer then runs with its own progress window (no longer silent). The download
+  progress shows in Settings › About, in the taskbar button and in the dialog of "Check for updates" (#68).
 - The store apps ask once for the terms of use before the first message to a person (Apple's rules for content of
   other people); the browser and the desktop apps do not.
 - Settings › About links the privacy policy and the page on deleting your account at openfolk.app.
 
 ### Changed
+- Desktop app: "Later" in the "Update ready" dialog means not now. Quitting no longer installs the update (so no surprise
+  administrator prompt on Windows); the app asks again at the next start. This revises #58 and applies to every system.
+  The dialog is brought to the front and says that the administrator prompt may appear behind other windows. The wait
+  for the backend after "Restart now" can be cancelled (#68).
 - "Report" without another admin on the relay stays in the app: the backend sends the report to the OpenFolk team
   through the push service of openfolk.app (`POST /report`, kept in `reports.jsonl` there; reason, note, the message,
   the model and the version, nothing that names you, a bot or a chat). The mail to the support address remains the

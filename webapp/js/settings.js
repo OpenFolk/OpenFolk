@@ -232,11 +232,17 @@ function renderUpdate() {
         const line = {
             checking: t('about.updateChecking'),
             none: t('about.updateNone', { version: s.current }),
-            downloading: t('about.updateDownloading', { version: s.version }),
+            downloading: s.percent ? t('about.updateDownloadingPercent', { version: s.version, percent: s.percent }) : t('about.updateDownloading', { version: s.version }),
             ready: t('about.updateReady', { version: s.version }),
             failed: t('about.updateFailed', { reason: s.message }),
         }[s.phase];
         if (line) parts.push(node('p', s.phase === 'failed' ? 'error about-update-state' : 'hint about-update-state', line));
+        if (s.phase === 'downloading' && s.percent) {
+            const bar = /** @type {HTMLProgressElement} */ (node('progress', 'about-update-progress'));
+            bar.max = 100;
+            bar.value = s.percent;
+            parts.push(bar);
+        }
         const actions = node('div', 'actions left');
         if (s.phase === 'ready') {
             const restart = node('button', 'btn primary about-update-restart', t('about.updateRestart'));

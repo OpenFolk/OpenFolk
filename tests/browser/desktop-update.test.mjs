@@ -37,11 +37,18 @@ export default async function ({ start, check }) {
     await desk.wait(300);
     check('a new version found: it is downloading', (await p.textContent(`${box} .about-update-state`)) === 'Version 0.7.2 is downloading …', await p.textContent(box));
 
+    // The download's percentage comes with the app's state: the line and a bar
+    await p.evaluate(() => window.__push({ supported: true, auto: true, forced: false, current: '0.7.1', phase: 'downloading', version: '0.7.2', message: '', percent: 37 }));
+    await desk.wait(100);
+    check('downloading: the percentage in the line and in a bar', (await p.textContent(`${box} .about-update-state`)) === 'Version 0.7.2 is downloading … 37 %'
+        && (await p.getAttribute(`${box} progress.about-update-progress`, 'value')) === '37', await p.textContent(box));
+
     // The download finished: the app sends the new state by itself
     await p.evaluate(() => window.__push({ supported: true, auto: true, forced: false, current: '0.7.1', phase: 'ready', version: '0.7.2', message: '' }));
     await desk.wait(100);
     check('downloaded: "ready" and "Restart now" instead of the check', (await p.textContent(`${box} .about-update-state`)) === 'Version 0.7.2 is ready.'
         && await p.isVisible(`${box} .about-update-restart`) && !(await p.isVisible(`${box} .about-update-check`)));
+    check('ready: the hint says the update waits and the app asks again (no install on quit)', (await p.textContent(box)).includes('the app asks again the next time it starts') && !(await p.textContent(box)).includes('quits'), await p.textContent(box));
     await p.click(`${box} .about-update-restart`);
     await p.click(`${box} .about-update-auto`);
     await desk.wait(100);

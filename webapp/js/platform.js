@@ -61,7 +61,7 @@ export const desktopMachine = (() => {
 })();
 
 /**
- * @typedef {{ supported: boolean, auto: boolean, forced: boolean, current: string, phase: 'idle' | 'checking' | 'none' | 'downloading' | 'ready' | 'failed', version: string, message: string }} DesktopUpdate
+ * @typedef {{ supported: boolean, auto: boolean, forced: boolean, current: string, phase: 'idle' | 'checking' | 'none' | 'downloading' | 'ready' | 'failed', version: string, message: string, percent?: number }} DesktopUpdate
  */
 /**
  * The desktop app's own update (desktop/updater.js) for the settings: its state, a check, the switch for the automatic
