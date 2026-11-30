@@ -138,6 +138,7 @@ registerDictionary('de', {
     'editor.modelCustomPlaceholder': 'z. B. claude-opus-5-5',
     'editor.saving': 'Wird gespeichert …',
     'editor.saved': 'Gespeichert',
+    'editor.notSaved': 'Nicht gespeichert',
     'editor.approvals': 'Freigaben',
     'editor.machine': 'Rechner',
     'editor.tone': 'Ton und Arbeitsweise',

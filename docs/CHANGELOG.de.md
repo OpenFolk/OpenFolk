@@ -27,6 +27,7 @@ dieselben.
   Android 7.0 schlug der Build fehl.
 - Der Windows-Installer heißt in der Abfrage der Administratorrechte nur noch „OpenFolk“ statt der ganzen
   Beschreibung der App.
+- Bot bearbeiten: Der Kopf des Editors (Bild, Titel, Schließen) bleibt beim Scrollen oben stehen, wie auf der Seite des Bots, und „Gespeichert“ steht jetzt darin: grün neben dem Titel, nach zwei Sekunden wieder weg. Eine Speicherung, die nicht geklappt hat, zeigt „Nicht gespeichert“ in Rot mit dem Grund unter dem Kopf und bleibt stehen, bis die nächste klappt; vorher standen beide Zeilen ganz unten im Formular, außer Sicht. Neuer Bot und Umzugsdialog sehen aus wie bisher.
 
 ### Behoben
 - Ein Rechner, dessen Name auf 32 Zeichen gekürzt direkt hinter einem Bindestrich oder Punkt endet (lange

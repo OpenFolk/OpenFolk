@@ -31,7 +31,7 @@ export function openEditor(b, machine) {
     autosaving = false;
     clearTimeout(autoTimer);
     autoTimer = null;
-    el.editorSaved.textContent = '';
+    savedLine('');
     savedSnapshot = '';
     // Editing saves every change by itself: no Save and Cancel (editorChanged)
     el.editor.classList.toggle('autosave', Boolean(b) && !moving);
@@ -50,6 +50,7 @@ export function openEditor(b, machine) {
     el.editorMachine.value = '';
     el.editorTitle.textContent = moving ? t('editor.moveTitle', { name: b.name, machine: upper(machine) }) : b ? t('editor.editBot') : t('editor.newBot');
     editorValues(b || blankBot());
+    el.editorSubtitle.textContent = b ? b.name : '';
     // The machine only where there is a choice; a new bot starts on the first machine awake
     el.editorMachineField.hidden = !b && el.editorMachine.options.length < 2;
     el.editorError.hidden = true;
@@ -544,8 +545,9 @@ function saveBot(folder, to) {
     setSaving(false);
     if (autosaving) {
         autosaving = false;
-        el.editorSaved.textContent = t('editor.saved');
-        el.editorSaved.classList.add('done');
+        el.editorSubtitle.textContent = el.editorName.value.trim();
+        el.editorError.hidden = true;
+        savedLine('saved');
         return;
     }
     closeDialog(el.editor);
@@ -560,6 +562,24 @@ let autoTimer = null;
 const AUTOSAVE_MS = 800;
 const AT_LEAVING = new Set(['editor-folder', 'editor-repo', 'editor-machine']);
 
+/**
+ * The line in the editor's head: 'saving', 'saved' (fades after two seconds), 'failed' (stays until a save works) or ''
+ * for nothing. The text stays in the line while it fades, so a screen reader hears it once, when it appears.
+ */
+let savedTimer = null;
+function savedLine(kind) {
+    clearTimeout(savedTimer);
+    const line = el.editorSaved;
+    line.className = `editor-saved${kind ? ' ' + kind : ''}`;
+    line.dataset.state = kind;
+    line.textContent = kind ? t({ saving: 'editor.saving', saved: 'editor.saved', failed: 'editor.notSaved' }[kind]) : '';
+    if (kind !== 'saved') return;
+    savedTimer = setTimeout(() => {
+        line.classList.add('fading');
+        savedTimer = setTimeout(() => savedLine(''), 400);
+    }, 2000);
+}
+
 /** A field of the editor changed (input, change), or a picture or a suggestion was taken (no event). */
 export function editorChanged(ev) {
     const b = state.editorBot;
@@ -570,8 +590,7 @@ export function editorChanged(ev) {
     const target = /** @type {HTMLInputElement | null} */ (ev && ev.target);
     if (ev && ev.type === 'input' && target && (target.tagName === 'SELECT' || target.type === 'checkbox' || target.type === 'radio')) return;
     clearTimeout(autoTimer);
-    el.editorSaved.textContent = t('editor.saving');
-    el.editorSaved.classList.remove('done');
+    savedLine('saving');
     autoTimer = setTimeout(autosave, ev && ev.type === 'input' ? AUTOSAVE_MS : 0);
 }
 
@@ -584,13 +603,12 @@ let savedSnapshot = '';
 
 function autosave() {
     if (el.editor.hidden || !state.editorBot || !el.editorName.value.trim() || (!el.editorFolder.value.trim() && !el.editorRepo.value.trim())) {
-        el.editorSaved.textContent = '';
+        savedLine('');
         return;
     }
     const now = editorSnapshot();
     if (now === savedSnapshot) {
-        el.editorSaved.textContent = t('editor.saved');
-        el.editorSaved.classList.add('done');
+        savedLine('saved');
         return;
     }
     savedSnapshot = now;
@@ -603,7 +621,7 @@ export function flushEditor() {
     if (!autoTimer) return;
     clearTimeout(autoTimer);
     autoTimer = null;
-    if (el.editorSaved.textContent === t('editor.saving')) autosave();
+    if (el.editorSaved.dataset.state === 'saving') autosave();
 }
 
 /**
@@ -963,9 +981,11 @@ function splitFolderRefusal(text) {
 /** @param {string} text @param {{ folder: string, roots: string[] }} [refused] from the backend's answer */
 /** An error of the editor; a change saved by itself is not saved then. */
 function showEditorError(text, refused) {
+    // A save that did not go through stays red in the head until the next one works; other errors only show their text
+    const failedSave = autosaving || el.editorSaved.dataset.state === 'saving';
     autosaving = false;
     savedSnapshot = '';
-    el.editorSaved.textContent = '';
+    savedLine(failedSave && el.editor.classList.contains('autosave') ? 'failed' : '');
     showEditorErrorShown(text, refused);
 }
 

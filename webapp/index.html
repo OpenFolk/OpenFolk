@@ -643,13 +643,20 @@
 <div id="editor" class="overlay page" hidden>
     <!-- A new bot: only the .on-new parts, the role first (chat.css); everything else waits in its settings -->
     <form class="dialog" id="editor-form">
-        <button type="button" class="round page-back on-new" data-page-back data-i18n-aria-label="common.back" data-i18n-title="common.back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
-        <h2 id="editor-title" class="on-move on-new" data-i18n="editor.newBot"></h2>
-        <!-- Editing saves by itself: closing is all that is left of the buttons (shown with .autosave) -->
-        <button type="button" class="round editor-close" data-close data-i18n-aria-label="common.close" data-i18n-title="common.close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        <!-- Editing: a head that stays in view (avatar, title, "Saved", close, an error); without .autosave it dissolves into the page's own pieces (chat.css) -->
+        <div class="editor-head on-new on-move">
+            <button type="button" class="round page-back on-new" data-page-back data-i18n-aria-label="common.back" data-i18n-title="common.back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+            <div class="avatar large" id="editor-avatar"></div>
+            <h2 id="editor-title" class="on-move on-new" data-i18n="editor.newBot"></h2>
+            <p class="editor-sub" id="editor-subtitle"></p>
+            <!-- Editing saves by itself: this line says so (editors.js savedLine) -->
+            <p class="editor-saved" id="editor-saved" aria-live="polite"></p>
+            <!-- ... and closing is all that is left of the buttons (shown with .autosave) -->
+            <button type="button" class="round editor-close" data-close data-i18n-aria-label="common.close" data-i18n-title="common.close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+            <p class="error on-move on-new" id="editor-error" hidden></p>
+        </div>
         <p class="hint on-new" id="editor-new-hint" data-i18n="editor.newHint"></p>
         <div class="avatar-picker">
-            <div class="avatar large" id="editor-avatar"></div>
             <label class="btn"><span data-i18n="editor.chooseImage"></span><input type="file" id="editor-image" accept="image/*" hidden></label>
             <button type="button" class="btn" id="editor-image-remove" data-i18n="editor.removeImage"></button>
             <button type="button" class="btn" id="editor-avatar-ai" data-i18n="editor.aiAvatar" data-i18n-title="editor.aiAvatarTitle"></button>
@@ -740,9 +747,6 @@
             <p class="hint" data-i18n="editor.contactHint"></p>
         </div>
         <fieldset class="choice" id="editor-allowed-tools" hidden><legend data-i18n="editor.allowedTools"></legend></fieldset>
-        <p class="error on-move on-new" id="editor-error" hidden></p>
-        <!-- Editing a bot: every change is saved by itself; this line says so (editors.js editorChanged) -->
-        <p class="hint editor-saved" id="editor-saved" aria-live="polite"></p>
         <div class="actions on-move on-new">
             <button type="button" class="btn" data-close data-i18n="common.cancel"></button>
             <button type="submit" class="primary" data-i18n="common.save"></button>

@@ -988,14 +988,35 @@ a.primary, a.btn { text-decoration: none; }
 #editor.moving #editor-form > :not(.on-move) { display: none; }
 /* Editing a bot saves by itself: no Save and Cancel, a line that says it is saved */
 #editor.autosave #editor-form > .actions { display: none; }
-#editor-form { position: relative; }
-.editor-close { display: none; position: absolute; top: 10px; right: 10px; z-index: 2; }
-#editor.autosave .editor-close { display: inline-flex; }
-/* the phone has the back arrow of the page */
-@media (max-width: 760px) { #editor.autosave .editor-close { display: none; } }
-#editor:not(.autosave) .editor-saved { display: none; }
-.editor-saved { margin: 0; min-height: 1.4em; text-align: right; }
-.editor-saved.done { color: var(--ok); }
+/* The head of the editor: without .autosave it dissolves (display: contents) into the title and the error, which the new bot and the move dialog
+   keep where they were (the error below, the buttons after it); with .autosave it stays at the top like .panel-top on the bot's page. */
+.editor-head { display: contents; }
+#editor:not(.autosave) .editor-head .avatar, #editor:not(.autosave) .editor-sub, #editor:not(.autosave) .editor-saved { display: none; }
+#editor:not(.autosave) #editor-error { order: 90; }
+#editor:not(.autosave) #editor-form > .actions { order: 91; }
+.editor-close { display: none; }
+#editor.autosave #editor-form { padding-top: 0; }
+#editor.autosave .editor-head {
+    display: grid; grid-template-columns: auto auto 1fr auto auto; align-items: center; column-gap: 12px;
+    position: sticky; top: 0; z-index: 2; background: var(--surface); margin: 0 -22px; padding: calc(18px + env(safe-area-inset-top)) 22px 12px; border-bottom: 1px solid var(--line);
+}
+#editor.autosave .editor-head > * { grid-row: 1 / span 2; }
+#editor.autosave .editor-head .avatar { grid-column: 2; width: 48px; height: 48px; font-size: 18px; }
+#editor.autosave #editor-title { grid-column: 3; grid-row: 1; align-self: end; font-size: 17px; }
+#editor.autosave .editor-sub { grid-column: 3; grid-row: 2; align-self: start; margin: 2px 0 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#editor.autosave .editor-saved { grid-column: 4; }
+#editor.autosave .editor-close { display: inline-flex; grid-column: 5; }
+#editor.autosave .editor-head > #editor-error { grid-column: 1 / -1; grid-row: 3; margin-top: 10px; }
+#editor.autosave .editor-head .page-back { grid-column: 1; margin: 0 4px 0 -10px; align-self: center; }
+/* the phone has the back arrow of the page; without the arrow (wide) its column is empty */
+@media (min-width: 761px) { #editor.autosave .editor-head .page-back { display: none; } #editor.autosave .editor-head { grid-template-columns: auto 1fr auto auto; } #editor.autosave .editor-head .avatar { grid-column: 1; } #editor.autosave #editor-title, #editor.autosave .editor-sub { grid-column: 2; } #editor.autosave .editor-saved { grid-column: 3; } #editor.autosave .editor-close { grid-column: 4; } }
+@media (max-width: 760px) { #editor.autosave .editor-close { display: none; } #editor.autosave .editor-head { grid-template-columns: auto auto 1fr auto; padding-top: calc(8px + env(safe-area-inset-top)); } #editor.autosave .editor-saved { grid-column: 4; } }
+/* "Saved" fades after two seconds, a failed save stays (editors.js savedLine) */
+.editor-saved { margin: 0; min-height: 1.4em; font-size: 13px; text-align: right; white-space: nowrap; transition: opacity .4s; }
+.editor-saved.saved { color: var(--ok); }
+.editor-saved.saved::before { content: '✓ '; }
+.editor-saved.failed { color: var(--danger); font-weight: 600; }
+.editor-saved.fading { opacity: 0; }
 /* A new bot: role, name, folder and repository, the role first; the model's suggestion buttons stay with editing */
 #editor.new #editor-form > :not(.on-new), #editor.new #editor-name-suggest, #editor.new #editor-role-suggest { display: none; }
 #editor.new .page-back, #editor.new #editor-title, #editor.new #editor-new-hint { order: -2; }

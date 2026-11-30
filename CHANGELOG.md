@@ -27,6 +27,7 @@ and the project uses [Semantic Versioning](https://semver.org/) once it leaves 0
   former minimum of Android 7.0.
 - The Windows installer is called just "OpenFolk" in the administrator prompt instead of the app's whole
   description.
+- Editing a bot: the head of the editor (picture, title, close) stays at the top while the form scrolls, like on the bot's page, and "Saved" moved into it: green next to the title, gone after two seconds. A save that did not go through shows "Not saved" in red with its reason below the head and stays until the next save works; before, both lines sat at the very bottom of the form, out of sight. A new bot and the move dialog look as before.
 
 ### Fixed
 - A computer whose name is cut to 32 characters right after a dash or dot (long macOS host names) joins a relay
