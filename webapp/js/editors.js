@@ -67,6 +67,7 @@ export function openEditor(b, machine) {
         machineOptions(machine);
         machineChanged();
     }
+    syncRepoLock();
     el.editor.hidden = false;
     if (b && !moving) savedSnapshot = editorSnapshot();
     // In the side panel the editor is looked at first, not typed into: no field takes the focus (no keyboard on a tablet)
@@ -302,9 +303,26 @@ const filled = { folder: false, repo: false };
 
 /** The bot's repository goes into its field, unless the user typed another one there. */
 function fillRepo(remote) {
-    if (el.editorRepo.value.trim() && !filled.repo) return;
+    if (el.editorRepo.value.trim() && !filled.repo) { syncRepoLock(); return; }
     el.editorRepo.value = remote;
     filled.repo = Boolean(remote);
+    syncRepoLock();
+}
+
+/**
+ * The folder of the bot, on its own machine, is a repository already: the address in the field is that folder's origin.
+ * Nothing here can change it (a cleared field would not unlink anything, the address would be back on the next
+ * opening), so the field only shows it, with a note where it is changed. Editable are the cases where the address is
+ * used: a new bot, a move, another folder or machine than the bot's own, a folder without a repository.
+ */
+function syncRepoLock() {
+    const b = state.editorBot;
+    const machine = el.editorMachine.value;
+    const locked = Boolean(b) && !moving && machine === homeOf(b) && el.editorFolder.value.trim() === b.folder
+        && Boolean(state.editorRemote) && el.editorRepo.value.trim() === state.editorRemote;
+    el.editorRepo.readOnly = locked;
+    el.editorRepoHint.hidden = !locked;
+    el.editorRepoHint.textContent = locked ? t('editor.repoFromFolder', { machine: upper(machine) }) : '';
 }
 
 /** Asks the machine about the folder shortly after typing stops, not only when the field is left. */
@@ -313,6 +331,7 @@ let folderTimer = null;
 /** The folder field typed in: an address there belongs into the repository field. */
 export function folderTyped() {
     filled.folder = false;
+    syncRepoLock();
     clearTimeout(folderTimer);
     const v = el.editorFolder.value.trim();
     if (!isRepository(v)) {
@@ -371,6 +390,7 @@ function offerRemote() {
 }
 
 export function machineChanged() {
+    syncRepoLock();
     folderHint();
     engineOptions();
     const b = state.editorBot;
@@ -492,6 +512,7 @@ export function chooseFolder() {
     el.editorFolder.value = picker.folder;
     queueMicrotask(() => editorChanged());
     filled.folder = false;
+    syncRepoLock();
     closeDialog(el.folderPicker);
     folderChanged();
 }
@@ -705,6 +726,7 @@ export function receiveFolderChecked(f) {
         if (!el.editor.hidden && el.editorMachine.value === homeOf(state.editorBot)) fillRepo(f.remote);
         offerRemote();
     }
+    syncRepoLock();
     if (!saving || f.asked !== saving.asked) {
         // A folder typed in: its repository goes into the other field
         if (!el.editor.hidden && f.ok && f.asked === el.editorFolder.value.trim() && !filled.folder) fillRepo(f.remote || '');

@@ -32,6 +32,7 @@ and the project uses [Semantic Versioning](https://semver.org/) once it leaves 0
 - A computer whose name is cut to 32 characters right after a dash or dot (long macOS host names) joins a relay
   again: joining registered the name with the dash at its end, the backend signed in without it, and the relay
   rejected every sign-in.
+- Bot editor: the field "Repository" of a bot whose folder is a repository already only shows the folder's origin, with a note that the address is read from the folder and changed there. It looked editable, but clearing it and saving did nothing and the address was back on the next opening. It stays editable where the address is used: a new bot, a move, another folder or machine than the bot's own, a folder without a repository.
 
 ## [0.8.0] - 2026-11-26
 

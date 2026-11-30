@@ -678,6 +678,8 @@
         <label class="on-move on-new"><span data-i18n="editor.repo"></span>
             <input id="editor-repo" data-i18n-placeholder="editor.repoPlaceholder" spellcheck="false" autocapitalize="off">
         </label>
+        <!-- A folder that is a repository already: its address comes from the folder and is changed there (editors.js syncRepoLock) -->
+        <p class="hint" id="editor-repo-hint" hidden></p>
         <p class="hint on-move on-new" id="editor-folder-hint"></p>
         <div class="two-columns">
             <label><span data-i18n="editor.model"></span>

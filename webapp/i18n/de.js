@@ -117,6 +117,7 @@ registerDictionary('de', {
     'editor.folderHint': 'Ein Ordner auf {machine}. Jedes Feld füllt das andere, wo es geht; gibt es den Ordner noch nicht, wird das Repository beim Speichern hineingeklont. Beide leer: ein eigener Ordner im Ordner für Bots.',
     'editor.repoClone': 'Beim Speichern wird das Repository auf {machine} nach {folder} geklont.',
     'editor.repoThere': 'Das Repository liegt auf {machine} schon in {folder}.',
+    'editor.repoFromFolder': 'Die Adresse wird aus dem Ordner auf {machine} gelesen (Git-Remote „origin“). Ändere sie dort.',
     'editor.folderOld': 'Das Backend auf {machine} ist älter und legt noch keine Ordner an: Gib einen Ordner oder ein Repository an.',
     'editor.creatingFolder': 'Legt den Ordner an …',
     'editor.folderNotAllowed': 'Dieser Ordner ist nicht freigegeben: {folder}',

@@ -997,6 +997,7 @@ a.primary, a.btn { text-decoration: none; }
 .editor-saved { margin: 0; min-height: 1.4em; text-align: right; }
 .editor-saved.done { color: var(--ok); }
 /* A new bot: role, name, folder and repository, the role first; the model's suggestion buttons stay with editing */
+#editor-repo[readonly] { color: var(--muted); cursor: default; }
 #editor.new #editor-form > :not(.on-new), #editor.new #editor-name-suggest, #editor.new #editor-role-suggest { display: none; }
 #editor.new .page-back, #editor.new #editor-title, #editor.new #editor-new-hint { order: -2; }
 #editor.new .field-role { order: -1; }

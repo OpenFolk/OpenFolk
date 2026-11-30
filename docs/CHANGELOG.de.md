@@ -32,6 +32,7 @@ dieselben.
 - Ein Rechner, dessen Name auf 32 Zeichen gekürzt direkt hinter einem Bindestrich oder Punkt endet (lange
   macOS-Hostnamen), tritt einem Relay wieder bei: Der Beitritt meldete den Namen mit dem Bindestrich am Ende an, das
   Backend meldete sich ohne ihn an, und das Relay lehnte jede Anmeldung ab.
+- Bot-Editor: Das Feld „Repository“ eines Bots, dessen Ordner schon ein Repository ist, zeigt nur noch den origin des Ordners, mit dem Hinweis, dass die Adresse aus dem Ordner gelesen und dort geändert wird. Es sah bearbeitbar aus, aber Leeren und Speichern bewirkte nichts, und beim nächsten Öffnen stand die Adresse wieder da. Bearbeitbar bleibt es dort, wo die Adresse gebraucht wird: neuer Bot, Umzug, ein anderer Ordner oder Rechner als der des Bots, ein Ordner ohne Repository.
 
 ## [0.8.0] - 2026-11-26
 

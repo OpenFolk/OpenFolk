@@ -117,6 +117,7 @@ registerDictionary('en', {
     'editor.folderHint': 'A folder on {machine}. Each field fills the other where it can; is the folder not there yet, saving clones the repository into it. Both empty: a folder of its own under the folder for bots.',
     'editor.repoClone': 'Saving clones the repository on {machine} into {folder}.',
     'editor.repoThere': 'The repository is on {machine} already, in {folder}.',
+    'editor.repoFromFolder': 'The address is read from the folder on {machine} (git remote "origin"). Change it there.',
     'editor.folderOld': 'The backend on {machine} is older and creates no folders yet: enter a folder or a repository.',
     'editor.creatingFolder': 'Creating the folder …',
     'editor.folderNotAllowed': 'This folder is not allowed: {folder}',
