@@ -147,7 +147,7 @@ check('policy: risky asks with the reason', viaPolicy.ask && !!viaPolicy.reason 
 check('policy: old list still asks (git push)', needsApproval('risky', 'Bash', { command: 'git push origin main' }, folder).ask);
 check('policy: never never asks', !needsApproval('never', 'Bash', { command: 'cat .env' }, folder).ask);
 check('policy: write asks for everything', needsApproval('write', 'Bash', { command: 'git status' }, folder).ask);
-check('policy: PowerShell tool too', needsApproval('risky', 'PowerShell', { command: 'Remove-Item C:\\elsewhere\\x' }, folder).ask);
+check('policy: PowerShell tool too', needsApproval('risky', 'PowerShell', { command: `Remove-Item ${process.platform === 'win32' ? 'C:\\elsewhere\\x' : '/elsewhere/x'}` }, folder).ask);
 // printing a secret is refused, not asked (policy.test.ts)
 check('policy: Get-Content .env refused', needsApproval('risky', 'PowerShell', { command: 'Get-Content .env' }, folder).deny === true);
 

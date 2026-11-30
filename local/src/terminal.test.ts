@@ -9,7 +9,8 @@ import { removeTree } from './remove-tree.ts';
 let failed = 0;
 const check = (name: string, ok: boolean, detail = '') => { console.log(`${ok ? 'ok    ' : 'FAILED'} ${name}${ok || !detail ? '' : `: ${detail}`}`); if (!ok) failed++; };
 
-const folder = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-terminal-')));
+// .native expands Windows short names (RUNNER~1 on the CI) the way the shell reports its folder
+const folder = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-terminal-')));
 fs.mkdirSync(path.join(folder, 'sub'));
 
 function run(command: string, cwd = folder, opts: { redact?: (s: string) => string; stopAfter?: number } = {}): Promise<{ out: string; done: TerminalDone; ms: number }> {

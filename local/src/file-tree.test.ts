@@ -37,7 +37,11 @@ try {
     check('backslashes and leading slash accepted', resolveIn(bot, '/docs\\plan.md') === path.join(folder, 'docs', 'plan.md'));
     check('.. rejected', error(() => resolveIn(bot, '../other')).includes('outside'));
     check('.. in the middle rejected', error(() => resolveIn(bot, 'docs/../../x')).includes('outside'));
-    check('absolute path rejected', error(() => resolveIn(bot, path.join(sandbox, 'other', 'x'))).includes('outside'));
+    // Windows refuses an absolute path; elsewhere its leading slash is dropped like any other, so it stays in the folder
+    const absolute = path.join(sandbox, 'other', 'x');
+    check('absolute path rejected or kept inside', process.platform === 'win32'
+        ? error(() => resolveIn(bot, absolute)).includes('outside')
+        : resolveIn(bot, absolute).startsWith(path.resolve(folder) + path.sep));
     check('drive letter rejected', error(() => resolveIn(bot, 'C:/Windows')).includes('outside'));
     check('.git rejected', error(() => resolveIn(bot, '.git/HEAD')).length > 0);
     check('node_modules rejected', error(() => resolveIn(bot, 'node_modules/x')).length > 0);
