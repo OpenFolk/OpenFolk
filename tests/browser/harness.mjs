@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const WEBAPP = path.join(ROOT, 'webapp');
-const VENDOR = {
+/** The libraries the web app loads from /vendor/ (the relay serves them from node_modules too). */
+export const VENDOR = {
     '/vendor/marked.umd.js': path.join(ROOT, 'node_modules', 'marked', 'lib', 'marked.umd.js'),
     '/vendor/purify.min.js': path.join(ROOT, 'node_modules', 'dompurify', 'dist', 'purify.min.js'),
     '/vendor/qrcode.js': path.join(ROOT, 'node_modules', 'qrcode-generator', 'dist', 'qrcode.js'),

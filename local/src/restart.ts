@@ -17,8 +17,9 @@ const QUIET_MS = 5000;
 /** At the latest then it restarts anyway (running jobs are aborted). */
 const MAX_WAIT_MS = 60 * 60_000;
 
-export function requestRestart(reason: string): void {
-    fs.writeFileSync(REQUEST(), JSON.stringify({ reason, since: new Date().toISOString() }));
+/** `now`: without waiting for the bots; what runs is aborted (the user chose it in the app). */
+export function requestRestart(reason: string, now = false): void {
+    fs.writeFileSync(REQUEST(), JSON.stringify({ reason, since: new Date().toISOString(), ...(now ? { now: true } : {}) }));
 }
 
 /** Root of the repo (local/src is two levels below). */
@@ -51,9 +52,9 @@ export function changedSince(since: number, root = REPO): string[] {
     return r.sort();
 }
 
-export function requested(): { reason: string; since: string } | null {
+export function requested(): { reason: string; since: string; now?: boolean } | null {
     try {
-        return JSON.parse(fs.readFileSync(REQUEST(), 'utf8')) as { reason: string; since: string };
+        return JSON.parse(fs.readFileSync(REQUEST(), 'utf8')) as { reason: string; since: string; now?: boolean };
     } catch {
         return null;
     }
@@ -74,6 +75,12 @@ export function watchRestart(busy: () => boolean, exit: (reason: string) => void
             return;
         }
         const tooLong = Date.now() - Date.parse(w.since) > MAX_WAIT_MS;
+        if (w.now) {
+            fs.rmSync(REQUEST(), { force: true });
+            fs.writeFileSync(FAST(), '');
+            exit(`${w.reason}, at once`);
+            return;
+        }
         if (busy() && !tooLong) {
             quietSince = 0;
             if (!reported) console.log(`restart: requested (${w.reason}), waiting until no bot is working`);

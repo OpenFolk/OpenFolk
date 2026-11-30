@@ -28,10 +28,12 @@ export default async function ({ start, check }) {
     });
     const p = h.page;
     await h.push({ type: 'machine_status', configured: true, hosts: { desk: { active: true }, workstation: { active: true }, laptop: { active: false } } });
-    const chip = (name) => p.locator('#info-switches .machine-switch .chip', { hasText: name }).click();
-    const page = async () => { if (await p.isHidden('#info')) { await p.click('[data-el=chat-title]'); await h.wait(150); } };
+    // the machine is switched at its chip in the composer (the bot's page has none since 2026-11-29)
+    const page = async () => { if (await p.isHidden('.pane:not([hidden]) [data-el=header-menu]')) { await p.click('.pane:not([hidden]) [data-el=chat-machine]'); await h.wait(150); } };
+    const chip = async (name) => { await page(); await p.locator('[data-el=header-menu] .machine-switch .chip', { hasText: name }).click(); };
     const moves = () => h.sent.filter((f) => f.type === 'bot_move');
-    const editorOpen = () => p.locator('#editor').isVisible();
+    // the editor as a dialog (moving, editing from outside the page); on the bot's page its settings are always there
+    const editorOpen = () => p.evaluate(() => !document.getElementById('editor').hidden && !document.getElementById('editor').classList.contains('inline'));
     const dialogs = [];
     await onDialog(p, (d) => { dialogs.push(d.message()); return d.accept(); });
 

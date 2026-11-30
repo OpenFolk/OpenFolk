@@ -66,7 +66,7 @@ check('a person by name into a new folder', !people.error && loadPersonChats().f
 check('… list_folders names the person', (await run('list_folders', {})).text.includes('Personen: Erik (person p:erik)'));
 
 await run('set_folder', { folder: '', chats: ['cloud'] });
-check('an empty folder takes it out', categoryOf('cloud') === '' && (await run('list_folders', {})).text.includes('In no folder: Carlo (cloud)'));
+check('an empty folder takes it out', categoryOf('cloud') === '' && (await run('list_folders', {})).text.includes('In no section: Carlo (cloud)'));
 
 // ---- create_bot: a new bot like "New bot" in the app, set up in its own chat
 const turns: { botId: string; chatId: string }[] = [];

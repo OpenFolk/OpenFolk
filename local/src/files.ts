@@ -62,7 +62,7 @@ export function saveUploads(chatId: string, uploads: UploadInput[]): Saved[] {
 }
 
 /** File names that are never handed out ('zugangsdaten' is German for credentials, common in existing setups). */
-const SECRET = /\.env(\.|$)|\.(pem|key|pfx|p12|ppk)$|^id_(rsa|ed25519|ecdsa)|zugangsdaten|credentials|secrets\./i;
+export const SECRET = /\.env(\.|$)|\.(pem|key|pfx|p12|ppk)$|^id_(rsa|ed25519|ecdsa)|zugangsdaten|credentials|secrets\./i;
 
 /**
  * Dot folders and app data directly under the user's home: the logins of the CLIs (~/.claude, ~/.codex, ~/.gemini,
@@ -75,11 +75,15 @@ function homeConfig(abs: string): boolean {
     return first.startsWith('.') || /^(AppData|Library)$/i.test(first);
 }
 
-/** Secrets, the backend's own data (push keys, bots, history; uploads excepted) and the CLIs' logins under home. */
-export function fileBlocked(abs: string): boolean {
+/**
+ * Secrets, the backend's own data (push keys, bots, history; uploads excepted) and the CLIs' logins under home.
+ * `owner`: a bot's folder; lies it in such a dot folder itself (~/.claude/skills), its files are not "logins".
+ */
+export function fileBlocked(abs: string, owner?: string): boolean {
     if (SECRET.test(path.basename(abs)) || /zugangsdaten/i.test(abs)) return true;
     if (isUnder(abs, accountPath('uploads'))) return false;
-    return isUnder(abs, config.dataDir) || homeConfig(abs);
+    if (isUnder(abs, config.dataDir)) return true;
+    return homeConfig(abs) && !(owner && homeConfig(owner) && isUnder(abs, owner));
 }
 
 /**

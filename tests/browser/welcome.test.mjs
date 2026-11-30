@@ -44,7 +44,7 @@ export default async function ({ start, check }) {
     check('machine there, its bots not yet: still loading', await loading());
     await ld.push({ type: 'bots', machine: 'desk', bots: [], groups: [], categories: [], states: {}, activity: {}, activeChats: {}, approvals: [] });
     await ld.wait(100);
-    check('bots there, none yet: an empty list, no first steps in it', await ld.page.evaluate(() => !document.querySelector('#chat-list .list-loading') && !document.querySelector('#chat-list .welcome-steps') && document.querySelectorAll('#chat-list > *').length === 0));
+    check('bots there, none yet: an empty list, no first steps in it', await ld.page.evaluate(() => !document.querySelector('#chat-list .list-loading') && !document.querySelector('#chat-list .welcome-steps') && document.querySelectorAll('#chat-list > :not(.list-new)').length === 0));
     await ld.close();
 
     // ---- another account (an invitation) while none of its machines is awake: a note in the list

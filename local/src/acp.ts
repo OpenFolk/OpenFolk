@@ -262,11 +262,8 @@ export const OPENCODE: AcpAgent = {
         env.OPENCODE_CONFIG_CONTENT = OPENCODE_PERMISSIONS;
         return { command: opencodeBinary(), args: ['acp'], env };
     },
-    modelLabel: (name, value) => {
-        // "OpenCode/Big Pickle" → "Big Pickle"; free Zen models carry a warning about training
-        const short = name.replace(/^OpenCode\//, '');
-        return value.startsWith('opencode/') ? t('acp.opencodeFree', { name: short }) : short;
-    },
+    // "OpenCode/Big Pickle" → "Big Pickle"; the hint about training is in the settings where OpenCode is turned on
+    modelLabel: (name) => name.replace(/^OpenCode\//, ''),
 };
 
 /** ACP agents per engine. */
@@ -299,7 +296,7 @@ export class AcpConnection extends RpcProcess {
                 protocolVersion: 1,
                 // The agent handles files and terminals itself
                 clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
-                clientInfo: { name: 'openfolk', title: 'OpenFolk', version: '0.8.0' },
+                clientInfo: { name: 'openfolk', title: 'OpenFolk', version: '1.0.0' },
             }),
             new Promise<never>((_, fail) => setTimeout(() => fail(new Error(t('acp.noAnswer', { name: this.agent.name, seconds: START_MS / 1000 }))), START_MS).unref()),
         ]);
@@ -405,6 +402,8 @@ export class AcpRun {
     private session: string | null = null;
     private access: ToolAccess | null = null;
     private models: ConfigOption | undefined;
+    /** The session's model before OpenFolk chose one: a job without a model of its own goes back to it. */
+    private defaultModel: string | undefined;
     private ownTools: string[] = [];
     /** New session: persona and rules go along with the first message. */
     private pendingInstructions: string | null = null;
@@ -472,6 +471,13 @@ export class AcpRun {
         this.z.done(error);
     }
 
+    /** The session's cost so far as the engine reports it; a turn reports what it added. */
+    private costSeen = -1;
+    private costTotal(amount: number): void {
+        if (this.costSeen >= 0 && amount > this.costSeen) this.z.usage?.({ costUsd: amount - this.costSeen });
+        this.costSeen = amount;
+    }
+
     private async ready(s: EngineStart): Promise<void> {
         if (this.v?.running && this.starting) return this.starting;
         this.close();
@@ -520,6 +526,7 @@ export class AcpRun {
             this.pendingInstructions = s.instructions;
         }
         this.models = modelOption(options);
+        if (this.models && this.defaultModel === undefined) this.defaultModel = String(this.models.currentValue);
         this.z.threadId(this.session);
         this.reportAccount();
     }
@@ -529,8 +536,12 @@ export class AcpRun {
         this.z.account({ plan: null, version: this.v?.version ?? '', model: current });
     }
 
-    /** Switches the model if the bot wants a specific one; undefined keeps the agent's default. */
-    private async setModel(model: string | undefined): Promise<void> {
+    /**
+     * Switches the model if the job wants a specific one; undefined is the agent's default, which a job takes again
+     * after one with a model of its own (a routine's).
+     */
+    private async setModel(wanted: string | undefined): Promise<void> {
+        const model = wanted ?? this.defaultModel;
         if (!model || !this.v || !this.session) return;
         if (!this.models) {
             this.z.notice(t('acp.noModelChoice', { name: this.agent.name }));
@@ -550,7 +561,7 @@ export class AcpRun {
 
     private notification(method: string, p: Params): void {
         if (method !== 'session/update' || this.loading || p.sessionId !== this.session) return;
-        const u = p.update as AcpToolCall & { sessionUpdate: string; content?: unknown; used?: number };
+        const u = p.update as AcpToolCall & { sessionUpdate: string; content?: unknown; used?: number; size?: number };
         switch (u.sessionUpdate) {
             case 'agent_message_chunk': {
                 const c = u.content as { type?: string; text?: string } | undefined;
@@ -570,9 +581,14 @@ export class AcpRun {
                 if (x.status === 'completed' || x.status === 'failed') this.toolDone(x);
                 break;
             }
-            case 'usage_update':
-                if (typeof u.used === 'number' && u.used > 0) this.z.context(u.used);
+            case 'usage_update': {
+                // `size`: the context window (ACP's UsageUpdate)
+                if (typeof u.used === 'number' && u.used > 0) this.z.context(u.used, typeof u.size === 'number' && u.size > 0 ? u.size : undefined);
+                // a cost only when the engine sends one in dollars; `amount` is the session's total so far
+                const cost = (u as { cost?: { amount?: unknown; currency?: unknown } }).cost;
+                if (cost && typeof cost.amount === 'number' && cost.currency === 'USD') this.costTotal(cost.amount);
                 break;
+            }
             default:
                 break;
         }

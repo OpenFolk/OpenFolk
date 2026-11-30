@@ -9,7 +9,7 @@ process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-acp-'));
 const { ACP_AGENTS, AcpRun, acpModels, acpTool, acpInput, ANTIGRAVITY, antigravityVersion, COPILOT, cursorVersion, OPENCODE, questionAnswers, choose } = await import('./acp.ts');
 const { handle, toolAccess } = await import('./mcp-http.ts');
 const { needsApproval } = await import('./policy.ts');
-const { engineOf, engineModelId, codexModelId, modelDisplayName, withoutVersion } = await import('../../shared/protocol.ts');
+const { engineOf, engineModelId, codexModelId, modelDisplayName, modelFullName, withoutVersion } = await import('../../shared/protocol.ts');
 type AcpAgent = import('./acp.ts').AcpAgent;
 type EngineTarget = import('./codex.ts').EngineTarget;
 type ToolCall = import('../../shared/protocol.ts').ToolCall;
@@ -31,6 +31,9 @@ const names: [string, string][] = [
 for (const [name, short] of names) check(`without version: ${name} -> ${short}`, withoutVersion(name) === short, withoutVersion(name));
 check('display name without version', modelDisplayName('default', [{ value: 'default', resolvedModel: 'claude-opus-5-5', displayName: 'Default' }, { value: 'opus', resolvedModel: 'claude-opus-5-5', displayName: 'Opus 5.5' }]) === 'Opus');
 check('display shows the model behind "cursor"', modelDisplayName('cursor', [{ value: 'cursor', resolvedModel: 'cursor:a', displayName: 'Cursor' }, { value: 'cursor:a', resolvedModel: 'cursor:a', displayName: 'A (Cursor)' }]) === 'A (Cursor)');
+check('full name of the model behind default, with provider and version', modelFullName('default', [{ value: 'default', resolvedModel: 'claude-opus-5-5', displayName: 'Default' }, { value: 'opus', resolvedModel: 'claude-opus-5-5', displayName: 'Opus 5.5' }]) === 'Claude Opus 5.5');
+check('full name of a Codex model, without the engine', modelFullName('codex', [{ value: 'codex', resolvedModel: 'codex:gpt-6.1-sol', displayName: 'Codex' }, { value: 'codex:gpt-6.1-sol', resolvedModel: 'codex:gpt-6.1-sol', displayName: 'GPT-6.1-Sol (Codex)' }]) === 'GPT-6.1 Sol');
+check('full name of an OpenCode model, without an older hint about training', modelFullName('opencode:opencode/deepseek-v4.1-flash-free', [{ value: 'opencode:opencode/deepseek-v4.1-flash-free', resolvedModel: 'opencode:opencode/deepseek-v4.1-flash-free', displayName: 'DeepSeek V4.1 Flash Free, gratis, Daten fürs Training (OpenCode)' }]) === 'DeepSeek V4.1 Flash Free (OpenCode)');
 
 // Newest version of the Cursor CLI
 {
@@ -109,14 +112,14 @@ check('models from the session option', models.map((m) => m.value).join() === 'c
 check('no models without a login', (await acpModels(agent({ FAKE_NOT_SIGNED_IN: '1' })).catch(() => 'error')) === 'error');
 check('no models without installation', (await acpModels({ ...agent(), command: () => { throw new Error('not installed'); } })).length === 0);
 
-interface Log { text: string; tools: ToolCall[]; results: string[]; done: (string | undefined)[]; notices: string[]; threads: string[]; account: string[]; context: number[]; approvals: { tool: string; input: Record<string, unknown> }[] }
+interface Log { text: string; tools: ToolCall[]; results: string[]; done: (string | undefined)[]; notices: string[]; threads: string[]; account: string[]; context: number[]; contextMax?: number; approvals: { tool: string; input: Record<string, unknown> }[] }
 const p: Log = { text: '', tools: [], results: [], done: [], notices: [], threads: [], account: [], context: [], approvals: [] };
 let answer: (tool: string) => Promise<unknown> = async () => ({ behavior: 'allow', updatedInput: {} });
 let doneSignal: (() => void) | null = null;
 const target: EngineTarget = {
     threadId: (id) => p.threads.push(id), account: (k) => p.account.push(`${k.version} ${k.model}`), limits: () => undefined, notice: (x) => p.notices.push(x),
     textStarts: () => { p.text += '\n\n'; }, delta: (x) => { p.text += x; },
-    tool: (c) => p.tools.push(c), toolResult: (id, ok, r) => p.results.push(`${id} ${ok} ${r}`), context: (n) => p.context.push(n),
+    tool: (c) => p.tools.push(c), toolResult: (id, ok, r) => p.results.push(`${id} ${ok} ${r}`), context: (n, max) => { p.context.push(n); p.contextMax = max; },
     done: (f) => { p.done.push(f); doneSignal?.(); },
     approval: async (tool, input, signal) => {
         p.approvals.push({ tool, input });
@@ -137,7 +140,7 @@ const job = async (run: InstanceType<typeof AcpRun>, text: string | Record<strin
     const run = new AcpRun(agent(), target);
     check('first message with instructions', (await job(run, 'hello')) === '[with instructions] Hello world' && p.done.at(-1) === undefined, p.text);
     check('session remembered, account reported', p.threads.at(-1) === 's-new' && p.account.at(-1) === '9.9 Auto', { t: p.threads, k: p.account });
-    check('context from usage_update', p.context.at(-1) === 1234);
+    check('context and its window from usage_update', p.context.at(-1) === 1234 && p.contextMax === 200000, p.contextMax);
     check('second message without instructions', (await job(run, 'hello')) === 'Hello world', p.text);
 
     answer = async () => ({ behavior: 'allow', updatedInput: {}, updatedPermissions: [{}] });
@@ -164,6 +167,8 @@ const job = async (run: InstanceType<typeof AcpRun>, text: string | Record<strin
     check('switch model', (await job(run, 'model', { model: 'gpt-x' })) === 'Model gpt-x' && p.account.at(-1) === '9.9 GPT X', { t: p.text, k: p.account.at(-1) });
     await job(run, 'model', { model: 'doesnotexist' });
     check('unknown model: notice, stays', !!p.notices.at(-1)?.includes('not available') && p.text === 'Model gpt-x', { h: p.notices.at(-1), t: p.text });
+    // after a job with a model of its own (a routine's), one without goes back to the session's first model
+    check('a job without a model: back to the default', (await job(run, 'model')) === 'Model auto' && p.account.at(-1) === '9.9 Auto', { t: p.text, k: p.account.at(-1) });
 
     check('image goes along', (await job(run, [{ type: 'text', text: 'image' }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'QQ==' } }])) === 'Image received');
 
@@ -254,7 +259,8 @@ const job = async (run: InstanceType<typeof AcpRun>, text: string | Record<strin
     const perm = JSON.parse(b.env.OPENCODE_CONFIG_CONTENT ?? '{}').permission ?? {};
     check('OpenCode asks before edits and commands', perm.edit === 'ask' && perm.bash === 'ask', perm);
     for (const k of ['GEMINI_API_KEY', 'AWS_ACCESS_KEY_ID', 'AGENT_TOKEN', 'OPENCODE_CONFIG', 'OPENFOLK_KEEP']) delete process.env[k];
-    check('free model labeled', OPENCODE.modelLabel!('OpenCode/Big Pickle', 'opencode/big-pickle').startsWith('Big Pickle') && OPENCODE.modelLabel!('OpenCode/Big Pickle', 'opencode/big-pickle') !== 'Big Pickle');
+    // the hint about training is in the settings, not in the name (decision of the user, 2026-11-28)
+    check('free model named without the provider prefix', OPENCODE.modelLabel!('OpenCode/Big Pickle', 'opencode/big-pickle') === 'Big Pickle');
     check('own provider without label', OPENCODE.modelLabel!('GPT 6', 'openai/gpt-6') === 'GPT 6');
     check('opencode is OpenCode, model id with slash', engineOf('opencode:opencode/big-pickle') === 'opencode' && engineModelId('opencode:opencode/big-pickle') === 'opencode/big-pickle' && ACP_AGENTS.opencode === OPENCODE);
 }

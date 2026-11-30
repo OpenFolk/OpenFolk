@@ -27,10 +27,10 @@ export default async function ({ start, check }) {
     const rows = () => p.evaluate(() => [...document.querySelectorAll('#chat-list li[data-chat]')].map((l) => l.dataset.chat));
 
     check('no person chat in the list before a message', !(await rows()).includes('p:kunde'), await rows());
-    await p.click('#btn-new');
-    const entries = await p.locator('#new-menu button').allTextContents();
-    check('"+" offers "Person"', entries.some((x) => x.includes('Person')), entries);
-    await p.locator('#new-menu button', { hasText: 'Person' }).click();
+    await p.click('#new-bar [data-new="menu"]');
+    const entries = await p.locator('#new-menu [data-new]').allTextContents();
+    check('the "+" menu offers "Person"', entries.includes('Person'), entries);
+    await p.click('#new-menu [data-new="person"]');
     const names = await p.locator('#new-menu button').allTextContents();
     check('… with the people this account can write to', names.some((x) => x.includes('Kunde Müller')), names);
     await p.locator('#new-menu button', { hasText: 'Kunde Müller' }).click();
@@ -78,13 +78,13 @@ export default async function ({ start, check }) {
     check('menu of a person chat: search, favorite, mute, delete; nothing of bots', menu.some((x) => /favorite/i.test(x)) && menu.some((x) => x.includes('Delete chat'))
         && !menu.some((x) => /session|Edit bot|conversation/i.test(x)), menu);
     // … and the folder of the list, as for bots: the chooser, a new folder from there
-    check('… a person chat goes into a folder too', menu.includes('Folder'), menu);
+    check('… a person chat goes into a folder too', menu.includes('Section'), menu);
     await p.evaluate(() => {
         document.getElementById('row-menu').hidden = true;
         state.categories = [{ id: 'personen', name: 'Personen', createdAt: '', updatedAt: '' }];
         openRowMenu('p:kunde', 50, 50);
     });
-    await p.locator('#row-menu button', { hasText: 'Folder' }).click();
+    await p.locator('#row-menu button', { hasText: 'Section' }).click();
     await h.wait(100);
     await p.locator('#row-menu button', { hasText: 'Personen' }).click();
     await h.wait(100);

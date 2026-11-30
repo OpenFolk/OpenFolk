@@ -26,7 +26,7 @@ export default async function ({ start, check }) {
 
     await p.evaluate(() => window.openInfo('pdf'));
     await h.wait(300);
-    check('info: arrow instead of the cross', (await shown('#info [data-page-back]')) && !(await shown('#info .panel-head [data-close]')));
+    check('info: arrow instead of the cross', (await shown('#info .panel-top [data-page-back]')) && !(await shown('#info .panel-head [data-close]')));
     await h.swipe(60, 400, 360, 400);
     check('swipe to the right closes the info', !(await shown('#info')));
     check('chat still open after the swipe', await shown('[data-el=composer]'));
@@ -48,13 +48,15 @@ export default async function ({ start, check }) {
     const info = await box('#info-panel');
     check('the header opens the bot\'s page over the full screen', info && info.x === 0 && info.width === 400 && info.height >= 850, info);
     const actions = (await p.locator('#info-actions button[data-action]').evaluateAll((bs) => bs.map((b) => b.dataset.action))).join(' ');
-    check('the page: model switch, open changes, the chat\'s entries', (await p.locator('#info-switches .model-switch .chip.on').count()) === 1
-        && h.sent.some((f) => f.type === 'git_changes' && f.botId === 'pdf') && (await p.locator('#info-git .git-repo').count()) === 1
-        && actions === 'conversation_new main_to_conversation search vscode edit duplicate favorite mute category delete'
+    check('the page: no model switch (the composer has it), the chat\'s entries', (await p.locator('#info-switches .model-switch').count()) === 0
+        && actions === 'main_to_conversation vscode duplicate package_export favorite mute category'
+        && (await p.evaluate(() => [...document.querySelectorAll('#info-panel > *')].pop()?.id)) === 'info-danger' && (await p.locator('#info-danger button[data-action="delete"]').count()) === 1
         && (await p.locator('#info-switches > button[data-action]').count()) === 0, actions);
-    await p.click('#info-actions button[data-action="search"]');
+    await p.click('#info [data-page-back]');
     await h.wait(200);
-    check('"Search in chat" leaves the page, the chat search is open', !(await shown('#info')) && (await shown('[data-el=chat-search]')) && (await p.evaluate(() => window.activePane().chatId)) === 'pdf');
+    await p.click('.pane:not([hidden]) [data-el=chat-find]');
+    await h.wait(200);
+    check('the search button in the head opens the chat search', (await shown('[data-el=chat-search]')) && (await p.evaluate(() => window.activePane().chatId)) === 'pdf');
     await p.click('[data-el=cs-close]');
 
     await p.setViewportSize({ width: 1200, height: 860 });
@@ -65,6 +67,6 @@ export default async function ({ start, check }) {
     await p.click('#editor [data-close]');
     await p.click('[data-el=chat-title]');
     await h.wait(200);
-    check('PC: the bot\'s page with the cross instead of the arrow', (await shown('#info .panel-head [data-close]')) && !(await shown('#info [data-page-back]')));
+    check('PC: the bot\'s page without the arrow (and without ×: a tap beside it closes it)', (await shown('#info-panel')) && !(await shown('#info .panel-top [data-page-back]')) && !(await shown('#info .panel-head [data-close]')));
     check('no page errors', h.errors.length === 0, h.errors);
 }

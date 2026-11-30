@@ -32,6 +32,16 @@ check('marker for a fast restart set', fs.existsSync(path.join(process.env.DATA_
 
 clearInterval(timer);
 
+// "Restart now": no waiting for the working bots
+exited = null;
+busy = true;
+const timerNow = watchRestart(() => busy, (reason) => { exited = reason; });
+requestRestart('Test', true);
+await wait(2500);
+check('now: restarts although a bot is working', exited === 'Test, at once');
+check('now: request removed', !fs.existsSync(path.join(process.env.DATA_DIR!, 'restart.request')));
+clearInterval(timerNow);
+
 // Backend code changed since the start
 const { changedSince } = await import('./restart.ts');
 const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-code-'));

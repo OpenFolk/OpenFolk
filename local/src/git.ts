@@ -23,7 +23,7 @@ export function git(cwd: string, args: string[], timeout = 15000, env?: NodeJS.P
     });
 }
 
-function subRepos(start: string): string[] {
+export function subRepos(start: string): string[] {
     const r: string[] = [];
     const walk = (dir: string, depth: number) => {
         if (depth > MAX_DEPTH || r.length >= MAX_REPOS) return;

@@ -83,6 +83,19 @@ export default async function ({ start, check }) {
     await p.selectOption('#settings-bot-approval', 'write');
     await h.wait(100);
     check('approvals for new bots: saved with the shared settings', h.sent.some((f) => f.type === 'settings_save' && f.settings.botApproval === 'write'));
+    // explain mode: off until the backend reports it on, a tick goes to every machine that is awake
+    check('explain mode: off until switched on, next to the approvals', !(await p.isChecked('#settings-explain'))
+        && await p.evaluate(() => document.getElementById('settings-explain').closest('label').previousElementSibling.querySelector('select')?.id === 'settings-bot-approval'));
+    await p.click('#settings-explain');
+    await h.wait(100);
+    const explainSaves = h.sent.filter((f) => f.type === 'settings_save' && f.settings.explain === true).map((f) => f.machine).sort();
+    check('explain mode on: to every machine that is awake', explainSaves.join() === 'desk,workstation', explainSaves);
+    await h.push({ type: 'settings', machine: 'desk', settings: { language: 'en', avatarModel: 'gpt-image-1', gitAutoPull: false, explain: true, apiKeys: { gemini: true, openai: false }, updatedAt: '2026-10-18T10:00:30Z' } });
+    await h.wait(100);
+    check('explain mode shown as the backend reports it', await p.isChecked('#settings-explain'));
+    await p.click('#settings-explain');
+    await h.wait(100);
+    check('explain mode off again: sent as false', h.sent.some((f) => f.type === 'settings_save' && f.settings.explain === false));
     await p.click('#settings-ai-add');
     check('add: the form opens in the settings dialog, with its own buttons', await p.isVisible('#settings-dialog') && await p.isHidden('#settings-dialog-actions')
         && await p.evaluate(() => document.getElementById('settings-ai-form').parentElement.id === 'settings-dialog-body'));

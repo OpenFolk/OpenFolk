@@ -18,7 +18,7 @@ export default async function ({ start, check }) {
         && (await p.locator('#settings .settings-close-row').count()) === 0);
     const head = await p.locator('#settings .settings-bar').boundingBox();
     const block = await p.locator('#settings-bots').boundingBox();
-    check('the content starts at the left under the head, like the status page', head && block && Math.round(block.x - head.x) === 16 && block.width <= 640, { head, block });
+    check('the content starts at the left under the head, like the status page', head && block && Math.round(block.x - head.x) === 16 && Math.round(block.x + block.width) === Math.round(head.x + head.width) - 16, { head, block });
     const list = await p.locator('.sidebar').boundingBox();
     const page = await p.locator('#settings').boundingBox();
     check('one pane fits: the settings take it', list && page && Math.round(page.x) === Math.round(list.x + list.width)
@@ -49,7 +49,6 @@ export default async function ({ start, check }) {
     const left = await p.locator('#settings').boundingBox();
     check('two panes fit: the settings on the left, the chat gives way', (await shownPanes()) === 0 && side && left && Math.round(left.x) === Math.round(side.x + side.width)
         && Math.round(left.x + left.width) === Math.round(side.x + side.width + (1900 - side.width - side.x * 2)), { side, left });
-    check('no + strip next to them', !(await p.isVisible('#pane-add')));
     // A form of the settings: the pane to their right, the settings keep the left
     await p.click('#settings-ai-add');
     await h.wait(200);
@@ -69,7 +68,6 @@ export default async function ({ start, check }) {
     await h.wait(200);
     check('a chat from the list closes the settings and the form, the chat is back', !(await p.isVisible('#settings')) && !(await p.isVisible('#settings-dialog'))
         && (await shownPanes()) === 1 && (await p.textContent('.pane:not([hidden]) [data-el=chat-name]')).includes('Anna'));
-    check('… the + strip too', await p.isVisible('#pane-add'));
     await p.click('[data-tab=settings]');
     await h.wait(200);
 
@@ -88,7 +86,7 @@ export default async function ({ start, check }) {
     }
     check('narrow: over the whole screen', narrow && narrow.x === 0 && narrow.width === 400
         && await p.evaluate(() => getComputedStyle(document.getElementById('settings')).position === 'fixed'), narrow);
-    check('narrow: the head with the arrow back instead of the X', await p.isVisible('#settings .settings-bar .page-back') && !(await p.isVisible('#settings .settings-bar .pane-close')));
+    check('narrow: a tab of its own, neither arrow back nor X', !(await p.isVisible('#settings .settings-bar .page-back')) && !(await p.isVisible('#settings .settings-bar .pane-close')));
     check('narrow: a tab like the others, no slide-in', await p.evaluate(() => getComputedStyle(document.getElementById('settings')).animationName === 'none'));
     const before = await p.locator('#settings').boundingBox();
     await h.swipe(20, 400, 200, 400, 8, 20);

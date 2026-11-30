@@ -1,5 +1,7 @@
 // The vault: credentials for the bots' work (API tokens, passwords of services), kept per account and managed by
-// admins only. A bot sees the entries it may use as environment variables of its engine process; the system prompt
+// admins only. An entry is a login as in a password manager: a title, a website with its logo and fields (a user name, a
+// password, more as needed), each field an environment variable. Entries from before are one field, `name` and `value`;
+// those two always mirror the entry's main secret field, so older apps and backends keep working with it. A bot sees the entries it may use as environment variables of its engine process; the system prompt
 // names them. The values never go to a browser (write-only, like the API keys), and whatever a bot or a tool prints
 // passes `redact()` before it reaches the history, the app, a push text or another machine.
 //
@@ -11,10 +13,42 @@ import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from 'node:
 import fs from 'node:fs';
 import { e2eEnabled, parseKey } from './e2e.ts';
 import { t } from './i18n.ts';
+import { loadMissions, TERMINAL } from './missions.ts';
 import { accountPath, currentAccount, dataPath, PRIVATE, readJson, secureDataDir, setTombstone, writeJson } from './store.ts';
-import { VAULT_ENTRIES_MAX, VAULT_NAME, VAULT_NOTE_MAX, VAULT_VALUE_MAX, VAULT_VALUE_MIN, type Snapshot, type VaultEntryInput, type VaultEntryView } from '../../shared/protocol.ts';
+import { folderEnv, folderSecrets, resetFolderVaultCache } from './vault-folder.ts';
+import {
+    VAULT_ENTRIES_MAX, VAULT_FIELDS_MAX, VAULT_LABEL_MAX, VAULT_NAME, VAULT_NOTE_MAX, VAULT_TITLE_MAX, VAULT_URL_MAX, VAULT_VALUE_MAX, VAULT_VALUE_MIN,
+    type Mission, type Snapshot, type VaultEntryInput, type VaultEntryView, type VaultFieldInput,
+} from '../../shared/protocol.ts';
 
-export type VaultEntry = VaultEntryView & { value: string };
+/** A field with its value, as stored. */
+export interface VaultField {
+    id: string;
+    label: string;
+    name: string;
+    value: string;
+    secret: boolean;
+}
+export type VaultEntry = Omit<VaultEntryView, 'fields'> & { value: string; fields?: VaultField[] };
+
+/**
+ * Every field of an entry; an entry from before is its one field, a secret. The main field's value lives in `value`
+ * only, not in `fields`: an older backend that gets the vault by sync shows `fields` to the app as they are.
+ */
+export function fieldsOf(e: Pick<VaultEntry, 'name' | 'value' | 'fields'>): VaultField[] {
+    if (!e.fields?.length) return [{ id: 'main', label: '', name: e.name, value: e.value, secret: true }];
+    return e.fields.map((f) => (f.name === e.name && f.secret && !f.value ? { ...f, value: e.value } : f));
+}
+
+/** The environment variables of an entry. */
+export function entryNames(e: Pick<VaultEntry, 'name' | 'value' | 'fields'>): string[] {
+    return fieldsOf(e).map((f) => f.name);
+}
+
+/** The entry that has a field of this name. */
+export function findByName(name: string): VaultEntry | undefined {
+    return vaultEntries().find((e) => fieldsOf(e).some((f) => f.name === name));
+}
 type Stored = NonNullable<Snapshot['vault']>;
 /** The file: the entries as one encrypted blob. */
 interface VaultFile {
@@ -134,13 +168,16 @@ export function vaultEntries(): VaultEntry[] {
     return stored().entries;
 }
 
-/** What a browser gets: everything but the values. */
+/** What a browser gets: everything but the secret values. */
 export function vaultViews(): VaultEntryView[] {
-    return vaultEntries().map(({ value: _v, ...view }) => view);
+    return vaultEntries().map(({ value: _v, fields, ...view }) => ({
+        ...view,
+        ...(fields?.length ? { fields: fields.map(({ value, ...f }) => (f.secret ? f : { ...f, value })) } : {}),
+    }));
 }
 
 export class VaultError extends Error {
-    readonly code: 'name' | 'reserved' | 'taken' | 'value' | 'note' | 'full' | 'missing';
+    readonly code: 'name' | 'reserved' | 'taken' | 'value' | 'note' | 'full' | 'missing' | 'url' | 'fields';
     constructor(code: VaultError['code']) {
         super(`vault: ${code}`);
         this.code = code;
@@ -152,27 +189,100 @@ export function vaultErrorText(e: VaultError): string {
     return e.code === 'value' ? t('vault.value', { min: String(VAULT_VALUE_MIN), max: String(VAULT_VALUE_MAX) }) : t(`vault.${e.code}`);
 }
 
-/** Creates or changes an entry; throws a VaultError with the reason when the input is not acceptable. */
-export function saveVaultEntry(input: VaultEntryInput): VaultEntry {
-    const name = input.name.trim().toUpperCase();
+/** A website as typed: https added when missing; '' for none. Throws for anything that is no http(s) address. */
+function cleanUrl(url: string | undefined): string {
+    const u = (url ?? '').trim();
+    if (!u) return '';
+    try {
+        const parsed = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(u) ? u : `https://${u}`);
+        if (!/^https?:$/.test(parsed.protocol) || !parsed.hostname.includes('.')) throw new Error('scheme');
+        return parsed.toString().slice(0, VAULT_URL_MAX);
+    } catch {
+        throw new VaultError('url');
+    }
+}
+
+/** A field checked: its name a free variable, a secret long enough to be blacked out, any value within bounds. */
+function checkField(f: VaultField): VaultField {
+    const name = f.name.trim().toUpperCase();
     const problem = nameProblem(name);
     if (problem) throw new VaultError(problem === 'shape' ? 'name' : 'reserved');
+    const min = f.secret ? VAULT_VALUE_MIN : 1;
+    if (typeof f.value !== 'string' || f.value.length < min || f.value.length > VAULT_VALUE_MAX) throw new VaultError('value');
+    return { id: f.id || randomUUID().slice(0, 8), label: f.label.trim().slice(0, VAULT_LABEL_MAX), name, value: f.value, secret: f.secret };
+}
+
+/**
+ * Creates or changes an entry; throws a VaultError with the reason when the input is not acceptable. `origin`: the bot
+ * and source of vault_add, set by the backend only; otherwise an entry keeps the origin it has.
+ */
+export function saveVaultEntry(input: VaultEntryInput, origin?: { by: string; source?: string }): VaultEntry {
     const note = input.note.trim();
     if (note.length > VAULT_NOTE_MAX) throw new VaultError('note');
     const entries = [...vaultEntries()];
     const at = input.id ? entries.findIndex((e) => e.id === input.id) : -1;
     if (input.id && at < 0) throw new VaultError('missing');
-    if (entries.some((e, i) => i !== at && e.name === name)) throw new VaultError('taken');
-    const value = input.value === undefined ? entries[at]?.value : input.value;
-    if (value === undefined || value.length < VAULT_VALUE_MIN || value.length > VAULT_VALUE_MAX) throw new VaultError('value');
+    const old = at < 0 ? undefined : entries[at];
+    const before = old ? fieldsOf(old) : [];
+    let fields: VaultField[];
+    if (input.fields) {
+        // the entry is these fields; a value left out keeps the field's stored one (same id)
+        fields = input.fields.map((f: VaultFieldInput) => checkField({
+            id: f.id, label: f.label, name: f.name, secret: f.secret,
+            value: f.value ?? before.find((b) => b.id === f.id)?.value ?? '',
+        }));
+    } else {
+        // one field: the one of that name, else the main one (an older app, vault_add)
+        const name = input.name.trim().toUpperCase();
+        const main = before.find((f) => f.name === name) ?? before.find((f) => f.secret) ?? before[0];
+        const value = input.value ?? main?.value;
+        const changed = checkField({ id: main?.id ?? 'main', label: main?.label ?? '', name, secret: main?.secret ?? true, value: value ?? '' });
+        fields = main ? before.map((f) => (f === main ? changed : f)) : [changed];
+    }
+    if (!fields.length || fields.length > VAULT_FIELDS_MAX) throw new VaultError('fields');
+    const names = fields.map((f) => f.name);
+    if (new Set(names).size !== names.length) throw new VaultError('taken');
+    if (entries.some((e, i) => i !== at && fieldsOf(e).some((f) => names.includes(f.name)))) throw new VaultError('taken');
     if (at < 0 && entries.length >= VAULT_ENTRIES_MAX) throw new VaultError('full');
+    const url = input.url === undefined ? old?.url ?? '' : cleanUrl(input.url);
+    const title = (input.title === undefined ? old?.title ?? '' : input.title.trim()).slice(0, VAULT_TITLE_MAX);
+    // the logo belongs to the website: kept while it stays, fetched anew when it changes (fetchVaultIcon)
+    const icon = url && url === old?.url ? old?.icon : undefined;
+    const main = fields.find((f) => f.secret) ?? fields[0];
     const now = new Date().toISOString();
     const bots = input.bots === null ? null : [...new Set(input.bots.filter((b) => typeof b === 'string' && b))];
-    const entry: VaultEntry = { id: at < 0 ? randomUUID().slice(0, 12) : entries[at].id, name, note, bots, value, createdAt: at < 0 ? now : entries[at].createdAt, updatedAt: now };
+    const missions = input.missions === undefined ? old?.missions ?? [] : [...new Set(input.missions.filter((m) => typeof m === 'string' && m))];
+    // An entry of one plain secret stays in the shape from before, which every backend and app reads
+    const plain = fields.length === 1 && fields[0].secret && !fields[0].label && !title && !url;
+    const entry: VaultEntry = {
+        id: old?.id ?? randomUUID().slice(0, 12), name: main.name, note, bots, ...(missions.length ? { missions } : {}),
+        ...(title ? { title } : {}), ...(url ? { url } : {}), ...(icon ? { icon } : {}),
+        ...originOf(origin ?? old),
+        value: main.value,
+        ...(plain ? {} : { fields: fields.map((f) => (f === main && f.secret ? { ...f, value: '' } : f)) }),
+        ...(input.gate ?? old?.gate ? { gate: input.gate ?? old?.gate } : {}),
+        createdAt: old?.createdAt ?? now, updatedAt: now,
+    };
     if (at < 0) entries.push(entry);
     else entries[at] = entry;
     store(entries, now);
     return entry;
+}
+
+/** The logo of an entry's website, fetched after a save; kept only while the entry still has that website. */
+export function setVaultIcon(id: string, url: string, icon: string): boolean {
+    const entries = [...vaultEntries()];
+    const at = entries.findIndex((e) => e.id === id);
+    if (at < 0 || entries[at].url !== url || entries[at].icon === icon) return false;
+    const now = new Date().toISOString();
+    entries[at] = { ...entries[at], icon, updatedAt: now };
+    store(entries, now);
+    return true;
+}
+
+/** The origin fields of an entry, without empty ones. */
+function originOf(o: { by?: string; source?: string } | undefined): Pick<VaultEntry, 'by' | 'source'> {
+    return { ...(o?.by ? { by: o.by } : {}), ...(o?.source ? { source: o.source.slice(0, 200) } : {}) };
 }
 
 /** Deletes an entry; a tombstone keeps another machine from bringing it back. True = there was one. */
@@ -186,30 +296,66 @@ export function deleteVaultEntry(id: string): boolean {
 
 // ---- For the bots
 
-/** The entries a bot may use: those for every bot, and those naming it. */
+/** Whether an entry belongs to a mission: named on the entry, or attached by the mission before that (Mission.vault). */
+export function ofMission(e: Pick<VaultEntry, 'id' | 'missions'>, m: Pick<Mission, 'id' | 'vault'>): boolean {
+    return !!e.missions?.includes(m.id) || !!m.vault?.includes(e.id);
+}
+
+/** The entries of a mission. */
+export function missionEntries(m: Pick<Mission, 'id' | 'vault'>): VaultEntry[] {
+    return vaultEntries().filter((e) => ofMission(e, m));
+}
+
+/**
+ * The mission's settings set its entries: each entry named gets the mission, every other loses it, in one write.
+ * True if something changed.
+ */
+export function setMissionEntries(missionId: string, ids: string[]): boolean {
+    const wanted = new Set(ids);
+    let changed = false;
+    const now = new Date().toISOString();
+    const entries = vaultEntries().map((e) => {
+        const has = !!e.missions?.includes(missionId);
+        if (has === wanted.has(e.id)) return e;
+        changed = true;
+        const missions = has ? (e.missions ?? []).filter((x) => x !== missionId) : [...(e.missions ?? []), missionId];
+        const { missions: _old, ...rest } = e;
+        return { ...rest, ...(missions.length ? { missions } : {}), updatedAt: now };
+    });
+    if (changed) store(entries, now);
+    return changed;
+}
+
+/** The entries a bot may use: those for every bot, those naming it, and those of a mission it is in the team of. */
 export function vaultFor(botId: string): VaultEntry[] {
-    return vaultEntries().filter((e) => e.bots === null || e.bots.includes(botId));
+    const mine = loadMissions().filter((m) => !TERMINAL.has(m.status) && (m.supervisor === botId || m.team.some((x) => x.botId === botId)));
+    // the token of a hosting target goes to no bot, only the gate uses it
+    return vaultEntries().filter((e) => !e.gate && (e.bots === null || e.bots.includes(botId) || mine.some((m) => ofMission(e, m))));
 }
 
-/** The environment a bot's engine process gets on top of its own. */
-export function vaultEnv(botId: string): Record<string, string> {
-    return Object.fromEntries(vaultFor(botId).map((e) => [e.name, e.value]));
+/**
+ * The environment a bot's engine process gets on top of its own: every field of its entries and, with its folder, the
+ * variables of the folder's .env, which win over an entry of the same name (they belong to the project).
+ */
+export function vaultEnv(botId: string, folder = ''): Record<string, string> {
+    return { ...Object.fromEntries(vaultFor(botId).flatMap((e) => fieldsOf(e).map((f) => [f.name, f.value]))), ...folderEnv(folder) };
 }
 
-/** The names for the system prompt, sorted. */
-export function vaultNames(botId: string): string[] {
-    return vaultFor(botId).map((e) => e.name).sort();
+/** The names for the system prompt, sorted, those of the folder's .env included. */
+export function vaultNames(botId: string, folder = ''): string[] {
+    return [...new Set([...vaultFor(botId).flatMap(entryNames), ...Object.keys(folderEnv(folder))])].sort();
 }
 
 type Redactor = (text: string) => string;
 const same: Redactor = (text) => text;
-const redactors = new Map<string, { version: number; redact: Redactor }>();
+const redactors = new Map<string, { version: string; redact: Redactor }>();
 
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
- * Replaces every value of the account's vault by `[vault:NAME]`, longest first so a value that contains another is
- * taken whole. Every entry counts, not only the bot's: a value must not appear in any chat, whoever leaked it.
+ * Replaces every secret value of the account's vault by `[vault:NAME]`, longest first so a value that contains another
+ * is taken whole. Every entry counts, not only the bot's: a value must not appear in any chat, whoever leaked it. A
+ * field that is no secret (a user name) stays readable. The secrets of the bots' .env files count as well.
  */
 export function redact(text: string): string {
     return redactor()(text);
@@ -219,15 +365,18 @@ export function redact(text: string): string {
 export function redactor(): Redactor {
     const account = currentAccount();
     const hit = redactors.get(account);
-    if (hit && hit.version === version) return hit.redact;
-    const entries = [...vaultEntries()].sort((a, b) => b.value.length - a.value.length);
+    const folders = folderSecrets();
+    const now = `${version}/${folders.version}`;
+    if (hit && hit.version === now) return hit.redact;
+    const secrets = [...vaultEntries().flatMap(fieldsOf).filter((f) => f.secret && f.value.length >= VAULT_VALUE_MIN), ...folders.secrets]
+        .sort((a, b) => b.value.length - a.value.length);
     let fn = same;
-    if (entries.length) {
-        const re = new RegExp(entries.map((e) => escapeRegExp(e.value)).join('|'), 'g');
-        const byValue = new Map(entries.map((e) => [e.value, e.name]));
+    if (secrets.length) {
+        const re = new RegExp(secrets.map((f) => escapeRegExp(f.value)).join('|'), 'g');
+        const byValue = new Map(secrets.map((f) => [f.value, f.name]));
         fn = (text) => (text ? text.replace(re, (v) => `[vault:${byValue.get(v) ?? '?'}]`) : text);
     }
-    redactors.set(account, { version, redact: fn });
+    redactors.set(account, { version: now, redact: fn });
     return fn;
 }
 
@@ -251,7 +400,7 @@ export function mergeVault(other: Stored | undefined, dead: Record<string, strin
     const map = new Map(own.entries.map((e) => [e.id, e]));
     let changed = false;
     for (const f of Array.isArray(other?.entries) ? other.entries : []) {
-        if (!isEntry(f) || nameProblem(f.name)) continue;
+        if (!isEntry(f) || fieldsOf(f).some((x) => typeof x?.name !== 'string' || typeof x.value !== 'string' || nameProblem(x.name))) continue;
         const tomb = dead[`vault:${f.id}`];
         if (tomb && tomb >= (f.updatedAt ?? '')) continue;
         const mine = map.get(f.id);
@@ -276,6 +425,7 @@ export function mergeVault(other: Stored | undefined, dead: Record<string, strin
 export function resetVaultCache(): void {
     cache.clear();
     redactors.clear();
+    resetFolderVaultCache();
     KEY = null;
     version++;
 }

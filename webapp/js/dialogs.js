@@ -108,11 +108,11 @@ export async function alertDialog(message) {
 }
 
 /**
- * The "danger zone" for something that cannot be brought back: a warning with what goes, an optional name to type
- * and a red button named after the action that stays disabled until the name matches exactly.
- * @param {{ title: string, items: string[], notes?: string[], name?: string, action: string,
+ * The "danger zone" for something that cannot be brought back: a warning with what goes and a red button named after
+ * the action. No name to type (decision of the user, 2026-11-28): the warning and the red button are enough.
+ * @param {{ title: string, items: string[], notes?: string[], action: string,
  *   option?: { label: string, hint?: string, disabled?: boolean, checked?: boolean } }} o `items`: what is
- *   deleted; `notes`: what stays, or other hints; `name`: what to type to confirm (none for a smaller loss);
+ *   deleted; `notes`: what stays, or other hints;
  *   `option`: a box to tick for something more to delete, its state is written back into `checked`
  * @returns {Promise<boolean>}
  */
@@ -145,24 +145,8 @@ export function dangerDialog(o) {
         const go = node('button', 'primary danger', o.action);
         go.type = 'submit';
         form.append(node('h2', '', o.title), zone);
-        /** @type {HTMLElement} */
-        let focus = go;
-        if (o.name) {
-            const label = node('label');
-            const name = node('strong', 'danger-name', o.name);
-            label.append(node('span', '', t('danger.typeName')), name);
-            const field = document.createElement('input');
-            field.autocomplete = 'off';
-            field.spellcheck = false;
-            field.setAttribute('aria-label', t('danger.typeName') + ' ' + o.name);
-            go.disabled = true;
-            field.addEventListener('input', () => { go.disabled = field.value.trim() !== o.name; });
-            label.append(field);
-            form.append(label);
-            focus = field;
-        }
         form.append(actions(cancel, go));
-        return focus;
+        return go;
     });
 }
 

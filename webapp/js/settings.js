@@ -17,6 +17,11 @@ import { dictationOn } from './voice.js';
 import { RELEASES, VERSION } from './release.js';
 import { alertDialog, confirmDialog } from './dialogs.js';
 import { renderVault } from './vault.js';
+import { loadUsage } from './usage.js';
+import { loadHosting } from './hosting.js';
+import { renderPlanMeterChoice } from './list.js';
+import { explainChanged } from './explain.js';
+import { terminalSettingsChanged } from './terminal.js';
 
 // ================================================================ Settings
 
@@ -59,6 +64,7 @@ export function openSettings() {
     // Only an iPhone or iPad in a Safari tab needs the notes on the home screen app
     for (const note of el.settings.querySelectorAll('.ios-hint')) /** @type {HTMLElement} */ (note).hidden = !iosBrowserTab();
     renderBubbleChoice();
+    renderPlanMeterChoice();
     el.settingsTheme.value = storage.get(THEME_KEY) || 'auto';
     el.settingsAutoRead.checked = autoReadOn();
     el.settingsDictation.checked = dictationOn();
@@ -70,11 +76,77 @@ export function openSettings() {
     renderMachineJoin(null);
     renderSettings();
     renderVault();
+    loadUsage();
+    loadHosting();
     loadPushSettings();
     loadDevices();
     loadAccounts();
+    jumpedTo = null;
     el.settings.hidden = false;
     layoutPanes();
+}
+
+// ---------------------------------------------------------------- Tabs: anchors to the blocks
+
+/** The headings of the blocks this device shows; the tabs and the palette's hits lead to them. */
+export function settingsHeadings() {
+    return /** @type {HTMLElement[]} */ ([...el.settings.querySelectorAll('.dialog h3')])
+        .filter((h) => !h.parentElement.closest('[hidden]:not(#settings)'));
+}
+
+/** The headings behind the tabs, in their order. */
+let tabHeads = [];
+/** The block a tab jumped to: marked until the user scrolls, because a short last block never reaches the top. */
+let jumpedTo = null;
+let tabsFrame = 0;
+
+/** Tabs for the blocks shown right now; blocks appear and go with the answers of the backends and the relay. */
+function renderSettingsTabs() {
+    tabsFrame = 0;
+    if (el.settings.hidden) return;
+    const heads = settingsHeadings();
+    const same = heads.length === tabHeads.length && heads.every((h, i) => h === tabHeads[i] && h.textContent === el.settingsTabs.children[i]?.textContent);
+    if (!same) {
+        tabHeads = heads;
+        el.settingsTabs.replaceChildren(...heads.map((h) => {
+            const b = node('button', 'conv-tab', h.textContent);
+            b.type = 'button';
+            b.addEventListener('click', () => {
+                jumpedTo = h;
+                h.scrollIntoView({ block: 'start' });
+                markSettingsTab();
+            });
+            return b;
+        }));
+    }
+    markSettingsTab();
+}
+
+/** Marks the tab of the block at the top, at the end of the page the last one; keeps it in sight in the tab row. */
+function markSettingsTab() {
+    const box = /** @type {HTMLElement} */ (el.settings.querySelector('.dialog'));
+    const top = box.getBoundingClientRect().top;
+    let on = tabHeads[0];
+    if (jumpedTo && tabHeads.includes(jumpedTo)) on = jumpedTo;
+    else if (box.scrollTop + box.clientHeight >= box.scrollHeight - 2) on = tabHeads.at(-1);
+    else for (const h of tabHeads) if (h.getBoundingClientRect().top - top <= 48) on = h;
+    const row = el.settingsTabs;
+    tabHeads.forEach((h, i) => {
+        const b = /** @type {HTMLElement} */ (row.children[i]);
+        b.classList.toggle('on', h === on);
+        if (h !== on) return;
+        if (b.offsetLeft < row.scrollLeft || b.offsetLeft + b.offsetWidth > row.scrollLeft + row.clientWidth) row.scrollLeft = b.offsetLeft - (row.clientWidth - b.offsetWidth) / 2;
+    });
+}
+
+/** Once at the start: the tabs follow the blocks shown and the scrolling. */
+export function watchSettingsTabs() {
+    const later = () => { tabsFrame ||= requestAnimationFrame(renderSettingsTabs); };
+    new MutationObserver(later).observe(el.settings, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden'] });
+    const box = /** @type {HTMLElement} */ (el.settings.querySelector('.dialog'));
+    box.addEventListener('scroll', () => { if (!tabsFrame) tabsFrame = requestAnimationFrame(() => { tabsFrame = 0; markSettingsTab(); }); }, { passive: true });
+    // the user scrolls by hand: the block at the top counts again
+    for (const type of ['wheel', 'touchstart', 'pointerdown', 'keydown']) box.addEventListener(type, () => { jumpedTo = null; }, { passive: true });
 }
 
 /** The settings, scrolled to one of their blocks (notifications, devices, accounts). */
@@ -83,13 +155,19 @@ export function openSettingsAt(block) {
     block.scrollIntoView({ block: 'start' });
 }
 
-/** The settings of one machine, opened at "Pushing with git" (a clone that lacked credentials leads here). */
-export function openGitSettings(host) {
+/** The settings of one machine, opened at one of its blocks. */
+function openMachineSettingsAt(host, selector) {
     openMachines.add(host);
     openSettings();
-    const git = el.settingsMachines.querySelector(`details.settings-machine[data-host="${CSS.escape(host)}"] .settings-git`);
-    (git || el.settingsMachines).scrollIntoView({ block: 'start' });
+    const at = el.settingsMachines.querySelector(`details.settings-machine[data-host="${CSS.escape(host)}"] ${selector}`);
+    (at || el.settingsMachines).scrollIntoView({ block: 'start' });
 }
+
+/** At "Pushing with git" (a clone that lacked credentials leads here). */
+export const openGitSettings = (host) => openMachineSettingsAt(host, '.settings-git');
+
+/** At the voice setup (the microphone of a bot whose machine cannot transcribe leads here, #75). */
+export const openVoiceSettings = (host) => openMachineSettingsAt(host, '.settings-voice-setup');
 
 /** The devices block: the list, the end-to-end key and the second factor, fresh from the relay. */
 function loadDevices() {
@@ -156,9 +234,24 @@ export function renderSettings() {
         if (ms) li.appendChild(machineForm(h, ms));
         el.settingsMachines.appendChild(li);
     }
+    renderAgents(hosts);
     renderSharedSettings();
     renderRelayClaim();
     renderAbout();
+}
+
+/** The coding agents of every machine that is awake, first in "AI services"; the machine's name only with several. */
+function renderAgents(hosts) {
+    const awake = hosts.filter((h) => state.online.includes(h) && state.machineSettings[h]);
+    el.settingsAgents.replaceChildren();
+    if (!awake.length) el.settingsAgents.appendChild(node('p', 'hint', t('ai.agentsAsleep')));
+    for (const h of awake) {
+        const box = node('div', 'settings-agents-machine');
+        box.dataset.host = h;
+        if (awake.length > 1) box.appendChild(node('strong', 'settings-agents-name', upper(h)));
+        providersForm(h, state.machineSettings[h], box);
+        el.settingsAgents.appendChild(box);
+    }
 }
 
 /**
@@ -534,7 +627,6 @@ function providersForm(host, ms, details) {
     const choice = Array.isArray(s.disabledEngines) && Boolean(ms.engineKeys);
     const off = choice ? s.disabledEngines : [];
     const statuses = (state.setupPerMachine[host] || {}).engines || {};
-    details.appendChild(node('h4', '', t('settings.providers')));
     if (choice && off.length === ENGINES.length) details.appendChild(node('p', 'hint', t('settings.providersNone')));
     for (const engine of choice ? ENGINES : ['claude']) {
         const on = !off.includes(engine);
@@ -557,6 +649,7 @@ function providersForm(host, ms, details) {
         part.appendChild(node('span', 'settings-hint', t(status === 'ready' ? 'settings.engineReady' : status === 'sign_in' ? 'settings.engineSignIn'
             : status === 'missing' ? 'settings.engineMissing' : 'settings.engineChecking')));
         if (engine === 'opencode') {
+            part.appendChild(node('p', 'hint', t('settings.opencodeTraining')));
             details.appendChild(part);
             continue;
         }
@@ -601,7 +694,7 @@ function providersForm(host, ms, details) {
     }
 }
 
-/** The AI providers, shutting down, handing chats over, the git token and voice messages of one machine. */
+/** Shutting down, handing chats over, the git token and voice messages of one machine; its coding agents are on top (renderAgents). */
 function machineForm(host, ms) {
     const s = ms.settings;
     const set = (patch) => sendMachine(host, patch);
@@ -610,8 +703,6 @@ function machineForm(host, ms) {
     details.open = openMachines.has(host);
     details.addEventListener('toggle', () => { if (details.open) openMachines.add(host); else openMachines.delete(host); });
     details.appendChild(node('summary', '', t('settings.machineMore')));
-
-    providersForm(host, ms, details);
 
     // Older backends do not know the folder for bots. The allowed folders are only shown: they change at the machine
     // itself (the desktop app's tray, ALLOWED_ROOTS), the default folder for new bots is one inside them (#62).
@@ -730,15 +821,51 @@ export function renderSharedSettings() {
     const asleep = !state.online.length;
     el.settingsBotsAsleep.hidden = !asleep;
     el.settingsAiAsleep.hidden = !asleep;
-    for (const c of [el.settingsAvatarModel, el.settingsReadAloud, el.settingsVoiceLanguage, el.settingsBotApproval, el.settingsPushPreview, el.settingsGitPull]) c.disabled = asleep;
+    for (const c of [el.settingsAvatarModel, el.settingsReadAloud, el.settingsVoiceLanguage, el.settingsSpeechTerms, el.settingsBotApproval, el.settingsExplain, el.settingsPushPreview, el.settingsGitPull]) c.disabled = asleep;
     el.settingsAvatarModel.value = s.avatarModel || 'gemini-3.1-flash-image';
     el.settingsReadAloud.value = s.readAloud || 'auto';
     el.settingsTalkMode.value = s.talkMode || 'app';
     el.settingsVoiceLanguage.value = s.voiceLanguage || '';
+    // the start list until the user keeps one of their own (local/src/speech-terms.ts); not while typing in it
+    if (document.activeElement !== el.settingsSpeechTerms) el.settingsSpeechTerms.value = (s.speechTerms || SPEECH_TERMS_START).join(', ');
     el.settingsBotApproval.value = s.botApproval || 'risky';
+    el.settingsExplain.checked = s.explain === true;
     el.settingsPushPreview.value = s.pushPreview || 'title';
     el.settingsGitPull.checked = s.gitAutoPull !== false;
+    renderRegistration(s.registrationProfile || {}, asleep);
     renderAiServices();
+}
+
+/** The fields of a registration profile, in the order the forms show them (REGISTRATION_FIELDS in shared/protocol.ts). */
+export const REGISTRATION_FIELDS = ['company', 'contact', 'email', 'phone', 'street', 'postcode', 'city', 'state', 'country', 'vat_id', 'website'];
+const REGISTRATION_TEXT = {
+    company: 'registration.company', contact: 'registration.contact', email: 'registration.email', phone: 'registration.phone', street: 'registration.street',
+    postcode: 'registration.postcode', city: 'registration.city', state: 'registration.state', country: 'registration.country', vat_id: 'registration.vatId', website: 'registration.website',
+};
+export const registrationLabel = (k) => t(REGISTRATION_TEXT[k] || k);
+let registrationTimer = null;
+
+/** The central registration profile: saves itself after a pause; not redrawn while one of its fields is being typed in. */
+function renderRegistration(profile, asleep) {
+    const box = el.settingsRegistrationFields;
+    if (box.contains(document.activeElement)) return;
+    box.replaceChildren(...REGISTRATION_FIELDS.map((k) => {
+        const l = node('label');
+        const i = /** @type {HTMLInputElement} */ (node('input'));
+        i.dataset.field = k;
+        i.value = profile[k] || '';
+        i.disabled = asleep;
+        i.addEventListener('input', () => {
+            clearTimeout(registrationTimer);
+            registrationTimer = setTimeout(() => {
+                const p = {};
+                for (const f of box.querySelectorAll('input')) if (/** @type {HTMLInputElement} */ (f).value.trim()) p[/** @type {HTMLInputElement} */ (f).dataset.field] = /** @type {HTMLInputElement} */ (f).value.trim();
+                sendShared({ registrationProfile: p });
+            }, 800);
+        });
+        l.append(node('span', '', registrationLabel(k)), i);
+        return l;
+    }));
 }
 
 // ---------------------------------------------------------------- AI services (the shared API keys)
@@ -814,6 +941,15 @@ export function saveAiKey() {
 }
 
 /** A change on the settings page (start.js wires the fields). */
+/** The same start list as local/src/speech-terms.ts, shown until the user keeps one of their own. */
+const SPEECH_TERMS_START = ['OpenFolk', 'Claude Code', 'Codex', 'Cursor', 'Copilot', 'GitHub', 'Coolify', 'Whisper'];
+
+/** The words for voice messages as typed: comma or line separated. */
+export function saveSpeechTerms() {
+    const terms = [...new Set(el.settingsSpeechTerms.value.split(/[,\n;]/).map((x) => x.replace(/\s+/g, ' ').trim().slice(0, 40)).filter(Boolean))].slice(0, 40);
+    sendShared({ speechTerms: terms });
+}
+
 export function chooseShared(field, value) {
     sendShared({ [field]: value });
 }
@@ -860,6 +996,9 @@ export function receiveSettings(settings, machine) {
     if (state.settings && (state.settings.updatedAt || '') > settings.updatedAt) return;
     state.settings = settings;
     if (!el.settings.hidden) renderSharedSettings();
+    // the explain mode puts its button into every bot's head
+    explainChanged();
+    terminalSettingsChanged();
     if (!isLanguage(settings.language)) return;
     writeSetting(BACKEND_LANGUAGE_KEY, settings.language);
     if (!readSetting(LANGUAGE_KEY) && setLanguage(settings.language)) document.dispatchEvent(new Event('openfolk:language'));

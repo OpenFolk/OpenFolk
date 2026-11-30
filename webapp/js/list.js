@@ -1,15 +1,16 @@
 /* OpenFolk web app: sidebar: chat list, swiping in the overview, search across all chats. */
 import { locale, t, tn } from './i18n.js';
-import { el, node, state, closest } from './core.js';
-import { CHAT_DRAG, activePane, paneFor, panes, visibleChats } from './panes.js';
+import { el, node, state, closest, storage, toast } from './core.js';
+import { cachedSubscription } from './list-cache.js';
+import { CHAT_DRAG, activePane, paneFor, panes } from './panes.js';
 import { bot, clockTime, conversationTitle, fillAvatar, group, isConversation, isGroup, isPerson, modelOf, modelsOfChat, openApprovals, person, responsibleMachine, send, senderName, shortFolder, upper } from './e2e.js';
-import { allChats, baseChats, categoryOf, collapsed, conversationsOf, isFavorite, isMuted, moveCategory, setCategory, sortedCategories, toggleCollapsed, toggleConversations, toggleFavorite } from './connection.js';
-import { loadingBar, openBeside, openChat, renderConversationTabs, swipeBack } from './chat.js';
-import { isUnread, toggleUnread } from './chat-features.js';
+import { allChats, baseChats, categoryOf, collapsed, conversationsOf, isFavorite, isMuted, moveCategory, setCategory, sortedCategories, toggleAllConversations, toggleCollapsed, toggleConversations, toggleFavorite } from './connection.js';
+import { loadingBar, openChat, renderConversationTabs, swipeBack } from './chat.js';
+import { isUnread, renderReadDots, toggleUnread } from './chat-features.js';
 import { draftOf } from './queue.js';
 
 /** @typedef {import('./panes.js').Pane} Pane */
-import { ICONS, archiveConversation, chatMenuAction, deleteCategory, toggleCategoryStay, fillChatMenu, gitOpenOf, menuButton, modelDisplay, renameCategory, withoutVersion } from './menus.js';
+import { ICONS, archiveConversation, openGitPage, chatMenuAction, contextFigures, contextFull, deleteCategory, toggleCategoryStay, fillChatMenu, gitOpenOf, menuButton, modelDisplay, renameCategory, withoutVersion } from './menus.js';
 import { setBadge } from './platform.js';
 import { openBotChanges, openInfo, openRoutineEditor } from './editors.js';
 import { RECENT_DAYS, renderPaletteResult } from './palette.js';
@@ -39,6 +40,15 @@ function queueBadge(meta, chatId) {
     m.title = tn('queue.waiting', n);
     m.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10M7 21h10M8 3c0 5 8 6 8 9s-8 4-8 9M16 3c0 5-8 6-8 9s8 4 8 9"/></svg>';
     m.append(String(n));
+    meta.appendChild(m);
+}
+
+/** A red mark while the context is above 80 % of the model's window, so one sees it before opening the chat. */
+function contextBadge(meta, chatId) {
+    if (!contextFull(chatId)) return;
+    const m = node('i', 'context-full');
+    m.title = t('list.contextFull', { figures: contextFigures(chatId) });
+    m.setAttribute('aria-label', m.title);
     meta.appendChild(m);
 }
 
@@ -107,12 +117,27 @@ function timeBadge(meta, ts) {
 // the tapped row is replaced and the click is lost; so postpone it meanwhile.
 export const listTap = { active: false, pending: false, timer: null };
 
+// Bots with further conversations in the list just rendered: what the button "fold all" folds
+const foldable = [];
+
+/** The button in the list's head: folds all conversations, or unfolds them when all are folded. */
+function renderFoldButton() {
+    el.btnFold.hidden = foldable.length === 0;
+    const fold = foldable.some((id) => !collapsed.has(id));
+    el.btnFold.title = t(fold ? 'list.collapseAll' : 'list.expandAll');
+    el.btnFold.setAttribute('aria-label', el.btnFold.title);
+    el.btnFold.firstElementChild?.firstElementChild?.setAttribute('d', fold ? 'M7 11l5-5 5 5M7 18l5-5 5 5' : 'M7 6l5 5 5-5M7 13l5 5 5-5');
+}
+el.btnFold.addEventListener('click', () => toggleAllConversations([...foldable]));
+
 export function renderChatList() {
     if (listTap.active) {
         listTap.pending = true;
         return;
     }
     el.chatList.innerHTML = '';
+    foldable.length = 0;
+    el.btnFold.hidden = true;
     // The sign-in to an AI provider: on a phone at the top of the list, otherwise in the start view (CSS picks); the
     // start view's copy comes second, so a key field that had the focus gets it back there
     const card = setupCard();
@@ -134,7 +159,8 @@ export function renderChatList() {
                 : state.people.length && state.account && state.account.id !== 'main' ? peopleStart() : null;
         if (note) el.chatList.appendChild(note);
         for (const r of foreign.sort((x, y) => x.section - y.section || y.ts.localeCompare(x.ts))) el.chatList.appendChild(foreignRow(r));
-        setBadge(otherUnreadCount());
+        el.chatList.appendChild(el.listNew);
+        unreadBadge(otherUnreadCount());
         return;
     }
     // Order: running or waiting chats, then finished ones with something unread (not muted), then the
@@ -184,8 +210,8 @@ export function renderChatList() {
         } else if (several && inSection.length) el.chatList.appendChild(node('li', 'section', titles[s]));
         const folded = Boolean(cat) && collapsed.has('c:' + cat.id);
         for (const { id, foreign: other } of inSection) {
-            // a folded folder: only chats open in a pane right now stay visible
-            if (folded && !paneFor(id) && !(bot(id) && conversationsOf(bot(id)).some(paneFor))) continue;
+            // a folded section hides all its chats, the open one too (wish of the user, 2026-11-29)
+            if (folded) continue;
             if (other) {
                 el.chatList.appendChild(foreignRow(other));
                 continue;
@@ -194,72 +220,98 @@ export function renderChatList() {
                 el.chatList.appendChild(personRow(id));
                 continue;
             }
-            const g = isGroup(id) ? group(id) : null;
-            const b = g ? null : bot(id);
-            const li = node('li');
-            li.dataset.chat = id;
-            markOpen(li, id);
-            const av = node('div', 'avatar' + (g ? ' group' : ''));
-            fillAvatar(av, g || b, id);
-            const info = node('div', 'info');
-            const name = node('div', 'name', (g || b).name);
-            if (b && (b.area || b.role)) name.appendChild(node('small', '', ' · ' + (b.area || b.role)));
-            const { state: st, activity } = chatStatus(id);
-            const open = openApprovals(id).length;
-            const where = b ? responsibleMachine(b) : null;
-            const sleeping = b && !where && st === 'idle';
-            const behind = st === 'idle' ? backgroundOf(id) : [];
-            const last = node('div', 'last',
-                st === 'waiting' ? '⏳ ' + t('status.waitingForYou') : st === 'thinking' ? activity
-                    : behind.length ? backgroundText(behind)
-                    : sleeping ? '💤 ' + (b.machine ? t('list.sleepingMachineOff', { machine: upper(b.machine) }) : t('list.sleepingNoMachine'))
-                        : (state.last[id] || (g ? tn('list.bots', g.members.length) : shortFolder(b.folder))));
-            if (sleeping) last.classList.add('sleeping');
-            showDraft(last, id);
-            if (st === 'thinking' || behind.length) last.classList.add('working');
-            if (st === 'waiting') last.classList.add('waiting');
-            info.append(name, last);
-            const meta = node('div', 'meta');
-            timeBadge(meta, latest(id));
-            const tags = node('div', 'tags');
-            if (b) tags.appendChild(modelBadge(id));
-            if (where && state.online.length > 1) tags.appendChild(node('span', 'machine-badge', upper(where)));
-            if (tags.firstChild) meta.appendChild(tags);
-            // side by side in one line, so git, queue and conversations do not make the row higher
-            const icons = node('div', 'meta-icons');
-            const git = b ? gitOpenOf(b) : [];
-            if (git.length) icons.appendChild(gitBadge(b, git));
-            if (isMuted(id)) icons.appendChild(node('span', 'muted-badge', '🔕'));
-            if (open) icons.appendChild(node('span', 'badge', String(open)));
-            // a background task: the dot pulses like a running job until it ends
-            else icons.appendChild(node('i', 'dot ' + (st === 'idle' && isUnread(id) ? 'new' : behind.length ? 'thinking background' : st)));
-            if (isUnread(id)) li.classList.add('unread');
-            queueBadge(icons, id);
-            meta.appendChild(icons);
-            const subs = b ? byTime(conversationsOf(b)) : [];
-            const closed = subs.length > 0 && collapsed.has(id);
-            if (subs.length) {
-                // collapsed: dot on the button when something runs or something new waits in a hidden conversation
-                const important = closed && subs.some((c) => chatStatus(c).state !== 'idle' || backgroundOf(c).length || isUnread(c));
-                const button = node('button', 'collapse' + (closed ? ' closed' : '') + (important ? ' important' : ''));
-                button.type = 'button';
-                button.title = closed ? tn('list.showConversations', subs.length) : t('list.hideConversations');
-                button.setAttribute('aria-label', button.title);
-                button.setAttribute('aria-expanded', String(!closed));
-                button.innerHTML = `<span>${subs.length}</span><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>`;
-                button.addEventListener('click', (ev) => { ev.stopPropagation(); toggleConversations(id); });
-                icons.appendChild(button);
-            }
-            li.append(av, info, meta);
-            openOnClick(li, id);
+            const { li, subs, closed } = chatRow(id);
+            if (subs.length) foldable.push(id);
             el.chatList.appendChild(li);
             // collapsed: only conversations that are open in a pane right now stay visible
             for (const cid of subs) if (!closed || paneFor(cid)) el.chatList.appendChild(conversationRow(cid));
         }
     }
-    setBadge(allChats().filter(isUnread).length + otherUnreadCount());
+    el.chatList.appendChild(el.listNew);
+    // "Person" in the bar below only while there is someone on the relay to write to
+    const person = /** @type {HTMLElement | null} */ (el.newBar.querySelector('[data-new="person"]'));
+    if (person) person.hidden = !state.people.length;
+    renderFoldButton();
+    unreadBadge(allChats().filter(isUnread).length + otherUnreadCount());
     // the tabs above an open bot chat show the same running and unread dots
     for (const p of panes) if (p.chatId) renderConversationTabs(p);
+    renderReadDots();
+}
+
+/**
+ * The row of a bot or a team chat: picture, name with field of work or role, state or last message, time, model and
+ * badges; also the search's hits for bots (wish of the user, 2026-11-30). `subs` are the bot's further chats, `closed`
+ * whether they are folded away.
+ */
+function chatRow(id) {
+    const g = isGroup(id) ? group(id) : null;
+    const b = g ? null : bot(id);
+    const li = node('li');
+    li.dataset.chat = id;
+    markOpen(li, id);
+    const av = node('div', 'avatar' + (g ? ' group' : ''));
+    fillAvatar(av, g || b, id);
+    const info = node('div', 'info');
+    const name = node('div', 'name', (g || b).name);
+    if (b && (b.area || b.role)) name.appendChild(node('small', '', ' · ' + (b.area || b.role)));
+    const { state: st, activity } = chatStatus(id);
+    const open = openApprovals(id).length;
+    const where = b ? responsibleMachine(b) : null;
+    const sleeping = b && !where && st === 'idle';
+    const behind = st === 'idle' ? backgroundOf(id) : [];
+    const last = node('div', 'last',
+        st === 'waiting' ? '⏳ ' + t('status.waitingForYou') : st === 'thinking' ? activity
+            : behind.length ? backgroundText(behind)
+            : sleeping ? '💤 ' + (b.machine ? t('list.sleepingMachineOff', { machine: upper(b.machine) }) : t('list.sleepingNoMachine'))
+                : (state.last[id] || (g ? tn('list.bots', g.members.length) : shortFolder(b.folder))));
+    if (sleeping) last.classList.add('sleeping');
+    showDraft(last, id);
+    if (st === 'thinking' || behind.length) last.classList.add('working');
+    if (st === 'waiting') last.classList.add('waiting');
+    info.append(name, last);
+    const meta = node('div', 'meta');
+    timeBadge(meta, latest(id));
+    const tags = node('div', 'tags');
+    if (b) tags.appendChild(modelBadge(id));
+    if (where && state.online.length > 1) tags.appendChild(node('span', 'machine-badge', upper(where)));
+    if (tags.firstChild) meta.appendChild(tags);
+    // side by side in one line, so git, queue and conversations do not make the row higher
+    const icons = node('div', 'meta-icons');
+    const git = b ? gitOpenOf(b) : [];
+    if (git.length) icons.appendChild(gitBadge(b, git));
+    if (isMuted(id)) icons.appendChild(node('span', 'muted-badge', '🔕'));
+    if (open) icons.appendChild(node('span', 'badge', String(open)));
+    // a background task: the dot pulses like a running job until it ends
+    else icons.appendChild(unreadDot(id, st === 'idle' && isUnread(id) ? 'new' : behind.length ? 'thinking background' : st));
+    if (isUnread(id)) li.classList.add('unread');
+    queueBadge(icons, id);
+    contextBadge(icons, id);
+    meta.appendChild(icons);
+    const subs = b ? byTime(conversationsOf(b)) : [];
+    const closed = subs.length > 0 && collapsed.has(id);
+    if (subs.length) {
+        // collapsed: dot on the button when something runs or something new waits in a hidden conversation
+        const important = closed && subs.some((c) => chatStatus(c).state !== 'idle' || backgroundOf(c).length || isUnread(c));
+        const button = node('button', 'collapse' + (closed ? ' closed' : '') + (important ? ' important' : ''));
+        button.type = 'button';
+        button.title = closed ? tn('list.showConversations', subs.length) : t('list.hideConversations');
+        button.setAttribute('aria-label', button.title);
+        button.setAttribute('aria-expanded', String(!closed));
+        button.innerHTML = `<span>${subs.length}</span><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>`;
+        button.addEventListener('click', (ev) => { ev.stopPropagation(); toggleConversations(id); });
+        icons.appendChild(button);
+    }
+    li.append(av, info, meta);
+    openOnClick(li, id);
+    return { li, subs, closed };
+}
+
+/** The chats with something unread: on the app's icon and as the number on the tab "Bots". */
+function unreadBadge(n) {
+    setBadge(n);
+    el.tabBotsBadge.textContent = String(n);
+    el.tabBotsBadge.hidden = n === 0;
+    el.tabBots.title = n ? tn('list.unreadChats', n) : t('tabs.bots');
 }
 
 /**
@@ -361,7 +413,7 @@ function personRow(id) {
     timeBadge(meta, latest(id));
     const icons = node('div', 'meta-icons');
     if (isMuted(id)) icons.appendChild(node('span', 'muted-badge', '🔕'));
-    icons.appendChild(node('i', 'dot ' + (isUnread(id) ? 'new' : 'idle')));
+    icons.appendChild(unreadDot(id, isUnread(id) ? 'new' : 'idle'));
     if (isUnread(id)) li.classList.add('unread');
     meta.appendChild(icons);
     li.append(av, info, meta);
@@ -415,7 +467,6 @@ function foreignRow(r) {
     return li;
 }
 
-/** .active: the chat of the active pane; .open: shown in another pane next to it. */
 /**
  * Scrolls the chat list just far enough that the row of the chat shows (a chat opened from a tab, the palette, a
  * notification or a favorite tile); a conversation hidden under its folded bot shows that bot's row. Nothing while the
@@ -443,15 +494,28 @@ function showDraft(last, id) {
     last.classList.add('draft');
 }
 
-function markOpen(li, id) {
-    if (id === activePane().chatId) li.classList.add('active');
-    else if (visibleChats().includes(id)) li.classList.add('open');
+/** The state dot of a row; the dot of something unread says that a tap reads it. */
+function unreadDot(id, kind) {
+    // read and nothing running: a light dot, a tap marks the chat unread; unread: the orange one marks it read (wishes
+    // of the user, 2026-11-30)
+    const d = node('i', 'dot ' + (kind === 'idle' ? 'read' : kind));
+    if (kind === 'new' || kind === 'idle') {
+        const label = t(kind === 'new' ? 'list.markRead' : 'list.markUnread');
+        d.title = label;
+        d.setAttribute('role', 'button');
+        d.setAttribute('aria-label', label);
+    }
+    return d;
 }
 
-/** With a mouse a row can be dragged onto a pane; touch screens keep swiping and the long press instead. */
+/** .active: the open chat. */
+function markOpen(li, id) {
+    if (id === activePane().chatId) li.classList.add('active');
+}
+
+/** With a mouse a row can be dragged onto a section of the list; touch screens keep swiping and the long press instead. */
 const canDrag = window.matchMedia('(pointer: fine)');
 
-/** A click opens the chat in the active pane; Ctrl/Cmd-click or the middle button opens it beside (wide screens). */
 /** The chat of a favorite that wants attention: open approvals first, then the newest unread; else the first (main). */
 function attentionChat(chats) {
     const asking = chats.find((c) => openApprovals(c).length);
@@ -462,8 +526,7 @@ function attentionChat(chats) {
 
 /** `target`: which chat a tap opens, decided at the tap (default: the row's own). */
 function openOnClick(li, id, target = () => id) {
-    li.addEventListener('click', (ev) => (ev.ctrlKey || ev.metaKey ? openBeside(target()) : openChat(target())));
-    li.addEventListener('auxclick', (ev) => { if (ev.button === 1) { ev.preventDefault(); openBeside(target()); } });
+    li.addEventListener('click', () => openChat(target()));
     if (!canDrag.matches) return;
     li.draggable = true;
     li.addEventListener('dragstart', (ev) => {
@@ -566,6 +629,21 @@ function rowMenuAt(head, x, y) {
     };
 }
 
+/** What `showRowMenu` calls with the pressed button's data-action; null while a chat's or a folder's menu is open. */
+let customAction = null;
+
+/**
+ * The row menu for something else than a chat (the files tree): `head()` draws the page head on the phone, `buttons`
+ * carry `data-action`, `onAction(action)` gets the pressed one. The menu closes on the press like the others.
+ */
+export function showRowMenu(head, x, y, buttons, onAction) {
+    delete rowMenu.dataset.chat;
+    delete rowMenu.dataset.category;
+    customAction = onAction;
+    rowShow = rowMenuAt(head, x, y);
+    rowShow(...buttons);
+}
+
 /** Badge on a bot with open repos; tapping opens the page with its open changes. */
 function gitBadge(b, open) {
     const m = node('button', 'git-badge');
@@ -576,13 +654,15 @@ function gitBadge(b, open) {
     m.appendChild(node('span', '', String(open.length)));
     m.addEventListener('click', (ev) => {
         ev.stopPropagation();
-        openBotChanges(b.id);
+        // the phone shows the list: the page of the bot's repos belongs to the status tab; wider, the panel next to the chat
+        if (window.innerWidth <= 760) openGitPage(b);
+        else openBotChanges(b.id);
     });
     return m;
 }
 
 /** Head of the row menu as a page: back, picture, name (a conversation with its bot below). */
-function rowHead(chatId) {
+export function rowHead(chatId) {
     const g = isGroup(chatId) ? group(chatId) : null;
     const b = g ? null : bot(chatId);
     const who = isPerson(chatId) ? person(chatId) : null;
@@ -604,6 +684,7 @@ function rowHead(chatId) {
 
 export function openRowMenu(chatId, x, y) {
     if (!bot(chatId) && !group(chatId) && !isPerson(chatId)) return;
+    customAction = null;
     delete rowMenu.dataset.category;
     rowMenu.dataset.chat = chatId;
     fillChatMenu(rowMenu, chatId);
@@ -706,6 +787,7 @@ function categoryHead(id) {
 
 function openCategoryMenu(id, x, y) {
     if (!state.categories.some((c) => c.id === id)) return;
+    customAction = null;
     delete rowMenu.dataset.chat;
     rowMenu.dataset.category = id;
     const rename = menuButton('pencil', t('category.rename'));
@@ -743,6 +825,12 @@ export function setupListLongPress() {
         ev.stopPropagation();
         // archive and open changes put themselves into the menu again
         rowMenu.hidden = true;
+        if (customAction) {
+            const f = customAction;
+            customAction = null;
+            f(action.dataset.action);
+            return;
+        }
         if (rowMenu.dataset.category) {
             const id = rowMenu.dataset.category;
             const at = sortedCategories().findIndex((c) => c.id === id);
@@ -797,6 +885,15 @@ export function setupListLongPress() {
     });
     document.addEventListener('click', (ev) => { if (!rowMenu.contains(ev.target)) rowMenu.hidden = true; });
     el.chatList.addEventListener('scroll', () => { rowMenu.hidden = true; });
+    // the dot of something unread is a button: a tap marks the chat read and does not open it (wish of the user, 2026-11-30)
+    el.chatList.addEventListener('click', (ev) => {
+        const dot = ev.target instanceof Element ? ev.target.closest('li[data-chat] :is(.dot.new, .dot.read)') : null;
+        const li = /** @type {HTMLElement | null} */ (dot && dot.closest('li[data-chat]'));
+        if (!li) return;
+        ev.stopPropagation();
+        ev.preventDefault();
+        toggleUnread(li.dataset.chat);
+    }, true);
 }
 
 // Search box on the phone: collapsed until the list is pulled down at the very top; scrolling down again with
@@ -868,6 +965,7 @@ export function chooseSearchFilter(filter) {
     searchFilter = filter;
     for (const b of el.searchFilters.querySelectorAll('[data-filter]')) b.setAttribute('aria-checked', String(/** @type {HTMLElement} */ (b).dataset.filter === filter));
     el.searchResults.replaceChildren();
+    el.searchResults.classList.remove('chat-list');
     onSearchInput();
 }
 
@@ -906,9 +1004,11 @@ export function findRoutines(query) {
 
 /** The phone's search for bots or routines: found here, without the backend. */
 function renderLocalResults(text, filter) {
+    // bots and chats in the full row of the list: picture, role, state, time (wish of the user, 2026-11-30)
     const rows = filter === 'bots'
-        ? findChats(text).map((id) => searchRow(chatTitle(id), chatKind(id), () => openChat(id)))
+        ? findChats(text).map((id) => (isPerson(id) ? personRow(id) : isConversation(id) ? conversationRow(id) : chatRow(id).li))
         : findRoutines(text).map((r) => searchRow(r.name, `${(bot(r.botId) || { name: '' }).name} · ${r.cron}`, () => openRoutine(r)));
+    el.searchResults.classList.toggle('chat-list', filter === 'bots');
     el.searchResults.replaceChildren(...(rows.length ? rows : [node('li', 'empty-hint', t('search.nothingFound', { text }))]));
 }
 
@@ -1142,11 +1242,22 @@ function conversationRow(chatId) {
     meta.appendChild(tags);
     const open = openApprovals(chatId).length;
     const icons = node('div', 'meta-icons');
-    icons.appendChild(open ? node('span', 'badge', String(open)) : node('i', 'dot ' + (st === 'idle' && isUnread(chatId) ? 'new' : behind.length ? 'thinking background' : st)));
+    icons.appendChild(open ? node('span', 'badge', String(open)) : unreadDot(chatId, st === 'idle' && isUnread(chatId) ? 'new' : behind.length ? 'thinking background' : st));
     if (isUnread(chatId)) li.classList.add('unread');
     queueBadge(icons, chatId);
+    contextBadge(icons, chatId);
     meta.appendChild(icons);
-    li.append(node('div', 'sub-mark', '↳'), info, meta);
+    // an x closes the conversation (it goes to the bot's earlier conversations); with a mouse it shows on hover
+    const close = node('button', 'round row-close');
+    close.type = 'button';
+    close.title = t('conversation.close');
+    close.setAttribute('aria-label', t('conversation.close'));
+    close.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg>';
+    close.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        archiveConversation(chatId, true);
+    });
+    li.append(node('div', 'sub-mark', '↳'), info, meta, close);
     openOnClick(li, chatId);
     return li;
 }
@@ -1155,6 +1266,7 @@ export function renderUsage() {
     const claude = state.usage;
     const codex = state.usageCodex;
     el.usageNone.hidden = !!(claude || codex);
+    renderPlanMeter();
     if (!claude && !codex) return;
     el.usage.hidden = false;
     el.usage.innerHTML = '';
@@ -1191,4 +1303,98 @@ export function renderUsage() {
             el.usage.appendChild(node('div', 'limit', t(name === 'Codex' ? 'usage.codexLimit' : 'usage.planLimit', { time: until })));
         }
     }
+}
+
+/** This device's choice of the limits in the sidebar's head (ids of planWindows), missing = by the subscription. */
+export const PLAN_METER_KEY = 'openfolk-plan-meter';
+
+/**
+ * Every limit the plans report: Claude's 5 hours, week and the models it limits on their own (Fable), Codex's 5 hours
+ * and week. `short` labels the bar in the head, `label` the checkbox in the settings.
+ * @returns {{ id: string, short: string, label: string, w: any, rejected: boolean }[]}
+ */
+export function planWindows() {
+    const list = [];
+    const both = !!(state.usage && state.usageCodex);
+    for (const [u, plan] of /** @type {[any, string][]} */ ([[state.usage, 'claude'], [state.usageCodex, 'codex']])) {
+        if (!u) continue;
+        const name = plan === 'codex' ? 'Codex' : 'Claude';
+        const prefix = both && plan === 'codex' ? 'Cx ' : '';
+        const rejected = u.status === 'rejected';
+        if (u.fiveHour) list.push({ id: `${plan}:5h`, short: prefix + t('usage.fiveHoursShort'), label: `${name} ${t('usage.fiveHours')}`, w: u.fiveHour, rejected });
+        if (u.sevenDay) list.push({ id: `${plan}:week`, short: prefix + t('usage.weekShort'), label: `${name} ${t('usage.week')}`, w: u.sevenDay, rejected });
+        for (const m of u.models || []) {
+            const model = withoutVersion(m.name);
+            list.push({ id: `${plan}:model:${model}`, short: prefix + model, label: `${name} ${model} ${t('usage.week')}`, w: m, rejected });
+        }
+    }
+    return list;
+}
+
+/**
+ * Without a choice of the device: the two limits that matter on the subscription. On Pro the 5 hours run out first;
+ * on the bigger plans (Max, Ultra …) hardly ever, there the week and a model's own week count. Codex only without Claude.
+ */
+function defaultPlanWindows(all) {
+    const ids = all.map((x) => x.id);
+    const sub = String(state.accounts?.claude?.subscription || cachedSubscription || '').toLowerCase();
+    const small = !sub || sub === 'pro' || sub === 'free';
+    const wanted = small ? ['claude:5h', 'claude:week'] : ['claude:week', ...ids.filter((id) => id.startsWith('claude:model:')), 'claude:5h'];
+    const picked = wanted.filter((id) => ids.includes(id));
+    for (const id of ['codex:5h', 'codex:week']) if (ids.includes(id)) picked.push(id);
+    return picked.slice(0, 2);
+}
+
+/** The ids shown in the head: the device's choice, else the default of the subscription. */
+export function chosenPlanWindows() {
+    const all = planWindows();
+    let chosen = null;
+    try { chosen = JSON.parse(storage.get(PLAN_METER_KEY) || 'null'); } catch { /* an old value: the default */ }
+    return Array.isArray(chosen) ? chosen.filter((id) => all.some((x) => x.id === id)) : defaultPlanWindows(all);
+}
+
+/** The plans in the sidebar's head, always in sight: a row per chosen limit with a thin bar and its share. */
+export function renderPlanMeter() {
+    const chosen = chosenPlanWindows();
+    const rows = planWindows().filter((x) => chosen.includes(x.id));
+    el.planMeter.hidden = !rows.length;
+    const cells = [];
+    const lines = [];
+    for (const x of rows) {
+        const p = Math.round(x.w.utilization * 100);
+        const track = node('i', 'track' + (x.rejected || p >= 90 ? ' critical' : p >= 70 ? ' warning' : ''));
+        const fill = node('b', 'fill');
+        fill.style.width = Math.min(p, 100) + '%';
+        track.appendChild(fill);
+        cells.push(node('span', 'label', x.short), track, node('span', 'value', p + '%'));
+        lines.push(`${x.label} ${p} %` + (x.w.resetsAt ? ` (${t('usage.resets', { time: clockTime(x.w.resetsAt * 1000) })})` : ''));
+    }
+    el.planMeter.replaceChildren(...cells);
+    el.planMeter.title = lines.join('\n');
+    el.planMeter.setAttribute('aria-label', lines.join('; '));
+    if (!el.settings.hidden) renderPlanMeterChoice();
+}
+
+/** The checkboxes in Settings › Appearance: every limit reported so far, the ones in the head ticked. */
+export function renderPlanMeterChoice() {
+    const all = planWindows();
+    const chosen = chosenPlanWindows();
+    el.settingsPlanMeterNone.hidden = all.length > 0;
+    el.settingsPlanMeter.replaceChildren(...all.map((x) => {
+        const l = node('label', 'check');
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.value = x.id;
+        cb.checked = chosen.includes(x.id);
+        l.append(cb, document.createTextNode(' ' + x.label));
+        return l;
+    }));
+}
+
+/** A checkbox changed: the ticked ones are this device's choice from now on. */
+export function savePlanMeterChoice() {
+    const ids = [...el.settingsPlanMeter.querySelectorAll('input:checked')].map((cb) => /** @type {HTMLInputElement} */ (cb).value);
+    storage.set(PLAN_METER_KEY, JSON.stringify(ids));
+    renderPlanMeter();
+    toast(t('settings.saved'));
 }

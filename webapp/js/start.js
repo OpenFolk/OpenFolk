@@ -1,31 +1,36 @@
 /* OpenFolk web app: wire up events, devices and keys, light/dark, language, start. */
+import { openNoticesPage, readAllNotices, toggleReadNotices,toggleTodos } from './todos.js';
+import { toggleExplain } from './explain.js';
 import { applyI18n, t } from './i18n.js';
-import { $, AVATAR_EDGE, deviceAccounts, deviceRelays, loadedAccount, relayEntry, relayScope, SIDEBAR_WIDTH_KEY, THEME_KEY, el, node, state, storage, closest, control, toast } from './core.js';
-import { adoptKey, adoptPairingLink, askForKey, bot, e2eStart, fillAvatar, forgetKey, group, isGroup, isPerson, responsibleMachine, send } from './e2e.js';
+import { AVATAR_EDGE, deviceAccounts, deviceRelays, loadedAccount, relayEntry, relayScope, SIDE_WIDTH_KEY, SIDEBAR_WIDTH_KEY, THEME_KEY, el, node, state, storage, closest, control, toast } from './core.js';
+import { adoptKey, adoptPairingLink, askForKey, bot, e2eStart, fillAvatar, forgetKey, group, isConversation, isGroup, isPerson, responsibleMachine, send } from './e2e.js';
 import { allChats, checkConnection, checkTotp, connect, credentials, renderAccount, setAgentStatus, showLogin } from './connection.js';
 import { bundled, fitToKeyboard, platformKind, onNotificationOpen, parsePairingLink, relayAddress, requestPushPermission, setRelayAddress } from './platform.js';
-import { CHAT_DRAG, SIDEBAR_PX, activePane, closeSettings, createPane, layoutPanes, paneOf, panes, setActivePane, setSidebarWidth, visibleChats } from './panes.js';
-import { chooseSearchFilter, closeChatSearch, listTap, onChatSearchInput, onSearchInput, openRowMenu, renderChatList, renderUsage, setupFolderDrop, setupListLongPress, setupListSwipe, setupSearchBox, stepChatSearch } from './list.js';
-import { addEmptyPane, closeChat, dropChat, openChat, paneActivated, renderChatHeader, setupSwipeBack, stopBackground, swipeBack } from './chat.js';
+import { INFO_PX, SIDEBAR_PX, activePane, closeSettings, createPane, layoutPanes, paneOf, panes, setActivePane, setSideWidth, setSidebarWidth, visibleChats } from './panes.js';
+import { chooseSearchFilter, closeChatSearch, listTap, openChatSearch, onChatSearchInput, onSearchInput, openRowMenu, renderChatList, rowHead, showRowMenu, renderUsage, savePlanMeterChoice, setupFolderDrop, setupListLongPress, setupListSwipe, setupSearchBox, stepChatSearch } from './list.js';
+import { loadListCache } from './list-cache.js';
+import { noteSide, openSideFor, setupSide } from './side.js';
+import { setupTerminal } from './terminal.js';
+import { closeChat, openChat, renderConversationTabs, startConversation, paneActivated, renderChatHeader, setupSwipeBack, stopBackground, swipeBack } from './chat.js';
 import { renderMachines, wake } from './machines.js';
-import { checkMention, closeMention, markSeen, mentionKey, renderForwardList, renderHistory, renderPinned, scroll, setReply, setupMessageMenu, setupReport, tapPinned, unpinShown } from './chat-features.js';
+import { checkMention, closeMention, markSeen, renderReadDots, toggleUnread, mentionKey, renderForwardList, renderHistory, renderPinned, scroll, setReply, setupMessageMenu, setupReport, tapPinned, unpinShown } from './chat-features.js';
 import { composerButtons, renderQueue, saveDraft, sendMessage, setupQueueSwipe, textHeight } from './queue.js';
 import { autoReadOn, setAutoRead, primeReadAloud, readWaitingAnswer, setupSpeechBar } from './read-aloud.js';
-import { addFiles, dictationOn, finishDictation, pauseRecording, rec, setDictation, shrinkImage, startRecording, stopRecording } from './voice.js';
+import { addFiles, finishDictation, pauseRecording, rec, setDictation, shrinkImage, startRecording, stopRecording, voiceBlocked } from './voice.js';
 import { endTalk, startTalk, talkVisibility, tapTalk, toggleTalkMic } from './talk.js';
 import {
-    chatMenuAction, chatMenuButtons, closeAllMenus, closeDialog, closeGitPage, infoAction, menuButton, newCategory, openMachinesPage, openMissionsPage,
-    renameConversation, renderGitTotal, renderPageTitle, submitText, toggleHeaderSwitch,
+    ICONS, archiveConversation, chatMenuAction, chatMenuButtons, closeAllMenus, closeDialog, closeGitPage, infoAction, menuButton, newCategory, openMachinesPage, openMissionsPage,
+    saveConversationTitle, renderGitTotal, renderPageTitle, submitText, toggleHeaderSwitch,
 } from './menus.js';
 import { adoptVscodeSession, openVscode, renderVscodeAdoptButton, renderVscodeSub, showInVscode, showVscodeList, vs } from './vscode.js';
 import {
     canMessageChanged, chooseFolder, createPickerFolder, folderChanged, folderTyped, knowledgeSection, machineChanged, newGroup, openEditor, openFolderPicker, openGroupEditor,
     openAvatarPicker, openBotChanges, openInfo, editorChanged, openKnowledgeEditor, openRoutineEditor, renderEditorAvatar, renderKnowledge, renderRoutines,
-    repoChanged, repoTyped, requestSuggestion, roleChanged, routineCron, routineFields, submitEditor, renderVoiceChoice, chooseVoiceName, listenToVoice,
+    editorInline, repoBotsToggled, repoChanged, repoTyped, requestSuggestion, roleChanged, routineCron, routineFields, submitEditor, renderVoiceChoice, chooseVoiceName, listenToVoice,
 } from './editors.js';
 import { checkPush, renderPushSettings, setPushAlways, subscribePush } from './push.js';
 import { noteInput, reportPresence } from './activity.js';
-import { askMachineJoin, chooseAllAccounts, chooseBubble, chooseLanguage, chooseShared, closeAiForm, openAiForm, openReleaseNotes, openSettings, renderAiServices, renderSettings, saveAiKey, showE2eStatus } from './settings.js';
+import { askMachineJoin, chooseAllAccounts, chooseBubble, chooseLanguage, chooseShared, saveSpeechTerms, closeAiForm, openAiForm, openReleaseNotes, openSettings, openVoiceSettings, renderAiServices, renderSettings, saveAiKey, showE2eStatus, watchSettingsTabs } from './settings.js';
 import {
     backToChooser, cancelAddAccount, deleteOwnAccount, closeChooserMenus, createAccount, joinAny, newAccount, openAccountMenu, openAccounts, redeemLink, saveOwnAccount, scanAny, showAccountField, showLoginForm,
     showNewAccountForm, signOut, switchAccount,
@@ -35,11 +40,14 @@ import { renewQrLogin, scanToApprove, scanToSignIn, showScanButtons, signInWithL
 import { VERSION } from './release.js';
 import { alertDialog, confirmDialog } from './dialogs.js';
 import { showSetupLanding, takeSetupLink } from './setups.js';
-import { closeVaultForm, openVaultForm, renderVault, saveVaultEntry, vaultBotsChanged } from './vault.js';
+import { addFolderVar, addVaultField, closeVaultForm, folderSecretChanged, openVaultForm, renderVault, saveVaultEntry, vaultBotsChanged } from './vault.js';
 import { applyMethod, focusMethod } from './login-method.js';
 import { onShortcutKey, runCommand, setupPalette } from './palette.js';
 import { closeVideo } from './media.js';
-import { missionsBack } from './missions.js';
+import { missionsBack, openMissionApproval, watchMissionTabs } from './missions.js';
+import { downloadOpenFile, filesBack, newEntry, pickUploads, refreshTree, setupFilesPage, setupTreeGestures, showTreeFromPage, toggleFileMode, toggleFiles, treeClick, uploadChosen } from './files.js';
+import { setupPackagePage } from './packages.js';
+import { autosave, autosaved } from './autosave.js';
 // iOS: the app above the keyboard instead of a window that jumps
 fitToKeyboard();
 
@@ -129,11 +137,24 @@ el.loginRelay.addEventListener('change', () => {
 });
 
 // Accounts: switching in the sidebar, managing them in the settings
-el.accountSwitch.addEventListener('click', (ev) => {
+// Logo and name: the accounts; the version in it keeps its own click
+const toggleAccountMenu = (/** @type {Event} */ ev) => {
+    if (closest(ev, '#brand-version')) return;
     ev.stopPropagation();
     const open = !el.accountMenu.hidden;
     closeAllMenus();
     if (!open) openAccountMenu();
+};
+el.brand.addEventListener('click', toggleAccountMenu);
+el.brand.addEventListener('keydown', (ev) => {
+    if (ev.target !== el.brand || (ev.key !== 'Enter' && ev.key !== ' ')) return;
+    ev.preventDefault();
+    toggleAccountMenu(ev);
+});
+el.planMeter.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    closeAllMenus();
+    openMachinesPage();
 });
 el.accountMenu.addEventListener('click', (ev) => {
     const b = closest(ev, '[data-account], [data-relay], [data-account-action]');
@@ -186,32 +207,42 @@ el.keyForm.addEventListener('submit', async (ev) => {
     else connect();
 });
 
-// "+" menu: entries like the other menus, icon before the label; last the VS Code sessions of every folder
-const NEW_ENTRIES = [['conversation', 'conversation', 'conversation.new'], ['bot', 'bot', 'editor.newBot'], ['group', 'group', 'group.new'], ['category', 'folder', 'category.new'], ['vscode', 'monitor', 'newMenu.vscode']];
-let newEntries = [];
+// One "+ New" button at the end of the list; a tap opens a small menu with the things to start (wish of the user,
+// 2026-11-30: the bar of buttons was too cramped). "Chat" and "Person" then ask with whom in the same menu.
+const NEW_ENTRIES = [['conversation', 'conversation', 'newBar.conversation', 'conversation.new'], ['bot', 'bot', 'newBar.bot', 'editor.newBot'],
+    ['group', 'group', 'newBar.group', 'group.new'], ['category', 'folder', 'newBar.category', 'category.new'], ['vscode', 'monitor', 'newBar.vscode', 'newMenu.vscode']];
 
+/** The button anew after a language change. */
 function buildNewMenu() {
-    newEntries = NEW_ENTRIES.map(([kind, icon, key]) => {
-        const b = menuButton(icon, t(key));
-        b.dataset.new = kind;
-        return b;
-    });
-    el.newMenu.replaceChildren(...newEntries);
+    const add = /** @type {HTMLButtonElement} */ (node('button', 'btn'));
+    add.type = 'button';
+    add.dataset.new = 'menu';
+    add.title = t('newMenu.title');
+    add.setAttribute('aria-haspopup', 'menu');
+    add.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS.add}</svg>`;
+    add.appendChild(node('span', '', t('newBar.new')));
+    el.newBar.replaceChildren(add);
 }
 
-/** "Person" only when there is someone on the relay this account may write to. */
-function personEntry() {
-    if (!state.people.length) return [];
-    const b = menuButton('person', t('people.new'));
-    b.dataset.new = 'person';
-    return [b];
+/** The menu of the "+" button: chat, bot, team, section, sessions; "Person" only while there is someone to write to. */
+function chooseNew() {
+    const entries = [...NEW_ENTRIES, ...(state.people.length ? [['person', 'person', 'newBar.person', 'people.new']] : [])];
+    el.newMenu.replaceChildren(...entries.map(([kind, icon, , title]) => {
+        const k = menuButton(icon, t(title));
+        k.dataset.new = kind;
+        return k;
+    }));
 }
 
-el.btnNew.addEventListener('click', (ev) => {
-    ev.stopPropagation();
-    el.newMenu.replaceChildren(...newEntries, ...personEntry());
-    el.newMenu.hidden = !el.newMenu.hidden;
-});
+/** The menu of a choice (which bot, which person) above the button it belongs to; below it when the list is short. */
+function placeNewMenu(anchor) {
+    el.newMenu.hidden = false;
+    const r = anchor.getBoundingClientRect();
+    el.newMenu.style.left = `${Math.round(Math.min(r.left, window.innerWidth - el.newMenu.offsetWidth - 8))}px`;
+    const above = r.top - el.newMenu.offsetHeight - 6 >= 8;
+    el.newMenu.style.bottom = above ? `${Math.round(window.innerHeight - r.top + 6)}px` : 'auto';
+    el.newMenu.style.top = above ? 'auto' : `${Math.round(r.bottom + 6)}px`;
+}
 
 /** "Person": the "+" menu lists whom this account can chat with. */
 function choosePerson() {
@@ -241,19 +272,28 @@ function chooseNewConversation() {
     el.newMenu.replaceChildren(info, ...(buttons.length ? buttons : [node('div', 'menu-info', t('newMenu.noBot'))]));
 }
 
-el.newMenu.addEventListener('click', (ev) => {
+/** A button of the bar or an entry of the choice above it. @param {MouseEvent} ev */
+function startNew(ev) {
     const k = closest(ev, '[data-new]');
     const kind = k && k.dataset.new;
     if (!kind) return;
-    if (kind === 'conversation') {
-        // the menu stays open; the click must not close it via the document
+    if (kind === 'menu') {
         ev.stopPropagation();
-        chooseNewConversation();
+        if (!el.newMenu.hidden) { el.newMenu.hidden = true; return; }
+        el.newMenu.dataset.for = kind;
+        chooseNew();
+        placeNewMenu(k);
         return;
     }
-    if (kind === 'person') {
+    if (kind === 'conversation' || kind === 'person') {
+        // the choice opens above the button; the click must not close it via the document. A second tap closes it.
         ev.stopPropagation();
-        choosePerson();
+        if (!el.newMenu.hidden && el.newMenu.dataset.for === kind) { el.newMenu.hidden = true; return; }
+        el.newMenu.dataset.for = kind;
+        if (kind === 'conversation') chooseNewConversation();
+        else choosePerson();
+        // the choice takes the place of the "+" menu, at the "+" button
+        placeNewMenu(/** @type {HTMLElement} */ (el.newBar.querySelector('[data-new="menu"]') || k));
         return;
     }
     el.newMenu.hidden = true;
@@ -263,11 +303,13 @@ el.newMenu.addEventListener('click', (ev) => {
     if (kind === 'conversation_with') {
         const b = bot(k.dataset.bot);
         // The machine answers with conversation_created; then the new conversation opens
-        if (b && responsibleMachine(b)) send({ type: 'conversation_new', botId: b.id }, responsibleMachine(b));
+        if (b && responsibleMachine(b)) startConversation(b);
     }
     if (kind === 'bot') openEditor(null);
     if (kind === 'group') newGroup();
-});
+}
+el.newBar.addEventListener('click', startNew);
+el.newMenu.addEventListener('click', startNew);
 el.search.addEventListener('input', onSearchInput);
 // The phone's search: what it looks for
 el.searchFilters.addEventListener('click', (ev) => {
@@ -307,6 +349,8 @@ setupSearchBox();
 setupMessageMenu();
 setupReport();
 setupSpeechBar();
+setupSide();
+setupTerminal();
 const releaseList = (ms) => {
     clearTimeout(listTap.timer);
     listTap.timer = setTimeout(() => {
@@ -330,6 +374,8 @@ el.tabBar.addEventListener('click', (ev) => {
     if (!tab) return;
     ev.stopPropagation();
     closeAllMenus();
+    // the bell: the notifications as a page of the frame, like the status
+    if (tab === 'notices') return openNoticesPage();
     if (tab === 'machines') return openMachinesPage();
     if (tab === 'missions') return openMissionsPage();
     // On wide screens the settings are a pane, and the panes hide behind the page
@@ -338,7 +384,8 @@ el.tabBar.addEventListener('click', (ev) => {
     else if (!el.settings.hidden) closeSettings();
 });
 // In Mission Control "back" goes from a mission or the builder to the overview first
-el.gitBack.addEventListener('click', () => { if (!missionsBack()) closeGitPage(); });
+// the file page leads back to the tree on the phone (files.js)
+el.gitBack.addEventListener('click', () => { if (!filesBack() && !missionsBack()) closeGitPage(); });
 setupSwipeBack();
 document.addEventListener('click', closeAllMenus);
 // No zooming with a two-finger gesture: Safari on iPhone/iPad ignores user-scalable=no in the viewport
@@ -363,19 +410,29 @@ for (const kind of ['pointerdown', 'focusin']) {
 function openChatSettings(p, ev) {
     if (isGroup(p.chatId)) openGroupEditor(group(p.chatId));
     else if (isPerson(p.chatId)) openRowMenu(p.chatId, ev.clientX, ev.clientY);
+    // a second tap closes the bot's page again, as the folder and the list icon do with theirs (the panels have no ×)
+    else if (!el.info.hidden && state.infoChat === (isConversation(p.chatId) ? p.chatId : bot(p.chatId)?.id)) closeDialog(el.info);
     else openInfo(p.chatId);
 }
 
 /** @type {Record<string, (p: import('./panes.js').Pane, ev: MouseEvent) => void>} */
 const PANE_CLICKS = {
     'btn-back': (p) => closeChat(p),
+    'chat-read': (p) => { if (p.chatId) { toggleUnread(p.chatId); renderReadDots(); } },
     'btn-close': (p) => closeChat(p),
     // the header leads to the bot's page, which also holds what the chat's menu did (a group: its editor)
     'chat-title': (p, ev) => openChatSettings(p, ev),
     'chat-settings': (p, ev) => openChatSettings(p, ev),
+    // the chat's search bar; a second tap closes it
+    'chat-find': (p) => { if (p.el.chatSearch.hidden) openChatSearch(p); else closeChatSearch(p); },
+    'chat-files': (p) => toggleFiles(p.chatId),
+    'chat-menu': (p) => openSideFor(p.chatId),
+    'chat-todos': (p) => toggleTodos(p.chatId || ''),
     'chat-model': (p, ev) => { ev.stopPropagation(); toggleHeaderSwitch(p, 'model'); },
     'chat-machine': (p, ev) => { ev.stopPropagation(); toggleHeaderSwitch(p, 'machine'); },
-    'chat-git': (p, ev) => { ev.stopPropagation(); openBotChanges(p.chatId, true); },
+    // a second tap closes them again, as the other icons of the head do with theirs
+    'chat-explain': (p, ev) => { ev.stopPropagation(); toggleExplain(p.chatId || ''); },
+    'chat-git': (p, ev) => { ev.stopPropagation(); if (!el.changes.hidden && state.changesBot === bot(p.chatId)?.id) closeDialog(el.changes); else openBotChanges(p.chatId); },
     'rb-cancel': (p) => setReply(p, null),
     'cs-older': (p) => stepChatSearch(p, 1),
     'cs-newer': (p) => stepChatSearch(p, -1),
@@ -383,7 +440,11 @@ const PANE_CLICKS = {
     'fx-text': (p) => tapPinned(p),
     'fx-unpin': (p) => unpinShown(p),
     'queue-head': (p) => { p.queueOpen = !p.queueOpen; renderQueue(p); },
-    'btn-mic': (p) => { startRecording(p); },
+    'btn-mic': (p) => {
+        const blocked = voiceBlocked(p.chatId);
+        if (blocked) openVoiceSettings(blocked.machine);
+        else void startRecording(p);
+    },
     'rec-discard': () => { stopRecording(false); },
     'rec-pause': () => pauseRecording(),
     // unlocking the sound needs this tap; the answer may come minutes later
@@ -399,6 +460,8 @@ const PANE_CLICKS = {
     'sleep-wake': (p) => wake(p.el.sleepWake.dataset.host),
 };
 
+const SIDE_CLICKS = ['chat-title', 'chat-settings', 'chat-files', 'chat-todos', 'chat-git', 'chat-explain'];
+
 const PANE_CLICK_TARGETS = Object.keys(PANE_CLICKS).map((k) => `[data-el="${k}"]`).join(', ');
 
 el.panes.addEventListener('click', (ev) => {
@@ -410,20 +473,97 @@ el.panes.addEventListener('click', (ev) => {
     if (tab) {
         // the tap that ended a long press (renaming) opens nothing
         if (tabHeld) { tabHeld = false; return; }
-        if (tab.dataset.new) { const b = bot(tab.dataset.new); if (b) send({ type: 'conversation_new', botId: b.id }, responsibleMachine(b) || undefined); }
+        // its x closes the conversation: to the archive, the main chat takes its place when it was open
+        const x = /** @type {HTMLElement | null} */ (closest(ev, '.conv-close'));
+        if (x) { archiveConversation(x.dataset.close, true); return; }
+        if (tab.dataset.new) startConversation(bot(tab.dataset.new));
         else if (tab.dataset.chat && tab.dataset.chat !== p.chatId) openChat(tab.dataset.chat, undefined, undefined, p);
         return;
     }
     // the innermost element with a handler: a tap on the name in the title means the title button
     const target = control(ev, PANE_CLICK_TARGETS);
     const handler = target && PANE_CLICKS[target.dataset.el];
-    if (handler) handler(p, /** @type {MouseEvent} */ (ev));
+    if (!handler) return;
+    handler(p, /** @type {MouseEvent} */ (ev));
+    // the gear, the folder and the list icon switch the column next to the chat on wide screens
+    if (SIDE_CLICKS.includes(target.dataset.el)) noteSide();
 });
-// A long press (or a right click) on a conversation's tab renames it, as its menu does
-const conversationTab = (ev) => {
-    const k = /** @type {HTMLElement | null} */ (closest(ev, '.conv-tab[data-chat]'));
-    return k && /** @type {string} */ (k.dataset.chat).includes('~') ? k : null;
-};
+// The desktop app: a double click on a conversation's tab makes its name a field right in the tab, no dialog (wish of
+// the user, 2026-11-30)
+el.panes.addEventListener('dblclick', (ev) => {
+    if (platformKind !== 'desktop') return;
+    const chatId = /** @type {HTMLElement | null} */ (closest(ev, '.conv-tab[data-chat]'))?.dataset.chat;
+    const p = paneOf(ev);
+    if (!chatId || !p || !isConversation(chatId)) return;
+    ev.preventDefault();
+    editTabTitle(p, chatId);
+});
+
+/** A conversation's name as a field in its tab: Enter or leaving the field saves, Escape keeps the old name. */
+function editTabTitle(p, chatId) {
+    // a click before (the double click's first) may have drawn the tabs anew: the tab on screen now
+    const k = /** @type {HTMLElement | null} */ (p.el.convTabs.querySelector(`.conv-tab[data-chat="${CSS.escape(chatId)}"]`));
+    if (!k || k.querySelector('input')) return;
+    const label = /** @type {HTMLElement | null} */ (k.querySelector('.conv-label'));
+    const old = label ? label.textContent || '' : '';
+    const field = /** @type {HTMLInputElement} */ (node('input', 'conv-rename'));
+    field.value = old;
+    field.maxLength = 60;
+    field.size = Math.max(6, old.length);
+    field.setAttribute('aria-label', t('menu.renameConversation'));
+    if (label) label.replaceWith(field);
+    else k.prepend(field);
+    field.focus();
+    field.select();
+    let done = false;
+    const finish = (save) => {
+        if (done) return;
+        done = true;
+        const title = field.value.replace(/\s+/g, ' ').trim();
+        field.replaceWith(label || document.createTextNode(old));
+        if (save && title && title !== old) saveConversationTitle(chatId, title);
+        // what changed meanwhile (state, order) shows now
+        renderConversationTabs(p);
+    };
+    field.addEventListener('keydown', (e) => {
+        e.stopPropagation();
+        if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+        if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+    });
+    field.addEventListener('blur', () => finish(true));
+    // typing in the field is no click on the tab
+    field.addEventListener('click', (e) => e.stopPropagation());
+}
+
+/**
+ * The menu of a tab (right click, long press; wish of the user, 2026-11-30): rename it right in the tab, close it,
+ * close the chats right of it, close all chats. Closing sends a chat to the archive; the main chat never closes.
+ */
+function openTabMenu(p, chatId, x, y) {
+    const shown = [...p.el.convTabs.querySelectorAll('.conv-tab[data-chat]')].map((k) => /** @type {string} */ (/** @type {HTMLElement} */ (k).dataset.chat));
+    const all = shown.filter((c) => isConversation(c));
+    const right = all.filter((c) => shown.indexOf(c) > shown.indexOf(chatId));
+    const own = isConversation(chatId);
+    const entries = /** @type {[string, string, string][]} */ ([
+        own && ['rename', 'pencil', t('menu.renameConversation')],
+        own && ['close', 'close', t('conversation.close')],
+        right.length && ['close-right', 'close', t('conversation.closeRight')],
+        all.length && ['close-all', 'close', t('conversation.closeAll')],
+    ].filter(Boolean));
+    if (!entries.length) return;
+    const buttons = entries.map(([action, icon, text]) => {
+        const b = menuButton(icon, text);
+        b.dataset.action = action;
+        return b;
+    });
+    showRowMenu(() => rowHead(chatId), x, y, buttons, (action) => {
+        if (action === 'rename') editTabTitle(p, chatId);
+        else if (action === 'close') archiveConversation(chatId, true);
+        else for (const c of action === 'close-right' ? right : all) archiveConversation(c, true);
+    });
+}
+
+// A long press on a tab opens its menu as the finger lifts; the tap that ends it opens nothing
 let tabHeld = false;
 let tabPress = null;
 let tabPointer = 'mouse';
@@ -432,12 +572,11 @@ el.panes.addEventListener('touchstart', (ev) => {
     clearTimeout(tabPress?.timer);
     tabPress = null;
     tabHeld = false;
-    const k = conversationTab(ev);
-    if (!k || ev.touches.length !== 1) return;
+    const k = /** @type {HTMLElement | null} */ (closest(ev, '.conv-tab[data-chat]'));
+    const p = paneOf(ev);
+    if (!k || !p || ev.touches.length !== 1) return;
     const touch = ev.touches[0];
-    // the timer only notes the long press; the dialog opens as the finger lifts, so iOS lets its field take the focus
-    // and opens the keyboard (a focus from a timer is refused)
-    tabPress = { x: touch.clientX, y: touch.clientY, chat: /** @type {string} */ (k.dataset.chat), timer: setTimeout(() => { tabHeld = true; if (navigator.vibrate) navigator.vibrate(15); }, 500) };
+    tabPress = { x: touch.clientX, y: touch.clientY, chat: /** @type {string} */ (k.dataset.chat), p, timer: setTimeout(() => { tabHeld = true; if (navigator.vibrate) navigator.vibrate(15); }, 500) };
 }, { passive: true });
 el.panes.addEventListener('touchmove', (ev) => {
     const touch = ev.touches[0];
@@ -448,24 +587,26 @@ el.panes.addEventListener('touchend', (ev) => {
     if (tabPress && tabHeld) {
         // no click follows (prevented), so the mark goes here
         if (ev.cancelable) { ev.preventDefault(); tabHeld = false; }
-        renameConversation(tabPress.chat);
+        openTabMenu(tabPress.p, tabPress.chat, tabPress.x, tabPress.y);
     }
     setTimeout(() => { tabPress = null; }, 0);
 });
-// iOS may still cancel the touch of a long press: then the dialog opens all the same, the field a tap away
+// iOS may still cancel the touch of a long press: the menu opens all the same
 el.panes.addEventListener('touchcancel', () => {
     clearTimeout(tabPress?.timer);
-    if (tabPress && tabHeld) renameConversation(tabPress.chat);
+    if (tabPress && tabHeld) openTabMenu(tabPress.p, tabPress.chat, tabPress.x, tabPress.y);
     tabPress = null;
     tabHeld = false;
 });
 el.panes.addEventListener('contextmenu', (ev) => {
-    const k = conversationTab(ev);
-    if (!k) return;
+    const k = /** @type {HTMLElement | null} */ (closest(ev, '.conv-tab[data-chat]'));
+    const p = paneOf(ev);
+    if (!k || !p) return;
     ev.preventDefault();
-    // a finger on it: lifting it renames (touchend above), where iOS lets the field take the focus; the long press
-    // reported as contextmenu (Android, iPadOS) would open the dialog without a keyboard
-    if (!tabPress && !tabHeld && tabPointer !== 'touch') renameConversation(/** @type {string} */ (k.dataset.chat));
+    // a finger on it: lifting it opens the menu (touchend above); the long press reported as contextmenu (Android,
+    // iPadOS) would open it a second time
+    const m = /** @type {MouseEvent} */ (ev);
+    if (!tabPress && !tabHeld && tabPointer !== 'touch') openTabMenu(p, /** @type {string} */ (k.dataset.chat), m.clientX, m.clientY);
 });
 el.panes.addEventListener('submit', (ev) => {
     const p = paneOf(ev);
@@ -497,7 +638,7 @@ el.panes.addEventListener('keydown', (ev) => {
     if (ev.target === p.el.text) {
         if (mentionKey(p, ev)) return;
         // Escape in the field ends a dictation without text, as in Claude Code
-        if (ev.key === 'Escape' && rec.pane === p && rec.recorder && dictationOn()) { ev.preventDefault(); ev.stopPropagation(); void stopRecording(false); return; }
+        if (ev.key === 'Escape' && rec.pane === p && rec.recorder && rec.dictate) { ev.preventDefault(); ev.stopPropagation(); void stopRecording(false); return; }
         if (ev.key === 'Enter' && !ev.shiftKey && window.innerWidth > 760) { ev.preventDefault(); sendMessage(p); }
     }
     if (ev.target === p.el.csText) {
@@ -525,46 +666,17 @@ el.panes.addEventListener('scroll', (ev) => {
     p.follow = n.scrollHeight - n.scrollTop - n.clientHeight < 60;
     p.el.toBottom.hidden = p.follow;
 }, { capture: true, passive: true });
-// Dropping: files go to the chat of the pane, a chat from the list opens in the pane (or a new one on the + strip)
-const draggingChat = (ev) => !!ev.dataTransfer && [...ev.dataTransfer.types].includes(CHAT_DRAG);
-const dropTarget = (node) => {
-    for (const x of document.querySelectorAll('.drop-target')) if (x !== node) x.classList.remove('drop-target');
-    if (node) node.classList.add('drop-target');
-};
+// Dropping files: they go to the chat of the pane
 el.panes.addEventListener('dragover', (ev) => {
-    const p = paneOf(ev);
-    if (!p) return;
-    ev.preventDefault();
-    if (draggingChat(ev)) dropTarget(p.root);
+    if (paneOf(ev)) ev.preventDefault();
 });
-el.paneAdd.addEventListener('dragover', (ev) => {
-    if (!draggingChat(ev)) return;
-    ev.preventDefault();
-    dropTarget(el.paneAdd);
-});
-for (const area of [el.panes, el.paneAdd]) {
-    area.addEventListener('dragleave', (ev) => {
-        // only when the pointer leaves the area, not when it moves between its children
-        if (!(ev.relatedTarget instanceof Node) || !area.contains(ev.relatedTarget)) dropTarget(null);
-    });
-}
-document.addEventListener('dragend', () => dropTarget(null));
 el.panes.addEventListener('drop', (ev) => {
     const p = paneOf(ev);
-    dropTarget(null);
     if (!p) return;
     ev.preventDefault();
-    if (draggingChat(ev)) dropChat(ev.dataTransfer.getData(CHAT_DRAG), p);
-    else if (p.chatId) addFiles(p, [...ev.dataTransfer.files]);
+    if (p.chatId) addFiles(p, [...ev.dataTransfer.files]);
 });
-el.paneAdd.addEventListener('drop', (ev) => {
-    dropTarget(null);
-    if (!draggingChat(ev)) return;
-    ev.preventDefault();
-    dropChat(ev.dataTransfer.getData(CHAT_DRAG), null);
-});
-el.paneAdd.addEventListener('click', addEmptyPane);
-// More or fewer panes fit after resizing the window or the sidebar; at most once per frame
+// The column next to the chat docks or gives way after resizing the window or the sidebar; at most once per frame
 let layoutFrame = 0;
 function relayout() {
     if (layoutFrame) return;
@@ -603,6 +715,40 @@ el.sidebarResize.addEventListener('pointerdown', (ev) => {
     handle.addEventListener('pointercancel', end);
 });
 el.sidebarResize.addEventListener('dblclick', () => resizeSidebar(SIDEBAR_PX));
+// The desktop apps: the left edge of the docked column changes its width the same way, a double click restores it
+function resizeSide(px) {
+    const width = setSideWidth(px, true);
+    if (width === INFO_PX) storage.remove(SIDE_WIDTH_KEY);
+    else storage.set(SIDE_WIDTH_KEY, String(width));
+}
+el.sideResize.addEventListener('pointerdown', (ev) => {
+    if (ev.button !== 0) return;
+    ev.preventDefault();
+    const handle = el.sideResize;
+    const right = el.app.getBoundingClientRect().right;
+    handle.setPointerCapture(ev.pointerId);
+    handle.classList.add('dragging');
+    el.app.classList.add('sidebar-resizing');
+    const move = (/** @type {PointerEvent} */ e) => resizeSide(right - e.clientX);
+    const end = () => {
+        handle.classList.remove('dragging');
+        el.app.classList.remove('sidebar-resizing');
+        handle.removeEventListener('pointermove', move);
+        handle.removeEventListener('pointerup', end);
+        handle.removeEventListener('pointercancel', end);
+        relayout();
+    };
+    handle.addEventListener('pointermove', move);
+    handle.addEventListener('pointerup', end);
+    handle.addEventListener('pointercancel', end);
+});
+el.sideResize.addEventListener('dblclick', () => resizeSide(INFO_PX));
+el.sideResize.addEventListener('keydown', (ev) => {
+    const step = ev.key === 'ArrowLeft' ? 20 : ev.key === 'ArrowRight' ? -20 : 0;
+    if (!step) return;
+    ev.preventDefault();
+    resizeSide(el.app.getBoundingClientRect().right - el.sideResize.getBoundingClientRect().left - 4 + step);
+});
 el.sidebarResize.addEventListener('keydown', (ev) => {
     const step = ev.key === 'ArrowLeft' ? -20 : ev.key === 'ArrowRight' ? 20 : 0;
     if (!step) return;
@@ -612,15 +758,14 @@ el.sidebarResize.addEventListener('keydown', (ev) => {
 
 // Dialogs: "Cancel"/"×", Escape and a click on the backdrop close them. The backdrop only counts if the pointer
 // was also pressed there – otherwise selecting text that ends outside would close it.
-for (const o of [el.editor, el.folderPicker, el.avatarPicker, el.gEditor, el.info, el.rEditor, el.kEditor, el.keyDialog, el.vscode, el.archive, el.forward, el.report, el.textDialog, el.settingsDialog, el.settings, el.palette, el.shortcuts, el.docView]) {
+for (const o of [el.editor, el.folderPicker, el.avatarPicker, el.gEditor, el.info, el.files, el.changes, el.terminal, el.vaultSide, el.explain, el.chats, el.rEditor, el.kEditor, el.keyDialog, el.vscode, el.forward, el.secondOpinion, el.todos, el.report, el.textDialog, el.settingsDialog, el.settings, el.palette, el.shortcuts, el.docView]) {
     let pressedOnBackdrop = false;
     o.addEventListener('pointerdown', (ev) => { pressedOnBackdrop = ev.target === o; });
     o.addEventListener('click', (ev) => {
         const backdrop = ev.target === o && pressedOnBackdrop;
         pressedOnBackdrop = false;
-        if (backdrop || control(ev, '[data-close]')) closeDialog(o);
-        // The editor in the side panel lets clicks through to the bot page below: a click beside both closes both
-        if (backdrop && o === el.info && !el.editor.hidden && el.editor.classList.contains('side-edit')) closeDialog(el.editor);
+        if (!backdrop && !control(ev, '[data-close]')) return;
+        closeDialog(o);
     });
 }
 document.addEventListener('keydown', (ev) => {
@@ -629,10 +774,19 @@ document.addEventListener('keydown', (ev) => {
     const large = document.getElementById('image-view');
     if (large && !large.hidden) { large.hidden = true; return; }
     if (closeVideo()) return;
-    // the docked info panel is a column, not a dialog: Escape closes it only from inside
-    const docked = el.app.classList.contains('info-docked') && !el.info.contains(document.activeElement);
-    for (const o of [el.docView, el.palette, el.shortcuts, el.textDialog, el.keyDialog, el.settingsDialog, el.settings, el.rEditor, el.kEditor, el.folderPicker, el.avatarPicker, el.editor, el.gEditor, el.info, el.vscode, el.archive, el.forward, el.report]) {
-        if (o.hidden || (o === el.info && docked)) continue;
+    // the docked column is no dialog: its × folds it away, Escape leaves it
+    const docked = el.app.classList.contains('info-docked');
+    const filesDocked = el.app.classList.contains('files-docked');
+    const todosDocked = el.app.classList.contains('todos-docked');
+    const changesDocked = el.app.classList.contains('changes-docked');
+    const explainDocked = el.app.classList.contains('explain-docked');
+    const terminalDocked = el.app.classList.contains('terminal-docked');
+    const chatsDocked = el.app.classList.contains('chats-docked');
+    const vaultDocked = el.app.classList.contains('vault-docked');
+    for (const o of [el.docView, el.palette, el.shortcuts, el.textDialog, el.keyDialog, el.settingsDialog, el.settings, el.rEditor, el.kEditor, el.folderPicker, el.avatarPicker, el.editor, el.gEditor, el.info, el.files, el.changes, el.terminal, el.vaultSide, el.explain, el.chats, el.vscode, el.forward, el.secondOpinion, el.todos, el.report]) {
+        if ((o === el.todos && todosDocked) || (o === el.changes && changesDocked) || (o === el.explain && explainDocked) || (o === el.terminal && terminalDocked) || (o === el.chats && chatsDocked) || (o === el.vaultSide && vaultDocked)) continue;
+        // the bot's settings on its page go with the page
+        if (o.hidden || (o === el.info && docked) || (o === el.files && filesDocked) || (o === el.editor && editorInline())) continue;
         closeDialog(o);
         return;
     }
@@ -648,17 +802,33 @@ for (const o of document.querySelectorAll('.overlay.page')) {
     o.querySelector('[data-page-back]').addEventListener('click', back);
     if (o === el.settings) continue;
     swipeBack(/** @type {HTMLElement} */ (o), {
-        allowed: (ev) => !closest(ev, 'textarea, input, select, pre, table'),
+        allowed: (ev) => !closest(ev, 'textarea, input, select, pre, table') && !(o === el.editor && editorInline()),
         // the pages lie on a backdrop, only their card moves
         moved: () => /** @type {HTMLElement} */ (o.querySelector('.dialog')),
         close: back,
     });
 }
+// The folder tree (files.js): the tools act on the selected folder, a row unfolds or opens, ⋯ and a long press open
+// the row menu; the file page's buttons and the autosave of its text field
+el.filesTree.addEventListener('click', treeClick);
+setupTreeGestures();
+el.filesNewFile.addEventListener('click', () => newEntry('file'));
+el.filesNewFolder.addEventListener('click', () => newEntry('dir'));
+el.filesUploadButton.addEventListener('click', () => pickUploads());
+el.filesUpload.addEventListener('change', () => { void uploadChosen(el.filesUpload.files || []); });
+el.filesRefresh.addEventListener('click', () => refreshTree());
+el.fileTreeButton.addEventListener('click', showTreeFromPage);
+el.fileEdit.addEventListener('click', toggleFileMode);
+el.fileDownload.addEventListener('click', downloadOpenFile);
+setupFilesPage();
+setupPackagePage();
 // Entries of the chat's menu on the bot's page and in the group editor; closest: the tap can land on the icon or the label
-el.infoActions.addEventListener('click', (ev) => {
-    const k = closest(ev, '[data-action]');
-    if (k) infoAction(k.dataset.action);
-});
+for (const box of [el.infoActions, el.infoDanger]) {
+    box.addEventListener('click', (ev) => {
+        const k = closest(ev, '[data-action]');
+        if (k) infoAction(k.dataset.action);
+    });
+}
 // "New conversation", "Move to a conversation" and "Rename conversation" stand above the switches (the switches handle
 // their own taps)
 el.infoSwitches.addEventListener('click', (ev) => {
@@ -711,6 +881,7 @@ el.editorVoiceName.addEventListener('change', chooseVoiceName);
 el.editorVoiceListen.addEventListener('click', listenToVoice);
 el.editorFolder.addEventListener('input', folderTyped);
 el.editorFolder.addEventListener('change', folderChanged);
+el.editorRepoBotsOn.addEventListener('change', repoBotsToggled);
 el.editorRepo.addEventListener('input', repoTyped);
 el.editorRepo.addEventListener('change', repoChanged);
 el.editorFolderBrowse.addEventListener('click', openFolderPicker);
@@ -724,20 +895,31 @@ el.gImage.addEventListener('change', async () => {
     if (!d) return;
     try { state.groupAvatarData = await shrinkImage(d, AVATAR_EDGE, true); } catch { /* ignore */ }
     fillAvatar(el.gAvatar, { name: el.gName.value || 'G', avatar: state.groupAvatarData }, 'group');
+    autosaved.group?.touch();
     el.gImage.value = '';
 });
+/** Sends the group as the editor holds it; false (with the reason shown) when it is not complete. */
+function saveGroup() {
+    const members = [.../** @type {NodeListOf<HTMLInputElement>} */ (el.gMembers.querySelectorAll('input:checked'))].map((c) => c.value);
+    if (members.length < 2) { el.gError.textContent = t('group.chooseTwoBots'); el.gError.hidden = false; return false; }
+    if (!el.gName.value.trim()) return false;
+    el.gError.hidden = true;
+    send({ type: 'group_save', group: { id: state.groupEditorGroup ? state.groupEditorGroup.id : '', name: el.gName.value.trim(), avatar: state.groupAvatarData, members, category: el.gCategory.value } });
+    return true;
+}
 el.gForm.addEventListener('submit', (ev) => {
     ev.preventDefault();
-    const members = [.../** @type {NodeListOf<HTMLInputElement>} */ (el.gMembers.querySelectorAll('input:checked'))].map((c) => c.value);
-    if (members.length < 2) { el.gError.textContent = t('group.chooseTwoBots'); el.gError.hidden = false; return; }
-    send({ type: 'group_save', group: { id: state.groupEditorGroup ? state.groupEditorGroup.id : '', name: el.gName.value.trim(), avatar: state.groupAvatarData, members, category: el.gCategory.value } });
-    closeDialog(el.gEditor);
+    if (saveGroup()) closeDialog(el.gEditor);
+});
+// An existing group saves every change by itself; a new one is created with the button
+autosaved.group = autosave(el.gForm, {
+    closer: el.gEditor, enabled: () => !!state.groupEditorGroup, save: saveGroup,
+    snapshot: () => JSON.stringify([el.gName.value.trim(), el.gCategory.value, state.groupAvatarData, [...el.gMembers.querySelectorAll('input:checked')].map((c) => /** @type {HTMLInputElement} */ (c).value)]),
 });
 
 // Info panel
 el.infoKnowledgeNew.addEventListener('click', () => openKnowledgeEditor(knowledgeSection(), null));
 el.infoRoutineNew.addEventListener('click', () => openRoutineEditor(null));
-el.infoEditTop.addEventListener('click', () => infoAction('edit'));
 
 // The version next to the name in the sidebar: what is new in it
 el.brandVersion.textContent = VERSION;
@@ -745,15 +927,25 @@ el.brandVersion.addEventListener('click', openReleaseNotes);
 
 // Routine editor
 el.rKind.addEventListener('change', routineFields);
-el.rForm.addEventListener('submit', (ev) => {
-    ev.preventDefault();
+/** Sends the routine as the editor holds it; false when it is not complete or its schedule not valid. */
+function saveRoutineForm() {
     const cron = routineCron();
-    if (cron.split(/\s+/).length !== 5) { el.rError.textContent = t('routine.cronFields'); el.rError.hidden = false; return; }
+    if (cron.split(/\s+/).length !== 5) { el.rError.textContent = t('routine.cronFields'); el.rError.hidden = false; return false; }
+    if (!el.rName.value.trim() || !el.rPrompt.value.trim()) return false;
+    el.rError.hidden = true;
     send({
         type: 'routine_save',
-        routine: { id: state.routineEdit ? state.routineEdit.id : '', botId: state.infoBot, name: el.rName.value.trim(), cron, prompt: el.rPrompt.value.trim(), enabled: el.rEnabled.checked, wake: el.rWake.checked },
+        routine: { id: state.routineEdit ? state.routineEdit.id : '', botId: state.infoBot, name: el.rName.value.trim(), cron, prompt: el.rPrompt.value.trim(), enabled: el.rEnabled.checked, wake: el.rWake.checked, model: el.rModel.value },
     });
-    closeDialog(el.rEditor);
+    return true;
+}
+el.rForm.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    if (saveRoutineForm()) closeDialog(el.rEditor);
+});
+autosaved.routine = autosave(el.rForm, {
+    closer: el.rEditor, enabled: () => !!state.routineEdit, save: saveRoutineForm,
+    snapshot: () => JSON.stringify([el.rName.value.trim(), routineCron(), el.rPrompt.value.trim(), el.rEnabled.checked, el.rWake.checked, el.rModel.value]),
 });
 el.rDelete.addEventListener('click', async () => {
     if (state.routineEdit && await confirmDialog(t('routine.deleteConfirm', { name: state.routineEdit.name }))) {
@@ -775,14 +967,25 @@ el.kName.addEventListener('input', () => {
     const s = el.kName.value.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/[^a-z0-9-]+/g, '-');
     if (s !== el.kName.value) el.kName.value = s;
 });
+const knowledgeFact = () => ({ name: el.kName.value.replace(/^-+|-+$/g, ''), type: el.kType.value, description: el.kDescription.value.trim(), text: el.kText.value.trim() });
 el.kForm.addEventListener('submit', (ev) => {
     ev.preventDefault();
-    const name = el.kName.value.replace(/^-+|-+$/g, '');
-    sendKnowledge({
-        type: 'knowledge_save',
-        fact: { name, type: el.kType.value, description: el.kDescription.value.trim(), text: el.kText.value.trim() },
-        oldName: state.knowledgeFact ? state.knowledgeFact.name : undefined,
-    });
+    sendKnowledge({ type: 'knowledge_save', fact: knowledgeFact(), oldName: state.knowledgeFact ? state.knowledgeFact.name : undefined });
+});
+// An existing fact saves every change by itself; the dialog stays (sendKnowledge would close it on the answer)
+autosaved.knowledge = autosave(el.kForm, {
+    closer: el.kEditor, enabled: () => !!state.knowledgeFact,
+    snapshot: () => JSON.stringify(knowledgeFact()),
+    save: () => {
+        const fact = knowledgeFact();
+        const b = bot(state.infoBot);
+        if (!fact.name || !fact.text || !b || !state.knowledgeSection) return false;
+        el.kError.hidden = true;
+        send({ type: 'knowledge_save', fact, oldName: state.knowledgeFact.name, botId: b.id, location: state.knowledgeSection.location }, responsibleMachine(b) || undefined);
+        // a renamed fact is that name from now on
+        state.knowledgeFact = { ...state.knowledgeFact, ...fact };
+        return true;
+    },
 });
 el.kDelete.addEventListener('click', async () => {
     if (state.knowledgeFact && await confirmDialog(t('knowledge.forgetConfirm', { name: state.knowledgeFact.name }))) sendKnowledge({ type: 'knowledge_delete', name: state.knowledgeFact.name });
@@ -790,6 +993,9 @@ el.kDelete.addEventListener('click', async () => {
 
 // Settings, with the blocks for notifications, devices and accounts
 el.machineAdd.addEventListener('click', askMachineJoin);
+el.settingsPlanMeter.addEventListener('change', savePlanMeterChoice);
+watchSettingsTabs();
+watchMissionTabs();
 el.settingsAutoRead.addEventListener('change', () => setAutoRead(el.settingsAutoRead.checked));
 el.settingsDictation.addEventListener('change', () => setDictation(el.settingsDictation.checked));
 el.speechBarAuto.addEventListener('click', () => setAutoRead(!autoReadOn()));
@@ -822,14 +1028,20 @@ el.aiAdd.addEventListener('click', () => openAiForm());
 el.aiCancel.addEventListener('click', closeAiForm);
 el.aiSave.addEventListener('click', saveAiKey);
 el.aiKey.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); saveAiKey(); } });
-// The vault: a form per entry, Enter in the value field saves
+// The vault: a form per entry with its fields; "Add field" adds one more
 el.vaultAdd.addEventListener('click', () => openVaultForm());
 el.vaultCancel.addEventListener('click', closeVaultForm);
-el.vaultSave.addEventListener('click', saveVaultEntry);
+el.vaultSave.addEventListener('click', () => saveVaultEntry());
 el.vaultBots.addEventListener('change', vaultBotsChanged);
-el.vaultValue.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); saveVaultEntry(); } });
+el.vaultFieldAdd.addEventListener('click', () => addVaultField());
+// The vault of a folder (its .env): a new variable with the button or Enter in its value
+el.vaultFolderAdd.addEventListener('click', addFolderVar);
+el.vaultFolderValue.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); addFolderVar(); } });
+el.vaultFolderSecret.addEventListener('change', folderSecretChanged);
 el.settingsVoiceLanguage.addEventListener('change', () => chooseShared('voiceLanguage', el.settingsVoiceLanguage.value));
+el.settingsSpeechTerms.addEventListener('change', saveSpeechTerms);
 el.settingsBotApproval.addEventListener('change', () => chooseShared('botApproval', el.settingsBotApproval.value));
+el.settingsExplain.addEventListener('change', () => chooseShared('explain', el.settingsExplain.checked));
 el.settingsPushPreview.addEventListener('change', () => chooseShared('pushPreview', el.settingsPushPreview.value));
 el.settingsGitPull.addEventListener('change', () => chooseShared('gitAutoPull', el.settingsGitPull.checked));
 
@@ -858,6 +1070,9 @@ onNotificationOpen((url) => {
         return;
     }
     const chat = params.get('chat');
+    // a mission's approval: its page at the approval, once the missions are known (otherwise its chat, as before)
+    const mission = params.get('mission');
+    if (mission && state.missions.some((m) => m.id === mission)) return openMissionApproval(mission, params.get('approval') || '');
     if (!chat) return;
     // App started by tapping the notification: the bots are not there yet, the chat opens once they are
     if (allChats().includes(chat)) openChat(chat);
@@ -867,33 +1082,19 @@ onNotificationOpen((url) => {
 
 // ================================================================ Light / dark
 
-const THEMES = [
-    { value: 'auto', title: 'theme.auto', icon: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" stroke="none"/>' },
-    { value: 'light', title: 'theme.light', icon: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>' },
-    { value: 'dark', title: 'theme.dark', icon: '<path d="M20.5 14.2A8.5 8.5 0 1 1 9.8 3.5a6.8 6.8 0 0 0 10.7 10.7z"/>' },
-];
+// Light, dark or as the system: chosen under Settings › Appearance (settings-theme)
+const THEMES = ['auto', 'light', 'dark'];
 const systemDark = window.matchMedia('(prefers-color-scheme: dark)');
 
 function applyTheme(value) {
-    const theme = THEMES.find((x) => x.value === value) || THEMES[0];
-    if (theme.value === 'auto') delete document.documentElement.dataset.theme;
-    else document.documentElement.dataset.theme = theme.value;
-    const btn = $('btn-theme');
-    $('theme-icon').innerHTML = theme.icon;
-    btn.title = t('theme.button', { theme: t(theme.title) });
-    btn.setAttribute('aria-label', t('theme.buttonLabel', { theme: t(theme.title) }));
+    const theme = THEMES.includes(value) ? value : 'auto';
+    if (theme === 'auto') delete document.documentElement.dataset.theme;
+    else document.documentElement.dataset.theme = theme;
     // color of the browser/status bar matching the actual appearance
-    const dark = theme.value === 'dark' || (theme.value === 'auto' && systemDark.matches);
+    const dark = theme === 'dark' || (theme === 'auto' && systemDark.matches);
     document.querySelector('meta[name="theme-color"]').setAttribute('content', dark ? '#111b21' : '#f6f8fa');
 }
 
-$('btn-theme').addEventListener('click', () => {
-    const now = storage.get(THEME_KEY) || 'auto';
-    const next = THEMES[(THEMES.findIndex((x) => x.value === now) + 1) % THEMES.length].value;
-    if (next === 'auto') storage.remove(THEME_KEY);
-    else storage.set(THEME_KEY, next);
-    applyTheme(next);
-});
 systemDark.addEventListener('change', () => applyTheme(storage.get(THEME_KEY) || 'auto'));
 
 // ================================================================ Language
@@ -961,12 +1162,21 @@ applyI18n();
 window.openfolkStarted = true;
 applyTheme(storage.get(THEME_KEY) || 'auto');
 showScanButtons();
-if (platformKind === 'desktop') setSidebarWidth(Number(storage.get(SIDEBAR_WIDTH_KEY)) || SIDEBAR_PX);
+// the widths dragged with a mouse: the desktop apps and the web app with a mouse (wish of the user, 2026-11-30)
+if (platformKind === 'desktop' || window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
+    setSidebarWidth(Number(storage.get(SIDEBAR_WIDTH_KEY)) || SIDEBAR_PX);
+    setSideWidth(Number(storage.get(SIDE_WIDTH_KEY)) || INFO_PX);
+}
 // not paneActivated(): that would drop ?chat= from the address before the panes are restored
 layoutPanes();
 buildNewMenu();
 el.agentStatus.querySelector('span').textContent = t('status.connecting');
-// Until the machines and their bots are there: the list says it is loading
+// The list as last seen on this device, at once; until the machines and their bots are there, without one it says it is loading
+// the plans' bars in the head too (list.js renderUsage draws them)
+if (loadListCache()) renderUsage();
 renderChatList();
 // A setup link is for the desktop app: its page hands the link over instead of signing in
 if (!showSetupLanding()) e2eStart().finally(connect);
+
+el.noticeAllRead.addEventListener('click', readAllNotices);
+el.noticeReadToggle.addEventListener('click', toggleReadNotices);

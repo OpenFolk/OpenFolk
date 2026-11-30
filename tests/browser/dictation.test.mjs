@@ -2,7 +2,9 @@
 // the bot's machine for the text and puts it where the cursor was. The message goes out only with the send button,
 // as text, with a pasted image but without the recording. An older backend that does not know the frame says so.
 export default async function ({ start, check }) {
+    // with a mouse: a touch screen hides the microphone once there is text (phone-head.test.mjs)
     const h = await start({
+        context: { isMobile: false, hasTouch: false },
         // test.local is no secure context: replace the microphone with a silent tone from the AudioContext
         before: () => {
             localStorage.setItem('openfolk-dictation', 'on');

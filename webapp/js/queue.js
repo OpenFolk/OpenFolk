@@ -2,7 +2,8 @@
 import { readSetting, t, tn, writeSetting } from './i18n.js';
 import { el, md, node, state, closest } from './core.js';
 import { codeBlocks } from './code-blocks.js';
-import { activePane, paneFor, paneOf } from './panes.js';
+import { fileLinks } from './file-links.js';
+import { activePane, paneFor, paneOf, panes } from './panes.js';
 import { bot, botIdOf, clockTime, colorOf, conversationTitle, duration, fileSize, fillAvatar, isGroup, isPerson, openApprovals, responsibleMachine, send, senderName, showImageLarge, upper } from './e2e.js';
 import { setLast } from './connection.js';
 import { chatStatus, renderChatList } from './list.js';
@@ -10,7 +11,7 @@ import { machineToWake, openChat } from './chat.js';
 import { isRead, renderEntry, scroll, setReply, termsAccepted, termsNeeded } from './chat-features.js';
 
 /** @typedef {import('./panes.js').Pane} Pane */
-import { canRecord, dictationOn, imageRequested, rec, renderUploads } from './voice.js';
+import { canRecord, dictates, finishDictation, imageRequested, rec, renderUploads, startRecording, voiceBlocked } from './voice.js';
 import { dropExpected } from './read-aloud.js';
 import { sendTracked } from './outbox.js';
 import { INLINE_IMAGE_MAX, cachedUrl, fileUrl, isMarkdown, isVideo, loadWhenVisible, showMarkdown, showVideo } from './media.js';
@@ -245,10 +246,10 @@ export function titleFrom(text) {
     // Same rule as titleFrom in local/src/agent.ts (tests/browser/shared-rules.test.mjs); a voice message's first line
     // is the recording's label, not its content
     const line = (String(text || '').replace(/^🎤[^\n]*\n/, '').split('\n').find((z) => z.trim()) || '').trim();
-    if (line.length <= 40) return line;
-    const short = line.slice(0, 40);
+    if (line.length <= 30) return line;
+    const short = line.slice(0, 30);
     const word = short.lastIndexOf(' ');
-    return (word > 20 ? short.slice(0, word) : short).replace(/[\s,.;:–-]+$/, '') + ' …';
+    return (word > 15 ? short.slice(0, word) : short).replace(/[\s,.;:–-]+$/, '') + ' …';
 }
 
 /** @param {Pane} p */
@@ -299,6 +300,8 @@ export function toolRow(tool, finished = false, entry = null) {
  * the single rows only appear when expanded. During the answer they stand one by one.
  */
 export function renderTools(target, tools, entry = null) {
+    // the explain mode's notes have a panel of their own (explain.js), not a row among the tools
+    tools = tools.filter((tool) => tool.name !== 'mcp__openfolk__explain' && tool.name !== 'explain');
     if (tools.length < 2) {
         for (const tool of tools) target.appendChild(toolRow(tool, true, entry));
         return;
@@ -476,7 +479,8 @@ export function renderLiveText(chatId, botId, now = false) {
     }
     const render = () => {
         l.timer = null;
-        if (l.content) { l.content.innerHTML = md(l.text); codeBlocks(l.content); }
+        if (l.content) { l.content.innerHTML = md(l.text); codeBlocks(l.content); fileLinks(l.content, botId); }
+        l.botId = botId;
         scroll(paneFor(chatId));
     };
     if (now) render();
@@ -487,7 +491,7 @@ export function finishLiveText(l) {
     if (l.timer) {
         clearTimeout(l.timer);
         l.timer = null;
-        if (l.content) { l.content.innerHTML = md(l.text); codeBlocks(l.content); }
+        if (l.content) { l.content.innerHTML = md(l.text); codeBlocks(l.content); fileLinks(l.content, l.botId); }
     }
     if (l.bubble) l.bubble.classList.remove('streaming');
 }
@@ -513,8 +517,33 @@ export function approvalsToBottom(p) {
 /** A card nobody answered in time: no more buttons or fields, the backend's word that nothing happened. */
 export function expireApprovalCard(k, result) {
     k.classList.add('expired');
-    k.querySelectorAll('.actions, .free, .options').forEach((x) => x.remove());
+    k.querySelectorAll('.actions, .free-row, .free, .options').forEach((x) => x.remove());
     k.appendChild(node('p', 'approval-expired', result));
+}
+
+/**
+ * The own answer to a question can be spoken (wish of the user, 2026-11-30): the microphone next to the field records
+ * like the composer's and the machine's transcript goes into the field; a second tap ends the recording.
+ * @param {HTMLInputElement} field
+ */
+function speakable(field) {
+    const row = node('div', 'free-row');
+    const mic = node('button', 'round free-mic');
+    mic.type = 'button';
+    mic.title = mic.ariaLabel = t('approval.speakAnswer');
+    mic.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
+    mic.addEventListener('click', async () => {
+        if (rec.recorder) {
+            if (rec.target === field) await finishDictation();
+            return;
+        }
+        const p = panes.find((x) => x.el.messages.contains(field));
+        if (!p) return;
+        await startRecording(p, false, field);
+        mic.classList.toggle('on', rec.target === field);
+    });
+    row.append(field, mic);
+    return row;
 }
 
 function approvalCard(a) {
@@ -554,10 +583,10 @@ function approvalCard(a) {
                 options.appendChild(b);
             }
             block.appendChild(options);
-            const free = node('input', 'free');
+            const free = /** @type {HTMLInputElement} */ (node('input', 'free'));
             free.placeholder = t('approval.ownAnswer');
             free.dataset.question = q.question;
-            block.appendChild(free);
+            block.appendChild(canRecord() ? speakable(free) : free);
             k.appendChild(block);
         }
         const submit = () => {
@@ -597,10 +626,15 @@ function approvalCard(a) {
         });
         return b;
     };
+    // A foreign MCP tool asks through the backend's policy, which only Bot.allowedTools satisfies: a rule of Claude Code
+    // ("Always allow") would not stop the next card, so the choices are the tool or its whole server for this bot
+    const server = a.rememberable ? (a.tool.split('__')[1] || '') : '';
     actions.append(
         button(t('approval.deny'), 'btn danger', { allow: false }),
-        button(t('approval.alwaysAllow'), 'btn', { allow: true, always: true }),
-        ...(a.rememberable ? [button(t('approval.alwaysBot'), 'btn', { allow: true, remember: true })] : []),
+        ...(a.rememberable ? [
+            button(t('approval.alwaysBot'), 'btn', { allow: true, remember: true }),
+            button(t('approval.alwaysServer', { server }), 'btn', { allow: true, remember: true, server: true }),
+        ] : [button(t('approval.alwaysAllow'), 'btn', { allow: true, always: true })]),
         button(t('approval.allow'), 'primary', { allow: true }),
     );
     k.appendChild(actions);
@@ -691,15 +725,21 @@ export function textHeight(p) {
  *  both (the voice message takes the attachments along). There is one microphone: while a pane records, the others
  *  keep their microphone, but disabled. The voice conversation (talk.js) is offered in bot chats only: a group has
  *  several voices, a person none of ours. @param {Pane} p */
+/** A touch screen without a mouse (phone, tablet). */
+const TOUCH = window.matchMedia('(hover: none) and (pointer: coarse)');
+
 export function composerButtons(p) {
     const e = p.el;
     const noText = !e.text.value.trim();
     // a forwarded message goes out without words of its own too
     const empty = noText && p.uploads.length === 0 && !(p.replyTo && p.replyTo.forwarded);
     const recording = !!rec.recorder && rec.pane === p;
-    // Dictation (a setting of this device, #59): the field stays usable and the microphone dictates more into it
-    const dictate = dictationOn() && !(recording && rec.talk);
-    e.btnMic.hidden = (!noText && !dictate) || recording || !canRecord();
+    // Dictation (a setting of this device, #59, or text already in the field): the field stays usable and the
+    // microphone dictates more into it, at the cursor or at the end
+    const dictate = dictates(p) && !(recording && rec.talk);
+    // a touch screen with text in the field: the send button alone, the microphone gives way (wish of the user,
+    // 2026-11-30); a mouse keeps dictating into the text
+    e.btnMic.hidden = recording || !canRecord() || (!noText && TOUCH.matches);
     e.btnTalk.hidden = !empty || recording || !canRecord() || !p.chatId || isGroup(p.chatId) || isPerson(p.chatId);
     e.btnSend.hidden = (empty && canRecord()) || recording;
     e.recording.hidden = !recording;
@@ -708,7 +748,11 @@ export function composerButtons(p) {
     e.btnAttach.hidden = recording && !dictate;
     e.recPause.hidden = e.recSend.hidden = e.recAutoread.hidden = dictate;
     e.recDone.hidden = !dictate;
-    const micLabel = t(dictate ? 'composer.dictate' : 'composer.record');
+    // A machine that cannot transcribe says so before anyone speaks; a tap leads to its voice setup (start.js)
+    const blocked = voiceBlocked(p.chatId);
+    e.btnMic.classList.toggle('unready', !!blocked);
+    const micLabel = blocked ? t(blocked.state === 'installing' ? 'composer.voiceInstalling' : 'composer.voiceNotSetUp', { machine: upper(blocked.machine) })
+        : t(dictate ? 'composer.dictate' : 'composer.record');
     e.btnMic.title = micLabel;
     e.btnMic.setAttribute('aria-label', micLabel);
     e.recDiscard.setAttribute('aria-label', t(dictate ? 'composer.discardDictation' : 'composer.discardLabel'));

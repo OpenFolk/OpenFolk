@@ -26,7 +26,7 @@ const detail = {
         { id: 'e3', ts: now, kind: 'delegation', by: 'sara', text: '"Interview ten shop owners" delegated to Max' },
     ],
     metrics: {
-        kpis: { revenue: { label: 'Revenue', value: 120, unit: 'EUR', target: 1000 } },
+        kpis: { revenue: { label: 'Revenue', value: 120, unit: 'EUR', target: 1000 }, money_spent: { label: 'Spent', value: 125, unit: 'EUR' } },
         series: { equity: { label: 'Equity', points: [['2026-11-01', 100], ['2026-11-02', 98], ['2026-11-03', 104]] } },
         tables: { orders: { label: 'Orders', columns: ['Id', 'Sum'], rows: [['o1', 49], ['o2', 71]] } },
     },
@@ -53,7 +53,11 @@ export default async function ({ start, check }) {
         },
     });
     const p = h.page;
+    // the arrow inside a tab; a tab's own page has none (phone), the tab bar leads back to the chats
+    const back = async () => p.click((await p.isVisible('#git-back')) ? '#git-back' : '[data-tab=bots]');
+    await h.push({ type: 'settings', machine: 'desk', settings: { language: 'en', registrationProfile: { company: 'Flowdesk GmbH', city: 'Berlin' }, updatedAt: now } });
     await h.push({ type: 'missions', machine: 'desk', missions });
+    await h.push({ type: 'vault', machine: 'desk', entries: [{ id: 'v1', name: 'ALPACA_KEY', note: 'paper', bots: [], missions: ['m1'], createdAt: now, updatedAt: now }, { id: 'v2', name: 'MAIL_PASSWORD', note: '', bots: [], createdAt: now, updatedAt: now }] });
     await h.wait(100);
     check('the tab shows the open decision', (await p.textContent('#tab-missions-badge')) === '1' && await p.isVisible('#tab-missions-badge'));
 
@@ -80,6 +84,11 @@ export default async function ({ start, check }) {
     await p.click('.mission-log .chip:has-text("Critical")');
     await h.wait(100);
     check('the filter shows only critical events', await p.locator('.mission-log-entry').count() === 1);
+    const resources = await p.locator('.mission-section', { hasText: 'Resources' }).textContent();
+    check('two budgets apart: real money with what the project spent, and the token budget', resources.includes('Real money') && resources.includes('125 / 500 EUR')
+        && resources.includes('Token budget') && resources.includes('18.50 / 20 $'), resources);
+    check('the mission page says the profile is not allowed', (await p.textContent('.mission-facts')).includes('Not allowed: the team registers nowhere'));
+    check('credentials of the mission by name', (await p.textContent('.mission-facts')).includes('ALPACA_KEY') && !(await p.textContent('.mission-facts')).includes('MAIL_PASSWORD'));
     check('rules: what needs approval now at level 2', (await p.textContent('.mission-facts')).includes('Outside effects') && !(await p.textContent('.mission-facts')).includes('Delegating'));
 
     await p.fill('.mission-approval input', 'Only to customers who agreed');
@@ -92,14 +101,57 @@ export default async function ({ start, check }) {
     await h.wait(200);
     const kill = h.sent.find((f) => f.type === 'mission_control' && f.action === 'kill');
     check('the kill switch asks, then goes to the machine', !!kill && kill.id === 'm1' && kill.machine === 'desk' && (await p.evaluate(() => window.__dialogs || [])).some((d) => d.includes('Stop "Shop launch" at once')));
-    missions = [mission({ status: 'paused', killSwitch: true, approvals: [] })];
+    missions = [mission({ status: 'paused', killSwitch: true, approvals: [], hold: { by: 'sara', at: now, reason: 'Drawdown limit reached' } })];
     await h.push({ type: 'missions', machine: 'desk', missions });
     await h.wait(200);
     check('killed: shown, the way back is "Release kill switch"', (await p.textContent('.mission-head')).includes('Kill switch on') && await p.isVisible('.mission-actions button:has-text("Release kill switch")')
         && !(await p.isVisible('.mission-actions button:has-text("Pause")')));
     check('no decision open: the tab badge is gone', await p.isHidden('#tab-missions-badge'));
+    check('why it stands still: who and the reason under the status', (await p.textContent('.mission-head .mission-hold')).includes('Stopped by Sara')
+        && (await p.textContent('.mission-head .mission-hold')).includes('Drawdown limit reached'));
 
-    await p.click('#git-back');
+    // Tabs over the mission: anchors to its blocks, the settings the last block of the page itself
+    const tabs = async () => p.locator('#missions-tabs .conv-tab').allTextContents();
+    check('tabs: one per block, "Overview" first and marked, "Settings" last', (await tabs())[0] === 'Overview' && (await tabs()).includes('Team') && (await tabs()).at(-1) === 'Settings'
+        && (await p.locator('#missions-tabs .conv-tab.on').textContent()) === 'Overview', await tabs());
+    check('no page of its own for the settings any more', !(await p.isVisible('.mission-actions button:has-text("Settings")')));
+    await p.locator('#missions-tabs .conv-tab', { hasText: 'Settings' }).click();
+    await h.wait(250);
+    const pageBox = await p.locator('#missions-page').boundingBox();
+    const formBox = await p.locator('.mission-form[data-mission=m1]').boundingBox();
+    check('the tab "Settings" scrolls to the form at the end and is marked', !!pageBox && !!formBox && formBox.y >= pageBox.y - 1 && formBox.y < pageBox.y + pageBox.height
+        && (await p.locator('#missions-tabs .conv-tab.on').textContent()) === 'Settings', { pageBox, formBox });
+    // The settings of a mission save by themselves: no Save button, typing goes out after a pause, leaving saves too
+    check('mission settings: no Save button', !(await p.isVisible('.mission-form button:has-text("Save")')) && !(await p.isVisible('.mission-form button:has-text("Create as draft")')));
+    const saves = () => h.sent.filter((f) => f.type === 'mission_save');
+    const before = saves().length;
+    await p.fill('.mission-form > label [data-field=description]', 'Changed in the settings');
+    await h.wait(300);
+    check('… typing: not at once', saves().length === before);
+    // a frame of the mission meanwhile draws the page anew: the form with the change stays
+    await p.click('#git-title');
+    await h.push({ type: 'missions', machine: 'desk', missions });
+    await h.wait(100);
+    check('… a redraw meanwhile keeps the typed change', (await p.inputValue('.mission-form > label [data-field=description]')) === 'Changed in the settings');
+    await h.wait(800);
+    const auto = saves().at(-1);
+    check('… after a pause saved, without starting, the form stays', saves().length === before + 1 && auto.mission.id === 'm1' && auto.mission.description === 'Changed in the settings' && !auto.start
+        && await p.isVisible('.mission-form') && (await p.textContent('.mission-saved')) === 'Saved', auto?.mission.description);
+    await h.push({ type: 'mission_saved', machine: 'desk', id: 'm1' });
+    await h.wait(150);
+    check('… the confirmation does not leave the settings', await p.isVisible('.mission-form'));
+    await p.fill('.mission-form > label [data-field=description]', 'Changed and left at once');
+    await back();
+    await h.wait(200);
+    check('… leaving right after typing saves it', saves().at(-1).mission.description === 'Changed and left at once' && saves().length === before + 2);
+    await p.click('.mission-card[data-mission=m1]');
+    await h.wait(200);
+    await p.click('[data-tab=missions]');
+    await h.wait(200);
+    check('the tab from the page of a mission: the overview, its tabs gone', await p.isVisible('.mission-card') && (await p.textContent('#git-title')) === 'Missions' && await p.isHidden('#missions-tabs'));
+    await p.click('.mission-card[data-mission=m1]');
+    await h.wait(200);
+    await back();
     await h.wait(200);
     check('back: from the mission to the overview', await p.isVisible('.mission-card') && (await p.textContent('#git-title')) === 'Missions');
 
@@ -120,7 +172,7 @@ export default async function ({ start, check }) {
     await h.wait(200);
     check('back on the tab: the builder with the proposal and the edit', (await p.textContent('#git-title')) === 'New mission'
         && (await p.inputValue('.mission-form > label [data-field=name]')) === 'Trading paper');
-    await p.click('#git-back');
+    await back();
     await h.wait(200);
     check('back to the overview: the begun mission waits there', await p.isVisible('.mission-actions button:has-text("Continue the new mission")'));
     await p.click('.mission-actions button:has-text("Continue the new mission")');
@@ -130,7 +182,9 @@ export default async function ({ start, check }) {
     await p.fill('.mission-form > label [data-field=name]', 'Trading kept');
     await p.reload();
     await h.wait(800);
+    await h.push({ type: 'settings', machine: 'desk', settings: { language: 'en', registrationProfile: { company: 'Flowdesk GmbH', city: 'Berlin' }, updatedAt: now } });
     await h.push({ type: 'missions', machine: 'desk', missions });
+    await h.push({ type: 'vault', machine: 'desk', entries: [{ id: 'v1', name: 'ALPACA_KEY', note: 'paper', bots: [], missions: ['m1'], createdAt: now, updatedAt: now }, { id: 'v2', name: 'MAIL_PASSWORD', note: '', bots: [], createdAt: now, updatedAt: now }] });
     await p.click('[data-tab=missions]');
     await h.wait(300);
     check('after a reload: the begun mission waits in the overview', await p.isVisible('.mission-actions button:has-text("Continue the new mission")'));
@@ -139,13 +193,23 @@ export default async function ({ start, check }) {
     check('… with the edit made before', (await p.inputValue('.mission-form > label [data-field=name]')) === 'Trading kept' && await p.locator('.mission-member-edit').count() === 2);
     check('the request carried an id, so a reloaded page can take the answer', /^[a-z0-9]+$/.test(asked?.id ?? ''), asked);
     await p.fill('.mission-form > label [data-field=name]', 'Trading');
+    await p.check('.mission-vault input[value=v2]');
+    check('profile off by default, fields hidden', !(await p.isChecked('.mission-form [data-field=useProfile]')) && await p.isHidden('.mission-profile'));
+    await p.check('.mission-form [data-field=useProfile]');
+    check('… ticked: empty fields show the central profile, which they take', (await p.inputValue('.mission-form [data-field="profile.company"]')) === ''
+        && (await p.getAttribute('.mission-form [data-field="profile.company"]', 'placeholder')) === 'Flowdesk GmbH');
+    await p.fill('.mission-form [data-field="profile.contact"]', 'Marco');
+    await p.fill('.mission-form [data-field=profilePurpose]', 'data providers');
     await p.fill('.mission-form > label [data-field=folder]', 'C:/www/missions/trading');
     await p.fill('.mission-form > label [data-field=guardrails]', 'mode = paper\nlive = false\nmax_daily_loss_eur = 50');
     await p.click('.mission-actions button:has-text("Start mission")');
     await h.wait(200);
-    const save = h.sent.find((f) => f.type === 'mission_save');
+    const save = h.sent.find((f) => f.type === 'mission_save' && f.start);
     check('start: the mission is saved and started on the machine', save?.start === true && save.machine === 'desk' && save.mission.name === 'Trading', save);
     check('… with the team, one supervisor', save?.mission.team.length === 2 && save.mission.team.filter((x) => x.supervisor).length === 1 && save.mission.team[1].voice === 'male');
+    check('… the ticked vault entry goes along', JSON.stringify(save?.mission.vault) === '["v2"]', save?.mission.vault);
+    check('… the registration profile allowed, with purpose and only the field set for the mission', save?.mission.useProfile === true && save.mission.profilePurpose === 'data providers'
+        && JSON.stringify(save.mission.profile) === '{"contact":"Marco"}', save?.mission);
     check('… guardrails typed, milestones with dates, rules kept', save?.mission.guardrails.max_daily_loss_eur === 50 && save.mission.guardrails.live === false
         && save.mission.milestones[0].dueAt === '2026-12-09' && save.mission.approvalRules.some((r) => r.kind === 'limit' && r.upTo === 4), save?.mission);
     missions = [...missions, mission({ id: 'm2', name: 'Trading', status: 'planning', approvals: [], tasks: [] })];
@@ -157,9 +221,16 @@ export default async function ({ start, check }) {
     await h.wait(100);
     check('an error of a mission frame is shown', (await p.textContent('body')).includes('The mission is not running.'));
 
-    await p.click('#git-back');
+    await back();
     await h.wait(100);
-    await p.click('#git-back');
+    await back();
     await h.wait(200);
     check('back twice: out of Mission Control', await p.isHidden('#missions-page') || await p.isHidden('#git-page'));
+    await p.click('[data-tab=settings]');
+    await h.wait(300);
+    check('settings: the central registration profile with its fields', await p.isVisible('#settings-registration') && (await p.inputValue('#settings-registration-fields [data-field=company]')) === 'Flowdesk GmbH');
+    await p.fill('#settings-registration-fields [data-field=phone]', '+49 30 1234');
+    await h.wait(1000);
+    const shared = h.sent.findLast((f) => f.type === 'settings_save');
+    check('… saves itself after a pause, all fields', JSON.stringify(shared?.settings.registrationProfile) === '{"company":"Flowdesk GmbH","phone":"+49 30 1234","city":"Berlin"}', shared?.settings);
 }

@@ -1,0 +1,131 @@
+// The vault of a bot folder, which is the folder's .env: listed under Settings › Vault once per folder with the bots
+// working there, opened as a page of its own from there or by a tap on the .env in the folder tree. The page asks the
+// folder's machine, shows a secret only to replace and a host readable, saves a value when its field is left, switches
+// "secret", adds and removes variables, and shows a refusal of the machine on the page.
+import { bot, onDialog } from './harness.mjs';
+
+export default async function ({ start, check }) {
+    // the .env as the machine keeps it: the value of a secret never leaves it
+    const file = [{ name: 'DB_HOST', value: 'localhost', secret: false }, { name: 'API_TOKEN', value: 'tok-0123456789', secret: true }];
+    const view = (botId) => ({ type: 'vault_folder', machine: 'desk', botId, folder: 'C:/www/shop', exists: true, template: true, vars: file.map(({ value, ...v }) => (v.secret ? v : { ...v, value })) });
+    const h = await start({
+        bots: [bot('anna', 'Anna', { machine: 'desk', folder: 'C:/www/shop' }), bot('ben', 'Ben', { machine: 'desk', folder: 'C:/www/shop' }), bot('carl', 'Carl', { machine: 'desk', folder: 'C:/www/blog' })],
+        async onSend(f, push) {
+            if (f.type === 'files_list') await push({ type: 'files_listed', botId: f.botId, path: f.path, entries: [{ name: '.env', kind: 'file', secret: true }, { name: 'deploy.pem', kind: 'file', secret: true }] });
+            if (f.type === 'vault_folder') await push(view(f.botId));
+            if (f.type === 'vault_folder_save') {
+                if (f.name === 'BAD') { await push({ type: 'error', request: 'vault_folder_save', message: 'This value cannot be written into a .env safely.' }); return; }
+                const v = file.find((x) => x.name === f.name) ?? (file.push({ name: f.name, value: '', secret: true }), file.at(-1));
+                if (f.value !== undefined) v.value = f.value;
+                if (f.secret !== undefined) v.secret = f.secret;
+                await push(view(f.botId));
+            }
+            if (f.type === 'vault_folder_delete') {
+                file.splice(file.findIndex((x) => x.name === f.name), 1);
+                await push(view(f.botId));
+            }
+        },
+    });
+    const p = h.page;
+    onDialog(p, (d) => d.accept());
+    await h.push({ type: 'vault', entries: [] });
+    await p.click('[data-tab=settings]');
+    await h.wait(200);
+    const folders = await p.evaluate(() => [...document.querySelectorAll('#settings-vault-folders li')].map((li) => li.textContent.replace(/\s+/g, ' ').trim()));
+    check('every folder once, with the bots working there', folders.length === 2 && folders.some((x) => x.includes('shop') && x.includes('Anna, Ben')) && folders.some((x) => x.includes('blog') && x.includes('Carl')), folders);
+
+    const shop = await p.evaluateHandle(() => [...document.querySelectorAll('#settings-vault-folders li')].find((li) => li.textContent.includes('shop')).querySelector('button'));
+    await shop.click();
+    await h.wait(250);
+    const asked = h.sent.filter((f) => f.type === 'vault_folder');
+    check('opening asks the folder\'s machine', asked.length === 1 && asked[0].botId === 'anna', asked);
+    const rows = () => p.evaluate(() => [...document.querySelectorAll('#vault-folder-vars li')].map((li) => ({ name: li.dataset.name, type: li.querySelector('.vf-value').type, value: li.querySelector('.vf-value').value, secret: li.querySelector('input[type=checkbox]').checked })));
+    const first = await rows();
+    check('a page of its own: the host readable, the token only to replace', await p.isVisible('#vault-folder-page') && (await p.textContent('#settings-dialog-title')) === 'Vault of shop'
+        && first[0].name === 'DB_HOST' && first[0].type === 'text' && first[0].value === 'localhost' && first[1].type === 'password' && first[1].value === '' && first[1].secret, first);
+    check('the hint for a .env from a password manager shows', await p.isVisible('#vault-folder-template'));
+    check('the list of folders counts the variables now', (await p.textContent('#settings-vault-folders')).includes('2 variable(s)'));
+
+    // a value typed over: saved when the field is left
+    await p.fill('#vault-folder-vars li[data-name=API_TOKEN] .vf-value', 'tok-new-value-1');
+    await p.press('#vault-folder-vars li[data-name=API_TOKEN] .vf-value', 'Tab');
+    await h.wait(200);
+    const saved = h.sent.filter((f) => f.type === 'vault_folder_save');
+    check('a new value goes to the machine of the folder, when the field is left', saved.length === 1 && saved[0].name === 'API_TOKEN' && saved[0].value === 'tok-new-value-1' && saved[0].secret === undefined, saved);
+    check('… and the field is empty again, the value not shown', (await rows())[1].value === '');
+
+    // a secret left empty stays as it is
+    await p.fill('#vault-folder-vars li[data-name=API_TOKEN] .vf-value', '');
+    await p.press('#vault-folder-vars li[data-name=API_TOKEN] .vf-value', 'Tab');
+    await h.wait(150);
+    check('an empty secret field sends nothing', h.sent.filter((f) => f.type === 'vault_folder_save').length === 1);
+
+    await p.click('#vault-folder-vars li[data-name=DB_HOST] input[type=checkbox]');
+    await h.wait(200);
+    const switched = h.sent.findLast((f) => f.type === 'vault_folder_save');
+    check('"secret" switched: only that is sent, and the host is hidden then', switched.name === 'DB_HOST' && switched.secret === true && switched.value === undefined && (await rows())[0].type === 'password' && (await rows())[0].value === '', switched);
+
+    // a new variable
+    await p.fill('#vault-folder-name', 'SMTP_PASSWORD');
+    await p.fill('#vault-folder-value', 'mail-secret-77');
+    await p.press('#vault-folder-value', 'Enter');
+    await h.wait(200);
+    const added = h.sent.findLast((f) => f.type === 'vault_folder_save');
+    check('a new variable with Enter: name, value and secret', added.name === 'SMTP_PASSWORD' && added.value === 'mail-secret-77' && added.secret === true && (await rows()).some((r) => r.name === 'SMTP_PASSWORD'), added);
+    check('… the form is empty for the next one', (await p.inputValue('#vault-folder-name')) === '' && (await p.inputValue('#vault-folder-value')) === '');
+    await p.fill('#vault-folder-name', '1BAD');
+    await p.click('#vault-folder-add');
+    await h.wait(100);
+    check('a name a .env cannot take: refused on the page, nothing sent', (await p.textContent('#vault-folder-error')).includes('starts with a letter') && h.sent.filter((f) => f.type === 'vault_folder_save').length === 3);
+    await p.fill('#vault-folder-name', 'BAD');
+    await p.click('#vault-folder-add');
+    await h.wait(200);
+    check('the machine\'s refusal shows on the page', (await p.textContent('#vault-folder-error')).includes('cannot be written'));
+
+    await p.click('#vault-folder-vars li[data-name=SMTP_PASSWORD] .btn.danger');
+    await h.wait(200);
+    check('removed after asking', h.sent.some((f) => f.type === 'vault_folder_delete' && f.name === 'SMTP_PASSWORD') && !(await rows()).some((r) => r.name === 'SMTP_PASSWORD'));
+
+    // from the folder tree: the .env of the folder opens this page, a key file still points to the vault
+    await p.keyboard.press('Escape');
+    await h.wait(100);
+    await p.keyboard.press('Escape');
+    await h.wait(100);
+    check('Escape closes the page and the settings', await p.evaluate(() => document.getElementById('settings-dialog').hidden && document.getElementById('settings').hidden));
+    await h.openChat('Ben');
+    await p.$eval('[data-el=chat-files]', (b) => b.click());
+    await h.wait(300);
+    await p.click('#files-tree li[data-path=".env"] > .tree-line > .tree-row');
+    await h.wait(300);
+    const fromTree = h.sent.findLast((f) => f.type === 'vault_folder');
+    check('a tap on the .env opens the folder\'s vault, asked by that bot', fromTree.botId === 'ben' && await p.isVisible('#vault-folder-page') && !h.sent.some((f) => f.type === 'file_read'), fromTree);
+    const tab = await p.evaluate(() => {
+        const side = document.getElementById('vault-side');
+        const t = document.querySelector('#side-tabs [data-side=vault]');
+        return { panel: !side.hidden, inside: side.contains(document.getElementById('vault-folder-page')), tab: !!t && !t.hidden && t.classList.contains('on'), title: document.getElementById('side-title').textContent };
+    });
+    check('… as the tab "Vault" of the column, marked, the page inside its panel', tab.panel && tab.inside && tab.tab && tab.title === 'Vault', tab);
+
+    // the tab itself: from another tab of the column, for another bot's folder
+    await p.click('#side-tabs [data-side=files]');
+    await h.wait(200);
+    check('another tab closes the vault panel', await p.evaluate(() => document.getElementById('vault-side').hidden));
+    // on the phone the panel is a page over the list: back first
+    await p.keyboard.press('Escape');
+    await h.wait(100);
+    await p.click('.back').catch(() => undefined);
+    await h.wait(150);
+    await h.openChat('Carl');
+    await p.$eval('[data-el=chat-files]', (b) => b.click());
+    await h.wait(200);
+    await p.click('#side-tabs [data-side=vault]');
+    await h.wait(250);
+    check('the tab "Vault" opens the vault of that bot\'s folder', h.sent.findLast((f) => f.type === 'vault_folder').botId === 'carl' && await p.isVisible('#vault-side') && (await p.textContent('#vault-folder-path')).includes('C:/www/blog'));
+
+    // from the settings the same page, then back in the column
+    await p.keyboard.press('Escape');
+    await h.wait(100);
+    check('Escape closes the panel', await p.evaluate(() => document.getElementById('vault-side').hidden));
+    check('no errors', h.errors.length === 0, h.errors);
+    await h.close();
+}

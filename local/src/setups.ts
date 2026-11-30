@@ -97,8 +97,12 @@ const credentialFile = (key: string) => accountPath('setup-git', `${key}.credent
  * ones of the system (the credential manager would ask the person or answer with their own login).
  */
 function helperFor(key: string, user: string): string {
-    const file = credentialFile(key).replace(/\\/g, '/');
-    return `!f() { test "$1" = get && echo "username=${user.replace(/["$`\\]/g, '') || 'git'}" && echo "password=$(cat "${file}")"; }; f`;
+    return fileHelper(credentialFile(key), user);
+}
+
+/** A credential helper that answers with the user name and the password in `file` (agent packages use it too). */
+export function fileHelper(file: string, user: string): string {
+    return `!f() { test "$1" = get && echo "username=${user.replace(/["$`\\]/g, '') || 'git'}" && echo "password=$(cat "${file.replace(/\\/g, '/')}")"; }; f`;
 }
 
 /**

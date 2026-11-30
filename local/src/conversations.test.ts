@@ -70,6 +70,21 @@ let invalid = false;
 try { bots.setModel('test', 'opus; rm -rf'); } catch { invalid = true; }
 check('invalid model rejected', invalid && bots.findBot('test')!.model === 'opus');
 
+// Each session knows which chat it is from its start (Claude's system prompt, the other engines' instructions)
+type Inner = { bot: unknown; options(): { systemPrompt: { append: string } }; engineStart(e: string): { instructions: string }; renamedNote(): string };
+const stub = { tools: () => undefined, engineTools: () => [] };
+const inner = (key: string) => new BotSession(bots.findBot('test')!, stub as never, key) as unknown as Inner;
+const side = inner(chatId);
+check('a conversation knows its name and id', side.options().systemPrompt.append.includes(`This is your conversation "Web store release" (${chatId}), not your main chat`));
+check('the main chat knows it is the main chat', inner('test').options().systemPrompt.append.includes('This is your main chat (test)'));
+check('… on the other engines too', inner(chatId).engineStart('codex').instructions.includes(`"Web store release" (${chatId})`) && inner('test').engineStart('cursor').instructions.includes('This is your main chat (test)'));
+check('not renamed: nothing in front of the next message', side.renamedNote() === '');
+bots.renameConversation(chatId, 'Release 3.2');
+side.bot = bots.findBot('test')!;
+check('renamed: the next message says the new name, once', side.renamedNote() === '[This conversation is now called "Release 3.2".]' && side.renamedNote() === '');
+check('a new start names the new title', side.options().systemPrompt.append.includes('"Release 3.2"') && side.renamedNote() === '');
+bots.renameConversation(chatId, 'Web store release');
+
 // History: the file keeps the '~', allChats returns the chatId
 appendEntry(chatId, { role: 'user', text: 'hello', ts: '2026-10-08T05:00:00Z', from: 'me' });
 check('history of the conversation separate', readHistory(chatId).length === 1 && readHistory('test').length === 0);
@@ -81,10 +96,12 @@ check('titleFrom: short text unchanged', titleFrom('Short and sweet') === 'Short
 check('titleFrom: first non-empty line', titleFrom('\n\nLine one\nLine two') === 'Line one');
 
 const { titleFromKeywords, titlePrompt } = await import('./title.ts');
-check('keywords: with separator', titleFromKeywords({ keywords: ['Web store', 'Upload', 'Version 3.2'] }) === 'Web store · Upload · Version 3.2');
+check('keywords: with separator', titleFromKeywords({ keywords: ['Web store', 'Version 3.2'] }) === 'Web store · Version 3.2');
+check('keywords: one alone is a title', titleFromKeywords({ keywords: ['Relay login'] }) === 'Relay login');
+check('keywords: at most two', titleFromKeywords({ keywords: ['Web', 'Upload', 'Store'] }) === 'Web · Upload');
 check('keywords: quotes, period and duplicates removed', titleFromKeywords({ keywords: ['„Relay“', 'relay', 'Login.'] }) === 'Relay · Login');
 const long = titleFromKeywords({ keywords: ['Conversationheadlines', 'Keywordassignment', 'Messenger-Frontend', 'Haiku'] });
-check('keywords: cut at the end, at most 40 characters', long.length <= 40 && long.startsWith('Conversationheadlines'));
+check('keywords: cut at the end, at most 28 characters', long.length <= 28 && long.startsWith('Conversationheadlines'));
 check('keywords: unusable answer gives empty', titleFromKeywords(undefined) === '' && titleFromKeywords({ keywords: [' ', 3] }) === '');
 check('title prompt without voice message head', !titlePrompt('🎤 Voice message\nHello world').includes('🎤') && titlePrompt('Hello world').includes('Hello world'));
 

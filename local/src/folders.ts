@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { checkFolder, FolderNotAllowed, isUnder, realPath, underAllowedRoot } from './bots.ts';
 import { config } from './config.ts';
-import { pushAccess } from './git.ts';
+import { pushAccess, subRepos } from './git.ts';
 import { t } from './i18n.ts';
 import { machineSettings } from './machine-settings.ts';
 import type { BotPlace, MoveAction } from '../../shared/protocol.ts';
@@ -183,6 +183,15 @@ function nearestDir(p: string): string {
         if (isDir(at)) return at;
         if (path.dirname(at) === at) return '';
     }
+}
+
+/**
+ * The git repos below `folder` (up to three levels, without hidden folders, node_modules and vendor), for one bot
+ * per repo next to the bot of the folder itself. The folder must be one a bot may have here.
+ */
+export function reposIn(folder: string): string[] {
+    const abs = checkFolder(folder);
+    return subRepos(abs).map(slashes).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true }));
 }
 
 /**

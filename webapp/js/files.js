@@ -1,0 +1,714 @@
+/* OpenFolk web app: the folder tree of a bot and the file page. The tree (#files) is an overlay like the bot's page
+   (#info) and the points "for you to do" (#todos): a page on the phone, a side panel over the chat on a tablet, a column
+   of its own on wide screens (.app.files-docked); no two of the three are open at once. A file takes the main area in the page frame over the panes
+   (#git-page, page "file"): the text in a field that saves by itself (autosave.js), Markdown rendered first, images
+   shown, the rest offered as a download. Paths are relative to the bot's folder with '/', '' is the root; the backend
+   confines them (local/src/file-tree.ts). */
+import { t, tn } from './i18n.js';
+import { el, md, node } from './core.js';
+import { codeBlocks } from './code-blocks.js';
+import { layoutPanes, panes } from './panes.js';
+import { bot, botIdOf, fileSize, responsibleMachine, send } from './e2e.js';
+import { fileUrl } from './media.js';
+import { readFile } from './voice.js';
+import { showEvent } from './queue.js';
+import { askText, closeGitPage, menuButton, showPage } from './menus.js';
+import { rowMenu, showRowMenu } from './list.js';
+import { alertDialog, confirmDialog, dangerDialog } from './dialogs.js';
+import { autosave } from './autosave.js';
+import { closeSideExcept, noteSide, setPanelFoot } from './side.js';
+import { openSettingsAt } from './settings.js';
+import { mayManageVault, openVaultSide } from './vault.js';
+
+const UPLOAD_MAX = 20 * 1024 * 1024;
+const UPLOADS_MAX = 20;
+const LONG_PRESS_MS = 500;
+const phone = () => window.innerWidth <= 760;
+
+const ICON = {
+    chevron: '<path d="M9 6l6 6-6 6"/>',
+    folder: '<path d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/>',
+    file: '<path d="M14 3H7a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5"/>',
+    more: '<circle cx="6" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="18" cy="12" r="1.5"/>',
+};
+const svg = (icon, cls = '') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICON[icon]}</svg>`;
+
+/**
+ * The tree: whose folder, from which chat, what is unfolded and what the backend sent for each path. The lists stay
+ * when the tree closes, so it opens where it was; another bot starts afresh.
+ * @type {{ botId: string | null, chatId: string | null, folder: string, machine: string | undefined, expanded: Set<string>,
+ *   lists: Map<string, { entries: Array<{ name: string, kind: 'dir' | 'file', size?: number, mtime?: number, secret?: boolean }>, truncated: number }>,
+ *   pending: Set<string>, selected: string, error: string }}
+ */
+const tree = { botId: null, chatId: null, folder: '', machine: undefined, expanded: new Set(), lists: new Map(), pending: new Set(), selected: '', error: '' };
+
+/**
+ * The file on the page, or null: what the backend sent plus the editor's state. `text` is the text as saved (read or
+ * written last), `saving` the text on its way to the machine, `mode` whether Markdown is rendered or edited.
+ * @type {null | { path: string, mime?: string, size?: number, mtime?: number, kind?: 'text' | 'binary', text: string,
+ *   truncated: boolean, mode: 'view' | 'edit', loading: boolean, saving: string | null, force: boolean }}
+ */
+let file = null;
+/** The autosave of the text field (setupFilesPage). */
+let saver = null;
+/** The folder the next chosen uploads go to (pickUploads). */
+let uploadDir = '';
+
+const baseName = (p) => p.slice(p.lastIndexOf('/') + 1);
+const parentOf = (p) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
+const join = (dir, name) => (dir ? `${dir}/${name}` : name);
+const isMarkdownPath = (p) => /\.(md|markdown)$/i.test(p);
+const folderSlashes = () => tree.folder.replace(/\\/g, '/').replace(/\/+$/, '');
+/** The absolute path on the machine, for file_get (images, downloads). */
+const absPath = (rel) => folderSlashes() + (rel ? `/${rel}` : '');
+const validName = (name) => name.length > 0 && name.length <= 255 && !/[\\/]/.test(name) && name !== '.' && name !== '..';
+/** Whether `dir` (as loaded) holds `name`; Windows does not mind the case, so neither does this. */
+const exists = (dir, name) => (tree.lists.get(dir)?.entries || []).some((e) => e.name.toLowerCase() === name.toLowerCase());
+const isDirty = () => file !== null && file.kind === 'text' && !file.loading && el.fileEditor.value !== file.text;
+
+// ---------------------------------------------------------------- The tree
+
+/** Whether the tree of this chat's bot is open. */
+export function filesOpenFor(chatId) {
+    return !el.files.hidden && tree.botId !== null && Boolean(chatId) && tree.botId === botIdOf(chatId);
+}
+
+/** The header buttons of all panes show whether their bot's tree is open. */
+function markButtons() {
+    for (const p of panes) p.el.chatFiles.setAttribute('aria-pressed', String(filesOpenFor(p.chatId)));
+}
+
+/** Opens the tree of the chat's bot; another bot's tree starts at its root. */
+export function openFiles(chatId) {
+    const b = bot(chatId);
+    if (!b) return;
+    if (tree.botId !== b.id) {
+        tree.expanded.clear();
+        tree.lists.clear();
+        tree.pending.clear();
+        tree.selected = '';
+    }
+    tree.botId = b.id;
+    tree.chatId = chatId;
+    tree.folder = b.folder;
+    tree.machine = responsibleMachine(b) || undefined;
+    closeSideExcept('files');
+    el.filesFolder.textContent = b.folder;
+    el.files.hidden = false;
+    setPanelFoot(el.files, [el.filesNewFile, el.filesNewFolder, el.filesUploadButton, el.filesRefresh, el.filesUpload]);
+    layoutPanes();
+    markButtons();
+    // docked now, the file page needs no folder button
+    if (file) renderFilePage();
+    refreshTree();
+}
+
+/** Closes the tree (closeDialog(el.files) lands here); the lists stay for the next opening. */
+export function closeFiles() {
+    el.files.hidden = true;
+    layoutPanes();
+    markButtons();
+    if (file) renderFilePage();
+}
+
+/** The header button: opens the tree of the chat's bot, or closes it when it is this bot's. */
+export function toggleFiles(chatId) {
+    if (filesOpenFor(chatId)) closeFiles();
+    else openFiles(chatId);
+}
+
+/** Whatever shows a file leaves the tree on the phone and on a tablet; docked it stays. */
+export function leaveFiles() {
+    if (!el.files.hidden && !el.app.classList.contains('files-docked')) closeFiles();
+}
+
+/** The folder button of the file page: the tree of its bot. */
+export function showTreeFromPage() {
+    if (tree.chatId) openFiles(tree.chatId);
+}
+
+/** Loads the root and every unfolded folder anew (opening, the button, a bot's turn done). */
+export function refreshTree() {
+    if (!tree.botId) return;
+    tree.error = tree.machine ? '' : t('files.asleep');
+    if (tree.machine) for (const path of ['', ...tree.expanded]) requestList(path);
+    renderTree();
+}
+
+function requestList(path) {
+    tree.pending.add(path);
+    send({ type: 'files_list', botId: tree.botId, path }, tree.machine);
+}
+
+/** connection.js: one level of the folder; also the check whether the open file is still there. */
+export function receiveFilesListed(f) {
+    if (f.botId !== tree.botId) return;
+    tree.pending.delete(f.path);
+    tree.lists.set(f.path, { entries: f.entries || [], truncated: f.truncated || 0 });
+    tree.error = '';
+    if (!el.files.hidden) renderTree();
+    checkOpenFile(f.path);
+}
+
+/** connection.js: the backend refused one of the tree's requests (also an older backend that does not know them). */
+export function filesError(request, message) {
+    if (request === 'files_list') {
+        tree.pending.clear();
+        tree.error = message;
+        renderTree();
+    } else if (request === 'file_read') {
+        if (file) {
+            file.loading = false;
+            renderFilePage();
+            showNotice(message, true);
+        }
+    } else if (request === 'file_write') {
+        if (file) {
+            file.saving = null;
+            showStatus(message, 'error');
+        }
+    } else void alertDialog(message);
+}
+
+/** connection.js, the bot list: the bot's machine or folder changed while the tree is open. */
+export function filesBotsChanged() {
+    if (!tree.botId) return;
+    const b = bot(tree.botId);
+    if (!b) {
+        if (!el.files.hidden) closeFiles();
+        return;
+    }
+    const machine = responsibleMachine(b) || undefined;
+    if (machine === tree.machine && b.folder === tree.folder) return;
+    tree.machine = machine;
+    tree.folder = b.folder;
+    el.filesFolder.textContent = b.folder;
+    if (!el.files.hidden) refreshTree();
+}
+
+/** The tree starts with the folder's entries: no row of the root, its path is the panel's head (wish of the user, 2026-11-29). */
+function renderTree() {
+    if (tree.error) {
+        el.filesTree.replaceChildren(note(tree.error, true));
+        return;
+    }
+    el.filesTree.replaceChildren(...level('').childNodes);
+}
+
+/** The row of an entry: chevron (folders), icon, name, size, and the ⋯ for the row menu (not for the root). */
+function line(path, kind, name, entry) {
+    const wrap = node('div', 'tree-line');
+    const row = node('button', 'tree-row');
+    row.type = 'button';
+    row.dataset.kind = kind;
+    row.innerHTML = svg('chevron', 'tree-chevron') + svg(kind === 'dir' ? 'folder' : 'file');
+    row.appendChild(node('span', 'tree-name', name));
+    if (entry && typeof entry.size === 'number') row.appendChild(node('span', 'tree-size', fileSize(entry.size)));
+    if (entry && entry.secret) {
+        row.classList.add('secret');
+        row.appendChild(node('span', 'tree-size', t('files.secretTag')));
+    }
+    wrap.appendChild(row);
+    if (path) {
+        const more = node('button', 'round tree-more');
+        more.type = 'button';
+        more.title = t('files.more');
+        more.setAttribute('aria-label', t('files.more'));
+        more.innerHTML = svg('more');
+        wrap.appendChild(more);
+    }
+    return wrap;
+}
+
+const note = (text, error = false) => node('p', error ? 'tree-note error' : 'tree-note', text);
+
+/** The entries of an unfolded folder; a folder that is unfolded gets its level below its row. */
+function level(path) {
+    const ul = node('ul', '');
+    ul.setAttribute('role', 'group');
+    const list = tree.lists.get(path);
+    if (!list) {
+        if (tree.pending.has(path)) ul.appendChild(note(t('files.loading')));
+        return ul;
+    }
+    if (!list.entries.length) ul.appendChild(note(t('files.empty')));
+    for (const e of list.entries) {
+        const p = join(path, e.name);
+        const li = node('li', '');
+        li.dataset.path = p;
+        li.dataset.kind = e.kind;
+        if (e.secret) li.dataset.secret = '1';
+        li.setAttribute('role', 'treeitem');
+        if (e.kind === 'dir') {
+            const open = tree.expanded.has(p);
+            li.setAttribute('aria-expanded', String(open));
+            li.classList.toggle('selected', tree.selected === p);
+            li.appendChild(line(p, 'dir', e.name, e));
+            if (open) li.appendChild(level(p));
+        } else {
+            li.classList.toggle('open', file !== null && file.path === p);
+            li.appendChild(line(p, 'file', e.name, e));
+        }
+        ul.appendChild(li);
+    }
+    if (list.truncated) ul.appendChild(note(tn('files.truncated', list.truncated)));
+    return ul;
+}
+
+/** start.js, a click in the tree: a folder unfolds and becomes the selected one, a file opens, ⋯ opens the row menu. */
+export function treeClick(ev) {
+    const target = /** @type {HTMLElement} */ (ev.target);
+    const li = /** @type {HTMLElement | null} */ (target.closest('li[data-path]'));
+    if (!li || !el.filesTree.contains(li)) return;
+    const path = li.dataset.path || '';
+    const kind = li.dataset.kind;
+    const more = target.closest('.tree-more');
+    if (li.dataset.secret) {
+        ev.stopPropagation();
+        void secretHint(path);
+        return;
+    }
+    if (more) {
+        // the document's click would close the menu again
+        ev.stopPropagation();
+        const r = more.getBoundingClientRect();
+        openEntryMenu(path, kind, r.left, r.bottom);
+        return;
+    }
+    if (!target.closest('.tree-row')) return;
+    if (kind === 'dir') {
+        // folding a folder leaves the new files to its parent (the root has no row to select any more)
+        tree.selected = tree.expanded.has(path) ? parentOf(path) : path;
+        toggleFolder(path);
+    } else openFile(path);
+}
+
+/**
+ * A .env or key file: not opened as a file. The .env of the bot's folder is the folder's vault and opens as that page
+ * in the column's tab "Vault" (for those who manage the vault); any other is a hint that credentials belong into the vault.
+ */
+async function secretHint(path) {
+    if (path === '.env' && tree.botId && mayManageVault()) {
+        // the tab "Vault" next to "Files": what the pinned column keeps from now on
+        openVaultSide(tree.chatId || tree.botId);
+        noteSide();
+        return;
+    }
+    if (!(await confirmDialog(t('files.secretHint', { name: baseName(path) }), { ok: t('files.toVault') }))) return;
+    openSettingsAt(el.vaultBlock);
+}
+
+function toggleFolder(path) {
+    if (tree.expanded.has(path)) tree.expanded.delete(path);
+    else {
+        tree.expanded.add(path);
+        if (!tree.lists.has(path)) requestList(path);
+    }
+    renderTree();
+}
+
+/** start.js: a long press on a row (touch) or a right click (mouse) opens its row menu, like in the chat list. */
+export function setupTreeGestures() {
+    let g = null;
+    const rowOf = (ev) => /** @type {HTMLElement | null} */ (ev.target instanceof Element ? ev.target.closest('li[data-path]') : null);
+    const open = (li, x, y) => { if (li.dataset.path) openEntryMenu(li.dataset.path, li.dataset.kind, x, y); };
+    el.filesTree.addEventListener('touchstart', (ev) => {
+        if (g) clearTimeout(g.timer);
+        g = null;
+        const li = rowOf(ev);
+        if (!li || ev.touches.length !== 1) return;
+        const touch = ev.touches[0];
+        g = { x: touch.clientX, y: touch.clientY, open: false, timer: 0 };
+        g.timer = setTimeout(() => {
+            g.open = true;
+            if (navigator.vibrate) navigator.vibrate(15);
+            open(li, g.x, g.y);
+        }, LONG_PRESS_MS);
+    }, { passive: true });
+    el.filesTree.addEventListener('touchmove', (ev) => {
+        if (!g || g.open) return;
+        const touch = ev.touches[0];
+        if (Math.abs(touch.clientX - g.x) > 10 || Math.abs(touch.clientY - g.y) > 10) { clearTimeout(g.timer); g = null; }
+    }, { passive: true });
+    const end = (ev) => {
+        if (!g) return;
+        clearTimeout(g.timer);
+        // no click afterwards: it would open the file and close the menu right away
+        if (g.open && ev.cancelable) ev.preventDefault();
+        g = null;
+    };
+    el.filesTree.addEventListener('touchend', end);
+    el.filesTree.addEventListener('touchcancel', end);
+    let pointer = 'mouse';
+    el.filesTree.addEventListener('pointerdown', (ev) => { pointer = ev.pointerType; }, true);
+    // Android also reports the long press as contextmenu; there the own menu comes from the timer
+    el.filesTree.addEventListener('contextmenu', (ev) => {
+        const li = rowOf(ev);
+        if (!li) return;
+        ev.preventDefault();
+        if (pointer !== 'touch') open(li, ev.clientX, ev.clientY);
+    });
+}
+
+/** The row menu of an entry: open, download, rename, delete for a file; new file, new folder, upload here, rename, delete for a folder. */
+function openEntryMenu(path, kind, x, y) {
+    const name = baseName(path);
+    const entries = kind === 'dir'
+        ? [['new-file', 'file', t('files.newFile')], ['new-dir', 'folder', t('files.newFolder')], ['upload', 'upload', t('files.uploadHere')], ['rename', 'pencil', t('files.rename')], ['delete', 'delete', t('files.delete')]]
+        : [['open', 'file', t('files.open')], ['download', 'down', t('files.download')], ['rename', 'pencil', t('files.rename')], ['delete', 'delete', t('files.delete')]];
+    const buttons = entries.map(([action, icon, text]) => {
+        const b = menuButton(icon, text, action === 'delete' ? 'danger' : '');
+        b.dataset.action = action;
+        return b;
+    });
+    // on the phone the menu is a page: back, icon, name and folder on top
+    const head = () => {
+        const h = node('div', 'menu-head');
+        const back = node('button', 'menu-back');
+        back.type = 'button';
+        back.title = t('common.back');
+        back.setAttribute('aria-label', t('common.back'));
+        back.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>';
+        back.addEventListener('click', (ev) => { ev.stopPropagation(); rowMenu.hidden = true; });
+        const icon = node('div', 'avatar category-avatar');
+        icon.innerHTML = svg(kind === 'dir' ? 'folder' : 'file');
+        const title = node('div', 'title');
+        title.append(node('strong', '', name), node('span', '', parentOf(path) ? `${folderSlashes()}/${parentOf(path)}` : folderSlashes()));
+        h.append(back, icon, title);
+        return h;
+    };
+    showRowMenu(head, x, y, buttons, (action) => entryAction(action, path, kind));
+}
+
+function entryAction(action, path, kind) {
+    if (action === 'open') openFile(path);
+    else if (action === 'download') downloadFile(path);
+    else if (action === 'rename') renameEntry(path);
+    else if (action === 'delete') void deleteEntry(path, kind);
+    else if (action === 'new-file') newEntry('file', path);
+    else if (action === 'new-dir') newEntry('dir', path);
+    else if (action === 'upload') pickUploads(path);
+}
+
+// ---------------------------------------------------------------- Actions
+
+/** Forgets the loaded lists and the unfolded state under a path that is gone or renamed. */
+function forgetUnder(path) {
+    // deleting the entry being visited is safe for Map and Set
+    for (const key of tree.lists.keys()) if (key === path || key.startsWith(`${path}/`)) tree.lists.delete(key);
+    for (const key of tree.expanded) if (key === path || key.startsWith(`${path}/`)) tree.expanded.delete(key);
+}
+
+/** "New file"/"New folder" of the tools (the selected folder) or of a folder's row menu. */
+export function newEntry(kind, dir = tree.selected) {
+    if (!tree.botId) return;
+    const folder = dir ? baseName(dir) : baseName(folderSlashes()) || tree.folder;
+    askText({
+        title: t(kind === 'dir' ? 'files.newFolderTitle' : 'files.newFileTitle', { folder }), hint: t('files.nameHint'), submit: t('editor.create'), maxLength: 255,
+        done: (name) => {
+            if (!validName(name)) { void alertDialog(t('files.badName')); return; }
+            if (exists(dir, name)) { void alertDialog(t('files.exists', { name })); return; }
+            // the folder shows what was created
+            if (dir) tree.expanded.add(dir);
+            send({ type: 'file_create', botId: tree.botId, path: join(dir, name), kind }, tree.machine);
+        },
+    });
+}
+
+/** The row menu's "Rename": a button, not a name that saves while typing (every keystroke would rename the file). */
+function renameEntry(path) {
+    const old = baseName(path);
+    askText({
+        title: t('files.rename'), value: old, submit: t('files.rename'), hint: t('files.nameHint'), maxLength: 255,
+        done: (name) => {
+            if (name === old) return;
+            if (!validName(name)) { void alertDialog(t('files.badName')); return; }
+            if (name.toLowerCase() !== old.toLowerCase() && exists(parentOf(path), name)) { void alertDialog(t('files.exists', { name })); return; }
+            send({ type: 'file_rename', botId: tree.botId, path, name }, tree.machine);
+            // the page and the unfolded state follow the new name before the backend answers
+            const to = join(parentOf(path), name);
+            if (file && file.path === path) {
+                file.path = to;
+                renderFileHead();
+            }
+            const open = tree.expanded.has(path);
+            forgetUnder(path);
+            if (open) tree.expanded.add(to);
+            if (tree.selected === path) tree.selected = to;
+        },
+    });
+}
+
+/** The row menu's "Delete": a question first, then for good. */
+async function deleteEntry(path, kind) {
+    const name = baseName(path);
+    const ok = await dangerDialog({ title: t('files.deleteTitle', { name }), items: [kind === 'dir' ? t('files.withContents', { name }) : name], action: t('files.delete') });
+    if (!ok || !tree.botId) return;
+    // the page of the file (or of a file inside the folder) goes; without the file, nothing is saved on the way out
+    if (file && (file.path === path || file.path.startsWith(`${path}/`))) {
+        file = null;
+        hideStatus();
+        closeFilePage();
+    }
+    forgetUnder(path);
+    if (tree.selected === path || tree.selected.startsWith(`${path}/`)) tree.selected = parentOf(path);
+    send({ type: 'file_delete', botId: tree.botId, path }, tree.machine);
+}
+
+/** "Upload" of the tools (the selected folder) or "Upload here" of a folder: the file chooser opens. */
+export function pickUploads(dir = tree.selected) {
+    uploadDir = dir;
+    el.filesUpload.value = '';
+    el.filesUpload.click();
+}
+
+/** start.js: the chooser's files go to the folder picked; names that exist there ask first. */
+export async function uploadChosen(list) {
+    const files = [...list];
+    if (!files.length || !tree.botId) return;
+    if (files.length > UPLOADS_MAX) { void alertDialog(t('files.tooMany')); return; }
+    const big = files.find((d) => d.size > UPLOAD_MAX);
+    if (big) { void alertDialog(t('file.tooLarge', { name: big.name })); return; }
+    const dir = uploadDir;
+    const taken = files.filter((d) => exists(dir, d.name)).length;
+    if (taken && !(await confirmDialog(tn('files.replaceAsk', taken), { ok: t('files.overwrite') }))) return;
+    const uploads = [];
+    for (const d of files) uploads.push({ name: d.name, type: d.type || 'application/octet-stream', data: await readFile(d) });
+    if (dir) tree.expanded.add(dir);
+    send({ type: 'file_upload', botId: tree.botId, path: dir, files: uploads, ...(taken ? { overwrite: true } : {}) }, tree.machine);
+}
+
+function downloadFile(path) {
+    if (!tree.machine) { showEvent(t('files.asleep'), true, tree.chatId); return; }
+    send({ type: 'file_get', path: absPath(path) }, tree.machine);
+}
+
+/** The download button of the file page. */
+export function downloadOpenFile() {
+    if (file) downloadFile(file.path);
+}
+
+// ---------------------------------------------------------------- The file page
+
+/**
+ * A file named in a chat (file-links.js): the bot's tree with the file's folders unfolded and its folder selected,
+ * and the file on its page.
+ */
+export function openFileOf(botId, rel) {
+    openFiles(botId);
+    if (tree.botId !== botId) return;
+    const dirs = rel.split('/').slice(0, -1).map((_, i, all) => all.slice(0, i + 1).join('/'));
+    for (const d of dirs) {
+        if (tree.expanded.has(d)) continue;
+        tree.expanded.add(d);
+        if (tree.machine) requestList(d);
+    }
+    tree.selected = dirs.at(-1) || '';
+    renderTree();
+    openFile(rel);
+}
+
+/** Opens a file of the tree's bot on the page over the panes; the tree leaves unless it is docked. */
+export function openFile(path) {
+    if (!tree.botId) return;
+    if (file && file.path !== path) saver?.flush();
+    file = { path, text: '', truncated: false, mode: isMarkdownPath(path) ? 'view' : 'edit', loading: true, saving: null, force: false };
+    el.fileEditor.value = '';
+    showPage('file', true);
+    leaveFiles();
+    renderFileHead();
+    renderFilePage();
+    if (!el.files.hidden) renderTree();
+    if (!tree.machine) {
+        file.loading = false;
+        showNotice(t('files.asleep'), true);
+        return;
+    }
+    send({ type: 'file_read', botId: tree.botId, path }, tree.machine);
+}
+
+function renderFileHead() {
+    el.gitTitle.textContent = baseName(file.path);
+    el.gitSub.textContent = parentOf(file.path) ? `${folderSlashes()}/${parentOf(file.path)}` : folderSlashes();
+}
+
+/** Draws the page from what `file` holds: loading, the text (edited or rendered), an image, or a notice. */
+function renderFilePage() {
+    const f = file;
+    if (!f) return;
+    el.fileTreeButton.hidden = el.app.classList.contains('files-docked');
+    el.fileEditor.hidden = el.fileRenderedWrap.hidden = el.fileImage.hidden = el.fileNotice.hidden = true;
+    el.fileEdit.hidden = true;
+    el.fileDownload.disabled = f.loading;
+    if (f.loading) {
+        hideStatus();
+        showNotice(t('files.loading'));
+        return;
+    }
+    if (f.kind === 'binary') {
+        if ((f.mime || '').startsWith('image/')) {
+            el.fileImage.removeAttribute('src');
+            el.fileImage.hidden = false;
+            fileUrl({ path: absPath(f.path), machine: tree.machine, type: f.mime }).then(
+                (url) => { if (file === f) el.fileImage.src = url; },
+                (e) => { if (file === f) showNotice(e.message, true); },
+            );
+        } else showNotice(t('files.binary'));
+        return;
+    }
+    const markdown = isMarkdownPath(f.path);
+    el.fileEdit.hidden = !markdown || f.truncated;
+    el.fileEdit.textContent = t(f.mode === 'view' ? 'files.edit' : 'files.view');
+    if (markdown && f.mode === 'view') {
+        // the field holds the current text, also an edit not yet saved
+        el.fileRendered.innerHTML = md(el.fileEditor.value);
+        codeBlocks(el.fileRendered);
+        el.fileRenderedWrap.hidden = false;
+        el.fileRenderedWrap.scrollTop = 0;
+    } else {
+        el.fileEditor.readOnly = f.truncated;
+        el.fileEditor.hidden = false;
+    }
+    if (f.truncated) showStatus(t('files.readOnlyLarge'), '');
+}
+
+/** connection.js: the file asked for; a read after a bot's turn or "Reload" lands here too. */
+export function receiveFileContent(f) {
+    if (!file || f.botId !== tree.botId || f.path !== file.path) return;
+    Object.assign(file, { mime: f.mime, size: f.size, mtime: f.mtime, kind: f.kind, text: f.text ?? '', truncated: Boolean(f.truncated), loading: false, saving: null, force: false });
+    el.fileEditor.value = f.kind === 'text' ? f.text ?? '' : '';
+    hideStatus();
+    renderFilePage();
+    saver?.reset();
+}
+
+/** autosave.js: sends the field's text; the backend answers with file_written. */
+function saveFile() {
+    const f = file;
+    if (!f || f.kind !== 'text' || f.truncated || f.loading || !tree.machine) return false;
+    f.saving = el.fileEditor.value;
+    send({ type: 'file_write', botId: tree.botId, path: f.path, text: f.saving, mtime: f.mtime, ...(f.force ? { force: true } : {}) }, tree.machine);
+    f.force = false;
+    return true;
+}
+
+/** connection.js: the write went through, or the file changed on the machine meanwhile. */
+export function receiveFileWritten(f) {
+    if (!file || f.botId !== tree.botId || f.path !== file.path) return;
+    if (f.ok) {
+        file.mtime = f.mtime;
+        file.size = f.size;
+        if (file.saving !== null) file.text = file.saving;
+        file.saving = null;
+        if (!file.truncated) hideStatus();
+        return;
+    }
+    file.saving = null;
+    if (f.conflict) showConflict(t('files.changedOnMachine'), false);
+}
+
+/** files_listed of the open file's folder: is it still there? Gone and clean, the page closes; gone and edited, it says so. */
+function checkOpenFile(listedPath) {
+    if (!file || file.loading || parentOf(file.path) !== listedPath) return;
+    const list = tree.lists.get(listedPath);
+    if (!list || list.truncated || list.entries.some((e) => e.name === baseName(file.path) && e.kind === 'file')) return;
+    if (isDirty() || file.saving !== null) showConflict(t('files.goneOnMachine'), true);
+    else closeFilePage();
+}
+
+/**
+ * The line at the bottom when the machine and the field disagree. Changed there: "Reload" reads the file anew,
+ * "Overwrite" writes with force. Gone there: "Overwrite" writes it anew, "Close" leaves the page.
+ */
+function showConflict(text, gone) {
+    const button = (label, onClick) => {
+        const b = node('button', 'btn', label);
+        b.type = 'button';
+        b.addEventListener('click', onClick);
+        return b;
+    };
+    const overwrite = button(t('files.overwrite'), () => {
+        if (!file) return;
+        file.force = true;
+        saveFile();
+    });
+    const other = gone
+        ? button(t('common.close'), () => { file = null; hideStatus(); closeFilePage(); })
+        : button(t('files.reload'), () => {
+            if (!file || !tree.machine) return;
+            file.loading = true;
+            renderFilePage();
+            send({ type: 'file_read', botId: tree.botId, path: file.path }, tree.machine);
+        });
+    el.fileStatus.replaceChildren(node('span', '', text), other, overwrite);
+    el.fileStatus.className = 'file-foot conflict';
+    el.fileStatus.hidden = false;
+}
+
+function showStatus(text, cls) {
+    el.fileStatus.replaceChildren(node('span', '', text));
+    el.fileStatus.className = `file-foot ${cls}`.trim();
+    el.fileStatus.hidden = false;
+}
+
+function hideStatus() {
+    el.fileStatus.hidden = true;
+    el.fileStatus.replaceChildren();
+}
+
+function showNotice(text, error = false) {
+    el.fileNotice.textContent = text;
+    el.fileNotice.classList.toggle('error', error);
+    el.fileNotice.hidden = false;
+}
+
+/** start.js: "Edit"/"View" of a Markdown file. */
+export function toggleFileMode() {
+    if (!file || file.kind !== 'text') return;
+    file.mode = file.mode === 'view' ? 'edit' : 'view';
+    renderFilePage();
+    if (file.mode === 'edit') el.fileEditor.focus();
+}
+
+/** menus.js (closeGitPage, showPage) and chat.js (openChat): the page is left; a change still in its pause goes out. */
+export function leaveFilePage() {
+    if (!file) return;
+    saver?.flush();
+    file = null;
+    hideStatus();
+    if (!el.files.hidden) renderTree();
+}
+
+/** Closes the file page (the chat comes back); shows the frame another page, only the file is forgotten. */
+export function closeFilePage() {
+    if (!el.gitPage.hidden && el.gitPage.dataset.page === 'file') closeGitPage();
+    else leaveFilePage();
+}
+
+/** start.js: "back" on the file page; on the phone the tree comes back. True when the page was the file. */
+export function filesBack() {
+    if (el.gitPage.hidden || el.gitPage.dataset.page !== 'file') return false;
+    const chatId = tree.chatId;
+    closeFilePage();
+    if (phone() && chatId) openFiles(chatId);
+    return true;
+}
+
+/** connection.js, a "done" of a bot: its tree and its open file are read anew; an edit in progress stays. */
+export function filesAfterTurn(botId) {
+    if (!tree.botId || botIdOf(botId) !== tree.botId) return;
+    if (!el.files.hidden) refreshTree();
+    if (file && !file.loading && file.kind === 'text' && !isDirty() && file.saving === null && tree.machine) {
+        send({ type: 'file_read', botId: tree.botId, path: file.path }, tree.machine);
+    }
+}
+
+/** start.js: the autosave of the text field, once. */
+export function setupFilesPage() {
+    saver = autosave(el.fileBody, {
+        enabled: () => file !== null && file.kind === 'text' && !file.truncated && !file.loading,
+        snapshot: () => el.fileEditor.value,
+        save: saveFile,
+        closer: el.filePage,
+    });
+}

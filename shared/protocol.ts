@@ -109,7 +109,7 @@ export interface Bot {
     /** Folder of the chat list (a Category id); missing = none. */
     category?: string;
     approval: ApprovalPolicy;
-    /** Foreign MCP tools (`mcp__server__tool`) the user allowed for this bot for good: they no longer ask. */
+    /** Foreign MCP tools (`mcp__server__tool`, or every tool of a server as `mcp__server__*`) the user allowed for this bot for good: they no longer ask. */
     allowedTools?: string[];
     /**
      * Bots this bot may give jobs with message_bot (and sees in list_bots); missing = all, empty = none. Group chats
@@ -118,6 +118,8 @@ export interface Bot {
     canMessage?: string[];
     /** Pinned to the top of the list (synced across machines). */
     favorite?: boolean;
+    /** "Do not suggest again": the model a smaller one was declined for; another model of the bot suggests again. */
+    modelHintOff?: string;
     /** No push for answers and routines of this chat; approvals still arrive. */
     muted?: boolean;
     /**
@@ -129,6 +131,8 @@ export interface Bot {
     machineOnly?: boolean;
     /** false: the voice conversation runs in the chat itself on the bot's model; missing = in a fast conversation of its own. */
     talkFast?: boolean;
+    /** The account's cloud agent (hosting.ts): puts things online with the hosting skills; at most one per account. */
+    cloudAgent?: boolean;
     /** Session id of the CLI on this machine (not synced; sessions are per machine). */
     sessionId?: string;
     /** Further conversations besides the main chat, each with its own session. */
@@ -151,8 +155,83 @@ export interface Bot {
      * delete it. The setup's key ('support', 'dev' …).
      */
     managed?: string;
+    /** Installed from an agent package (package-install.ts): where from and which version, for the update check. */
+    package?: BotPackage;
     createdAt: string;
     updatedAt: string;
+}
+
+/** The agent package a bot was installed from. */
+export interface BotPackage {
+    /** publisher/name of the manifest */
+    id: string;
+    /** Repository address, without a token */
+    source: string;
+    /** Tag installed, '' = a branch's head */
+    ref: string;
+    commit: string;
+    installedAt: string;
+    /** Publisher as the manifest names it, shown on the bot's page. */
+    publisher: { name: string; url?: string };
+    homepage?: string;
+    license: string;
+    /** A newer tag found by the update check, until it is taken over or the package changes. */
+    update?: string;
+}
+
+/**
+ * What the app shows before an agent package is installed (package_previewed): everything that decides whether to
+ * trust it. Texts are the package's own, shown as plain text.
+ */
+export interface PackagePreview {
+    stagingId: string;
+    id: string;
+    url: string;
+    ref: string;
+    commit: string;
+    tags: string[];
+    name: string;
+    area?: string;
+    role: string;
+    tone: string;
+    avatar: string;
+    homepage?: string;
+    publisher: { name: string; url?: string };
+    author?: { name: string; url?: string };
+    license: string;
+    engines: { recommended: Engine; supported: Engine[]; model?: string };
+    /** Proposed by the package; the user can only choose a stricter one. */
+    approval: ApprovalPolicy;
+    /** What the app preselects: the proposal, for a source not of this account at least 'write'. */
+    approvalDefault: ApprovalPolicy;
+    /** The source is none of the account's own (no bot of it has a folder from the same host and owner). */
+    foreign: boolean;
+    knowledge: { name: string; description: string; type: KnowledgeType; text: string }[];
+    routines: { name: string; cron: string; prompt: string }[];
+    secrets: { name: string; title?: string; label?: string; url?: string; help?: string; required: boolean; secret: boolean; /** an entry of this name is in the vault already */ exists?: boolean }[];
+    skills: { name: string; description: string; files: string[]; declared: boolean }[];
+    mcp: { name: string; summary: string; secrets: string[] }[];
+    permissions: { network?: string[]; shell?: boolean; writesOutsideFolder?: boolean };
+    /** Files that would act on their own and are put aside at the installation. */
+    activeConfig: string[];
+    /** npm install hooks found: never run. */
+    installScripts: string[];
+    setup?: string;
+    /** Where it would go on this machine. */
+    folder: string;
+}
+
+export interface PackageInstallInput {
+    stagingId: string;
+    folder?: string;
+    approval: ApprovalPolicy;
+    model?: string;
+    /** Values for the secrets by name; one left out becomes a "for you to do" point. Only to the backend, never back. */
+    secrets?: Record<string, string>;
+    /** Secrets of the vault (by name) this bot may use as well, confirmed by the user. */
+    share?: string[];
+    /** MCP servers of the manifest the user confirmed one by one; only these go into .mcp.json. */
+    mcp?: string[];
 }
 
 /**
@@ -207,6 +286,12 @@ export interface Conversation {
     archived?: string;
     /** The bot's voice conversation (talk_start): one per bot, on TALK_MODEL, every dialog starts with fresh context. */
     talk?: boolean;
+    /** The conversation the bot writes the user's changes of its tasks.md in (task_change): one per bot, each job with fresh context. */
+    tasks?: boolean;
+    /** Started with "Implement" on a task of the tasks.md (task_work): the task's key; the panel leads here instead of starting it again. */
+    task?: string;
+    /** A second opinion (second_opinion): the answer it reviews; such a conversation only reads (policy.ts reviewApproval). */
+    review?: { chatId: string; entryId: string };
     createdAt: string;
 }
 
@@ -336,22 +421,97 @@ export const VAULT_NOTE_MAX = 200;
 export const VAULT_VALUE_MIN = 6;
 export const VAULT_VALUE_MAX = 4000;
 export const VAULT_ENTRIES_MAX = 200;
-/** What a browser learns of an entry: everything but the value. `bots`: null = every bot of the account. */
+export const VAULT_TITLE_MAX = 80;
+export const VAULT_LABEL_MAX = 40;
+export const VAULT_URL_MAX = 500;
+export const VAULT_FIELDS_MAX = 12;
+/**
+ * One field of an entry, as a browser sees it: a secret one (a password, a token) without its value, any other (a user
+ * name, an account number) with it. Each field is an environment variable of the bots that may use the entry.
+ */
+export interface VaultFieldView {
+    id: string;
+    label: string;
+    name: string;
+    secret: boolean;
+    /** Only for a field that is no secret */
+    value?: string;
+}
+/** A field of a changed entry; `value` missing keeps the stored one. */
+export interface VaultFieldInput {
+    id: string;
+    label: string;
+    name: string;
+    secret: boolean;
+    value?: string;
+}
+/**
+ * What a browser learns of an entry: everything but the secret values. An entry is a login as in a password manager:
+ * a title, a website (its logo as `icon`) and fields; `name` is its main secret field (older apps and backends know
+ * only that one). `bots`: null = every bot of the account.
+ */
 export interface VaultEntryView {
     id: string;
     name: string;
+    /** Missing: an entry of one field from before, shown by its name */
+    /** The token of a hosting target (hosting.ts): no bot gets it, only the gate puts it into requests. */
+    gate?: string;
+    title?: string;
+    /** The website the login belongs to */
+    url?: string;
+    /** The website's logo as a data URL, fetched by the backend */
+    icon?: string;
+    /** Every field, the main one included; missing = the one field `name` (an entry from before) */
+    fields?: VaultFieldView[];
     note: string;
     bots: string[] | null;
+    /** Missions whose whole team may use the entry, set in the vault or in a mission's settings; missing = none */
+    missions?: string[];
+    /** The bot that put it there with vault_add; missing = the user in the app */
+    by?: string;
+    /** Where that bot took the value from (a .env file and key, a file), never the value; missing = typed in */
+    source?: string;
     createdAt: string;
     updatedAt: string;
 }
-/** A new or changed entry; `id` empty for a new one, `value` missing keeps the stored one. */
+/**
+ * A new or changed entry; `id` empty for a new one, `value` missing keeps the stored one. With `fields` the entry is
+ * those fields and `name`/`value` are ignored; without (an older app, a bot's vault_add) `name`/`value` change the field
+ * of that name, else the main one.
+ */
 export interface VaultEntryInput {
     id: string;
+    /** The token of a hosting target: only the gate uses it (set by the backend). */
+    gate?: string;
     name: string;
+    title?: string;
+    url?: string;
+    fields?: VaultFieldInput[];
     note: string;
     bots: string[] | null;
+    /** Missions of the entry; missing (older app) keeps them */
+    missions?: string[];
     value?: string;
+}
+/**
+ * A variable of a folder's vault, which is the .env in the folder (vault-folder.ts). A browser gets `value` only for one
+ * that is no secret. `reserved`: a name of the engines' sign-in or the system, kept in the file but given to no bot.
+ */
+export interface VaultFolderVar {
+    name: string;
+    value?: string;
+    secret: boolean;
+    reserved?: boolean;
+}
+/** The vault of a bot's folder as its machine sees it. */
+export interface VaultFolderView {
+    botId: string;
+    folder: string;
+    /** Whether the .env exists; the first variable saved creates it */
+    exists: boolean;
+    vars: VaultFolderVar[];
+    /** A .env.tpl lies beside it: the file is made from a password manager, which a change here does not reach */
+    template?: boolean;
 }
 /** Voice for reading messages aloud: the first cloud voice with a key (else the machine's own), the device's own, the
  *  bot's machine (Piper), or one provider. */
@@ -419,6 +579,8 @@ export interface SharedSettings {
     avatarModel?: AvatarModel;
     /** Language of voice messages ('' or missing = detect). */
     voiceLanguage?: '' | Language;
+    /** Words local Whisper spells as written besides the bots' names (missing = the start list, speech-terms.ts). */
+    speechTerms?: string[];
     /** Fast-forward the bots' repos on every machine (default true). */
     gitAutoPull?: boolean;
     /** What Apple and Google see of an app notification (default 'title'). */
@@ -429,13 +591,26 @@ export interface SharedSettings {
     talkMode?: TalkMode;
     /** Approval level every new bot starts with (default 'risky'). */
     botApproval?: ApprovalPolicy;
+    /** Explain mode: every bot says in plain words what it is about to change and why, afterwards what is different (default false). */
+    explain?: boolean;
+    /** The business identity for registrations (REGISTRATION_FIELDS); a mission's own fields go over it. */
+    registrationProfile?: Record<string, string>;
+    /** Commands saved in the terminal of the column next to the chat, for every bot (at most TERMINAL_COMMANDS_MAX). */
+    terminalCommands?: string[];
     /** Which API keys are stored (only in what goes to browsers). */
     apiKeys?: Partial<Record<SharedApiKey, boolean>>;
     updatedAt: string;
 }
 
 /** What a browser may change of the shared settings. */
-export type SharedSettingsInput = Partial<Pick<SharedSettings, 'language' | 'avatarModel' | 'voiceLanguage' | 'gitAutoPull' | 'pushPreview' | 'readAloud' | 'talkMode' | 'botApproval'>>;
+export type SharedSettingsInput = Partial<Pick<SharedSettings, 'language' | 'avatarModel' | 'voiceLanguage' | 'speechTerms' | 'gitAutoPull' | 'pushPreview' | 'readAloud' | 'talkMode' | 'botApproval' | 'explain' | 'registrationProfile' | 'terminalCommands'>>;
+
+/** How many commands the terminal keeps, and the longest one (also of "terminal_run"). */
+export const TERMINAL_COMMANDS_MAX = 50;
+export const TERMINAL_COMMAND_MAX = 2000;
+
+/** The fields of a registration profile, in the order the forms show them. */
+export const REGISTRATION_FIELDS = ['company', 'contact', 'email', 'phone', 'street', 'postcode', 'city', 'state', 'country', 'vat_id', 'website'] as const;
 
 /** Faster-whisper models for voice messages; '' = automatic (large-v3-turbo, small without a graphics card). */
 export const VOICE_MODELS = ['', 'large-v3-turbo', 'medium', 'small', 'base'] as const;
@@ -616,8 +791,13 @@ export interface HistoryEntry {
     deletedAt?: string;
     /** user: still waiting when the queue was cleared (stop, new session); the bot never got it. */
     discardedAt?: string;
-    /** user: reply to an earlier message of this chat (quote at the top of the bubble). */
+    /**
+     * user: reply to an earlier message of this chat (quote at the top of the bubble). The result of a job quotes the
+     * job instead, whose entry is in the chat that answered (`fromChat`).
+     */
     replyTo?: Quote;
+    /** user, the result of a job: the chat that answered it (a bot's main chat or one of its conversations). */
+    fromChat?: string;
     /** event of a hand-over in the bot's chat: the account whose person chat continues it (a link there). */
     person?: string;
     /**
@@ -626,6 +806,182 @@ export interface HistoryEntry {
      * A like taken back stays with `on` false, so the newer `at` wins between machines.
      */
     like?: { on: boolean; at: string };
+    /**
+     * assistant: the result card of a job (send_result, local/src/result-card.ts); `text` then is its plain fallback
+     * with everything in it, for apps and machines that do not know the card.
+     */
+    result?: ResultCard;
+    /** event: a point "for you to do" was made or answered (its id; the text is the plain fallback). */
+    todo?: string;
+    /** event: a note of the explain mode (tool explain), before or after a change; `botId` wrote it, the apps show it apart from the chat. */
+    explain?: 'before' | 'after';
+}
+
+/** Tokens and cost of a turn as the engine reports them; a field it does not report stays missing (never estimated). */
+export interface TurnUsage {
+    inputTokens?: number;
+    outputTokens?: number;
+    cacheReadTokens?: number;
+    cacheWriteTokens?: number;
+    costUsd?: number;
+}
+
+/**
+ * A bot's turns on one model ('default' = the engine's own): `light` ones had no tool call, a short answer (output
+ * reported and under LIGHT_OUTPUT_TOKENS) and no error. Routines and missions are not counted here.
+ */
+export interface ModelTurns {
+    turns: number;
+    light: number;
+}
+
+/** A turn with less output than this, without tools and error, is "light": a smaller model would likely do. */
+export const LIGHT_OUTPUT_TOKENS = 800;
+
+/** One month of one machine (local/src/usage.ts): per bot the sums and the turns counted. */
+export interface UsageMonth {
+    bots: Record<string, TurnUsage & { turns: number; models?: Record<string, ModelTurns> }>;
+}
+
+export const HOSTING_PROVIDERS = ['hetzner', 'coolify', 'allinkl', 'github', 'forgejo', 'hetzner-dns', 'cloudflare', 'other'] as const;
+export type HostingProvider = (typeof HOSTING_PROVIDERS)[number];
+
+/** Where bots may put things online and with which limits (plan 2026-11-27-hosting-ziele.md). */
+export interface HostingTarget {
+    id: string;
+    kind: 'server' | 'paas' | 'webspace' | 'git' | 'dns';
+    provider: HostingProvider;
+    label: string;
+    /** The provider's API address; only for Coolify, Forgejo and "other" needed, the others have theirs. */
+    apiUrl?: string;
+    /** The vault entry with the token (marked `gate`, given to no bot). */
+    vaultEntryId?: string;
+    /** Bots that may use it through the gate; null = all. */
+    bots: string[] | null;
+    domain?: string;
+    parentId?: string;
+    limits: {
+        /** never: orders that cost are refused; ask: a card each time; allow: free up to the budget. */
+        paidOrders: 'ask' | 'allow' | 'never';
+        /** The most the orders through OpenFolk may cost per month, EUR. */
+        monthlyBudgetEur?: number;
+        deleteNeedsApproval: boolean;
+    };
+    check?: { at: string; ok: boolean; detail: string };
+    updatedAt: string;
+}
+
+export type HostingTargetInput = Omit<HostingTarget, 'kind' | 'vaultEntryId' | 'check' | 'updatedAt' | 'limits'> & { limits?: Partial<HostingTarget['limits']> };
+
+/** Something ordered through the gate: what, its price per month when ordered, and when it ended. */
+export interface HostingOrder {
+    id: string;
+    targetId: string;
+    resource: string;
+    resourceId: string;
+    type?: string;
+    location?: string;
+    monthlyEur?: number;
+    at: string;
+    botId: string;
+    deletedAt?: string;
+    updatedAt: string;
+}
+
+/** A task of the tasks.md in a bot's folder (local/src/tasks-file.ts); the file is the source, the app only reads it. */
+export interface TaskItem {
+    /** `#<number>` where the file numbers its tasks, otherwise a hash of the title. */
+    key: string;
+    /** Line in the file, 1-based. */
+    line: number;
+    checked: boolean;
+    num?: number;
+    /** `[UI]` in front of the title, without brackets. */
+    tag?: string;
+    /** Emoji markers between number and title (🔁 ⏸ ⏳ ...). */
+    marks?: string[];
+    title: string;
+}
+
+/** A `## ` block of the tasks.md, in the order of the file; `done` for the block of finished ones. */
+export interface TaskBlock {
+    name: string;
+    done: boolean;
+    tasks: TaskItem[];
+}
+
+/** A change the user asked for; the bot writes it into the file in a conversation of its own. */
+export type TaskChange = { id: string } & (
+    | { action: 'add'; title: string; text?: string; block: string }
+    | { action: 'delete'; key: string; title: string }
+    | { action: 'move'; key: string; title: string; block: string }
+    | { action: 'create' }
+);
+
+/** A point a bot needs the person to do (ask_user, local/src/todos.ts). */
+export interface Todo {
+    id: string;
+    botId: string;
+    /** The chat it came from; the answer wakes the bot there. */
+    chatId: string;
+    title: string;
+    /** What to do, step by step (Markdown). */
+    steps: string;
+    link?: string;
+    /** The job that made it waits for it and goes on once it is done. */
+    blocks?: boolean;
+    /** Made in a job of another bot: that bot hears of the answer too. */
+    origin?: { botId: string; chatId: string };
+    state: 'open' | 'done' | 'dropped';
+    /** The person's short answer (done) or reason (dropped). */
+    answer?: string;
+    createdAt: string;
+    updatedAt: string;
+    resolvedAt?: string;
+}
+
+/**
+ * A notification of the panel "Notifications" (local/src/notifications.ts): every push the backend sends, kept per
+ * account whether a device got it or not. `updatedAt` is `ts`, after reading `readAt`, so the newer read wins in sync.
+ */
+export interface AppNotification {
+    id: string;
+    kind: PushKind;
+    title: string;
+    body: string;
+    /** Relative link as in the push, e.g. /?chat=hub */
+    url: string;
+    chatId?: string;
+    botId?: string;
+    /** The message the push was about (an answer), to jump to. */
+    entryId?: string;
+    ts: string;
+    readAt?: string;
+    updatedAt: string;
+}
+
+/** One check of a result card; `ran`: its command ran in that turn and `output` is that call's real output. */
+export interface ResultCheck {
+    name: string;
+    command?: string;
+    output: string;
+    ok: boolean;
+    ran: boolean;
+}
+
+export interface ResultCard {
+    title: string;
+    links: { label: string; url: string }[];
+    checks: ResultCheck[];
+    /** What the turn cost, from the engine; missing when it does not say. */
+    costUsd?: number;
+    /** Tokens of the turn, from the engine; missing when it does not say. */
+    usage?: TurnUsage;
+    /** Claude on its subscription: the cost is the engine's figure at API prices, not a bill. */
+    subscription?: boolean;
+    durationMs?: number;
+    /** The bot's full answer, shown unfolded on request. */
+    text: string;
 }
 
 /** Quoted message: copy of sender and (truncated) text, so the quote stays readable without the message. */
@@ -708,6 +1064,13 @@ export interface Routine {
     enabled: boolean;
     /** If no suitable machine is awake, the relay wakes one; it shuts down again afterwards. */
     wake?: boolean;
+    /**
+     * Model for this routine's runs only, of the bot's engine; missing = the bot's model. A model of another engine
+     * (the bot changed engines since) is ignored, the run takes the bot's.
+     */
+    model?: string;
+    /** "Do not suggest again" for the model the routine ran on (as Bot.modelHintOff). */
+    modelHintOff?: string;
     lastRun?: string;
     lastStatus?: 'ok' | 'error' | 'running';
     /** The last runs, newest first (at most 20); travels with the routine to the other machines. */
@@ -725,6 +1088,13 @@ export interface RoutineRun {
     error?: string;
     /** History entry in the bot's main chat: the answer, or the routine's message while there is none. */
     entryId?: string;
+    /** The model the run was started with ('default' = the engine's own); missing on older runs. */
+    model?: string;
+    /** Tokens and cost as the engine reported them, the number of tool calls; missing = not reported. */
+    usage?: TurnUsage;
+    /** The run was on the Claude subscription: its cost is at API prices, not billed. */
+    subscription?: boolean;
+    tools?: number;
 }
 
 export type RoutineInput = Omit<Routine, 'lastRun' | 'lastStatus' | 'runs' | 'nextRun' | 'updatedAt'>;
@@ -783,6 +1153,8 @@ export interface BotInfo {
     routines: Routine[];
     sessionId?: string;
     messages: number;
+    /** This month's tokens and cost of the bot on its machine (usage.ts); missing from older backends or without any. */
+    usage?: TurnUsage & { turns: number };
 }
 
 /** A session running on the machine in VS Code or in the terminal (not from a bot). */
@@ -860,6 +1232,22 @@ export function modelDisplayName(model: string, list: ModelInfo[]): string {
 }
 
 /**
+ * Full name with provider and version for the chat's event of a model change: "Claude Opus 5.5", "GPT-6.1 Sol",
+ * "Auto (Cursor)". The head of the chat keeps the short name (decision of the user, 2026-11-28).
+ */
+export function modelFullName(model: string, list: ModelInfo[]): string {
+    const entry = list.find((m) => m.value === model);
+    const target = entry?.resolvedModel ?? model;
+    const alias = list.find((m) => m.value !== 'default' && !(OTHER_ENGINES as readonly string[]).includes(m.value) && m.resolvedModel === target);
+    const name = (alias ?? entry)?.displayName ?? target;
+    if (/^(?:claude-|default$|fable$|opus$|sonnet$|haiku$)/i.test(target)) return /^Claude\b/i.test(name) ? name : `Claude ${name}`;
+    if (target.startsWith('codex:')) return name.replace(/ \(Codex\)$/, '').replace(/^(GPT-[\d.]+)-/i, '$1 ');
+    // "DeepSeek V4.1 Flash Free (OpenCode)"; older backends had a hint about training after a comma
+    if (target.startsWith('opencode:')) return name.replace(/,[^()]*(?= \(OpenCode\)$)/, '');
+    return name;
+}
+
+/**
  * A model's name without its version: "Opus 5.5" → "Opus", "GPT-6.1 Sol (Codex)" → "GPT Sol (Codex)",
  * "claude-haiku-4-5-20251001" → "claude-haiku". The app names models by family only (decision of the user,
  * 2026-11-16); the CLI's names carry the version. webapp/js/menus.js has the same rule.
@@ -886,6 +1274,17 @@ export interface UploadInput {
     thumb?: string;
     /** For voice recordings: length in milliseconds. */
     durationMs?: number;
+}
+
+/** One entry of a bot's folder as the tree shows it (files_listed); size and mtime for files only. */
+export interface FileEntry {
+    name: string;
+    kind: 'dir' | 'file';
+    /** A file with credentials (.env, keys): listed so the user sees it, never read or written through the app. */
+    secret?: boolean;
+    size?: number;
+    /** Last change, ms since the epoch, rounded; the app sends it back with file_write to detect a change meanwhile. */
+    mtime?: number;
 }
 
 /** Suggestion for the bot editor: the model proposes names, a role or a profile picture. */
@@ -932,11 +1331,28 @@ export type ClientFrame =
     | { type: 'bot_suggest'; request: SuggestionRequest }
     /** Check a folder on this machine before a bot is saved with it (folder_checked) */
     | { type: 'folder_check'; folder: string }
+    /** The git repos in the subfolders of a folder on this machine (folder_repos_listed), for one bot per repo */
+    | { type: 'folder_repos'; folder: string }
     /**
      * Clone a repository on this machine (folder_cloned): into `folder` if given (new or empty, inside the allowed
      * folders), otherwise into a new folder named after the repository
      */
     | { type: 'folder_clone'; url: string; folder?: string }
+    /**
+     * Fetch an agent package (package_previewed) without running anything of it. `token`/`user`: for a private
+     * repository; the token stays on the machine for this bot's clone.
+     */
+    | { type: 'package_preview'; url: string; ref?: string; token?: string; user?: string }
+    /** Install a previewed package (package_installed) */
+    | { type: 'package_install'; install: PackageInstallInput }
+    /** Drop a previewed package that is not installed */
+    | { type: 'package_cancel'; stagingId: string }
+    /** Write the bot's agent package into its folder (package_exported); `dryRun` only lists what would be written. */
+    | { type: 'package_export'; botId: string; dryRun?: boolean; facts?: string[] }
+    /** Take over a newer tag of the bot's package (package_updated), only by fast-forward. */
+    | { type: 'package_update'; botId: string; dryRun?: boolean }
+    /** The measurement of agent packages (package_telemetry_state); `consent` switches it on or off (off deletes what was kept). */
+    | { type: 'package_telemetry'; consent?: boolean }
     /** Where a repository would go on this machine (folder_proposed), for the bot editor's folder field */
     | { type: 'folder_propose'; url: string }
     /** The subfolders of a folder on this machine (folder_listed), for the bot editor's folder picker; '' = the allowed roots */
@@ -1013,6 +1429,8 @@ export type ClientFrame =
      * answer "liked" to all browsers. Bot chats: to the bot's machine, which tells the bot with the next message.
      */
     | { type: 'like'; chatId: string; entryId: string; on: boolean }
+    /** Second opinion on a bot's answer: a new conversation of the bot on `model` reviews it, reading only; its result comes back into the chat. */
+    | { type: 'second_opinion'; chatId: string; entryId: string; model: string }
     /** Pin a message at the top of the chat (on) or unpin it. */
     | { type: 'pin'; chatId: string; entry: PinnedEntry; on: boolean }
     /** Read state of changed chats from this device (applies to all devices). */
@@ -1048,18 +1466,43 @@ export type ClientFrame =
     | { type: 'work_take'; botId: string; machine: string; folder: string }
     /** Fetch this repo and fast-forward it if that is safe (no local changes, no own commits); answers "git_pull", then "git_changes". */
     | { type: 'git_pull'; botId: string; path: string }
-    /** Restart this machine's backend once no bot is working; answer "backend_status". */
-    | { type: 'backend_restart' }
-    | { type: 'approval_reply'; id: string; allow: boolean; always?: boolean; remember?: boolean; answers?: Record<string, string>; message?: string }
+    /**
+     * Run a shell command in the bot's folder, or in `cwd` (where the last one ended); admins only. `id` is the
+     * browser's own; answers "terminal_output" while it runs and "terminal_done" once.
+     */
+    | { type: 'terminal_run'; botId: string; id: string; command: string; cwd?: string }
+    /** Stop a running command of "terminal_run"; its "terminal_done" follows. */
+    | { type: 'terminal_stop'; botId: string; id: string }
+    /** Restart this machine's backend once no bot is working; answer "backend_status". `now`: at once, aborting what runs. */
+    | { type: 'backend_restart'; now?: boolean }
+    /** `remember`: the tool for this bot for good (Bot.allowedTools); with `server` every tool of its MCP server (`mcp__<server>__*`). */
+    | { type: 'approval_reply'; id: string; allow: boolean; always?: boolean; remember?: boolean; server?: boolean; answers?: Record<string, string>; message?: string }
     | { type: 'routines' }
     | { type: 'routine_save'; routine: RoutineInput }
     | { type: 'routine_delete'; id: string }
     | { type: 'routine_run'; id: string }
+    /** "Do not suggest again" a smaller model for the bot (or its routine) on `model`; answer "bots" or "routines". */
+    | { type: 'model_hint_off'; botId: string; routineId?: string; model: string }
     | { type: 'bot_info'; botId: string }
     /** Create or change a fact; `oldName` when renaming. Answer: new "bot_info" to all browsers. */
     | { type: 'knowledge_save'; botId: string; location: KnowledgeLocation; fact: Omit<KnowledgeFact, 'updatedAt'>; oldName?: string }
     | { type: 'knowledge_delete'; botId: string; location: KnowledgeLocation; name: string }
     | { type: 'file_get'; path: string }
+    /**
+     * The folder tree of a bot (files.js): `path` is relative to the bot's folder with '/', '' is the root. The backend
+     * keeps every path inside the folder and hides `.git`, `node_modules` and secret files. Answer "files_listed";
+     * the four changing frames answer with a "files_listed" of the folder that changed, to all browsers.
+     */
+    | { type: 'files_list'; botId: string; path: string }
+    | { type: 'file_read'; botId: string; path: string }
+    /** `mtime`: what the app read; differs the file's, the write is refused as a conflict unless `force`. */
+    | { type: 'file_write'; botId: string; path: string; text: string; mtime?: number; force?: boolean }
+    | { type: 'file_create'; botId: string; path: string; kind: 'file' | 'dir' }
+    /** Rename within the same folder; `name` is the new name. */
+    | { type: 'file_rename'; botId: string; path: string; name: string }
+    | { type: 'file_delete'; botId: string; path: string }
+    /** `path`: the folder the files go into; a name that exists is refused unless `overwrite`. */
+    | { type: 'file_upload'; botId: string; path: string; files: UploadInput[]; overwrite?: boolean }
     /** Part of a message to read aloud with the cloud voice of the shared settings; answer "speech" with the same `id`. */
     | { type: 'speech_get'; id: string; text: string; voice?: BotVoice; /** A voice of the catalog for the provider reading; unknown there = `voice`'s kind */ name?: string }
     /** Voice conversation over OpenAI Realtime: the backend sends the browser's SDP offer to OpenAI with the stored key
@@ -1140,12 +1583,47 @@ export type ClientFrame =
     | { type: 'talk_start'; botId: string }
     /** The voice conversation in `chatId` ended: what was said goes to the main chat with its next message. */
     | { type: 'talk_end'; chatId: string }
+    /** This machine's usage of the month (`month` YYYY-MM, default the current one; admins only); answer "usage_summary". */
+    | { type: 'usage_summary'; month?: string }
+    /** Create (`target.id` empty) or change a hosting target; `token` a new token for it ('' keeps it). Admins only; answer "hosting". */
+    | { type: 'hosting_save'; target: HostingTargetInput; token?: string }
+    | { type: 'hosting_delete'; id: string }
+    /** "Check connection": one harmless request to the provider with the token; answer "hosting" with the result. */
+    | { type: 'hosting_check'; id: string }
+    /**
+     * The cloud agent: `botId` makes that bot the account's one (the previous loses the mark) and gives it the hosting
+     * skills, `create` makes a new bot for it on this machine. To the bot's machine. Answer "bots" and "hosting".
+     */
+    | { type: 'hosting_agent'; botId?: string; create?: boolean }
+    /** Answer a point "for you to do": done (with a short answer) or dropped (with a reason); answer "todos" to all browsers. */
+    | { type: 'todo_resolve'; id: string; state: 'done' | 'dropped'; answer?: string }
+    /** The tasks.md of a bot's folder, to the bot's machine; answer "tasks". */
+    | { type: 'tasks_get'; botId: string }
+    /** The full text of one task; answer "task_detail". */
+    | { type: 'task_detail'; botId: string; key: string }
+    /** A change for the bot to write into its tasks.md; answer "tasks" to every browser, with the change pending. */
+    | { type: 'task_change'; botId: string; change: TaskChange }
+    /** Tick a task of the tasks.md off (into the block of done ones) or on again, written by the backend itself; answer "tasks" to every browser. */
+    | { type: 'task_tick'; botId: string; key: string; done: boolean }
+    /** Hand a task of the tasks.md to its bot to implement, in a new conversation; answer "task_work" to this browser. */
+    | { type: 'task_work'; botId: string; key: string }
+    /** Mark notifications read, by id or all of them; answer "notifications" to all browsers. Sent to every machine awake. */
+    | { type: 'notification_read'; ids?: string[]; all?: boolean }
     /** The vault's entries without their values (admins only); answer "vault". */
     | { type: 'vault' }
     /** Create or change a vault entry (admins only); answer "vault" to all browsers of the account, an error to the asking one. */
     | { type: 'vault_save'; entry: VaultEntryInput }
     /** Delete a vault entry; answer "vault". */
     | { type: 'vault_delete'; id: string }
+    /** The vault of a bot's folder, its .env (admins only), to the bot's machine; answer "vault_folder". */
+    | { type: 'vault_folder'; botId: string }
+    /**
+     * Set a variable of the folder's .env (`value`, the file is created when missing) and/or whether it is a secret;
+     * answer "vault_folder" to all browsers of the account.
+     */
+    | { type: 'vault_folder_save'; botId: string; name: string; value?: string; secret?: boolean }
+    /** Remove a variable from the folder's .env; answer "vault_folder". */
+    | { type: 'vault_folder_delete'; botId: string; name: string }
     | { type: 'ping' }
     // Missions (local/src/missions.ts): every frame about one mission goes to the mission's machine (Mission.machine)
     | { type: 'missions' }
@@ -1362,14 +1840,16 @@ export type AgentFrame =
         categories?: Category[];
         /** Context size in tokens per session key (bot id or conversation chatId), on this machine */
         context?: Record<string, number>;
+        /** The model's context window per session key, where the engine reported it; missing from backends before it */
+        contextMax?: Record<string, number>;
         /** Waiting jobs per session key and chat, on this machine */
         queues?: Record<string, Record<string, number>>;
         /** Running background tasks per session key */
         background?: Record<string, BackgroundTask[]> }
     /** Running background tasks of a session (botId = session key); empty = none left. */
     | { type: 'background'; botId: string; tasks: BackgroundTask[] }
-    /** New context size of a session (botId = session key); 0 after "New session". */
-    | { type: 'context'; botId: string; tokens: number }
+    /** New context size of a session (botId = session key); 0 after "New session". `max`: the context window, if known. */
+    | { type: 'context'; botId: string; tokens: number; max?: number }
     | { type: 'history'; chatId: string; entries: HistoryEntry[]; live: LiveTurn[] }
     /** `result` is missing if the entry or tool is unknown. */
     | { type: 'tool_output'; chatId: string; entryId: string; toolId: string; result?: string }
@@ -1390,6 +1870,10 @@ export type AgentFrame =
     | { type: 'git_changes'; botId: string; repos: GitRepo[] }
     | { type: 'git_commit'; botId: string; path: string; ok: boolean; message: string }
     | { type: 'git_pull'; botId: string; path: string; ok: boolean; message: string }
+    /** Output of a running "terminal_run", stdout and stderr together, vault values blacked out. */
+    | { type: 'terminal_output'; botId: string; id: string; text: string }
+    /** The end of a "terminal_run": exit code (null = stopped), the folder it ended in. */
+    | { type: 'terminal_done'; botId: string; id: string; code: number | null; cwd: string; stopped?: boolean; truncated?: boolean; error?: string }
     /** Open repos per bot, for all bots running on this machine (replaces the machine's previous state); sent on every change. */
     | { type: 'git_status'; status: Record<string, GitRepo[]> }
     /**
@@ -1397,6 +1881,8 @@ export type AgentFrame =
      * that is still waiting. Sent on connect and on every change.
      */
     | { type: 'backend_status'; since: string; changed: string[]; requested?: { reason: string; since: string };
+        /** While a restart waits: what holds it up (bots working, open approvals); missing = backend from before. */
+        blockers?: string[];
         /** PROTOCOL_VERSION and MIN_CLIENT_PROTOCOL of the backend; missing = backend from before (version 0). */
         protocol?: number; minClientProtocol?: number;
         /** Handover targets this machine offers the account; missing = backend from before, which knows only 'ide'. */
@@ -1455,8 +1941,20 @@ export type AgentFrame =
      * false: git here has no credentials to push there
      */
     | { type: 'folder_checked'; asked: string; ok: boolean; folder?: string; remote?: string; push?: false; message?: string; refused?: FolderRefusal }
+    /** `asked`: the folder as sent; `repos`: the repos below it (up to three levels, as this machine stores them) */
+    | { type: 'folder_repos_listed'; asked: string; ok: boolean; repos?: string[]; message?: string }
     /** `credentials`: git refused the clone for want of credentials (a private repository); the app points to the git token. */
     | { type: 'folder_cloned'; url: string; ok: boolean; folder?: string; push?: false; message?: string; refused?: FolderRefusal; credentials?: true }
+    /** `errors`: what is wrong with the manifest, one line each; `credentials`: a private repository wants a token. */
+    | { type: 'package_previewed'; url: string; ok: boolean; preview?: PackagePreview; message?: string; errors?: string[]; credentials?: true }
+    /** `todo`: secrets left empty, now points on the user's list. */
+    | { type: 'package_installed'; stagingId: string; ok: boolean; botId?: string; todo?: string[]; message?: string; refused?: FolderRefusal }
+    /** `files`: written (or with dryRun: would be); `facts`: the bot's facts, for the user to choose; `secrets`: names only. */
+    | { type: 'package_exported'; botId: string; ok: boolean; dryRun?: boolean; files?: string[]; facts?: { name: string; description: string; personal: boolean }[]; secrets?: string[]; findings?: string[]; message?: string }
+    /** `changes`: what the newer version changes in what the bot may do; `blocked`: why it cannot be taken over here. */
+    | { type: 'package_updated'; botId: string; ok: boolean; dryRun?: boolean; from?: string; to?: string; changes?: string[]; blocked?: string; message?: string }
+    /** `events`: what is kept on this machine and would be sent (`send` false: nothing is sent yet). */
+    | { type: 'package_telemetry_state'; consent: boolean; send: boolean; events: Record<string, string | number | boolean>[] }
     /** `folder`: where the repository goes; `existing`: a clone of it is there already, saving uses it as it is. */
     | { type: 'folder_proposed'; url: string; ok: boolean; folder?: string; existing?: boolean; message?: string }
     /**
@@ -1478,6 +1976,15 @@ export type AgentFrame =
     | { type: 'bot_duplicated'; botId: string; id: string }
     | { type: 'bot_moved'; botId: string; ok: boolean; dryRun?: boolean; folder?: string; action?: MoveAction; message?: string; refused?: FolderRefusal }
     | { type: 'file'; path: string; name: string; mime: string; data: string }
+    /** One level of a bot's folder; `truncated`: how many entries beyond the first 500 were left out. */
+    | { type: 'files_listed'; botId: string; path: string; entries: FileEntry[]; truncated?: number }
+    /**
+     * A file for the file page: `text` for text files (UTF-8, without BOM; the first MiB when `truncated`), nothing
+     * for `binary` (the app shows images and offers downloads through file_get).
+     */
+    | { type: 'file_content'; botId: string; path: string; mime: string; size: number; mtime: number; kind: 'text' | 'binary'; text?: string; truncated?: boolean }
+    /** `conflict`: the file changed since the app read it (its `mtime` given), nothing was written. */
+    | { type: 'file_written'; botId: string; path: string; ok: boolean; mtime?: number; size?: number; conflict?: boolean }
     /** The audio for "speech_get" (base64), or why there is none; the web app then reads with the device's voice. */
     | { type: 'speech'; id: string; mime?: string; data?: string; error?: string }
     /** OpenAI's SDP answer to "talk_connect", or why there is none. */
@@ -1509,6 +2016,26 @@ export type AgentFrame =
      * only travels encrypted.
      */
     | { type: 'setup_link'; account: string; url?: string; expiresAt?: string }
+    /** This machine's usage of a month (usage.ts); the app adds the machines' answers. */
+    | { type: 'usage_summary'; month: string; usage: UsageMonth }
+    /** The hosting targets, their orders and running costs (admins only; others get empty lists). `created`: the id a hosting_save of this browser made. */
+    | { type: 'hosting'; targets: HostingTarget[]; orders: HostingOrder[]; costs: Record<string, { eur: number; unknown: number; count: number }>; created?: string }
+    /** The account's points "for you to do" (open ones and those answered in the last week), on connect and after every change. */
+    | { type: 'todos'; list: Todo[] }
+    /**
+     * A bot's tasks.md, on tasks_get and when the file or the pending changes change. `file` missing: there is none.
+     * `pending`: changes asked for that the bot is still writing; `chatId`: the conversation it writes them in.
+     */
+    | { type: 'tasks'; botId: string; file?: string; mtime?: string; blocks: TaskBlock[]; pending: TaskChange[]; chatId?: string;
+        /** Tasks being implemented: key -> the conversation of that job. Missing from the first version. */
+        work?: Record<string, string> }
+    /** The conversation a task_work of this browser started (or the one that had it already). */
+    | { type: 'task_work'; botId: string; key: string; chatId: string }
+    | { type: 'task_detail'; botId: string; key: string; text: string }
+    /** This machine's notifications of the account (the last week, at most 200), on connect and after every change. */
+    | { type: 'notifications'; list: AppNotification[] }
+    /** The vault of a bot's folder (its .env) without the secret values; `error` when the machine could not read or write it. */
+    | ({ type: 'vault_folder'; error?: string } & VaultFolderView)
     /** The vault's entries without their values, to the admin's browsers on connect and after every change. */
     | { type: 'vault'; entries: VaultEntryView[] }
     /** The chat the voice conversation runs in (talk_start). */
@@ -1678,6 +2205,8 @@ export interface TurnSpec {
     entryId?: string;
     /** After the running job instead of folded into it (the composer's "Afterwards"). */
     later?: boolean;
+    /** Model for this turn only (a routine's own), of the session's engine; another engine's is ignored. */
+    model?: string;
 }
 
 export interface TurnResultData {
@@ -1714,8 +2243,16 @@ export interface Snapshot {
     seen?: Record<string, SeenEntry>;
     /** Favorite, mute and deletion of the person chats */
     personChats?: PersonChat[];
+    /** "For you to do" (todos.ts); tombstones 'todo:<id>'. Missing from older backends. */
+    todos?: Todo[];
+    /** Notifications (notifications.ts), the newer read wins; no tombstones, age removes them. Missing from older backends. */
+    notifications?: AppNotification[];
+    /** Hosting targets (hosting.ts); tombstones 'hosting:<id>'. Missing from older backends. */
+    hosting?: HostingTarget[];
+    /** Orders made through the gate (E5), for the budget; tombstones 'hosting-order:<id>'. */
+    hostingOrders?: HostingOrder[];
     /** The vault with its values; only in encrypted sync (E2E), never otherwise. Tombstones 'vault:<id>'. */
-    vault?: { entries: (VaultEntryView & { value: string })[]; updatedAt: string };
+    vault?: { entries: (Omit<VaultEntryView, 'fields'> & { value: string; fields?: (VaultFieldInput & { value: string })[] })[]; updatedAt: string };
     /** Missions; missing from backends before them. Tombstones 'mission:<id>'. */
     missions?: Mission[];
 }
@@ -1796,14 +2333,55 @@ export interface MissionApproval {
     /** What happens on "allow" for the kinds the backend carries out */
     taskId?: string;
     action?: Exclude<MissionAction, 'tick' | 'start' | 'resume' | 'kill'> | 'fail';
+    /** kind 'change': the frame the team proposes; "allow" applies it as it stands */
+    change?: MissionChange;
+    /** kind 'team': the bot the supervisor wants to add; "allow" makes it */
+    member?: MissionTeamInput;
+    /** kind 'tools': the MCP server a team member wants in the project; "allow" writes it */
+    mcp?: MissionMcpServer;
 }
 
-/** Limits of what the mission may use; missing = no limit. */
+/**
+ * An MCP server a team adds to its project (`.mcp.json` in the folder, which the team's sessions read): a program to
+ * run, or an http or sse address. `env` may reference the vault as `${NAME}`; a value of the vault itself is refused.
+ */
+export interface MissionMcpServer {
+    name: string;
+    command?: string;
+    args?: string[];
+    env?: Record<string, string>;
+    url?: string;
+    type?: 'http' | 'sse';
+    /** Takes the server out instead */
+    remove?: boolean;
+}
+
+/**
+ * A change of the mission's frame the team proposes (mission_propose_change): what its findings say should be
+ * different. Nothing of it takes effect before the user allows; autonomy and the approval rules are not proposable.
+ */
+export interface MissionChange {
+    goal?: string;
+    successCriteria?: string[];
+    abortCriteria?: string[];
+    /** A value replaces or adds a guardrail, null removes one */
+    guardrails?: Record<string, string | number | boolean | null>;
+    budget?: Partial<Pick<MissionBudget, 'costUsd' | 'turns' | 'turnsPerDay'>>;
+    cadence?: string;
+}
+
+/**
+ * Limits of what the mission may use; missing = no limit. `costUsd`, `turns` and `turnsPerDay` are the token budget:
+ * the team's model usage at API prices as Claude Code reports it, a charge only on an API key, otherwise quota.
+ */
 export interface MissionBudget {
     costUsd?: number;
     turns?: number;
     turnsPerDay?: number;
-    /** Money the project may work with (capital, ad budget): a guardrail for the project, not booked by OpenFolk */
+    /**
+     * Real money the project may work with (capital, ad budget): a guardrail for the project, not booked by OpenFolk; the
+     * project reports what it spent as the kpi `money_spent` in metrics.json, which the mission page sets against it.
+     */
     money?: { amount: number; currency: string };
 }
 
@@ -1813,6 +2391,12 @@ export interface MissionSpent {
     /** The day turnsToday counts for (YYYY-MM-DD, local time of the mission's machine) */
     day: string;
     turnsToday: number;
+}
+
+export interface MissionHold {
+    by: string;
+    at: string;
+    reason: string;
 }
 
 export interface MissionLoop {
@@ -1850,8 +2434,22 @@ export interface Mission {
     cadence: string;
     /** The project's limits as key and value; only the user changes them */
     guardrails: Record<string, string | number | boolean>;
+    /**
+     * What the team may give to services when it registers (company, address, contact, phone, VAT id): the only
+     * identity it uses, set by the user; anything not here (private data, ID documents, payment) is the user's step.
+     */
+    profile?: Record<string, string>;
+    /** The user allowed the team to register with the profile; off (missing) = it registers nowhere on its own */
+    useProfile?: boolean;
+    /** What the profile is for in this mission (which services, why), so the team uses it only there */
+    profilePurpose?: string;
     /** Set: nothing of the mission runs until the user resumes it */
     killSwitch: boolean;
+    /**
+     * Why the mission stands still (paused, blocked, ended): who stopped it ('user', 'system' or a bot id), when, and the
+     * reason; gone once it runs again. Missing from backends before it.
+     */
+    hold?: MissionHold;
     /** The project folder on `machine`; the mission runs only there */
     folder: string;
     machine: string;
@@ -1866,6 +2464,11 @@ export interface Mission {
     loop: MissionLoop;
     /** List folder of the team in the chat list (a Category id) */
     category?: string;
+    /**
+     * Vault entries attached before the assignment moved to the entry (VaultEntryView.missions); still honoured, and
+     * moved onto the entries by the mission's next save.
+     */
+    vault?: string[];
     createdAt: string;
     updatedAt: string;
 }
@@ -1924,9 +2527,15 @@ export interface MissionInput {
     budget: MissionBudget;
     cadence: string;
     guardrails: Record<string, string | number | boolean>;
+    /** The registration profile; missing (older app) keeps it */
+    profile?: Record<string, string>;
+    useProfile?: boolean;
+    profilePurpose?: string;
     folder: string;
     team: MissionTeamInput[];
     milestones: { id?: string; title: string; dueAt?: string }[];
+    /** Vault entries for the team, written onto the entries (VaultEntryView.missions); missing (older app) keeps them */
+    vault?: string[];
 }
 
 /** The builder's proposal: a mission without folder, for the user to edit. */
@@ -1993,6 +2602,8 @@ export type PeerData =
     | { kind: 'restart'; botId: string }
     /** Transcript of a Claude session when switching machines, in chunks (base64); `key` = bot id or conversation chatId. */
     | { kind: 'session_transfer'; botId: string; folder: string; key: string; sessionId: string; part: number; parts: number; data: string }
+    /** When switching machines: a session that cannot follow (Codex, ACP engines, a Claude session without transcript); the new machine carries the conversation over (carry-over.ts). */
+    | { kind: 'session_moved'; botId: string; key: string; engine: Engine }
     | { kind: 'seen'; state: Record<string, SeenEntry> }
     | { kind: 'interrupt'; chatId: string }
     /** A backend pushed commits from the app; the others fetch and fast-forward the repos of their bots. */

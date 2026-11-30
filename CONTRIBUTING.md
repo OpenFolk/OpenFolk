@@ -10,10 +10,22 @@ Thank you for taking the time to contribute.
 - **Bigger changes** (new features, architectural changes) start with an issue so we can agree on the approach
   before you invest time.
 
-## License
+## License and contributor agreement
 
-OpenFolk is released under the [MIT License](LICENSE). By opening a pull request you agree that your contribution
-is licensed under the same terms. You keep the copyright of your contribution; no separate agreement is needed.
+OpenFolk is released under the [GNU Affero General Public License, version 3](LICENSE); [LICENSING.md](LICENSING.md)
+says what that covers. Before we can take over your first pull request, we ask you to accept the
+[OpenFolk Contributor License Agreement](CLA.md) (CLA). It is short; in essence:
+
+- **You keep the copyright** in your contribution and can use it however you like.
+- You grant Flowdesk GmbH, which maintains OpenFolk, a non-exclusive, permanent right to use your contribution and to
+  license it under other terms as well: that is what lets us offer commercial licenses next to the AGPL and keep the
+  project going.
+- Flowdesk commits to keep your contribution publicly available under an open-source or source-available license;
+  it will not disappear into a closed version.
+- You confirm the contribution is yours to give (and, if you write it for an employer, that they agree).
+
+You accept once, with a comment in your first pull request; a check on the pull request tells you how and remembers
+it for all further ones. If you contribute on behalf of a company, please tell us in the pull request.
 
 ## Pull requests
 
@@ -31,6 +43,8 @@ is licensed under the same terms. You keep the copyright of your contribution; n
    which checks you ran and what they printed, and what you could not check. "Tests pass" alone does not show
    that the change works. UI changes need before-and-after screenshots; anything with motion or timing a short
    recording. Link the related issue.
+6. **The CLA check must be green.** We take over pull requests by hand into our main repository; one without an
+   accepted CLA waits until it is accepted.
 
 ## Commit messages
 

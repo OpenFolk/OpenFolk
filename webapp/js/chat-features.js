@@ -1,19 +1,24 @@
 /* OpenFolk web app: @ mentions, / commands, history rendering, unread, pinned messages, replies (quote). */
+import { tokensText } from './usage.js';
 import { i18n, readSetting, t, writeSetting } from './i18n.js';
 import { SEEN_KEY, SUPPORT_MAIL, el, mdCached, node, state, storage, closest, toast } from './core.js';
 import { codeBlocks } from './code-blocks.js';
+import { fileLinks } from './file-links.js';
 import { paneFor, paneOf, panes, visibleChats } from './panes.js';
-import { bot, botIdOf, clockTime, colorOf, conversationTitle, fillAvatar, group, isConversation, isGroup, isPerson, modelOf, person, plain, responsibleMachine, send, senderName, upper } from './e2e.js';
+import { bot, botIdOf, clockTime, colorOf, conversationTitle, duration, fillAvatar, group, isConversation, isGroup, isPerson, modelOf, person, plain, responsibleMachine, send, senderName, upper } from './e2e.js';
 import { jumpToEntry, listTap, renderChatList } from './list.js';
 import { openChat } from './chat.js';
 import { allChats, isBlocked } from './connection.js';
 import { attachmentBar, composerButtons, displayTime, getLive, isQueued, liveWrap, renderApprovals, renderLiveText, renderQueue, renderTools, speaker, textHeight, titleFrom, toolRow } from './queue.js';
 import { renderVoicePending, voicePlayer } from './voice.js';
-import { menuButton } from './menus.js';
+import { menuButton, secondOpinionModels } from './menus.js';
 import { isReading, readAloud, speakButton } from './read-aloud.js';
 import { alertDialog, confirmDialog } from './dialogs.js';
 import { renderOutbox } from './outbox.js';
 import { isNative } from './platform.js';
+import { readChatNotices } from './todos.js';
+import { explainChanged, explainLine, openExplain } from './explain.js';
+import { noteSide } from './side.js';
 
 /** @typedef {import('./panes.js').Pane} Pane */
 
@@ -215,6 +220,8 @@ export function renderHistory(p, live) {
         .sort((a, b) => a.ts.localeCompare(b.ts) || a.i - b.i).map((x) => x.e);
     p.el.messages.innerHTML = '';
     for (const e of entries) if (!isQueued(e, id) && !e.deletedAt) renderEntry(p, e);
+    // the head's button and the column's tab go with whether this chat has notes of the explain mode
+    explainChanged();
     // A conversation without a message yet says what it is for; the style hides it as soon as anything else is in the list
     if (isConversation(id) && state.history[id] && !entries.length) p.el.messages.append(node('p', 'conversation-hint', t('conversation.emptyHint', { name: (bot(botIdOf(id)) || {}).name || '' })));
     // running answers (also those that started before opening)
@@ -258,6 +265,12 @@ export function scroll(p, now = false) {
 export function renderEntry(p, e) {
     const messages = p.el.messages;
     const chatId = p.chatId;
+    // A note of the explain mode: a small line here, the note itself in its panel (explain.js)
+    if (e.role === 'event' && e.explain) {
+        messages.appendChild(explainLine(e, chatId, (id, entryId) => { openExplain(id, entryId); noteSide(); }));
+        explainChanged();
+        return;
+    }
     if (e.role === 'event') {
         const ev = node('div', 'event' + (e.person || e.from ? ' handover' : ''), e.text);
         // A bot handed the chat over to a person: the way to the chat with them
@@ -286,12 +299,25 @@ export function renderEntry(p, e) {
         // The other person writes like the user does, from the other side; in a chat of two no name above it
         const human = !fromMe && e.from.startsWith('person:');
         const b = node('div', 'bubble ' + (fromMe ? 'me' : routine ? 'me routine' : human ? 'bot person' : 'bot job'));
+        // The result of a job: who answered in which chat, a tap opens that chat at the job it answers
+        const answered = !fromMe && !human && !routine && e.fromChat;
+        const there = Boolean(answered && allChats().includes(e.fromChat));
+        const openAnswer = (ev) => { ev.stopPropagation(); openChat(e.fromChat, e.replyTo && e.replyTo.id, undefined, p); };
         if (!fromMe && !human) {
-            const head = node('div', 'sender', routine ? senderName(e.from) : t('chat.jobFrom', { name: senderName(e.from) }));
+            const head = node(there ? 'button' : 'div', 'sender', routine ? senderName(e.from)
+                : answered ? t('chat.replyFrom', { name: senderName(e.from), chat: isConversation(e.fromChat) ? conversationTitle(e.fromChat) : t('chat.replyMainChat') })
+                    : t('chat.jobFrom', { name: senderName(e.from) }));
             if (!routine) head.style.color = colorOf(e.from);
+            if (there) {
+                /** @type {HTMLButtonElement} */ (head).type = 'button';
+                head.classList.add('reply-from');
+                head.title = t('chat.openReply');
+                head.addEventListener('click', openAnswer);
+            }
             b.appendChild(head);
         }
-        if (e.replyTo) b.appendChild(quoteNode(p, e.replyTo));
+        // The job's entry is in the answering chat, not in this one
+        if (e.replyTo) b.appendChild(quoteNode(p, e.replyTo, answered ? (there ? openAnswer : () => {}) : undefined));
         let attachments = e.attachments || [];
         if (e.voice) {
             // voice message: player, below it the transcript
@@ -299,6 +325,12 @@ export function renderEntry(p, e) {
             for (const a of attachments.filter((x) => x.type.startsWith('audio/'))) b.appendChild(voicePlayer(a));
             attachments = attachments.filter((x) => !x.type.startsWith('audio/'));
             b.appendChild(node('div', 'transcript', e.text || t('voice.notTranscribed')));
+        } else if (e.text && !fromMe && !human && !routine) {
+            // a job or an answer of another bot: written as Markdown like every answer of a bot, so shown as one
+            const content = node('div', 'text content');
+            content.innerHTML = mdCached(e.text);
+            codeBlocks(content);
+            b.appendChild(content);
         } else if (e.text) {
             b.appendChild(node('div', 'text', e.text));
         }
@@ -320,15 +352,17 @@ export function renderEntry(p, e) {
     if (isGroup(chatId) && e.botId) wrap.appendChild(speaker(e.botId));
     renderTools(wrap, e.tools || [], { chatId, entryId: e.id });
     if (e.text || (e.attachments && e.attachments.length)) {
-        const b = node('div', 'bubble bot');
-        if (e.text) {
+        const b = node('div', 'bubble bot' + (e.result ? ' result' : ''));
+        if (e.result) b.appendChild(resultCard(e.result, e.attachments || []));
+        else if (e.text) {
             const content = node('div', 'content');
             content.innerHTML = mdCached(e.text);
             commandButtons(content, chatId, e.botId || (isGroup(chatId) ? null : botIdOf(chatId)));
             codeBlocks(content);
+            fileLinks(content, e.botId || (isGroup(chatId) ? null : botIdOf(chatId)));
             b.appendChild(content);
         }
-        if (e.attachments && e.attachments.length) b.appendChild(attachmentBar(e.attachments));
+        if (!e.result && e.attachments && e.attachments.length) b.appendChild(attachmentBar(e.attachments));
         const time = node('span', 'time');
         if (e.id) time.appendChild(moreButton());
         if (e.text && e.id) time.appendChild(speakButton(e, chatId));
@@ -339,6 +373,66 @@ export function renderEntry(p, e) {
         wrap.appendChild(b);
     }
     messages.appendChild(wrap);
+}
+
+// ---------------------------------------------------------- Result card (send_result, local/src/result-card.ts)
+// The result in one line, links, the first image, the checks with their evidence (run in the job, or only stated),
+// cost and duration; the bot's full answer unfolds below. Older apps show the entry's text, a plain fallback.
+
+/** @param {any} r @param {any[]} attachments */
+function resultCard(r, attachments) {
+    const card = node('div', 'result-card');
+    card.appendChild(node('div', 'result-title', r.title));
+    if (r.links && r.links.length) {
+        const links = node('div', 'result-links');
+        for (const l of r.links) {
+            let url;
+            try { url = new URL(l.url); } catch { continue; }
+            if (url.protocol !== 'https:' && url.protocol !== 'http:') continue;
+            const a = /** @type {HTMLAnchorElement} */ (node('a', '', l.label || url.host));
+            a.href = url.href;
+            a.target = '_blank';
+            a.rel = 'noopener noreferrer';
+            links.appendChild(a);
+        }
+        card.appendChild(links);
+    }
+    const shot = attachments.find((a) => a.type && a.type.startsWith('image/'));
+    if (shot) card.appendChild(attachmentBar([shot]));
+    if (r.checks && r.checks.length) {
+        const list = node('ul', 'result-checks');
+        for (const c of r.checks) {
+            const li = node('li', c.ok ? 'ok' : 'failed');
+            li.appendChild(node('span', 'result-mark', c.ok ? '✓' : '✗'));
+            const body = node('div', 'result-check');
+            const head = node('div', 'result-check-name', c.name);
+            head.appendChild(node('span', 'result-source' + (c.ran ? ' ran' : ''), t(c.ran ? 'result.ran' : 'result.stated')));
+            body.appendChild(head);
+            if (c.command) body.appendChild(node('code', 'result-command', c.command));
+            if (c.output) body.appendChild(node('pre', 'result-output', c.output));
+            li.appendChild(body);
+            list.appendChild(li);
+        }
+        card.appendChild(list);
+    }
+    const facts = [];
+    if (typeof r.costUsd === 'number' && r.costUsd > 0) facts.push(t(r.subscription ? 'result.costSubscription' : 'result.cost', { cost: r.costUsd.toFixed(2) }));
+    if (r.usage && (r.usage.inputTokens || r.usage.outputTokens)) facts.push(tokensText(r.usage));
+    if (r.durationMs) facts.push(duration(r.durationMs));
+    if (facts.length) card.appendChild(node('div', 'result-facts', facts.join(' · ')));
+    if (r.text && r.text.trim()) {
+        const more = document.createElement('details');
+        more.className = 'result-text';
+        more.appendChild(node('summary', '', t('result.fullText')));
+        const content = node('div', 'content');
+        content.innerHTML = mdCached(r.text);
+        codeBlocks(content);
+        more.appendChild(content);
+        card.appendChild(more);
+    }
+    const rest = attachments.filter((a) => a !== shot && !(a.type || '').startsWith('audio/'));
+    if (rest.length) card.appendChild(attachmentBar(rest));
+    return card;
 }
 
 // ---------------------------------------------------------- Let commands run
@@ -417,6 +511,8 @@ function sendSeen() {
 export function markSeen(chatId) {
     if (!chatId) return;
     rememberSeen(chatId, { until: new Date().toISOString(), updatedAt: new Date().toISOString() });
+    // seen means its notifications are read too
+    readChatNotices(chatId);
 }
 
 /** State from the machines: take over newer entries; on connecting (all) send what is newer here. */
@@ -443,11 +539,31 @@ export function receiveSeen(f) {
 }
 
 export function isUnread(chatId) {
-    if (!document.hidden && visibleChats().includes(chatId)) return false;
     const e = seen[chatId];
+    // marked unread by the user: so it is, the open chat too (wish of the user, 2026-11-30)
     if (e && e.unread) return true;
+    if (!document.hidden && visibleChats().includes(chatId)) return false;
     const incoming = state.incoming[chatId];
     return !!incoming && incoming > ((e && e.until) || seen._since);
+}
+
+/**
+ * The dot in each pane's head: orange while the chat counts as unread, a light one once it is read; a tap switches it
+ * (wish of the user, 2026-11-30).
+ */
+export function renderReadDots() {
+    for (const p of panes) {
+        const k = p.el.chatRead;
+        if (!k) continue;
+        k.hidden = !p.chatId;
+        if (!p.chatId) continue;
+        const unread = isUnread(p.chatId);
+        const dot = /** @type {HTMLElement} */ (k.firstElementChild);
+        dot.className = 'dot ' + (unread ? 'new' : 'read');
+        k.title = t(unread ? 'list.markRead' : 'list.markUnread');
+        k.setAttribute('aria-label', k.title);
+        k.setAttribute('aria-pressed', String(unread));
+    }
 }
 
 export function toggleUnread(chatId) {
@@ -596,7 +712,8 @@ export function setReply(p, q) {
 }
 
 /** @param {Pane} p */
-function quoteNode(p, q) {
+/** @param {(ev: Event) => void} [open] instead of jumping to the quoted message in this chat */
+function quoteNode(p, q, open) {
     const k = node('div', 'quote' + (q.forwarded ? ' forwarded' : ''));
     k.append(node('strong', '', quoteHead(q)), node('span', '', q.text));
     if (q.forwarded && q.origin) {
@@ -612,6 +729,7 @@ function quoteNode(p, q) {
     }
     k.addEventListener('click', (ev) => {
         ev.stopPropagation();
+        if (open) return open(ev);
         // A forward opens to its full text and closes again; the text stays selectable while open
         if (q.forwarded) {
             if (window.getSelection().toString()) return;
@@ -654,6 +772,34 @@ function openForward(chatId, e, from) {
     el.forward.hidden = false;
     // on the phone the keyboard would cover half of the list; there the list comes first
     if (window.innerWidth > 760) el.forwardSearch.focus();
+}
+
+/**
+ * Second opinion on a bot's answer: the page with the models to pick from (the other engines first). The pick sends
+ * the job; the bot's machine opens a conversation on that model, which reviews the answer reading only, and its result
+ * comes back into this chat.
+ */
+function openSecondOpinion(chatId, e) {
+    const groups = secondOpinionModels(chatId);
+    el.secondOpinionSub.textContent = plain(e.text).slice(0, 120);
+    el.secondOpinionList.replaceChildren(...groups.flatMap((g) => [
+        node('div', 'model-group-title', g.title),
+        ...g.models.map((m) => {
+            const k = node('button', 'forward-target');
+            k.type = 'button';
+            k.append(node('span', '', m.fullName && m.fullName !== m.text ? `${m.text} · ${m.fullName}` : m.text));
+            k.addEventListener('click', (ev) => {
+                ev.stopPropagation();
+                el.secondOpinion.hidden = true;
+                const b = bot(botIdOf(chatId));
+                send({ type: 'second_opinion', chatId, entryId: e.id, model: m.value }, (b && responsibleMachine(b)) || undefined);
+                toast(t('secondOpinion.started', { model: m.text }));
+            });
+            return k;
+        }),
+    ]));
+    if (!groups.length) el.secondOpinionList.append(node('p', 'hint', t('secondOpinion.none')));
+    el.secondOpinion.hidden = false;
 }
 
 /** The chats to forward to, newest first, filtered by the search field; the chat the message is in is left out. */
@@ -815,6 +961,11 @@ function openMessageMenu(p, bubble, x, y) {
     const links = [...new Set([...bubble.querySelectorAll('.content a[href]')].map((x) => /** @type {HTMLAnchorElement} */ (x).href).filter((h) => /^https?:/.test(h)))];
     if (links.length) item('link', t(links.length > 1 ? 'message.copyLinks' : 'message.copyLink'), () => { if (navigator.clipboard) navigator.clipboard.writeText(links.join('\n')).then(() => toast(t('message.linkCopied')), () => undefined); });
     item('forward', t('message.forward'), () => openForward(chatId, e, from));
+    // the chat unread again from here: it moves up in the list and keeps its dot until it is read
+    if (!isUnread(chatId)) item('unread', t('list.markUnread'), () => toggleUnread(chatId));
+    // A bot's answer in its chat or a conversation (not in a team chat, not a second opinion itself)
+    const reviewed = isConversation(chatId) && ((bot(botIdOf(chatId)) || {}).conversations || []).some((c) => `${botIdOf(chatId)}~${c.id}` === chatId && c.review);
+    if (e.role === 'assistant' && e.text && !isGroup(chatId) && !isPerson(chatId) && !reviewed) item('opinion', t('message.secondOpinion'), () => openSecondOpinion(chatId, e));
     // What others wrote: a bot's answer, a person's message; not the user's own
     if (e.role === 'assistant' || from.startsWith('person:')) item('flag', t('message.report'), () => openReport(chatId, e, from));
     m.hidden = false;

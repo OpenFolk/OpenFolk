@@ -1,8 +1,10 @@
+import { addUsage } from './usage.ts';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import {
     query,
     type McpServerConfig,
+    type ModelUsage,
     type Options,
     type PermissionResult,
     type PermissionUpdate,
@@ -13,21 +15,29 @@ import {
     type SlashCommand,
 } from '@anthropic-ai/claude-agent-sdk';
 import { checkSignIn, claudeSignedIn, keyRejected, type AuthMode } from './auth.ts';
+import { config } from './config.ts';
 import { accountAuth, claudeEnv, claudeSettings, engineAvailable } from './engine-home.ts';
 import { readSessionId, roleLine, setSessionId } from './bots.ts';
 import { ACP_AGENTS, AcpRun, acpModels, type AcpAgent } from './acp.ts';
 import { claudeInstructions, CodexRun, codexBinary, codexModels, type CodexLimits, type EngineStart, type EngineTool, type EngineTarget } from './codex.ts';
 import { t } from './i18n.ts';
 import { knowledgeIndex } from './knowledge.ts';
+import { packagePromptLines } from './package-source.ts';
 import { personName } from './people.ts';
 import { keyTurnCost } from './key-fallback.ts';
+import { readMachineJson, writeMachineJson } from './store.ts';
 import { engineEnabled } from './machine-settings.ts';
 import { foreignMcp, guardrailWrite, needsApproval, secretRead } from './policy.ts';
 import { transcriptStoreError, transcriptPath } from './vscode.ts';
+import { explainMode } from './settings.ts';
 import { vaultEnv, vaultNames } from './vault.ts';
+import { missionTempEnv } from './missions.ts';
+import { carryOverText, clearMoved, movedFrom } from './carry-over.ts';
+import { readVisible } from './history.ts';
+import { senderName } from './history-tools.ts';
 import {
     ENGINE_NAMES, OTHER_ENGINES, engineModelId, engineOf, type Attachment, type Bot, type BotState, type Engine, type EngineStatus, type EngineStatuses, type LiveTurn, type ModelInfo, type ModelWindow,
-    type JobOrigin, type ToolCall,
+    type Conversation, type JobOrigin, type ToolCall, type TurnUsage,
 } from '../../shared/protocol.ts';
 
 /** Engine of a stored session id: other engines carry their prefix ('codex:…', 'cursor:…'), Claude sessions none. */
@@ -38,6 +48,31 @@ function engineOfSession(id: string): Engine {
 /** After this many minutes without a message the CLI process is stopped; the next message continues via `resume`. */
 const IDLE_MINUTES = 15;
 const MAX_RESULT = 4000;
+
+/** The cost total the CLI last reported per session, a file of this machine (the transcripts are too). */
+const COSTS = 'session-costs.json';
+const COSTS_KEPT = 500;
+
+/**
+ * What a turn cost. A result's total_cost_usd is cumulative: over the turns of one CLI process, and a resumed session
+ * starts from the total its transcript saved. Taken as the turn's cost, a daily routine in a long chat (its process
+ * stopped after IDLE_MINUTES, so every run resumes) booked the whole chat's cost again each day. A total never seen
+ * before is the turn's cost only in a new session; after a resume it says nothing about the turn (the session came
+ * from another machine, or before this file). A smaller total than before: /clear started it afresh.
+ */
+export function turnCost(sessionId: string | undefined, total: number | undefined, resumed: boolean): number | undefined {
+    if (total === undefined || !sessionId) return resumed ? undefined : total;
+    const seen = readMachineJson<Record<string, number>>(COSTS, {});
+    const before = seen[sessionId];
+    // the newest last, so the oldest go first when there are too many
+    delete seen[sessionId];
+    seen[sessionId] = total;
+    const ids = Object.keys(seen);
+    for (const id of ids.slice(0, Math.max(0, ids.length - COSTS_KEPT))) delete seen[id];
+    writeMachineJson(COSTS, seen);
+    if (before === undefined) return resumed ? undefined : total;
+    return total >= before ? total - before : total;
+}
 
 /** A job for the bot: a message with its origin and target chat. */
 export interface Turn {
@@ -67,6 +102,8 @@ export interface Turn {
     entryId?: string;
     /** The user wants it after the running job, not folded into it (TurnSpec.later). */
     later?: boolean;
+    /** Model for this turn only (TurnSpec.model); the chat's model applies again to the next. */
+    model?: string;
     onDone?: (e: TurnResult) => void;
 }
 
@@ -75,7 +112,12 @@ export interface TurnResult {
     tools: ToolCall[];
     attachments: Attachment[];
     durationMs: number;
+    /** 0 = the engine said nothing; a figure only from the engine itself. */
     costUsd: number;
+    /** Tokens of the turn from the engine; missing when it reports none. */
+    usage?: TurnUsage;
+    /** The turn ran on the Claude subscription: costUsd is at API prices, not billed. */
+    subscription?: boolean;
     error?: string;
     /** Stopped by the user: no error in the chat; requesters (bots, routines) see it as not done via `error`. */
     stopped?: boolean;
@@ -100,10 +142,12 @@ export type RateLimitInfo = SDKRateLimitInfo & {
 
 /** Feedback of the session to the bot manager. */
 export interface SessionHooks {
+    /** The gate's addresses of the hosting targets this session's bot may use (hosting-gate.ts). */
+    hostingEnv?(s: BotSession): Record<string, string>;
     /** Running background tasks changed (empty = none left). */
     background(s: BotSession, tasks: { id: string; description: string }[]): void;
-    /** New context size of the session (0 after "New session"). */
-    context(s: BotSession, tokens: number): void;
+    /** New context size of the session (0 after "New session"); `max`: the model's context window, if known. */
+    context(s: BotSession, tokens: number, max?: number): void;
     /** The bot starts with the job (not for turns the CLI starts by itself). */
     started(s: BotSession, turn: Turn): void;
     /** A message of the user went into the running turn (BotSession.fold) instead of the queue. */
@@ -226,11 +270,19 @@ export class BotSession {
     private toolStart = new Map<string, number>();
     private attachments: Attachment[] = [];
     private turnStart = 0;
+    /** Tokens and cost the engine reported during the running turn. */
+    private turnUsage: TurnUsage | undefined;
     private initReceived = false;
+    /** The running CLI process continued a saved session (turnCost). */
+    private resumed = false;
     private retried = false;
+    /** The model the running CLI process was started with or last switched to (undefined = its default). */
+    private processModel: string | undefined;
     /** The sign-in the running CLI process was started with ('both' in the settings switches between processes). */
     private auth: AuthMode = 'subscription';
     private keyRetried = false;
+    /** The API refused the turn's sign-in (an expired OAuth session looks signed in at the start). */
+    private signInFailed = false;
     private idleTimer: NodeJS.Timeout | null = null;
     private reloadNeeded = false;
     /** Running background tasks of the CLI (subagents, shells); they end with the process. */
@@ -242,6 +294,8 @@ export class BotSession {
     private lastChat = '';
     /** Tokens in the context of the last model request (0 = unknown or new session). */
     private context = 0;
+    /** The model's context window as the engine reported it (0 = not reported yet). */
+    private contextMax = 0;
     state: BotState = 'idle';
     activity = '';
 
@@ -249,6 +303,8 @@ export class BotSession {
     bot: Bot;
     private hooks: SessionHooks;
     readonly key: string;
+    /** The conversation's title as the bot was last told it (system prompt or a rename note). */
+    private toldTitle: string | undefined;
     constructor(bot: Bot, hooks: SessionHooks, key: string = bot.id) {
         this.bot = bot;
         this.hooks = hooks;
@@ -266,6 +322,8 @@ export class BotSession {
     private set sessionId(id: string | undefined) {
         if (this.key === this.bot.id) this.bot.sessionId = id;
         setSessionId(this.key, id);
+        // a new session, or the user started afresh: a move from another machine carries nothing more
+        clearMoved(this.key);
     }
 
     private get claudeSessionId(): string | undefined {
@@ -393,8 +451,7 @@ export class BotSession {
         this.discardQueue();
         this.active = null;
         this.sessionId = undefined;
-        this.context = 0;
-        this.hooks.context(this, 0);
+        this.setContext(0, 0);
         this.setState('idle', t('session.newSession'));
     }
 
@@ -417,11 +474,18 @@ export class BotSession {
         }
         this.beginTurn(turn);
         this.hooks.started(this, turn);
+        // the explain mode once more with every message: a single paragraph of the system prompt fades over a long session
+        const notes = [this.renamedNote(), explainMode() ? t('prompt.explain') : ''].filter(Boolean).join('\n\n');
+        if (notes) turn.content = typeof turn.content === 'string' ? `${notes}\n\n${turn.content}` : [{ type: 'text', text: notes }, ...turn.content];
         const engine = this.engine;
         if (!engineAvailable(engine)) {
             this.finishTurn({ error: t('engine.notForAccount', { name: ENGINE_NAMES[engine] }) });
             return;
         }
+        const carried = this.carryOver(turn, engine);
+        if (carried) turn.content = typeof turn.content === 'string' ? `${carried}
+
+${turn.content}` : [{ type: 'text', text: carried }, ...turn.content];
         if (engine !== 'claude') {
             if (this.running) this.close();
             if (this.otherEngine !== engine) {
@@ -433,9 +497,23 @@ export class BotSession {
             return;
         }
         if (this.other?.running) this.other.close();
-        this.inbox.push(this.message(turn));
-        if (this.running) this.wake?.();
-        else this.start();
+        const message = this.message(turn);
+        const model = this.model;
+        if (!this.running || model === this.processModel) {
+            this.inbox.push(message);
+            if (this.running) this.wake?.();
+            else this.start();
+            return;
+        }
+        // A routine's own model, or the chat's again after one: switched before the message, so it already answers
+        this.processModel = model;
+        void this.running.setModel(model)
+            .catch((e: Error) => console.log(`${this.key}: model ${model ?? 'default'} not set: ${e.message}`))
+            .finally(() => {
+                this.inbox.push(message);
+                if (this.running) this.wake?.();
+                else this.start();
+            });
     }
 
     private beginTurn(turn: Turn, fromCli = false): void {
@@ -447,8 +525,10 @@ export class BotSession {
         this.toolStart.clear();
         this.attachments = [];
         this.turnStart = Date.now();
+        this.turnUsage = undefined;
         this.retried = false;
         this.keyRetried = false;
+        this.signInFailed = false;
         this.stopped = false;
         this.activity = t('session.thinking');
         this.setState('thinking');
@@ -484,6 +564,55 @@ export class BotSession {
         }
     }
 
+    /** The further conversation this session is; undefined for the main chat. */
+    private get conversation(): Conversation | undefined {
+        return this.key === this.bot.id ? undefined : this.bot.conversations?.find((x) => `${this.bot.id}~${x.id}` === this.key);
+    }
+
+    /**
+     * Which chat this is, for the system prompt, so the bot does not guess it from what it reads in the history. The
+     * title named there is kept: a rename later reaches the bot with its next message (renamedNote). Claude gets the
+     * system prompt anew with every start of its process; an ACP agent keeps the instructions of the session's first
+     * message, so for the other engines only the first title counts as told.
+     */
+    private whereLine(engine: Engine): string {
+        const c = this.conversation;
+        if (!c) return t('persona.mainChat', { id: this.key });
+        if (engine === 'claude') this.toldTitle = c.title;
+        else this.toldTitle ??= c.title;
+        return t('persona.conversation', { title: c.title, id: this.key });
+    }
+
+    /**
+     * The stored session belongs to another engine (the model was switched from Claude to Codex or back): the new
+     * session starts empty, so the conversation so far goes in front of its first job (carry-over.ts). Once the new
+     * engine has a session, its id replaces the old one and nothing more is carried. '' otherwise.
+     */
+    private carryOver(turn: Turn, engine: Engine): string {
+        const id = this.sessionId;
+        // moved here from another machine without its session (agent.ts, 'session_moved')
+        const moved = id ? undefined : movedFrom(this.key);
+        if (!id && !moved) return '';
+        const before = moved ?? engineOfSession(id!);
+        if (!moved && before === engine) return '';
+        const text = carryOverText(readVisible(this.key, 200), {
+            current: turn.entryId,
+            from: ENGINE_NAMES[before],
+            moved: Boolean(moved),
+            names: (from, botId, role) => role === 'assistant' ? senderName(botId ?? this.bot.id) : senderName(from ?? 'me'),
+        });
+        if (text) console.log(`carry-over: ${this.key} from ${before}${moved ? ' on another machine' : ''} to ${engine}`);
+        return text;
+    }
+
+    /** The conversation was renamed since the bot was told its name: a line in front of the next message. */
+    private renamedNote(): string {
+        const title = this.conversation?.title;
+        if (this.toldTitle === undefined || title === undefined || title === this.toldTitle) return '';
+        this.toldTitle = title;
+        return t('prompt.renamed', { title });
+    }
+
     /** Model of this session: the conversation's, otherwise the bot's; undefined = the CLI's default. */
     get model(): string | undefined {
         const m = this.modelChoice;
@@ -495,8 +624,10 @@ export class BotSession {
      * runs on the first engine that is on instead of starting a CLI nobody signed in to ("Not logged in").
      */
     private get modelChoice(): string {
-        const c = this.key === this.bot.id ? undefined : this.bot.conversations?.find((x) => `${this.bot.id}~${x.id}` === this.key);
-        const choice = c?.model ?? this.bot.model;
+        const chat = this.conversation?.model ?? this.bot.model;
+        // A turn's own model (a routine's) only within the chat's engine: another would need a session of its own
+        const own = this.active?.model;
+        const choice = own && engineOf(own) === engineOf(chat) ? own : chat;
         if (engineOf(choice) !== 'claude' || engineEnabled('claude')) return choice;
         return OTHER_ENGINES.find((e) => engineEnabled(e)) ?? choice;
     }
@@ -514,18 +645,21 @@ export class BotSession {
         const before: Engine | null = this.running ? 'claude' : this.other?.running ? this.otherEngine : this.sessionId ? engineOfSession(this.sessionId) : null;
         if (before && before !== this.engine) {
             this.reload();
-            this.context = 0;
-            this.hooks.context(this, 0);
+            this.setContext(0, 0);
             return true;
         }
         // The other engines get the model with every job
-        if (this.engine === 'claude') await this.running?.setModel(this.model);
+        if (this.engine === 'claude' && this.running) {
+            this.processModel = this.model;
+            await this.running.setModel(this.model);
+        }
         return false;
     }
 
     private options(): Options {
         const auth = accountAuth();
         this.auth = auth;
+        this.processModel = this.model;
         return {
             cwd: this.bot.folder,
             model: this.model,
@@ -537,13 +671,14 @@ export class BotSession {
                 if (!turn) return { behavior: 'allow', updatedInput: input };
                 return this.hooks.approval(this, turn, tool, input, opt.signal, opt.suggestions);
             },
-            // Reads never reach canUseTool; secrets are refused here (policy.ts)
+            // Reads never reach canUseTool, and an allow rule in the user's settings lets a shell command skip it:
+            // secrets are refused here (policy.ts)
             hooks: {
                 PreToolUse: [{
-                    matcher: 'Read|Grep|Glob|NotebookRead',
+                    matcher: 'Read|Grep|Glob|NotebookRead|Bash|PowerShell',
                     hooks: [async (input) => {
                         if (input.hook_event_name !== 'PreToolUse') return {};
-                        const reason = secretRead(input.tool_name, (input.tool_input ?? {}) as Record<string, unknown>);
+                        const reason = secretRead(input.tool_name, (input.tool_input ?? {}) as Record<string, unknown>, vaultNames(this.bot.id, this.bot.folder));
                         return reason ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } } : {};
                     }],
                 }, {
@@ -568,8 +703,8 @@ export class BotSession {
             mcpServers: { 'openfolk': this.hooks.tools(this) },
             includePartialMessages: true,
             settingSources: ['user', 'project', 'local'],
-            systemPrompt: { type: 'preset', preset: 'claude_code', append: persona(this.bot, knowledgeIndex(this.bot), 'claude', vaultNames(this.bot.id)), snapshot: false },
-            env: { ...claudeEnv(auth), ...vaultEnv(this.bot.id) },
+            systemPrompt: { type: 'preset', preset: 'claude_code', append: persona(this.bot, knowledgeIndex(this.bot), 'claude', vaultNames(this.bot.id, this.bot.folder), this.whereLine('claude')), snapshot: false },
+            env: { ...claudeEnv(auth), ...vaultEnv(this.bot.id, this.bot.folder), ...this.hooks.hostingEnv?.(this), ...missionTempEnv(this.bot.id, this.bot.folder) },
             settings: claudeSettings(auth),
             stderr: (line) => {
                 if (process.env.OPENFOLK_DEBUG) process.stderr.write(`[cli ${this.bot.id}] ${line}`);
@@ -583,9 +718,9 @@ export class BotSession {
             folder: this.bot.folder,
             model: engineModelId(this.modelChoice),
             threadId: this.otherSessionId(engine),
-            instructions: [persona(this.bot, knowledgeIndex(this.bot), engine, vaultNames(this.bot.id)), instructions].filter(Boolean).join('\n\n'),
+            instructions: [persona(this.bot, knowledgeIndex(this.bot), engine, vaultNames(this.bot.id, this.bot.folder), this.whereLine(engine)), instructions].filter(Boolean).join('\n\n'),
             tools: this.hooks.engineTools(this),
-            env: vaultEnv(this.bot.id),
+            env: { ...vaultEnv(this.bot.id, this.bot.folder), ...this.hooks.hostingEnv?.(this), ...missionTempEnv(this.bot.id, this.bot.folder) },
         };
     }
 
@@ -623,11 +758,8 @@ export class BotSession {
                 call.durationMs = durationMs ?? Date.now() - (this.toolStart.get(id) ?? Date.now());
                 this.hooks.toolResult(this, this.active, call);
             },
-            context: (tokens) => {
-                if (tokens === this.context) return;
-                this.context = tokens;
-                this.hooks.context(this, tokens);
-            },
+            usage: (u) => { this.turnUsage = addUsage(this.turnUsage, u); },
+            context: (tokens, max) => this.setContext(tokens, max),
             done: (error) => this.finishTurn({ error }),
             approval: (tool, input, signal, suggestions) => {
                 const turn = this.active;
@@ -643,6 +775,7 @@ export class BotSession {
     }
 
     private newInput(): void {
+        this.resumed = Boolean(this.claudeSessionId);
         const q = query({ prompt: this.input(++this.generatorNr), options: this.options() });
         this.running = q;
         void this.run(q);
@@ -754,7 +887,9 @@ export class BotSession {
             tools: this.tools,
             attachments: this.attachments,
             durationMs: Date.now() - this.turnStart,
-            costUsd: extra.costUsd ?? 0,
+            costUsd: extra.costUsd ?? this.turnUsage?.costUsd ?? 0,
+            ...(this.turnUsage ? { usage: this.turnUsage } : {}),
+            ...(this.engine === 'claude' && this.auth === 'subscription' ? { subscription: true } : {}),
             error: stopped ? t('session.stoppedByUser') : extra.error,
             stopped: stopped || undefined,
         };
@@ -830,6 +965,13 @@ export class BotSession {
 
             case 'assistant':
                 if (!turn || m.parent_tool_use_id) break;
+                // The CLI's text of a refused sign-in ("Failed to authenticate …") is no answer of the bot: the turn
+                // ends with one message that says what to do
+                if (m.error === 'authentication_failed') {
+                    this.signInFailed = true;
+                    this.answerText = '';
+                    break;
+                }
                 if (m.error) this.hooks.error(this, turn, t('session.answerError', { error: m.error }));
                 this.contextFrom(m.message.usage);
                 for (const block of m.message.content) {
@@ -871,8 +1013,17 @@ export class BotSession {
                 const resultText = m.subtype === 'success' ? m.result : '';
                 const error = m.is_error ? (resultText || m.subtype) : undefined;
                 if (error && this.retryOnKey()) break;
+                if (this.signInFailed) {
+                    this.answerText = '';
+                    this.finishTurn({ error: t(this.auth === 'apikey' ? 'session.keySignInFailed' : 'session.signInExpired', { machine: config.machine.toUpperCase() }), costUsd: turnCost(m.session_id, m.total_cost_usd, this.resumed) });
+                    break;
+                }
                 if (error && this.retryWithoutSession(m.subtype === 'success' ? error : [m.subtype, ...(m.errors ?? [])].join(': '))) break;
-                this.finishTurn({ error, costUsd: m.total_cost_usd, resultText });
+                const u = m.usage as { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number } | undefined;
+                if (u) this.turnUsage = addUsage(this.turnUsage, { inputTokens: u.input_tokens ?? 0, outputTokens: u.output_tokens ?? 0, ...(u.cache_read_input_tokens ? { cacheReadTokens: u.cache_read_input_tokens } : {}), ...(u.cache_creation_input_tokens ? { cacheWriteTokens: u.cache_creation_input_tokens } : {}) });
+                const max = contextWindow(m.modelUsage);
+                if (max && this.context) this.setContext(this.context, max);
+                this.finishTurn({ error, costUsd: turnCost(m.session_id, m.total_cost_usd, this.resumed), resultText });
                 break;
             }
 
@@ -901,10 +1052,15 @@ export class BotSession {
     private contextFrom(u: { input_tokens?: number | null; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null } | undefined): void {
         if (!u) return;
         const tokens = (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0);
-        if (tokens > 0 && tokens !== this.context) {
-            this.context = tokens;
-            this.hooks.context(this, tokens);
-        }
+        if (tokens > 0) this.setContext(tokens);
+    }
+
+    /** 0 tokens clears the window as well (new session, other engine); a missing `max` keeps the known one. */
+    private setContext(tokens: number, max = tokens ? this.contextMax : 0): void {
+        if (tokens && tokens === this.context && max === this.contextMax) return;
+        this.context = tokens;
+        this.contextMax = max;
+        this.hooks.context(this, tokens, max || undefined);
     }
 
     private planIdle(): void {
@@ -924,11 +1080,13 @@ export class BotSession {
 
 /**
  * The part of the system prompt with the bot's persona, its tools and knowledge, in the language chosen in the app;
- * the bot is told to answer in that language.
+ * the bot is told to answer in that language. With the explain mode on, a paragraph asks for plain-language notes
+ * before and after every change.
  */
-export function persona(bot: Bot, knowledge: string, engine: Engine = 'claude', vault: string[] = []): string {
+export function persona(bot: Bot, knowledge: string, engine: Engine = 'claude', vault: string[] = [], where = ''): string {
     const lines = [
         t('persona.intro', { name: bot.name, role: roleLine(bot) ? ` (${roleLine(bot)})` : '', folder: bot.folder }),
+        ...(where ? [where] : []),
         t('persona.language'),
         t('persona.style'),
         engine === 'cursor'
@@ -939,11 +1097,21 @@ export function persona(bot: Bot, knowledge: string, engine: Engine = 'claude', 
         engine === 'codex' ? t('persona.toolsCodex') : t('persona.toolsServer'),
         t('persona.toolsMore'),
         t('persona.history'),
+        // Off: not one character more, the prompt is as it always was
+        ...(explainMode() ? ['', t('persona.explain')] : []),
         '',
         t('persona.knowledge'),
+        // Claude keeps corrections in its own memory (MEMORY.md); the other engines have only this
+        ...(engine === 'claude' ? [] : [t('persona.knowledgeNoMemory')]),
     ];
     if (bot.contact) lines.push('', t('persona.handover', { name: personName(bot.contact) }));
     if (vault.length) lines.push('', t('persona.vault', { names: vault.join(', ') }));
+    if (bot.cloudAgent) lines.push('', t('persona.cloudAgent', { skills: `${bot.folder.replace(/[\\/]+$/, '')}/.claude/skills` }));
+    if (bot.package) {
+        const p = packagePromptLines(bot.folder, engine);
+        if (p.agentsMd) lines.push('', t('persona.packageAgentsMd'));
+        if (p.skills.length) lines.push('', t('persona.packageSkills'), ...p.skills.map((s) => `- ${s.name}${s.description ? `: ${s.description}` : ''} (${s.file})`));
+    }
     if (bot.tone.trim()) lines.push('', bot.tone.trim());
     if (knowledge.trim()) lines.push('', knowledge.trim());
     return lines.join('\n');
@@ -956,6 +1124,17 @@ function displayName(name: string): string {
 function shorten(s: string, max = 90): string {
     const line = s.replace(/\s+/g, ' ').trim();
     return line.length > max ? line.slice(0, max - 1) + '…' : line;
+}
+
+/**
+ * The context window of the session's model from the result's `modelUsage`, which also lists the models of subagents
+ * and auxiliary calls: the main loop's model is the one with the most input, as the counts add up over the query.
+ */
+export function contextWindow(usage: Record<string, ModelUsage> | undefined): number {
+    let best: ModelUsage | undefined;
+    const input = (u: ModelUsage) => u.inputTokens + u.cacheReadInputTokens + u.cacheCreationInputTokens;
+    for (const u of Object.values(usage ?? {})) if (u.contextWindow > 0 && (!best || input(u) > input(best))) best = u;
+    return best?.contextWindow ?? 0;
 }
 
 function resultText(content: unknown): string {
@@ -1005,6 +1184,16 @@ export function toolSummary(name: string, input: unknown): string {
             return shorten(s('summary'));
         case 'mcp__openfolk__set_routine':
             return shorten(s('name'));
+        // the value stays out of every summary; after the call the vault's redaction covers it anyway
+        case 'mcp__openfolk__vault_store':
+            return shorten(s('name'));
+        case 'mcp__openfolk__send_result':
+        case 'mcp__openfolk__ask_user':
+            return shorten(s('title'));
+        case 'mcp__openfolk__vault_add': {
+            const env = i.from_env as { file?: string; key?: string } | undefined;
+            return shorten(`${s('name')}${env ? ` ← ${env.file ?? ''} ${env.key ?? ''}` : s('from_file') ? ` ← ${s('from_file')}` : ''}`);
+        }
         case 'mcp__openfolk__set_folder':
             return shorten(`${s('folder') || '–'}: ${Array.isArray(i.chats) ? (i.chats as unknown[]).join(', ') : ''}`);
         default:

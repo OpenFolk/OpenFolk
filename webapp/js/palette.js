@@ -7,10 +7,10 @@ import { activePane, toggleSidebar } from './panes.js';
 import { clockTime, isGroup, send, senderName, upper } from './e2e.js';
 import { allChats } from './connection.js';
 import { chatKind, chatTitle, findChats, findRoutines, matchesWords, openChatSearch, openRoutine } from './list.js';
-import { openBeside, openChat, paneActivated, stepVisited } from './chat.js';
+import { openChat, paneActivated, stepVisited } from './chat.js';
 import { ICONS, openMachinesPage } from './menus.js';
 import { newGroup, openEditor } from './editors.js';
-import { openSettings, openSettingsAt } from './settings.js';
+import { openSettings, openSettingsAt, settingsHeadings } from './settings.js';
 import { wake, wakeableMachines } from './machines.js';
 import { sendMessage } from './queue.js';
 
@@ -27,7 +27,7 @@ const PER_SECTION = 8;
  * @property {string} label
  * @property {string} [sub]
  * @property {string} [meta]    shortcut or time at the right
- * @property {(beside: boolean) => void | 'stay'} run   'stay': the palette stays open (searching older messages)
+ * @property {() => void | 'stay'} run   'stay': the palette stays open (searching older messages)
  */
 
 const pal = {
@@ -52,7 +52,7 @@ export function openPalette() {
     pal.opener = document.activeElement;
     el.palette.hidden = false;
     el.paletteInput.value = '';
-    el.paletteHint.textContent = t('palette.hint', { mod: keyLabel('mod') });
+    el.paletteHint.textContent = t('palette.hint');
     setQuery('');
     el.paletteInput.focus();
 }
@@ -134,18 +134,11 @@ function actions() {
     return list;
 }
 
-/** The headings of the settings page; a hit opens the settings there. Blocks hidden for this device stay out. */
-function settingsBlocks() {
-    return [...el.settings.querySelectorAll('.dialog h3')]
-        .filter((h) => !h.parentElement.closest('[hidden]:not(#settings)'))
-        .map((h) => /** @type {HTMLElement} */ (h));
-}
-
 const chatIcon = (id) => (isGroup(id) ? 'group' : id.startsWith('p:') ? 'person' : id.includes('~') ? 'conversation' : 'bot');
 
 /** @returns {PaletteItem} */
 function chatItem(id) {
-    return { key: 'c:' + id, section: 'palette.chats', icon: chatIcon(id), label: chatTitle(id), sub: chatKind(id), run: (beside) => (beside ? openBeside(id) : openChat(id)) };
+    return { key: 'c:' + id, section: 'palette.chats', icon: chatIcon(id), label: chatTitle(id), sub: chatKind(id), run: () => openChat(id) };
 }
 
 /** Without a query: the chats written in last, then the actions. */
@@ -179,7 +172,7 @@ function collect() {
             })),
         },
         {
-            section: 'palette.settings', items: settingsBlocks().filter((h) => matchesWords(h.textContent, q)).slice(0, PER_SECTION).map((h, i) => /** @type {PaletteItem} */ ({
+            section: 'palette.settings', items: settingsHeadings().filter((h) => matchesWords(h.textContent, q)).slice(0, PER_SECTION).map((h, i) => /** @type {PaletteItem} */ ({
                 key: 's:' + i, section: 'palette.settings', icon: 'sliders', label: h.textContent, sub: t('settings.title'), run: () => openSettingsAt(h),
             })),
         },
@@ -249,17 +242,17 @@ function markActive(scroll = true) {
     if (current && scroll) current.scrollIntoView({ block: 'nearest' });
 }
 
-function runItem(i, beside = false) {
+function runItem(i) {
     const item = pal.items[i];
     if (!item) return;
-    if (item.run(beside) === 'stay') {
+    if (item.run() === 'stay') {
         el.paletteInput.focus();
         return;
     }
     closePalette(false);
 }
 
-/** Arrows choose, Enter opens, Ctrl+Enter (Cmd on a Mac) opens a chat in a pane beside the others. */
+/** Arrows choose, Enter opens. */
 export function paletteKey(/** @type {KeyboardEvent} */ ev) {
     const n = pal.items.length;
     if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
@@ -269,7 +262,7 @@ export function paletteKey(/** @type {KeyboardEvent} */ ev) {
         markActive();
     } else if (ev.key === 'Enter') {
         ev.preventDefault();
-        runItem(pal.active, shortcutKey(ev));
+        runItem(pal.active);
     }
 }
 
@@ -280,7 +273,7 @@ export function setupPalette() {
     el.paletteList.addEventListener('pointerdown', (ev) => ev.preventDefault());
     el.paletteList.addEventListener('click', (ev) => {
         const li = ev.target instanceof Element ? /** @type {HTMLElement | null} */ (ev.target.closest('[role=option]')) : null;
-        if (li) runItem(Number(li.dataset.index), ev.ctrlKey || ev.metaKey);
+        if (li) runItem(Number(li.dataset.index));
     });
     el.paletteList.addEventListener('pointermove', (ev) => {
         const li = ev.target instanceof Element ? /** @type {HTMLElement | null} */ (ev.target.closest('[role=option]')) : null;
@@ -336,7 +329,9 @@ function commandOf(/** @type {KeyboardEvent} */ ev) {
 
 /** A dialog or page over the chats; navigating behind it would surprise. The settings are a pane on wide screens. */
 function dialogOpen() {
-    return [...document.querySelectorAll('.overlay')].some((o) => !(/** @type {HTMLElement} */ (o).hidden) && o !== el.settings && o !== el.info && o !== el.palette && o !== el.shortcuts);
+    return [...document.querySelectorAll('.overlay')].some((o) => !(/** @type {HTMLElement} */ (o).hidden) && o !== el.settings && o !== el.info && o !== el.palette && o !== el.shortcuts
+        // the bot's settings on its page are part of the page, not a dialog
+        && !(o === el.editor && o.classList.contains('inline')));
 }
 
 /** The keydown on the document: a shortcut runs its command and the browser does not see the key. */

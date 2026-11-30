@@ -1,4 +1,4 @@
-// AI providers in the settings of a machine: a switch per engine, per engine subscription or key, the key field only
+// The coding agents of each machine on top of the settings, first in "AI services": a switch per engine, per engine subscription or key, the key field only
 // for the key; switching to a key without one stored sends key and choice together. A backend before the choice
 // shows Claude alone. Claude can also run on both by rules (switch at the limit, a daily cap for the key). The image
 // model's provider decides what the AI services list says a key is used for.
@@ -34,8 +34,16 @@ export default async function ({ start, check }) {
         return d().open;
     });
     check('opened and rendered before the toggle event: stays open', reopened);
+    const top = await p.evaluate(() => ({
+        first: document.querySelector('#settings .dialog h3')?.textContent,
+        agentsFirst: document.querySelector('#settings-ai h3 + h4')?.textContent,
+        inMachine: Boolean(document.querySelector('#settings-machines .settings-engine')),
+        name: Boolean(document.querySelector('#settings-agents .settings-agents-name')),
+    }));
+    check('"AI services" first, the coding agents first in it, no longer in the settings of the machine, no name with one machine',
+        top.first === 'AI services' && top.agentsFirst === 'Coding agents' && !top.inMachine && !top.name, top);
     const form = () => p.evaluate(() => {
-        const d = document.querySelector('#settings-machines details');
+        const d = document.querySelector('#settings-agents');
         const part = (e) => d.querySelector(`.settings-engine[data-engine="${e}"]`);
         return {
             switches: Object.fromEntries([...d.querySelectorAll('.settings-engine-switch input')].map((b) => [b.dataset.engine, { on: b.checked, locked: b.disabled }])),
@@ -43,6 +51,7 @@ export default async function ({ start, check }) {
             codex: part('codex') && { auth: part('codex').querySelector('select').value, key: Boolean(part('codex').querySelector('.settings-key')), text: part('codex').textContent },
             claudeKey: Boolean(part('claude')?.querySelector('.settings-key')),
             opencodeSelect: Boolean(part('opencode')?.querySelector('select')),
+            opencodeHint: part('opencode')?.querySelector('.hint')?.textContent || '',
         };
     });
     let f = await form();
@@ -50,6 +59,7 @@ export default async function ({ start, check }) {
     check('subscription: no key field, how to sign in where needed', f.codex.auth === 'subscription' && !f.codex.key && !f.claudeKey
         && f.codex.text.includes('not signed in') && f.codex.text.includes('codex login'), f.codex);
     check('OpenCode: no choice of a key', f.parts.includes('opencode') && !f.opencodeSelect);
+    check('OpenCode: hint about training', f.opencodeHint.includes('training'), f.opencodeHint);
 
     await p.selectOption('.settings-engine[data-engine="codex"] select', 'apikey');
     await h.wait(100);
@@ -85,7 +95,7 @@ export default async function ({ start, check }) {
     await h.wait(100);
     f = await form();
     check('none on: every switch off, no sign-in, the hint says so', !f.parts.length && Object.values(f.switches).every((s) => !s.on)
-        && (await p.textContent('#settings-machines details .hint')).includes('cannot run bots'), f);
+        && (await p.textContent('#settings-agents .hint')).includes('cannot run bots'), f);
 
     // Claude on subscription and key by rules
     await machineSettings({});

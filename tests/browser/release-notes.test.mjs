@@ -12,8 +12,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
 
 /** The section headings of a version, in English and German: which of them a version has depends on what it brought. */
-const EN = ['Added', 'Changed', 'Fixed', 'Security'];
-const DE = ['Neu', 'Geändert', 'Behoben', 'Sicherheit'];
+const EN = ['License', 'Added', 'Changed', 'Fixed', 'Security'];
+const DE = ['Lizenz', 'Neu', 'Geändert', 'Behoben', 'Sicherheit'];
 
 export default async function ({ start, check }) {
     let upToDate = true;

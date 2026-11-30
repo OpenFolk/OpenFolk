@@ -1,17 +1,22 @@
 /* OpenFolk web app: open a chat in a pane, header, status line. */
+import { renderTodoBar, renderTodoButton } from './todos.js';
 import { missionsBack } from './missions.js';
 import { t, tn } from './i18n.js';
 import { $, el, node, state, closest } from './core.js';
-import { activePane, capacity, closeSettings, createPane, isWide, layoutPanes, paneFor, panes, removePane, savePanes, setActivePane } from './panes.js';
-import { bot, conversationTitle, fillAvatar, group, isConversation, isGroup, isPerson, modelOf, modelsOfChat, person, responsibleMachine, send, senderName, shortFolder, upper } from './e2e.js';
+import { activePane, closeSettings, layoutPanes, paneFor, panes, savePanes, setActivePane } from './panes.js';
+import { bot, conversationTitle, fillAvatar, group, isConversation, isGroup, isPerson, modelOf, modelsOfChat, person, responsibleMachine, send, senderName, upper } from './e2e.js';
 import { backgroundOf, backgroundText, chatStatus, closeChatSearch, latest, renderChatList, revealInList } from './list.js';
 import { renderMembers } from './machines.js';
-import { closeMention, isUnread, markSeen, renderHistory, renderPinned, setReply } from './chat-features.js';
+import { closeMention, isUnread, markSeen, renderHistory, renderReadDots, renderPinned, setReply } from './chat-features.js';
 import { rec, renderUploads, stopRecording } from './voice.js';
-import { closeGitPage, gitOpenOf, gitPageFromChat, modelDisplay, renderInfoChat, tokensShort } from './menus.js';
+import { closeGitPage, contextGauge, gitOpenOf, gitPageFromChat, machineHosts, modelDisplay, renderInfoChat, tokensShort } from './menus.js';
 import { allChats, conversationsOf, isBlocked } from './connection.js';
-import { loadDraft, saveDraft } from './queue.js';
+import { draftOf, loadDraft, saveDraft } from './queue.js';
+import { hasPending } from './outbox.js';
 import { confirmDialog } from './dialogs.js';
+import { filesOpenFor, leaveFilePage } from './files.js';
+import { renderSideButton, syncSide } from './side.js';
+import { chatsChanged } from './chats.js';
 
 /** @typedef {import('./panes.js').Pane} Pane */
 
@@ -28,11 +33,12 @@ import { confirmDialog } from './dialogs.js';
  * @param {Pane} [target]
  */
 export function openChat(id, jumpTo, searchWord, target) {
-    // The settings give way to the chat: on wide screens no chat stands next to them
+    // The settings give way to the chat: on wide screens they take the chat's room
     if (!el.settings.hidden) closeSettings();
     const open = paneFor(id);
     if (open && !jumpTo) {
         setActivePane(open);
+        leaveFilePage();
         el.gitPage.hidden = true;
         paneActivated();
         return;
@@ -44,9 +50,12 @@ export function openChat(id, jumpTo, searchWord, target) {
     p.jumpTo = jumpTo || null;
     // What was typed stays with the chat it was typed in; this chat brings its own draft, or an empty field
     const switching = p.chatId !== id;
+    const left = p.chatId;
     if (switching) saveDraft(p);
     p.chatId = id;
     if (switching) loadDraft(p);
+    if (switching) dropIfEmpty(left);
+    leaveFilePage();
     el.gitPage.hidden = true;
     p.uploads = [];
     renderUploads(p);
@@ -58,6 +67,7 @@ export function openChat(id, jumpTo, searchWord, target) {
     p.fxIndex = 0;
     el.messageMenu.hidden = true;
     renderPinned(p);
+    renderTodoBar(p);
     setReply(p, null);
     closeChatSearch(p);
     p.globalSearch = searchWord && jumpTo ? { word: searchWord, target: jumpTo } : null;
@@ -69,45 +79,6 @@ export function openChat(id, jumpTo, searchWord, target) {
     loadingBar(p, true);
     send(jumpTo ? { type: 'history', chatId: id, limit: 5000 } : { type: 'history', chatId: id });
     layoutPanes();
-    savePanes();
-    paneActivated();
-}
-
-/** Opens a chat in a new pane next to the others; without room (or on narrow screens) like a normal click. */
-export function openBeside(id) {
-    if (paneFor(id) || !isWide() || panes.length >= capacity()) return openChat(id);
-    openChat(id, undefined, undefined, createPane());
-}
-
-/**
- * A chat dragged onto a pane (`target`) or onto the + strip (null). If it is open in another pane already, the two
- * panes swap their chats, so nothing gets closed; onto an empty pane it moves.
- */
-export function dropChat(id, target) {
-    const from = paneFor(id);
-    if (!target) {
-        if (from) return openChat(id);
-        return openBeside(id);
-    }
-    if (from === target) return openChat(id);
-    if (!from) return openChat(id, undefined, undefined, target);
-    const other = target.chatId;
-    // free both panes first: openChat would otherwise only focus the pane that shows the chat
-    saveDraft(from);
-    saveDraft(target);
-    from.chatId = null;
-    target.chatId = null;
-    openChat(id, undefined, undefined, target);
-    if (other) openChat(other, undefined, undefined, from);
-    else closeChat(from);
-    setActivePane(target);
-    paneActivated();
-}
-
-/** A new empty pane at the end, active; the next chat chosen in the list opens there. */
-export function addEmptyPane() {
-    if (!isWide() || panes.length >= capacity()) return;
-    setActivePane(createPane());
     savePanes();
     paneActivated();
 }
@@ -133,9 +104,10 @@ export function stepVisited(step) {
     return true;
 }
 
-/** After the active pane changed: the list marks its chat, the address names it. */
+/** After the pane's chat changed: the list marks it, the address names it, the column next to it follows. */
 export function paneActivated() {
     layoutPanes();
+    syncSide();
     renderChatList();
     const id = activePane().chatId;
     revealInList(id);
@@ -234,20 +206,32 @@ export function loadingBar(p, on) {
     if (on) p.loadingTimer = setTimeout(() => { p.el.loadingBar.hidden = true; }, 15000);
 }
 
-/** Closes the chat of a pane: with several panes the pane goes, the last one shows the empty page (phone: the list). */
+/** Closes the chat: the empty page shows (phone: the list). */
 export function closeChat(p = activePane()) {
+    const left = p.chatId;
     markSeen(p.chatId);
     if (rec.pane === p) stopRecording(false);
     loadingBar(p, false);
     saveDraft(p);
-    if (panes.length > 1) removePane(p);
-    else {
-        p.chatId = null;
-        loadDraft(p);
-    }
+    p.chatId = null;
+    loadDraft(p);
     savePanes();
     renderWorking();
     paneActivated();
+    dropIfEmpty(left);
+}
+
+/**
+ * A conversation left without a word in it ("+" tapped, then back): it goes, it would only stay in the list as an empty
+ * row. Only when its machine has said it is empty, nothing is typed, sent or running, and no other pane shows it.
+ */
+function dropIfEmpty(id) {
+    if (!id || !isConversation(id) || paneFor(id)) return;
+    const b = bot(id);
+    const machine = b ? responsibleMachine(b) : null;
+    if (!machine || !Array.isArray(state.history[id]) || state.history[id].length || state.lastTs[id]) return;
+    if (draftOf(id).trim() || hasPending(id) || chatStatus(id).state !== 'idle' || backgroundOf(id).length) return;
+    send({ type: 'conversation_delete', chatId: id }, machine);
 }
 
 /**
@@ -332,39 +316,98 @@ export function swipeBack(area, o) {
  * one. Only for a bot with conversations; a dot for something running or unread in a tab that is not open.
  * @param {import('./panes.js').Pane} p
  */
-export function renderConversationTabs(p) {
-    const id = p.chatId;
-    const b = id && !isGroup(id) && !isPerson(id) ? bot(id) : null;
-    const subs = b ? conversationsOf(b) : [];
-    p.el.convTabs.hidden = !subs.length;
-    if (!subs.length) {
-        p.el.convTabs.replaceChildren();
-        return;
-    }
-    // The conversations move like the list: working or waiting first, then finished with something unread, then the
-    // rest, each newest message first; the main chat stays the first tab
+/** A new conversation asked of the machine: its tab shows at once, until conversation_created opens it. */
+const creating = { botId: '', timer: /** @type {any} */ (null) };
+
+/** Starts a new conversation with the bot: the tab "New conversation …" right away, the machine makes it. */
+export function startConversation(b) {
+    if (!b) return;
+    send({ type: 'conversation_new', botId: b.id }, responsibleMachine(b) || undefined);
+    creating.botId = b.id;
+    clearTimeout(creating.timer);
+    // a machine that does not answer: the waiting tab goes again
+    creating.timer = setTimeout(conversationCreated, 15000);
+    for (const p of panes) if (p.chatId && bot(p.chatId)?.id === b.id) renderConversationTabs(p);
+}
+
+/** The machine made it (or never answered): no waiting tab any more. */
+export function conversationCreated() {
+    const botId = creating.botId;
+    creating.botId = '';
+    clearTimeout(creating.timer);
+    for (const p of panes) if (botId && p.chatId && bot(p.chatId)?.id === botId) renderConversationTabs(p);
+}
+
+/**
+ * A bot's open further chats in the order of the list: working or waiting first, then finished with something unread,
+ * then the rest, each newest message first (the tabs above the chat and the panel "Chats" of the column).
+ */
+export function orderedChats(b) {
     const rank = (cid) => {
         const st = chatStatus(cid).state;
         return st === 'thinking' || st === 'waiting' || backgroundOf(cid).length ? 0 : isUnread(cid) ? 1 : 2;
     };
-    const order = subs.map((cid, i) => ({ cid, i, r: rank(cid), ts: latest(cid) }))
+    return conversationsOf(b).map((cid, i) => ({ cid, i, r: rank(cid), ts: latest(cid) }))
         .sort((x, y) => x.r - y.r || y.ts.localeCompare(x.ts) || x.i - y.i).map((x) => x.cid);
-    const tabs = [b.id, ...order].map((cid) => {
-        const k = node('button', 'conv-tab' + (cid === id ? ' on' : ''), cid === b.id ? t('chat.tabMain') : conversationTitle(cid));
+}
+
+/** Whether a new chat of this bot was asked for and is not made yet. */
+export const creatingChat = (b) => Boolean(b) && creating.botId === b.id;
+
+export function renderConversationTabs(p) {
+    chatsChanged();
+    // a tab's name being edited in place (desktop, start.js) keeps its field until Enter, Escape or leaving it
+    if (p.el.convTabs.contains(document.activeElement) && document.activeElement?.tagName === 'INPUT') return;
+    const id = p.chatId;
+    const b = id && !isGroup(id) && !isPerson(id) ? bot(id) : null;
+    const waiting = Boolean(b) && creating.botId === b.id;
+    // a bot's chat always has its tabs, the main chat alone too: "+" for a new one is always in sight (wish of the user,
+    // 2026-11-30); groups and people have none
+    p.el.convTabs.hidden = !b;
+    if (!b) {
+        p.el.convTabs.replaceChildren();
+        return;
+    }
+    const tabs = [b.id, ...orderedChats(b)].map((cid) => {
+        const on = cid === id && !waiting;
+        // the name in an element of its own: the tab has a fixed width, a long name is cut there
+        const k = node('button', 'conv-tab' + (on ? ' on' : ''));
+        k.appendChild(node('span', 'conv-label', cid === b.id ? t('chat.tabMain') : conversationTitle(cid)));
+        k.title = k.textContent || '';
         k.type = 'button';
         k.dataset.chat = cid;
         k.setAttribute('role', 'tab');
-        k.setAttribute('aria-selected', String(cid === id));
+        k.setAttribute('aria-selected', String(on));
         const st = chatStatus(cid).state;
         if (cid !== id && (st === 'thinking' || st === 'waiting' || backgroundOf(cid).length)) k.appendChild(node('i', 'dot ' + (st === 'waiting' ? 'waiting' : 'thinking')));
         else if (cid !== id && isUnread(cid)) k.appendChild(node('i', 'dot new'));
+        // a conversation closes with its x (it goes to the archive, from where it comes back); the main chat stays
+        if (cid !== b.id) {
+            const x = node('span', 'conv-close');
+            x.dataset.close = cid;
+            x.setAttribute('role', 'button');
+            x.title = t('conversation.close');
+            x.setAttribute('aria-label', t('conversation.close'));
+            x.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg>';
+            k.appendChild(x);
+        }
         return k;
     });
+    // asked for, not made yet: a tab of its own right away, marked as the open one
+    if (waiting) {
+        const k = node('button', 'conv-tab on pending');
+        k.appendChild(node('span', 'conv-label', t('conversation.creating')));
+        k.type = 'button';
+        k.disabled = true;
+        k.setAttribute('role', 'tab');
+        k.setAttribute('aria-selected', 'true');
+        tabs.push(k);
+    }
     const add = node('button', 'conv-tab conv-new', '+');
     add.type = 'button';
     add.title = t('conversation.new');
     add.setAttribute('aria-label', add.title);
-    add.disabled = !responsibleMachine(b);
+    add.disabled = !responsibleMachine(b) || waiting;
     add.dataset.new = b.id;
     p.el.convTabs.setAttribute('role', 'tablist');
     p.el.convTabs.replaceChildren(...tabs, add);
@@ -375,6 +418,9 @@ export function renderConversationTabs(p) {
 export function renderChatHeader(p) {
     const id = p.chatId;
     renderConversationTabs(p);
+    renderReadDots();
+    // the points "for you to do" belong to the account: the same icon and number in every header
+    renderTodoButton(p.el.chatTodos);
     if (isPerson(id)) {
         renderPersonHeader(p);
         return;
@@ -383,36 +429,42 @@ export function renderChatHeader(p) {
     const b = g ? null : bot(id);
     if (!g && !b) return;
     fillAvatar(p.el.chatAvatar, g || b, id, true);
-    // Conversation: title as name, the bot is in the line below
-    p.el.chatName.textContent = isConversation(id) ? conversationTitle(id) : (g || b).name;
-    // like the overview: the bot's area right after its name
-    if (b && !isConversation(id) && (b.area || b.role)) p.el.chatName.appendChild(node('small', '', ' · ' + (b.area || b.role)));
+    // the bot's name and role in every chat of it, a conversation too: the tabs below name the conversation (wish of
+    // the user, 2026-11-29)
+    p.el.chatName.textContent = (g || b).name;
+    if (b && (b.area || b.role)) p.el.chatName.appendChild(node('small', '', ' · ' + (b.area || b.role)));
     const { state: st, activity } = chatStatus(id);
-    const where = b ? responsibleMachine(b) : null;
     const behind = backgroundOf(id);
+    // how full the context is: always right after the bot's role (wish of the user, 2026-11-30), so the line below is
+    // free for what the bot is doing; the bar with its share where the model's window is known, else the figure
+    const gauge = b ? contextGauge(id) || (state.context[id] ? node('span', 'context-figure', t('chat.context', { tokens: tokensShort(state.context[id]) })) : null) : null;
+    if (gauge) p.el.chatName.appendChild(gauge);
     p.el.chatSub.textContent = st === 'waiting' ? t('status.waitingForYou')
         : st === 'thinking' ? activity
             : behind.length ? backgroundText(behind)
-            : g ? g.members.map((m) => senderName(m)).join(', ')
-                : `${isConversation(id) ? b.name : shortFolder(b.folder)}`
-                    + (state.context[id] ? ` · ${t('chat.context', { tokens: tokensShort(state.context[id]) })}` : '');
+            : g ? g.members.map((m) => senderName(m)).join(', ') : '';
+    p.el.chatSub.classList.remove('with-gauge');
     p.el.chatSettings.hidden = false;
     p.el.chatSettings.title = p.el.chatSettings.ariaLabel = t(g ? 'header.groupSettings' : 'header.botSettings');
-    // the model stays in sight while the line below shows what the bot is doing
+    // the folder tree: bots only, and the button shows whether this bot's tree is open
+    p.el.chatFiles.hidden = !b;
+    p.el.chatFiles.setAttribute('aria-pressed', String(Boolean(b) && filesOpenFor(id)));
+    // the model sits in the composer, as in the chat apps
     p.el.chatModel.hidden = !b;
-    if (b) p.el.chatModel.textContent = modelDisplay(modelOf(id), modelsOfChat(id));
-    // where the bot lives, or would live once its machine wakes
-    const home = b ? b.machine || where : '';
-    p.el.chatMachine.hidden = !home;
-    p.el.chatMachine.textContent = upper(home || '');
-    // open changes of the bot's repos, as the list shows them
+    if (b) p.el.chatModel.textContent = modelDisplay(modelOf(id), modelsOfChat(id), true);
+    // the machine next to it, only where there is more than one to choose
+    p.el.chatMachine.hidden = !b || machineHosts(b).length < 2;
+    if (!p.el.chatMachine.hidden) p.el.chatMachine.textContent = upper(b.machine || responsibleMachine(b) || '');
+    // open changes of the bot's repos: always the icon for a bot, their number as a badge like the tasks'
     const git = b ? gitOpenOf(b) : [];
-    p.el.chatGit.hidden = !git.length;
-    if (git.length) {
-        p.el.chatGit.title = tn('git.reposWithChanges', git.length);
-        p.el.chatGit.setAttribute('aria-label', p.el.chatGit.title);
-        /** @type {HTMLElement} */ (p.el.chatGit.querySelector('span')).textContent = String(git.length);
-    }
+    p.el.chatGit.hidden = !b;
+    const gitBadge = /** @type {HTMLElement} */ (p.el.chatGit.querySelector('.badge'));
+    gitBadge.textContent = String(git.length);
+    gitBadge.hidden = !git.length;
+    p.el.chatGit.title = git.length ? tn('git.reposWithChanges', git.length) : t('git.openChanges');
+    p.el.chatGit.setAttribute('aria-label', p.el.chatGit.title);
+    p.el.chatGit.setAttribute('aria-pressed', String(Boolean(b) && !el.changes.hidden && state.changesBot === b.id));
+    renderSideButton(p);
     p.el.btnStop.hidden = st !== 'thinking' && st !== 'waiting';
     p.el.text.placeholder = g ? t('composer.placeholderGroup') : t('composer.placeholder');
     renderSleepHint(p);
@@ -427,10 +479,10 @@ function renderPersonHeader(p) {
     p.el.chatName.textContent = who.name;
     p.el.chatSub.textContent = who.gone ? t('people.unreachableShort') : isBlocked(p.chatId) ? t('people.blocked') : t('people.badge');
     p.el.chatModel.hidden = true;
-    p.el.chatMachine.hidden = true;
     p.el.chatGit.hidden = true;
     // a person has no settings page: their menu sits behind the name
     p.el.chatSettings.hidden = true;
+    p.el.chatFiles.hidden = true;
     p.el.btnStop.hidden = true;
     p.el.btnStopTasks.hidden = true;
     p.el.text.placeholder = t(isBlocked(p.chatId) ? 'people.blockedPlaceholder' : 'people.placeholder', { name: who.name });

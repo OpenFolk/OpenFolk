@@ -1,17 +1,26 @@
 /* OpenFolk web app: menus, git changes and dialogs. */
 import { renderMissionsPage, showMissionList } from './missions.js';
+import { checkPackageUpdate, exportPackage } from './packages.js';
 import { locale, t, tn } from './i18n.js';
 import { MIN_BACKEND_PROTOCOL, PROTOCOL_VERSION, el, node, state, toast } from './core.js';
-import { activePane, capacity, layoutPanes, onSettingsGone, paneFor, settingsDialogDocked } from './panes.js';
-import { bot, clockTime, conversation, conversationTitle, group, isConversation, isGroup, isPerson, modelOf, modelsOfChat, person, responsibleMachine, send, shortFolder, upper } from './e2e.js';
+import { activePane, layoutPanes, onSettingsGone, paneFor, settingsDialogDocked, settingsSideBySide } from './panes.js';
+import { bot, clockTime, conversation, conversationTitle, group, isConversation, isGroup, isPerson, modelOf, modelsOfChat, person, responsibleMachine, send, upper } from './e2e.js';
 import { archivedOf, isBlocked, isFavorite, isMuted, toggleFavorite, toggleMuted, categoryOf, setCategory, sortedCategories } from './connection.js';
-import { listTap, openChatSearch, renderChatList, rowMenu } from './list.js';
-import { closeChat, openChat, paneActivated, renderChatHeader, renderHeaders } from './chat.js';
+import { listTap, renderChatList, rowMenu } from './list.js';
+import { isUnread, toggleUnread } from './chat-features.js';
+import { closeChat, openChat, startConversation, paneActivated, renderChatHeader, renderHeaders } from './chat.js';
 import { refreshMachinesPage, renderMachines, renderStatusBadge, wake } from './machines.js';
 import { closeVscodeSession, openVscode } from './vscode.js';
-import { flushEditor, moveBot, openEditor, openGroupEditor, openInfo } from './editors.js';
+import { closeChanges, editorDialogClosed, editorInline, flushEditor, moveBot, openBotSettings, openGroupEditor, openInfo } from './editors.js';
+import { closeExplain } from './explain.js';
+import { closeChats } from './chats.js';
+import { closeTerminal } from './terminal.js';
+import { closeVaultSide } from './vault.js';
 import { alertDialog, confirmDialog, dangerDialog } from './dialogs.js';
 import { closePalette } from './palette.js';
+import { autosave, autosaved, flushAutosave } from './autosave.js';
+import { closeFiles, leaveFilePage, openFileOf } from './files.js';
+import { closeTodos } from './todos.js';
 
 // ================================================================ Menus
 
@@ -22,8 +31,49 @@ export function tokensShort(n) {
     return n >= 1e6 ? t('tokens.millions', { n: (n / 1e6).toLocaleString(locale(), { maximumFractionDigits: 1 }) }) : `${Math.max(1, Math.round(n / 1000))}k`;
 }
 
+/** How full a session's context is, 0 to 1; null while its engine has not reported the model's window. */
+export function contextShare(id) {
+    const tokens = state.context[id], max = state.contextMax[id];
+    return tokens && max ? Math.min(1, tokens / max) : null;
+}
+
+/** Red in the bar and a mark in the list. */
+export function contextFull(id) {
+    return contextLevel(contextShare(id) ?? 0) === 'critical';
+}
+
+/** The three steps of the bar; red from 80 %, where a compaction is near. */
+export function contextLevel(share) {
+    return share >= 0.8 ? 'critical' : share >= 0.4 ? 'warning' : 'ok';
+}
+
+function percent(share) {
+    return share.toLocaleString(locale(), { style: 'percent', maximumFractionDigits: 0 });
+}
+
+/** "588,000 of 1,000,000 tokens (59%)" */
+export function contextFigures(id) {
+    const share = contextShare(id);
+    return share === null ? '' : t('chat.contextOf', { tokens: state.context[id].toLocaleString(locale()), max: state.contextMax[id].toLocaleString(locale()), percent: percent(share) });
+}
+
+/** A thin bar with the percentage, the exact figures in its tooltip; null without a known window. */
+export function contextGauge(id) {
+    const share = contextShare(id);
+    if (share === null) return null;
+    const gauge = node('span', 'context-gauge ' + contextLevel(share));
+    gauge.title = contextFigures(id);
+    const track = node('span', 'track');
+    const fill = node('span', 'fill');
+    fill.style.width = `${Math.round(share * 100)}%`;
+    track.appendChild(fill);
+    gauge.append(track, node('span', 'value', percent(share)));
+    return gauge;
+}
+
 // Menu icons: lines 24×24 like the other icons of the app (stroke in text color, see svg in chat.css)
 export const ICONS = {
+    unread: '<path d="M20 12a8 8 0 0 1-11.6 7.1L4 20l1-4.4A8 8 0 1 1 20 12z"/><circle cx="18" cy="6" r="3" fill="currentColor"/>',
     moveTo: '<path d="M4 12h11m0 0l-4-4m4 4l-4 4"/><path d="M19 5v14"/>',
     search: '<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/>',
     person: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
@@ -31,6 +81,7 @@ export const ICONS = {
     add: '<path d="M12 5v14M5 12h14"/>',
     conversation: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.4A8 8 0 1 1 21 12z"/><path d="M12 9v6M9 12h6"/>',
     back: '<path d="M15 5l-7 7 7 7"/>',
+    close: '<path d="M7 7l10 10M17 7L7 17"/>',
     pencil: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M14 6l4 4"/>',
     info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
     sliders: '<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>',
@@ -57,8 +108,12 @@ export const ICONS = {
     flag: '<path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/>',
     block: '<circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/>',
     forward: '<path d="M15 5l5 5-5 5"/><path d="M20 10H10a6 6 0 0 0-6 6v4"/>',
+    // two speech bubbles: a second voice on the answer
+    opinion: '<path d="M4 5h11a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H9l-4 3v-3H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/><path d="M16 9h4a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-1v3l-4-3h-4a1 1 0 0 1-1-1v-1"/>',
     monitor: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
     folder: '<path d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/>',
+    file: '<path d="M14 3H7a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5"/>',
+    upload: '<path d="M12 16V4M6 10l6-6 6 6M4 20h16"/>',
     git: '<circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="8" r="2.5"/><path d="M6 8.5v7M18 10.5c0 4-6 3-11 5.5"/>',
 };
 
@@ -73,45 +128,51 @@ export function menuButton(icon, text, cls) {
 
 /**
  * The entries of a chat's menu as buttons with `data-action` (handled by chatMenuAction). `onPage`: for the bot's page
- * (info) and the group editor, which show the open changes and the archive themselves and are the info or the editor.
+ * (info) and the group editor, which are the info or the editor. Open changes and the search are not among them: the
+ * chat's head has a button for each (wish of the user, 2026-11-30).
  */
 export function chatMenuButtons(id, onPage = false) {
     const b = isGroup(id) ? null : bot(id);
-    // Without an awake machine nobody answers a new conversation or the git list
+    // Without an awake machine nobody answers a new conversation
     const asleep = Boolean(b) && !responsibleMachine(b);
     const fav = isFavorite(id) ? ['favorite', 'starOff', t('menu.unfavorite')] : ['favorite', 'star', t('menu.favorite')];
     // No notification for answers and routines of this chat; approvals and questions still come (every device)
     const mute = isMuted(id) ? ['mute', 'bell', t('menu.unmute')] : ['mute', 'bellOff', t('menu.mute')];
-    const open = b ? gitOpenOf(b).length : 0;
-    const git = ['git', 'git', open ? t('git.openChangesCount', { repos: repoCount(open) }) : t('git.openChanges'), '', asleep];
-    const search = ['search', 'search', t('menu.searchChat')];
+    // read or unread by hand (the list's menu; the page of the bot is opened from the chat, so it has none)
+    const read = onPage ? [] : [isUnread(id) ? ['unread', 'check', t('list.markRead')] : ['unread', 'unread', t('list.markUnread')]];
     const conversationNew = ['conversation_new', 'conversation', t('conversation.new'), '', asleep];
     // the main chat with its context into a conversation; the bot's machine holds the session
     const mainMove = ['main_to_conversation', 'moveTo', t('menu.mainToConversation'), '', asleep];
     const vscode = ['vscode', 'monitor', t('menu.vscode')];
-    // The archived conversations of a bot behind one entry, which lists them in the menu's place
-    const archive = b && !isConversation(id) && archivedOf(b).length ? [['archive', 'archive', t('menu.archiveCount', { n: archivedOf(b).length })]] : [];
     // "New session" is not among the entries: chatSwitches puts it below the context at the top
     const editBot = ['edit', 'pencil', t('menu.editBot')];
     // The bot's machine makes the copy (its folder is there); a bot of an admin's setup is not the account's to copy
     const duplicate = b && !b.managed ? [['duplicate', 'copy', t('menu.duplicateBot'), '', asleep]] : [];
+    // A bot from an agent package shows its version and looks for a newer one; any other can be written as a package
+    const pkg = !b || b.managed ? []
+        : b.package ? [['package_update', 'upload', b.package.update ? t('package.updateTo', { version: b.package.update }) : t('package.version', { id: b.package.id, version: b.package.ref || '–' }), '', asleep]]
+        : [['package_export', 'upload', t('package.export'), '', asleep]];
     // The folder of the list the chat is in; conversations follow their bot, the group editor has a field of its own
     const cat = categoryOf(id);
     const catName = cat ? (state.categories.find((c) => c.id === cat) || {}).name : '';
     const folder = ['category', 'folder', catName ? t('menu.categoryIn', { name: catName }) : t('menu.category')];
     const entries = isPerson(id)
-        ? [search, fav, mute, folder, isBlocked(id) ? ['person_block', 'block', t('people.unblock')] : ['person_block', 'block', t('people.block'), 'danger'],
+        ? [...read, fav, mute, folder, isBlocked(id) ? ['person_block', 'block', t('people.unblock')] : ['person_block', 'block', t('people.block'), 'danger'],
             ['person_delete', 'delete', t('people.deleteChat'), 'danger']]
         : !b
-        ? [search, ...(onPage ? [] : [['group', 'group', t('menu.editGroup')]]), fav, mute, ...(onPage ? [] : [folder]), ['group_delete', 'delete', t('menu.deleteGroup'), 'danger']]
+        ? [...(onPage ? [] : [['group', 'group', t('menu.editGroup')]]), ...read, fav, mute, ...(onPage ? [] : [folder]), ['group_delete', 'delete', t('menu.deleteGroup'), 'danger']]
         : isConversation(id)
-            ? [conversationNew, ['rename', 'pencil', t('menu.renameConversation')], ...(onPage ? [] : [git]), search,
-                ['main_chat', 'back', t('menu.mainChat', { name: b.name })], vscode, editBot,
-                ['to_archive', 'archive', t('menu.toArchive')], ['conversation_delete', 'delete', t('menu.deletePermanently'), 'danger']]
+            ? [...(onPage ? [] : [conversationNew]), ['rename', 'pencil', t('menu.renameConversation')],
+                // the main chat is the bot's row and the first tab: not in the context menu (wish of the user, 2026-11-30)
+                ...(onPage ? [['main_chat', 'back', t('menu.mainChat', { name: b.name })]] : []), vscode, ...(onPage ? [] : [editBot]),
+                // the bot's page has no "Close": the x on the tab and on the row does that (wish of the user, 2026-11-30)
+                ...(onPage ? [] : [['to_archive', 'archive', t('menu.toArchive')]]),
+                // deleting only on the page, not in the list's menu (wish of the user, 2026-11-30)
+                ...(onPage ? [['conversation_delete', 'delete', t('menu.deletePermanently'), 'danger']] : [])]
             : onPage
-                ? [conversationNew, mainMove, search, ...archive, vscode, editBot, ...duplicate, fav, mute, folder, ['delete', 'delete', t('menu.deleteBot'), 'danger']]
-                : [conversationNew, mainMove, git, search, ...archive,
-                    vscode, ['info', 'info', t('menu.info')], editBot, ...duplicate, fav, mute, folder, ['delete', 'delete', t('menu.deleteBot'), 'danger']];
+                // no "New chat" on the bot's page: the "+" of the tabs and the panel "Chats" do that (wish of the user, 2026-11-30)
+                ? [mainMove, vscode, ...duplicate, ...pkg, ...read, fav, mute, folder, ['delete', 'delete', t('menu.deleteBot'), 'danger']]
+                : [conversationNew, mainMove, vscode, ['info', 'info', t('menu.info')], editBot, ...duplicate, ...pkg, ...read, fav, mute, folder];
     return entries.map(([action, icon, text, cls, disabled]) => {
         const k = menuButton(icon, text, cls);
         k.dataset.action = action;
@@ -124,10 +185,10 @@ export function chatMenuButtons(id, onPage = false) {
 
 /**
  * Context size of the chat's session with "Clear context" in its line (groups: different per bot, so not shown), model
- * and machine switch. `picked`
- * runs after a choice: the menu closes, the bot's page shows the new state.
+ * and machine switch. `picked` runs after a choice: the menu closes, the bot's page shows the new state. `onPage`: the
+ * bot's page, without the model (the composer's chip has it).
  */
-export function chatSwitches(id, picked) {
+export function chatSwitches(id, picked, onPage = false) {
     const b = isGroup(id) ? null : bot(id);
     const parts = [];
     const tokens = b ? state.context[id] : 0;
@@ -139,37 +200,48 @@ export function chatSwitches(id, picked) {
         clear.type = 'button';
         clear.dataset.action = 'restart';
         clear.title = t('menu.newSession');
-        line.append(node('strong', '', t('menu.contextTokens', { tokens: tokens.toLocaleString(locale()) })), clear);
+        line.append(node('strong', '', contextShare(id) === null ? t('menu.contextTokens', { tokens: tokens.toLocaleString(locale()) }) : t('menu.contextOf', { figures: contextFigures(id) })), clear);
         info.append(line);
         if (tokens >= CONTEXT_LARGE) info.append(node('span', '', t('menu.contextLarge')));
         parts.push(info);
     }
-    if (b) parts.push(modelSwitch(id, picked));
-    const machineRow = machineSwitch(b, picked);
+    // the bot's page leaves the model to the chip in the composer (wish of the user, 2026-11-29)
+    if (b && !onPage) parts.push(modelSwitch(id, picked));
+    // the machine too sits in the composer now, next to the model (wish of the user, 2026-11-29)
+    const machineRow = onPage ? null : machineSwitch(b, picked);
     if (machineRow) parts.push(machineRow);
     return parts;
 }
 
 /**
- * The menu of a chat on a long press or right click in the list: the switches, then the entries, led by "New
- * conversation" and "Move to a conversation" (chatMenuButtons puts them first).
+ * The menu of a chat on a long press or right click in the list: only its entries, led by "New conversation" and
+ * "Move to a conversation" (chatMenuButtons puts them first). Model and machine are the chips in the composer, the
+ * context size is on the bot's page (wish of the user, 2026-11-30).
  */
 export function fillChatMenu(menu, id) {
     delete menu.dataset.view;
-    menu.replaceChildren(...chatSwitches(id, () => { menu.hidden = true; }), ...chatMenuButtons(id));
+    menu.replaceChildren(...chatMenuButtons(id));
 }
 
 // Model switch at the top of the chat menu: takes effect right away, the context stays (in the main chat for the bot,
 // in a conversation only for it). Names and what is behind 'default' come from the CLI of the bot's machine (modelsOfChat);
 // always the model that really runs is shown, never "Default".
 const MODEL_SHORT = ['fable', 'opus', 'sonnet', 'haiku'];
+const CODEX_FAMILIES = ['astra', 'sol', 'terra', 'luna'];
+// OpenCode's free models (Zen), strongest first: its list names no size, so the order is ours, by family so a new
+// version keeps its place. From the tiers and SWE-bench scores of github.com/vava-nessa/free-coding-models (2026-11-29,
+// mostly self-reported); a model not named here follows in OpenCode's order. Zen's free offer changes: revisit then.
+const OPENCODE_RANK = [/\/beam/, /\/flint/, /\/nemotron.*super/, /\/big-pickle/, /\/deepseek.*flash/, /\/mimo.*flash/, /\/nemotron.*lightning/, /\/tidepool/, /\/iceman/, /\/hy\d*-flash/];
 // Other engines: in the switch by their name as soon as the machine offers them (login present)
 const ENGINES = { codex: 'Codex', cursor: 'Cursor', copilot: 'Copilot', antigravity: 'Antigravity', opencode: 'OpenCode' };
 
-/** Short name that really runs ('default' → 'opus' as long as the CLI takes Opus as default). */
+/**
+ * Short name that really runs: 'default' → 'opus' as long as the CLI takes Opus as default, an engine on its own
+ * ('opencode') → the model it takes ('opencode:opencode/big-pickle').
+ */
 function actualModel(model, list = state.models) {
     const target = (list.find((m) => m.value === model) || {}).resolvedModel || model;
-    const alias = list.find((m) => MODEL_SHORT.includes(m.value) && m.resolvedModel === target);
+    const alias = list.find((m) => (MODEL_SHORT.includes(m.value) || (ENGINES[model] && m.value.startsWith(model + ':'))) && m.resolvedModel === target);
     return alias ? alias.value : model;
 }
 
@@ -182,15 +254,154 @@ export function withoutVersion(name) {
     return short || name;
 }
 
-/** Display name like modelDisplayName() in shared/protocol.ts, e.g. "Opus". */
-export function modelDisplay(model, list = state.models) {
+/**
+ * An OpenCode model by its family, like Sol for Codex: "DeepSeek V4.1 Flash Free (OpenCode)" → "DeepSeek Flash".
+ * All of OpenCode's own models are free, so "Free" says nothing; the hint about training is in the settings.
+ * Older backends put the hint into the name (", gratis, …"), which goes too.
+ */
+function opencodeShort(name) {
+    return withoutVersion(opencodeFull(name).replace(/\s+Free$/i, ''));
+}
+
+/** An OpenCode model's name with version, without the engine and an older backend's hint: "DeepSeek V4.1 Flash Free". */
+function opencodeFull(name) {
+    return name.replace(/ \(OpenCode\)$/, '').replace(/,.*$/, '').trim();
+}
+
+/** A Codex model by its family, with the version after it: "GPT-6.1-Sol (Codex)" → "Sol" or "Sol 6.1". */
+function codexName(name, withVersion) {
+    return name.replace(/ \(Codex\)$/, '').replace(/^GPT-([\d.]+)[\s-]+(\S+)$/i, withVersion ? '$2 $1' : '$2');
+}
+
+/**
+ * Short name, e.g. "Opus" or "Sol", for the list and texts; `withVersion` for the composer and the switch, where
+ * there is room: "Opus 5.5", "Sol 6.1" (wish of the user, 2026-11-29). The chat's event of a model change has the
+ * full name too (modelFullName() in shared/protocol.ts).
+ */
+export function modelDisplay(model, list = state.models, withVersion = false) {
     const entry = list.find((m) => m.value === model);
     const target = entry ? entry.resolvedModel : model;
     const alias = list.find((m) => m.value !== 'default' && !ENGINES[m.value] && m.resolvedModel === target);
     const name = (alias || entry || {}).displayName;
-    if (name) return withoutVersion(name);
+    if (name && target.startsWith('codex:')) return codexName(name, withVersion);
+    if (name && target.startsWith('opencode:')) return withVersion ? opencodeFull(name).replace(/\s+Free$/i, '') : opencodeShort(name);
+    if (name) return withVersion ? name : withoutVersion(name);
     // list from the machine not there yet
     return model === 'default' ? t('model.default') : withoutVersion(model.charAt(0).toUpperCase() + model.slice(1));
+}
+
+// Only compare explicit GPT versions within the same named family; unknown model names stay available.
+function latestCodexModels(models) {
+    const latest = new Map();
+    for (const model of models) {
+        if (!model.value.startsWith('codex:')) continue;
+        const match = /^GPT-([\d.]+)[\s-]+(\S+)\s*\(Codex\)$/i.exec(model.displayName);
+        if (!match) continue;
+        const family = match[2].toLowerCase();
+        const previous = latest.get(family);
+        if (!previous || match[1].localeCompare(previous.version, undefined, { numeric: true }) > 0) latest.set(family, { version: match[1], value: model.value });
+    }
+    return new Set([...latest.values()].map((model) => model.value));
+}
+
+/** The engine a model value belongs to, as engineOf() in shared/protocol.ts. */
+export function engineOfModel(value) {
+    return Object.keys(ENGINES).find((name) => value === name || value.startsWith(name + ':')) || 'claude';
+}
+
+/**
+ * The models of the switch per engine, in its order, each with the text of its chip and the full name: the machine's
+ * list without older Codex versions and without an engine's own entry ("OpenCode") once it lists models of its own: that
+ * entry only follows the engine's default, which is one of them (decision of the user, 2026-11-29). Plus `current` if
+ * the list lacks it.
+ * @returns {Map<string, { value: string, text: string, fullName: string }[]>}
+ */
+function modelGroups(models, current) {
+    const latest = latestCodexModels(models);
+    const olderCodex = new Set(models.filter((m) => m.value.startsWith('codex:') && /^GPT-[\d.]+[\s-]+\S+\s*\(Codex\)$/i.test(m.displayName) && !latest.has(m.value)).map((m) => m.value));
+    const values = models.length ? models.map((m) => m.value).filter((v) => !olderCodex.has(v) && !(ENGINES[v] && models.some((m) => m.value.startsWith(v + ':'))) && (MODEL_SHORT.includes(v) || ENGINES[v] || Object.keys(ENGINES).some((engine) => v.startsWith(engine + ':')))) : [...MODEL_SHORT];
+    if (current && !values.includes(current) && !olderCodex.has(current)) values.push(current);
+    const byEngine = new Map();
+    for (const value of values) {
+        const engine = engineOfModel(value);
+        if (!byEngine.has(engine)) byEngine.set(engine, []);
+        byEngine.get(engine).push(value);
+    }
+    const groups = new Map();
+    for (const engine of ['claude', ...Object.keys(ENGINES)]) {
+        const entries = byEngine.get(engine);
+        if (!entries) continue;
+        if (engine === 'claude') entries.sort((a, b) => (MODEL_SHORT.indexOf(a) < 0 ? 99 : MODEL_SHORT.indexOf(a)) - (MODEL_SHORT.indexOf(b) < 0 ? 99 : MODEL_SHORT.indexOf(b)));
+        if (engine === 'codex') {
+            const rank = (value) => {
+                const name = models.find((m) => m.value === value)?.displayName || '';
+                const family = /^GPT-[\d.]+[\s-]+(\S+)\s*\(Codex\)$/i.exec(name)?.[1].toLowerCase();
+                const index = family ? CODEX_FAMILIES.indexOf(family) : -1;
+                return index < 0 ? CODEX_FAMILIES.length : index;
+            };
+            entries.sort((a, b) => rank(a) - rank(b));
+        }
+        if (engine === 'opencode') {
+            const rank = (value) => {
+                const index = OPENCODE_RANK.findIndex((family) => family.test(value));
+                return index < 0 ? OPENCODE_RANK.length : index;
+            };
+            entries.sort((a, b) => rank(a) - rank(b));
+        }
+        groups.set(engine, entries.map((value) => {
+            const entry = models.find((m) => m.value === value);
+            let text = ENGINES[value] || (MODEL_SHORT.includes(value) ? value.charAt(0).toUpperCase() + value.slice(1) : (entry?.displayName || value).replace(/ \((Codex|Cursor|Copilot|Antigravity|OpenCode)\)$/, ''));
+            let fullName = text;
+            // with the version where the machine names it ("Opus 5.5", "Sol 6.1"); the name alone until its list is there
+            if ((entry || (engine === 'claude' && !MODEL_SHORT.includes(value))) && ['claude', 'codex', 'opencode'].includes(engine) && value !== 'codex' && value !== 'opencode') text = modelDisplay(value, models, true);
+            if (engine === 'opencode' && value !== 'opencode') fullName = opencodeFull(fullName);
+            if (engine === 'claude' && !MODEL_SHORT.includes(value) && entries.some((v) => MODEL_SHORT.includes(v) && modelDisplay(v, models, true) === text)) text = t('model.pinned', { name: text });
+            return { value, text, fullName };
+        }));
+    }
+    return groups;
+}
+
+/**
+ * One step smaller within the engine, or null: Claude Fable and Opus → Sonnet → Haiku; Codex only to a "-mini" of the
+ * same model the machine lists. Other engines and unknown models get none: their lists carry no size to go by.
+ */
+export function smallerModel(value, models = state.models) {
+    if (!value) return null;
+    const entry = models.find((m) => m.value === value);
+    const target = String((entry && entry.resolvedModel) || value).toLowerCase();
+    const engine = engineOfModel(value);
+    if (engine === 'claude') {
+        const next = { fable: 'sonnet', opus: 'sonnet', sonnet: 'haiku' }[MODEL_SHORT.find((f) => target.includes(f))];
+        return next && (!models.length || models.some((m) => m.value === next)) ? next : null;
+    }
+    if (engine === 'codex' && target.startsWith('codex:') && !target.endsWith('-mini')) {
+        const mini = models.find((m) => m.value === `${target}-mini`);
+        return mini ? mini.value : null;
+    }
+    return null;
+}
+
+/** The models a routine of the bot may take: those of the switch within the bot's engine (a routine keeps its session). */
+export function routineModels(botId, own) {
+    const models = modelsOfChat(botId);
+    const engine = engineOfModel(modelOf(botId));
+    return (modelGroups(models, own && engineOfModel(own) === engine ? own : '').get(engine) || []);
+}
+
+/**
+ * The models a second opinion on an answer in `chatId` may take: all of the switch but the one the chat runs on, the
+ * other engines first (a different model family catches different mistakes), each group in its order.
+ * @returns {{ engine: string, title: string, models: { value: string, text: string, fullName: string }[] }[]}
+ */
+export function secondOpinionModels(chatId) {
+    const models = modelsOfChat(chatId);
+    const current = actualModel(modelOf(chatId), models);
+    const own = engineOfModel(current);
+    const groups = [...modelGroups(models, '')]
+        .map(([engine, list]) => ({ engine, title: engine === 'claude' ? 'Claude' : ENGINES[engine], models: list.filter((m) => m.value !== current && !(m.value === own)) }))
+        .filter((g) => g.models.length);
+    return [...groups.filter((g) => g.engine !== own), ...groups.filter((g) => g.engine === own)];
 }
 
 function modelSwitch(chatId, picked) {
@@ -199,30 +410,25 @@ function modelSwitch(chatId, picked) {
     const row = node('div', 'model-switch');
     row.setAttribute('role', 'radiogroup');
     row.setAttribute('aria-label', t('model.label'));
-    const values = models.length ? models.map((m) => m.value).filter((v) => MODEL_SHORT.includes(v) || ENGINES[v]) : MODEL_SHORT;
-    if (!values.includes(current)) values.push(current);
-    // Strongest on the left, weakest on the right (MODEL_SHORT's order), whatever order the machine lists them in; the
-    // other engines and a pinned model after the Claude families
-    const rank = (v) => (MODEL_SHORT.includes(v) ? MODEL_SHORT.indexOf(v) : ENGINES[v] ? MODEL_SHORT.length : MODEL_SHORT.length + 1);
-    values.sort((a, b) => rank(a) - rank(b));
-    // The default of an engine is named after the engine in the switch, not after the model behind it; a family by its
-    // name, never with a version
-    const label = (value) => ENGINES[value] || (MODEL_SHORT.includes(value) ? value.charAt(0).toUpperCase() + value.slice(1) : modelDisplay(value, models));
-    const labels = values.map(label);
-    for (const [i, value] of values.entries()) {
-        // A pinned id from the editor that would read like a family's chip ("Opus") says that it is pinned
-        const pinned = !MODEL_SHORT.includes(value) && !ENGINES[value];
-        const text = pinned && labels.filter((x) => x === labels[i]).length > 1 ? t('model.pinned', { name: labels[i] }) : labels[i];
-        const k = node('button', 'chip' + (value === current ? ' on' : ''), text);
-        k.type = 'button';
-        k.setAttribute('role', 'radio');
-        k.setAttribute('aria-checked', String(value === current));
-        k.addEventListener('click', (ev) => {
-            ev.stopPropagation();
-            chooseModel(chatId, value);
-            picked();
-        });
-        row.appendChild(k);
+    for (const [engine, entries] of modelGroups(models, current)) {
+        const group = node('div', 'model-group');
+        group.appendChild(node('div', 'model-group-title', engine === 'claude' ? 'Claude' : ENGINES[engine]));
+        const buttons = node('div', 'model-group-buttons');
+        for (const { value, text, fullName } of entries) {
+            const k = node('button', 'chip' + (value === current ? ' on' : ''), text);
+            k.type = 'button';
+            if (text !== fullName && (engine === 'codex' || engine === 'opencode')) k.title = fullName;
+            k.setAttribute('role', 'radio');
+            k.setAttribute('aria-checked', String(value === current));
+            k.addEventListener('click', (ev) => {
+                ev.stopPropagation();
+                chooseModel(chatId, value);
+                picked();
+            });
+            buttons.appendChild(k);
+        }
+        group.appendChild(buttons);
+        row.appendChild(group);
     }
     return row;
 }
@@ -243,10 +449,15 @@ function chooseModel(chatId, model) {
 // there, because the bot needs a folder on that machine (chosen or cloned); a sleeping one is woken for that once
 // the user confirms it.
 // Applies to the whole bot including conversations; the Claude sessions follow it, the history is shared.
+/** The machines a bot can move to: the awake ones, the known ones and its own. */
+export function machineHosts(b) {
+    const st = state.machineStatus;
+    return [...new Set([...state.online, ...(st ? Object.keys(st.hosts || {}) : []), ...(b.machine ? [b.machine] : [])])].sort();
+}
+
 function machineSwitch(b, picked) {
     if (!b) return null;
-    const st = state.machineStatus;
-    const hosts = [...new Set([...state.online, ...(st ? Object.keys(st.hosts || {}) : []), ...(b.machine ? [b.machine] : [])])].sort();
+    const hosts = machineHosts(b);
     if (hosts.length < 2) return null;
     const current = b.machine || responsibleMachine(b);
     const row = node('div', 'model-switch machine-switch');
@@ -280,7 +491,7 @@ function chooseMachine(b, host) {
 
 /**
  * An entry of a chat's menu; the chat need not be open (long press in the list, the bot's page). The caller closes its
- * menu first; `show` puts follow-up content (archive, git changes) into it. False if a question was answered with no.
+ * menu first; `show` puts follow-up content (the sections to choose from) into it. False if a question was answered with no.
  * @returns {Promise<boolean>}
  */
 export async function chatMenuAction(id, action, menu, show = (...k) => { menu.replaceChildren(...k); menu.hidden = false; }) {
@@ -294,9 +505,12 @@ export async function chatMenuAction(id, action, menu, show = (...k) => { menu.r
         show(node('div', 'menu-info', t('category.choose')), ...categoryButtons(id, done));
     }
     if (action === 'mute') toggleMuted(id);
+    if (action === 'unread') toggleUnread(id);
     if (action === 'info' && b) openInfo(id);
-    if (action === 'edit' && b) openEditor(b);
+    if (action === 'edit' && b) openBotSettings(id);
     if (action === 'duplicate' && b) duplicateBot(b);
+    if (action === 'package_export' && b) exportPackage(b);
+    if (action === 'package_update' && b) checkPackageUpdate(b);
     if (action === 'restart' && b) {
         if (!(await confirmDialog(t('menu.newSessionConfirm', { name: isConversation(id) ? conversationTitle(id) : b.name })))) return false;
         send({ type: 'restart', botId: b.id, chatId: id });
@@ -313,28 +527,15 @@ export async function chatMenuAction(id, action, menu, show = (...k) => { menu.r
         else send({ type: 'bot_delete', botId: b.id });
         if (p) closeChat(p);
     }
-    if (action === 'conversation_new' && b) send({ type: 'conversation_new', botId: b.id }, responsibleMachine(b) || undefined);
+    if (action === 'conversation_new' && b) startConversation(b);
     if (action === 'main_to_conversation' && b) {
         if (!(await confirmDialog(t('menu.mainToConversationConfirm', { name: b.name })))) return false;
         send({ type: 'main_to_conversation', botId: b.id }, responsibleMachine(b) || undefined);
     }
     if (action === 'main_chat' && b) openChat(b.id, undefined, undefined, p || undefined);
     if (action === 'vscode' && b) openVscode(b.id, id);
-    if (action === 'search') {
-        if (!p) openChat(id);
-        const pane = paneFor(id);
-        if (pane) openChatSearch(pane);
-    }
     if (action === 'rename' && b) renameConversation(id);
     if (action === 'to_archive' && b) archiveConversation(id, true);
-    if (action === 'archive' && b) {
-        if (menu !== el.infoActions) menu.hidden = true;
-        openArchive(b);
-    }
-    if (action === 'git' && b) {
-        if (window.innerWidth <= 760) openGitPage(b, Boolean(p));
-        else showGitChanges(b, menu, show);
-    }
     if (action === 'conversation_delete' && b) return await deleteConversation(id);
     if (action === 'person_delete' && isPerson(id)) {
         if (!(await confirmDialog(t('people.deleteChatConfirm', { name: person(id).name })))) return false;
@@ -375,7 +576,7 @@ export function renderInfoChat(force = false) {
         modelsOfChat(id).map((m) => m.value), state.context[id], isFavorite(id), isMuted(id), categoryOf(id), archived]);
     if (!force && key === infoShown) return;
     infoShown = key;
-    const parts = chatSwitches(id, () => renderInfoChat());
+    const parts = chatSwitches(id, () => renderInfoChat(), true);
     if (conv) {
         const head = node('div', 'menu-info');
         head.append(node('strong', '', conversationTitle(id)), node('span', '', t('info.conversation')));
@@ -383,7 +584,11 @@ export function renderInfoChat(force = false) {
     }
     // The entries below the switches, "New conversation" and "Move to a conversation" at their top
     el.infoSwitches.replaceChildren(...parts);
-    el.infoActions.replaceChildren(...chatMenuButtons(id, true));
+    // deleting goes to the very end of the page, the critical one apart from the rest (wish of the user, 2026-11-30)
+    const buttons = chatMenuButtons(id, true);
+    const danger = buttons.filter((k) => k.classList.contains('danger'));
+    el.infoActions.replaceChildren(...buttons.filter((k) => !danger.includes(k)));
+    el.infoDanger.replaceChildren(...danger);
 }
 
 /** The info covers the chat on the phone and as an overlay: whatever leads to the chat leaves it; docked it stays. */
@@ -396,13 +601,7 @@ export async function infoAction(action) {
     const id = state.infoChat;
     // the folders to choose from take the entries' place until one is picked
     if (action === 'category') { chatMenuAction(id, action, el.infoActions); return; }
-    // the editor takes the place of the page in the side panel (editors.js); the page stays below it
-    if (action === 'edit') {
-        const b = bot(id);
-        if (b) openEditor(b);
-        return;
-    }
-    if (!(await chatMenuAction(id, action, el.infoActions)) || ['favorite', 'mute', 'rename', 'restart'].includes(action)) {
+    if (!(await chatMenuAction(id, action, el.infoActions)) || ['favorite', 'mute', 'rename', 'restart', 'package_export', 'package_update'].includes(action)) {
         renderInfoChat(true);
         return;
     }
@@ -431,7 +630,7 @@ export function categoryButtons(chatId, done) {
 /** A new folder by name ("+" menu, the chooser); the backend makes the id and answers with the list; `chatId` goes into it. */
 export function newCategory(chatId) {
     askText({
-        title: t('category.new'), hint: t('category.newHint'), maxLength: 40,
+        title: t('category.new'), hint: t('category.newHint'), maxLength: 40, submit: t('editor.create'),
         done: (name) => send({ type: 'category_save', category: { id: '', name }, ...(chatId ? { chatId } : {}) }),
     });
 }
@@ -493,13 +692,32 @@ export function receiveDuplicated(f) {
 /** What the open text dialog does with the text once it is submitted. */
 let textDone = null;
 
+/** askText for a name: saves by itself (autosaved.text), from what was there when it opened. */
+let textAuto = false;
+let textStart = '';
+autosaved.text = autosave(el.textForm, {
+    closer: el.textDialog, enabled: () => textAuto, pause: 1200,
+    snapshot: () => el.textInput.value.trim(),
+    save: () => {
+        const text = el.textInput.value.trim();
+        if (!text) return false;
+        if (text !== textStart) textDone?.(text);
+        textStart = text;
+        return true;
+    },
+});
+
 /**
  * One line of text instead of prompt(): a page on the phone, a dialog on the PC. The value is fully selected, typing
- * replaces it; `done` gets the trimmed text, never an empty one.
- * @param {{ title: string, hint?: string, value?: string, submit?: string, maxLength?: number, done: (text: string) => void }} o
+ * replaces it; `done` gets the trimmed text, never an empty one. `noFocus`: the field waits for a tap (a suggestion
+ * that is usually taken as it is, no keyboard over it on the phone).
+ * @param {{ title: string, hint?: string, value?: string, submit?: string, maxLength?: number, noFocus?: boolean, done: (text: string) => void }} o
  */
 export function askText(o) {
     textDone = o.done;
+    // Changing a name (a value given, no button named): saved by itself while typing and on closing
+    textAuto = Boolean(o.value) && !o.submit;
+    textStart = o.value || '';
     el.textTitle.textContent = o.title;
     el.textHint.textContent = o.hint || '';
     el.textHint.hidden = !o.hint;
@@ -508,12 +726,23 @@ export function askText(o) {
     else el.textInput.removeAttribute('maxlength');
     el.textInput.value = o.value || '';
     el.textDialog.hidden = false;
+    autosaved.text?.reset();
+    if (o.noFocus) {
+        // nothing focused inside: a field focused before (the chat's input) would keep its keyboard
+        /** @type {HTMLElement | null} */ (document.activeElement)?.blur();
+        return;
+    }
     // focus within the same tap, otherwise iOS does not open the keyboard; select() alone selects nothing there
     el.textInput.focus();
     el.textInput.setSelectionRange(0, el.textInput.value.length);
 }
 
 export function submitText() {
+    // Enter in a dialog that saves by itself: what is typed goes now, the dialog closes
+    if (textAuto) {
+        closeDialog(el.textDialog);
+        return;
+    }
     const text = el.textInput.value.trim();
     const done = textDone;
     textDone = null;
@@ -525,22 +754,44 @@ export function submitText() {
 export function renameConversation(chatId) {
     const c = conversation(chatId);
     if (!bot(chatId) || !c) return;
-    askText({
-        title: t('menu.renameConversation'), value: c.title || '', maxLength: 60,
-        done: (title) => {
-            const b = bot(chatId);
-            if (!b || title === c.title) return;
-            c.title = title;
-            const p = paneFor(chatId);
-            if (p) renderChatHeader(p);
-            listTap.active = false;
-            renderChatList();
-            send({ type: 'conversation_rename', chatId, title }, responsibleMachine(b) || undefined);
-        },
-    });
+    askText({ title: t('menu.renameConversation'), value: c.title || '', maxLength: 60, done: (title) => saveConversationTitle(chatId, title) });
+}
+
+/** A conversation's new title: shown at once, sent to the bot's machine (the dialog and the tab's own field). */
+export function saveConversationTitle(chatId, title) {
+    const c = conversation(chatId);
+    const b = bot(chatId);
+    if (!b || !c || !title || title === c.title) return;
+    c.title = title;
+    const p = paneFor(chatId);
+    if (p) renderChatHeader(p);
+    listTap.active = false;
+    renderChatList();
+    send({ type: 'conversation_rename', chatId, title }, responsibleMachine(b) || undefined);
 }
 
 /** Into the archive (swipe to the left, chat menu) or back (archive in the bot's menu); brought back it opens. */
+/**
+ * Archived or brought back here and not yet confirmed: chat id → { archived, until }. A bot list sent before the
+ * change reached its machine (or by another machine not synced yet) would bring the conversation back for a moment.
+ */
+const archivePending = new Map();
+const ARCHIVE_PENDING_MS = 20_000;
+
+/** connection.js: a bot list from a machine keeps the archiving done here until a list confirms it. */
+export function keepArchiving(bots) {
+    const now = Date.now();
+    for (const [chatId, p] of archivePending) {
+        if (now > p.until) { archivePending.delete(chatId); continue; }
+        const [botId, id] = chatId.split('~');
+        const c = bots.find((b) => b.id === botId)?.conversations?.find((x) => x.id === id);
+        if (!c) continue;
+        if (Boolean(c.archived) === Boolean(p.archived)) { archivePending.delete(chatId); continue; }
+        if (p.archived) c.archived = p.archived;
+        else delete c.archived;
+    }
+}
+
 export function archiveConversation(chatId, on) {
     const b = bot(chatId);
     const c = conversation(chatId);
@@ -548,6 +799,7 @@ export function archiveConversation(chatId, on) {
     // show right away; the bot list from the backend confirms it
     if (on) c.archived = new Date().toISOString();
     else delete c.archived;
+    archivePending.set(chatId, { archived: c.archived || '', until: Date.now() + ARCHIVE_PENDING_MS });
     send({ type: 'conversation_archive', chatId, on }, responsibleMachine(b) || undefined);
     listTap.active = false;
     if (!on) openChat(chatId);
@@ -561,29 +813,8 @@ function toMainChat(p, b) {
     else openChat(b.id, undefined, undefined, p);
 }
 
-/** The page with a bot's archived conversations; a tap brings one back and opens it. */
-export function openArchive(b) {
-    el.archiveSub.textContent = `${b.name} · ${shortFolder(b.folder)}`;
-    el.archiveList.replaceChildren(...archiveButtons(b, () => closeDialog(el.archive)));
-    el.archive.hidden = false;
-}
-
-/** Buttons of a bot's archived conversations (title and date); a tap brings them back. */
-export function archiveButtons(b, close) {
-    return archivedOf(b).map((cid) => {
-        const k = menuButton('archive', conversationTitle(cid));
-        k.querySelector('span').appendChild(node('small', 'archive-date', ' · ' + new Date(conversation(cid).archived).toLocaleDateString(locale())));
-        k.addEventListener('click', (ev) => {
-            ev.stopPropagation();
-            close();
-            archiveConversation(cid, false);
-        });
-        return k;
-    });
-}
-
 // Open changes: uncommitted files of the git repos in the bot's folder, according to the machine it runs on.
-// The list appears in the same menu (chat menu or long press); the answer comes later, `show` puts it in.
+// The list fills the git page or the panel next to the chat; the answer comes later, `show` puts it in.
 // Per repo a button commits and pushes everything (without open files only push); `busy` is "bot id:path" of the repo at work.
 // botId '*' is the total list from git_status: the open repos of all bots, without a request of its own.
 const gitView = { botId: null, menu: null, show: null, repos: [], busy: null, message: null, all: null };
@@ -595,33 +826,16 @@ export function showGitChanges(b, menu, show) {
     if (r) send({ type: 'git_changes', botId: b.id }, r);
 }
 
-/** The list fills a page (the git page, the section on the bot's page) instead of a menu: no close button, with the hints. */
-const gitOnPage = () => gitView.menu === el.gitPage || gitView.menu === el.infoGit;
-
-/** Put into the menu and mark it as git list (the long-press menu removes the mark on every render). */
+/** Put into the page or panel and mark it as git list (another page removes the mark). */
 function gitShow(...parts) {
-    if (gitOnPage()) {
-        gitView.show(...parts);
-        gitView.menu.dataset.view = 'git';
-        return;
-    }
-    const close = node('button', 'git-close');
-    close.type = 'button';
-    close.title = t('common.close');
-    close.setAttribute('aria-label', t('common.close'));
-    close.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
-    close.addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        gitView.menu.hidden = true;
-    });
-    gitView.show(close, ...parts);
+    gitView.show(...parts);
     gitView.menu.dataset.view = 'git';
 }
 
 /** Take over an answer or error only as long as the menu still shows this list. */
 function gitViewOpen(botId) {
     const m = gitView.menu;
-    return m && !m.hidden && !(m === el.infoGit && el.info.hidden) && m.dataset.view === 'git' && (!botId || gitView.botId === botId);
+    return m && !m.hidden && !(m === el.changesList && el.changes.hidden) && m.dataset.view === 'git' && (!botId || gitView.botId === botId);
 }
 
 const GIT_STATUS = { M: 'git.status.modified', A: 'git.status.added', D: 'git.status.deleted', R: 'git.status.renamed', C: 'git.status.copied', U: 'git.status.untracked', T: 'git.status.typeChanged' };
@@ -640,10 +854,11 @@ function renderGitList() {
     if (!total) open.sort((x, y) => (x.path === '' ? -1 : y.path === '' ? 1 : x.name.localeCompare(y.name)));
     const clean = all.length - open.length;
     const head = node('div', 'menu-info');
-    // on the page of its own the title is in the header bar
-    if (!gitOnPage()) head.append(node('strong', '', `${t('git.openChanges')} · ${total ? t('git.allBots') : b ? b.name : gitView.botId}`));
     const bots = new Set(open.map((r) => r.botId)).size;
-    head.append(node('span', '', total ? (open.length ? t('git.reposAtBots', { repos: repoCount(open.length), bots: tn('list.bots', bots) }) : t('git.allClean'))
+    // the panel next to the chat shows the repos without the count above them (wish of the user, 2026-11-29); only
+    // when none is open it says so
+    const inPanel = gitView.menu === el.changesList;
+    if (!inPanel || !open.length) head.append(node('span', '', total ? (open.length ? t('git.reposAtBots', { repos: repoCount(open.length), bots: tn('list.bots', bots) }) : t('git.allClean'))
         : !all.length ? t('git.noRepo')
             : !open.length ? t('git.allCleanCount', { repos: repoCount(all.length) })
                 : t('git.openOf', { n: open.length, total: all.length }) + (clean ? ', ' + t('git.cleanCount', { n: clean }) : '')));
@@ -651,8 +866,9 @@ function renderGitList() {
     const doable = open.map((r) => ({ b: total ? bot(r.botId) : b, r })).filter(({ b: rb, r }) => rb && (r.files.length || r.ahead) && !r.error);
     if (doable.length > 1 || gitView.all) head.append(gitAllButton(doable));
     const inRows = restartInRows(open.map((r) => ({ b: total ? bot(r.botId) : b, r })));
-    // restart hints only on the page of its own: all machines, for one bot its machine
-    const hints = gitOnPage() ? backendHints(total ? null : (b && responsibleMachine(b)) || '-', inRows) : [];
+    // restart hints: all machines; for one bot its machine, and the restart only when the backend runs from one of its
+    // repos (another bot of the machine has nothing to do with it)
+    const hints = total ? backendHints(null, inRows) : backendHints((b && responsibleMachine(b)) || '-', inRows, b?.id, all.some((r) => r.backend));
     const list = node('div', 'git-list');
     // tapping into the list does not close the menu
     list.addEventListener('click', (ev) => ev.stopPropagation());
@@ -676,12 +892,22 @@ function renderGitList() {
             const z = node('div', 'git-file');
             const mark = node('span', `git-code git-${code === '!' ? 'conflict' : code}`, code);
             mark.title = code === '!' ? t('git.status.conflict') : GIT_STATUS[code] ? t(GIT_STATUS[code]) : d.status;
-            z.append(mark, node('span', 'git-path', d.path));
+            // a file that is still there opens in the bot's files (wish of the user, 2026-11-30); a deleted one or a
+            // new folder stays text
+            const path = d.path.includes(' -> ') ? d.path.split(' -> ').pop() : d.path;
+            const rel = (r.path ? r.path.replace(/\/+$/, '') + '/' : '') + path;
+            if (rb && code !== 'D' && !path.endsWith('/')) {
+                const k = node('button', 'git-path git-open', d.path);
+                k.type = 'button';
+                k.title = t('files.openInTree', { path: rel });
+                k.addEventListener('click', () => openFileOf(rb.id, rel));
+                z.append(mark, k);
+            } else z.append(mark, node('span', 'git-path', d.path));
             list.appendChild(z);
         }
         if (r.more) list.appendChild(node('div', 'git-file git-meta', t('git.andMore', { n: r.more })));
     }
-    gitShow(head, ...hints, ...(open.length ? [list] : []));
+    gitShow(...(head.childNodes.length ? [head] : []), ...hints, ...(open.length ? [list] : []));
 }
 
 /** "Commit & push" (asks for the message, suggested from the file names) or "Push" (asks to confirm). */
@@ -698,7 +924,7 @@ function gitButton(b, r) {
     };
     k.addEventListener('click', () => {
         if (r.files.length) {
-            askText({ title: r.name, hint: tn('git.commitPrompt', r.files.length + r.more, { repo: r.name }), value: gitSuggestion(r), submit: t('git.commitPush'), done: run });
+            askText({ title: r.name, hint: tn('git.commitPrompt', r.files.length + r.more, { repo: r.name }), value: gitSuggestion(r), submit: t('git.commitPush'), noFocus: true, done: run });
         } else {
             void confirmDialog(t('git.pushConfirm', { commits: tn('git.commits', r.ahead), repo: r.name })).then((yes) => { if (yes) run(''); });
         }
@@ -868,15 +1094,25 @@ function restartInRows(rows) {
     return new Set(rows.filter(({ b, r }) => r.backend && b).map(({ b }) => responsibleMachine(b)).filter(Boolean));
 }
 
-/** Gentle restart of a machine's backend; waits until no bot is working. */
+/** Gentle restart of a machine's backend; waits until no bot is working. While it waits: "Restart now", aborting what runs. */
 function restartButton(machine) {
     const st = state.backendPerMachine[machine];
-    const k = node('button', 'git-button', st.requested ? t('backend.waiting') : t('backend.restart'));
+    if (st.requested) {
+        const now = node('button', 'git-button', t('backend.restartNow'));
+        now.type = 'button';
+        now.title = t('backend.requested', { time: clockTime(st.requested.since) });
+        now.addEventListener('click', async (ev) => {
+            ev.stopPropagation();
+            const list = (st.blockers || []).join(', ') || t('backend.restartNowNothing');
+            if (!(await confirmDialog(t('backend.restartNowConfirm', { machine: upper(machine), list })))) return;
+            send({ type: 'backend_restart', now: true }, machine);
+        });
+        return now;
+    }
+    const k = node('button', 'git-button', t('backend.restart'));
     k.type = 'button';
-    k.disabled = !!st.requested;
     const names = st.changed.map((d) => d.split('/').pop());
-    k.title = st.requested ? t('backend.requested', { time: clockTime(st.requested.since) })
-        : t('backend.runningSince', { time: clockTime(st.since), files: names.slice(0, 4).join(', ') + (names.length > 4 ? ' ' + t('common.andMore', { n: names.length - 4 }) : '') });
+    k.title = t('backend.runningSince', { time: clockTime(st.since), files: names.slice(0, 4).join(', ') + (names.length > 4 ? ' ' + t('common.andMore', { n: names.length - 4 }) : '') });
     k.addEventListener('click', async (ev) => {
         ev.stopPropagation();
         if (!(await confirmDialog(t('backend.restartConfirm', { machine: upper(machine) })))) return;
@@ -887,9 +1123,10 @@ function restartButton(machine) {
 
 /**
  * Hint per outdated backend above the repos, with a button for the gentle restart; `only`: only this machine.
- * Machines in `inRows` get no hint, their button sits in the row of the backend's repo.
+ * Machines in `inRows` get no hint, their button sits in the row of the backend's repo. For one bot (`botId`): the
+ * missing push access only where it pushes, the restart only with `restart` (the backend runs from one of its repos).
  */
-function backendHints(only, inRows = new Set()) {
+function backendHints(only, inRows = new Set(), botId = null, restart = true) {
     const versions = protocolMismatches().filter((m) => !only || m.machine === only).map((m) => {
         const box = node('div', 'backend-hint');
         const text = node('div', 'backend-text');
@@ -900,7 +1137,7 @@ function backendHints(only, inRows = new Set()) {
         box.append(text);
         return box;
     });
-    const noPush = pushGaps().filter((g) => !only || g.machine === only).map((g) => {
+    const noPush = pushGaps().filter((g) => (!only || g.machine === only) && (!botId || g.bots.includes(botId))).map((g) => {
         const box = node('div', 'backend-hint');
         const text = node('div', 'backend-text');
         const names = g.bots.map((id) => bot(id)?.name || id).join(', ');
@@ -912,14 +1149,15 @@ function backendHints(only, inRows = new Set()) {
         box.append(text);
         return box;
     });
-    return versions.concat(noPush, outdatedBackends().filter((r) => (!only || r === only) && !inRows.has(r)).map((r) => {
+    return versions.concat(noPush, outdatedBackends().filter((r) => restart && (!only || r === only) && !inRows.has(r)).map((r) => {
         const st = state.backendPerMachine[r];
         const box = node('div', 'backend-hint');
         const text = node('div', 'backend-text');
         text.append(node('strong', '', t('backend.restartTitle', { machine: upper(r) })));
         const names = st.changed.map((d) => d.split('/').pop());
         text.append(node('span', '', t('backend.runningSince', { time: clockTime(st.since), files: names.slice(0, 4).join(', ') + (names.length > 4 ? ' ' + t('common.andMore', { n: names.length - 4 }) : '') })));
-        if (st.requested) text.append(node('span', 'backend-waiting', t('backend.requested', { time: clockTime(st.requested.since) })));
+        if (st.requested) text.append(node('span', 'backend-waiting', t('backend.requested', { time: clockTime(st.requested.since) })
+            + (st.blockers?.length ? ' ' + t('backend.blockers', { list: st.blockers.join(', ') }) : '')));
         box.append(text, restartButton(r));
         return box;
     }));
@@ -965,18 +1203,27 @@ export function openMissionsPage() {
     showPage('missions', false);
 }
 
-/** The page frame over the panes, with the repos of one bot, the status (machines and all repos) or the missions. */
-function showPage(page, fromChat) {
+/**
+ * The page frame over the panes, with the repos of one bot, the status (machines and all repos), the missions or a
+ * file of a bot's folder (files.js draws that one itself).
+ */
+export function showPage(page, fromChat) {
     gitFromChat = fromChat;
     rowMenu.hidden = true;
     el.settings.hidden = true;
+    // a file left for another page: a change still in its pause goes out first
+    if (!el.gitPage.hidden && el.gitPage.dataset.page === 'file' && page !== 'file') leaveFilePage();
     el.gitPage.hidden = false;
     el.gitPage.dataset.page = page;
     // a git answer arriving later must not fill the page while it shows the machines
-    if (page === 'missions') delete el.gitPage.dataset.view;
-    el.gitPageContent.hidden = page === 'machines' || page === 'missions';
+    if (page === 'missions' || page === 'file' || page === 'notices') delete el.gitPage.dataset.view;
+    el.gitPageContent.hidden = page === 'machines' || page === 'missions' || page === 'file' || page === 'notices';
+    el.noticesPage.hidden = page !== 'notices';
     el.machinesPage.hidden = page !== 'machines';
     el.missionsPage.hidden = page !== 'missions';
+    el.filePage.hidden = page !== 'file';
+    // the missions page shows its tabs itself, for an open mission only
+    if (page !== 'missions') el.missionsTabs.hidden = true;
     renderPageTitle();
     layoutPanes();
 }
@@ -984,10 +1231,14 @@ function showPage(page, fromChat) {
 /** The page's title, also after a change of language. */
 export function renderPageTitle() {
     if (el.gitPage.dataset.page === 'missions') return renderMissionsPage();
-    el.gitTitle.textContent = t(el.gitPage.dataset.page === 'machines' ? 'tabs.status' : 'git.openChanges');
+    // the file page's title is the file's name (files.js)
+    if (el.gitPage.dataset.page === 'file') return;
+    const page = el.gitPage.dataset.page;
+    el.gitTitle.textContent = t(page === 'machines' ? 'tabs.status' : page === 'notices' ? 'notify.title' : 'git.openChanges');
 }
 
 export function closeGitPage() {
+    if (!el.gitPage.hidden && el.gitPage.dataset.page === 'file') leaveFilePage();
     el.gitPage.hidden = true;
     delete el.gitPage.dataset.view;
     if (window.innerWidth <= 760 && activePane().chatId && !gitFromChat) closeChat();
@@ -1018,7 +1269,7 @@ function confirmDeleteBot(b, option) {
     if (routines) items.push(tn('danger.routines', routines));
     if (groups) items.push(tn('danger.groups', groups));
     const notes = b.folder && !option ? [t('danger.botFolder', { folder: b.folder })] : [];
-    return dangerDialog({ title: t('danger.botTitle', { name: b.name }), items, notes, name: b.name, action: t('menu.deleteBot'), ...(option ? { option } : {}) });
+    return dangerDialog({ title: t('danger.botTitle', { name: b.name }), items, notes, action: t('menu.deleteBot'), ...(option ? { option } : {}) });
 }
 
 /** The answer of the bot's machine to "folder_delete_check" while the delete dialog waits for it. */
@@ -1055,15 +1306,15 @@ function folderOption(b, f) {
 }
 
 function confirmDeleteGroup(g) {
-    return dangerDialog({ title: t('danger.groupTitle', { name: g.name }), items: [t('danger.history')], notes: [t('danger.groupBots')], name: g.name, action: t('menu.deleteGroup') });
+    return dangerDialog({ title: t('danger.groupTitle', { name: g.name }), items: [t('danger.history')], notes: [t('danger.groupBots')], action: t('menu.deleteGroup') });
 }
 
 function confirmDeleteConversation(chatId) {
     return dangerDialog({ title: t('danger.conversationTitle', { title: conversationTitle(chatId) }), items: [t('danger.history')], notes: [t('danger.archiveKeeps')], action: t('danger.deleteConversation') });
 }
 
-/** Delete permanently after asking (chat menu); if it was open, go to the main chat. */
-async function deleteConversation(chatId) {
+/** Delete permanently after asking (chat menu, the panel "Chats"); if it was open, go to the main chat. */
+export async function deleteConversation(chatId) {
     const b = bot(chatId);
     if (!b || !(await confirmDeleteConversation(chatId))) return false;
     send({ type: 'conversation_delete', chatId }, responsibleMachine(b) || undefined);
@@ -1079,9 +1330,7 @@ export function closeAllMenus() {
 }
 
 /**
- * A tap on the model or machine badge in a chat's header: the switch right below it, as in the chat's menu. A
- * second tap closes it. The machine switch moves the bot (the small move dialog); with only one machine known it says
- * so instead.
+ * A tap on the model or the machine in a chat's composer: the switch right above it. A second tap closes it.
  * @param {import('./panes.js').Pane} p
  * @param {'model' | 'machine'} kind
  */
@@ -1092,8 +1341,9 @@ export function toggleHeaderSwitch(p, kind) {
     const b = bot(p.chatId);
     if (open || !b) return;
     const close = () => { menu.hidden = true; };
-    const part = kind === 'model' ? modelSwitch(p.chatId, close) : machineSwitch(b, close);
-    menu.replaceChildren(part || node('div', 'menu-info', t('header.oneMachine')));
+    const row = kind === 'machine' ? machineSwitch(b, close) : modelSwitch(p.chatId, close);
+    if (!row) return;
+    menu.replaceChildren(row);
     menu.dataset.kind = kind;
     menu.hidden = false;
 }
@@ -1122,7 +1372,7 @@ export function openSettingsDialog(title, content, ownActions = false) {
     content.hidden = false;
     el.settingsDialogActions.hidden = ownActions;
     // Next to the settings only where two columns fit
-    const docked = !el.settings.hidden && el.settings.parentElement === el.panes && capacity() >= 2;
+    const docked = !el.settings.hidden && el.settings.parentElement === el.panes && settingsSideBySide();
     if (docked && el.settings.nextElementSibling !== el.settingsDialog) el.settings.after(el.settingsDialog);
     if (!docked && el.settingsDialog.parentElement !== settingsDialogParent) settingsDialogParent.appendChild(el.settingsDialog);
     el.settingsDialog.classList.toggle('docked', docked);
@@ -1134,6 +1384,7 @@ export function openSettingsDialog(title, content, ownActions = false) {
 export function closeSettingsDialog(content) {
     const home = settingsDialogHome;
     if (!home || (content && home.content !== content)) return;
+    flushAutosave(home.content);
     settingsDialogHome = null;
     home.content.hidden = true;
     home.parent.insertBefore(home.content, home.next);
@@ -1148,9 +1399,24 @@ export function closeSettingsDialog(content) {
 export function closeDialog(o) {
     if (o === el.settingsDialog) { closeSettingsDialog(); return true; }
     if (o === el.palette) { closePalette(); return true; }
+    if (o === el.files) { closeFiles(); return true; }
+    if (o === el.todos) { closeTodos(); return true; }
+    if (o === el.changes) { closeChanges(); return true; }
+    if (o === el.explain) { closeExplain(); return true; }
+    if (o === el.chats) { closeChats(); return true; }
+    if (o === el.terminal) { closeTerminal(); return true; }
+    if (o === el.vaultSide) { closeVaultSide(); return true; }
     // a change of the bot editor still in its pause is saved before it goes
     if (o === el.editor && !o.hidden) flushEditor();
+    // the bot's settings are part of its page: they go with the page, not on their own
+    if (o === el.editor && editorInline()) return true;
+    if (o === el.info && editorInline() && !el.editor.hidden) {
+        flushEditor();
+        el.editor.hidden = true;
+    }
+    flushAutosave(o);
     o.hidden = true;
+    if (o === el.editor) editorDialogClosed();
     if (o === el.info) { state.infoBot = null; state.infoChat = null; infoShown = ''; layoutPanes(); }
     if (o === el.settings) layoutPanes();
     if (o === el.kEditor) state.knowledgeWaiting = false;

@@ -4,7 +4,7 @@ import { bot } from './harness.mjs';
 export default async function ({ start, check }) {
     const h = await start({ bots: [bot('anna', 'Anna'), bot('bert', 'Bert'), bot('cleo', 'Cleo')] });
     const p = h.page;
-    const sections = () => p.evaluate(() => [...document.querySelectorAll('#chat-list > li:not(.fav-strip)')].map((l) => l.classList.contains('section') ? `[${l.textContent}]` : l.querySelector('.name').firstChild.textContent.trim()).join(' '));
+    const sections = () => p.evaluate(() => [...document.querySelectorAll('#chat-list > li:not(.fav-strip):not(.list-new)')].map((l) => l.classList.contains('section') ? `[${l.textContent}]` : l.querySelector('.name').firstChild.textContent.trim()).join(' '));
     await h.push({ type: 'done', machine: 'desk', chatId: 'bert', botId: 'bert', entry: { id: 'b1', role: 'assistant', botId: 'bert', text: 'Finished', ts: new Date().toISOString() } });
     await h.push({ type: 'state', machine: 'desk', botId: 'anna', state: 'thinking', chatId: 'anna' });
     await h.wait(200);

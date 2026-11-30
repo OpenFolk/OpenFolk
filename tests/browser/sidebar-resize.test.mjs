@@ -1,5 +1,5 @@
-// The sidebar's width: the desktop apps (Electron) let the user drag its right edge, keep the width across a reload
-// and restore it on a double click; the browser keeps the fixed width without a handle.
+// The sidebar's width: the desktop apps (Electron) and the web app with a mouse let the user drag its right edge, keep
+// the width across a reload and restore it on a double click; a touch screen keeps the fixed width without a handle.
 
 /** Runs in the page before the app: the user agent of the Electron shell. */
 function electronAgent() {
@@ -19,10 +19,20 @@ async function dragTo(page, x) {
 }
 
 export default async function ({ start, check }) {
-    const web = await start();
+    const touch = await start();
+    await touch.page.setViewportSize({ width: 1600, height: 900 });
+    check('touch screen: no handle', !(await touch.page.locator('#sidebar-resize').isVisible()));
+    check('touch screen: sidebar 360 px', await sidebarWidth(touch.page) === 360, await sidebarWidth(touch.page));
+    await touch.close();
+
+    const web = await start({ context: { isMobile: false, hasTouch: false } });
     await web.page.setViewportSize({ width: 1600, height: 900 });
-    check('browser: no handle', !(await web.page.locator('#sidebar-resize').isVisible()));
-    check('browser: sidebar 360 px', await sidebarWidth(web.page) === 360, await sidebarWidth(web.page));
+    check('browser with a mouse: handle shown', await web.page.locator('#sidebar-resize').isVisible());
+    await dragTo(web.page, 480);
+    check('browser with a mouse: dragging widens the sidebar', await sidebarWidth(web.page) === 480, await sidebarWidth(web.page));
+    await web.page.reload();
+    await web.page.waitForSelector('#sidebar-resize');
+    check('browser with a mouse: width kept after a reload', await sidebarWidth(web.page) === 480, await sidebarWidth(web.page));
     await web.close();
 
     const desk = await start({ before: electronAgent });

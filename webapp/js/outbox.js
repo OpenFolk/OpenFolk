@@ -32,6 +32,9 @@ export function sendTracked(frame, machine) {
     return cid;
 }
 
+/** Whether a message to this chat is still on its way. */
+export const hasPending = (chatId) => [...pending.values()].some((x) => x.chatId === chatId);
+
 /** connection.js: a "user" frame of this device's own message; with its cid, or as a backend from before cids sends it. */
 export function stored(chatId, entry) {
     if (entry.from && entry.from !== 'me') return;

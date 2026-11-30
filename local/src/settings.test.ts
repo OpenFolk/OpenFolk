@@ -13,11 +13,28 @@ const check = (name: string, ok: boolean, info?: unknown) => { console.log(`${ok
 const settings = await import('./settings.ts');
 const { checkClientFrame } = await import('./frames.ts');
 const { snapshot } = await import('./sync.ts');
+const { persona } = await import('./session.ts');
+import type { Bot } from '../../shared/protocol.ts';
 
-check('defaults', settings.avatarModel() === 'gemini-3.1-flash-image' && settings.gitAutoPull() && settings.pushPreview() === 'title' && settings.voiceLanguage() === '' && settings.botApproval() === 'risky');
+check('defaults', settings.avatarModel() === 'gemini-3.1-flash-image' && settings.gitAutoPull() && settings.pushPreview() === 'title' && settings.voiceLanguage() === '' && settings.botApproval() === 'risky' && !settings.explainMode());
 const saved = settings.saveSettings({ avatarModel: 'gpt-image-1', gitAutoPull: false, voiceLanguage: 'de', pushPreview: 'none', botApproval: 'write' });
 check('saved with a time', settings.avatarModel() === 'gpt-image-1' && !settings.gitAutoPull() && settings.voiceLanguage() === 'de' && settings.pushPreview() === 'none' && settings.botApproval() === 'write' && Boolean(saved.updatedAt));
 check('language stays when other fields change', settings.loadSettings().language === 'en');
+
+// Explain mode: a paragraph in the system prompt, not one character when off
+const anna = { id: 'anna', name: 'Anna', role: '', folder: 'C:/x', model: 'default', tone: '', avatar: '', approval: 'risky', machine: '', createdAt: '', updatedAt: '' } as Bot;
+const plain = persona(anna, '');
+check('explain mode off: the prompt says nothing of it', !plain.includes('Explain mode') && !plain.includes('everyday language'));
+check('explain mode: part of what the prompt is built from', settings.promptSettings() === 'en');
+settings.saveSettings({ explain: true });
+const explained = persona(anna, '');
+check('explain mode on: the prompt asks for notes before and after a change', explained.includes('Explain mode') && explained.includes('what you are about to do and why') && explained.includes('how they can check it'), explained);
+check('… without a call for questions', explained.includes('keep working on your own'));
+check('… the rest of the prompt unchanged', explained.replace('\n\n' + explained.split('\n\n').find((p) => p.startsWith('Explain mode')), '') === plain);
+check('… changes what the prompt is built from', settings.promptSettings() === 'en explain');
+settings.saveSettings({ explain: false });
+check('explain mode off again: the paragraph is gone', persona(anna, '') === plain);
+check('frame: explain accepted as boolean only', checkClientFrame({ type: 'settings_save', settings: { explain: true } }).ok && !checkClientFrame({ type: 'settings_save', settings: { explain: 'yes' } }).ok);
 
 check('keys: stored, trimmed', settings.saveApiKeys({ openai: ' sk-1 ' }) && settings.apiKey('openai') === 'sk-1');
 check('keys: the same again is no change', !settings.saveApiKeys({ openai: 'sk-1' }));

@@ -6,12 +6,28 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { projectRoot } from './config.ts';
 import { language, t } from './i18n.ts';
+import { machineSettings } from './machine-settings.ts';
 import { DEFAULT_RULES, folderTaken } from './missions.ts';
 import { askJson, folderContext } from './suggestions.ts';
 import { MISSION_AUTONOMY, MISSION_PRIORITIES, MISSION_RISK_LEVELS, type BotVoice, type MissionAutonomy, type MissionProposal } from '../../shared/protocol.ts';
 
 /** A team bigger than this is hard to lead in one cycle and expensive. */
 export const MAX_TEAM = 8;
+/**
+ * The token budget (model usage at API prices) a mission starts with at least while Claude runs on a subscription:
+ * there it is no charge, only a share of the subscription's quota, so it is generous and mainly stops a runaway team.
+ */
+export const SUBSCRIPTION_TOKEN_BUDGET = { costUsd: 1000, turns: 2000, turnsPerDay: 200 } as const;
+
+/** Makes the proposed token budget generous on a subscription; with an API key the model's modest numbers stay. */
+export function tokenBudgetFor(budget: MissionProposal['budget'], onSubscription: boolean): MissionProposal['budget'] {
+    if (!onSubscription) return budget;
+    const at = (v: number | undefined, min: number) => Math.max(v ?? 0, min);
+    return {
+        ...budget, costUsd: at(budget.costUsd, SUBSCRIPTION_TOKEN_BUDGET.costUsd), turns: at(budget.turns, SUBSCRIPTION_TOKEN_BUDGET.turns),
+        turnsPerDay: at(budget.turnsPerDay, SUBSCRIPTION_TOKEN_BUDGET.turnsPerDay),
+    };
+}
 
 const SCHEMA = {
     type: 'object',
@@ -59,12 +75,15 @@ export function proposalPrompt(goal: string, context: string, lang = language())
         '  the others (looks for weaknesses, alternative hypotheses), one checks risks. Each with a common ' + languageName + ' first name, a field of work',
         '  (one capitalised word or short term), a role line (at most 60 characters) and a tone: working instructions in 3 to 6 sentences (what it does,',
         '  what it never does, how it reports, that it works only in the project folder and uses the mission tools). voice as the name suggests.',
-        '- milestones: 3 to 6, each with the weeks from the start until it should be reached.',
+        '- milestones: 3 to 6, each with the weeks from the start until it should be reached; the first is the groundwork (the repository, the data or',
+        '  access the goal needs, the figures the success criteria are measured by).',
         '- autonomy: 1 assisted (every execution approved), 2 supervised (low-risk work alone), 3 autonomous (within budget and limits), 4 continuous.',
         '  Start low: 1 or 2 for anything with money, customers or effects outside the project.',
-        '- approvalRules: which kinds of action need approval up to which autonomy level (upTo); always include delegate, external, money, status and limit,',
-        '  plus kinds specific to the goal. limit always upTo 4.',
-        '- budget: costUsd for model usage on API keys (0 = none), turns in total and per day; modest numbers.',
+        '- approvalRules: which kinds of action need approval up to which autonomy level (upTo); always include delegate, signup, external, money, status,',
+        '  team (adding a bot), tools (adding an MCP server) and limit, plus kinds specific to the goal. signup is a free account at a provider without payment data (upTo 1: from level 2 on the team',
+        '  creates them itself); external is sending mail, posting or ordering; money is anything that costs or takes payment data. limit always upTo 4.',
+        '- budget: the token budget, i.e. model usage of the team at API prices in USD (costUsd), turns in total and per day; modest numbers.',
+        '  Real money the project may spend (capital, ads) is not part of it; name it in a guardrail if the goal needs one.',
         '- cadence: a cron (5 fields, local time) for regular cycles, at most a few per day; "" if events are enough.',
         '- guardrails: hard limits for the programs of the project as key and value (e.g. mode=paper, max_daily_loss_eur=50, live_trading=false).',
         '  Anything with real money or effects outside starts switched off or simulated.',
@@ -137,7 +156,10 @@ export async function propose(goal: string, folder = '', model?: string): Promis
         prompt: proposalPrompt(goal, context), schema: SCHEMA, shape: SHAPE, folder: context ? folder : '', model,
         system: 'You help plan missions for a team of AI agents.', timeoutMs: 180_000,
     });
-    return { ...proposalFrom(data), ...(folder ? { folder } : {}) };
+    const proposal = proposalFrom(data);
+    // 'both' starts on the subscription too; only key mode bills every token
+    proposal.budget = tokenBudgetFor(proposal.budget, machineSettings().claudeAuth !== 'apikey');
+    return { ...proposal, ...(folder ? { folder } : {}) };
 }
 
 interface PortraitFile { file: string; voice: BotVoice }

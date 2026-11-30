@@ -33,7 +33,7 @@ with options to tap, writes its own field of work and working instructions and o
 ## 3. Bot profile
 
 Every bot has a page of its own with everything that makes it this bot: picture, field of work, role, tone, model,
-approval level, the folder it sits in on the list, the bots it may give jobs to, and the voice that reads its answers
+approval level, the section of the list it sits in, the bots it may give jobs to, and the voice that reads its answers
 aloud.
 
 For the picture there is a set of ready-made portraits. With an OpenAI or Gemini key in the settings, "AI avatar"
@@ -41,7 +41,7 @@ generates a photo instead, and "Suggest" proposes a name, a role or a picture fr
 the project. A bot can also set or make its own picture when you ask it to in the chat.
 
 "Duplicate bot" makes a copy under a new name with the same profile, model, folder and picture. Its routines come
-along paused; history, knowledge and conversations stay with the original.
+along paused; history, knowledge and further chats stay with the original.
 
 ## 4. Approvals in the chat
 
@@ -63,7 +63,8 @@ never gets to read your secret files or keys.
 Sometimes a bot does not need permission but a decision: which of three approaches, which name, which of the open
 points first. It asks with a card in the chat that shows the options as buttons.
 
-One tap answers. If none of the options fit, the card has a free text field. The question arrives as a notification
+One tap answers. If none of the options fit, the card has a free text field, and the microphone next to it lets
+you speak the answer instead of typing it on the phone. The question arrives as a notification
 like an approval, so a bot never sits idle for hours because of a decision that takes you five seconds.
 
 ## 6. Notifications
@@ -77,6 +78,13 @@ when you are looking at them anyway. Approvals and questions only come through a
 opened the chat or answered by then. One switch on the phone turns this off if you want every notification there.
 
 You decide how much a notification of the mobile apps shows: the name of the bot, or nothing but "OpenFolk".
+
+The list icon in a chat's header opens the bot's tasks. On top are the points the bot needs from you. Below them is
+the tasks.md of its folder, if it has one, in the file's own blocks: by priority, or however the file is organised.
+A tap opens a task, the checkbox on its left ticks it off. Ticking off moves the task to the top of the done block at once, unticking back to the top of its old block, without the bot. A new task, deleting (after asking) or a move to another block goes to the bot, which writes it into the file the
+way the file keeps it, numbers and overview included. Without a file, the bot creates one on request.
+The button behind an open task hands it to the bot to implement: in a new chat, with the task's full text,
+and once done and checked the bot marks it done in the file. While that chat exists, the button leads there.
 
 ## 7. Messages while a bot works
 
@@ -97,43 +105,47 @@ Long tasks a bot starts in the background, a test run, a build, a helper agent, 
 input field. While only those are running, "Stop" ends them on the bot's machine after asking you. What they did so
 far stays.
 
-## 9. Conversations and drafts
+## 9. Further chats and drafts
 
-One bot, several topics. Besides its main chat a bot can have further conversations, each a fresh session in the same
+One bot, several topics. Besides its main chat a bot can have further chats, each a fresh session in the same
 folder: one for the refactoring, one for the bug of the day, one for brainstorming. They appear as tabs right below
-the bot's name. A tap switches, "+" starts a new one, and a dot marks a tab that is working or has something unread.
+the bot's name. A tap switches, "+" starts a new one, and a dot marks a tab that is working or has something unread. The tab "Chats" in the
+column next to the chat shows all chats of the bot at a glance, the closed ones too: a tap opens one, a closed one
+comes back with it, "New chat" at its bottom starts a new one.
 
 Text you typed and did not send stays with its chat. Look into another chat and come back, and the text is there
 again, also after a reload. The list shows "Draft: …" for such a chat, so you do not forget the half-written
 message.
 
-## 10. Group chats
+## 10. Team chats
 
-Several bots in one chat. You address one bot with @ and its name, or everyone with @all, and each answers from its
-own folder with its own knowledge: the developer about the code, the infrastructure bot about the server.
+Several bots in one chat ("New team chat"). You address one bot with @ and its name, or everyone with @all, and each
+answers from its own folder with its own knowledge: the developer about the code, the infrastructure bot about the
+server.
 
-Bots can hand over to each other in the group with @, up to four times per message. A question about a failing deploy
-goes from the developer to the infrastructure bot and back without you passing messages between two chats.
+Bots can hand over to each other in the team chat with @, up to four times per message. A question about a failing
+deploy goes from the developer to the infrastructure bot and back without you passing messages between two chats.
 
-## 11. Folders
+## 11. Sections
 
-With ten or twenty bots the list needs order. "+" → "New folder" adds a folder to the list; bots and groups go in
-from their menu or by dragging them onto the folder's heading. A tap on the heading folds the folder, and folders can
-be renamed, moved and deleted.
+With ten or twenty bots the list needs order. "+" → "New section" adds a section to the list, a heading of your own
+(not a folder on the disk; that is the bot's working folder); bots and team chats go in from their menu or by dragging
+them onto the section's heading. A tap on the heading folds the section, and sections can be renamed, moved and
+deleted. A section's name is shown as you typed it.
 
-Bots that are working or have an unread answer move to the top of the list, whatever folder they are in. For a folder
-where that is not wanted, "Keep its bots in the folder" leaves them where they are.
+Bots that are working or have an unread answer move to the top of the list, whatever section they are in. For a
+section where that is not wanted, "Keep its bots in the section" leaves them where they are.
 
-You can also just ask a bot to tidy up: it sorts bots and groups into folders, creates new ones and says in its chat
-what it moved. Folders are the same on all your devices.
+You can also just ask a bot to tidy up: it sorts bots and team chats into sections, creates new ones and says in its
+chat what it moved. Sections are the same on all your devices.
 
 ## 12. Bot to bot
 
 A bot can give another bot a job, on the same machine or on another one. The product bot asks the developer to build
 something, the developer asks the infrastructure bot to check the server. A bot can also give a job to one of its own
-conversations, say from brainstorming to coding.
+chats, say from brainstorming to coding.
 
-The asking bot does not block. The result comes back into the conversation that gave the job by itself, however long
+The asking bot does not block. The result comes back into the chat that gave the job by itself, however long
 it takes; the bot carries on with it there, and you get a notification. A bar above the input field shows whom the
 chat is waiting for and since when, with "Stop waiting" and "Cancel job".
 
@@ -161,7 +173,18 @@ requests every morning at 8", "write the weekly report on Friday".
 
 On the bot's page every routine has a row that says in words when it runs, when the next run is, and a switch to
 pause it. Opened, it shows its instruction, "Run now" and the last 20 runs with start, duration, status and, for a
-failed run, the reason. "Show in chat" jumps to the answer.
+failed run, the reason, and the model, tokens and cost of each run as the engine reported them. "Show in chat"
+jumps to the answer.
+
+A routine can run on a model of its own, for example Sonnet or Haiku for a short daily report while the bot itself
+works on Opus. Only models of the bot's engine can be chosen, so the routine stays in the bot's session; the bot's next
+message runs on its own model again. On an API key this saves money, on a subscription it spares the plan's limits.
+
+OpenFolk also suggests it, but never switches by itself. When the last five runs of a routine were short and without
+errors, the routine shows "Sonnet would likely do" with "Switch to Sonnet" and "Do not suggest again". The same for a
+bot whose answers this month were mostly short and without tools (at least 20 turns, four in five of them): in the
+usage in the settings and on its page. The suggestion is always one step smaller (Fable or Opus to Sonnet, Sonnet to
+Haiku, Codex to its "mini"); the other engines get none, their model lists say nothing about size.
 
 You can also ask the bot in the chat: it creates and changes its own routines, never another bot's. A routine can wake
 its machine for the run and shut it down afterwards.
@@ -185,15 +208,23 @@ often the fastest bug report. Bots send files back: the finished export, the gen
 Pictures show in the chat and open large with a tap, videos play in the app, and Markdown files such as a plan a bot
 wrote open formatted to read, with "Save" for the file.
 
+The folder icon in a bot's header opens its working folder as a tree: folders unfold, a file opens in the main area.
+Text is edited right there and saves by itself; Markdown shows formatted first, "Edit" switches to the text. Images
+show, other files download. New file, new folder, upload, rename and delete sit in the tools and the row menu. The
+tree hides `.git`, `node_modules` and secret files, and a file the bot changed since you opened it is not overwritten
+without asking.
+
 Files travel end-to-end encrypted, up to 20 MB each. Secret files and keys are never handed out, whoever asks.
 
 ## 17. Knowledge
 
 Bots remember. A bot keeps single facts, such as how you want commits written or which server is the staging system,
-and has them at hand in every later conversation. A fact belongs to one bot, to a folder, to a group or to everyone.
+and has them at hand in every later chat. A fact belongs to one bot, to a folder, to a group or to everyone.
+What a folder's bots know lies in the folder itself, as plain Markdown files in `.openfolk/knowledge/`: Claude, Codex,
+Cursor or any other tool reads them, also outside OpenFolk, and git takes them along to your other computers.
 
 Bots can also search the earlier messages of all chats on their machine. "What did we decide about the deploy?" gets
-answered from the conversation in which it was decided, even if that was another bot's chat weeks ago.
+answered from the chat in which it was decided, even if that was another bot's chat weeks ago.
 
 Knowledge from outside, a wiki, Notion or Confluence, comes in through the services you connect to your bots.
 
@@ -239,7 +270,7 @@ sentence and lets you interrupt. Your voice then goes to OpenAI and costs a few 
 
 ## 22. Forwarding
 
-"Forward" in a message's menu hands it to another bot, a conversation, a group or a person. The chosen chat opens
+"Forward" in a message's menu hands it to another bot, a chat, a group or a person. The chosen chat opens
 with the message above the input field; you add a few words, or none, and send it.
 
 The bot gets the whole message and where it came from. An answer of the research bot becomes the job of the
@@ -254,17 +285,26 @@ command or the link. A pinned message is one tap away at the top of its chat.
 All of it, and what you have read, is the same on every device. Read an answer on the phone and it is read on the
 desktop; pin a message at your desk and it is pinned on the phone.
 
-## 24. Columns on wide screens
+## 24. A column next to the chat
 
-On a wide screen one chat is a waste of space. Ctrl-click or a middle click opens a chat in a column of its own next
-to the others, as many as fit. You can also drag a chat from the list onto a column.
+On a computer the bot's page, its folder tree, its tasks and its open changes open as a panel over the chat, and a
+click beside it closes it again. Pin it with the pin on its top and it becomes a column of its own next to the chat:
+it stays while you write, follows whichever chat you open, and its tabs or the icons in the chat's head switch
+between them, so the bot's settings, files and open points are always one look away. The first tab, "Chats",
+lists the bot's main chat and its further chats, the closed ones too: a tap opens one or brings a closed one back,
+and "New chat" at its bottom starts another.
 
-Every column has its own input field, queue and search. So you watch three bots work side by side and answer each
-where it stands. The bot's page docks as a column too. Phones and laptops keep one chat.
+A second tap on the icon in the chat's head folds the pinned column away when you want the room; a tap brings it back. The app
+remembers pin and choice on the device. On a tablet the three open as a panel over the chat, on the phone as a page.
+
+Its tab "Terminal" gives an admin a command line in the bot's folder on its machine, for a quick `git status` or
+`npm test` without asking the bot. The output streams in, a stop button ends a long command, and a `cd` carries over
+to the next one. Commands you need often are saved with one tap and come back as chips above the field, on every
+device.
 
 ## 25. Command palette and shortcuts
 
-Ctrl+K (Cmd+K on a Mac) opens a palette over everything: bots, groups, people, conversations, routines, the sections
+Ctrl+K (Cmd+K on a Mac) opens a palette over everything: bots, groups, people, chats, routines, the sections
 of the settings, and actions such as "new bot" or waking a machine that is off. It also finds messages and attached
 files, and a hit opens the chat at that message.
 
@@ -293,7 +333,7 @@ in it. What it could not take over shows under "Open changes" with the reason. A
 ## 28. VS Code and terminal
 
 OpenFolk does not replace your editor. At your desk you keep working in VS Code, Cursor or the terminal, and
-OpenFolk lists the sessions you ran there. You can follow them live and continue one as a conversation with a bot,
+OpenFolk lists the sessions you ran there. You can follow them live and continue one as a chat with a bot,
 with its full context. You start something at the desk and carry on from the sofa.
 
 The other way round works too: "Open this chat in the IDE" or "in a terminal" hands a chat's session to its machine,
@@ -310,7 +350,7 @@ bots and what is running there. Adding a machine is a link or a QR code from the
 ## 30. Moving a bot
 
 A bot moves to another machine with one tap on its page. The repository is cloned there if it is missing, a sleeping
-machine is woken for the move, and the conversations come along with their full context. The bot carries on where it
+machine is woken for the move, and the chats come along with their full context. The bot carries on where it
 stopped.
 
 Work that is not on the git server yet comes along by itself: uncommitted changes, new files, commits that were never
@@ -334,9 +374,14 @@ and buttons to wake or shut down a machine.
 It also shows how much of your subscription is used, the five-hour and the weekly window, and when each resets. So
 you know before a long job whether there is room for it. A notification tells you when a limit is reached.
 
+Where a routine or a bot keeps doing light work on a big model, the app suggests the next smaller one ("Sonnet
+would likely do"), with what it would spare. It never switches by itself: you choose, or tell it not to suggest
+again. When the backend runs outdated code, the status page offers a restart that waits until no bot is working;
+it names what it waits for, and "Restart now" goes ahead at once after asking.
+
 ## 33. AI providers
 
-Bots run on Claude Code by default. A bot, or a single conversation, can also use OpenAI Codex, Cursor, GitHub
+Bots run on Claude Code by default. A bot, or a single chat, can also use OpenAI Codex, Cursor, GitHub
 Copilot, Google Antigravity or OpenCode. You choose the model per bot, so the infrastructure bot can run on something
 other than the developer.
 
@@ -392,11 +437,17 @@ between installations to see who is waiting for you.
 ## 39. The vault
 
 Bots need credentials for their work: the API token of the hosting provider, the password of a mail account. Those
-do not belong in a chat. They go into the vault in the settings, with a name, a note and the bots that may use them.
+do not belong in a chat. They go into the vault in the settings, which works like a password manager: an entry per
+service with a title, its website (the app shows the site's logo next to it), fields such as user name and password,
+more as needed, and the bots that may use it.
 
-A bot uses an entry by its name without ever seeing the value. The value is never shown in the app again, only
-replaced or deleted, and it is blacked out of everything a bot says and does, so it cannot end up in an answer or in
+Every field is an environment variable a bot uses by its name without ever seeing the value. A user name stays
+readable; a secret field (a password, a token) is never shown in the app again, only replaced or deleted, and it is blacked out of everything a bot says and does, so it cannot end up in an answer or in
 the history. On disk the vault is encrypted.
+
+Each bot folder has a vault of its own: its `.env`. The settings list every folder; its page shows the variables of
+the file and writes every change straight into it, so the project's own scripts and the bots always see the same.
+If there is no `.env` yet, the first variable creates it and keeps it out of git.
 
 ## 40. End-to-end encryption
 
@@ -455,8 +506,26 @@ passes on encrypted traffic, and sessions, history and logins stay on the machin
 
 ## 46. Open source
 
-OpenFolk is open source under the MIT license. You may use, change and distribute it, also in your own products.
-There is no account with us and no subscription to us, and your chats stay on your own machines.
+OpenFolk is open source under the AGPL (GNU Affero General Public License, version 3). You may use, change and pass
+it on, for yourself and for your customers; whoever passes on a changed version or offers it to others as a service
+shares those changes under the same license. What your bots build, and the agent packages, skills and tools you add,
+stay yours and are not touched by it. If you run it yourself there is no account with us and no subscription to us,
+and your chats stay on your own machines.
 
 The code is on GitHub at [OpenFolk/OpenFolk](https://github.com/OpenFolk/OpenFolk). Bugs, ideas and contributions are
 welcome there.
+
+## 47. Agent packages
+
+A bot you built can go to someone else as a package: a git repository with its instructions (`AGENTS.md`), its
+skills, its knowledge, its routines and one file, `openfolk-agent.json`, that names its publisher, its license and the
+access data it needs, without their values. "Write as package" on the bot's page puts that file into its folder;
+publishing is a commit and a tag such as `v1.0.0`.
+
+Installing works the other way round: "Install from a package…" in the new-bot page takes the repository's address
+(and a token for a private one). Before anything is installed you see what the package brings and may do: its working
+instructions word for word, its routines, skills, tool servers and the files that would act on their own. Nothing of
+it runs while it is fetched or installed. Routines come paused, tool servers only those you tick, access data goes
+into your vault for this bot alone, and a package from a source none of your bots uses asks before every change.
+
+A newer version shows at the bot with what it changes; it is taken over only when you say so.

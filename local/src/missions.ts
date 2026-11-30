@@ -10,10 +10,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseCron } from './cron.ts';
 import { t } from './i18n.ts';
+import { loadSettings } from './settings.ts';
 import { accountPath, PRIVATE, readJson, setTombstone, writeJson } from './store.ts';
 import {
     MISSION_AUTONOMY, MISSION_PRIORITIES, MISSION_RISK_LEVELS,
-    type Mission, type MissionApprovalRule, type MissionAutonomy, type MissionEvent, type MissionInput, type MissionMetrics, type MissionStatus,
+    type Mission, type MissionApprovalRule, type MissionAutonomy, type MissionEvent, type MissionInput, type MissionMcpServer, type MissionMetrics, type MissionStatus,
 } from '../../shared/protocol.ts';
 
 const FILE = 'missions.json';
@@ -26,9 +27,13 @@ export const LIMITS = { text: 4000, short: 200, list: 30, tasks: 200, results: 5
 /** The rules a mission starts with when the user names none: the backend enforces 'delegate' and 'status'. */
 export const DEFAULT_RULES: MissionApprovalRule[] = [
     { kind: 'delegate', label: 'Delegating a task', upTo: 1 },
-    { kind: 'external', label: 'Anything with an effect outside the project (mail, posts, purchases, orders)', upTo: 2 },
+    // A free account at a provider is the team's way to data and APIs; only the assisted level asks for each one
+    { kind: 'signup', label: 'Creating a free account elsewhere, without payment data', upTo: 1 },
+    { kind: 'external', label: 'Anything with an effect outside the project (mail, posts, orders)', upTo: 2 },
     { kind: 'money', label: 'Spending or moving money', upTo: 3 },
     { kind: 'status', label: 'Completing, failing or cancelling the mission', upTo: 3 },
+    { kind: 'team', label: 'Adding a bot to the team', upTo: 2 },
+    { kind: 'tools', label: 'Adding an MCP tool server to the project', upTo: 2 },
     { kind: 'limit', label: 'Changing a guardrail or a budget', upTo: 4 },
 ];
 
@@ -172,6 +177,19 @@ export function checkCadence(cron: string): string {
 }
 
 /** The fields of MissionInput the user sets, cleaned; throws with a message for the user. */
+/** The registration profile as the user typed it, cleaned; undefined = the app did not send it (keep the stored one). */
+export function cleanProfile(input: unknown): Record<string, string> | undefined {
+    if (input === undefined || input === null) return undefined;
+    const out: Record<string, string> = {};
+    if (typeof input !== 'object') return out;
+    for (const [k, v] of Object.entries(input as Record<string, unknown>).slice(0, LIMITS.guardrails)) {
+        const key = clip(k, 60);
+        const value = clip(v, 500);
+        if (key && value) out[key] = value;
+    }
+    return out;
+}
+
 export function cleanInput(input: MissionInput): Omit<MissionInput, 'team' | 'milestones' | 'folder' | 'id'> {
     const name = clip(input.name, 80);
     if (!name) throw new Error(t('missions.nameMissing'));
@@ -208,15 +226,95 @@ export function cleanInput(input: MissionInput): Omit<MissionInput, 'team' | 'mi
 // ------------------------------------------------------------------ The project's two files
 
 export const GUARDRAIL_FILE = '.openfolk/mission.json';
+export const MCP_FILE = '.mcp.json';
+
+/** The MCP servers of the project (`.mcp.json`), by name. */
+export function mcpServers(folder: string): string[] {
+    try {
+        const f = JSON.parse(fs.readFileSync(path.join(folder, MCP_FILE), 'utf8')) as { mcpServers?: Record<string, unknown> } | null;
+        return Object.keys(f?.mcpServers ?? {});
+    } catch {
+        return [];
+    }
+}
+
+/**
+ * Writes a server into the project's `.mcp.json` (or takes it out). The sessions of the team read that file as project
+ * settings and need the project's servers approved (`enableAllProjectMcpServers` in `.claude/settings.json`), which is
+ * set here once; the team's sessions start with the server after their current turn.
+ */
+export function writeMcpServer(folder: string, s: MissionMcpServer): void {
+    const file = path.join(folder, MCP_FILE);
+    let f: { mcpServers?: Record<string, unknown> } = {};
+    try {
+        const read = JSON.parse(fs.readFileSync(file, 'utf8')) as unknown;
+        if (read && typeof read === 'object') f = read as typeof f;
+    } catch { /* none yet */ }
+    const servers = { ...f.mcpServers };
+    if (s.remove) delete servers[s.name];
+    else servers[s.name] = s.url ? { type: s.type ?? 'http', url: s.url } : { command: s.command, ...(s.args?.length ? { args: s.args } : {}), ...(s.env ? { env: s.env } : {}) };
+    fs.writeFileSync(file, JSON.stringify({ ...f, mcpServers: servers }, null, 2) + '\n');
+    const settingsFile = path.join(folder, '.claude', 'settings.json');
+    let settings: Record<string, unknown> = {};
+    try {
+        const read = JSON.parse(fs.readFileSync(settingsFile, 'utf8')) as unknown;
+        if (read && typeof read === 'object') settings = read as Record<string, unknown>;
+    } catch { /* none yet */ }
+    if (settings.enableAllProjectMcpServers !== true) {
+        fs.mkdirSync(path.dirname(settingsFile), { recursive: true });
+        fs.writeFileSync(settingsFile, JSON.stringify({ ...settings, enableAllProjectMcpServers: true }, null, 2) + '\n');
+    }
+}
 export const METRICS_FILE = '.openfolk/metrics.json';
+
+/**
+ * The identity the team may use: the mission's own fields over the account's profile (Settings › Registration), so a
+ * field the user adds there later reaches missions that kept their own copy. Empty when the mission does not allow it.
+ */
+export function missionProfile(m: Mission): Record<string, string> {
+    return m.useProfile ? { ...loadSettings().registrationProfile, ...m.profile } : {};
+}
 
 /** What the project reads: everything that limits it, nothing of the log. */
 export function guardrailContent(m: Mission): Record<string, unknown> {
     return {
         mission: m.id, name: m.name, status: m.status, killSwitch: m.killSwitch, autonomy: m.autonomy,
         guardrails: m.guardrails, approvalRules: m.approvalRules.map((r) => ({ kind: r.kind, needsApproval: m.autonomy <= r.upTo })),
+        profile: missionProfile(m), useProfile: !!m.useProfile, profilePurpose: m.useProfile ? m.profilePurpose ?? '' : '',
         money: m.budget.money ?? null, note: 'Written by OpenFolk. Changes here are undone; the user changes these values in Mission Control.',
     };
+}
+
+export const TMP_DIR = '.openfolk/tmp';
+
+/**
+ * The mission's folder for scratch files, made on demand and kept out of git. A team bot's engine gets it as TEMP, TMP
+ * and TMPDIR, so a script it writes for a one-off patch or a download lands inside the project instead of the system's
+ * temp folder, which lies outside every bot folder and asks for approval on every write.
+ */
+export function missionTmp(m: Pick<Mission, 'folder'>): string | null {
+    if (!m.folder || !fs.existsSync(m.folder)) return null;
+    const dir = path.join(m.folder, TMP_DIR);
+    try {
+        fs.mkdirSync(dir, { recursive: true });
+        const ignore = path.join(m.folder, '.openfolk', '.gitignore');
+        if (!fs.existsSync(ignore)) fs.writeFileSync(ignore, 'tmp/\n');
+    } catch {
+        return null;
+    }
+    return dir;
+}
+
+/**
+ * TEMP, TMP and TMPDIR for a bot in a mission's team (none outside): its own folder's mission first, as that one's
+ * writes need no approval; otherwise its first mission.
+ */
+export function missionTempEnv(botId: string, folder: string): Record<string, string> {
+    const mine = loadMissions().filter((m) => !TERMINAL.has(m.status) && (m.supervisor === botId || m.team.some((x) => x.botId === botId)));
+    const norm = (f: string) => path.resolve(f).toLowerCase();
+    const m = mine.find((x) => x.folder && norm(x.folder) === norm(folder)) ?? mine[0];
+    const dir = m ? missionTmp(m) : null;
+    return dir ? { TEMP: dir, TMP: dir, TMPDIR: dir } : {};
 }
 
 /** Writes the guardrails into the project; false when the folder is not there (another machine, removed). */

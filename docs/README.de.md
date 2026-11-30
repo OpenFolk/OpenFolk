@@ -18,8 +18,8 @@ OpenFolk ersetzt keine IDE und baut auf keiner auf: Am Schreibtisch arbeitest du
 Terminal. OpenFolk ist eine eigene Web-App, mit der du dieselben Agenten weiterführst, wenn du nicht am Rechner sitzt,
 und die dir einen Chat auf Wunsch wieder an die IDE übergibt.
 
-Standardmäßig laufen die Bots über das **Claude Agent SDK** (Claude Code). Ein Bot oder eine einzelne
-Unterhaltung kann auch **OpenAI Codex** nutzen oder über das Agent Client Protocol (ACP) **Cursor**,
+Standardmäßig laufen die Bots über das **Claude Agent SDK** (Claude Code). Ein Bot oder ein einzelner
+Chat kann auch **OpenAI Codex** nutzen oder über das Agent Client Protocol (ACP) **Cursor**,
 **GitHub Copilot**, **Google Antigravity** oder **OpenCode**. Die Oberfläche gibt es auf **Englisch und Deutsch**; deutsche
 Browser bekommen automatisch Deutsch, umstellen lässt es sich in den Einstellungen.
 
@@ -64,21 +64,21 @@ per QR-Code. Alles Weitere steht unter [Loslegen](#loslegen).
 
 ## Funktionen
 
-- **Bots und Vorlagen.** „+“ öffnet eine kurze Seite: Rolle, Name, Ordner und Repository, mehr nicht. Die Vorlagen
+- **Bots und Vorlagen.** „Neuer Bot, Teamchat oder Chat“ am Ende der Chatliste öffnet eine kurze Seite: Rolle, Name, Ordner und Repository, mehr nicht. Die Vorlagen
   (Chief of Staff, Entwickler, Infrastruktur, Social Media, Landingpages, Produkt-Scout, Mail) stehen als Chips unter der
   Rolle; ein Tipp übernimmt die Rolle und, unsichtbar, Arbeitsanweisungen und Freigabe-Stufe der Vorlage. Unter dem Namen
   erscheinen drei Vornamen, die mit der Rolle alliterieren („Andere“ bringt drei weitere); der Rechner zeigt sich nur,
   wenn es eine Wahl gibt. Nach „Anlegen“ öffnet sich der Chat des Bots: Er sieht sich seinen Ordner an, stellt ein paar
   Fragen mit Optionen, füllt Fachgebiet, Rolle und Arbeitsanweisungen selbst aus (`set_profile`), lässt aus, was schon
   gesetzt ist, und bietet zuletzt ein Profilbild an. Alles Weitere steht in seinen Einstellungen (der Stift auf seiner
-  Seite): Bild, Fachgebiet, Modell, Freigabe-Stufe, Ton, Ordner der Liste, wem er Aufträge geben darf, und die Stimme,
+  Seite): Bild, Fachgebiet, Modell, Freigabe-Stufe, Ton, Bereich der Liste, wem er Aufträge geben darf, und die Stimme,
   die seine Antworten vorliest (ohne Wahl passend zum Namen): männlich oder weiblich und eine eigene Stimme des gerade
   lesenden Anbieters (13 von OpenAI, 30 von Gemini, Piper je Sprache) mit „Anhören“. „KI-Avatar“ öffnet dort ein Set
   fertiger Porträts (gezeichnet, in `webapp/avatars/`), das Bildmodell steht darin als letzter Eintrag; „Vorschlag“
   schlägt Namen (Vorname mit Aufgabenfeld in einem eigenen Feld), Rolle oder ein Profilbild vor; mit einem Gemini- oder
   OpenAI-Schlüssel in den Einstellungen ist der Avatar ein generiertes Foto, sonst ein Porträt aus den Teilen eines Baukastens (`local/src/avatar-kit.ts`; das Modell wählt nur die Teile, nichts wird frei gezeichnet).
   „Bot duplizieren“ auf seiner Seite legt eine Kopie unter neuem Namen auf demselben Rechner an: Profil, Modell,
-  Freigabe-Stufe, Ordner und Bild, dazu seine Routinen pausiert; Verlauf, Wissen und Unterhaltungen bleiben beim
+  Freigabe-Stufe, Ordner und Bild, dazu seine Routinen pausiert; Verlauf, Wissen und weitere Chats bleiben beim
   Original. Das Feld „Ordner“ ist ein Textfeld: Der Ordner muss auf dem Rechner des Bots schon existieren und unter dessen freigegebenen Ordnern
   liegen (siehe „Freigegebene Ordner“ unter Dauerbetrieb), sonst lehnt das Backend ihn mit dem Grund ab. Statt eines
   Ordners nimmt das Feld die Adresse eines Git-Repositorys; dann klont das Backend es beim Speichern in den Ordner für
@@ -91,21 +91,29 @@ per QR-Code. Alles Weitere steht unter [Loslegen](#loslegen).
   Shell-Befehls wird einzeln geprüft), *bei jeder Änderung* oder *nie*. *Riskant* ist ein sorgfältiger Filter, keine
   Mauer: Ein Skript, das der Bot schreibt und dann ausführt, wird nicht durchleuchtet. Wer jeden Befehl bestätigen
   will, nimmt *bei jeder Änderung*. `.env`-Dateien und Schlüssel bekommen lesende Werkzeuge in keiner Stufe. Die Karte
-  bietet Freigeben, Immer erlauben (für die Session), Immer für diesen Bot (externe MCP-Werkzeuge; der Bot-Editor
-  listet sie und nimmt sie wieder weg) und Ablehnen mit Begründung. Ohne Antwort wird nach 30 Minuten abgelehnt; die Karte bleibt als abgelaufen im Chat stehen.
+  bietet Freigeben, Immer erlauben (für die Session), Immer für diesen Bot (externe MCP-Werkzeuge; die Einstellungen auf der Bot-Seite
+  listen sie und nehmen sie wieder weg) und Ablehnen mit Begründung. Ohne Antwort wird nach 30 Minuten abgelehnt; die Karte bleibt als abgelaufen im Chat stehen.
   Eine neue Nachricht im Chat statt einer Antwort schließt die offenen Karten des Bots: Nichts von dem Gefragten
   passiert, die Nachricht ist seine nächste Anweisung (nicht in Gruppen).
 - **Connectoren.** Die Dienste, die im claude.ai-Konto von Claude Code verbunden sind (Gmail, Drive usw.), bleiben
   den Bots verschlossen, bis die Maschinen-Einstellungen sie zulassen („Connectoren“). Selbst eingerichtete
   MCP-Server (`.mcp.json`, `claude mcp add`) betrifft das nicht.
-- **Rückfragen** eines Bots mit Optionen erscheinen als Karte mit Knöpfen und Freitext.
+- **Rückfragen** eines Bots mit Optionen erscheinen als Karte mit Knöpfen und Freitext; das Mikrofon neben
+  dem Feld spricht die eigene Antwort ein (der Text kommt vom Rechner ins Feld).
 - **Push-Benachrichtigungen** je Art (Bot fertig, Routine fertig, Freigabe/Rückfrage, Rechner wach, Abo-Limit, Nachricht einer Person, Übergabe)
   aus, leise, normal oder hoch, für alle Geräte; einzelne Bots und Gruppen schaltet man auf ihrer Seite oder im Menü der Liste stumm.
   Solange du einen Computer benutzt (Desktop-App oder Browser auf breitem Bildschirm, sichtbar, Eingabe in den letzten
   zwei Minuten), bleibt das Handy still: keine Antworten, Routine-Ergebnisse oder Nachrichten, und Freigaben, Rückfragen
   und Übergaben erst nach drei Minuten, wenn bis dahin niemand den Chat geöffnet oder geantwortet hat; „Rechner wach“
   und Limits kommen wie immer. „Auf diesem Gerät immer benachrichtigen“ in den Benachrichtigungen des Handys schaltet
-  das für dieses Handy ab. Browser
+  das für dieses Handy ab. Jede Benachrichtigung landet außerdem auf der Seite „Meldungen“ hinter der Glocke in der
+  Tab-Leiste, ob ein Gerät sie bekam oder nicht: die ungelesenen der letzten Woche, ihre Zahl als Badge der Glocke;
+  der Push eines Tasks ist eine davon und führt zu seinem Chat. Das
+  Listen-Icon im Chat-Kopf zeigt nur die offenen Punkte des Bots dieses Chats und darunter die `tasks.md` seines
+  Ordners in ihren Blöcken; eine neue Aufgabe, „Erledigt“ oder Verschieben geht als Auftrag an den Bot (Chat
+  „Aufgaben“), der es im Format der Datei einträgt; der Knopf hinter einer Aufgabe übergibt sie dem Bot zur Umsetzung
+  in einem neuen Chat.
+  Einen Chat öffnen liest seine Mitteilungen; eine Art auf „aus“ erzeugt keine. Browser
   bekommen Web Push (Ende-zu-Ende-verschlüsselt), die Mobile-Apps APNs bzw. FCM; dort sehen Apple und Google den
   Inhalt, deshalb zeigt eine App-Benachrichtigung standardmäßig nur den Titel (einstellbar in den Einstellungen).
 - **Nachrichten während der Arbeit:** Bei Claude geht eine Nachricht (getippt oder gesprochen) in den laufenden Auftrag,
@@ -123,32 +131,56 @@ per QR-Code. Alles Weitere steht unter [Loslegen](#loslegen).
   einige eingebaute wie `/compact` und `/context`. Claude Code führt sie aus wie im Terminal. Eine Nachricht, die mit
   `/name` beginnt, geht unverändert an den Bot, ohne Zitat oder Gruppenhinweis davor; das wirkt auch in Gruppen und
   Routinen. Codex und die anderen Engines bekommen keine Liste.
-- **Gruppenchats** mit `@id` und `@all`; Bots können sich per @ weiterreichen.
-- **Ordner** in der Chatliste: „+“ → „Neuer Ordner“; ein Bot oder eine Gruppe kommt über das Menü („Ordner“) oder
-  die Einstellungen hinein. Ein Tipp auf die Überschrift klappt den Ordner ein, langes Drücken benennt ihn um, verschiebt ihn
-  (nach oben, nach unten) oder löscht ihn. Mit der Maus zieht man einen Bot oder eine Gruppe auf die Überschrift eines
-  Ordners (auf „Ohne Ordner“, um ihn herauszunehmen) und einen Ordner auf einen anderen, um seinen Platz zu tauschen. Laufende Bots und ungelesene Antworten stehen derweil oben, egal in welchem Ordner.
-  Auf Wunsch sortiert ein Bot die Liste selbst mit `set_folder` (Bots und Gruppen nach Id oder Name, ein neuer Ordner
-  wird angelegt) und zeigt sie mit `list_folders`; sein Chat sagt, was er verschoben hat.
+- **Teamchats:** „Neuer Bot, Teamchat oder Chat“ → „Neuer Teamchat“: mehrere Bots in einem Chat, mit `@id` und `@all`; Bots können sich per @
+  weiterreichen.
+- **Bereiche** in der Chatliste: „Neuer Bot, Teamchat oder Chat“ → „Neuer Bereich“ legt eine Überschrift an, die Bots und Teamchats in der Liste
+  sortiert (kein Ordner auf der Platte; das ist der Arbeitsordner des Bots); ein Bot oder Teamchat kommt über das Menü
+  („Bereich“) oder die Einstellungen hinein. Ein Tipp auf die Überschrift klappt den Bereich zu, langes Drücken benennt
+  ihn um, verschiebt ihn (nach oben, nach unten) oder löscht ihn. Mit der Maus zieht man einen Bot oder Teamchat auf die
+  Überschrift eines Bereichs (auf „Ohne Bereich“, um ihn herauszunehmen) und einen Bereich auf einen anderen, um seinen
+  Platz zu tauschen. Laufende Bots und ungelesene Antworten stehen derweil oben, egal in welchem Bereich, außer der
+  Bereich hält seine Bots („Bots bleiben im Bereich“ in seinem Menü). Auf Wunsch sortiert ein Bot die Liste selbst mit
+  `set_folder` (Bots und Teamchats nach Id oder Name, ein neuer Bereich wird angelegt) und zeigt sie mit
+  `list_folders`; sein Chat sagt, was er verschoben hat.
 - **Bot an Bot** über die Werkzeuge `message_bot`, `list_bots` und `list_conversations`: Ein Bot gibt einem anderen
-  Bot oder einer bestimmten Unterhaltung einen Auftrag (auch einer eigenen, etwa vom Brainstorming zum Coden), auch auf
-  einem anderen Rechner. Das Ergebnis kommt von selbst in die auftraggebende Unterhaltung zurück, egal wie lange es
-  dauert; der Bot dort macht damit weiter, und du bekommst eine Benachrichtigung. Eine Leiste über dem Eingabefeld zeigt,
+  Bot oder einem bestimmten Chat einen Auftrag (auch einem eigenen, etwa vom Brainstorming zum Coden), auch auf
+  einem anderen Rechner. Das Ergebnis kommt von selbst in den auftraggebenden Chat zurück, egal wie lange es
+  dauert; der Bot dort macht damit weiter, und du bekommst eine Benachrichtigung. Die Antwort nennt Bot und
+  Chat, die geantwortet haben, und zitiert den Auftrag; ein Tipp öffnet diesen Chat. Eine Leiste über dem Eingabefeld zeigt,
   auf wen der Chat seit wann wartet, mit „Nicht mehr warten“ und „Auftrag abbrechen“. Offene Aufträge überstehen einen
   Neustart, Schleifen werden abgelehnt. Welche Bots einer erreicht, steht in seinen Einstellungen unter „Kann Aufträge
-  geben an“ (alle, ausgewählte oder keinen, jeweils mit allen Unterhaltungen).
+  geben an“ (alle, ausgewählte oder keinen, jeweils mit allen ihren Chats).
 - **Missionen:** Der Tab „Missionen“ (Mission Control) gibt einem Team aus Bots ein langfristiges Ziel, das es
   selbstständig verfolgt. Der Builder macht aus einem Ziel in eigenen Worten einen Vorschlag (Erfolgs- und
   Abbruchkriterien, Team mit Porträts und einem Supervisor, Meilensteine, Risiken, Autonomie, Freigaberegeln, Budget,
   Leitplanken, Zeitplan), den du bearbeitest, bevor etwas angelegt wird. Der Supervisor führt die Mission in Zyklen, je
   ein Durchlauf in seinem Missions-Chat: Er plant Aufgaben, gibt sie als Aufträge ans Team, prüft Ergebnisse und
   protokolliert Entscheidungen mit Grund und Daten. Ein Ergebnis, deine Entscheidung, eine Meldung aus dem Team oder der
-  Zeitplan startet den nächsten Zyklus. Vier Autonomiestufen legen fest, was dich vorher fragt; Budget, Autonomie,
+  Zeitplan startet den nächsten Zyklus. Vier Autonomiestufen legen fest, was dich vorher fragt, und ab Stufe 3 arbeiten die Bots des Teams an Missionsaufgaben
+  ohne die Freigabe-Karten ihrer eigenen Stufe (Geheimnisse und die Leitplanken-Datei bleiben verwehrt); Budget, Autonomie,
   Regeln und Leitplanken ändern sich nur in der App, nie über einen Bot. Ein Zyklus je Mission zur Zeit, zwei Minuten
   Abstand, Budgetprüfung vor jedem, drei Fehlschläge blockieren, der Notaus stoppt Zyklen und Aufträge bis zum
   Fortsetzen. OpenFolk kennt kein Fachgebiet: Das Projekt liest seine Grenzen aus `.openfolk/mission.json` und meldet
-  Zahlen in `.openfolk/metrics.json`, die die Missionsseite als Kacheln, Kurven und Tabellen zeigt.
-- **Chats mit Personen:** „+“ → „Person“ öffnet einen Chat mit jemandem auf demselben Relay, einem Teammitglied oder
+  Zahlen in `.openfolk/metrics.json`, die die Missionsseite als Kacheln, Kurven und Tabellen zeigt. Tresor-Einträge
+  an einer Mission bekommt jedes Teammitglied als Umgebungsvariable; was das Team selbst besorgt (Konten, Postfächer,
+  API-Schlüssel), legt es mit `vault_store` in den Tresor, nie in einen Chat. Bei Registrierungen gibt es nur das
+  Registrierungsprofil der Mission an (die geschäftliche Identität, die du unter Einstellungen › Registrierung
+  einträgst oder ein Bot auf deinen Wunsch mit `set_settings` setzt); Privatdaten, Ausweis und
+  Zahlung bleiben dein Schritt. Den Rahmen selbst kann das Team nicht ändern, nur vorschlagen: Ein Befund, dass ein
+  Kriterium unerreichbar oder eine Grenze zu eng ist, kommt als Karte zu dir, und „Erlauben“ übernimmt die Änderung.
+  Innerhalb des Rahmens wächst und rüstet sich das Team selbst: Der Supervisor nimmt Bots auf (`mission_add_member`),
+  jedes Mitglied hängt MCP-Werkzeug-Server ins Projekt (`mission_add_tool`), beides bis Autonomiestufe 2 mit Rückfrage.
+- **Online stellen:** Einstellungen › „Hosting“ hält die Orte, an die Bots etwas stellen dürfen: Hetzner Cloud, ein
+  Coolify, GitHub oder Forgejo, Hetzner DNS oder Cloudflare, All-Inkl, mit Grenzen je Ziel: kostenpflichtige
+  Bestellungen nie, jedes Mal fragen oder frei bis zu einem Monatsbudget, und ob Löschen fragt. Der Token bleibt bei
+  OpenFolk; ein Bot erreicht den Anbieter nur über die Schleuse auf seinem Rechner (`OPENFOLK_HOSTING_<NAME>_URL` als
+  API-Adresse, ohne Token), die den Token einsetzt, den Preis ausrechnet, dich vor allem, was kostet oder löscht, auf
+  einer Karte im Chat fragt und protokolliert, was sie bestellt hat: Das Budget zählt nur Bestellungen über OpenFolk.
+  Ein Bot ist der **Cloud-Agent** des Kontos (einer deiner Bots oder ein neuer von OpenFolk); er bekommt die
+  Hosting-Skills (Hetzner-Server mit Coolify, App aus einem Git-Repository, DNS-Eintrag oder `sslip.io`, Health-Check)
+  in seinen Ordner, die anderen Bots geben ihm Aufträge wie „stell <Repo> online“. Der erste Durchlauf dauert 15 bis
+  25 Minuten und endet mit einer Ergebnis-Karte und einem Link, der 200 antwortet.
+- **Chats mit Personen:** „Neuer Bot, Teamchat oder Chat“ → „Person“ öffnet einen Chat mit jemandem auf demselben Relay, einem Teammitglied oder
   einem Kunden (siehe Konten). Texte, Dateien und Sprachnachrichten gehen hin und her, mit Benachrichtigung, Ungelesen,
   Favorit, Stumm und Suche wie bei jedem Chat. „Gefällt mir“ im ⋯-Menü einer Nachricht der anderen Person setzt ein
   Herz daran, das ihr beide seht; „Gefällt mir nicht mehr“ nimmt es zurück. Ein Bot mit „Übergabe an“ in seinen Einstellungen bekommt das
@@ -165,11 +197,18 @@ per QR-Code. Alles Weitere steht unter [Loslegen](#loslegen).
   Einstellungen › Über) ist der zweite Weg.
 - **Dateien** anhängen, einfügen oder hineinziehen; Bots schicken Dateien mit `send_file`. Bilder
   stehen direkt im Chat (auch die eines Bots, vom Rechner geholt) und öffnen sich mit einem Tipp groß; Videos (MP4,
-  WebM, MOV) laufen in der App. Bis 20 MB je Datei, Ende-zu-Ende verschlüsselt über das Relay. Auf Wunsch setzt ein Bot
+  WebM, MOV) laufen in der App. Bis 20 MB je Datei, Ende-zu-Ende verschlüsselt über das Relay. Das
+  Ordner-Icon im Kopf eines Bot-Chats zeigt seinen Arbeitsordner als Baum (auf dem Handy eine Seite, auf dem Tablet ein
+  Panel, auf breiten Bildschirmen eine Spalte neben dem Chat); eine Datei öffnet sich im Hauptbereich, Text und
+  Markdown werden dort bearbeitet und speichern sich selbst, das Zeilenmenü legt an, benennt um, löscht und lädt hoch.
+  Hat der Bot die Datei inzwischen geändert, fragt die App, bevor sie überschreibt. Auf Wunsch setzt ein Bot
   mit `set_avatar` sein eigenes Profilbild aus einem Bild in seinem Ordner (PNG, JPEG, WebP oder GIF bis 300 KB) oder
   erzeugt eines mit `make_avatar` wie „KI-Avatar“ im Editor (Foto mit dem Schlüssel des Bildmodells, sonst gezeichnet);
   sein Chat sagt es, der Editor setzt ein anderes zurück.
 - **Wissen:** Bots sammeln Fakten mit `remember_fact` und verwandten Werkzeugen, je Bot, Ordner, Gruppe oder für alle.
+  Die Fakten eines Ordners liegen im Ordner selbst, je eine Markdown-Datei unter `.openfolk/knowledge/` mit einer
+  `INDEX.md`: Jede Engine und jedes Werkzeug kann sie lesen, und Git trägt sie zwischen Rechnern; ob sie committet
+  werden, entscheidest du.
   Mit `search_history` und `read_history` durchsuchen sie außerdem den Verlauf aller Chats auf ihrem Rechner (ohne
   Werkzeugausgaben) und beantworten so Fragen nach früheren Entscheidungen. Weiteres Wissen (Wiki, Notion,
   Confluence) kommt über die MCP-Server, die du anbindest.
@@ -186,11 +225,11 @@ per QR-Code. Alles Weitere steht unter [Loslegen](#loslegen).
   Aufnahme geht nach einer Sprechpause von selbst raus, der verstandene Text und die Arbeit des Bots sind zu sehen,
   die Antwort wird Satz für Satz vorgelesen, während der Bot noch schreibt (ein Codeblock, sobald er geschlossen ist) und das Mikrofon geht wieder auf. Ein
   Tipp auf das Bild sendet sofort oder stoppt die Stimme; der Bot wird gebeten, kurz und gesprochen zu antworten.
-  In der App läuft der Dialog in der Unterhaltung „Sprachdialog“ des Bots auf einem schnellen Modell (Sonnet) mit
+  In der App läuft der Dialog im Chat „Sprachdialog“ des Bots auf einem schnellen Modell (Sonnet) mit
   frischem Kontext: Die erste Nachricht bekommt die letzten Nachrichten des Hauptchats, schwere Arbeit (Code, längere
   Recherchen, frühere Entscheidungen, „denk gründlich nach“) geht an den Hauptchat auf dem eigenen Modell des Bots mit
   seinem ganzen Kontext, und am Ende geht, was gesagt wurde, mit der nächsten Nachricht an den Hauptchat. „Sprachdialog
-  auf einem schnellen Modell“ im Bot-Editor schaltet das je Bot ab; Bots auf einer anderen Engine als Claude sprechen
+  auf einem schnellen Modell“ in den Einstellungen auf der Bot-Seite schaltet das je Bot ab; Bots auf einer anderen Engine als Claude sprechen
   wie bisher in ihrem Chat.
   Die Seite hält den Bildschirm an, wo der Browser das erlaubt; im Hintergrund pausiert sie und liest eine wartende
   Antwort, sobald du zurück bist. Nur in Bot-Chats, und Sprachnachrichten müssen auf dem Rechner des Bots
@@ -199,18 +238,22 @@ per QR-Code. Alles Weitere steht unter [Loslegen](#loslegen).
   ChatGPT: `gpt-realtime-2.1` von OpenAI (oder das günstigere mini) hört zu, erkennt das Satzende und lässt sich
   unterbrechen; es gibt jede Bitte an den Bot weiter und spricht dessen Antwort. Deine Stimme geht dann an OpenAI und
   kostet einige Cent pro Minute; der Schlüssel bleibt auf dem Rechner, der die Verbindung öffnet.
-- **Weiterleiten.** „Weiterleiten“ im ⋯-Menü einer Nachricht gibt sie an einen anderen Bot, eine Unterhaltung, eine
+- **Weiterleiten.** „Weiterleiten“ im ⋯-Menü einer Nachricht gibt sie an einen anderen Bot, einen Chat, eine
   Gruppe oder eine Person: Der gewählte Chat öffnet sich mit der Nachricht über dem Eingabefeld, du ergänzt ein paar
   Worte oder keine und schickst sie ab. Der Bot bekommt die ganze Nachricht und ihre Herkunft. Im Chat zeigt die
   Weiterleitung ein paar Zeilen; ein Tipp klappt den ganzen Text auf, die Zeile „aus …“ darunter führt in den Chat,
   aus dem sie kam.
 - **Gelesen-Stand, Favoriten und fixierte Nachrichten** gelten auf allen Geräten und Rechnern.
-- **Spalten auf breiten Bildschirmen:** Strg-Klick (oder die mittlere Maustaste) öffnet einen Chat in einer eigenen
-  Spalte daneben, so viele wie Platz haben; „+“ am rechten Rand fügt eine leere hinzu. Mit der Maus lässt sich ein
-  Chat auch aus der Liste auf eine Spalte oder auf „+“ ziehen. Die Bot-Info dockt als eigene
-  Spalte an. Handy und Laptop bleiben bei einem Chat.
+- **Spalte neben dem Chat auf breiten Bildschirmen:** Ab etwa 1320 px öffnen sich die Seite des Bots, sein
+  Ordnerbaum, seine Tasks und seine offenen Änderungen als Panel über dem Chat; ein Klick daneben schließt es. Die Stecknadel
+  oben heftet es als Spalte neben dem Chat an, die bleibt, dem Chat folgt, den du öffnest, und über die Reiter oder die
+  Symbole im Kopf des Chats umschaltet; ein zweiter Tipp auf das Symbol klappt sie ein. Schmaler öffnen sich die drei als Panel über dem Chat
+  (Tablet) oder als Seite (Handy). Sein Reiter „Terminal“ (nur Admins) führt Befehle im Ordner des Bots auf seinem
+  Rechner aus: PowerShell unter Windows, sonst die Shell, ein Befehl nach dem anderen ohne Eingabe dorthin, die Ausgabe
+  läuft mit, Tresorwerte geschwärzt; ein `cd` gilt für den nächsten Befehl. Gespeicherte Befehle stehen als Chips über
+  dem Feld, auf allen Geräten des Kontos.
 - **Befehlspalette und Tastenkürzel:** Strg+K (Cmd+K am Mac) öffnet eine Palette über alles: Bots, Gruppen, Personen,
-  Unterhaltungen, Routinen, die Abschnitte der Einstellungen und Aktionen (neuer Bot, neue Gruppe, Einstellungen,
+  Chats, Routinen, die Abschnitte der Einstellungen und Aktionen (neuer Bot, neue Gruppe, Einstellungen,
   Status, ausgeschalteten Rechner wecken), dazu die Nachrichten der letzten vier Wochen („Ältere durchsuchen“ geht
   weiter zurück) und angehängte Dateien nach Namen; ein Treffer öffnet den Chat an der Stelle. Weitere Kürzel: Strg+N
   neuer Bot, Strg+Umschalt+N neue Gruppe, Strg+F im Chat suchen, Strg+1 bis 9 der n-te Chat der Liste, Alt+↑/↓
@@ -224,7 +267,9 @@ per QR-Code. Alles Weitere steht unter [Loslegen](#loslegen).
   mit ihren Bots, Engines und Backend, Wecken und Herunterfahren, Kontingent der Abos mit 5-Stunden- und Wochenfenster, Fable getrennt, und wann jedes
   zurückgesetzt wird) und Einstellungen.
 - **Offene Änderungen** der Git-Repos im Ordner eines Bots, mit Committen und Pushen oder Holen je Repo. Pushen
-  braucht Zugangsdaten, die das Backend ohne Terminal erreicht (siehe „Git-Zugang“ unter Dauerbetrieb).
+  braucht Zugangsdaten, die das Backend ohne Terminal erreicht (siehe „Git-Zugang“ unter Dauerbetrieb). Läuft das
+  Backend mit altem Code, bietet es einen Neustart an, der wartet, bis kein Bot mehr arbeitet; solange er wartet, nennt
+  der Hinweis, worauf, und „Jetzt neu starten“ startet nach einer Rückfrage sofort neu und bricht laufende Aufträge ab.
 - **Repos bleiben aktuell:** Beim Start, nach dem Aufwachen, alle 15 Minuten und nach einem Push aus der App auf
   einem anderen Rechner holt das Backend die Repos seiner Bots und spult saubere vor (nie Merge, Rebase oder Reset,
   nicht während ein Bot darin arbeitet). Was nicht geht, steht mit Grund unter „Offene Änderungen“. Ein Schalter in den
@@ -232,7 +277,7 @@ per QR-Code. Alles Weitere steht unter [Loslegen](#loslegen).
 - **Arbeitsstand beim Rechnerwechsel:** Liegt Arbeit noch nicht auf dem Git-Server (nicht committete Änderungen, neue
   Dateien, nicht gepushte Commits), nimmt der Umzug sie mit. Sie geht verschlüsselt über das Relay,
   ohne Push; der neue Rechner spielt ein, was sauber passt, und legt den Rest unter `.git/openfolk-work/` im Repo ab.
-- **VS Code und Terminal:** Sessions aus VS Code oder dem Terminal mitlesen und als Unterhaltung übernehmen; auf der
+- **VS Code und Terminal:** Sessions aus VS Code oder dem Terminal mitlesen und als Chat übernehmen; auf der
   Seite eines Bots die seines Ordners, über „Sessions am Rechner“ im „+“-Menü die aller Ordner jedes wachen Rechners,
   neueste zuerst („Hier weitermachen“ nimmt dort den Bot, in dessen Ordner die Session liegt). Codex-Threads aus der
   VS-Code-Erweiterung und der CLI stehen mit darin; weitergemacht wird mit Codex, und das braucht die ChatGPT-Anmeldung.
@@ -259,7 +304,10 @@ per QR-Code. Alles Weitere steht unter [Loslegen](#loslegen).
   Vorlesen von Antworten (mit einem dieser Schlüssel eine Stimme
   von OpenAI oder Gemini, sonst der Rechner des Bots, wenn dort Sprachnachrichten eingerichtet sind, sonst die des
   Geräts; bei einer Cloud-Stimme geht der Text an diesen Anbieter), Sprache der Sprachnachrichten,
-  was App-Benachrichtigungen zeigen, Repos aktuell halten. Je Rechner (nur Hauptkonto): die KI-Anbieter, die dort laufen, jeder über sein Abo oder einen Schlüssel,
+  was App-Benachrichtigungen zeigen, Repos aktuell halten und der Erklärmodus (Standard aus: eingeschaltet sagt jeder
+  Bot vor einer Änderung in zwei, drei Sätzen in Alltagssprache, was er vorhat und warum, danach, was anders ist und
+  wie man es prüft, und erklärt Fachbegriffe beim ersten Mal; er arbeitet weiter selbstständig; die Erklärungen stehen getrennt vom Chat
+  hinter einem Knopf im Chat-Kopf). Je Rechner (nur Hauptkonto): die KI-Anbieter, die dort laufen, jeder über sein Abo oder einen Schlüssel (als „Coding-Agenten“ zuerst im obersten Block „KI-Dienste“),
   Herunterfahren mit Countdown und Verhalten
   nach Weck-Routinen, Autologin, „In der IDE / im Terminal öffnen“, Sprachmodell. Ein Browser erfährt nur, ob ein
   Schlüssel hinterlegt ist; zu den anderen Rechnern reisen Schlüssel nur Ende-zu-Ende-verschlüsselt. Was Befehle
@@ -623,6 +671,17 @@ Was der Betreiber des Relays kann und was nicht, mit Ende-zu-Ende-Verschlüsselu
   fragt ein Befehl, der die ganze Umgebung ausgibt (`printenv`, `env`, `Get-ChildItem Env:`), vorher nach. Grenzen: Die
   eigenen Transkripte der Engines in ihren Konfigurationsordnern behalten rohe Werkzeugausgaben, und ein Wert, der
   über zwei gestreamte Stücke verteilt ankommt, steht im Live-Text, bis die fertige Antwort ihn ersetzt.
+- **Der Tresor eines Ordners:** Jeder Bot-Ordner hat einen eigenen Tresor, die `.env` im Ordner. Eine Kopie davon gibt
+  es nirgends: Der Tab „Tresor“ in der Spalte neben dem Chat, Einstellungen › „Tresor“ › „Ordner“ oder ein Tipp auf die
+  `.env` im Ordnerbaum zeigt die Datei so,
+  wie der Rechner des Ordners sie gerade liest, und eine Änderung steht sofort in der Datei, Zeile für Zeile, die
+  übrigen Zeilen unberührt. Die erste Variable legt die Datei an; in einem Git-Repository kommt `.env` vorher in die
+  `.gitignore`. Die Bots im Ordner bekommen die Variablen als Umgebungsvariablen (sie schlagen einen Tresor-Eintrag
+  gleichen Namens; Anmeldenamen der Engines bleiben nur in der Datei), die geheimen werden geschwärzt wie die des
+  Tresors. Geheim ist eine Variable nach ihrem Namen (`…TOKEN`, `…PASSWORD`, `…KEY` …), umschaltbar; Host und Port
+  bleiben lesbar. Ein Bot schreibt mit `vault_add` und `place: "folder"` dorthin. Eine `.env` aus einem
+  Passwort-Manager (daneben eine `.env.tpl`) ist markiert: Eine Änderung in der App kommt dort nicht an, und der
+  nächste Abgleich überschreibt die Datei. Die Datei ist nicht verschlüsselt und reist nicht zwischen Rechnern.
 - **Dateien:** Die App bekommt Dateien nur aus den Bot-Ordnern und den Uploads, nie Geheimnisse (`.env`,
   Schlüssel), die Daten des Backends oder die Punktordner im Benutzerordner. Bots lesen `.env` und Schlüssel nicht.
 - **Push an die Mobile-Apps** ist nicht Ende-zu-Ende-verschlüsselt: Apple und Google sehen den Titel (er nennt
@@ -652,9 +711,19 @@ Nutzer stehen deutsch und englisch in den Wörterbüchern.
 
 Copyright (C) 2026 Flowdesk GmbH.
 
-OpenFolk steht unter der [MIT-Lizenz](../LICENSE). Nutzen, kopieren, ändern und weitergeben ist erlaubt, auch in
-geschlossenen Produkten und gehosteten Diensten, solange Copyright-Hinweis und Lizenztext dabei bleiben. Ohne jede
-Gewährleistung.
+Ab Version 1.0.0 steht OpenFolk unter der [GNU Affero General Public License, Version 3](../LICENSE)
+(AGPL-3.0-only). Nutzen, untersuchen, ändern und weitergeben ist erlaubt, für dich, deine Firma und deine Kunden,
+auch gegen Geld. Wer es weitergibt oder eine selbst geänderte Fassung anderen über ein Netz zur Nutzung anbietet, gibt
+ihnen den Quelltext dieser Fassung unter derselben Lizenz. Ohne jede Gewährleistung.
 
-**Beiträge** stehen unter derselben MIT-Lizenz; eine eigene Vereinbarung braucht es nicht. Details in
+OpenFolk für andere zu hosten bleibt erlaubt, auch in geänderter Fassung: Dann bietest du den Nutzern dieses Dienstes
+den Quelltext an. Die Einzelheiten stehen in [LICENSING.md](../LICENSING.md) (englisch): Eigenständige Werke, die nur
+die Schnittstellen von OpenFolk nutzen (Agenten-Pakete, Skills, MCP-Server, Programme, die von außen damit sprechen),
+sehen wir nicht als von der AGPL erfasst an; eine zusätzliche Erlaubnis gestattet das Verbinden mit dem Claude Agent
+SDK und der GitHub Copilot CLI; Versionen bis 0.8.x bleiben unter der MIT-Lizenz; das Paketformat steht im eigenen
+Repository unter Apache-2.0; Name und Logo „OpenFolk“ sind Kennzeichen der Flowdesk GmbH und nicht mitlizenziert;
+andere Lizenzbedingungen gibt es auf Anfrage.
+
+**Beiträge** kommen über eine kurze [Beitragsvereinbarung](../CLA.md): Du behältst dein Urheberrecht und erlaubst
+Flowdesk, deinen Beitrag auch unter anderen Bedingungen zu lizenzieren. Details in
 [CONTRIBUTING.md](../CONTRIBUTING.md).

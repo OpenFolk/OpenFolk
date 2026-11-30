@@ -25,11 +25,19 @@ export default async function ({ start, check }) {
 
     await h.push({ type: 'approval', machine: 'desk', approval: { id: 'ap2', chatId: 'dev', botId: 'dev', kind: 'tool', tool: 'mcp__github__list_issues', summary: 'github › list_issues', detail: '', ts: new Date().toISOString(), rememberable: true } });
     await h.wait(200);
-    check('a foreign MCP tool: "Always for this bot" offered', (await buttons()).includes('Always for this bot'), await buttons());
-    await p.locator('.approval', { hasText: 'list_issues' }).locator('button', { hasText: 'Always for this bot' }).click();
+    const mcpButtons = await p.locator('.approval', { hasText: 'list_issues' }).locator('button').allTextContents();
+    check('a foreign MCP tool: "Always for this bot" and the whole server offered, no "Always allow" (which the policy would ignore)',
+        mcpButtons.includes('Always for this bot') && mcpButtons.includes('Always for this bot: all of github') && !mcpButtons.includes('Always allow'), mcpButtons);
+    await p.locator('.approval', { hasText: 'list_issues' }).getByRole('button', { name: 'Always for this bot', exact: true }).click();
     await h.wait(100);
     const reply = h.sent.findLast((f) => f.type === 'approval_reply');
-    check('the answer allows and remembers for the bot', reply?.id === 'ap2' && reply.allow === true && reply.remember === true && !reply.always, reply);
+    check('the answer allows and remembers for the bot', reply?.id === 'ap2' && reply.allow === true && reply.remember === true && !reply.always && !reply.server, reply);
+    await h.push({ type: 'approval', machine: 'desk', approval: { id: 'ap3', chatId: 'dev', botId: 'dev', kind: 'tool', tool: 'mcp__playwright__browser_navigate', summary: 'playwright › browser_navigate', detail: '', ts: new Date().toISOString(), rememberable: true } });
+    await h.wait(200);
+    await p.locator('.approval', { hasText: 'browser_navigate' }).locator('button', { hasText: 'all of playwright' }).click();
+    await h.wait(100);
+    const whole = h.sent.findLast((f) => f.type === 'approval_reply');
+    check('the whole server: remembered with server', whole?.id === 'ap3' && whole.remember === true && whole.server === true, whole);
 
     const edit = async (id) => {
         await p.evaluate((x) => openEditor(bot(x)), id);

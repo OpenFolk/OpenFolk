@@ -29,6 +29,13 @@ export default async function ({ start, check }) {
         state.lastTs['anna~bb22'] = now;
         renderChatList();
     });
+    // The unread dot sits on the ring's corner and keeps the ring round (the list's dot rule once pushed it below)
+    const geo = await p.evaluate(() => {
+        const ring = document.querySelector('.fav-tile[data-chat="anna"] .fav-ring');
+        const dot = ring.querySelector('.dot.new');
+        return { w: ring.offsetWidth, h: ring.offsetHeight, pos: dot && getComputedStyle(dot).position };
+    });
+    check('the unread dot floats on the tile, the ring stays round', geo.pos === 'absolute' && geo.w === geo.h, geo);
     await tap();
     check('a finished conversation with something new: the tap opens it', (await opened()) === 'anna~bb22', await opened());
     await leave();

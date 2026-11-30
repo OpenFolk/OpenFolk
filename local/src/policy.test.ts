@@ -1,7 +1,7 @@
 // Tests for the approval rules:  node local/src/policy.test.ts
 import path from 'node:path';
 
-const { needsApproval, rememberable, secretRead } = await import('./policy.ts');
+const { approvalText, needsApproval, rememberable, serverPattern, secretRead } = await import('./policy.ts');
 const { acpTool } = await import('./acp.ts');
 
 let failures = 0;
@@ -21,6 +21,42 @@ check('Glob for keys refused', !!secretRead('Glob', { pattern: '**/*.pem' }));
 check('templates readable (.env.sample, .env.example)', !secretRead('Read', { file_path: 'C:/x/.env.sample' }) && !secretRead('Read', { file_path: 'C:/x/relay/.env.example' }));
 check('Read README free', !secretRead('Read', { file_path: 'C:/x/README.md' }) && !needsApproval('risky', 'Read', { file_path: 'C:/x/README.md' }, folder).ask);
 check('Grep for the word env free', !secretRead('Grep', { pattern: '\\.env', path: folder }));
+// Shell commands that print a secret are refused the same way, in every level
+for (const level of ['never', 'risky', 'write'] as const) {
+    const d = needsApproval(level, 'Bash', { command: 'cat .env' }, folder);
+    check(`${level}: cat .env refused`, d.deny === true && !d.ask, d);
+}
+const shellRefused = (command: string, tool = 'PowerShell') => !!secretRead(tool, { command });
+check('Get-Content, type, gc and -Path refused', shellRefused('Get-Content .env') && shellRefused('type C:\\x\\.env.local') && shellRefused('gc -Path:.env') && shellRefused('Get-Content -LiteralPath "relay/.env"'));
+check('hidden behind && or a pipe refused', shellRefused('cd relay && cat .env', 'Bash') && shellRefused('cat .env | grep TOKEN', 'Bash') && shellRefused('echo "$(cat ~/.ssh/id_rsa)"', 'Bash'));
+check('grep in .env, base64 of a key, input redirect refused', shellRefused('grep TOKEN .env', 'Bash') && shellRefused('base64 server.pem', 'Bash') && shellRefused('mysql db < credentials.sql', 'Bash'));
+check('copying a secret somewhere refused', shellRefused('cp .env /tmp/x', 'Bash') && shellRefused('Copy-Item .env -Destination C:\\temp\\e'));
+check('creating .env from the sample free', !shellRefused('cp .env.sample .env', 'Bash') && !shellRefused('Copy-Item .env.example .env'));
+check('templates and scripts that read the .env themselves free', !shellRefused('cat .env.sample', 'Bash') && !shellRefused('php bin/migrate.php') && !shellRefused('npm run dev'));
+check('the word env in a command free', !shellRefused('grep -r "process.env" src', 'Bash') && !shellRefused('git status') && !shellRefused('ls -la', 'Bash'));
+// Printing a vault value is refused; using it is free
+const vault = ['HETZNER_TOKEN', 'SMTP_PASSWORD'];
+const vaultRefused = (command: string, tool = 'Bash') => needsApproval('never', tool, { command }, folder, [], vault).deny === true;
+check('echo, printf, printenv of a vault variable refused', vaultRefused('echo $HETZNER_TOKEN') && vaultRefused('echo "token: ${HETZNER_TOKEN}"') && vaultRefused('printf %s "$SMTP_PASSWORD"') && vaultRefused('printenv HETZNER_TOKEN'));
+check('PowerShell: $env:NAME alone, Write-Output, GetEnvironmentVariable, env: drive refused', vaultRefused('$env:HETZNER_TOKEN', 'PowerShell') && vaultRefused('Write-Output $env:SMTP_PASSWORD', 'PowerShell')
+    && vaultRefused("[Environment]::GetEnvironmentVariable('HETZNER_TOKEN')", 'PowerShell') && vaultRefused('Get-ChildItem env:HETZNER_TOKEN', 'PowerShell'));
+check('cmd: echo %NAME% and behind a pipe refused', vaultRefused('echo %HETZNER_TOKEN%', 'PowerShell') && vaultRefused('echo $HETZNER_TOKEN | base64'));
+check('using the value is free', !vaultRefused('curl -H "Authorization: Bearer $HETZNER_TOKEN" https://api.hetzner.cloud/v1/servers') && !vaultRefused('Invoke-RestMethod -Headers @{ Authorization = "Bearer $env:HETZNER_TOKEN" } https://x', 'PowerShell'));
+check('printing into a file is free', !vaultRefused('echo "TOKEN=$HETZNER_TOKEN" >> .env'));
+check('other variables and names alone are free', !vaultRefused('echo $HOME') && !vaultRefused('echo HETZNER_TOKEN is set') && !vaultRefused('echo $HETZNER_TOKENS_DIR') && !needsApproval('never', 'Bash', { command: 'echo $HETZNER_TOKEN' }, folder).deny);
+// Second opinion: reads only, looking shell commands run, everything else is refused without a card
+{
+    const { reviewApproval } = await import('./policy.ts');
+    const free = (tool: string, input: Record<string, unknown>) => { const d = reviewApproval(tool, input, folder, vault); return !d.ask && !d.deny; };
+    const refused = (tool: string, input: Record<string, unknown>) => reviewApproval(tool, input, folder, vault).deny === true;
+    check('review: reading tools free', free('Read', { file_path: path.join(folder, 'a.ts') }) && free('Grep', { pattern: 'x', path: folder }));
+    check('review: git diff, status, log, cat, rg run', free('Bash', { command: 'git diff' }) && free('PowerShell', { command: 'git status --short' }) && free('Bash', { command: 'git -C sub log --oneline -5' })
+        && free('Bash', { command: 'cat src/a.ts | head -50' }) && free('PowerShell', { command: 'Get-Content src\\a.ts | Select-Object -First 20' }) && free('Bash', { command: 'rg -n foo src 2>/dev/null' }));
+    check('review: changing commands refused', refused('Bash', { command: 'git commit -am x' }) && refused('Bash', { command: 'git branch -D old' }) && refused('Bash', { command: 'npm install' })
+        && refused('Bash', { command: 'cat a > b' }) && refused('Bash', { command: 'find . -delete' }) && refused('PowerShell', { command: 'Remove-Item x' }) && refused('Bash', { command: 'echo $(rm x)' }));
+    check('review: writes and edits refused', refused('Write', { file_path: path.join(folder, 'a.ts') }) && refused('Edit', { file_path: path.join(folder, 'a.ts') }));
+    check('review: secrets stay refused', refused('Bash', { command: 'cat .env' }) && refused('Bash', { command: 'echo $HETZNER_TOKEN' }));
+}
 check('Write .env asks, not refused', needsApproval('risky', 'Write', { file_path: path.join(folder, '.env') }, folder).ask
     && !needsApproval('risky', 'Write', { file_path: path.join(folder, '.env') }, folder).deny);
 
@@ -38,6 +74,10 @@ check('MCP resource tools ask in risky and write, free in never', ['ListMcpResou
 check('tool allowed for the bot: free in risky and write', !needsApproval('risky', 'mcp__claude_ai_Gmail__search_threads', {}, folder, ['mcp__claude_ai_Gmail__search_threads']).ask
     && !needsApproval('write', 'mcp__github__create_issue', {}, folder, ['mcp__github__create_issue']).ask);
 check('allowing one tool leaves the others of the server asking', needsApproval('risky', 'mcp__github__create_issue', {}, folder, ['mcp__github__list_issues']).ask);
+check('an MCP card names the step by its first text', approvalText('mcp__playwright__browser_navigate', { url: 'https://databento.com/signup' }).summary === 'playwright › browser_navigate – https://databento.com/signup'
+    && approvalText('mcp__github__list_issues', {}).summary === 'github › list_issues');
+check('a server pattern allows every tool of that server, no other server', !needsApproval('risky', 'mcp__playwright__browser_click', {}, folder, ['mcp__playwright__*']).ask
+    && needsApproval('risky', 'mcp__github__create_issue', {}, folder, ['mcp__playwright__*']).ask && serverPattern('mcp__playwright__browser_navigate') === 'mcp__playwright__*');
 check('only named MCP tools can be allowed for good', rememberable('mcp__github__list_issues') && !rememberable('mcp__acp__abc') && !rememberable('ReadMcpResourceTool')
     && !rememberable('mcp__openfolk__send_file') && !rememberable('Bash') && !rememberable('mcp__x'));
 check('an ACP call stays asking even if listed', needsApproval('risky', 'mcp__acp__abc', {}, folder, ['mcp__acp__abc']).ask);

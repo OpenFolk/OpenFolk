@@ -155,14 +155,19 @@ export function saveBot(input: BotInput, managed?: string): Bot {
         machineOnly: true,
         // stored only when off; an app without the field leaves it as it is
         talkFast: input.talkFast === undefined ? existing?.talkFast : input.talkFast ? undefined : false,
+        // set by the hosting page only (one per account); an app without the field leaves it
+        cloudAgent: input.cloudAgent === undefined ? existing?.cloudAgent : input.cloudAgent || undefined,
         // '' takes the contact off; an app without the field leaves it as it is
         contact: input.contact === undefined || input.contact === null ? existing?.contact : (String(input.contact).trim().toLowerCase() || undefined),
         // Written down by the bot's machine (setPlace); another folder needs a new one
         place: existing?.folder === folder ? existing.place : undefined,
         managed: managed ?? existing?.managed,
+        // set by the package installer and the update check only; an app without the field leaves it
+        package: input.package === undefined ? existing?.package : input.package,
         // Favorite and mute are only set by their own frames; editing leaves them as they are
         favorite: existing?.favorite || undefined,
         muted: existing?.muted || undefined,
+        modelHintOff: existing?.modelHintOff,
         sessionId: existing?.sessionId,
         conversations: existing?.conversations,
         createdAt: existing?.createdAt ?? now,
@@ -267,6 +272,38 @@ export function talkConversation(botId: string, title: string): string {
     return `${botId}~${id}`;
 }
 
+/** The bot's conversation for the changes of its tasks.md (task_change), made on first use on the bot's model. */
+export function tasksConversation(botId: string, title: string): string {
+    const bots = loadBots();
+    const b = botOrThrow(bots, botId);
+    const found = b.conversations?.find((c) => c.tasks && !c.archived);
+    if (found) return `${botId}~${found.id}`;
+    const list = b.conversations ?? [];
+    let id: string;
+    do id = randomBytes(4).toString('hex'); while (list.some((c) => c.id === id));
+    const now = new Date().toISOString();
+    b.conversations = [...list, { id, title, tasks: true, createdAt: now }];
+    b.updatedAt = now;
+    saveBots(bots);
+    return `${botId}~${id}`;
+}
+
+/** The conversation implementing a task of the tasks.md (task_work): the one there is, otherwise a new one titled `title`. */
+export function taskWorkConversation(botId: string, key: string, title: string): { chatId: string; made: boolean } {
+    const bots = loadBots();
+    const b = botOrThrow(bots, botId);
+    const found = b.conversations?.find((c) => c.task === key && !c.archived);
+    if (found) return { chatId: `${botId}~${found.id}`, made: false };
+    const list = b.conversations ?? [];
+    let id: string;
+    do id = randomBytes(4).toString('hex'); while (list.some((c) => c.id === id));
+    const now = new Date().toISOString();
+    b.conversations = [...list, { id, title: title.slice(0, 60), task: key, createdAt: now }];
+    b.updatedAt = now;
+    saveBots(bots);
+    return { chatId: `${botId}~${id}`, made: true };
+}
+
 /** Whether a chat is a bot's voice conversation. */
 export function isTalkConversation(chatId: string): boolean {
     const [botId, id] = chatId.split('~');
@@ -291,6 +328,28 @@ export function renameConversation(chatId: string, title: string): void {
     saveBots(bots);
 }
 
+/** A new conversation of the bot for a second opinion on an answer in `review.chatId`: its model, its title, reading only. */
+export function createReviewConversation(botId: string, model: string, title: string, review: { chatId: string; entryId: string }): string {
+    const chatId = createConversation(botId);
+    setModel(chatId, model);
+    const bots = loadBots();
+    const b = botOrThrow(bots, botId);
+    const c = b.conversations?.find((x) => `${botId}~${x.id}` === chatId);
+    if (c) {
+        c.title = title.trim().slice(0, 60);
+        c.review = review;
+        b.updatedAt = new Date().toISOString();
+        saveBots(bots);
+    }
+    return chatId;
+}
+
+/** Whether a chat is the conversation of a second opinion, which only reads. */
+export function isReviewConversation(chatId: string): boolean {
+    const [botId, id] = chatId.split('~');
+    return Boolean(id && findBot(botId)?.conversations?.find((x) => x.id === id)?.review);
+}
+
 /** Notes that the main chat was emptied at `ts` (moved into a conversation); the sync carries it to the other machines. */
 export function clearMainChat(botId: string, ts: string): void {
     const bots = loadBots();
@@ -300,10 +359,23 @@ export function clearMainChat(botId: string, ts: string): void {
     saveBots(bots);
 }
 
+/** "Do not suggest again" a smaller model for the bot while it works on `model`. */
+export function botHintOff(botId: string, model: string): Bot {
+    const bots = loadBots();
+    const b = botOrThrow(bots, botId);
+    b.modelHintOff = model;
+    b.updatedAt = new Date().toISOString();
+    saveBots(bots);
+    return b;
+}
+
+/** What a model value may look like ('sonnet', 'claude-opus-5-5[1m]', 'codex:gpt-x', 'cursor:auto'). */
+export const validModel = (m: string): boolean => /^[a-z0-9][a-z0-9.:/\-[\]]{0,79}$/i.test(m);
+
 /** Set the model of a chat (main chat: the bot, conversation: only that one); the sessions stay. */
 export function setModel(chatId: string, model: string): Bot {
     const m = model.trim();
-    if (!/^[a-z0-9][a-z0-9.:/\-[\]]{0,79}$/i.test(m)) throw new Error(t('bots.invalidModel', { model }));
+    if (!validModel(m)) throw new Error(t('bots.invalidModel', { model }));
     const [botId, id] = chatId.split('~');
     const bots = loadBots();
     const b = botOrThrow(bots, botId);
@@ -395,7 +467,8 @@ export function saveGroup(input: GroupInput): Group {
 
 /** Mark a bot or group (chatId 'g:<id>') as favorite or remove the mark. */
 const toolList = (tools: string[]): string[] | undefined => {
-    const list = [...new Set(tools)].filter(rememberable).sort();
+    // a server's pattern (`mcp__server__*`) is kept like a tool's name
+    const list = [...new Set(tools)].filter((tool) => rememberable(tool) && (!tool.endsWith('__*') || tool.split('__').length === 3)).sort();
     return list.length ? list : undefined;
 };
 

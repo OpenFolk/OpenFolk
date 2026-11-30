@@ -55,6 +55,21 @@ check('other command stays', withoutShell('git status') === 'git status');
     check('cycle stops, code block and missing file stay', a.includes('@../www/CLAUDE.md') && a.includes('@not.md') && a.includes('@missing.md'));
     const beside = claudeInstructions(path.join(root, 'empty'), path.join(root, 'nobody', '.claude'));
     check('neighbour folder not included', !/GLOBAL|TOP|PROJECT/.test(beside), beside);
+
+    // .claude/rules: without paths in full, with paths as a pointer; the memory index of Claude Code
+    fs.mkdirSync(path.join(root, 'www', '.claude', 'rules'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'www', '.claude', 'rules', 'always.md'), 'ALWAYS RULE');
+    fs.writeFileSync(path.join(root, 'www', '.claude', 'rules', 'ui.md'), '---\npaths:\n  - "**/*.css"\n  - "**/views/**"\n---\nUI RULE BODY');
+    fs.writeFileSync(path.join(root, 'www', '.claude', 'rules', 'inline.md'), '---\npaths: ["**/*.php", bin/**]\n---\nPHP');
+    const slug = path.resolve(project).replace(/[^A-Za-z0-9]/g, '-');
+    fs.mkdirSync(path.join(home, '.claude', 'projects', slug, 'memory'), { recursive: true });
+    fs.writeFileSync(path.join(home, '.claude', 'projects', slug, 'memory', 'MEMORY.md'), '- [No emojis](no-emojis.md) — none in the UI');
+    const b = claudeInstructions(project, path.join(home, '.claude'));
+    check('rule without paths in full', b.includes('ALWAYS RULE'));
+    check('rule with paths only as a pointer with its patterns', !b.includes('UI RULE BODY') && b.includes(`ui.md (**/*.css, **/views/**)`), b);
+    check('inline list of paths', b.includes('inline.md (**/*.php, bin/**)'), b);
+    check('memory index of the folder', b.includes('No emojis') && b.includes('MEMORY.md'));
+    check('no memory for the neighbour folder', !claudeInstructions(path.join(root, 'empty'), path.join(home, '.claude')).includes('No emojis'));
 }
 
 // Approval for a Codex patch over several files
@@ -77,7 +92,7 @@ let approvalAnswer: Record<string, unknown> = { behavior: 'allow', updatedInput:
 const target: EngineTarget = {
     threadId: (id) => log.push(`thread ${id}`), account: () => undefined, limits: () => undefined, notice: (x) => log.push(`notice ${x}`),
     textStarts: () => log.push('text'), delta: (x) => log.push(`delta ${x}`),
-    tool: (c) => tools.push(c), toolResult: (id, ok, r) => log.push(`result ${id} ${ok} ${r}`), context: (n) => log.push(`context ${n}`),
+    tool: (c) => tools.push(c), toolResult: (id, ok, r) => log.push(`result ${id} ${ok} ${r}`), context: (n, max) => log.push(`context ${n}${max ? ` of ${max}` : ''}`),
     done: (f) => log.push(`done ${f ?? ''}`),
     approval: async (tool, input) => { approvals.push({ tool, input }); return approvalAnswer as never; },
 };
@@ -132,6 +147,8 @@ check('exit code 1 is an error', log.at(-1) === 'result c1 false fatal', log.at(
 
 l.notification('thread/tokenUsage/updated', { threadId: 't1', tokenUsage: { last: { inputTokens: 17000 } } });
 check('context from tokenUsage', log.at(-1) === 'context 17000');
+l.notification('thread/tokenUsage/updated', { threadId: 't1', tokenUsage: { last: { inputTokens: 18000 }, modelContextWindow: 258400 } });
+check('context window from tokenUsage', log.at(-1) === 'context 18000 of 258400', log.at(-1));
 l.notification('turn/completed', { threadId: 't1', turn: { id: 'other', status: 'completed', error: null } });
 check('foreign turn ends nothing', !log.at(-1)?.startsWith('done'));
 l.notification('turn/completed', { threadId: 't1', turn: { id: 'u1', status: 'interrupted', error: null } });

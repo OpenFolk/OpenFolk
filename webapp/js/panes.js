@@ -1,6 +1,7 @@
-/* OpenFolk web app: chat panes. Every open chat lives in a pane cloned from #pane-template; on wide screens several
-   panes stand side by side, on phones and laptops there is exactly one. A pane holds the UI state of its chat (follow,
-   queue, uploads, reply, search, mention); a chat is open in at most one pane, so frames find their pane by chat id.
+/* OpenFolk web app: the chat pane. The open chat lives in a pane cloned from #pane-template, one on every screen (the
+   chats side by side of wide screens went on 2026-11-29, wish of the user: the column next to the chat, side.js, took
+   their room). A pane holds the UI state of its chat (follow, queue, uploads, reply, search, mention); frames find it
+   by chat id.
    Imports only i18n.js and core.js, so every module may use it; the event wiring is delegated in start.js because
    panes appear after it ran. */
 import { applyI18n } from './i18n.js';
@@ -15,9 +16,15 @@ import { $, PANES_KEY, el, storage } from './core.js';
  * @property {HTMLButtonElement} btnStopTasks
  * @property {HTMLElement} convTabs
  * @property {HTMLButtonElement} chatSettings
+ * @property {HTMLButtonElement} chatFind
+ * @property {HTMLButtonElement} chatRead
+ * @property {HTMLButtonElement} chatMenu
+ * @property {HTMLButtonElement} chatFiles
+ * @property {HTMLButtonElement} chatTodos
  * @property {HTMLButtonElement} chatModel
  * @property {HTMLButtonElement} chatMachine
  * @property {HTMLButtonElement} chatGit
+ * @property {HTMLButtonElement} chatExplain
  * @property {HTMLElement} headerMenu
  * @property {HTMLButtonElement} btnBack
  * @property {HTMLButtonElement} btnClose
@@ -28,6 +35,7 @@ import { $, PANES_KEY, el, storage } from './core.js';
  * @property {HTMLButtonElement} csNewer
  * @property {HTMLButtonElement} csClose
  * @property {HTMLElement} pinnedBar
+ * @property {HTMLElement} todoBar
  * @property {HTMLButtonElement} fxText
  * @property {HTMLButtonElement} fxUnpin
  * @property {HTMLElement} loadingBar
@@ -93,14 +101,20 @@ import { $, PANES_KEY, el, storage } from './core.js';
  * @property {() => void} dispose
  */
 
-/** Below this every window has one pane (phone layout). */
+/** Below this the phone layout: the list or a chat. */
 export const NARROW_PX = 760;
-/** A pane narrower than this squeezes code and tables. */
+/** A column narrower than this squeezes code and tables: the settings and their dialog stand side by side above two. */
 export const MIN_PANE_PX = 640;
+/** The chat next to the docked column keeps at least this much. */
+const MIN_CHAT_DOCKED_PX = 560;
 export const SIDEBAR_PX = 360;
 export const SIDEBAR_MIN_PX = 260;
 export const SIDEBAR_MAX_PX = 640;
 export const INFO_PX = 400;
+const SIDE_MIN_PX = 300;
+const SIDE_MAX_PX = 900;
+/** The docked column's width: 400 px, or what the user dragged it to (desktop apps). */
+let sidePx = INFO_PX;
 let sidebarPx = SIDEBAR_PX;
 /** Ctrl+B on a wide screen: the chats take the sidebar's room until it comes back. */
 let sidebarHidden = false;
@@ -122,7 +136,7 @@ export function setSidebarWidth(px) {
     return sidebarPx;
 }
 
-/** Data type of a chat dragged from the list onto a pane or the + strip. */
+/** Data type of a chat dragged from the list onto a section of it. */
 export const CHAT_DRAG = 'application/x-openfolk-chat';
 
 /** @type {Pane[]} */
@@ -170,7 +184,6 @@ export function activePane() {
 export function setActivePane(p) {
     if (!p || p === active) return;
     active = p;
-    markActive();
 }
 
 /** The pane showing this chat, or null. */
@@ -185,35 +198,64 @@ export function paneOf(target) {
     return (root && panes.find((p) => p.root === root)) || null;
 }
 
-/** Removes a pane (never the last one); the left neighbour becomes active if it was. */
-export function removePane(p) {
-    const i = panes.indexOf(p);
-    if (i < 0 || panes.length === 1) return;
-    p.dispose();
-    clearTimeout(p.queueSettle);
-    clearTimeout(p.loadingTimer);
-    clearTimeout(p.cs.timer);
-    p.root.remove();
-    panes.splice(i, 1);
-    if (active === p) active = panes[Math.max(0, i - 1)];
-    layoutPanes();
+/** The bot's page, its folder tree and its points dock as a column of their own when the chat still has room next to it. */
+export const canDockInfo = () => window.innerWidth >= sidebarSpace() + MIN_CHAT_DOCKED_PX + Math.min(sidePx, INFO_PX);
+
+/** Sets the docked column's width (the desktop apps let the user drag its left edge) and returns the width it got. */
+export function setSideWidth(px, dragged = false) {
+    // dragging, the chat keeps its least room next to it; a stored width is taken as it is (the window may still grow)
+    const most = dragged ? Math.max(SIDE_MIN_PX, Math.min(SIDE_MAX_PX, window.innerWidth - sidebarSpace() - MIN_CHAT_DOCKED_PX)) : SIDE_MAX_PX;
+    sidePx = Math.round(Math.min(most, Math.max(SIDE_MIN_PX, px)));
+    el.app.style.setProperty('--side-width', sidePx + 'px');
+    return sidePx;
 }
 
-/** Whether there is room for more than one pane. */
-export const isWide = () => window.innerWidth >= sidebarSpace() + 2 * MIN_PANE_PX;
+/** Whether the settings dialog finds room as a column next to the settings. */
+export const settingsSideBySide = () => window.innerWidth >= sidebarSpace() + 2 * MIN_PANE_PX;
 
-/** The info panel docks as a column of its own when a pane still fits next to it. */
-export const canDockInfo = () => window.innerWidth >= sidebarSpace() + MIN_PANE_PX + INFO_PX;
+/** Pinned by the user (side.js): only then the three dock; unpinned they are a panel over the chat. */
+let sidePinned = false;
+/** @param {boolean} on */
+export function setSidePinned(on) {
+    sidePinned = on;
+}
 
 function infoDocked() {
-    return !el.info.hidden && canDockInfo();
+    return !el.info.hidden && sidePinned && canDockInfo();
 }
 
-/** How many panes fit side by side. */
-export function capacity() {
-    const w = window.innerWidth;
-    if (w <= NARROW_PX) return 1;
-    return Math.max(1, Math.floor((w - sidebarSpace() - (infoDocked() ? INFO_PX : 0)) / MIN_PANE_PX));
+/** The folder tree docks like the bot's page; files.js never opens both. */
+function filesDocked() {
+    return !el.files.hidden && sidePinned && canDockInfo();
+}
+
+/** The points "for you to do" dock the same way; todos.js keeps them from being open with the other two. */
+function changesDocked() {
+    return !el.changes.hidden && sidePinned && canDockInfo();
+}
+
+/** A bot's terminal (terminal.js) docks the same way. */
+function terminalDocked() {
+    return !el.terminal.hidden && sidePinned && canDockInfo();
+}
+
+/** The vault of a bot's folder (vault.js) docks the same way. */
+function vaultDocked() {
+    return !el.vaultSide.hidden && sidePinned && canDockInfo();
+}
+
+/** A bot's chats (chats.js) dock the same way. */
+function chatsDocked() {
+    return !el.chats.hidden && sidePinned && canDockInfo();
+}
+
+/** The notes of the explain mode (explain.js) dock the same way. */
+function explainDocked() {
+    return !el.explain.hidden && sidePinned && canDockInfo();
+}
+
+function todosDocked() {
+    return !el.todos.hidden && sidePinned && canDockInfo();
 }
 
 /**
@@ -234,14 +276,16 @@ function placeSettings() {
  */
 function renderTabs() {
     const page = el.gitPage.hidden ? '' : el.gitPage.dataset.page || 'machines';
-    const tab = !el.settings.hidden ? 'settings' : page === 'bot' ? 'machines' : page || 'bots';
+    // a file of a bot's folder (files.js) belongs to its chat, like the bot's repos: a page without the tabs
+    const tab = !el.settings.hidden ? 'settings' : page === 'bot' ? 'machines' : page === 'file' ? 'bots' : page || 'bots';
     for (const b of el.tabBar.querySelectorAll('.tab')) {
         const on = /** @type {HTMLElement} */ (b).dataset.tab === tab;
         b.classList.toggle('on', on);
         if (on) b.setAttribute('aria-current', 'page');
         else b.removeAttribute('aria-current');
     }
-    el.app.classList.toggle('tab-page', !el.settings.hidden || (page !== '' && page !== 'bot'));
+    // a tab's own page keeps the tab bar below it: the status, the missions, the settings, the notifications
+    el.app.classList.toggle('tab-page', !el.settings.hidden || (page !== '' && page !== 'bot' && page !== 'file'));
 }
 
 /** Whether the settings take the room of a pane. */
@@ -262,17 +306,10 @@ export function closeSettings() {
     layoutPanes();
 }
 
-/** Panes on screen: the active one plus the others from the left, as many as fit; none next to the settings. The rest is parked. */
+/** The pane on screen, if it shows a chat and no page or the settings cover it. */
 export function visiblePanes() {
     if (!el.gitPage.hidden || settingsInPanes()) return [];
-    const cap = capacity();
-    if (cap < 1) return [];
-    const shown = new Set(active ? [active] : []);
-    for (const p of panes) {
-        if (shown.size >= cap) break;
-        shown.add(p);
-    }
-    return panes.filter((p) => shown.has(p) && (p.chatId || panes.length > 1));
+    return panes.filter((p) => p.chatId);
 }
 
 /** Chats the user sees right now; they count as read. */
@@ -280,14 +317,16 @@ export function visibleChats() {
     return visiblePanes().map((p) => p.chatId).filter(Boolean);
 }
 
-function markActive() {
-    const several = visiblePanes().length > 1;
-    for (const p of panes) p.root.classList.toggle('active', several && p === active);
+/** Called after every layout (side.js: the tabs of the docked column). */
+let laidOut = () => {};
+/** @param {() => void} f */
+export function onLayout(f) {
+    laidOut = f;
 }
 
 /**
- * Shows the visible panes, parks the others (they keep their chat, draft and scroll position) and sets the layout
- * classes: `multi` lifts the width cap of the browser layout, `info-docked` gives the info panel its own column.
+ * Shows the pane or hides it behind a page and sets the layout classes: `multi` lifts the width cap of the browser
+ * layout for the settings and their dialog side by side, `info-docked` gives the info panel its own column.
  */
 export function layoutPanes() {
     placeSettings();
@@ -296,33 +335,36 @@ export function layoutPanes() {
     const shown = visiblePanes();
     for (const p of panes) {
         p.root.hidden = !shown.includes(p);
-        p.root.classList.toggle('no-chat', !p.chatId);
     }
-    const single = panes.length === 1;
     el.panes.hidden = !el.gitPage.hidden;
-    el.chatEmpty.hidden = !el.gitPage.hidden || !single || !!panes[0].chatId || settings;
+    el.chatEmpty.hidden = !el.gitPage.hidden || !!panes[0].chatId || settings;
     el.app.classList.toggle('chat-open', !el.gitPage.hidden || !!(active && active.chatId));
     el.app.classList.toggle('multi', shown.length + (settings ? 1 : 0) + (settingsDialogDocked() && !el.settingsDialog.hidden ? 1 : 0) > 1);
     el.app.classList.toggle('info-docked', infoDocked());
-    el.paneAdd.hidden = !isWide() || !el.gitPage.hidden || settings || panes.length >= capacity();
-    for (const p of panes) p.el.btnClose.hidden = single;
-    markActive();
+    el.app.classList.toggle('files-docked', filesDocked());
+    el.app.classList.toggle('todos-docked', todosDocked());
+    el.app.classList.toggle('changes-docked', changesDocked());
+    el.app.classList.toggle('terminal-docked', terminalDocked());
+    el.app.classList.toggle('vault-docked', vaultDocked());
+    el.app.classList.toggle('explain-docked', explainDocked());
+    el.app.classList.toggle('chats-docked', chatsDocked());
     renderTabs();
+    laidOut();
 }
 
-/** Remembers the open chats of all panes on this device (restored after a reload on a wide screen). */
+/** Remembers the open chat on this device (restored after a reload where the column docks, as on a computer). */
 export function savePanes() {
-    if (!isWide()) return;
+    if (!canDockInfo()) return;
     storage.set(PANES_KEY, JSON.stringify(panes.map((p) => p.chatId)));
 }
 
-/** Chat ids remembered by savePanes (null for an empty pane). */
-export function rememberedPanes() {
+/** The chat remembered by savePanes, or ''; the list of several panes before 2026-11-29 gives its first. */
+export function rememberedChat() {
     try {
         const list = JSON.parse(storage.get(PANES_KEY) || '[]');
-        return Array.isArray(list) ? list.filter((x) => x === null || typeof x === 'string') : [];
+        return (Array.isArray(list) && list.find((x) => typeof x === 'string')) || '';
     } catch {
-        return [];
+        return '';
     }
 }
 

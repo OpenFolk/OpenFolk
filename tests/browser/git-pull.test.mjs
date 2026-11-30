@@ -18,41 +18,41 @@ export default async function ({ start, check }) {
     let dialog = null;
     let accept = false;
     await onDialog(p, (d) => { dialog = d.message(); return accept ? d.accept() : d.dismiss(); });
-    const rows = () => p.$$eval('#row-menu .git-repo', (n) => n.map((x) => [...x.children].map((c) => c.textContent.trim()).join(' ')));
+    const rows = () => p.$$eval('#changes-list .git-repo', (n) => n.map((x) => [...x.children].map((c) => c.textContent.trim()).join(' ')));
 
     await h.push({ type: 'git_status', machine: 'desk', status: { skool: [BEHIND] } });
     await h.wait(100);
     check('only behind: counts as open (badge)', await p.$$eval('#chat-list li[data-chat="skool"] .git-badge', (m) => m.length === 1));
 
     await p.setViewportSize({ width: 1200, height: 860 });
-    await p.click('#chat-list li[data-chat="skool"]', { button: 'right' });
-    await h.wait(100);
-    await p.locator('#row-menu button', { hasText: 'Open changes' }).click();
+    await p.click('#chat-list li[data-chat="skool"]');
+    await h.wait(300);
+    await p.click('.pane:not([hidden]) [data-el=chat-git]');
     await h.wait(200);
     check('row with "Pull"', JSON.stringify(await rows()) === JSON.stringify(['lib main · 3 not pulled Pull']), await rows());
 
-    await p.locator('#row-menu .git-button', { hasText: 'Pull' }).click();
+    await p.locator('#changes-list .git-button', { hasText: 'Pull' }).click();
     await h.wait(100);
     const pull = h.sent.find((f) => f.type === 'git_pull');
     check('pull goes to the bot\'s machine without asking', pull && pull.botId === 'skool' && pull.path === 'lib' && pull.machine === 'desk' && dialog === null, pull);
-    check('meanwhile "running …", disabled', await p.$eval('#row-menu .git-button', (k) => k.textContent === 'running …' && k.disabled));
+    check('meanwhile "running …", disabled', await p.$eval('#changes-list .git-button', (k) => k.textContent === 'running …' && k.disabled));
     await h.push({ type: 'git_pull', machine: 'desk', botId: 'skool', path: 'lib', ok: false, message: 'lib: not pulled, 3 new on the remote but local changes here.' });
     await h.wait(100);
-    check('refusal in red at the top, button free again', await p.$eval('#row-menu .git-message', (n) => n.classList.contains('error') && n.textContent.startsWith('lib: not pulled'))
-        && !(await p.$eval('#row-menu .git-button', (k) => k.disabled)));
+    check('refusal in red at the top, button free again', await p.$eval('#changes-list .git-message', (n) => n.classList.contains('error') && n.textContent.startsWith('lib: not pulled'))
+        && !(await p.$eval('#changes-list .git-button', (k) => k.disabled)));
     await h.push({ type: 'git_pull', machine: 'desk', botId: 'skool', path: 'lib', ok: true, message: 'lib: brought up to date (3 new from the remote)' });
     await h.push({ type: 'git_changes', machine: 'desk', botId: 'skool', repos: [{ ...BEHIND, behind: 0 }] });
     await h.wait(100);
-    check('success: message, repo no longer listed', await p.$eval('#row-menu .git-message', (n) => n.classList.contains('ok')) && (await rows()).length === 0);
+    check('success: message, repo no longer listed', await p.$eval('#changes-list .git-message', (n) => n.classList.contains('ok')) && (await rows()).length === 0);
 
-    // An old backend does not know git_pull: the menu says so instead of staying at "running …"
+    // An old backend does not know git_pull: the list says so instead of staying at "running …"
     await h.push({ type: 'git_changes', machine: 'desk', botId: 'skool', repos: [BEHIND] });
     await h.wait(100);
-    await p.locator('#row-menu .git-button', { hasText: 'Pull' }).click();
+    await p.locator('#changes-list .git-button', { hasText: 'Pull' }).click();
     await h.push({ type: 'error', machine: 'desk', request: 'git_pull', message: 'Unknown request git_pull' });
     await h.wait(100);
-    check('old backend: error shown', (await p.textContent('#row-menu')).includes('Unknown request git_pull'));
-    await p.mouse.click(5, 5);
+    check('old backend: error shown', (await p.textContent('#changes-list')).includes('Unknown request git_pull'));
+    await p.keyboard.press('Escape');
 
     // Moving with unpushed commits: the work comes along without a question, said in a toast
     await h.push({ type: 'git_status', machine: 'desk', status: { skool: [UNPUSHED] } });

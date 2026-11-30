@@ -6,8 +6,9 @@
 import { randomUUID } from 'node:crypto';
 import { nextRun, parseCron, runs } from './cron.ts';
 import { t } from './i18n.ts';
+import { findBot, validModel } from './bots.ts';
 import { readJson, setTombstone, writeJson } from './store.ts';
-import type { Bot, Routine, RoutineInput, RoutineRun, WakeEntry } from '../../shared/protocol.ts';
+import { engineOf, type Bot, type Routine, type RoutineInput, type RoutineRun, type TurnUsage, type WakeEntry } from '../../shared/protocol.ts';
 
 export function loadRoutines(): Routine[] {
     return readJson<Partial<Routine>[]>('routines.json', []).map((r) => ({ updatedAt: r.lastRun ?? '', ...r }) as Routine);
@@ -17,11 +18,15 @@ export function saveRoutines(list: Routine[]): void {
     writeJson('routines.json', list);
 }
 
+/**
+ * Saves a routine. `model`: '' = the bot's again, missing = unchanged (the active switch and apps before it send none).
+ */
 export function saveRoutine(input: RoutineInput): Routine {
     parseCron(input.cron); // throws for an invalid expression
     if (!input.prompt.trim()) throw new Error(t('routines.promptMissing'));
     const list = loadRoutines();
     const existing = input.id ? list.find((r) => r.id === input.id) : undefined;
+    const model = input.model === undefined ? existing?.model : routineModel(input.botId, input.model);
     const routine: Routine = {
         id: existing?.id ?? randomUUID().slice(0, 8),
         botId: input.botId,
@@ -30,6 +35,8 @@ export function saveRoutine(input: RoutineInput): Routine {
         prompt: input.prompt.trim(),
         enabled: input.enabled,
         wake: input.wake || undefined,
+        model,
+        modelHintOff: existing?.modelHintOff,
         lastRun: existing?.lastRun,
         lastStatus: existing?.lastStatus,
         runs: existing?.runs,
@@ -39,6 +46,21 @@ export function saveRoutine(input: RoutineInput): Routine {
     else list.push(routine);
     saveRoutines(list);
     return routine;
+}
+
+/** A routine's own model, checked: of the bot's engine, since another engine would need a session of its own. */
+function routineModel(botId: string, value: string): string | undefined {
+    const m = value.trim();
+    if (!m) return undefined;
+    if (!validModel(m)) throw new Error(t('bots.invalidModel', { model: m }));
+    const bot = findBot(botId);
+    if (bot && engineOf(m) !== engineOf(bot.model)) throw new Error(t('routines.otherEngine'));
+    return m;
+}
+
+/** The model a run of the routine takes: its own, unless the bot has changed engines since. */
+export function runModel(r: Pick<Routine, 'model'>, bot: Pick<Bot, 'model'>): string | undefined {
+    return r.model && engineOf(r.model) === engineOf(bot.model) ? r.model : undefined;
 }
 
 /** The list for the web app: with the next due time of every active routine. */
@@ -68,7 +90,12 @@ export function deleteBotRoutines(botId: string): void {
 /** Copies of a bot's routines for another bot, paused: a copy that runs at once would do the same job twice. */
 export function copyRoutines(fromBot: string, toBot: string): Routine[] {
     return loadRoutines().filter((r) => r.botId === fromBot)
-        .map((r) => saveRoutine({ id: '', botId: toBot, name: r.name, cron: r.cron, prompt: r.prompt, enabled: false, wake: r.wake }));
+        .map((r) => saveRoutine({ id: '', botId: toBot, name: r.name, cron: r.cron, prompt: r.prompt, enabled: false, wake: r.wake, model: r.model ?? '' }));
+}
+
+/** "Do not suggest again" a smaller model for this routine while it runs on `model`. */
+export function routineHintOff(id: string, model: string): void {
+    changeRoutine(id, (r) => { r.modelHintOff = model; });
 }
 
 /** This many runs per routine are kept. */
@@ -83,18 +110,18 @@ function changeRoutine(id: string, change: (r: Routine) => void): void {
     saveRoutines(list);
 }
 
-/** A run begins; `start` names it until it ends. `entryId`: the routine's message in the chat. */
-export function runStarted(id: string, start: string, entryId?: string): void {
+/** A run begins; `start` names it until it ends. `entryId`: the routine's message in the chat, `model` the one it runs on. */
+export function runStarted(id: string, start: string, entryId?: string, model?: string): void {
     changeRoutine(id, (r) => {
         r.lastStatus = 'running';
         r.lastRun = start;
-        const run: RoutineRun = { start, status: 'running', entryId };
+        const run: RoutineRun = { start, status: 'running', entryId, ...(model ? { model } : {}) };
         r.runs = [run, ...(r.runs ?? [])].slice(0, RUNS_KEPT);
     });
 }
 
-/** A run ended; with the answer's entry, if there was one, to jump to. */
-export function runFinished(id: string, start: string, result: { error?: string; entryId?: string }, end = new Date()): void {
+/** A run ended; with the answer's entry, if there was one, to jump to, and what it cost as far as reported. */
+export function runFinished(id: string, start: string, result: { error?: string; entryId?: string; usage?: TurnUsage; costUsd?: number; subscription?: boolean; tools?: unknown[] }, end = new Date()): void {
     changeRoutine(id, (r) => {
         const status = result.error ? 'error' : 'ok';
         r.lastStatus = status;
@@ -104,6 +131,10 @@ export function runFinished(id: string, start: string, result: { error?: string;
         run.status = status;
         if (result.error) run.error = result.error.slice(0, 500);
         if (result.entryId) run.entryId = result.entryId;
+        const usage: TurnUsage = { ...result.usage, ...(result.costUsd ? { costUsd: result.costUsd } : {}) };
+        if (Object.keys(usage).length) run.usage = usage;
+        if (result.subscription) run.subscription = true;
+        if (result.tools) run.tools = result.tools.length;
     });
 }
 

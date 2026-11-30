@@ -22,8 +22,6 @@ export default async function ({ start, check }) {
     await p.click('[data-el=chat-title]');
     await h.wait(200);
     check('info without a field of work: line hidden', !(await p.isVisible('#info-area')));
-    await p.click('#info-actions button[data-action="edit"]');
-    await h.wait(200);
 
     await p.click('#editor-name-suggest');
     await h.wait(200);

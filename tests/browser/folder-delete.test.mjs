@@ -32,11 +32,10 @@ export default async function ({ start, check }) {
     const open = async (id) => {
         await p.evaluate((id) => { openInfo(id); }, id);
         await h.wait(200);
-        await p.click('#info-actions button[data-action="delete"]');
+        await p.click('#info-danger button[data-action="delete"]');
         await h.wait(200);
     };
-    const confirm = async (name) => {
-        await p.fill('.overlay.ask input:not([type=checkbox])', name);
+    const confirm = async () => {
         await p.click('.overlay.ask button[type=submit]');
         await h.wait(200);
     };

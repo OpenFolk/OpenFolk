@@ -14,3 +14,4 @@ tasks.md
 desktop/build/openfolk/
 # The bots' folders of a container backend (WORK_DIR in docker-compose.*.yml)
 /work/
+.playwright-mcp/

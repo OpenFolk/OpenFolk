@@ -56,9 +56,13 @@ check('handed over at once, says the result comes by itself', say(r).startsWith(
 const job = runs.at(-2)!;
 check('the job runs in the helper\'s main chat, with its origin', job.chatId === 'helper' && job.job?.chatId === 'chief' && job.job?.machine === 'desk', job);
 const feedback = runs.at(-1)!;
-check('the result starts a turn of the source in its chat', feedback.chatId === 'chief' && feedback.from === 'helper' && String(feedback.content).includes('Result of the job you gave Helper'), feedback);
+check('the result starts a turn of the source in its chat', feedback.chatId === 'chief' && feedback.from === 'helper' && String(feedback.content).includes('Result of the job you gave the main chat of bot "Helper" (helper)'), feedback);
+check('the job names the chat that gave it: the main chat', String(job.content).startsWith('[Job from the main chat of bot "Chief" (chief).'), job.content);
 const chiefChat = readHistory('chief');
 check('the source chat shows the answer and who gave it', chiefChat.some((e) => e.role === 'event' && e.text.includes('Helper answered the job')) && chiefChat.some((e) => e.from === 'helper' && e.text === 'done'), chiefChat);
+const reply = chiefChat.find((e) => e.from === 'helper' && e.text === 'done');
+check('the answer names the chat that answered and quotes the job', reply?.fromChat === 'helper' && reply.replyTo?.id === job.job?.id && reply.replyTo?.from === 'chief' && reply.replyTo?.text === 'What is your folder called?', reply);
+check('… whose entry in the answering chat has the job\'s id', readHistory('helper').some((e) => e.id === job.job?.id && e.text === 'What is your folder called?'));
 check('nothing open any more', openJobs().length === 0);
 
 // ---- wait_for_reply: the answer as the tool's result, no extra turn
@@ -72,12 +76,21 @@ await m.botMessage(s(), 'helper', 'Please check the bottom border in the web app
 const fresh = runs.at(-2)!.chatId;
 check('busy: job in a new conversation', /^helper~[0-9a-f]{8}$/.test(fresh), fresh);
 check('busy: title names the sender', bots.findConversation(fresh)?.title.startsWith('Chief: Please check') === true);
+const freshTitle = bots.findConversation(fresh)!.title;
+check('busy: the result names the conversation that answered', String(runs.at(-1)!.content).includes(`you gave bot "Helper" › conversation "${freshTitle}" (${fresh})`), runs.at(-1)!.content);
+const busyReply = readHistory('chief').at(-1)!;
+check('… and so does the source chat', busyReply.fromChat === fresh && readHistory('chief').at(-2)!.text.includes(`Helper › ${freshTitle}`), readHistory('chief').slice(-2));
 m.sessions.delete('helper');
 
 // ---- A conversation as the target, also one of the same bot
 const other = bots.createConversation('chief');
 r = await m.botMessage(s(), '', 'Brainstorm three names', false, other);
 check('another conversation of the same bot takes a job', runs.at(-2)!.chatId === other && say(r).startsWith('Job handed to Chief'), say(r));
+// From a conversation: the job names it, not only the bot
+bots.renameConversation(other, 'Brainstorming');
+await m.botMessage(s(sender, other), 'helper', 'Which colours fit?', false);
+check('the job names the conversation that gave it', String(runs.at(-2)!.content).startsWith(`[Job from bot "Chief" › conversation "Brainstorming" (${other}).`), runs.at(-2)!.content);
+check('… and its result goes back there', runs.at(-1)!.chatId === other && readHistory(other).some((e) => e.fromChat === 'helper' && e.replyTo?.text === 'Which colours fit?'));
 r = await m.botMessage(s(), 'chief', 'Myself', false);
 check('the same bot without a conversation: refused, points to a new one and list_conversations', r.isError && say(r).includes('"new"') && say(r).includes('list_conversations'));
 // "new": a fresh conversation of its own, also when it has none yet

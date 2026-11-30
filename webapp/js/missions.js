@@ -6,10 +6,13 @@ import { t, tn } from './i18n.js';
 import { el, loadedAccount, node, relayScope, state, storage, toast } from './core.js';
 import { bot, clockTime, fillAvatar, send, upper } from './e2e.js';
 import { openChat } from './chat.js';
+import { openMissionsPage } from './menus.js';
 import { confirmDialog } from './dialogs.js';
 import { lineChart, shortNumber } from './chart.js';
+import { entryMissions, renderVault } from './vault.js';
+import { REGISTRATION_FIELDS, registrationLabel } from './settings.js';
 
-/** @typedef {{ kind: 'list' } | { kind: 'detail', id: string } | { kind: 'builder', id?: string }} View */
+/** @typedef {{ kind: 'list' } | { kind: 'detail', id: string } | { kind: 'builder' }} View */
 
 /** @type {View} */
 let view = { kind: 'list' };
@@ -104,6 +107,8 @@ function avatarOf(id, cls = 'avatar mini') {
 export function receiveMissions(list) {
     state.missions = list || [];
     renderMissionsBadge();
+    // the vault's list names the missions of each entry
+    if (!el.settings.hidden) renderVault();
     if (el.missionsPage.hidden) return;
     if (view.kind === 'detail') {
         if (!mission(view.id)) view = { kind: 'list' };
@@ -129,7 +134,16 @@ export function receiveProposal(p, id) {
     if (!el.missionsPage.hidden) renderMissionsPage();
 }
 
+/** A change of a mission's settings that saved by itself: nothing to leave, the form stays as it is. */
+let autosaving = false;
+/** Saves a change of the open mission settings still waiting for its pause (leaving the builder). */
+let flushBuilder = () => undefined;
+
 export function missionSaved(id) {
+    if (autosaving) {
+        autosaving = false;
+        return;
+    }
     Object.assign(builder, { busy: false, draft: null, goal: '', folder: '', request: '' });
     keepDraft();
     if (!el.missionsPage.hidden) openMission(id);
@@ -137,6 +151,7 @@ export function missionSaved(id) {
 
 /** An error of a mission frame: in the builder under the form, elsewhere as a notice. */
 export function missionError(message) {
+    autosaving = false;
     if (!el.missionsPage.hidden && view.kind === 'builder') {
         builder.busy = false;
         builder.request = '';
@@ -184,6 +199,13 @@ let resuming = false;
  * overview here would hide it (and a proposal that arrived meanwhile); a mission gone meanwhile falls back to the list.
  */
 export function showMissionList() {
+    // A tap on the tab while the page shows: the overview, from wherever on it; the settings of a mission are no draft
+    const here = !el.gitPage.hidden && el.gitPage.dataset.page === 'missions';
+    if (here) {
+        flushBuilder();
+        flushBuilder = () => undefined;
+        view = { kind: 'list' };
+    }
     if (view.kind === 'detail' && !mission(view.id)) view = { kind: 'list' };
     if (view.kind === 'detail') askDetail(view.id);
     resuming = view.kind === 'builder';
@@ -196,17 +218,44 @@ const draftWaiting = () => builder.busy || !!(builder.draft && !builder.draft.id
 export function openMission(id) {
     view = { kind: 'detail', id };
     logFilter = 'all';
+    jumpedTo = null;
     askDetail(id);
     renderMissionsPage();
     el.missionsPage.scrollTop = 0;
 }
 
-function openBuilder(edit) {
-    view = edit ? { kind: 'builder', id: edit.id } : { kind: 'builder' };
+/**
+ * From an alert or a push of a mission's approval: the tab "Missions" with that mission, scrolled to the approval (to
+ * the block of approvals when it was answered meanwhile).
+ */
+export function openMissionApproval(id, approvalId) {
+    openMissionsPage();
+    openMission(id);
+    showApproval = { id: approvalId, until: Date.now() + 3000 };
+    toApproval();
+}
+
+/** The approval an alert led to: found again after the redraws that follow (its detail arriving), for a moment. */
+let showApproval = { id: '', until: 0 };
+
+function toApproval() {
+    if (Date.now() > showApproval.until || view.kind !== 'detail') return;
+    const at = /** @type {HTMLElement | null} */ (el.missionsPage.querySelector(`[data-approval="${CSS.escape(showApproval.id)}"]`))
+        || tabBlocks.find((b) => b.label === t('missions.approvals'))?.at;
+    if (!at) return;
+    jumpedTo = t('missions.approvals');
+    at.scrollIntoView({ block: 'start' });
+    at.classList.add('highlighted');
+    markMissionTab();
+}
+
+/** The builder for a new mission; an existing one is changed at the end of its own page. */
+function openBuilder() {
+    view = { kind: 'builder' };
     builder.error = '';
     builder.busy = false;
-    builder.draft = edit ? editable(edit) : null;
-    builder.machine = edit ? edit.machine : builder.machine && state.online.includes(builder.machine) ? builder.machine : state.online[0] || '';
+    builder.draft = null;
+    builder.machine = builder.machine && state.online.includes(builder.machine) ? builder.machine : state.online[0] || '';
     renderMissionsPage();
     el.missionsPage.scrollTop = 0;
 }
@@ -214,27 +263,29 @@ function openBuilder(edit) {
 /** "Back" in the page's header: from a mission or the builder to the overview; false = leave the page. */
 export function missionsBack() {
     if (el.gitPage.hidden || el.gitPage.dataset.page !== 'missions' || view.kind === 'list') return false;
-    if (view.kind === 'builder' && view.id) openMission(view.id);
-    else {
-        view = { kind: 'list' };
-        renderMissionsPage();
-    }
+    flushBuilder();
+    flushBuilder = () => undefined;
+    view = { kind: 'list' };
+    renderMissionsPage();
     return true;
 }
 
 /** The title of the page frame. */
 export function missionsTitle() {
     if (view.kind === 'detail') return mission(view.id)?.name || t('tabs.missions');
-    if (view.kind === 'builder') return t(view.id ? 'missions.editTitle' : 'missions.newTitle');
+    if (view.kind === 'builder') return t('missions.newTitle');
     return t('tabs.missions');
 }
 
 export function renderMissionsPage() {
+    // the overview is the tab itself (no way back, chat.css); a mission or the builder lead back to it
+    el.gitPage.dataset.view = view.kind;
     el.gitTitle.textContent = missionsTitle();
     const keep = resuming && view.kind === 'builder' && el.missionsPage.querySelector('.mission-form');
     resuming = false;
     if (keep) {
         el.gitSub.textContent = '';
+        renderMissionTabs();
         return;
     }
     const m = view.kind === 'detail' ? mission(view.id) : null;
@@ -242,6 +293,70 @@ export function renderMissionsPage() {
     if (view.kind === 'builder') el.missionsPage.replaceChildren(...renderBuilder());
     else if (m) el.missionsPage.replaceChildren(...renderDetail(m));
     else el.missionsPage.replaceChildren(...renderList());
+    renderMissionTabs();
+    toApproval();
+}
+
+// ---------------------------------------------------------------- Tabs of a mission's page: anchors to its blocks
+
+/** The blocks behind the tabs, in their order; found again after every redraw of the page by their label. */
+let tabBlocks = [];
+/** The label of the block a tab jumped to: marked until the user scrolls, because a short last block never reaches the top. */
+let jumpedTo = null;
+let tabsFrame = 0;
+
+/** One tab per block of the open mission (the head as "Overview"); the page is drawn anew with every frame, the tabs stay. */
+function renderMissionTabs() {
+    const detail = view.kind === 'detail' && !el.missionsPage.hidden;
+    el.missionsTabs.hidden = !detail;
+    if (!detail) {
+        tabBlocks = [];
+        jumpedTo = null;
+        return;
+    }
+    const head = /** @type {HTMLElement | null} */ (el.missionsPage.querySelector(':scope > .mission-head'));
+    const sections = /** @type {HTMLElement[]} */ ([...el.missionsPage.querySelectorAll(':scope > .mission-section')]);
+    tabBlocks = [...(head ? [{ at: head, label: t('missions.overview') }] : []), ...sections.map((at) => ({ at, label: at.querySelector('h3')?.textContent || '' }))];
+    const labels = tabBlocks.map((b) => b.label);
+    if (labels.join('\n') !== [...el.missionsTabs.children].map((b) => b.textContent).join('\n')) {
+        el.missionsTabs.replaceChildren(...labels.map((label) => {
+            const tab = node('button', 'conv-tab', label);
+            tab.type = 'button';
+            tab.addEventListener('click', () => {
+                jumpedTo = label;
+                tabBlocks.find((b) => b.label === label)?.at.scrollIntoView({ block: 'start' });
+                markMissionTab();
+            });
+            return tab;
+        }));
+    }
+    if (jumpedTo && !labels.includes(jumpedTo)) jumpedTo = null;
+    markMissionTab();
+}
+
+/** Marks the tab of the block at the top, at the end of the page the last one; keeps it in sight in the tab row. */
+function markMissionTab() {
+    if (!tabBlocks.length) return;
+    const box = el.missionsPage;
+    const top = box.getBoundingClientRect().top;
+    let on = tabBlocks[0].label;
+    if (jumpedTo) on = jumpedTo;
+    else if (box.scrollTop + box.clientHeight >= box.scrollHeight - 2) on = tabBlocks[tabBlocks.length - 1].label;
+    else for (const b of tabBlocks) if (b.at.getBoundingClientRect().top - top <= 48) on = b.label;
+    const row = el.missionsTabs;
+    for (const tab of /** @type {HTMLCollectionOf<HTMLElement>} */ (row.children)) {
+        const here = tab.textContent === on;
+        tab.classList.toggle('on', here);
+        if (here && (tab.offsetLeft < row.scrollLeft || tab.offsetLeft + tab.offsetWidth > row.scrollLeft + row.clientWidth)) row.scrollLeft = tab.offsetLeft - (row.clientWidth - tab.offsetWidth) / 2;
+    }
+}
+
+/** Once at the start: the tabs follow the scrolling of the page. */
+export function watchMissionTabs() {
+    const box = el.missionsPage;
+    box.addEventListener('scroll', () => { if (!tabsFrame) tabsFrame = requestAnimationFrame(() => { tabsFrame = 0; markMissionTab(); }); }, { passive: true });
+    // the user scrolls by hand: the block at the top counts again
+    for (const type of ['wheel', 'touchstart', 'pointerdown', 'keydown']) box.addEventListener(type, () => { jumpedTo = null; }, { passive: true });
 }
 
 // ---------------------------------------------------------------- Overview
@@ -274,7 +389,7 @@ function renderList() {
         });
         head.append(goOn);
     } else {
-        const create = button(t('missions.new'), 'primary', () => openBuilder(null));
+        const create = button(t('missions.new'), 'primary', () => openBuilder());
         create.disabled = !state.online.length;
         head.append(create);
     }
@@ -286,6 +401,17 @@ function renderList() {
 
 const rank = (m) => (m.approvals.length && !OVER.includes(m.status) ? 0 : ACTIVE.includes(m.status) ? 1 : m.status === 'blocked' || m.status === 'paused' ? 2 : m.status === 'draft' ? 3 : 4);
 
+/** Why the mission stands still, for its card and its page; null while it runs. */
+function holdLine(m) {
+    const h = m.hold;
+    if (!h || !['paused', 'blocked', 'completed', 'failed', 'cancelled'].includes(m.status)) return null;
+    const line = node('p', 'mission-hold' + (m.status === 'blocked' || m.killSwitch ? ' critical' : ''));
+    line.dataset.hold = h.by;
+    line.append(node('strong', '', t('missions.holdBy', { who: who(h.by), time: clockTime(h.at) })));
+    if (h.reason) line.append(document.createTextNode(' ' + h.reason));
+    return line;
+}
+
 function missionCard(m) {
     const card = node('button', 'mission-card');
     card.type = 'button';
@@ -295,6 +421,8 @@ function missionCard(m) {
     head.append(node('strong', '', m.name), pill(m.status));
     if (m.killSwitch) head.append(pill('killed'));
     card.append(head);
+    const cardHold = holdLine(m);
+    if (cardHold) card.append(cardHold);
     if (m.type) card.append(node('span', 'mission-type', m.type));
     card.append(node('p', 'mission-goal', m.goal));
     card.append(bar(t('missions.progress'), m.progress / 100, `${m.progress} %`));
@@ -322,6 +450,8 @@ function renderDetail(m) {
     title.append(node('strong', '', m.name), pill(m.status));
     if (m.killSwitch) title.append(pill('killed'));
     head.append(title);
+    const headHold = holdLine(m);
+    if (headHold) head.append(headHold);
     if (m.type) head.append(node('span', 'mission-type', m.type + ' · ' + t(PRIORITY_TEXT[m.priority] || m.priority)));
     head.append(node('p', 'mission-goal full', m.goal));
     if (m.description) head.append(node('p', 'hint', m.description));
@@ -333,19 +463,34 @@ function renderDetail(m) {
     if (m.approvals.length) out.push(section(t('missions.approvals'), ...m.approvals.map((a) => approvalCard(m, a))));
     const metrics = metricsBlock(detail);
     if (metrics) out.push(section(t('missions.metrics'), ...metrics));
-    out.push(section(t('missions.resources'), ...budgetBars(m, false), node('p', 'hint', t('missions.budgetHint'))));
+    out.push(section(t('missions.resources'), ...budgetBars(m, false, detail?.metrics), node('p', 'hint', t('missions.budgetHint'))));
     out.push(section(t('missions.team'), teamBlock(m, detail)));
     if (m.milestones.length) out.push(section(t('missions.milestones'), milestoneList(m)));
     out.push(section(t('missions.tasks'), taskList(m), taskForm(m)));
     if (m.results.length) out.push(section(t('missions.results'), resultList(m)));
     out.push(section(t('missions.log'), logBlock(m, detail)));
     out.push(section(t('missions.rules'), rulesBlock(m)));
+    if (!OVER.includes(m.status)) out.push(section(t('missions.edit'), settingsForm(m)));
     return out;
+}
+
+/**
+ * The settings at the end of a mission's page: the builder's form for an existing mission, which saves by itself. A form
+ * with a change still waiting for its pause is kept across a redraw (a state frame, the list of missions), so what was
+ * typed stays in sight until it went out.
+ */
+function settingsForm(m) {
+    const prior = /** @type {HTMLElement | null} */ (el.missionsPage.querySelector(`.mission-form[data-mission="${CSS.escape(m.id)}"][data-dirty]`));
+    return prior || builderForm(editable(m));
 }
 
 function controls(m) {
     const row = node('div', 'mission-actions');
-    const act = (action) => send({ type: 'mission_control', id: m.id, action }, m.machine);
+    // a change of the settings still waiting for its pause goes out first, so the action meets the mission as edited
+    const act = (action) => {
+        flushBuilder();
+        send({ type: 'mission_control', id: m.id, action }, m.machine);
+    };
     const offline = !state.online.includes(m.machine);
     if (m.status === 'draft') row.append(button(t('missions.start'), 'primary', () => act('start')));
     if (ACTIVE.includes(m.status) && !m.killSwitch) {
@@ -360,7 +505,6 @@ function controls(m) {
     if (!OVER.includes(m.status) && !m.killSwitch && m.status !== 'draft') {
         row.append(button(t('missions.kill'), 'primary danger mission-kill', async () => { if (await confirmDialog(t('missions.killConfirm', { name: m.name }))) act('kill'); }));
     }
-    if (!OVER.includes(m.status)) row.append(button(t('missions.edit'), 'btn', () => openBuilder(m)));
     if (m.chatId) row.append(button(t('missions.openChat'), 'btn', () => openChat(m.chatId)));
     if (m.status === 'draft' || OVER.includes(m.status)) {
         row.append(button(t('missions.delete'), 'btn danger', async () => {
@@ -393,10 +537,23 @@ function approvalCard(m, a) {
     return card;
 }
 
-function budgetBars(m, compact) {
+/**
+ * The two budgets, kept apart: real money (what the project may spend, reported by it as the kpi money_spent) and the
+ * token budget (the team's model usage at API prices, turns in total and per day).
+ */
+function budgetBars(m, compact, metrics = null) {
     const out = [];
     const b = m.budget || {};
     const s = m.spent || {};
+    if (!compact && b.money) {
+        out.push(node('h4', '', t('missions.realMoney')));
+        const spent = metrics?.kpis?.money_spent;
+        const value = typeof spent?.value === 'number' ? spent.value : null;
+        if (value !== null) out.push(bar(t('missions.moneySpent'), b.money.amount ? value / b.money.amount : 1, `${shortNumber(value)} / ${shortNumber(b.money.amount)} ${b.money.currency}`));
+        else out.push(node('p', '', t('missions.money', { amount: b.money.amount, currency: b.money.currency })));
+        out.push(node('p', 'hint', t('missions.moneyHint')));
+    }
+    if (!compact) out.push(node('h4', '', t('missions.tokenBudget')));
     if (b.costUsd !== undefined) out.push(bar(t('missions.cost'), b.costUsd ? s.costUsd / b.costUsd : 1, `${s.costUsd.toFixed(2)} / ${b.costUsd} $`));
     else if (!compact) out.push(bar(t('missions.cost'), 0, `${(s.costUsd || 0).toFixed(2)} $`));
     if (b.turns !== undefined) out.push(bar(t('missions.turns'), b.turns ? s.turns / b.turns : 1, `${s.turns} / ${b.turns}`));
@@ -405,7 +562,6 @@ function budgetBars(m, compact) {
         const todayCount = s.day === new Date().toLocaleDateString('sv') ? s.turnsToday : 0;
         out.push(bar(t('missions.turnsToday'), b.turnsPerDay ? todayCount / b.turnsPerDay : 1, `${todayCount} / ${b.turnsPerDay}`));
     }
-    if (!compact && b.money) out.push(node('p', 'hint', t('missions.money', { amount: b.money.amount, currency: b.money.currency })));
     return out;
 }
 
@@ -605,7 +761,11 @@ function rulesBlock(m) {
     const asks = m.approvalRules.filter((r) => m.autonomy <= r.upTo).map((r) => r.label || r.kind);
     fact(t('missions.f.asks'), asks.length ? lines(asks) : t('missions.asksNothing'));
     fact(t('missions.f.guardrails'), Object.keys(m.guardrails).length && lines(Object.entries(m.guardrails).map(([k, v]) => `${k} = ${v}`)));
+    fact(t('missions.f.profile'), !m.useProfile ? t('missions.profileOff')
+        : lines([...(m.profilePurpose ? [t('missions.profileFor', { purpose: m.profilePurpose })] : []), ...Object.entries(missionProfile(m)).map(([k, v]) => `${registrationLabel(k)}: ${v}`)]));
     fact(t('missions.f.cadence'), m.cadence || t('missions.onEvents'));
+    const creds = (state.vault || []).filter((e) => entryMissions(e).includes(m.id)).map((e) => e.name);
+    fact(t('missions.f.vault'), creds.length ? lines(creds) : (m.vault || []).length ? tn('missions.vaultCount', m.vault.length) : t('missions.vaultNone'));
     fact(t('missions.f.folder'), `${m.folder} (${upper(m.machine)})`);
     return dl;
 }
@@ -624,8 +784,9 @@ function suggestedFolder(name, machine) {
 function editable(m) {
     return {
         id: m.id, name: m.name, description: m.description, type: m.type, goal: m.goal, successCriteria: m.successCriteria, abortCriteria: m.abortCriteria,
+        vault: (state.vault || []).filter((e) => entryMissions(e).includes(m.id)).map((e) => e.id),
         risks: m.risks, priority: m.priority, startAt: m.startAt, dueAt: m.dueAt, autonomy: m.autonomy, approvalRules: m.approvalRules, budget: m.budget,
-        cadence: m.cadence, guardrails: m.guardrails, folder: m.folder, status: m.status,
+        cadence: m.cadence, guardrails: m.guardrails, profile: m.profile || {}, useProfile: !!m.useProfile, profilePurpose: m.profilePurpose || '', folder: m.folder, status: m.status, machine: m.machine,
         team: [m.supervisor, ...m.team.map((x) => x.botId).filter((x) => x !== m.supervisor)].map((id) => ({
             botId: id, name: who(id), role: m.team.find((x) => x.botId === id)?.role || '', supervisor: id === m.supervisor,
         })),
@@ -636,7 +797,7 @@ function editable(m) {
 function emptyDraft() {
     return {
         id: '', name: '', description: '', type: '', goal: builder.goal, successCriteria: [], abortCriteria: [], risks: [], priority: 'normal', autonomy: 1,
-        approvalRules: [], budget: {}, cadence: '', guardrails: {}, folder: builder.folder, milestones: [],
+        approvalRules: [], budget: {}, cadence: '', guardrails: {}, profile: {}, useProfile: false, profilePurpose: '', folder: builder.folder, milestones: [],
         team: [{ name: '', area: '', role: '', voice: 'female', supervisor: true }],
     };
 }
@@ -713,6 +874,11 @@ function labelled(label, input, hint) {
     return l;
 }
 
+/** The identity the team uses: the mission's own fields over the central profile, as missionProfile() in local/src/missions.ts. */
+const missionProfile = (m) => {
+    const p = { ...(state.settings || {}).registrationProfile, ...m.profile };
+    return Object.fromEntries(REGISTRATION_FIELDS.filter((k) => p[k]).map((k) => [k, p[k]]));
+};
 const textInput = (value, field, o = {}) => {
     const i = /** @type {HTMLInputElement} */ (node('input'));
     i.value = value == null ? '' : String(value);
@@ -742,6 +908,7 @@ function builderForm(d) {
     const form = node('form', 'mission-form');
     const editing = Boolean(d.id);
     const started = editing && d.status !== 'draft';
+    if (editing) form.dataset.mission = d.id;
     if (!editing) form.append(node('p', 'hint', t('missions.proposalHint')));
     form.append(labelled(t('missions.f.name'), textInput(d.name, 'name')));
     const two = node('div', 'two-columns');
@@ -780,6 +947,23 @@ function builderForm(d) {
     dates.append(labelled(t('missions.f.due'), textInput(d.dueAt, 'dueAt', { type: 'date' })), labelled(t('missions.f.cadence'), textInput(d.cadence, 'cadence', { placeholder: '0 9 * * 1-5' }), t('missions.cadenceHint')));
     form.append(dates);
 
+    // The vault: entries the whole team may use; only admins see the vault at all (state.vault)
+    {
+        const box = node('div', 'mission-field mission-vault');
+        box.append(node('span', '', t('missions.f.vault')));
+        if (!(state.vault || []).length) box.append(node('p', 'empty-small', t(state.vault ? 'missions.vaultEmpty' : 'missions.vaultAdminOnly')));
+        for (const e of state.vault || []) {
+            const lab = node('label', 'check');
+            const cb = /** @type {HTMLInputElement} */ (node('input'));
+            cb.type = 'checkbox';
+            cb.value = e.id;
+            cb.checked = (d.vault || []).includes(e.id);
+            lab.append(cb, node('span', '', e.name + (e.note ? ` · ${e.note}` : '')));
+            box.append(lab);
+        }
+        box.append(node('span', 'hint', t('missions.vaultHint')));
+        form.append(box);
+    }
     form.append(node('h3', '', t('missions.limits')));
     form.append(labelled(t('missions.f.autonomy'), select([1, 2, 3, 4].map((n) => [n, t(AUTONOMY_TEXT[n])]), d.autonomy, 'autonomy')));
     const rules = node('div', 'mission-rules-edit');
@@ -794,16 +978,35 @@ function builderForm(d) {
     rulesField.append(node('span', '', t('missions.f.rules')), rules, node('span', 'hint', t('missions.rulesHint')));
     form.append(rulesField);
     form.append(button(t('missions.addRule'), 'btn small', () => ruleRow({ kind: '', label: '', upTo: 2 })));
-    const budget = node('div', 'two-columns');
     const b = d.budget || {};
+    form.append(labelled(t('missions.f.money'), textInput(b.money ? `${b.money.amount} ${b.money.currency}` : '', 'money', { placeholder: '1000 EUR' }), t('missions.moneyHint')));
+    form.append(node('h4', '', t('missions.tokenBudget')));
+    const budget = node('div', 'two-columns');
     budget.append(
         labelled(t('missions.f.costUsd'), textInput(b.costUsd, 'costUsd', { type: 'number' })),
         labelled(t('missions.f.turns'), textInput(b.turns, 'turns', { type: 'number' })),
         labelled(t('missions.f.turnsPerDay'), textInput(b.turnsPerDay, 'turnsPerDay', { type: 'number' })),
-        labelled(t('missions.f.money'), textInput(b.money ? `${b.money.amount} ${b.money.currency}` : '', 'money', { placeholder: '1000 EUR' })),
     );
     form.append(budget, node('p', 'hint', t('missions.budgetHint')));
     form.append(labelled(t('missions.f.guardrails'), textArea(Object.entries(d.guardrails || {}).map(([k, v]) => `${k} = ${v}`).join('\n'), 'guardrails', 4), t('missions.guardrailsHint')));
+    form.append(node('h3', '', t('missions.f.profile')));
+    // Off until the user allows it; an empty field shows the central profile (Settings) as its placeholder and takes it
+    const central = (state.settings || {}).registrationProfile || {};
+    const own = d.profile || {};
+    const useBox = node('label', 'check mission-use-profile');
+    const use = /** @type {HTMLInputElement} */ (node('input'));
+    use.type = 'checkbox';
+    use.dataset.field = 'useProfile';
+    use.checked = !!d.useProfile;
+    useBox.append(use, node('span', '', t('missions.useProfile')));
+    const details = node('div', 'mission-profile');
+    details.append(labelled(t('missions.profilePurpose'), textArea(d.profilePurpose || '', 'profilePurpose', 2, t('missions.profilePurposePlaceholder'))));
+    const grid = node('div', 'two-columns mission-profile-fields');
+    for (const k of REGISTRATION_FIELDS) grid.append(labelled(registrationLabel(k), textInput(own[k] || '', `profile.${k}`, { placeholder: central[k] })));
+    details.append(grid, node('p', 'hint', t('missions.profileHint')));
+    details.hidden = !use.checked;
+    use.addEventListener('change', () => { details.hidden = !use.checked; });
+    form.append(useBox, details);
     form.append(labelled(t('missions.f.folder'), textInput(d.folder, 'folder', { disabled: started, placeholder: suggestedFolder(d.name, machine) }), t('missions.folderCreateHint')));
 
     if (builder.error) form.append(node('p', 'error', builder.error));
@@ -824,11 +1027,51 @@ function builderForm(d) {
             renderMissionsPage();
         }));
     }
-    row.append(button(t(editing ? 'missions.saveChanges' : 'missions.saveDraft'), editing ? 'primary' : 'btn', () => save(false)));
+    // A mission that exists saves every change by itself (no Save button anywhere in OpenFolk); a new one is created
+    // by "Create as draft" or "Start mission"
+    if (!editing) row.append(button(t('missions.saveDraft'), 'btn', () => save(false)));
     if (!started) row.append(button(t('missions.saveStart'), 'primary', () => save(true)));
     for (const x of row.querySelectorAll('button')) /** @type {HTMLButtonElement} */ (x).disabled = builder.busy;
-    form.append(row);
+    if (row.children.length) form.append(row);
     form.addEventListener('submit', (ev) => ev.preventDefault());
+    if (editing) {
+        const line = node('p', 'hint editor-saved mission-saved', '');
+        line.setAttribute('aria-live', 'polite');
+        form.append(line);
+        let timer = null;
+        let sent = JSON.stringify(collect(form, d, true));
+        const autosave = () => {
+            timer = null;
+            delete form.dataset.dirty;
+            const input = collect(form, d, true);
+            if (!input || !input.name || !input.goal || !input.team.length) { line.textContent = t('missions.autosaveIncomplete'); line.classList.remove('done'); return; }
+            const now = JSON.stringify(input);
+            if (now === sent) { line.textContent = t('editor.saved'); line.classList.add('done'); return; }
+            sent = now;
+            autosaving = true;
+            builder.error = '';
+            send({ type: 'mission_save', mission: input }, mission(d.id)?.machine);
+            line.textContent = t('editor.saved');
+            line.classList.add('done');
+        };
+        const changed = (ev) => {
+            // a select or a box reports input and change: the change saves (at once), typing after a pause
+            const target = /** @type {HTMLInputElement} */ (ev.target);
+            if (ev.type === 'input' && (target.tagName === 'SELECT' || target.type === 'checkbox' || target.type === 'radio')) return;
+            clearTimeout(timer);
+            form.dataset.dirty = '1';
+            line.textContent = t('editor.saving');
+            line.classList.remove('done');
+            timer = setTimeout(autosave, ev.type === 'input' ? 800 : 0);
+        };
+        form.addEventListener('input', changed);
+        form.addEventListener('change', changed);
+        // rows added or removed (team, rules) change the mission too
+        // (not the line below, which changes with every save)
+        const rows = new MutationObserver((list) => { if (list.some((x) => x.target !== line)) changed({ type: 'change', target: form }); });
+        rows.observe(form, { childList: true, subtree: true });
+        flushBuilder = () => { if (timer) { clearTimeout(timer); autosave(); } };
+    }
     // Every edit of a new mission is kept on the device, so a reload brings it back as it was
     if (!editing) {
         const keep = () => {
@@ -906,6 +1149,13 @@ function collect(form, d, quiet = false) {
         if (!k.trim()) continue;
         guardrails[k.trim()] = /^(true|false)$/i.test(value) ? value.toLowerCase() === 'true' : /^-?\d+(\.\d+)?$/.test(value) ? Number(value) : value;
     }
+    const profile = {};
+    for (const k of REGISTRATION_FIELDS) {
+        const value = /** @type {HTMLInputElement} */ (form.querySelector(`[data-field="profile.${k}"]`))?.value?.trim();
+        if (value) profile[k] = value;
+    }
+    const useProfile = !!(/** @type {HTMLInputElement} */ (form.querySelector('[data-field=useProfile]'))?.checked);
+    const profilePurpose = /** @type {HTMLTextAreaElement} */ (form.querySelector('[data-field=profilePurpose]'))?.value?.trim() || '';
     const rules = [...form.querySelectorAll('.mission-rule')].map((row) => {
         const f = (x) => /** @type {HTMLInputElement} */ (row.querySelector(`[data-field="${x}"]`)).value.trim();
         return { kind: f('kind'), label: f('label'), upTo: Number(f('upTo')) || 1 };
@@ -925,7 +1175,8 @@ function collect(form, d, quiet = false) {
             ...(num('turnsPerDay') !== undefined ? { turnsPerDay: num('turnsPerDay') } : {}),
             ...(money ? { money: { amount: Number(money[1].replace(',', '.')) || 0, currency: (money[2] || 'EUR').toUpperCase() } } : {}),
         },
-        cadence: v('cadence'), guardrails, folder: v('folder') || d.folder || '', team,
+        cadence: v('cadence'), guardrails, profile, useProfile, profilePurpose, folder: v('folder') || d.folder || '', team,
+        vault: [...form.querySelectorAll('.mission-vault input:checked')].map((i) => /** @type {HTMLInputElement} */ (i).value),
         milestones: lines('milestones').map((l) => {
             const [title, due] = l.split('|').map((x) => x.trim());
             const old = (d.milestones || []).find((x) => x.title === title);

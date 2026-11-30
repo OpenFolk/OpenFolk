@@ -15,13 +15,33 @@ import { sendTracked } from './outbox.js';
 // One microphone, one recording: it belongs to the pane and the chat it was started in (`pane`, `chatId`).
 
 // talk: the recording is the voice conversation's (talk.js), which sends it as a voice message itself
-export const rec = { pane: null, chatId: null, recorder: null, stream: null, ctx: null, analyser: null, chunks: [], mime: '', start: 0, pausedSince: 0, paused: 0, timer: null, levels: [], talk: false };
+export const rec = { target: /** @type {HTMLInputElement | null} */ (null), pane: null, chatId: null, recorder: null, stream: null, ctx: null, analyser: null, chunks: [], mime: '', start: 0, pausedSince: 0, paused: 0, timer: null, levels: [], talk: false, dictate: false };
 const MAX_RECORDING_MS = 15 * 60 * 1000;
 
 export const canRecord = () => !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder && window.isSecureContext);
 
+/**
+ * The machine that would transcribe a voice message of the chat, when it reports that it cannot (#75): not set up,
+ * failed, being set up or not possible there. Null when it can or nobody knows (groups, people, no machine settings:
+ * an older backend or another account than the main one).
+ * @returns {{ machine: string, state: string } | null}
+ */
+export function voiceBlocked(chatId) {
+    const b = chatId ? bot(chatId) : null;
+    const machine = b ? responsibleMachine(b) : null;
+    const v = machine && state.machineSettings[machine] && state.machineSettings[machine].voice;
+    return v && v.state !== 'ready' ? { machine, state: v.state } : null;
+}
+
 // The composer's microphone sends a voice message (the default) or, set on this device, dictates into the field (#59)
 const DICTATION_KEY = 'openfolk-dictation';
+
+/**
+ * Whether the recording of this pane dictates into the field: set on this device, or text is already in the field (the
+ * spoken words go in at the cursor, wish of the user, 2026-11-30). Decided when it starts, so emptying the field
+ * meanwhile does not turn it into a voice message. @param {any} p
+ */
+export const dictates = (p) => (rec.recorder && rec.pane === p ? rec.dictate : dictationOn() || Boolean(p.el.text.value.trim()));
 
 export function dictationOn() {
     return storage.get(DICTATION_KEY) === 'on';
@@ -42,8 +62,12 @@ function recordingDuration() {
     return (rec.pausedSince || Date.now()) - rec.start - rec.paused;
 }
 
-/** @param {Pane} p @param {boolean} [talk] from the voice conversation */
-export async function startRecording(p, talk = false) {
+/**
+ * @param {Pane} p @param {boolean} [talk] from the voice conversation
+ * @param {HTMLInputElement | null} [target] a field of a card in the chat (the own answer to a question, queue.js): the
+ *   recording is dictated into it instead of the composer, whatever the device's setting
+ */
+export async function startRecording(p, talk = false, target = null) {
     if (rec.recorder || !p.chatId) return;
     const chatId = p.chatId;
     // whoever speaks now does not want to hear an answer meanwhile
@@ -64,7 +88,7 @@ export async function startRecording(p, talk = false) {
     // Chrome/Android: WebM/Opus, Safari/iOS: MP4/AAC – the backend decodes both
     const mime = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus', 'audio/webm'].find((m) => MediaRecorder.isTypeSupported(m)) || '';
     const recorder = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 32000 } : undefined);
-    Object.assign(rec, { pane: p, chatId, recorder, stream, chunks: [], mime: recorder.mimeType || mime, start: Date.now(), pausedSince: 0, paused: 0, levels: [], talk });
+    Object.assign(rec, { pane: p, chatId, recorder, stream, chunks: [], mime: recorder.mimeType || mime, start: Date.now(), pausedSince: 0, paused: 0, levels: [], talk, target, dictate: !talk && (Boolean(target) || dictationOn() || Boolean(p.el.text.value.trim())) });
     recorder.ondataavailable = (ev) => { if (ev.data && ev.data.size) rec.chunks.push(ev.data); };
     recorder.start(1000);
     // load the speech model on the machine while speaking (saves the cold start afterwards)
@@ -83,11 +107,11 @@ export async function startRecording(p, talk = false) {
             rec.analyser.getByteTimeDomainData(data);
             let sum = 0;
             for (const v of data) sum += ((v - 128) / 128) ** 2;
-            rec.levels = [...rec.levels.slice(-39), Math.min(1, Math.sqrt(sum / data.length) * 4)];
+            rec.levels = [...rec.levels.slice(-(MAX_BARS - 1)), Math.min(1, Math.sqrt(sum / data.length) * 4)];
             renderLevels(p);
         }
         p.el.recTime.textContent = durationText(recordingDuration());
-        if (recordingDuration() > MAX_RECORDING_MS) void (dictationOn() && !rec.talk ? finishDictation() : stopRecording(true));
+        if (recordingDuration() > MAX_RECORDING_MS) void (rec.dictate ? finishDictation() : stopRecording(true));
     }, 100);
     p.el.recDot.classList.remove('paused');
     p.el.recTime.textContent = '0:00';
@@ -95,13 +119,18 @@ export async function startRecording(p, talk = false) {
     for (const x of panes) composerButtons(x);
 }
 
-/** @param {Pane} p */
+/** Bars of the level at most: enough for a tablet's or a PC's composer. */
+const MAX_BARS = 240;
+
+/** As many bars as fit (4px and the gap of 2px each, chat.css), so the track fills the composer on a tablet too. @param {Pane} p */
 function renderLevels(p) {
     const z = p.el.recLevel;
-    while (z.children.length < 40) z.appendChild(document.createElement('i'));
+    const count = Math.min(MAX_BARS, Math.max(1, Math.floor((z.clientWidth + 2) / 6)));
+    while (z.children.length < count) z.appendChild(document.createElement('i'));
+    while (z.children.length > count) z.lastElementChild.remove();
     const levels = rec.levels;
     [.../** @type {HTMLCollectionOf<HTMLElement>} */ (z.children)].forEach((bar, i) => {
-        const value = levels[levels.length - 40 + i] || 0;
+        const value = levels[levels.length - count + i] || 0;
         bar.style.height = `${Math.max(8, Math.round(value * 100))}%`;
     });
 }
@@ -131,8 +160,10 @@ async function endRecording() {
     await stopped;
     rec.stream.getTracks().forEach((track) => track.stop());
     if (rec.ctx) rec.ctx.close().catch(() => undefined);
-    const ended = { p: rec.pane, chatId: rec.chatId, chunks: rec.chunks, mime: (rec.mime || 'audio/webm').split(';')[0], length };
-    Object.assign(rec, { pane: null, chatId: null, recorder: null, stream: null, ctx: null, analyser: null, chunks: [], start: 0, pausedSince: 0, paused: 0, timer: null, talk: false });
+    // however it ends (the card's microphone, the composer's buttons, the time limit): the card's microphone is off again
+    rec.target?.parentElement?.querySelector('.free-mic')?.classList.remove('on');
+    const ended = { p: rec.pane, chatId: rec.chatId, chunks: rec.chunks, mime: (rec.mime || 'audio/webm').split(';')[0], length, target: rec.target || null };
+    Object.assign(rec, { pane: null, chatId: null, recorder: null, stream: null, ctx: null, analyser: null, chunks: [], start: 0, pausedSince: 0, paused: 0, timer: null, talk: false, target: null });
     for (const x of panes) composerButtons(x);
     return ended;
 }
@@ -194,7 +225,7 @@ const dictations = new Map();
 
 export async function finishDictation() {
     if (!rec.recorder) return;
-    const { p, chatId, chunks, mime, length } = await endRecording();
+    const { p, chatId, chunks, mime, length, target } = await endRecording();
     if (!panes.includes(p) || p.chatId !== chatId) return;
     if (length < 600 || chunks.length === 0) {
         showEvent(t('voice.tooShort'), true, chatId);
@@ -203,7 +234,8 @@ export async function finishDictation() {
     // randomUUID needs a secure context, getRandomValues does not
     const id = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
     const timer = setTimeout(() => dictationDone(id, false, '', t('voice.dictationNoAnswer')), DICTATION_TIMEOUT_MS);
-    dictations.set(id, { p, chatId, timer });
+    dictations.set(id, { p, chatId, timer, target });
+    target?.classList.add('dictating');
     p.dictating = id;
     composerButtons(p);
     const b = bot(chatId);
@@ -218,10 +250,17 @@ export function dictationDone(id, ok, text, message = '') {
     clearTimeout(d.timer);
     const p = d.p;
     if (p.dictating === id) p.dictating = null;
+    d.target?.classList.remove('dictating');
     if (panes.includes(p)) composerButtons(p);
     if (!panes.includes(p) || p.chatId !== d.chatId) return;
     if (!ok) { void alertDialog(message || t('voice.dictationFailed')); return; }
     if (!text) { showEvent(t('voice.nothingHeard'), true, d.chatId); return; }
+    // the field of a card that is still there (not answered or expired meanwhile); otherwise the composer keeps the words
+    if (d.target?.isConnected) {
+        d.target.value = [d.target.value.trim(), text].filter(Boolean).join(' ');
+        d.target.focus();
+        return;
+    }
     insertAtCaret(p, text);
 }
 
@@ -331,7 +370,8 @@ export function startPlayback(f) {
     audio.play().catch(() => { button.textContent = '▶'; });
 }
 
-function readFile(file) {
+/** A File of the browser as base64 without the data: prefix (uploads of the composer and of the files tree). */
+export function readFile(file) {
     return new Promise((resolve, reject) => {
         const r = new FileReader();
         r.onload = () => resolve(String(r.result).split(',')[1] || '');

@@ -9,6 +9,8 @@ import path from 'node:path';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-push-native-'));
 process.env.DATA_DIR = dir;
+// The checkout's .env would fill in what these tests leave unset (APNS_ENV=production: no sandbox fallback)
+process.env.OPENFOLK_ENV_FILE = path.join(dir, '.env');
 const apnsKeys = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
 const fcmKeys = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
 fs.writeFileSync(path.join(dir, 'AuthKey.p8'), apnsKeys.privateKey.export({ type: 'pkcs8', format: 'pem' }));

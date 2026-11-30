@@ -3,6 +3,7 @@
 // of the Codex CLI or app in ~/.codex), or, if the machine settings say so, the OpenAI API key stored there. Keys from
 // the environment are never used.
 
+import type { TurnUsage } from '../../shared/protocol.ts';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
@@ -81,7 +82,7 @@ export class CodexConnection extends RpcProcess {
 
     async start(): Promise<void> {
         const r = await this.call<{ userAgent: string }>('initialize', {
-            clientInfo: { name: 'openfolk', title: 'OpenFolk', version: '0.8.0' },
+            clientInfo: { name: 'openfolk', title: 'OpenFolk', version: '1.0.0' },
             // dynamic tools (thread/start.dynamicTools) are still experimental
             capabilities: { experimentalApi: true },
         });
@@ -132,7 +133,94 @@ export function claudeInstructions(folder: string, claudeDir = claudeConfigDir()
         const content = withImports(file, os.homedir(), seen, 0);
         if (content?.trim()) blocks.push(`Content of ${file}:\n\n${content.trim()}`);
     }
+    // .claude/rules the way Claude Code knows them: the global ones, then per folder from the root down
+    const ruleDirs = [path.join(claudeDir, 'rules')];
+    for (let i = 1; i <= parts.length; i++) {
+        const dir = parts.slice(0, i).join(path.sep) || path.sep;
+        ruleDirs.push(path.join(/^[A-Za-z]:$/.test(dir) ? dir + path.sep : dir, '.claude', 'rules'));
+    }
+    // a folder below the home directory would meet ~/.claude/rules a second time
+    const rules = [...new Map(ruleDirs.map((d) => [path.resolve(d).toLowerCase(), d])).values()].flatMap((d) => ruleFiles(d));
+    const always = rules.filter((r) => !r.paths.length);
+    const scoped = rules.filter((r) => r.paths.length);
+    for (const r of always) blocks.push(`Content of ${r.file}:\n\n${r.body}`);
+    if (scoped.length) {
+        blocks.push(['Further rules, each for certain files only (patterns relative to the folder that holds the .claude directory). Before you read or change a file matching one of the patterns, read that rule file and follow it:',
+            ...scoped.map((r) => `- ${r.file} (${r.paths.join(', ')})`)].join('\n'));
+    }
+    const memory = claudeMemoryIndex(folder, claudeDir);
+    if (memory) {
+        blocks.push(`Notes kept from earlier sessions in this folder (index ${memory.file}; each line points to a file in that directory with the full note, read it when the line matters):\n\n${memory.text}`);
+    }
     return blocks.join('\n\n');
+}
+
+interface RuleFile {
+    file: string;
+    /** Glob patterns of the frontmatter's `paths`; none = the rule always applies. */
+    paths: string[];
+    body: string;
+}
+
+/** The rule files of a .claude/rules directory, also in its subdirectories, with the patterns of their frontmatter. */
+function ruleFiles(dir: string, depth = 0): RuleFile[] {
+    let entries: fs.Dirent[];
+    try {
+        entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+        return [];
+    }
+    const out: RuleFile[] = [];
+    for (const e of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+        const file = path.join(dir, e.name);
+        if (e.isDirectory() && depth < 3) out.push(...ruleFiles(file, depth + 1));
+        if (!e.isFile() || !e.name.toLowerCase().endsWith('.md')) continue;
+        let text: string;
+        try {
+            text = fs.readFileSync(file, 'utf8');
+        } catch {
+            continue;
+        }
+        const front = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/.exec(text);
+        const paths: string[] = [];
+        if (front) {
+            const block = /^paths:[ \t]*(.*)$((?:\r?\n[ \t]+-.*)*)/m.exec(front[1]);
+            if (block) {
+                const inline = block[1].trim().replace(/^\[|\]$/g, '');
+                if (inline) paths.push(...inline.split(',').map((p) => p.trim().replace(/^["']|["']$/g, '')).filter(Boolean));
+                for (const m of block[2].matchAll(/^[ \t]+-\s*(.+?)\s*$/gm)) paths.push(m[1].replace(/^["']|["']$/g, ''));
+            }
+        }
+        const body = (front ? text.slice(front[0].length) : text).trim();
+        if (body) out.push({ file, paths, body });
+    }
+    return out;
+}
+
+/**
+ * The index of Claude Code's memory for a folder (`<claude>/projects/<folder with - for every other character>/memory/MEMORY.md`),
+ * so notes and corrections the user gave Claude hold for the other engines too. Only the index: the notes themselves
+ * are read on demand, like Claude Code does.
+ */
+export function claudeMemoryIndex(folder: string, claudeDir = claudeConfigDir()): { file: string; text: string } | null {
+    const slug = path.resolve(folder).replace(/[^A-Za-z0-9]/g, '-');
+    const projects = path.join(claudeDir, 'projects');
+    let names: string[];
+    try {
+        names = fs.readdirSync(projects);
+    } catch {
+        return null;
+    }
+    // Windows: the drive letter appears in either case (C-- and c--)
+    const name = names.find((n) => n === slug) ?? (process.platform === 'win32' ? names.find((n) => n.toLowerCase() === slug.toLowerCase()) : undefined);
+    if (!name) return null;
+    const file = path.join(projects, name, 'memory', 'MEMORY.md');
+    try {
+        const text = fs.readFileSync(file, 'utf8').trim();
+        return text ? { file, text: text.slice(0, 12000) } : null;
+    } catch {
+        return null;
+    }
 }
 
 function withImports(file: string, home: string, seen: Set<string>, depth: number): string | null {
@@ -193,7 +281,10 @@ export interface EngineTarget {
     delta(text: string): void;
     tool(call: ToolCall): void;
     toolResult(id: string, ok: boolean, result: string, durationMs?: number): void;
-    context(tokens: number): void;
+    /** `max`: the model's context window, if the engine reports it. */
+    context(tokens: number, max?: number): void;
+    /** Tokens or cost the engine reports during the turn, added up by the session. */
+    usage?(u: TurnUsage): void;
     done(error?: string): void;
     approval(tool: string, input: Record<string, unknown>, signal: AbortSignal, suggestions?: PermissionUpdate[]): Promise<PermissionResult>;
 }
@@ -389,8 +480,11 @@ export class CodexRun {
                 this.itemDone(p.item as Item);
                 break;
             case 'thread/tokenUsage/updated': {
-                const last = (p.tokenUsage as { last?: { inputTokens?: number } }).last;
-                if (last?.inputTokens) this.z.context(last.inputTokens);
+                const tu = p.tokenUsage as { last?: { inputTokens?: number; outputTokens?: number; cachedInputTokens?: number }; modelContextWindow?: number | null };
+                const last = tu.last;
+                if (last?.inputTokens) this.z.context(last.inputTokens, tu.modelContextWindow || undefined);
+                // `last` is the latest model request; the session adds them up over the turn
+                if (last) this.z.usage?.({ inputTokens: last.inputTokens ?? 0, outputTokens: last.outputTokens ?? 0, ...(last.cachedInputTokens ? { cacheReadTokens: last.cachedInputTokens } : {}) });
                 break;
             }
             case 'account/rateLimits/updated':

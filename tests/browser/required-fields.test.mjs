@@ -1,4 +1,4 @@
-// The bot editor marks what saving needs: a star on the name only. Folder and repository may stay empty, a note says
+// The bot's settings mark what saving needs: a star on the name only. Folder and repository may stay empty, a note says
 // that the bot then gets a folder of its own.
 import { bot } from './harness.mjs';
 
@@ -7,8 +7,6 @@ export default async function ({ start, check }) {
     const p = h.page;
     await h.openChat('PDF');
     await p.click('[data-el=chat-title]');
-    await h.wait(200);
-    await p.click('#info-edit-top');
     await h.wait(200);
     const stars = await p.evaluate(() => Object.fromEntries(['editor-name', 'editor-folder', 'editor-repo', 'editor-machine'].map((id) => {
         const span = document.getElementById(id).closest('label').querySelector(':scope > span[data-i18n]');

@@ -1,6 +1,8 @@
 // Microphone with a pasted image: both buttons visible, the voice message takes the image along.
 export default async function ({ start, check }) {
+    // with a mouse: a touch screen hides the microphone once there is text (phone-head.test.mjs)
     const h = await start({
+        context: { isMobile: false, hasTouch: false },
         // test.local is no secure context: replace the microphone with a silent tone from the AudioContext
         before: () => {
             Object.defineProperty(window, 'isSecureContext', { get: () => true });
@@ -32,7 +34,7 @@ export default async function ({ start, check }) {
     check('a tap on the large view closes it, the attachment stays', (await view()) === '' && (await p.locator('[data-el=attachments] .upload').count()) === 1);
     await p.fill('[data-el=text]', 'What is this?');
     k = await visible();
-    check('image with text: only send', !k.mic && k.send, k);
+    check('image with text: send, and the microphone to dictate more', k.mic && k.send, k);
     await p.fill('[data-el=text]', '');
     await p.click('[data-el=btn-mic]');
     await h.wait(1500);

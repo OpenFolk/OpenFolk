@@ -1,11 +1,15 @@
-// The vault (local/src/vault.ts): credentials for the bots' work. The list shows names, notes and which bots may use
-// an entry; the value is write-only, as the API keys are: typed in, sent to a backend that is awake, never shown
-// again. A backend answers every change with the list again; the form closes when it arrives.
+// The vault (local/src/vault.ts): credentials for the bots' work, shown like a password manager. An entry is a login
+// with a title, a website (the backend fetches its logo) and fields, each an environment variable of the bots; a secret
+// field's value is write-only, as the API keys are: typed in, sent to a backend that is awake, never shown again. A
+// user name stays readable. A backend answers every change with the list again; the form closes when it arrives.
 import { el, node, state, toast } from './core.js';
 import { locale, t } from './i18n.js';
-import { send } from './e2e.js';
+import { bot, responsibleMachine, send } from './e2e.js';
+import { layoutPanes } from './panes.js';
+import { closeSideExcept } from './side.js';
 import { confirmDialog } from './dialogs.js';
 import { closeSettingsDialog, openSettingsDialog } from './menus.js';
+import { autosave, autosaved } from './autosave.js';
 
 /** The name as the backend takes it: an environment variable. */
 const NAME = /^[A-Z][A-Z0-9_]{1,63}$/;
@@ -37,10 +41,31 @@ export function vaultError(message) {
     el.vaultError.hidden = !message;
 }
 
-function botsText(bots) {
-    if (!bots) return t('vault.allBots');
+function botsText(bots, e) {
+    const missions = entryMissions(e).map((id) => state.missions.find((m) => m.id === id)?.name).filter(Boolean).map((n) => t('vault.missionNamed', { name: n }));
+    if (!bots) return [t('vault.allBots'), ...missions].join(', ');
     const names = bots.map((id) => state.bots.find((b) => b.id === id)?.name ?? id);
-    return names.length ? names.join(', ') : t('vault.noBot');
+    return [...names, ...missions].join(', ') || t('vault.noBot');
+}
+
+/** The fields of an entry as the app shows them; an entry from before is its one secret. */
+const fieldsOf = (e) => (e.fields && e.fields.length ? e.fields : [{ id: 'main', label: '', name: e.name, secret: true }]);
+
+/** The website's host for the list ("kas.all-inkl.com"). */
+function hostOf(url) {
+    try { return new URL(url).host.replace(/^www\./, ''); } catch { return ''; }
+}
+
+/** The website's logo, or the title's first letter in its place. */
+function logo(e) {
+    if (e.icon && e.icon.startsWith('data:image/')) {
+        const img = document.createElement('img');
+        img.className = 'vault-logo';
+        img.src = e.icon;
+        img.alt = '';
+        return img;
+    }
+    return node('span', 'vault-logo', (e.title || e.name || '?').trim().charAt(0).toUpperCase());
 }
 
 export function renderVault() {
@@ -50,14 +75,23 @@ export function renderVault() {
     el.vaultAsleep.hidden = !asleep;
     el.vaultAdd.disabled = asleep;
     el.vaultList.replaceChildren();
-    const entries = state.vault || [];
+    const entries = [...(state.vault || [])].sort((a, b) => (a.title || a.name).localeCompare(b.title || b.name, locale()));
     if (!entries.length) el.vaultList.appendChild(node('li', 'empty-small', t('vault.none')));
     for (const e of entries) {
         const li = node('li');
         li.dataset.id = e.id;
         const text = node('div', 'd-text');
         const when = e.updatedAt ? new Date(e.updatedAt).toLocaleDateString(locale()) : '';
-        text.append(node('strong', '', e.name), node('span', '', [e.note, botsText(e.bots), when].filter(Boolean).join(' · ')));
+        // put there by a bot (vault_add): who, and where it took the value from
+        const by = e.by ? t('vault.byBot', { bot: state.bots.find((b) => b.id === e.by)?.name ?? e.by }) + (e.source ? ` (${e.source})` : '') : '';
+        const fields = fieldsOf(e);
+        // the login's user name where there is one, the fields by their labels (or variables)
+        const user = fields.find((x) => !x.secret && x.value);
+        // an entry from before is shown by its one name already
+        const what = fields.length > 1 || e.title ? fields.map((x) => x.label || x.name).join(', ') : '';
+        text.append(node('strong', '', e.title || e.name),
+            node('span', '', [hostOf(e.url || ''), user ? user.value : '', what].filter(Boolean).join(' · ')),
+            node('span', '', [e.note, botsText(e.bots, e), by, when].filter(Boolean).join(' · ')));
         const actions = node('div', 'account-actions');
         const edit = node('button', 'btn small', t('vault.edit'));
         edit.type = 'button';
@@ -67,12 +101,212 @@ export function renderVault() {
         remove.type = 'button';
         remove.disabled = asleep;
         remove.addEventListener('click', async () => {
-            if (await confirmDialog(t('vault.deleteConfirm', { name: e.name }))) send({ type: 'vault_delete', id: e.id });
+            if (await confirmDialog(t('vault.deleteConfirm', { name: e.title || e.name }))) send({ type: 'vault_delete', id: e.id });
         });
         actions.append(edit, remove);
-        li.append(text, actions);
+        li.append(logo(e), text, actions);
         el.vaultList.appendChild(li);
     }
+    renderFolderList();
+}
+
+// ---- The vault of a folder: its .env, on the folder's machine (local/src/vault-folder.ts). There is no copy: the page
+// shows the file as the machine reads it now and every change is written into the file at once.
+
+/** The folder whose page is open: a bot working in it names it to its machine. */
+let folderOpen = /** @type {{ botId: string, folder: string, machine: string } | null} */ (null);
+/** The last report of each folder's vault, by machine and folder. */
+const folderViews = new Map();
+const folderKey = (machine, folder) => `${machine}|${folder}`;
+const baseName = (folder) => folder.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || folder;
+
+/** The bots' folders, each once per machine, with the bots working there. */
+function botFolders() {
+    const groups = new Map();
+    for (const b of state.bots) {
+        if (!b.folder) continue;
+        const key = folderKey(b.machine || '', b.folder);
+        const g = groups.get(key) || { folder: b.folder, machine: b.machine || '', bots: [] };
+        g.bots.push(b);
+        groups.set(key, g);
+    }
+    return [...groups.values()].sort((a, b) => baseName(a.folder).localeCompare(baseName(b.folder), locale()));
+}
+
+/** The folders under the vault's entries; one opens its page. A folder whose machine sleeps cannot be read. */
+function renderFolderList() {
+    el.vaultFolders.replaceChildren();
+    const list = botFolders();
+    if (!list.length) el.vaultFolders.appendChild(node('li', 'empty-small', t('vaultFolder.none')));
+    for (const g of list) {
+        const li = node('li');
+        const awake = g.bots.map((b) => responsibleMachine(b)).find(Boolean);
+        const text = node('div', 'd-text');
+        const seen = folderViews.get(folderKey(g.machine, g.folder));
+        const count = seen ? (seen.exists ? t('vaultFolder.count', { n: String(seen.vars.length) }) : t('vaultFolder.noFile')) : '';
+        text.append(node('strong', '', baseName(g.folder)),
+            node('span', '', [g.folder, g.machine ? g.machine.toUpperCase() : '', count].filter(Boolean).join(' · ')),
+            node('span', '', g.bots.map((b) => b.name).join(', ')));
+        const open = node('button', 'btn small', t('vaultFolder.open'));
+        open.type = 'button';
+        open.disabled = !awake;
+        if (!awake) open.title = t('files.asleep');
+        open.addEventListener('click', () => openFolderVault(g.bots[0].id));
+        const actions = node('div', 'account-actions');
+        actions.append(open);
+        li.append(text, actions);
+        el.vaultFolders.appendChild(li);
+    }
+}
+
+/** Opens the vault of a bot's folder as a page of its own; its machine answers with the file as it is. */
+export function openFolderVault(botId) {
+    const b = state.bots.find((x) => x.id === botId);
+    if (!b) return;
+    // one page, two places: it leaves the column for the settings
+    if (!el.vaultSide.hidden) closeVaultSide();
+    loadFolder(b);
+    openSettingsDialog(t('vaultFolder.pageTitle', { name: baseName(b.folder) }), el.vaultFolderPage, true);
+}
+
+/** The bot whose folder the column's panel shows; null while it is closed. */
+let sideBot = /** @type {string | null} */ (null);
+
+/** Whether the column's panel shows this chat's folder (side.js). @param {string | null | undefined} chatId */
+export const vaultSideOpenFor = (chatId) => !el.vaultSide.hidden && Boolean(chatId) && sideBot === bot(chatId)?.id;
+
+/** The tab "Vault" of the column next to the chat: the vault of the open bot's folder (wish of the user, 2026-11-30). */
+export function openVaultSide(chatId) {
+    const b = bot(chatId);
+    if (!b) return;
+    closeSideExcept('vault');
+    // shown in the settings right now: it comes back into the panel
+    closeSettingsDialog(el.vaultFolderPage);
+    sideBot = b.id;
+    el.vaultSide.hidden = false;
+    el.vaultFolderPage.hidden = false;
+    loadFolder(b);
+    layoutPanes();
+}
+
+/** Closes the panel (closeDialog(el.vaultSide) lands here). */
+export function closeVaultSide() {
+    el.vaultSide.hidden = true;
+    sideBot = null;
+    folderOpen = null;
+    layoutPanes();
+}
+
+/** Fills the page for a bot's folder and asks its machine for the .env as it is. */
+function loadFolder(b) {
+    const botId = b.id;
+    const machine = responsibleMachine(b);
+    folderOpen = { botId, folder: b.folder, machine: machine || '' };
+    el.vaultFolderPath.textContent = [b.folder, b.machine ? b.machine.toUpperCase() : ''].filter(Boolean).join(' · ');
+    el.vaultFolderName.value = '';
+    el.vaultFolderValue.value = '';
+    el.vaultFolderSecret.checked = true;
+    el.vaultFolderValue.type = 'password';
+    folderError(machine ? '' : t('files.asleep'));
+    el.vaultFolderVars.replaceChildren(node('li', 'empty-small', t('common.loading')));
+    el.vaultFolderTemplate.hidden = true;
+    if (machine) send({ type: 'vault_folder', botId }, machine);
+}
+
+function folderError(message) {
+    el.vaultFolderError.textContent = message;
+    el.vaultFolderError.hidden = !message;
+}
+
+/** connection.js: an error of a request about a folder's vault, shown on its page. */
+export function vaultFolderError(message) {
+    if (folderOpen) folderError(message);
+    else toast(message);
+}
+
+/** connection.js: a machine reports a folder's vault, asked for or after a change (from any device or a bot). */
+export function receiveVaultFolder(f) {
+    const b = state.bots.find((x) => x.id === f.botId);
+    folderViews.set(folderKey(b ? b.machine || '' : '', f.folder), f);
+    if (!el.vaultBlock.hidden) renderFolderList();
+    if (folderOpen && folderOpen.folder === f.folder && !el.vaultFolderPage.hidden) renderFolderPage(f);
+}
+
+function sendFolder(frame) {
+    if (!folderOpen) return;
+    if (!folderOpen.machine) { folderError(t('files.asleep')); return; }
+    folderError('');
+    send({ ...frame, botId: folderOpen.botId }, folderOpen.machine);
+}
+
+/** One row per variable: the name, its value (a secret only to replace, never shown), "secret" and delete. */
+function renderFolderPage(f) {
+    el.vaultFolderTemplate.hidden = !f.template;
+    // the row in use keeps the focus and what is typed in it but not yet sent
+    const active = /** @type {HTMLInputElement | null} */ (el.vaultFolderVars.contains(document.activeElement) ? document.activeElement : null);
+    const kept = active && { name: /** @type {HTMLElement} */ (active.closest('li')).dataset.name, value: active.className === 'vf-value' ? active.value : null, cls: active.className };
+    el.vaultFolderVars.replaceChildren();
+    if (!f.vars.length) el.vaultFolderVars.appendChild(node('li', 'empty-small', t(f.exists ? 'vaultFolder.empty' : 'vaultFolder.noFileYet')));
+    for (const v of f.vars) {
+        const li = node('li', 'vault-folder-var');
+        li.dataset.name = v.name;
+        const text = node('div', 'd-text');
+        text.append(node('strong', '', v.name));
+        if (v.reserved) text.append(node('span', '', t('vaultFolder.reserved')));
+        const value = document.createElement('input');
+        value.type = v.secret ? 'password' : 'text';
+        value.className = 'vf-value';
+        value.autocomplete = 'off';
+        value.spellcheck = false;
+        value.maxLength = 4000;
+        value.setAttribute('aria-label', t('vaultFolder.value'));
+        if (v.secret) value.placeholder = t('vault.valueKeep');
+        else value.value = v.value ?? '';
+        // saved by itself when the field is left: a secret left empty stays as it is
+        value.addEventListener('change', () => {
+            if (v.secret && !value.value) return;
+            if (!v.secret && value.value === (v.value ?? '')) return;
+            sendFolder({ type: 'vault_folder_save', name: v.name, value: value.value });
+        });
+        const check = node('label', 'check');
+        const secret = document.createElement('input');
+        secret.type = 'checkbox';
+        secret.checked = v.secret;
+        secret.addEventListener('change', () => sendFolder({ type: 'vault_folder_save', name: v.name, secret: secret.checked }));
+        check.append(secret, document.createTextNode(` ${t('vault.fieldSecret')}`));
+        const remove = node('button', 'btn small danger', t('common.delete'));
+        remove.type = 'button';
+        remove.addEventListener('click', async () => {
+            if (await confirmDialog(t('vaultFolder.deleteConfirm', { name: v.name }))) sendFolder({ type: 'vault_folder_delete', name: v.name });
+        });
+        text.append(value, check);
+        li.append(text, remove);
+        el.vaultFolderVars.appendChild(li);
+        if (kept && kept.name === v.name) {
+            if (kept.value !== null) value.value = kept.value;
+            /** @type {HTMLElement | null} */ (kept.cls === 'vf-value' ? value : kept.cls.includes('danger') ? remove : secret)?.focus();
+        }
+    }
+}
+
+/** The new variable of the page: added to the .env (which the machine creates when there is none). */
+export function addFolderVar() {
+    const name = el.vaultFolderName.value.trim();
+    if (!/^[A-Za-z_][A-Za-z0-9_.-]{0,127}$/.test(name)) {
+        folderError(t('vaultFolder.nameInvalid'));
+        el.vaultFolderName.focus();
+        return;
+    }
+    const value = el.vaultFolderValue.value;
+    sendFolder({ type: 'vault_folder_save', name, value, secret: el.vaultFolderSecret.checked });
+    el.vaultFolderName.value = '';
+    el.vaultFolderValue.value = '';
+    el.vaultFolderName.focus();
+}
+
+/** "Secret" of the new variable: a password field while it is one. */
+export function folderSecretChanged() {
+    el.vaultFolderValue.type = el.vaultFolderSecret.checked ? 'password' : 'text';
 }
 
 /** The bots to tick: every bot of the account, the ones of the entry ticked. */
@@ -90,42 +324,175 @@ function botChoices(chosen) {
     }
 }
 
+/** Missions that are not over, the entry's ticked; their whole team may use it. Hidden without missions. */
+function missionChoices(chosen) {
+    const legend = el.vaultMissionList.querySelector('legend');
+    el.vaultMissionList.replaceChildren(legend);
+    const list = (state.missions || []).filter((m) => !['completed', 'failed', 'cancelled'].includes(m.status) || (chosen || []).includes(m.id));
+    for (const m of list) {
+        const l = node('label', 'check');
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.value = m.id;
+        cb.checked = (chosen || []).includes(m.id);
+        l.append(cb, document.createTextNode(` ${m.name}`));
+        el.vaultMissionList.appendChild(l);
+    }
+    el.vaultMissionList.hidden = !list.length;
+}
+
+/** The missions of an entry: named on it, or attached by a mission from before (Mission.vault). */
+export function entryMissions(e) {
+    return (state.missions || []).filter((m) => (e.missions || []).includes(m.id) || (m.vault || []).includes(e.id)).map((m) => m.id);
+}
+
 export function vaultBotsChanged() {
     el.vaultBotList.hidden = el.vaultBots.value !== 'some';
 }
 
-/** The form for a new entry, or for `entry`: its value stays unless a new one is typed. */
+/** The variable a field gets from the entry's title and its label, until one is typed: "All-Inkl" + "Passwort" → ALL_INKL_PASSWORD. */
+const LABEL_WORDS = { benutzername: 'USER', username: 'USER', 'user name': 'USER', benutzer: 'USER', user: 'USER', login: 'LOGIN', passwort: 'PASSWORD', password: 'PASSWORD', kennwort: 'PASSWORD', 'api-key': 'API_KEY', 'api-token': 'API_TOKEN', token: 'TOKEN', 'e-mail': 'EMAIL', email: 'EMAIL' };
+const toName = (text) => text.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+function suggestedName(label) {
+    const base = toName(el.vaultTitle.value);
+    const part = LABEL_WORDS[label.trim().toLowerCase()] || toName(label);
+    const name = [base, part].filter(Boolean).join('_');
+    return /^[0-9]/.test(name) ? `X_${name}` : name.slice(0, 64);
+}
+
+/** Per field row of the form: fills its variable from title and label until one is typed. */
+const followers = new WeakMap();
+
+/** One field of the form: label, value (a password field for a secret), the variable and the switch "secret". */
+export function addVaultField(field = null, focus = true) {
+    const row = node('div', 'vault-field');
+    row.dataset.id = field ? field.id : '';
+    const input = (cls, type, attrs = {}) => {
+        const i = document.createElement('input');
+        i.type = type;
+        i.className = cls;
+        i.autocomplete = 'off';
+        Object.assign(i, attrs);
+        return i;
+    };
+    const labelled = (key, i, cls = '') => {
+        const l = node('label', cls);
+        l.append(node('span', '', t(key)), i);
+        return l;
+    };
+    const label = input('vf-label', 'text', { maxLength: 40, value: field ? field.label : '' });
+    const secret = input('vf-secret', 'checkbox', { checked: field ? field.secret : true });
+    // a stored secret is never shown: left empty it stays as it is
+    const value = input('vf-value', secret.checked ? 'password' : 'text', { value: field && !field.secret ? field.value || '' : '' });
+    if (field && field.secret) value.placeholder = t('vault.valueKeep');
+    const name = input('vf-name', 'text', { maxLength: 64, spellcheck: false, value: field ? field.name : '' });
+    name.autocapitalize = 'characters';
+    // the variable follows title and label until one is typed in
+    let typed = Boolean(field);
+    const follow = () => { if (!typed) name.value = suggestedName(label.value); };
+    label.addEventListener('input', follow);
+    name.addEventListener('input', () => { typed = true; });
+    followers.set(row, follow);
+    secret.addEventListener('change', () => { value.type = secret.checked ? 'password' : 'text'; });
+    const remove = node('button', 'round', '');
+    remove.type = 'button';
+    remove.title = t('vault.fieldRemove');
+    remove.setAttribute('aria-label', remove.title);
+    remove.innerHTML = '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+    remove.addEventListener('click', () => row.remove());
+    const check = node('label', 'check');
+    check.append(secret, document.createTextNode(` ${t('vault.fieldSecret')}`));
+    row.append(labelled('vault.fieldLabel', label), labelled('vault.fieldValue', value, 'vault-field-value'), remove, labelled('vault.fieldName', name, 'vault-field-name'), check);
+    el.vaultFields.appendChild(row);
+    if (focus && !field) label.focus();
+    return row;
+}
+
+/** The form for a new entry (user name and password to start with), or for `entry`: a secret stays unless a new one is typed. */
 export function openVaultForm(entry = null) {
     editing = entry ? entry.id : '';
-    el.vaultName.value = entry ? entry.name : '';
+    el.vaultTitle.value = entry ? entry.title || '' : '';
+    el.vaultUrl.value = entry ? entry.url || '' : '';
     el.vaultNote.value = entry ? entry.note : '';
-    el.vaultValue.value = '';
-    el.vaultValue.placeholder = t(entry ? 'vault.valueKeep' : 'vault.valueEnter');
+    el.vaultFields.replaceChildren();
+    if (entry) for (const f of fieldsOf(entry)) addVaultField(f, false);
+    else {
+        const user = addVaultField(null, false);
+        user.querySelector('.vf-label').value = t('vault.fieldUser');
+        user.querySelector('.vf-secret').checked = false;
+        user.querySelector('.vf-value').type = 'text';
+        addVaultField(null, false).querySelector('.vf-label').value = t('vault.fieldPassword');
+    }
+    // a new entry: the variables follow the title as it is typed
+    el.vaultTitle.oninput = () => { for (const r of el.vaultFields.children) followers.get(r)?.(); };
     el.vaultBots.value = entry && entry.bots ? 'some' : 'all';
     botChoices(entry ? entry.bots : null);
+    missionChoices(entry ? entryMissions(entry) : []);
     vaultBotsChanged();
     vaultError('');
     openSettingsDialog(t(entry ? 'vault.editTitle' : 'vault.addTitle'), el.vaultForm, true);
-    (entry ? el.vaultValue : el.vaultName).focus();
+    autosaved.vault?.reset();
+    el.vaultTitle.focus();
 }
 
 export function closeVaultForm() {
     closeSettingsDialog(el.vaultForm);
     el.vaultForm.hidden = true;
-    el.vaultValue.value = '';
+    el.vaultFields.replaceChildren();
     el.vaultSave.disabled = false;
     editing = '';
 }
 
-export function saveVaultEntry() {
-    const name = el.vaultName.value.trim().toUpperCase();
-    el.vaultName.value = name;
-    if (!NAME.test(name)) { vaultError(t('vault.nameInvalid')); el.vaultName.focus(); return; }
-    const value = el.vaultValue.value;
-    if (!editing && value.length < VALUE_MIN || (value && value.length < VALUE_MIN)) { vaultError(t('vault.valueShort', { min: String(VALUE_MIN) })); el.vaultValue.focus(); return; }
+/** Sends the entry as the form holds it; false with the reason when it is not complete. `auto`: saved by itself, the form stays. */
+export function saveVaultEntry(auto = false) {
+    const fail = (key, input, params) => { vaultError(t(key, params)); if (!auto) input?.focus(); return false; };
+    const title = el.vaultTitle.value.trim();
+    if (!title) return fail('vault.titleMissing', el.vaultTitle);
+    let url = el.vaultUrl.value.trim();
+    if (url && !/^https?:\/\//i.test(url)) url = `https://${url}`;
+    if (url && !URL.canParse(url)) return fail('vault.urlInvalid', el.vaultUrl);
+    const old = editing ? (state.vault || []).find((e) => e.id === editing) : null;
+    const stored = old ? fieldsOf(old) : [];
+    const fields = [];
+    for (const row of el.vaultFields.children) {
+        const get = (cls) => /** @type {HTMLInputElement} */ (row.querySelector(cls));
+        const label = get('.vf-label').value.trim();
+        const value = get('.vf-value').value;
+        const secret = get('.vf-secret').checked;
+        const name = get('.vf-name').value.trim().toUpperCase();
+        get('.vf-name').value = name;
+        const id = /** @type {HTMLElement} */ (row).dataset.id || '';
+        const had = stored.find((f) => f.id === id);
+        // a row left empty is dropped; a stored secret left empty keeps its value
+        if (!value && !(had && had.secret && secret)) {
+            if (!name && !label) continue;
+            if (!had) return fail('vault.fieldsMissing', get('.vf-value'));
+        }
+        if (!NAME.test(name)) return fail('vault.nameInvalid', get('.vf-name'));
+        if (secret && value && value.length < VALUE_MIN) return fail('vault.valueShort', get('.vf-value'), { min: String(VALUE_MIN) });
+        fields.push({ id, label, name, secret, ...(value ? { value } : {}) });
+    }
+    if (!fields.length) return fail('vault.fieldsMissing');
+    if (new Set(fields.map((f) => f.name)).size !== fields.length) return fail('vault.nameDouble');
     const bots = el.vaultBots.value === 'all' ? null : [...el.vaultBotList.querySelectorAll('input:checked')].map((cb) => /** @type {HTMLInputElement} */ (cb).value);
     vaultError('');
-    saving = true;
-    el.vaultSave.disabled = true;
-    send({ type: 'vault_save', entry: { id: editing, name, note: el.vaultNote.value.trim(), bots, ...(value ? { value } : {}) } });
+    // saved by itself: the form stays open, the list that comes back redraws only the list
+    if (!auto) {
+        saving = true;
+        el.vaultSave.disabled = true;
+    }
+    // Only with a choice shown: an entry saved without one keeps its missions
+    const missions = el.vaultMissionList.hidden ? undefined : [...el.vaultMissionList.querySelectorAll('input:checked')].map((cb) => /** @type {HTMLInputElement} */ (cb).value);
+    const main = fields.find((f) => f.secret) || fields[0];
+    send({ type: 'vault_save', entry: { id: editing, name: main.name, title, url, fields, note: el.vaultNote.value.trim(), bots, ...(missions ? { missions } : {}) } });
+    return true;
 }
+
+// An entry that exists saves every change by itself; a new one is created with the button
+autosaved.vault = autosave(el.vaultForm, {
+    closer: el.vaultForm, enabled: () => Boolean(editing), observe: el.vaultFields, save: () => saveVaultEntry(true),
+    snapshot: () => JSON.stringify([...el.vaultForm.querySelectorAll('input, select, textarea')].map((x) => {
+        const i = /** @type {HTMLInputElement} */ (x);
+        return i.type === 'checkbox' ? i.checked : i.value;
+    })),
+});

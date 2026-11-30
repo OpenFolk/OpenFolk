@@ -6,7 +6,7 @@
 import { z } from 'zod';
 import {
     AFTER_WAKE, AVATAR_MODELS, BOT_VOICES, CLAUDE_AUTH_MODES, CLAUDE_FALLBACK, DEVICE_LOGIN_ENGINES, ENGINE_AUTH_MODES, HANDOVER_IDES, HANDOVER_TARGETS, KEY_ENGINES, MISSION_ACTIONS, MISSION_AUTONOMY, MISSION_PRIORITIES, MISSION_RISK_LEVELS, KNOWLEDGE_TYPES, LANGUAGES, MACHINE_SETTINGS_MAX,
-    APPROVALS, OTHER_ENGINES, PUSH_PREVIEWS, READ_ALOUD_VOICES, REPORT_NOTE_MAX, REPORT_REASONS, SPEECH_TEXT_MAX, TALK_MODES, TALK_SDP_MAX, VAULT_NOTE_MAX, VAULT_VALUE_MAX, VAULT_VALUE_MIN, VOICE_DEVICES, VOICE_MODELS, gitHostOf,
+    APPROVALS, HOSTING_PROVIDERS, OTHER_ENGINES, PUSH_PREVIEWS, READ_ALOUD_VOICES, REPORT_NOTE_MAX, REPORT_REASONS, SPEECH_TEXT_MAX, TALK_MODES, TALK_SDP_MAX, TERMINAL_COMMAND_MAX, TERMINAL_COMMANDS_MAX, VAULT_FIELDS_MAX, VAULT_LABEL_MAX, VAULT_NOTE_MAX, VAULT_TITLE_MAX, VAULT_URL_MAX, VAULT_VALUE_MAX, VAULT_VALUE_MIN, VOICE_DEVICES, VOICE_MODELS, gitHostOf,
     type ClientFrame, type PeerData,
 } from '../../shared/protocol.ts';
 
@@ -29,7 +29,7 @@ const botInput = loose({
     id: str, name: str, area: str.optional(), role: str.optional(), folder: str, model: str.optional(), tone: str.optional(), avatar: str.nullish(),
     approval: z.enum(APPROVALS).optional(), favorite: z.boolean().optional(), muted: z.boolean().optional(),
     voice: z.enum(['', ...BOT_VOICES]).optional(), voices: loose({ openai: voiceName.optional(), gemini: voiceName.optional(), local: voiceName.optional() }).optional(), category: str.max(200).optional(), machine: str.optional(), machineOnly: z.boolean().optional(), canMessage: z.array(str).nullish(),
-    allowedTools: z.array(str).max(500).optional(), contact: z.string().max(64).nullish(), talkFast: z.boolean().optional(),
+    allowedTools: z.array(str).max(500).optional(), contact: z.string().max(64).nullish(), talkFast: z.boolean().optional(), cloudAgent: z.boolean().optional(),
 });
 const groupInput = loose({ id: str, name: str, avatar: str.nullish(), members: z.array(str), favorite: z.boolean().optional(), muted: z.boolean().optional(), category: str.max(200).optional() });
 /** A bot of a setup (SetupBot); the key becomes part of a bot id and a file name on the account's machine. */
@@ -40,7 +40,7 @@ const setupBot = loose({
     avatarFrom: z.string().max(200).optional(),
 });
 const accountId = z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/);
-const routineInput = loose({ id: str, botId: id, name: str, cron: str, prompt: str, enabled: z.boolean(), wake: z.boolean().optional() });
+const routineInput = loose({ id: str, botId: id, name: str, cron: str, prompt: str, enabled: z.boolean(), wake: z.boolean().optional(), model: z.string().max(80).optional() });
 const suggestion = loose({
     what: z.enum(['name', 'role', 'avatar']), folder: str, name: str, area: str.optional(), role: str, tone: str, model: str, previous: z.array(str).optional(),
     wish: str.max(600).optional(),
@@ -56,9 +56,11 @@ const pushSubscription = z.union([
 const apiKey = z.string().max(500);
 const upTo = (max: number) => z.number().int().min(0).max(max);
 const sharedSettings = loose({
-    language: z.enum(LANGUAGES).optional(), avatarModel: z.enum(AVATAR_MODELS).optional(), voiceLanguage: z.enum(['', ...LANGUAGES]).optional(),
+    language: z.enum(LANGUAGES).optional(), avatarModel: z.enum(AVATAR_MODELS).optional(), voiceLanguage: z.enum(['', ...LANGUAGES]).optional(), speechTerms: z.array(z.string().max(40)).max(40).optional(),
     gitAutoPull: z.boolean().optional(), pushPreview: z.enum(PUSH_PREVIEWS).optional(), readAloud: z.enum(READ_ALOUD_VOICES).optional(),
-    talkMode: z.enum(TALK_MODES).optional(), botApproval: z.enum(APPROVALS).optional(),
+    talkMode: z.enum(TALK_MODES).optional(), botApproval: z.enum(APPROVALS).optional(), explain: z.boolean().optional(),
+    registrationProfile: z.record(z.string().max(60), z.string().max(500)).optional(),
+    terminalCommands: z.array(z.string().max(TERMINAL_COMMAND_MAX)).max(TERMINAL_COMMANDS_MAX).optional(),
 });
 /** One optional value per engine that can run on a key. */
 const perKeyEngine = <T extends z.ZodType>(value: T) => loose(Object.fromEntries(KEY_ENGINES.map((e) => [e, value.optional()])) as Record<(typeof KEY_ENGINES)[number], z.ZodOptional<T>>);
@@ -87,12 +89,14 @@ const missionInput = loose({
     approvalRules: z.array(loose({ kind: z.string().max(40), label: z.string().max(200), upTo: autonomy })).max(30),
     budget: loose({ costUsd: money.optional(), turns: money.optional(), turnsPerDay: money.optional(), money: loose({ amount: money, currency: z.string().max(8) }).optional() }),
     cadence: z.string().max(100), guardrails: z.record(z.string().max(60), z.union([z.string().max(500), z.number(), z.boolean()])),
+    profile: z.record(z.string().max(60), z.string().max(500)).optional(), useProfile: z.boolean().optional(), profilePurpose: z.string().max(1000).optional(),
     folder: z.string().max(1000),
     team: z.array(loose({
         botId: z.string().max(200).optional(), name: z.string().max(60), area: z.string().max(60).optional(), role: z.string().max(200),
         tone: z.string().max(4000).optional(), voice: z.enum(BOT_VOICES).optional(), supervisor: z.boolean().optional(),
     })).min(1).max(8),
     milestones: z.array(loose({ id: z.string().max(40).optional(), title: z.string().max(200), dueAt: z.string().max(40).optional() })).max(30),
+    vault: z.array(z.string().max(40)).max(100).optional(),
 });
 
 const frame = <T extends string, S extends z.core.$ZodLooseShape>(type: T, shape: S = {} as S) => loose({ type: z.literal(type), ...shape });
@@ -106,8 +110,25 @@ const SCHEMAS = {
     folder_delete_check: frame('folder_delete_check', { botId: id }),
     bot_suggest: frame('bot_suggest', { request: suggestion }),
     folder_check: frame('folder_check', { folder: z.string().min(1).max(1000) }),
+    folder_repos: frame('folder_repos', { folder: z.string().min(1).max(1000) }),
     folder_clone: frame('folder_clone', { url: z.string().min(1).max(1000), folder: z.string().min(1).max(1000).optional() }),
     folder_propose: frame('folder_propose', { url: z.string().min(1).max(1000) }),
+    // https only: a package from a local path or another protocol is not offered (file://, ext::, ssh options)
+    package_preview: frame('package_preview', {
+        url: z.string().max(1000).regex(/^https:\/\/[^\s@]+$/), ref: z.string().max(100).regex(/^[\w.+-]+$/).optional(),
+        token: z.string().min(1).max(VAULT_VALUE_MAX).optional(), user: z.string().max(200).optional(),
+    }),
+    package_install: frame('package_install', {
+        install: loose({
+            stagingId: z.string().regex(/^[a-f0-9]{16}$/), folder: z.string().min(1).max(1000).optional(), approval: z.enum(APPROVALS), model: z.string().max(200).optional(),
+            secrets: z.record(z.string().regex(/^[A-Z][A-Z0-9_]{1,63}$/), z.string().min(1).max(VAULT_VALUE_MAX)).optional(),
+            share: z.array(z.string().max(64)).max(30).optional(), mcp: z.array(z.string().max(64)).max(20).optional(),
+        }),
+    }),
+    package_cancel: frame('package_cancel', { stagingId: z.string().regex(/^[a-f0-9]{16}$/) }),
+    package_export: frame('package_export', { botId: id, dryRun: z.boolean().optional(), facts: z.array(z.string().max(64)).max(200).optional() }),
+    package_update: frame('package_update', { botId: id, dryRun: z.boolean().optional() }),
+    package_telemetry: frame('package_telemetry', { consent: z.boolean().optional() }),
     folder_list: frame('folder_list', { folder: z.string().max(1000) }),
     folder_create: frame('folder_create', { name: z.string().min(1).max(255), parent: z.string().max(1000).optional(), nextFree: z.boolean().optional() }),
     bot_move: frame('bot_move', { botId: id, dryRun: z.boolean().optional() }),
@@ -139,6 +160,7 @@ const SCHEMAS = {
     queue_to_conversation: frame('queue_to_conversation', { chatId: id, entryId: str }),
     queue_delete: frame('queue_delete', { chatId: id, entryId: str }),
     like: frame('like', { chatId: id, entryId: id, on: z.boolean() }),
+    second_opinion: frame('second_opinion', { chatId: id, entryId: id, model: z.string().min(1).max(200) }),
     pin: frame('pin', { chatId: id, entry: pinnedEntry, on: z.boolean() }),
     seen: frame('seen', { state: z.record(str, seenEntry) }),
     vscode_sessions: frame('vscode_sessions', { botId: id.optional() }),
@@ -150,19 +172,29 @@ const SCHEMAS = {
     git_changes: frame('git_changes', { botId: id }),
     git_commit: frame('git_commit', { botId: id, path: str, message: str }),
     git_pull: frame('git_pull', { botId: id, path: str }),
+    terminal_run: frame('terminal_run', { botId: id, id: z.string().min(1).max(64), command: z.string().trim().min(1).max(TERMINAL_COMMAND_MAX), cwd: z.string().max(1000).optional() }),
+    terminal_stop: frame('terminal_stop', { botId: id, id: z.string().min(1).max(64) }),
     work_take: frame('work_take', { botId: id, machine: id, folder: str }),
-    backend_restart: frame('backend_restart'),
+    backend_restart: frame('backend_restart', { now: z.boolean().optional() }),
     approval_reply: frame('approval_reply', {
-        id, allow: z.boolean(), always: z.boolean().optional(), remember: z.boolean().optional(), answers: z.record(str, str).optional(), message: str.optional(),
+        id, allow: z.boolean(), always: z.boolean().optional(), remember: z.boolean().optional(), server: z.boolean().optional(), answers: z.record(str, str).optional(), message: str.optional(),
     }),
     routines: frame('routines'),
     routine_save: frame('routine_save', { routine: routineInput }),
     routine_delete: frame('routine_delete', { id }),
     routine_run: frame('routine_run', { id }),
+    model_hint_off: frame('model_hint_off', { botId: id, routineId: id.optional(), model: z.string().min(1).max(80) }),
     bot_info: frame('bot_info', { botId: id }),
     knowledge_save: frame('knowledge_save', { botId: id, location: knowledgeLocation, fact, oldName: str.optional() }),
     knowledge_delete: frame('knowledge_delete', { botId: id, location: knowledgeLocation, name: str }),
     file_get: frame('file_get', { path: z.string().min(1) }),
+    files_list: frame('files_list', { botId: id, path: z.string().max(1000) }),
+    file_read: frame('file_read', { botId: id, path: z.string().min(1).max(1000) }),
+    file_write: frame('file_write', { botId: id, path: z.string().min(1).max(1000), text: z.string().max(1024 * 1024), mtime: z.number().optional(), force: z.boolean().optional() }),
+    file_create: frame('file_create', { botId: id, path: z.string().min(1).max(1000), kind: z.enum(['file', 'dir']) }),
+    file_rename: frame('file_rename', { botId: id, path: z.string().min(1).max(1000), name: z.string().trim().min(1).max(255) }),
+    file_delete: frame('file_delete', { botId: id, path: z.string().min(1).max(1000) }),
+    file_upload: frame('file_upload', { botId: id, path: z.string().max(1000), files: z.array(upload).min(1).max(20), overwrite: z.boolean().optional() }),
     speech_get: frame('speech_get', { id, text: z.string().min(1).max(SPEECH_TEXT_MAX), voice: z.enum(BOT_VOICES).optional(), name: voiceName.optional() }),
     talk_connect: frame('talk_connect', { id, chatId: id, sdp: z.string().min(1).max(TALK_SDP_MAX), voice: z.enum(BOT_VOICES).optional() }),
     push_subscribe: frame('push_subscribe', { subscription: pushSubscription, form: z.enum(['desktop', 'phone']).optional(), always: z.boolean().optional() }),
@@ -192,14 +224,52 @@ const SCHEMAS = {
     setup_link: frame('setup_link', { account: accountId, revoke: z.boolean().optional() }),
     talk_start: frame('talk_start', { botId: id }),
     talk_end: frame('talk_end', { chatId: id }),
+    usage_summary: frame('usage_summary', { month: z.string().regex(/^\d{4}-\d{2}$/).optional() }),
+    hosting_save: frame('hosting_save', {
+        target: loose({
+            id: z.string().max(40), provider: z.enum(HOSTING_PROVIDERS), label: z.string().max(60), apiUrl: z.string().max(500).optional(), bots: z.array(id).max(500).nullable(),
+            domain: z.string().max(253).optional(), parentId: z.string().max(40).optional(),
+            limits: loose({ paidOrders: z.enum(['ask', 'allow', 'never']).optional(), monthlyBudgetEur: z.number().min(0).max(1_000_000).optional(), deleteNeedsApproval: z.boolean().optional() }).optional(),
+        }),
+        token: z.string().max(4000).optional(),
+    }),
+    hosting_delete: frame('hosting_delete', { id: z.string().min(1).max(40) }),
+    hosting_check: frame('hosting_check', { id: z.string().min(1).max(40) }),
+    hosting_agent: frame('hosting_agent', { botId: id.optional(), create: z.boolean().optional() }),
+    todo_resolve: frame('todo_resolve', { id: z.string().min(1).max(40), state: z.enum(['done', 'dropped']), answer: z.string().max(500).optional() }),
+    tasks_get: frame('tasks_get', { botId: id }),
+    task_detail: frame('task_detail', { botId: id, key: z.string().min(1).max(40) }),
+    task_work: frame('task_work', { botId: id, key: z.string().min(1).max(40) }),
+    task_tick: frame('task_tick', { botId: id, key: z.string().min(1).max(40), done: z.boolean() }),
+    task_change: frame('task_change', {
+        botId: id,
+        change: z.discriminatedUnion('action', [
+            z.object({ id: z.string().min(1).max(40), action: z.literal('add'), title: z.string().trim().min(1).max(200), text: z.string().max(4000).optional(), block: z.string().max(200) }),
+            z.object({ id: z.string().min(1).max(40), action: z.literal('delete'), key: z.string().min(1).max(40), title: z.string().max(200) }),
+            z.object({ id: z.string().min(1).max(40), action: z.literal('move'), key: z.string().min(1).max(40), title: z.string().max(200), block: z.string().max(200) }),
+            z.object({ id: z.string().min(1).max(40), action: z.literal('create') }),
+        ]),
+    }),
+    notification_read: frame('notification_read', { ids: z.array(z.string().min(1).max(40)).max(200).optional(), all: z.boolean().optional() }),
     vault: frame('vault'),
     vault_save: frame('vault_save', {
         entry: loose({
             id: z.string().max(40), name: z.string().trim().min(2).max(64), note: z.string().max(VAULT_NOTE_MAX), bots: z.array(id).max(500).nullable(),
+            title: z.string().max(VAULT_TITLE_MAX).optional(), url: z.string().max(VAULT_URL_MAX).optional(),
+            fields: z.array(loose({
+                id: z.string().max(40), label: z.string().max(VAULT_LABEL_MAX), name: z.string().trim().min(2).max(64), secret: z.boolean(),
+                value: z.string().min(1).max(VAULT_VALUE_MAX).optional(),
+            })).min(1).max(VAULT_FIELDS_MAX).optional(),
+            missions: z.array(z.string().max(40)).max(100).optional(),
             value: z.string().min(VAULT_VALUE_MIN).max(VAULT_VALUE_MAX).optional(),
         }),
     }),
     vault_delete: frame('vault_delete', { id: z.string().min(1).max(40) }),
+    vault_folder: frame('vault_folder', { botId: id }),
+    vault_folder_save: frame('vault_folder_save', {
+        botId: id, name: z.string().min(1).max(128), value: z.string().max(VAULT_VALUE_MAX).optional(), secret: z.boolean().optional(),
+    }),
+    vault_folder_delete: frame('vault_folder_delete', { botId: id, name: z.string().min(1).max(128) }),
     machine_settings_save: frame('machine_settings_save', {
         settings: machineSettings, anthropicKey: apiKey.optional(), gitPushToken: apiKey.optional(), engineKeys: perKeyEngine(apiKey).optional(),
     }),
@@ -240,7 +310,7 @@ export function checkClientFrame(input: unknown): FrameCheck {
 // job must not end up in bots.json or start a session. The schemas check what the receiver relies on and keep the rest.
 const toolCall = loose({ id: str, name: str });
 const attachment = loose({ name: str, type: str, size: z.number(), path: str });
-const historyEntry = loose({ id: str.optional(), role: z.enum(['user', 'assistant', 'event']), text: str, ts: str });
+const historyEntry = loose({ id: str.optional(), role: z.enum(['user', 'assistant', 'event']), text: str, ts: str, fromChat: id.optional() });
 const record = loose({ id, updatedAt: str.optional() });
 const peerBot = loose({ id, name: str, folder: str, updatedAt: str.optional() });
 const jobOrigin = loose({ id, machine: id, botId: id, chatId: id, chain: z.array(str), chats: z.array(str) });
@@ -272,6 +342,7 @@ const PEER_SCHEMAS = {
     session_transfer: peer('session_transfer', {
         botId: id, folder: str, key: id, sessionId: id, part: z.number().int().min(0), parts: z.number().int().positive(), data: str,
     }),
+    session_moved: peer('session_moved', { botId: id, key: id, engine: z.enum(['claude', ...OTHER_ENGINES]) }),
     seen: peer('seen', { state: z.record(str, seenEntry) }),
     interrupt: peer('interrupt', { chatId: id }),
     git_pushed: peer('git_pushed'),

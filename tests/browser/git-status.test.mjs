@@ -14,6 +14,8 @@ export default async function ({ start, check }) {
         },
     });
     const p = h.page;
+    // the arrow inside a tab; a tab's own page has none (phone), the tab bar leads back to the chats
+    const back = async () => p.click((await p.isVisible('#git-back')) ? '#git-back' : '[data-tab=bots]');
     const badges = () => p.$$eval('#chat-list li[data-chat] .git-badge', (m) => m.map((x) => `${x.closest('li').dataset.chat}:${x.textContent}`));
     const content = (sel) => p.evaluate((sel) => {
         const m = document.querySelector(sel);
@@ -57,7 +59,7 @@ export default async function ({ start, check }) {
         '1 repo at 1 bot', 'mail: pushed', 'skool Skool Sven · main Commit & push', 'M src/a.ts',
     ]), after);
 
-    await p.click('#git-back');
+    await back();
     await h.wait(100);
     check('back at the top left: the list again', (await page()) === null && await listVisible());
     check('badge and row updated', JSON.stringify(await badges()) === '["skool:1"]' && (await p.getAttribute('[data-tab=machines]', 'title')) === '1 repo with open changes');
@@ -72,23 +74,23 @@ export default async function ({ start, check }) {
     await h.swipe(30, 400, 330, 400);
     check('swiping to the right: back to the list', (await page()) === null && await listVisible());
 
-    // long press on a conversation: "Open changes" with count right below "New conversation" and "Rename conversation"
+    // long press on a conversation: no "Open changes" among its entries, the chat's head has the icon
     await p.click('#chat-list li[data-chat="skool~aa11"]', { button: 'right' });
     await h.wait(100);
-    check('conversation: "Open changes" with count below the conversation\'s own entries', (await p.locator('#row-menu button[data-action]').nth(2).textContent()) === 'Open changes (1 repo)');
+    check('conversation: no "Open changes" in its menu', await p.locator('#row-menu button[data-action=rename]').count() === 1 && await p.locator('#row-menu button[data-action=git]').count() === 0);
     await p.click('#row-menu .menu-back');
     await h.wait(100);
 
     // the conversation's page lists the bot's open changes itself, below its own heading
     await p.click('#chat-list li[data-chat="skool~aa11"]');
     await h.wait(300);
-    await p.click('[data-el=chat-title]');
+    await p.evaluate(() => window.openBotChanges(window.activePane().chatId));
     await h.wait(200);
     const fromConversation = h.sent.findLast((f) => f.type === 'git_changes');
     check('conversation: asks for the bot', fromConversation && fromConversation.botId === 'skool' && fromConversation.machine === 'desk', fromConversation);
-    const inline = await content('#info-git');
-    check('conversation: the bot\'s open changes on its page', JSON.stringify(inline) === JSON.stringify(['1 of 1 repos', 'skool main Commit & push', 'M src/a.ts']) && (await page()) === null, inline);
-    await p.click('#info [data-page-back]');
+    const inline = await content('#changes-list');
+    check('conversation: the bot\'s open changes on its page', JSON.stringify(inline) === JSON.stringify(['skool main Commit & push', 'M src/a.ts']) && (await page()) === null, inline);
+    await p.click('#changes [data-page-back]');
     await h.wait(100);
     await p.click('[data-el=btn-back]');
     await h.wait(500);
@@ -115,7 +117,7 @@ export default async function ({ start, check }) {
     await h.wait(100);
     check('result with errors at the top', await p.$eval('#git-page .git-message', (n) => n.classList.contains('error') && n.textContent === '1 of 2 repos pushed. mail: push failed: rejected'));
     check('free again afterwards', !(await allButton.isDisabled()));
-    await p.click('#git-back');
+    await back();
     await h.wait(100);
 
     // backend with old code: the row at the bottom names it, the page shows a hint and a button
@@ -131,13 +133,21 @@ export default async function ({ start, check }) {
     await h.wait(100);
     const restart = h.sent.find((f) => f.type === 'backend_restart');
     check('button requests the restart from the machine', restart && restart.machine === 'desk', restart);
-    await h.push({ type: 'backend_status', machine: 'desk', since: new Date().toISOString(), changed: ['local/src/agent.ts'], requested: { reason: 'from the app', since: new Date().toISOString() } });
+    await h.push({ type: 'backend_status', machine: 'desk', since: new Date().toISOString(), changed: ['local/src/agent.ts'], requested: { reason: 'from the app', since: new Date().toISOString() }, blockers: ['Fred', '1 open approval(s)'] });
     await h.wait(100);
-    check('requested: waits, button disabled', (await hint()).includes('waits until no bot is working') && await p.$eval('#git-page .backend-hint .git-button', (k) => k.disabled && k.textContent === 'waiting …'));
+    check('requested: waits and names what holds it up', (await hint()).includes('waits until no bot is working. Waiting for: Fred, 1 open approval(s).'), await hint());
+    check('… the button turns into "Restart now"', await p.$eval('#git-page .backend-hint .git-button', (k) => !k.disabled && k.textContent === 'Restart now'));
+    let asked = '';
+    await onDialog(p, (d) => { asked = d.message(); d.accept(); });
+    await p.click('#git-page .backend-hint .git-button');
+    await h.wait(200);
+    check('… asks first and names what is aborted', asked.includes('Fred, 1 open approval(s)'), asked);
+    const now = h.sent.findLast((f) => f.type === 'backend_restart');
+    check('… then sends the restart at once', now && now.now === true && now.machine === 'desk', now);
     await h.push({ type: 'backend_status', machine: 'desk', since: new Date().toISOString(), changed: [] });
     await h.wait(100);
     check('after the restart: hint and row gone', (await hint()) === null && await p.$eval('#tab-status-badge', (n) => n.hidden));
-    await p.click('#git-back');
+    await back();
 
     // the backend's own repo is open: the restart button sits in its row instead of a hint
     await h.push({ type: 'git_status', machine: 'desk', status: { skool: [Object.assign({}, SKOOL, { backend: true })] } });
@@ -155,7 +165,7 @@ export default async function ({ start, check }) {
     await h.push({ type: 'backend_status', machine: 'desk', since: new Date().toISOString(), changed: [] });
     await h.wait(100);
     check('after the restart: only commit & push left', (await p.$$('#status-repos .git-repo .git-restart')).length === 0);
-    await p.click('#git-back');
+    await back();
     await h.push({ type: 'git_status', machine: 'desk', status: { skool: [SKOOL] } });
     await h.wait(500);
 

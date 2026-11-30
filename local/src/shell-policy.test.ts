@@ -110,6 +110,27 @@ const table: [string, string | null][] = [
     ['npx create-vite@latest app', 'install'],
     ['winget install Git.Git', 'install'],
     ['cargo install ripgrep', 'install'],
+    // the environment: a full listing shows the vault's values, one cut to the names does not
+    ['printenv', 'envDump'],
+    ['env', 'envDump'],
+    ['env | grep -i kas', 'envDump'],
+    ['Get-ChildItem env:', 'envDump'],
+    ["Get-ChildItem env: | Where-Object { $_.Name -match 'KAS' }", 'envDump'],
+    ["Get-ChildItem env: | Where-Object { $_.Value -match 'w0' } | Select-Object -ExpandProperty Name", 'envDump'],
+    ['Get-ChildItem env: | Select-Object Name, Value', 'envDump'],
+    ['env | cut -d= -f1-', 'envDump'],
+    ["env | awk -F= '{print $2}'", 'envDump'],
+    ['gci env: | select name; printenv', 'envDump'],
+    ["Get-ChildItem env: | Where-Object { $_.Name -match 'KAS|ALLINKL|MAIL' } | Select-Object -ExpandProperty Name", null],
+    ["Get-ChildItem env: | Where-Object { $_.Name -match 'KAS|MAIL' } | ForEach-Object { \"$($_.Name) len=$($_.Value.Length)\" }", null],
+    ['gci env: | select -expand Name | sort', null],
+    ['Get-ChildItem env: | Format-Table Name', null],
+    ['env | cut -d= -f1 | sort', null],
+    ["printenv | cut -d '=' -f 1 | grep -i mail", null],
+    ["env | awk -F= '{print $1}'", null],
+    ["env | sed 's/=.*//'", null],
+    ['compgen -e | grep KAS', null],
+    ['echo $KAS_LOGIN_LEN', null],
     // elevated rights
     ['sudo systemctl status nginx', 'elevation'],
     ['Start-Process powershell -Verb RunAs', 'elevation'],
@@ -126,7 +147,9 @@ check('policy: risky asks with the reason', viaPolicy.ask && !!viaPolicy.reason 
 check('policy: old list still asks (git push)', needsApproval('risky', 'Bash', { command: 'git push origin main' }, folder).ask);
 check('policy: never never asks', !needsApproval('never', 'Bash', { command: 'cat .env' }, folder).ask);
 check('policy: write asks for everything', needsApproval('write', 'Bash', { command: 'git status' }, folder).ask);
-check('policy: PowerShell tool too', needsApproval('risky', 'PowerShell', { command: 'Get-Content .env' }, folder).ask);
+check('policy: PowerShell tool too', needsApproval('risky', 'PowerShell', { command: 'Remove-Item C:\\elsewhere\\x' }, folder).ask);
+// printing a secret is refused, not asked (policy.test.ts)
+check('policy: Get-Content .env refused', needsApproval('risky', 'PowerShell', { command: 'Get-Content .env' }, folder).deny === true);
 
 if (failures) process.exit(1);
 console.log('all tests passed');

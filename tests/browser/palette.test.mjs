@@ -49,7 +49,7 @@ export default async function ({ start, check }) {
             && first.getAttribute('aria-selected') === 'true' && input.getAttribute('aria-activedescendant') === first.id;
     }));
     const empty = await options();
-    check('without a query: recent chats first, then the actions with "Wake" for a machine that is off', empty[0] === 'Anna' && empty.includes('New bot') && empty.includes('New group') && empty.includes('Settings') && empty.includes('Status') && empty.includes('Wake LAPTOP') && empty.includes('Keyboard shortcuts'), empty);
+    check('without a query: recent chats first, then the actions with "Wake" for a machine that is off', empty[0] === 'Anna' && empty.includes('New bot') && empty.includes('New team chat') && empty.includes('Settings') && empty.includes('Status') && empty.includes('Wake LAPTOP') && empty.includes('Keyboard shortcuts'), empty);
     check('the actions show their keys', await p.evaluate(() => [...document.querySelectorAll('#palette-list [role=option]')].find((o) => o.textContent.includes('New bot')).querySelector('.palette-meta').textContent) === 'Ctrl + N');
 
     // ---- a bot, by the keyboard
@@ -199,7 +199,7 @@ export default async function ({ start, check }) {
     await q.click('#search-filters [data-filter=bots]');
     await q.fill('#search', 'sv');
     await m.wait(400);
-    check('phone, bots: found by name without the backend', (await hits()).join('|') === 'Skool Sven' && !m.sent.some((f) => f.type === 'search'), await hits());
+    check('phone, bots: found by name without the backend, in the full row', (await hits()).length === 1 && await q.isVisible('#search-results li[data-chat="skool"] .avatar') && !m.sent.some((f) => f.type === 'search'), await hits());
     await q.click('#search-filters [data-filter=routines]');
     await q.fill('#search', 'nightly');
     await m.wait(100);

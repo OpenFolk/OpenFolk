@@ -50,7 +50,8 @@ read, before any code. `README.md` is for people who run OpenFolk.
 - **Secrets stay out of the chat.** `.env`, keys and `local/data/` are never read into a conversation or handed
   out by a tool. `.env.sample` (backend) and `relay/.env.sample` (relay) show the variables and may be read. The
   vault's values (`local/src/vault.ts`) reach a bot only as environment variables and are blacked out of everything
-  that goes to the history or the app; never log them, never put them into a frame to a browser.
+  that goes to the history or the app; never log them, never put them into a frame to a browser. The `.env` of a bot's
+  folder is that folder's vault (`local/src/vault-folder.ts`): the same rules hold for its secret values.
 - **The relay is deployed from `main`.** A push to `main` can reach the production relay. Do not push broken
   protocol changes; run the tests first.
 - **Deleting a folder can delete more.** On Windows under Node 24 (the desktop app's Node) `fs.rmSync` with

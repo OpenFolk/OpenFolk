@@ -5,12 +5,287 @@ dieselben.
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-11-30
+
+### Lizenz
+
+- **OpenFolk wechselt mit dieser Version die Lizenz von MIT zur GNU Affero General Public License, Version 3
+  (AGPL-3.0-only).** Jede Version bis einschließlich 0.8.x bleibt dauerhaft unter der MIT-Lizenz. Was erlaubt bleibt:
+  OpenFolk selbst betreiben, in der Firma und für Kunden, es für andere einrichten und hosten, es ändern und
+  weitergeben, auch gegen Geld. Was neu ist: Wer eine geänderte Fassung weitergibt oder als Dienst für andere betreibt,
+  bietet ihnen den Quelltext dieser Fassung unter derselben Lizenz an; Hosting für andere bleibt erlaubt, auch
+  geändert. [LICENSING.md](https://github.com/OpenFolk/OpenFolk/blob/main/LICENSING.md) sagt, wie wir die Lizenz
+  lesen: Eigenständige Werke, die nur die Schnittstellen von OpenFolk nutzen (Agenten-Pakete, Skills, MCP-Server,
+  Programme, die von außen damit sprechen), und alles, was deine Bots erzeugen, sehen wir nicht als erfasst an; eine
+  zusätzliche Erlaubnis gestattet das Verbinden mit dem Claude Agent SDK und der GitHub Copilot CLI. Andere
+  Lizenzbedingungen gibt es auf Anfrage. Name und Logo „OpenFolk“ sind Kennzeichen der Flowdesk GmbH und nicht
+  mitlizenziert.
+- **Das Format der Agenten-Pakete steht unter Apache-2.0** in einem eigenen Repository (Spezifikation, JSON-Schema,
+  Prüfprogramm), unabhängig von der Lizenz von OpenFolk: Jeder darf Pakete bauen, prüfen und veröffentlichen,
+  kostenlos oder kostenpflichtig, unter der Lizenz seiner Wahl.
+- **Beiträge kommen über eine Beitragsvereinbarung** ([CLA.md](https://github.com/OpenFolk/OpenFolk/blob/main/CLA.md)): Du behältst dein Urheberrecht und
+  erlaubst der Flowdesk GmbH, deinen Beitrag auch unter anderen Bedingungen zu lizenzieren; Flowdesk sagt zu, ihn mit
+  Quelltext öffentlich verfügbar zu halten. Ein Check an jedem Pull Request fragt einmal danach. Frühere Beiträge
+  unter MIT sind in [NOTICE](https://github.com/OpenFolk/OpenFolk/blob/main/NOTICE) genannt und bleiben unter MIT verfügbar.
+
 ### Neu
+- **Der Tresor eines Ordners ist seine `.env`.** Ein Tab „Tresor“ in der Spalte neben dem Chat (nur Admins) und
+  Einstellungen › Tresor, das jeden Bot-Ordner listet, zeigen die
+  Variablen der `.env` so, wie der Rechner sie gerade liest, und schreiben jede Änderung sofort in die Datei, sodass
+  beides nie voneinander abweicht. Die erste Variable legt die Datei an (in einem Git-Repository erst nach dem Eintrag
+  von `.env` in die `.gitignore`). Die Bots im Ordner bekommen die Variablen als Umgebungsvariablen, die geheimen
+  werden aus den Chats geschwärzt, und `vault_add` schreibt mit `place: "folder"` dorthin. Ein Geheimnis ist in der App
+  nur schreibbar, ein Host bleibt lesbar; was was ist, folgt dem Namen und lässt sich umschalten. Neue Frames
+  `vault_folder`, `vault_folder_save`, `vault_folder_delete`.
+- Der Ordnerbaum zeigt eine `.env` oder Schlüsseldatei mit ihrem Namen, markiert als „Zugangsdaten“; ein Tipp öffnet
+  sie nicht. Die `.env` des Bot-Ordners öffnet den Tresor des Ordners, jede andere verweist auf Einstellungen › Tresor.
+  Der Inhalt einer Schlüsseldatei verlässt den Rechner nie (neues optionales Feld `FileEntry.secret`).
+- Die eigene Antwort auf eine Rückfrage eines Bots lässt sich einsprechen: Ein Mikrofon neben dem Feld nimmt auf wie
+  das im Eingabefeld, ein zweiter Tipp beendet, und der Text vom Rechner kommt ins Feld.
+- Ein Tab „Chats“ zuerst in der Spalte neben dem Chat: Hauptchat und weitere Chats des Bots (mit den Punkten für
+  läuft und ungelesen), darunter die geschlossenen mit Datum; ein Tipp öffnet einen oder holt einen geschlossenen
+  zurück, ein × schließt einen, „Neuer Chat“ unten beginnt einen. Er ersetzt den Eintrag „Frühere Unterhaltungen“ samt
+  seiner Seite auf der Seite des Bots.
+- „Jetzt neu starten“: Solange ein angeforderter Neustart des Backends wartet, nennt der Hinweis, worauf (arbeitende
+  Bots, offene Freigaben), und der Knopf startet nach einer Rückfrage sofort neu und bricht ab, was läuft. Neue
+  optionale Felder `backend_restart.now` und `backend_status.blockers`.
+- Terminal in der Spalte neben dem Chat, sein Tab zwischen „Offen“ und „Bot“: Befehle im Ordner des Bots auf seinem
+  Rechner ausführen (PowerShell unter Windows, sonst die Shell), Ausgabe läuft farbig mit, Stopp, ein `cd` gilt für den
+  nächsten Befehl, Pfeil nach oben holt die letzten zurück. Befehle lassen sich speichern und stehen als Chips über
+  dem Feld, auf allen Geräten des Kontos. Nur für Admins; Werte aus dem Tresor sind in der Ausgabe geschwärzt.
+- Agenten-Pakete: ein Bot als Git-Repository mit `openfolk-agent.json` (Profil, Herausgeber, Autor, Bild, Link,
+  Lizenz, Engines, vorgeschlagene Freigabestufe, Wissen, Routinen, Namen der Zugangsdaten, MCP-Server, angegebene
+  Rechte, Einrichtung; Version = Git-Tag). „Aus Paket installieren …“ auf der Seite für einen neuen Bot holt es, ohne
+  etwas auszuführen (keine Hook-Vorlagen, kein Hooks-Pfad, keine Submodule, kein LFS, nur https, ein Token für ein
+  privates Repository bleibt auf dem Rechner), zeigt, was es mitbringt und darf, und installiert es: Routinen pausiert,
+  Zugangsdaten in den Tresor nur für diesen Bot, MCP-Server nur die angehakten, `.claude/settings.json`, `.mcp.json` und
+  die Konfiguration der anderen Engines als `*.package-disabled` beiseitegelegt, Freigabestufe nie lockerer als die des
+  Pakets und `write` für eine Quelle, aus der das Konto keinen Bot hat. „Als Paket schreiben“ auf der Seite des Bots und
+  das Bot-Werkzeug `package_export` schreiben eines, nach einer Suche nach Tresorwerten und Schlüsseln. Ein neuerer Tag
+  zeigt sich am Bot mit dem, was er ändert, und wird nur als Fast-Forward eines sauberen Ordners übernommen;
+  Paket-Bots sind vom automatischen Pull ausgenommen. Alle Engines außer Claude bekommen die Skills des Pakets mit dem
+  Pfad ihrer `SKILL.md` im System-Prompt, Claude einen Hinweis auf `AGENTS.md`. Eine anonyme Messung (installiert,
+  genutzt in Woche 1–8, dazugekommene Personen) wird nur mit Zustimmung geführt, ist standardmäßig aus und sendet noch
+  nichts. Neue Frames `package_preview`, `package_install`, `package_cancel`, `package_export`, `package_update`,
+  `package_telemetry` und ihre Antworten, neues optionales Feld `Bot.package`.
+- `set_settings`: Ein Bot setzt auf Wunsch das Registrierungsprofil des Kontos (Einstellungen › Registrierung; Felder
+  werden ergänzt, "" leert eines) und die Wörter für Sprachnachrichten, gespeichert wie eine Änderung in der App (neues
+  `updatedAt`, an alle Browser und Rechner) mit einer Zeile im Chat des Bots. Nur diese beiden; API-Schlüssel,
+  Freigabestufen und die übrigen Einstellungen lehnt das Werkzeug ab, ein Wert aus dem Tresor wird vorher geschwärzt.
+- Meldungen: Eine Glocke in der Tab-Leiste („Meldungen“, zwischen Bots und Status) öffnet die Seite „Meldungen“,
+  aufgebaut wie die Statusseite. Sie zeigt die ungelesenen Meldungen, eine für jeden Push des Backends, ob ein Gerät
+  ihn bekam, ein benutzter Desktop ihn zurückhielt oder gar kein Gerät angemeldet ist (eine Art auf „aus“ erzeugt
+  keine, ein stummer Chat auch nicht); ihre Zahl ist das Badge der Glocke. Tasks stehen dort nicht: Der Push eines
+  Tasks ist eine Meldung wie jede andere und führt zu seinem Chat. Das Listen-Icon ist aus dem Kopf der Chatliste
+  raus; im Chat-Kopf zählt und öffnet es nur die offenen Tasks des Bots dieses Chats (Teamchat: seiner Mitglieder),
+  in Personen-Chats gibt es keins. Ein Tipp führt zum Chat und zur Nachricht, einen Chat öffnen liest seine
+  Meldungen, „Alle gelesen“ leert die Liste; die Seite öffnen liest nichts. Je Konto in
+  `notifications.json`, höchstens 200, eine Woche lang, synchronisiert (`notifications`, das neuere Lesen gewinnt).
+  Neue Frames `notifications` und `notification_read`.
+- Hosting: Einstellungen › „Hosting“ hält die Ziele, an die Bots etwas stellen dürfen (Hetzner Cloud, Coolify, GitHub,
+  Forgejo, Hetzner DNS, Cloudflare, All-Inkl, andere), mit ihren Grenzen (kostenpflichtige Bestellungen nie / fragen /
+  frei bis zu einem Monatsbudget, vor dem Löschen fragen). Der Token ist ein Tresor-Eintrag nur für die Schleuse;
+  Bots erreichen den Anbieter über die Schleuse auf ihrem Rechner (`OPENFOLK_HOSTING_<NAME>_URL`), die jede Anfrage
+  einordnet, Hetzner-Preise ausrechnet, auf einer Karte im Chat des laufenden Auftrags fragt und protokolliert, was
+  sie bestellt hat, sodass das Budget nur Bestellungen über OpenFolk zählt; „Verbindung prüfen“ je Ziel. Ein Bot ist
+  der Cloud-Agent des Kontos (`Bot.cloudAgent`, unter Einstellungen › Hosting gewählt oder angelegt); er bekommt die
+  Hosting-Skills `hetzner-server-coolify`, `coolify-app-from-git`, `dns-record` und `health-check` in seinen Ordner,
+  die Werkzeuge `hosting_targets` und `hosting_target_add`, und die anderen Bots geben ihm Aufträge. Neue Frames
+  `hosting`, `hosting_save`, `hosting_delete`, `hosting_check`, `hosting_agent`; synchronisiert `hosting` und
+  `hostingOrders`.
+- Einstellungen › Bots: „Erklärmodus“, für alle Rechner des Kontos, Standard aus. Eingeschaltet sagt jeder Bot vor
+  einer Änderung in zwei, drei Sätzen in Alltagssprache, was er vorhat und warum, danach, was anders ist und wie man es
+  prüft, und erklärt Fachbegriffe beim ersten Mal; er arbeitet weiter selbstständig, ohne mehr Rückfragen.
+  Ausgeschaltet ist der Systemprompt genau wie bisher. Claude und Codex übernehmen ihn mit der nächsten Nachricht (der
+  Kontext bleibt), die ACP-Engines mit der nächsten neuen Session. Neues Feld `explain` der gemeinsamen Einstellungen.
+  Die Erklärungen stehen getrennt vom Chat: Die Bots schicken sie mit dem neuen Werkzeug `explain` (nur bei
+  eingeschaltetem Modus), im Chat steht je eine kleine Zeile, und ein Knopf „Information“ im Chat-Kopf (nur in einem Chat mit
+  Erklärungen) öffnet sie, markiert mit „Vorher“ und „Nachher“, ein „Vorher“ und sein „Nachher“ auf einer Seite, die jüngste vorn als Seite 1, eine Leiste unten blättert zu den früheren („2 / 5“): auf breiten Bildschirmen als fünfter Teil der Spalte
+  neben dem Chat, auf dem Tablet als Panel, auf dem Handy als Seite. Neues Feld `explain` eines Verlaufseintrags;
+  ältere Apps zeigen die Erklärung als normale Zeile.
+- Dateien: Ein Ordner-Icon im Kopf eines Bot-Chats öffnet seinen Arbeitsordner als Baum, auf dem Handy als Seite,
+  auf dem Tablet als Panel über dem Chat, auf breiten Bildschirmen als eigene Spalte (im Wechsel mit der Seite des
+  Bots). Ordner laden beim Aufklappen, eine Datei füllt den Hauptbereich: Text in einem Feld, das sich selbst
+  speichert, Markdown zuerst formatiert mit „Bearbeiten“, Bilder angezeigt, der Rest zum Herunterladen. Werkzeugleiste
+  und Zeilenmenü (langes Drücken, Rechtsklick, ⋯) legen an, benennen um, löschen und laden hoch; eine Datei, die der
+  Bot inzwischen geändert hat, wird nicht ungefragt überschrieben. `.git`, `node_modules` und geheime Dateien bleiben
+  verborgen und unerreichbar. Neue Frames `files_list`, `file_read`, `file_write`, `file_create`, `file_rename`,
+  `file_delete`, `file_upload` und ihre Antworten `files_listed`, `file_content`, `file_written`.
+- Chat-Kopf: Wie voll der Kontext ist, als dünner Balken mit Prozent neben der Zahl, grün bis 40 %, gelb bis 80 %
+  (gelber als die Akzentfarbe), darüber rot; die genauen Zahlen („588.000 von 1.000.000 Tokens (59 %)“) im Tooltip und
+  auf der Seite des Bots, ab 80 % ein roter Punkt in der Chatliste. Die Engines melden das Kontextfenster des Modells
+  (Claude: `modelUsage` des Ergebnisses, Codex: `modelContextWindow`, ACP: `usage_update.size`); `context.json` hält es
+  neben den Tokens, die Frames tragen es als optionales `max` und `contextMax`. Ohne gemeldetes Fenster bleibt die
+  Zahl wie bisher. (#72)
+- „Für dich zu tun“: Ein Bot setzt mit dem neuen Werkzeug `ask_user` auf die Liste des Menschen, was nur dieser tun
+  kann (Titel, Schritte, Link, „der Auftrag wartet darauf“). Es erscheint als Karte über dem Chat des Bots; ein
+  Listen-Icon mit der Zahl seiner offenen Punkte im Chat-Kopf öffnet sie als Panel (auf
+  dem Handy eine Seite, auf dem Tablet ein Panel über dem Chat, auf breiten Bildschirmen eine eigene Spalte, im Wechsel
+  mit der Seite des Bots und dem Ordnerbaum), mit Push wie eine Freigabe. Erledigt mit kurzer
+  Antwort oder verworfen mit Grund, schreibt es in den Chat des Bots und weckt ihn (ein wartender Auftrag geht weiter);
+  ein Bot, der den Auftrag gab, erfährt es auch. Je Konto, synchronisiert (`todos`), beantwortete Punkte gehen nach
+  einer Woche, höchstens 10 offene je Bot; eine Klartextzeile im Chat für ältere Apps. Neue Frames `todos` und
+  `todo_resolve`.
+- Das Backend zählt Tokens und Kosten jedes Turns selbst, wie die Engines sie melden (Claude: Tokens und Kosten;
+  Codex: Tokens; ACP-Engines: Kosten, wenn sie welche schicken), nie geschätzt: je Monat und Bot in `usage.json`,
+  angezeigt auf der Ergebnis-Karte, auf der Seite des Bots („Diesen Monat“) und unter Einstellungen › „Nutzung diesen
+  Monat“, über die wachen Rechner addiert (neuer Frame `usage_summary`). Mit dem Claude-Abo sind die Kosten als
+  API-Preise gekennzeichnet. `send_result` nennt den Weg zum Screenshot auf dem Rechner (Edge headless unter Windows,
+  im Container ohne Browser keiner).
+- Ergebnis-Karte: Ein Bot schließt einen geprüften Auftrag mit dem neuen Werkzeug `send_result` ab (eine Zeile
+  Ergebnis, Links, ein Screenshot, die ausgeführten Prüfungen). Die App zeigt eine Karte mit dem Beleg jeder Prüfung,
+  Kosten und Dauer des Auftrags und der ganzen Antwort zum Aufklappen; eine Prüfung, deren Befehl im Auftrag wirklich
+  lief, trägt dessen Ausgabe, die übrigen heißen „nur angegeben“. Der Text des Eintrags ist ein Klartext-Fallback mit
+  allem, für ältere Apps, Push, Suche, die Synchronisation und Ergebnisse an andere Bots (neues optionales `result`).
+- Wörter für Sprachnachrichten (Einstellungen): Die lokale Whisper-Erkennung schreibt die Namen der Bots und eine
+  kurze Begriffsliste des Kontos so, wie sie dort stehen (Start: OpenFolk, Claude Code, Codex, Cursor, Copilot, GitHub,
+  Coolify, Whisper), bei Sprachnachrichten, Diktat und Sprachdialog; synchronisiert wie die
+  übrigen Einstellungen (neues optionales `speechTerms`).
+- Bots legen Zugangsdaten mit dem neuen Werkzeug `vault_add` im Tresor des Kontos ab: Der Wert kommt aus einem
+  Schlüssel einer `.env` oder einer Datei im Ordner des Bots, gelesen vom Backend, und läuft so nie durch das Modell
+  oder den Chat (oder als `value`). Der Eintrag gilt nur für diesen Bot, bis ein Admin ihn unter Einstellungen › Tresor
+  freigibt; dort steht, wer ihn wo abgelegt hat. Ein Bot ersetzt nur eigene Einträge. Neue optionale Felder `by` und
+  `source` am Tresoreintrag.
 - Die Store-Apps fragen einmal nach den Nutzungsbedingungen, bevor die erste Nachricht an eine Person geht (Apples Regeln
   für Inhalte anderer Personen); Browser und Desktop-Apps fragen nicht.
 - Einstellungen › Über verlinkt die Datenschutzerklärung und die Seite zum Löschen des Kontos auf openfolk.app.
+- Modellvorschläge: Eine Routine, deren letzte 5 Läufe kurz (unter 1500 Ausgabe-Tokens) und fehlerfrei waren, und ein
+  Bot, dessen Turns diesen Monat überwiegend leicht waren (20 oder mehr auf seinem Modell, 80 % ohne Werkzeuge, unter 800
+  Ausgabe-Tokens und ohne Fehler), zeigen „<kleineres> würde wohl reichen“ mit „Wechseln zu …“ und „Nicht mehr
+  vorschlagen“: an der Routine, auf der Seite des Bots und im Verbrauch der Einstellungen, für Admins. Nie ein Wechsel von
+  selbst. Nur eine Stufe kleiner (Fable/Opus → Sonnet → Haiku, Codex zu seinem „-mini“), keiner für die ACP-Engines. Mit
+  API-Schlüssel nennt der Hinweis, was die Arbeit bisher gekostet hat, mit Abo, dass er die Limits des Plans schont.
+  Neue optionale Felder `Bot.modelHintOff`, `Routine.modelHintOff`, `UsageMonth…models` und der Frame `model_hint_off`.
+- Eine Routine kann auf einem eigenen Modell laufen (Routinen-Editor › „Modell“, oder der Bot mit `set_routine`), nur
+  von der Engine ihres Bots: Die Session wechselt vor der Nachricht des Laufs und für den nächsten Turn zurück. Jeder
+  Lauf behält Modell, Tokens, Kosten und Zahl der Werkzeugaufrufe, die Seite der Routine zeigt sie. Neue optionale
+  Felder `Routine.model`, `RoutineRun.model/usage/subscription/tools` und `TurnSpec.model`.
+- Ein Neustart (Web-App, Desktop-App, Handy-App) zeichnet die Chatliste sofort aus dem, was das Gerät zuletzt gesehen
+  hat: Bots, Teamchats, Bereiche, die letzte Nachricht jedes Chats und die Kontingente im Kopf, je Relay und Konto; die
+  Antworten der Rechner ersetzen sie dann. Große Bilder bleiben aus dem Zwischenspeicher, ein auf dem Gerät vergessenes
+  Konto nimmt seine Liste mit.
+- Ein „+“ im Kopf eines Bot-Chats beginnt einen neuen Chat mit diesem Bot (ausgegraut, solange sein Rechner schläft).
+- Der Kopf der Seitenleiste behält die Pläne im Blick: zwei Limits als dünne Balken mit ihrem Anteil, standardmäßig
+  nach dem Abo (Pro: 5 Stunden und die Woche; Max und größer: die Woche und die eigene Woche eines Modells wie Fable),
+  je Gerät per Häkchen unter Einstellungen › Aussehen; ein Tipp öffnet die Statusseite. Platz macht der Kontowechsel,
+  den es nicht mehr gibt: Das Konto steht hinter dem Namen („OpenFolk · Alex“), ein Tipp auf Logo oder Namen öffnet die
+  Konten.
+- Einstellungen: eine Reihe Tabs unter dem Kopf, einer je Block (Aussehen, KI-Dienste, Bots, Rechner …), gestaltet wie
+  die Chat-Tabs eines Bots. Ein Tab springt zu seinem Block, der sichtbare Block ist markiert, ein auf diesem Gerät
+  ausgeblendeter Block hat keinen Tab.
 
 ### Geändert
+- Das Menü eines Chats in der Liste (lange drücken, Rechtsklick) hat kein „Offene Änderungen“ und kein „Im Chat
+  suchen“ mehr: beides sind Knöpfe im Kopf des Chats.
+- Der Windows-Installer ist kleiner (etwa 320 statt 405 MB, installiert 600 statt 950 MB): Von OpenCode kommt nur
+  noch die Fassung mit, die das Backend startet, nicht auch die für ältere Prozessoren und eine dritte Kopie.
+  `npm run desktop:install` wartet vor dem Installieren, solange ein Bot arbeitet (bisher gab es nach drei Minuten
+  auf), `--now` beendet die App sofort. Ist dieselbe Version schon installiert, baut es nur den App-Ordner und
+  kopiert die geänderten Dateien über die Installation, etwa eine halbe statt vier Minuten (`--installer` nimmt den
+  vollen Installer); es behält die Abhängigkeiten des letzten Builds, wenn sich nichts geändert
+  hat, und löscht Installer früherer Builds. Es nummeriert seine Schritte mit der bisherigen Zeit, und ein Schritt,
+  der still bleibt, meldet alle 15 Sekunden, dass er noch läuft; die Hinweise auf die fehlende Signatur eines lokalen Builds kommen als eine Zeile. Im
+  Terminal-Tab von OpenFolk oder von einem Bot aus läuft es nicht (Windows-Sitzung 0, dort erreicht es weder das
+  App-Fenster noch die Admin-Abfrage).
+- Wortwahl: Aus „Unterhaltung“ wird überall in der App „Chat“ („Neuer Chat“, „Chat schließen“, weitere Chats eines
+  Bots); „Session“ bleibt das Wort für den Kontext des Agenten. Interne Namen (`conversation_new` …) bleiben.
+- Ein Chat zur Zeit. Auf breiten Bildschirmen (ab etwa 1320 px, in der Desktop-App wie im Browser) öffnen sich die
+  Seite des Bots, sein Ordnerbaum, seine Tasks und seine offenen Änderungen als Panel über dem Chat, das ein Klick daneben
+  schließt; die Stecknadel oben heftet es als Spalte neben dem Chat an, die bleibt, dem Chat folgt, der sich öffnet,
+  und über Reiter oben oder die Symbole im Kopf des Chats umschaltet. Ein zweiter Tipp auf das Symbol klappt sie ein (die drei Panels haben kein × mehr), bis ein Symbol sie wieder
+  öffnet; Anheften, Teil und Einklappen merkt sich das Gerät. Die Chats nebeneinander sind weg: kein Strg-Klick und
+  keine mittlere Maustaste mehr für eine eigene Spalte, kein „+“-Streifen, kein Ziehen eines Chats auf eine Spalte,
+  kein Strg+Enter in der Palette. Das Tablet behält das Panel über dem Chat, das Handy die Seite.
+- Eine Unterhaltung schließt das x an ihrem Reiter oder ihrer Zeile in der Liste (mit der Maus beim Darüberfahren);
+  geschlossene sind die „Früheren Unterhaltungen“ des Bots (vorher: Archiv), ein Tipp öffnet eine wieder. Die Seite des Bots bietet kein „Schließen“ mehr an. In der
+  Desktop-App macht ein Doppelklick auf den Reiter einer Unterhaltung ihren Namen direkt dort änderbar: Enter speichert,
+  Escape behält ihn. Die Reiter über dem Chat eines Bots sind immer da, auch mit dem Hauptchat allein, ihr „+“ ist also
+  immer zu sehen; das „+“ im Kopf des Chats entfällt.
+- Das Mikrofon bleibt, wenn schon Text im Feld steht: Gesprochenes kommt dann an die Stelle des Cursors (oder ans
+  Ende), statt eine Sprachnachricht zu werden; ein leeres Feld nimmt weiter eine Sprachnachricht auf.
+- „Als ungelesen markieren“ im Menü einer Nachricht und im Menü der Liste macht einen Chat wieder ungelesen: Er rückt
+  nach oben und behält seinen Punkt, bis er gelesen ist, auch der offene. Ein Tipp auf den Punkt in der Liste setzt den
+  Chat auf gelesen, ohne ihn zu öffnen.
+- Der Tab der Chatliste heißt „Chats“ statt „Bots“: In der Liste stehen auch Personen.
+- „Für dich zu tun“ heißt überall „Tasks“ (Seite der Glocke, Panel, Zahlen). Die Symbole im Kopf eines Chats stehen
+  in der Reihenfolge der Reiter der Spalte: Bot, Dateien, Tasks, offene Änderungen; jeder Reiter trägt das Symbol
+  seines Knopfs. Das Git-Symbol steht bei jedem Bot wie die anderen, die Zahl der Repos mit offenen Änderungen als
+  Badge. Die Seite des Bots hat keine Modellwahl mehr (der Chip im Eingabefeld hat sie), und die offenen Änderungen in
+  der Spalte beginnen mit den Repos, ohne die Zählzeile darüber. Mit mehr als einem Rechner steht der Rechner des Bots im Eingabebereich rechts neben dem
+  Modell und zieht den Bot von dort um; die Seite des Bots zeigt ihn nur noch an.
+- Die App nutzt auch im Browser die ganze Breite (sie endete bei 1500 px), ebenso Chat, Status, Meldungen, Missionen
+  und Einstellungen: kein Block endet mehr bei 640 oder 760 px. Solange eine dieser Seiten offen ist, macht die Spalte
+  neben dem Chat Platz; mit dem Chat kommt sie zurück.
+- Wissen des Bereichs „Ordner“ liegt im Arbeitsordner selbst, je Fakt eine Markdown-Datei unter `.openfolk/knowledge/`
+  samt `INDEX.md`, sodass jede Engine und jedes Werkzeug es lesen kann und Git es zwischen den Rechnern trägt; die
+  Backends gleichen es nicht mehr ab. Vorhandene Ordner-Fakten ziehen beim nächsten Start dorthin um (Ordner, die nicht
+  auf dem Rechner oder außerhalb der freigegebenen Ordner liegen, bleiben, wie sie sind). Engines ohne eigenes
+  Gedächtnis werden angehalten, Korrekturen und Vorlieben des Nutzers mit `remember_fact` festzuhalten.
+- Das Eingabefeld ist ein abgerundeter Kasten wie in den Chat-Apps: oben der Text, darunter „+“ für Anhänge, das Modell
+  des Bots (ein Tipp öffnet die Auswahl über dem Kasten), dann Mikrofon, Sprachdialog und Senden. Das Modell-Abzeichen im
+  Chat-Kopf ist weg. Modell im Eingabefeld, seine Auswahl und das Modell einer Routine nennen die Version, die der
+  Rechner meldet („Opus 5.5“, „Sol 6.1“); die Chatliste behält den kurzen Familiennamen. Die Auswahl bietet keine Engine
+  mehr für sich allein an („OpenCode“, „Cursor“): Sie folgte nur dem Standard der Engine, ein so eingestellter Bot
+  zeigt das Modell dahinter als aktiv. Die freien Modelle von OpenCode stehen stärkstes zuerst, nach einer Rangliste in
+  der Web-App (ihre Liste nennt keine Größe).
+- Einen Bot oder einen Teamchat zu löschen verlangt nicht mehr, seinen Namen zu tippen: Die Warnung mit dem, was geht,
+  und der rote Knopf bestätigen es, wie bei einem Chat.
+- Die Seite der Glocke sieht aus wie die Statusseite (schlichter Kopf mit Titel, gleiche Ränder und Überschriften) und
+  gleitet nicht mehr herein oder schließt per Wischen; die eigenen Punkte eines Chats behalten das Aussehen der
+  Bot-Seite.
+- Claude Agent SDK 0.3.332: „Fable“ läuft jetzt auf Fable 5.2 (vorher Fable 5.1 mit dem mitgelieferten Claude Code).
+- Ein Chat, in dem kein Wort steht, wird auf seinem Rechner gelöscht, sodass keine leere Zeile in der Liste bleibt; einer
+  mit Nachricht, Entwurf, unterwegs befindlicher Nachricht oder laufendem Auftrag bleibt.
+- Der Knopf, der die Chats aller Bots ein- oder ausklappt, ist aus dem Kopf der Chatliste gewandert: ein kleines Quadrat
+  neben „Neuer Bot, Teamchat oder Chat“ am Ende der Liste.
+- Chat-Kopf: Ist das Fenster des Modells bekannt, zeigt sich der Kontext nur als Balken mit Anteil; die Token-Zahlen
+  stehen im Tooltip.
+- Handy: Die Seiten der Tab-Leiste (Status, Übersicht der Missionen, Einstellungen, Meldungen) sind eigene Tabs wie die
+  Chats: kein Pfeil zurück, die Tab-Leiste immer darunter. Die Glocke schließt die Seiten der anderen Tabs. Eine
+  Mission, die Repos eines Bots, eine Datei und ein Chat behalten ihren Weg zurück.
+- Committen & Pushen: Das Feld für die Nachricht mit ihrem Vorschlag nimmt nicht mehr den Fokus, die Tastatur des
+  Handys bleibt zu, bis man hineintippt.
+- Chat-Kopf: Das Rechner-Abzeichen ist weg; ein Bot zieht auf seiner Seite auf einen anderen Rechner um (Rechner-Chips
+  und Einstellungen).
+- Das „+“ ist aus dem Kopf der Chatliste gewandert: „Neuer Bot, Teamchat oder Chat“ ist der letzte Eintrag der Liste,
+  sein Menü öffnet sich darüber (darunter, solange die Liste kurz ist).
+- Chat-Kopf: Die Zeile unter dem Namen nennt nicht mehr den Ordner (oder in einem weiteren Chat den Bot); der Balken des
+  Kontexts steht am Anfang, danach die Zahl.
+- Die Einstellungen eines Bots sind Teil seiner Seite: Name, Rolle, Modell, Freigaben, Stimme, Anweisungen und der Rest
+  stehen unter den Angaben und speichern sich selbst, am Computer in der Seitenspalte, am Handy als Seite. Ein eigenes
+  „Bot bearbeiten“ gibt es nicht mehr; dieser Eintrag im Menü des Chats öffnet die Seite bei den Einstellungen. Ein
+  neuer Bot und der Umzug eines Bots behalten ihren Dialog.
+- Einstellungen: „KI-Dienste“ ist der erste Block und beginnt mit den Coding-Agenten jedes wachen Rechners (welche
+  Engines laufen, Abo oder Schlüssel), sodass sofort sichtbar ist, was eingerichtet ist; sie sind aus den eingeklappten
+  Einstellungen des Rechners gewandert.
+- Handy: Das Zahnrad im Kopf eines Chats ist weg, sein Name bekommt den Platz; ein Tipp auf den Titel öffnet dieselbe
+  Seite.
+- Statusseite: Die Kontingente der Pläne stehen direkt nach den Rechnern, über den offenen Änderungen, die lang werden
+  können.
+- Die „Ordner“ der Chatliste heißen jetzt Bereiche und Gruppen Teamchats: „Neuer Bereich“, „In welchen Bereich?“,
+  „Kein Bereich“, „Bereich umbenennen“, „Bots bleiben im Bereich“, „Neuer Teamchat“, „Teamchat bearbeiten“ usw., in
+  beiden Sprachen (englisch „Section“ und „Team chat“); der Arbeitsordner eines Bots, die Ordnerwahl und der
+  Wissens-Tab „Ordner“ behalten ihr Wort, sodass die drei Dinge nicht mehr eines teilen. Die Werkzeuge der Bots
+  behalten ihre Namen (`set_folder`, `list_folders`, `folder_of_list`) und beschreiben jetzt einen Bereich der Liste;
+  am Protokoll ändert sich nichts (`category` bleibt). Der Name eines Bereichs steht so da, wie er getippt wurde, nicht
+  mehr in Großbuchstaben; die eingebauten Überschriften („Läuft gerade“, „Favoriten“, „Alle“) behalten sie. (#70)
+- Der Knopf für hell/dunkel ist aus der Kopfzeile der Chatliste verschwunden; das Aussehen wird nur noch in den
+  Einstellungen gewählt.
+- Nirgends mehr ein Speichern-Knopf: Bearbeiten einer Gruppe, einer Routine, eines Wissenseintrags, eines Tresor-Eintrags
+  und Umbenennen (Unterhaltung, Ordner, Relay) speichern jede Änderung selbst, Getipptes nach einer kurzen Pause, eine
+  Auswahl sofort, eine noch wartende Änderung beim Schließen; eine Zeile sagt „Gespeichert“, aus „Abbrechen“ wurde
+  „Schließen“. Etwas Neues anzulegen behält seinen Knopf, jetzt „Anlegen“ (`webapp/js/autosave.js`).
+- Die Einstellungen einer Mission speichern jede Änderung selbst, ohne Speichern-Knopf: Getipptes nach einer kurzen
+  Pause, eine Auswahl oder ein neues Teammitglied sofort, eine noch wartende Änderung beim Verlassen; eine Zeile darunter
+  sagt „Gespeichert“. Eine neue Mission behält „Als Entwurf anlegen“ und „Mission starten“.
+- Der Tresor funktioniert wie ein Passwortmanager: Ein Eintrag ist ein Login mit Titel, Webseite (das Backend holt
+  das Logo der Seite, apple-touch-icon oder Favicon, und die Liste zeigt es), Notiz und Feldern wie Benutzername und
+  Passwort, weitere mit „Feld hinzufügen“; jedes Feld ist eine Umgebungsvariable der Bots, ihr Name aus Titel und
+  Bezeichnung vorgeschlagen. Ein geheimes Feld bleibt nur schreibbar und geschwärzt, ein Benutzername ist in der App
+  und in der Ausgabe der Bots lesbar. `vault_add` nimmt `title`, `url`, `label` und `secret`, damit die Werte eines
+  Logins ein Eintrag werden. Einträge von früher bleiben je ein Geheimnis; eine ältere App ändert das Feld des Namens,
+  den sie schickt. Neue optionale Felder `title`, `url`, `icon` und `fields` von `VaultEntryView` und
+  `VaultEntryInput`; das Haupt-Geheimnis bleibt in `name`/`value`.
 - „Melden“ ohne weiteren Admin auf dem Relay bleibt in der App: Das Backend schickt die Meldung über den Push-Dienst von
   openfolk.app an das OpenFolk-Team (`POST /report`, dort in `reports.jsonl` abgelegt; Grund, Notiz, die Nachricht,
   Modell und Version, nichts, was dich, einen Bot oder einen Chat nennt). Die Mail an die Support-Adresse bleibt der
@@ -29,9 +304,40 @@ dieselben.
   Beschreibung der App.
 
 ### Behoben
+- Missionen: Ein Feld, das du nach dem Anlegen einer Mission unter Einstellungen › Registrierung nachträgst (etwa das
+  Telefon), erreicht jetzt ihr Team; die Mission hält nur die Felder, die du für sie gesetzt hast, leere zeigen und
+  nutzen das Profil des Kontos. Neu im Profil ist das Feld „Bundesland / Region“, nach dem manche Dienste fragen.
+- Aufträge zwischen Unterhaltungen: Jeder Chat weiß vom Start an, welcher er ist (eine Zeile im Systemprompt:
+  Hauptchat oder Name und Id der Unterhaltung; eine Umbenennung erreicht den Bot mit der nächsten Nachricht), sodass
+  eine Unterhaltung ihren Namen nicht mehr aus dem Verlauf rät. Ein Auftrag nennt den Chat, der ihn gab („Bot ›
+  Unterhaltung“, „Hauptchat von …“, die Gruppe), und das Ergebnis den Chat, der geantwortet hat, im Prompt des Bots,
+  in der Ereigniszeile und im Push gleichermaßen. Im Chat heißt das Ergebnis „Antwort von {Bot} › {Unterhaltung}“
+  statt „Auftrag von {Bot}“, zitiert die erste Zeile des Auftrags, und ein Tipp auf Kopf oder Zitat öffnet die
+  antwortende Unterhaltung beim Auftrag. Neues optionales Feld `fromChat` am Verlaufseintrag, wird mit ihm
+  synchronisiert; der Eintrag des Auftrags im antwortenden Chat trägt die Id des Auftrags. (#71)
+- Eine archivierte Unterhaltung taucht nicht mehr kurz wieder auf: Eine Bot-Liste, die vor dem Archivieren vom Rechner
+  geschickt wurde, übernimmt das Archivieren der App, bis eine Liste es bestätigt.
 - Ein Rechner, dessen Name auf 32 Zeichen gekürzt direkt hinter einem Bindestrich oder Punkt endet (lange
   macOS-Hostnamen), tritt einem Relay wieder bei: Der Beitritt meldete den Namen mit dem Bindestrich am Ende an, das
   Backend meldete sich ohne ihn an, und das Relay lehnte jede Anmeldung ab.
+- Desktop-App: Das Fenster öffnet nicht mehr unsichtbar auf einem Bildschirm, den es nicht mehr gibt (ein
+  abgezogener zweiter Bildschirm); es kommt mittig auf den Hauptbildschirm, verkleinert, wenn es größer ist. Geht ein
+  Bildschirm im Betrieb weg oder ändert sich seine Auflösung, zieht das Fenster mit (#73).
+- Eine abgelaufene Claude-Anmeldung auf einem Rechner zeigt eine Meldung statt vier: welcher Rechner, und dass dort
+  `claude` mit /login neu anmeldet. Der Text der CLI („Failed to authenticate …“) erscheint nicht mehr als Antwort des
+  Bots; ein abgelehnter API-Schlüssel ebenso (#74).
+- Das Mikrofon eines Bots, dessen Rechner keine Sprachnachrichten eingerichtet hat, ist ausgegraut und sagt das vor
+  der Aufnahme; ein Tippen öffnet die Einstellungen des Rechners bei „Sprachnachrichten einrichten“. Ohne die
+  Einstellungen des Rechners (älteres Backend, anderes Konto) bleibt es wie bisher (#75).
+- Die Kosten eines Claude-Turns: Die CLI meldet je Session eine laufende Summe, die als Kosten des Turns genommen wurde.
+  Eine Routine in einem langen Chat (deren Prozess nach 15 Minuten Ruhe endet, sodass jeder Lauf fortsetzt) buchte so
+  jeden Tag die Kosten des ganzen Chats, und Monatsverbrauch, Budget einer Mission und Ausgaben über einen API-Schlüssel
+  zählten sie erneut. Ein Turn kostet jetzt die Differenz zur zuletzt gesehenen Summe seiner Session
+  (`session-costs.json` des Rechners); nach einem Fortsetzen ohne sie hat der Turn keine Kosten statt falscher. Schon
+  erfasste Zahlen bleiben, wie sie sind.
+- Homescreen-App am iPhone: kein heller Streifen mehr über dem grauen Kopf der Einstellungen und der Meldungen.
+- Der Pegel einer Sprachaufnahme füllt das Eingabefeld auch am Tablet und am PC: so viele Balken, wie passen, statt
+  fester 40, die nach einem Drittel der Breite endeten.
 
 ## [0.8.0] - 2026-11-26
 
@@ -53,7 +359,13 @@ dieselben.
   ändern dürfen, und meldet Zahlen in `.openfolk/metrics.json` für die Missionsseite. Neue Frames `missions`,
   `mission_open`, `mission_propose`, `mission_save`, `mission_control`, `mission_approval_reply`, `mission_task_save`,
   `mission_delete` und die Antworten `missions`, `mission_detail`, `mission_proposal`, `mission_saved`; neue Werkzeuge
-  `mission_*` für die Bots im Team einer Mission; Missionen reisen im Abgleich mit.
+  `mission_*` für die Bots im Team einer Mission; Missionen reisen im Abgleich mit. Tresor-Einträge lassen sich an eine
+  Mission hängen (ihr Team bekommt sie als Umgebungsvariablen), und ein Team-Bot legt besorgte Zugangsdaten mit
+  `vault_store` in den Tresor der Mission, ohne dass der Wert einen Chat berührt. Der Supervisor schlägt Änderungen
+  des Rahmens (Ziel, Kriterien, Leitplanken, Budget, Zeitplan) mit `mission_propose_change` vor; „Erlauben“ übernimmt
+  sie. Der neue Ordner einer Mission beginnt als Git-Repository. Das Team wächst
+  und rüstet sich selbst: `mission_add_member` nimmt einen Bot ins Team, `mission_add_tool` einen MCP-Server in die
+  `.mcp.json` des Projekts (Freigabearten `team` und `tools`).
 - Entwürfe je Chat: Getippter, nicht gesendeter Text bleibt beim Chatwechsel an seinem Chat, der andere Chat beginnt
   mit leerem Feld (oder seinem eigenen Entwurf); zurück im Chat steht der Text wieder da, auch nach einem Neuladen (nur
   auf diesem Gerät). Die Liste zeigt „Entwurf: …“ für einen nicht offenen Chat; Senden löscht ihn.
@@ -955,7 +1267,8 @@ Node 22 oder Docker läuft.
 - Dateien im Datenordner des Backends werden mit Modus 0600 geschrieben (Linux und macOS). Rekursives Löschen läuft
   über `removeTree`, weil `fs.rmSync` unter Windows mit Node 24 Verzeichnis-Junctions folgt.
 
-[Unreleased]: https://github.com/OpenFolk/OpenFolk/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/OpenFolk/OpenFolk/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/OpenFolk/OpenFolk/compare/v0.8.0...v1.0.0
 [0.8.0]: https://github.com/OpenFolk/OpenFolk/compare/v0.7.1...v0.8.0
 [0.7.1]: https://github.com/OpenFolk/OpenFolk/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/OpenFolk/OpenFolk/compare/v0.6.0...v0.7.0

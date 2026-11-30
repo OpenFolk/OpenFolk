@@ -1,4 +1,4 @@
-// Long press on a chat in the overview: its menu, the entries of the bot's page plus open changes, info and archive, on
+// Long press on a chat in the overview: its menu, the entries of the bot's page plus info and editing, on
 // the phone as a page of its own with back; a short tap and scrolling do not open it.
 import { bot } from './harness.mjs';
 
@@ -31,7 +31,7 @@ export default async function ({ start, check }) {
     const entries = (sel) => p.evaluate((sel) => { const m = document.querySelector(sel); return m && !m.hidden ? [...m.querySelectorAll(':scope > button')].map((b) => b.textContent.trim() + (b.disabled ? ' (disabled)' : '')) : null; }, sel);
     const menu = () => entries('#row-menu');
     const chips = () => p.locator('#row-menu .model-switch .chip').allTextContents();
-    const BOT = ['New conversation', 'Move to a conversation', 'Open changes', 'Search in chat', 'Machine sessions', 'Info, routines, knowledge', 'Edit bot', 'Duplicate bot', 'Mark as favorite', 'Mute', 'Folder', 'Delete bot'];
+    const BOT = ['New chat', 'Move to a chat of its own', 'Machine sessions', 'Info, routines, knowledge', 'Edit bot', 'Duplicate bot', 'Write as package', 'Mark as unread', 'Mark as favorite', 'Mute', 'Section'];
     const open = () => p.evaluate(() => document.getElementById('app').classList.contains('chat-open'));
 
     await hold('Skool Sven', 150);
@@ -43,7 +43,7 @@ export default async function ({ start, check }) {
     check('finger moved (scrolling): no menu', (await menu()) === null);
 
     await hold('Team', 700);
-    check('group: its menu', JSON.stringify(await menu()) === '["Search in chat","Edit group","Mark as favorite","Mute","Folder","Delete group"]', await menu());
+    check('group: its menu', JSON.stringify(await menu()) === '["Edit team chat","Mark as unread","Mark as favorite","Mute","Section","Delete team chat"]', await menu());
     check('group: no model switch', (await chips()).length === 0);
     const page = await p.locator('#row-menu').boundingBox();
     check('phone: the menu is a page over the whole screen', page && page.x === 0 && page.y === 0 && page.width === 400 && page.height >= 858, page);
@@ -56,14 +56,14 @@ export default async function ({ start, check }) {
     check('back closes it, the list stays', (await menu()) === null && !(await open()));
 
     await hold('PDF-Reader', 700);
-    check('sleeping bot: new conversation and changes disabled', JSON.stringify(await menu()) === JSON.stringify(BOT.map((e) => (['Open changes', 'New conversation', 'Move to a conversation', 'Duplicate bot'].includes(e) ? e + ' (disabled)' : e))), await menu());
+    check('sleeping bot: what needs its machine is disabled', JSON.stringify(await menu()) === JSON.stringify(BOT.map((e) => (['New chat', 'Move to a chat of its own', 'Duplicate bot', 'Write as package'].includes(e) ? e + ' (disabled)' : e))), await menu());
     await h.swipe(60, 600, 360, 600);
     await h.wait(100);
     check('swipe to the right closes it', (await menu()) === null && !(await open()));
 
     await hold('Skool Sven', 700);
     const rowEntries = await menu();
-    check('long press: the bot\'s menu with model switch', JSON.stringify(rowEntries) === JSON.stringify(BOT) && (await chips()).includes('Default'), rowEntries);
+    check('long press: only the entries of the bot, no model or machine switch', JSON.stringify(rowEntries) === JSON.stringify(BOT) && (await chips()).length === 0 && (await p.locator('#row-menu .machine-switch').count()) === 0, rowEntries);
     check('releasing does not open the chat', !(await open()));
     const rowChips = await chips();
     await p.click('#row-menu .menu-back');
@@ -71,38 +71,30 @@ export default async function ({ start, check }) {
     await h.openChat('Skool Sven');
     await p.click('[data-el=chat-title]');
     await h.wait(200);
-    // The switches first, then the entries, "New conversation" at their top
+    // The switches first, then the entries; "New chat" only in the row's menu (the page has the tabs' "+")
     const onPage = [...await entries('#info-switches'), ...await entries('#info-actions')];
     const pageChips = await p.locator('#info-switches .model-switch .chip').allTextContents();
-    // the page shows open changes and the archive itself and is the info
-    const extra = ['Open changes', 'Info, routines, knowledge'];
-    check('the entries of the bot\'s page plus open changes and info', JSON.stringify(onPage) === JSON.stringify(rowEntries.filter((e) => !extra.includes(e)))
-        && extra.every((e) => rowEntries.includes(e)) && JSON.stringify(pageChips) === JSON.stringify(rowChips), { onPage, pageChips, rowChips });
+    // the page is the info and holds the bot's settings
+    const extra = ['New chat', 'Mark as unread', 'Info, routines, knowledge', 'Edit bot'];
+    check('the entries of the bot\'s page plus info and editing; the model in neither', JSON.stringify(onPage) === JSON.stringify(rowEntries.filter((e) => !extra.includes(e)))
+        && extra.every((e) => rowEntries.includes(e)) && pageChips.length === 0 && rowChips.length === 0, { onPage, pageChips, rowChips });
     await p.click('#info [data-page-back]');
     await h.wait(100);
     await p.click('[data-el=btn-back]');
     await h.wait(300);
     await hold('Skool Sven', 700);
-    await p.locator('#row-menu button', { hasText: 'New conversation' }).click();
+    await p.locator('#row-menu button', { hasText: 'New chat' }).click();
     await h.wait(300);
     const request = h.sent.find((f) => f.type === 'conversation_new');
     check('request to the bot\'s machine', request && request.botId === 'skool' && request.machine === 'desk', request);
-    check('new conversation opened, menu closed', await open() && (await p.textContent('[data-el=chat-name]')) === 'New conversation' && (await menu()) === null);
+    check('new conversation opened, menu closed', await open() && (await p.evaluate(() => document.querySelector('.pane:not([hidden]) .conv-tab.on')?.textContent)) === 'New chat' && (await menu()) === null);
 
-    // bot with an archive: an entry with the count opens the archive page; tapping brings the conversation back
+    // bot with closed chats: no entry for them in the menu any more, they sit in the tab "Chats" of the column
     await p.click('[data-el=btn-back]');
     await h.wait(300);
-    check('archived conversation is not in the overview', await p.evaluate(() => !document.querySelector('#chat-list li[data-chat="cloud~ee55"]')));
+    check('closed chat is not in the overview', await p.evaluate(() => !document.querySelector('#chat-list li[data-chat="cloud~ee55"]')));
     await hold('Cloud Carlo', 700);
-    check('menu with archive and count', JSON.stringify(await menu()) === JSON.stringify([...BOT.slice(0, 4), 'Archive (1)', ...BOT.slice(4)]), await menu());
-    await p.locator('#row-menu button', { hasText: 'Archive' }).click();
-    await h.wait(200);
-    const rows = await p.locator('#archive-list button').allTextContents();
-    check('archive page with title and date, menu closed', await p.isVisible('#archive') && JSON.stringify(rows) === '["Old move · 10/9/2026"]' && (await menu()) === null, rows);
-    check('archive page names the bot and says what a tap does', (await p.textContent('#archive-sub')).startsWith('Cloud Carlo')
-        && (await p.textContent('#archive .hint')) === 'Tap to bring a conversation back');
-    await p.locator('#archive-list button').click();
-    await h.wait(300);
-    const back = h.sent.find((f) => f.type === 'conversation_archive');
-    check('brought back and opened', back && back.chatId === 'cloud~ee55' && back.on === false && (await p.textContent('[data-el=chat-name]')) === 'Old move' && (await menu()) === null && await p.isHidden('#archive'), back);
+    check('menu without an entry for the closed chats', JSON.stringify(await menu()) === JSON.stringify(BOT), await menu());
+    // open changes and the search are buttons in the chat's head, not entries of this menu
+    check('no "Open changes" and no "Search in chat" in the menu', !(await menu()).some((e) => /^(Open changes|Search in chat)/.test(e)), await menu());
 }

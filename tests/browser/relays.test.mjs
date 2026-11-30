@@ -43,7 +43,7 @@ export default async function ({ start, check }) {
     const secure = () => p.evaluate(() => JSON.parse(sessionStorage.getItem('__secure') || '{}'));
 
     check('the first relay keeps the names from before', JSON.stringify(await relays()) === JSON.stringify([{ url: HOME, name: 'home.example.com', scope: '' }]), await relays());
-    check('one relay, one account: no switch in the sidebar', await p.isHidden('#account-switch'));
+    check('one relay, one account: no switch in the sidebar', await p.isHidden('#brand-account'));
     await p.evaluate(() => openSettings());
     await h.wait(100);
     check('the settings list the relay and its one sign-in', await p.isVisible('#settings-accounts') && (await p.locator('#accounts-list li').count()) === 2);
@@ -58,16 +58,16 @@ export default async function ({ start, check }) {
     check('its device key next to the first relay\'s', (await stored('openfolk-device@2')) === 'c.key' && (await stored('openfolk-device')) === 'test');
     const keys = await secure();
     check('its end-to-end key in a slot of its own, the first one kept', !!keys['e2e@2'] && keys.e2e === 'home-key', Object.keys(keys));
-    check('the sidebar names the relay', (await p.textContent('#account-switch')).trim() === 'customer.example.com', await p.textContent('#account-switch'));
+    check('the sidebar names the relay', (await p.textContent('#brand-account')).trim() === 'customer.example.com', await p.textContent('#brand-account'));
 
     // ---- back to the first relay through the sidebar
     const before = h.sent.length;
-    await p.click('#account-switch');
+    await p.click('#brand');
     await p.click(`#account-menu [data-relay="${HOME}"]`);
     await h.wait(900);
     // The first sign-in is the page's own; the shared list then signs in to the customer relay too (relays-list.test.mjs)
     check('switched back: the first relay with its own device key', (await stored('openfolk-relay')) === HOME && h.sent.slice(before).find((f) => f.type === 'auth')?.device === 'test');
-    check('the sidebar names it', (await p.textContent('#account-switch')).trim() === 'home.example.com');
+    check('the sidebar names it', (await p.textContent('#brand-account')).trim() === 'home.example.com');
 
     // ---- removing the customer relay forgets only its data
     await p.evaluate(() => openSettings());
@@ -78,5 +78,5 @@ export default async function ({ start, check }) {
     const left = await secure();
     check('removed: its device key and end-to-end key gone', (await stored('openfolk-device@2')) === null && !left['e2e@2'], Object.keys(left));
     check('… the first relay\'s kept', (await stored('openfolk-device')) === 'test' && left.e2e === 'home-key' && (await relays()).length === 1);
-    check('no switch left in the sidebar', await p.isHidden('#account-switch'));
+    check('no switch left in the sidebar', await p.isHidden('#brand-account'));
 }

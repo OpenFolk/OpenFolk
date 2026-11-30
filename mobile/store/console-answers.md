@@ -386,7 +386,7 @@ tone, who works in one fixed folder, for example one bot per repository.
 
 WHAT YOU NEED
 This app is the client. Your bots run on an OpenFolk backend on your own computer or server. OpenFolk is free and
-open source (MIT); the desktop app sets it up without a terminal. On the first start the app asks for the address of
+open source (AGPL); the desktop app sets it up without a terminal. On the first start the app asks for the address of
 your relay, or you scan a QR code from a device that is already signed in.
 
 YOUR BOTS IN ONE LIST
@@ -451,7 +451,7 @@ und Ton, der in einem festen Ordner arbeitet, zum Beispiel ein Bot je Repository
 
 WAS DU BRAUCHST
 Diese App ist der Client. Deine Bots laufen auf einem OpenFolk-Backend auf deinem eigenen Computer oder Server.
-OpenFolk ist kostenlos und Open Source (MIT); die Desktop-App richtet es ohne Terminal ein. Beim ersten Start fragt die
+OpenFolk ist kostenlos und Open Source (AGPL); die Desktop-App richtet es ohne Terminal ein. Beim ersten Start fragt die
 App nach der Adresse deines Relays, oder du scannst einen QR-Code von einem schon angemeldeten Gerät.
 
 DEINE BOTS IN EINER LISTE

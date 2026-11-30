@@ -26,6 +26,12 @@ for (const p of blocked) check(`blocked: ${p}`, fileBlocked(path.resolve(p)));
 const free = [path.join(repo, 'README.md'), 'C:/work/x/environment.md', path.join(config.dataDir, 'accounts', 'main', 'uploads', 'a', 'image.png'),
     path.join(os.homedir(), 'projects', '.github', 'ci.yml')];
 for (const p of free) check(`free: ${p}`, !fileBlocked(path.resolve(p)));
+// A bot working inside a dot folder under home may see its own files (owner given), everyone else may not
+const skills = path.join(os.homedir(), '.claude', 'skills', 'x', 'SKILL.md');
+check('owner in ~/.claude: SKILL.md free for it', !fileBlocked(skills, path.join(os.homedir(), '.claude', 'skills')));
+check('no owner: SKILL.md under ~/.claude blocked', fileBlocked(skills));
+check('owner elsewhere: ~/.codex/auth.json stays blocked', fileBlocked(path.join(os.homedir(), '.codex', 'auth.json'), 'C:/work/x'));
+check('owner in ~/.claude: .env there still blocked', fileBlocked(path.join(os.homedir(), '.claude', 'skills', '.env'), path.join(os.homedir(), '.claude', 'skills')));
 
 // Only bot folders and uploads are handed out, not everything under ALLOWED_ROOTS
 check('no bot yet: README outside every bot folder', error(() => readFile(path.join(repo, 'README.md'))).includes('outside'));

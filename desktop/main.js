@@ -7,7 +7,7 @@
 // ~/Library/Application Support/OpenFolk).
 'use strict';
 
-const { app, BrowserWindow, Tray, Menu, shell, ipcMain, nativeImage, dialog, protocol, session } = require('electron');
+const { app, BrowserWindow, Tray, Menu, shell, ipcMain, nativeImage, dialog, protocol, screen, session } = require('electron');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const http = require('node:http');
@@ -19,6 +19,7 @@ const task = require('./task.js');
 const { watchHandovers } = require('./handover.js');
 const { startQrJoin, stopQrJoin } = require('./qr-join.js');
 const { startUpdates, updateMenuItems, updateState, checkFromApp, setAutoFromApp, restartToUpdate } = require('./updater.js');
+const { visibleBounds } = require('./window-bounds.js');
 
 const CONFIG = () => path.join(app.getPath('userData'), 'config.json');
 const SETUP = path.join(__dirname, 'setup.html');
@@ -911,11 +912,30 @@ function notePairing(url) {
     saveConfig();
 }
 
+/** The window's bounds moved onto a display that exists now (see window-bounds.js). */
+function onScreen(bounds) {
+    if (!screen) return bounds;
+    return visibleBounds(bounds, screen.getAllDisplays().map((d) => d.workArea), screen.getPrimaryDisplay().workArea);
+}
+
+/** A display that goes away or changes (resolution, scaling) while the app runs takes the window along. */
+function watchDisplays() {
+    if (!screen) return;
+    const check = () => {
+        if (!win || win.isDestroyed() || win.isMaximized() || win.isFullScreen()) return;
+        const now = win.getBounds();
+        const fit = onScreen(now);
+        if (fit.x !== now.x || fit.y !== now.y || fit.width !== now.width || fit.height !== now.height) win.setBounds(fit);
+    };
+    screen.on('display-removed', check);
+    screen.on('display-metrics-changed', check);
+}
+
 function createWindow() {
-    const bounds = config.window || {};
+    const bounds = onScreen({ width: 1100, height: 800, ...config.window });
     win = new BrowserWindow({
-        width: bounds.width || 1100,
-        height: bounds.height || 800,
+        width: bounds.width,
+        height: bounds.height,
         x: bounds.x,
         y: bounds.y,
         minWidth: 360,
@@ -1298,11 +1318,18 @@ if (!process.env.OPENFOLK_USER_DATA) {
 /** A setup link that came before the window was there (macOS hands it over before ready, the others in argv). */
 let pendingSetupLink = process.argv.map(setupLinkOf).find(Boolean) || '';
 
-// A second start only brings the existing window to the front; Windows and Linux hand a link over this way
-if (!app.requestSingleInstanceLock()) {
+// A second start only brings the existing window to the front; Windows and Linux hand a link over this way.
+// `--quit` instead quits the running app the way the tray menu does (bots finish first), and never starts one:
+// scripts/desktop-install.mjs uses it before installing over the app.
+const quitRequest = process.argv.includes('--quit');
+if (!app.requestSingleInstanceLock() || quitRequest) {
     app.quit();
 } else {
     app.on('second-instance', (e, argv) => {
+        if (argv.includes('--quit')) {
+            app.quit();
+            return;
+        }
         show();
         const link = argv.map(setupLinkOf).find(Boolean);
         if (link) void openSetupLink(link);
@@ -1342,6 +1369,7 @@ if (!app.requestSingleInstanceLock()) {
         createMenu();
         if (!MAC) createTray();
         createWindow();
+        watchDisplays();
         // In every mode: a backend of this machine without a desktop hands its IDE and terminal windows to the app
         watchHandovers();
         if (pendingSetupLink) void openSetupLink(pendingSetupLink);

@@ -15,3 +15,4 @@ UI changes need before-and-after screenshots, motion needs a short recording. Sa
 - [ ] `npm run typecheck`, `npm run lint` and the relevant tests pass
 - [ ] Texts added in both languages (`webapp/i18n/en.js` and `de.js`)
 - [ ] Documentation updated where the change makes it wrong
+- [ ] I accept the [Contributor License Agreement](https://github.com/OpenFolk/OpenFolk/blob/main/CLA.md) (the CLA check below asks for a comment once)

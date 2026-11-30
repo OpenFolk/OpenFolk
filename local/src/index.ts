@@ -23,7 +23,7 @@ const { config, movedToSettings } = await import('./config.ts');
 const { setupE2eKey } = await import('./e2e.ts');
 const { accountIds, DEFAULT_ACCOUNT, inAccount, secureDataDir } = await import('./store.ts');
 const { watchRestart } = await import('./restart.ts');
-const { migrateNotes } = await import('./knowledge.ts');
+const { migrateFolderKnowledge, migrateNotes } = await import('./knowledge.ts');
 const { machineSummary } = await import('./machine-config.ts');
 const { applyGitPush, startWithoutEngines } = await import('./machine-settings.ts');
 const { relayPush } = await import('./push.ts');
@@ -34,6 +34,8 @@ if (migrated) console.log(`migrate: data folder converted to the current format 
 for (const account of accountIds()) {
     const notes = inAccount(account, migrateNotes);
     if (notes) console.log(`knowledge: notes of ${notes} bots of account ${account} taken over into the knowledge folder`);
+    const moved = inAccount(account, migrateFolderKnowledge);
+    if (moved) console.log(`knowledge: ${moved} facts of account ${account} moved into their working folders (.openfolk/knowledge)`);
 }
 
 secureDataDir();

@@ -24,13 +24,13 @@ export default async function ({ start, check }) {
     const old = await start({});
     await old.page.evaluate(() => openSettings());
     await old.wait(100);
-    check('relay without accounts: no switch, nothing of one\'s own to edit, but where this device is signed in', await old.page.isHidden('#account-switch')
+    check('relay without accounts: no switch, nothing of one\'s own to edit, but where this device is signed in', await old.page.isHidden('#brand-account')
         && await old.page.isHidden('#accounts-own') && (await old.page.locator('#accounts-list li').count()) === 2 && await old.page.isHidden('#settings-all-accounts-field'));
     await old.close();
 
     // ---- only main: the switch is there all the same, it holds signing out
     const one = await start({ auth: byDevice({ test: MAIN }) });
-    check('only main: the switch names the account', await one.page.isVisible('#account-switch') && (await one.page.textContent('#account-switch')).trim() === 'Alex');
+    check('only main: the switch names the account', await one.page.isVisible('#brand-account') && (await one.page.textContent('#brand-account')).trim() === 'Alex');
     check('… and remembered with its key', await one.page.evaluate(() => JSON.parse(localStorage.getItem('openfolk-accounts')).map((a) => `${a.id}:${a.device}`).join() === 'main:test'));
     await one.close();
 
@@ -45,8 +45,8 @@ export default async function ({ start, check }) {
     // ---- two accounts on this device: switching
     const h = await start({ auth: byDevice({ test: MAIN, 'w.key': WORK }), before: knows([{ ...MAIN, device: 'test' }, { ...WORK, device: 'w.key' }]) });
     const p = h.page;
-    check('switch shows the current account', await p.isVisible('#account-switch') && (await p.textContent('#account-switch')).trim() === 'Alex');
-    await p.click('#account-switch');
+    check('switch shows the current account', await p.isVisible('#brand-account') && (await p.textContent('#brand-account')).trim() === 'Alex');
+    await p.click('#brand');
     const entries = await p.locator('#account-menu button').allTextContents();
     check('menu: both accounts, new account (admin) and the settings, no signing out', entries.length === 4 && entries[0].includes('Alex') && entries[1].includes('Work') && entries[2].includes('New account') && entries[3].includes('Accounts') && !entries.some((e) => e.includes('Sign out')), entries);
     check('current account marked', (await p.getAttribute('#account-menu button[data-account="main"]', 'class') || '').includes('current'));
@@ -54,7 +54,7 @@ export default async function ({ start, check }) {
     await afterReload(h);
     const auths = h.sent.filter((f) => f.type === 'auth');
     check('after switching: signed in with the other key', auths.some((f) => f.device === 'w.key') && await p.evaluate(() => state.account?.id === 'work' && localStorage.getItem('openfolk-device') === 'w.key'), auths);
-    check('the switch names the other account', (await p.textContent('#account-switch')).trim() === 'Work');
+    check('the switch names the other account', (await p.textContent('#brand-account')).trim() === 'Work');
     check('what the device keeps per chat is kept per account', await p.evaluate(() => loadedAccount === 'work' && SEEN_KEY === 'openfolk-seen:work' && PANES_KEY === 'openfolk-panes:work'));
 
     await h.close();
@@ -81,7 +81,7 @@ export default async function ({ start, check }) {
     await afterReload(inv);
     const invAuths = inv.sent.filter((f) => f.type === 'auth');
     check('invitation on a signed-in device: the link is used, not the old key', invAuths[0]?.pair === 'inv-1', invAuths);
-    check('then the page loads in the new account', await inv.page.evaluate(() => state.account?.id === 'kunde' && localStorage.getItem('openfolk-device') === 'k.key') && (await inv.page.textContent('#account-switch')).trim() === 'Kunde');
+    check('then the page loads in the new account', await inv.page.evaluate(() => state.account?.id === 'kunde' && localStorage.getItem('openfolk-device') === 'k.key') && (await inv.page.textContent('#brand-account')).trim() === 'Kunde');
     check('both accounts known to the device', await inv.page.evaluate(() => JSON.parse(localStorage.getItem('openfolk-accounts')).map((a) => a.id).sort().join() === 'kunde,main'));
     await inv.close();
 
@@ -122,7 +122,7 @@ export default async function ({ start, check }) {
     await afterReload(add);
     const pw = add.sent.find((f) => f.type === 'auth' && f.token);
     check('password sign-in names the account', pw?.account === 'Kunde', pw);
-    check('signed in to the added account, the first one kept', (await a.textContent('#account-switch')).trim() === 'Kunde'
+    check('signed in to the added account, the first one kept', (await a.textContent('#brand-account')).trim() === 'Kunde'
         && await a.evaluate(() => JSON.parse(localStorage.getItem('openfolk-accounts')).map((x) => x.id).sort().join() === 'kunde,main'));
     await a.evaluate(() => openSettings());
     await add.wait(200);

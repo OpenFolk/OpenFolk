@@ -68,7 +68,7 @@ export default async function ({ start, check }) {
     await h.wait(300);
     check('taking over to the session\'s machine', h.sent.some((f) => f.type === 'vscode_adopt' && f.sessionId === 's1' && f.botId === 'skool' && f.machine === 'desk'));
     check('view closed, watching unregistered', !(await p.isVisible('#vscode')) && h.sent.some((f) => f.type === 'vscode_close' && f.sessionId === 's1'));
-    check('new conversation opened', (await p.textContent('[data-el=chat-name]')) === 'Test the web app locally', await p.textContent('[data-el=chat-name]'));
+    check('new conversation opened', (await p.evaluate(() => document.querySelector('.pane:not([hidden]) .conv-tab.on')?.textContent)) === 'Test the web app locally', await p.evaluate(() => document.querySelector('.pane:not([hidden]) .conv-tab.on')?.textContent));
 
     // second machine: the bot runs only on WORKSTATION, the session is on DESK
     const h2 = await start({

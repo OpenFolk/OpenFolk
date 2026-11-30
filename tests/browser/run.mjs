@@ -5,7 +5,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from 'playwright';
-import { start } from './harness.mjs';
+import { start, VENDOR } from './harness.mjs';
+
+// Without the libraries of the web app (Markdown, sanitizer, QR) the app does not start and every test fails with a
+// missing chat list; a fresh checkout or worktree has no node_modules yet. Say so instead.
+const missing = Object.values(VENDOR).filter((f) => !fs.existsSync(f));
+if (missing.length) {
+    console.error(`The web app's libraries are missing (${missing.map((f) => path.relative(process.cwd(), f)).join(', ')}).
+Run "npm install" in the repository's root first.`);
+    process.exit(2);
+}
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 // Contract between web app and backend: every frame the app sends in the tests must pass the backend's check

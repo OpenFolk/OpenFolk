@@ -34,13 +34,15 @@ export default async function ({ start, check }) {
     });
     const p = h.page;
     await h.push({ type: 'machine_status', configured: true, hosts: { desk: { active: true }, workstation: { active: true }, laptop: { active: false } } });
-    const chips = () => p.locator('#info-switches .machine-switch .chip').allTextContents();
-    const active = () => p.locator('#info-switches .machine-switch .chip.on').allTextContents();
-    const chip = (name) => p.locator('#info-switches .machine-switch .chip', { hasText: name }).click();
+    const chips = () => p.locator('[data-el=header-menu] .machine-switch .chip').allTextContents();
+    const active = () => p.locator('[data-el=header-menu] .machine-switch .chip.on').allTextContents();
+    // the machine is switched at its chip in the composer (the bot's page has none since 2026-11-29)
+    const page = async () => { if (await p.isHidden('.pane:not([hidden]) [data-el=header-menu]')) { await p.click('.pane:not([hidden]) [data-el=chat-machine]'); await h.wait(150); } };
+    const chip = async (name) => { await page(); await p.locator('[data-el=header-menu] .machine-switch .chip', { hasText: name }).click(); };
     // the bot's page via the header; it stays open below the editor
-    const page = async () => { if (await p.isHidden('#info')) { await p.click('[data-el=chat-title]'); await h.wait(150); } };
     const saves = () => h.sent.filter((f) => f.type === 'bot_save');
-    const editorOpen = () => p.locator('#editor').isVisible();
+    // the editor as a dialog (moving, editing from outside the page); on the bot's page its settings are always there
+    const editorOpen = () => p.evaluate(() => !document.getElementById('editor').hidden && !document.getElementById('editor').classList.contains('inline'));
     let dialog = null;
     await onDialog(p, (d) => { dialog = d.message(); return d.accept(); });
 
@@ -50,7 +52,7 @@ export default async function ({ start, check }) {
     check('active: where it lives', (await active()).join() === 'DESK', await active());
     await chip('DESK');
     await h.wait(100);
-    check('a tap on its own machine: nothing opens, nothing sent, the page stays', !(await editorOpen()) && saves().length === 0 && await p.isVisible('#info'));
+    check('a tap on its own machine: nothing opens, nothing sent', !(await editorOpen()) && saves().length === 0);
 
     // Another machine: the editor opens on it; the repository goes into its field, the folder there is derived from it
     await chip('WORKSTATION');
@@ -96,7 +98,7 @@ export default async function ({ start, check }) {
     await h.wait(300);
     const clone = h.sent.find((f) => f.type === 'folder_clone');
     check('clone on the new machine into the folder', clone && clone.machine === 'workstation' && clone.url === REMOTE && clone.folder === '/work/skool', clone);
-    const checked = h.sent.findLast((f) => f.type === 'folder_check');
+    const checked = h.sent.findLast((f) => f.type === 'folder_check' && f.machine === 'workstation');
     check('then the cloned folder is checked there', checked.machine === 'workstation' && checked.folder === '/work/skool', checked);
     const f = saves()[0];
     check('saved on the new machine with its folder there', f && f.machine === 'workstation' && f.bot.machine === 'workstation' && f.bot.folder === '/work/skool', f);
@@ -152,14 +154,6 @@ export default async function ({ start, check }) {
     await p.keyboard.press('Escape');
     await h.wait(150);
 
-    // The machine in the page's facts opens the editor at its machine field
-    await page();
-    await p.click('#info .info-machine');
-    await h.wait(150);
-    check('the machine in the facts opens the editor there', (await editorOpen()) && (await p.evaluate(() => document.activeElement?.id)) === 'editor-machine');
-    await p.keyboard.press('Escape');
-    await h.wait(150);
-
     // a working bot does not move
     await p.evaluate(() => { state.states.skool = 'thinking'; });
     dialog = null;
@@ -169,11 +163,10 @@ export default async function ({ start, check }) {
     check('working: a hint instead of moving', dialog && dialog.includes('working right now') && !(await editorOpen()), dialog);
     await p.evaluate(() => { state.states.skool = 'idle'; });
 
-    await p.click('#info [data-page-back]');
     await p.click('[data-el=btn-back]');
     await h.wait(300);
     await h.openChat('Team');
     await p.click('[data-el=chat-title]');
     await h.wait(150);
-    check('no machine switch in groups', (await p.isVisible('#group-editor')) && (await p.locator('#group-editor .machine-switch').count()) === 0);
+    check('no machine switch in groups', (await p.isVisible('#group-editor')) && (await p.locator('#group-editor .machine-switch').count()) === 0 && await p.isHidden('.pane:not([hidden]) [data-el=chat-machine]'));
 }

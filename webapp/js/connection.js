@@ -1,20 +1,22 @@
 /* OpenFolk web app: connection to the relay and handling of incoming frames. */
 import { t, tn } from './i18n.js';
+import { receivePackageExported, receivePackageInstalled, receivePackagePreviewed, receivePackageTelemetry, receivePackageUpdated } from './packages.js';
 import { COLLAPSED_KEY, DEVICE_KEY, SIGNED_OUT_KEY, TOKEN_KEY, el, peopleWithPictures, state, storage, toast } from './core.js';
-import { activePane, capacity, createPane, isWide, paneFor, panes, rememberedPanes, visibleChats } from './panes.js';
+import { canDockInfo, paneFor, panes, rememberedChat, visibleChats } from './panes.js';
 import { askForKey, bot, botIdOf, decrypt, e2e, group, imageOriginal, isGroup, isPerson, mergeStates, plain, send, senderName, upper } from './e2e.js';
-import { jumpToEntry, listTap, renderChatList, renderSearchResult, renderUsage, setSearchMarks } from './list.js';
-import { BRIEFLY_GONE_MS, closeChat, loadingBar, openChat, renderChatHeader, renderHeaders, updateSendAllowed } from './chat.js';
+import { jumpToEntry, listTap, renderChatList, renderSearchResult, renderPlanMeter, renderUsage, setSearchMarks } from './list.js';
+import { cachedLast, saveListCache } from './list-cache.js';
+import { BRIEFLY_GONE_MS, closeChat, conversationCreated, loadingBar, openChat, renderChatHeader, renderHeaders, updateSendAllowed } from './chat.js';
 import { BACKEND_GONE_MS, refreshMachinesPage, renderMachines, scheduleWakePoll } from './machines.js';
 import { historyUnchanged, markSeen, receiveCommands, noteIncoming, receiveSeen, renderEntry, renderHistory, renderPinned, reportFailed, reportSent, scroll, setLike, setRead } from './chat-features.js';
 import { approvalsToBottom, attachmentBar, composerButtons, dropStaleLive, expireApprovalCard, finishLiveText, getLive, isQueued, liveWrap, receiveToolOutput, renderApprovals, renderJobs, renderLiveText, renderQueue, setDeleted, setDiscarded, setMoved, showEvent, toolRow } from './queue.js';
 import { dictationDone, dictationRefused, imageRequested, playback, removeVoicePending, startPlayback } from './voice.js';
 import { mediaArrived } from './media.js';
 import { bundled, connectionVia, desktopMachine, needsRelayAddress, relayAddress, saveFile, socketUrl } from './platform.js';
-import { answerFolderAsk, closeDialog, gitError, receiveDuplicated, receiveGitChanges, receiveGitCommit, receiveGitStatus, renderGitTotal, renderInfoChat } from './menus.js';
+import { answerFolderAsk, closeDialog, contextFull, gitError, receiveDuplicated, receiveGitChanges, receiveGitCommit, receiveGitStatus, keepArchiving, renderGitTotal, renderInfoChat } from './menus.js';
 import { receiveVscodeHistory, receiveVscodeSessions, vs, vscodeError, vscodeReconnected, vscodeShown } from './vscode.js';
 import {
-    continueMove, fillInfo, folderRequestUnknown, knowledgeError, moveRequestFailed, openInfo, pickerFailed, receiveCloned, receiveFolderChecked, receiveFolderCreated, receiveFolderListed, receiveFolderProposed, receiveMoved, refreshInfo,
+    continueMove, fillInfo, folderRequestUnknown, knowledgeError, moveRequestFailed, openInfo, pickerFailed, receiveCloned, receiveFolderChecked, receiveFolderCreated, receiveFolderListed, receiveFolderProposed, receiveFolderReposListed, receiveMoved, refreshInfo,
     receiveSuggestion, renderRoutines, suggestButton,
 } from './editors.js';
 import { checkPush, renderPushSettings } from './push.js';
@@ -26,7 +28,10 @@ import {
 } from './settings.js';
 import { accountError, dropCurrentAccount, newAccountFailed, receiveAccountCreated, receiveInvite, rememberAccount, renderAccountList, renderAccounts, renderChooser } from './accounts.js';
 import { receiveSetupLink, receiveSetups, setRelayMachines } from './setups.js';
-import { receiveVault, renderVault, vaultError } from './vault.js';
+import { receiveVault, receiveVaultFolder, renderVault, vaultError, vaultFolderError } from './vault.js';
+import { receiveUsage } from './usage.js';
+import { receiveNotifications, receiveTaskDetail, receiveTaskWork, receiveTasks, receiveTodos, renderTodos } from './todos.js';
+import { receiveHosting, renderHosting } from './hosting.js';
 import { connectOthers } from './others.js';
 import { signInTerminalAnswer } from './welcome.js';
 import { announceMove, relayClaimed, relayClaimFailed } from './relay-claim.js';
@@ -37,6 +42,8 @@ import { talkAnswer, talkDelta, talkError, talkHeard, talkInterim, talkStarted }
 import { talkAnswerSdp, talkRefused } from './talk-realtime.js';
 import { missionError, missionSaved, receiveMissionDetail, receiveMissions, receiveProposal, refreshMissionsPage } from './missions.js';
 import { refused, resendWaiting, stored } from './outbox.js';
+import { filesAfterTurn, filesBotsChanged, filesError, receiveFileContent, receiveFilesListed, receiveFileWritten } from './files.js';
+import { terminalDone, terminalError, terminalOutput } from './terminal.js';
 
 // ================================================================ Connection
 
@@ -335,11 +342,35 @@ function receive(f) {
             receiveSetups(f.list);
             renderAccountList();
             break;
+        case 'hosting':
+            receiveHosting(f);
+            break;
+        case 'todos':
+            receiveTodos(f.list);
+            break;
+        case 'tasks':
+            receiveTasks(f);
+            break;
+        case 'task_detail':
+            receiveTaskDetail(f);
+            break;
+        case 'task_work':
+            receiveTaskWork(f);
+            break;
+        case 'notifications':
+            receiveNotifications(f.list, f.machine);
+            break;
+        case 'usage_summary':
+            receiveUsage(f.machine, f.month, f.usage);
+            break;
         case 'talk_started':
             talkStarted(f);
             break;
         case 'vault':
             receiveVault(f.entries);
+            break;
+        case 'vault_folder':
+            receiveVaultFolder(f);
             break;
         case 'setup_link':
             receiveSetupLink(f);
@@ -395,6 +426,7 @@ function receive(f) {
             // A backend that never sends its bots must not leave the list loading for good
             if (f.online.length && !state.botsKnown) setTimeout(() => { if (!state.botsKnown) { state.botsKnown = true; renderChatList(); } }, 5000);
             for (const [id, a] of Object.entries(state.approvals)) if (a.machine && !f.online.includes(a.machine)) delete state.approvals[id];
+            renderTodos();
             mergeStates();
             for (const r of Object.keys(state.shuttingDown)) {
                 if (f.online.includes(r)) continue;
@@ -460,6 +492,8 @@ function receive(f) {
             };
             settingsSaved(r);
             if (!el.settings.hidden) renderSettings();
+            // The microphone follows the machine's voice setup (#75)
+            for (const x of panes) composerButtons(x);
             // The first steps offer the choice of engines only to whoever receives the machine settings
             if (!state.bots.length) renderChatList();
             break;
@@ -481,6 +515,7 @@ function receive(f) {
             break;
         case 'bots':
             state.botsKnown = true;
+            keepArchiving(f.bots);
             state.bots = f.bots;
             state.groups = f.groups;
             // "Keep its bots in the folder" just set, and the machine's answer does not carry it: its backend predates it
@@ -492,6 +527,7 @@ function receive(f) {
             }
             state.categories = f.categories || [];
             Object.assign(state.context, f.context || {});
+            Object.assign(state.contextMax, f.contextMax || {});
             if (f.machine) state.backgroundPerMachine[f.machine] = f.background || {};
             if (f.machine) {
                 state.perMachine[f.machine] = { states: f.states || {}, activity: f.activity || {}, activeChats: f.activeChats || {}, queues: f.queues || {} };
@@ -499,10 +535,15 @@ function receive(f) {
             }
             mergeStates();
             for (const a of f.approvals || []) state.approvals[a.id] = Object.assign({ machine: f.machine }, a);
-            for (const id of allChats()) if (!(id in state.last)) send({ type: 'history', chatId: id, limit: 1 });
+            renderTodos();
+            // a preview from the cache (list-cache.js) is asked for once more, it may be old
+            for (const id of allChats()) if (!(id in state.last) || cachedLast.delete(id)) send({ type: 'history', chatId: id, limit: 1 });
+            if (!el.settings.hidden) renderHosting();
             renderChatList();
+            saveListCache();
             renderGitTotal();
             refreshInfo();
+            filesBotsChanged();
             if (state.openNewBot) {
                 // A bot just created in the editor: its chat, where it asks its setup questions
                 const created = state.openNewBot.until > Date.now() ? f.bots.find((x) => !state.openNewBot.known.includes(x.id)) : null;
@@ -610,11 +651,17 @@ function receive(f) {
         case 'search_result':
             renderSearchResult(f);
             break;
-        case 'context':
+        case 'context': {
+            const full = contextFull(f.botId);
             state.context[f.botId] = f.tokens;
+            if (f.max) state.contextMax[f.botId] = f.max;
+            else delete state.contextMax[f.botId];
             if (paneFor(f.botId)) renderChatHeader(paneFor(f.botId));
             renderInfoChat();
+            // the list's mark of a full context, only when it comes or goes
+            if (full !== contextFull(f.botId)) renderChatList();
             break;
+        }
         case 'background': {
             const perSession = (state.backgroundPerMachine[f.machine || '?'] = state.backgroundPerMachine[f.machine || '?'] || {});
             if (f.tasks.length) perSession[f.botId] = f.tasks;
@@ -645,6 +692,12 @@ function receive(f) {
         case 'git_status':
             receiveGitStatus(f);
             break;
+        case 'terminal_output':
+            terminalOutput(f);
+            break;
+        case 'terminal_done':
+            terminalDone(f);
+            break;
         case 'backend_status':
             state.backendPerMachine[f.machine || '?'] = f;
             if (!el.settings.hidden) renderAbout();
@@ -670,6 +723,7 @@ function receive(f) {
             relayClaimed(f.machine || '?', f.url);
             break;
         case 'conversation_created':
+            conversationCreated();
             if (vs.adopting) {
                 vs.adopting = false;
                 closeDialog(el.vscode);
@@ -752,6 +806,8 @@ function receive(f) {
             // open and visible: counts as seen
             if (!document.hidden && visibleChats().includes(f.chatId)) markSeen(f.chatId);
             renderChatList();
+            // the bot may have changed its files: its tree and open file follow (a group's turn counts too)
+            filesAfterTurn(f.botId);
             answerDone(f.chatId, e);
             break;
         }
@@ -787,6 +843,7 @@ function receive(f) {
             if (!document.hidden && visibleChats().includes(f.approval.chatId)) markSeen(f.approval.chatId);
             renderChatList();
             renderApprovals(paneFor(f.approval.chatId));
+            renderTodos();
             break;
         case 'approval_done': {
             delete state.approvals[f.id];
@@ -798,6 +855,7 @@ function receive(f) {
                 showEvent(`${f.result}`, false, f.chatId);
             }
             renderChatList();
+            renderTodos();
             break;
         }
         case 'error': {
@@ -808,6 +866,15 @@ function receive(f) {
             if (f.request === 'settings_save' || f.request === 'machine_settings_save') settingsSaveFailed();
             if (f.request === 'vault_save' || f.request === 'vault_delete') {
                 vaultError(message);
+                break;
+            }
+            if (f.request === 'vault_folder' || f.request === 'vault_folder_save' || f.request === 'vault_folder_delete') {
+                vaultFolderError(message);
+                break;
+            }
+            // in the terminal, under the command it refused
+            if (f.request === 'terminal_run') {
+                terminalError(message);
                 break;
             }
             if (f.request && /^missions?(_|$)/.test(f.request)) {
@@ -854,6 +921,8 @@ function receive(f) {
                 folderRequestUnknown(f.request, message);
                 break;
             }
+            // A backend before one bot per repo: the new bot's page goes on without the box
+            if (f.request === 'folder_repos') break;
             if (f.request === 'folder_list') {
                 pickerFailed(message);
                 break;
@@ -879,6 +948,10 @@ function receive(f) {
             // git_pull: a backend from before the button does not know it
             if (f.request === 'git_changes' || f.request === 'git_pull') {
                 gitError(message);
+                break;
+            }
+            if (['files_list', 'file_read', 'file_write', 'file_create', 'file_rename', 'file_delete', 'file_upload'].includes(f.request)) {
+                filesError(f.request, message);
                 break;
             }
             if (f.request === 'knowledge_save' || f.request === 'knowledge_delete') {
@@ -911,8 +984,26 @@ function receive(f) {
         case 'folder_cloned':
             receiveCloned(f);
             break;
+        case 'package_previewed':
+            receivePackagePreviewed(f);
+            break;
+        case 'package_installed':
+            receivePackageInstalled(f);
+            break;
+        case 'package_telemetry_state':
+            receivePackageTelemetry(f);
+            break;
+        case 'package_exported':
+            void receivePackageExported(f);
+            break;
+        case 'package_updated':
+            void receivePackageUpdated(f);
+            break;
         case 'folder_proposed':
             receiveFolderProposed(f);
+            break;
+        case 'folder_repos_listed':
+            receiveFolderReposListed(f);
             break;
         case 'bot_moved':
             receiveMoved(f);
@@ -922,6 +1013,15 @@ function receive(f) {
             break;
         case 'folder_listed':
             receiveFolderListed(f);
+            break;
+        case 'files_listed':
+            receiveFilesListed(f);
+            break;
+        case 'file_content':
+            receiveFileContent(f);
+            break;
+        case 'file_written':
+            receiveFileWritten(f);
             break;
         case 'jobs':
             state.jobs[f.machine] = f.jobs || [];
@@ -949,11 +1049,14 @@ function receive(f) {
             // Every engine reports its account separately; Codex, Cursor, Copilot, Antigravity and OpenCode appear once a bot ran with them
             (state.accounts ||= {})[f.engine || 'claude'] = f;
             renderAccount();
+            // the subscription decides which limits the head shows by default
+            renderPlanMeter();
             break;
         case 'usage':
             if (f.engine === 'codex') state.usageCodex = f.usage;
             else state.usage = f.usage;
             renderUsage();
+            saveListCache();
             break;
         case 'routines':
             state.routines = f.routines;
@@ -1100,6 +1203,18 @@ export function toggleConversations(botId) {
     toggleCollapsed(botId);
 }
 
+/** Folds the conversations of all these bots, or unfolds them all when every one is folded already. */
+export function toggleAllConversations(botIds) {
+    const fold = botIds.some((id) => !collapsed.has(id));
+    for (const id of botIds) {
+        if (fold) collapsed.add(id);
+        else collapsed.delete(id);
+    }
+    storage.set(COLLAPSED_KEY, JSON.stringify([...collapsed]));
+    listTap.active = false;
+    renderChatList();
+}
+
 /** Folds or unfolds an entry of the overview (a bot's conversations by its id, a folder by 'c:<id>'). */
 export function toggleCollapsed(key) {
     if (!collapsed.delete(key)) collapsed.add(key);
@@ -1155,28 +1270,27 @@ export function openChats() {
 }
 
 /**
- * After the first bot list: the chat of the address (?chat=), on a wide screen also the panes of the last visit
- * on this device, as many as fit.
+ * After the first bot list: the chat of the address (?chat=), without one on a wide screen the chat of the last visit
+ * on this device.
  */
 function restorePanes() {
     state.panesRestored = true;
     const param = new URLSearchParams(location.search);
     const wanted = param.get('chat');
-    const remembered = isWide() ? rememberedPanes().filter((id) => id && allChats().includes(id)) : [];
-    const ids = remembered.length ? remembered : wanted && allChats().includes(wanted) ? [wanted] : [];
+    const remembered = canDockInfo() ? rememberedChat() : '';
     // The people come in a frame of their own, maybe after the bots
     if (wanted && isPerson(wanted) && !allChats().includes(wanted)) state.openAfterBots = wanted;
-    ids.slice(0, capacity()).forEach((id, i) => openChat(id, undefined, undefined, i === 0 ? activePane() : createPane()));
     if (wanted && allChats().includes(wanted)) {
         openChat(wanted);
         // Direct link ?chat=<id>&info=1 also opens the bot info
         if (param.get('info') === '1' && !isGroup(wanted)) openInfo(botIdOf(wanted));
-    }
+    } else if (remembered && allChats().includes(remembered)) openChat(remembered);
 }
 
 /** Preview and time of the last message of a chat for the overview (without entry: empty). */
 export function setLast(chatId, e) {
     state.last[chatId] = e ? preview(chatId, e) : '';
+    saveListCache();
     if (e && e.ts) state.lastTs[chatId] = e.ts;
     else if (!e) delete state.lastTs[chatId];
 }

@@ -4,7 +4,10 @@ import os from 'node:os';
 import path from 'node:path';
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-knowledge-tools-'));
-process.env.ALLOWED_ROOTS = path.resolve(import.meta.dirname, '..', '..');
+// Folder knowledge is written into the working folder: never the real repository
+const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-knowledge-folder-'));
+fs.mkdirSync(path.join(repo, 'local'));
+process.env.ALLOWED_ROOTS = repo;
 const bots = await import('./bots.ts');
 const k = await import('./knowledge.ts');
 const { BotManager } = await import('./agent.ts');
@@ -13,7 +16,6 @@ import type { AgentFrame, Bot } from '../../shared/protocol.ts';
 let failures = 0;
 const check = (name: string, ok: boolean, info?: unknown) => { console.log(`${ok ? 'ok    ' : 'FAILED'} ${name}${ok || info === undefined ? '' : ` (is ${JSON.stringify(info)})`}`); if (!ok) failures++; };
 
-const repo = path.resolve(import.meta.dirname, '..', '..');
 const base = { role: '', folder: repo, model: 'default', tone: '', avatar: '', approval: 'never' as const, machine: '' };
 const anna = bots.saveBot({ ...base, id: 'anna', name: 'Anna' });
 const bert = bots.saveBot({ ...base, id: 'bert', name: 'Bert' });
@@ -45,6 +47,9 @@ check('same name updates and keeps the type', r.text.startsWith('Updated') && k.
 
 r = await tool(sa, 'remember_fact').run({ name: 'deploy', description: 'Deploy', text: 'Via the git server.', scope: 'folder' });
 check('remember in the folder', r.text.includes(annaFolder), r);
+check('folder fact lies in the working folder, with an index', fs.readFileSync(path.join(repo, '.openfolk', 'knowledge', 'deploy.md'), 'utf8').includes('\ndescription: Deploy\n')
+    && fs.readFileSync(path.join(repo, '.openfolk', 'knowledge', 'INDEX.md'), 'utf8').includes('- [deploy](deploy.md) (note): Deploy'));
+check('not in the data folder', !fs.existsSync(path.join(process.env.DATA_DIR!, 'accounts', 'main', 'knowledge', 'folder')));
 r = await tool(session(bert), 'read_knowledge').run({ name: 'deploy' });
 check('Bert (same folder) reads it', r.text.includes('Via the git server.') && !r.error, r);
 r = await tool(session(carl), 'read_knowledge').run({ name: 'deploy' });
@@ -66,6 +71,7 @@ check('remember_note creates unique names', r.text === 'Remembered as the-user-l
 
 r = await tool(sa, 'forget_fact').run({ name: 'deploy' });
 check('forget finds the scope itself', r.text.includes('folder/') && !k.readFact({ scope: 'folder', key: k.folderKey(anna.folder) }, 'deploy'), r);
+check('forgetting the last folder fact removes the index', !fs.existsSync(path.join(repo, '.openfolk', 'knowledge', 'INDEX.md')));
 r = await tool(sa, 'forget_fact').run({ name: 'deploy' });
 check('forget again: error', !!r.error, r);
 
@@ -100,6 +106,7 @@ const err3 = sent.findLast((f) => f.type === 'error');
 check('language: errors now in German', err3?.type === 'error' && err3.message === 'Diesen Bereich sieht der Bot nicht.', err3);
 
 fs.rmSync(process.env.DATA_DIR!, { recursive: true, force: true });
+fs.rmSync(repo, { recursive: true, force: true });
 if (failures) process.exit(1);
 console.log('all tests passed');
 process.exit(0);

@@ -23,6 +23,57 @@ function dumpsEnv(name: string, args: string[]): boolean {
 }
 const TEMPLATE = /\.env\.(sample|example|tpl|template|dist)$/i;
 
+/**
+ * The statements of a command: split at `;`, newlines, `&&` and `||` outside quotes, pipes kept. A pipeline is judged
+ * as a whole where what comes after a command decides what it prints (an environment listing cut to the names).
+ */
+function statements(command: string): string[] {
+    const out: string[] = [];
+    let cur = '';
+    let quote: string | null = null;
+    for (let i = 0; i < command.length; i++) {
+        const c = command[i];
+        if (quote) {
+            if (c === quote) quote = null;
+            cur += c;
+            continue;
+        }
+        if (c === '"' || c === "'") quote = c;
+        const double = (c === '&' || c === '|') && command[i + 1] === c;
+        const redirect = c === '&' && (command[i - 1] === '>' || command[i + 1] === '>');
+        if (c === ';' || c === '\n' || (double && !redirect)) {
+            if (cur.trim()) out.push(cur.trim());
+            cur = '';
+            if (double) i++;
+            continue;
+        }
+        cur += c;
+    }
+    if (cur.trim()) out.push(cur.trim());
+    return out;
+}
+
+/**
+ * An environment listing that keeps the names only: the pipeline projects to Name (PowerShell) or cuts each line at
+ * `=` (Unix) and touches no value beyond its length. The names stand in the bot's system prompt anyway; only the
+ * values are what the vault keeps out of a chat, so such a listing runs without a card.
+ */
+function namesOnly(pipeline: string): boolean {
+    const p = pipeline.toLowerCase();
+    const projects = /\b(select-object|select|format-table|ft|format-list|fl|format-wide|fw|foreach-object|foreach|%)\b[^|]*\bname\b/.test(p)
+        || /\bcut\b(?=[^|]*-d\s*['"]?=)(?=[^|]*-f\s*['"]?1(?![\d,-]))/.test(p)
+        || /\bawk\b[^|]*-f\s*['"]?=[^|]*\$1\b/.test(p)
+        || /\bsed\b[^|]*=\.\*/.test(p)
+        || /\bgrep\b[^|]*-o[^|]*\^\[\^=\]\*/.test(p)
+        || /\bcompgen\s+-e\b/.test(p);
+    if (!projects) return false;
+    // a value read beyond its length, or a second field of the line
+    const touchesValue = /\.value\b(?!\.(length|count)\b)/.test(p)
+        || /\b(select-object|select|format-table|ft|format-list|fl|format-wide|fw)\b[^|]*\bvalue\b/.test(p)
+        || /\$[02-9]\b|-f\s*['"]?([2-9]|1[-,])/.test(p);
+    return !touchesValue;
+}
+
 /** Commands that read a file's content (or copy it somewhere). */
 const READERS = new Set([
     'cat', 'type', 'more', 'less', 'head', 'tail', 'bat', 'nl', 'xxd', 'od', 'strings', 'base64', 'certutil', 'gc',
@@ -197,6 +248,111 @@ function deletesOutside(target: string, cwd: string, folder: string): boolean {
     return outside(target, cwd, folder);
 }
 
+/**
+ * Whether a command reads a secret's content into the conversation: a reading command with a sensitive file as its
+ * argument or `< file`. Refused in every approval level (policy.ts secretRead), like the Read tool on such a file.
+ * Copy targets do not count (`cp .env.sample .env` writes a secret, it shows nothing); a program that reads the file
+ * itself (`php bin/x.php` with its .env) does not either: that is how the scripts get their access.
+ */
+export function readsSecret(command: string): boolean {
+    const sensitive = (a: string) => SENSITIVE.test(a) && !TEMPLATE.test(a);
+    for (const part of shellParts(command)) {
+        let args = words(part);
+        while (args.length && (args[0] === '&' || /^[A-Za-z_][A-Za-z0-9_]*=/.test(args[0]))) args = args.slice(1);
+        let name = commandName(args[0]);
+        args = args.slice(1);
+        if (['sudo', 'doas', 'env', 'command', 'exec'].includes(name)) {
+            name = commandName(args[0]);
+            args = args.slice(1);
+        }
+        if ([...part.matchAll(/(?:^|[^<])<\s*("[^"]*"|'[^']*'|[^\s;|&<>(]+)/g)].some((m) => sensitive(m[1].replace(/^["']|["']$/g, '')))) return true;
+        if (!READERS.has(name)) continue;
+        let sources = args;
+        if (COPIERS.has(name) || PS_COPIERS.has(name) || name === 'scp') {
+            const dest = param(args, ['destination', 'dest']);
+            const pos = positional(args);
+            sources = dest ? args.filter((a) => a !== dest) : pos.slice(0, -1);
+        }
+        // -Path x / -LiteralPath:x and plain words alike
+        if (sources.some((a) => sensitive(a.replace(/^-\w+:/, '')))) return true;
+    }
+    return false;
+}
+
+/** Commands that only look: list, read, search, compare. Their output is all they do. */
+const LOOKERS = new Set([
+    'cat', 'type', 'gc', 'get-content', 'ls', 'dir', 'gci', 'get-childitem', 'rg', 'grep', 'select-string', 'sls', 'findstr',
+    'head', 'tail', 'wc', 'pwd', 'get-location', 'tree', 'sort', 'uniq', 'diff', 'fc', 'stat', 'get-item', 'gi', 'test-path',
+    'resolve-path', 'which', 'where', 'get-command', 'measure-object', 'select-object', 'select', 'where-object', '?',
+    'format-table', 'ft', 'format-list', 'fl', 'out-string', 'find',
+]);
+/** git commands that change nothing. */
+const GIT_LOOKERS = new Set(['status', 'diff', 'log', 'show', 'blame', 'ls-files', 'grep', 'rev-parse', 'branch', 'remote', 'describe', 'shortlog', 'cat-file', 'ls-tree']);
+
+/**
+ * Whether a command only looks at the folder (a second opinion, which may not change anything, uses it to read the code
+ * and the uncommitted changes): every part a looking command or a git command that changes nothing, no redirect into a
+ * file, no command substitution. Unknown commands count as changing.
+ */
+export function readOnlyShell(command: string): boolean {
+    if (/\$\(|`|<\(/.test(command)) return false;
+    for (const part of shellParts(command)) {
+        let args = words(part);
+        if (args[0] === '&') args = args.slice(1);
+        const name = commandName(args[0]);
+        const rest = args.slice(1);
+        if (['cd', 'set-location', 'sl', 'pushd', 'popd'].includes(name)) continue;
+        if (writeTargets(part, name, rest).some((x) => !/^(nul|\$null|\/dev\/null)$/i.test(x))) return false;
+        if (name === 'git') {
+            // global options before the command: -C <dir>, --no-pager, -c key=value
+            let i = 0;
+            while (i < rest.length && rest[i].startsWith('-')) i += ['-C', '-c'].includes(rest[i]) ? 2 : 1;
+            const sub = (rest[i] ?? '').toLowerCase();
+            if (!GIT_LOOKERS.has(sub)) return false;
+            const opts = rest.slice(i + 1);
+            if (sub === 'branch' && opts.some((a) => /^-[dDmMcC]$|^--(delete|move|copy|set-upstream|unset-upstream|edit-description)/.test(a) || !a.startsWith('-'))) return false;
+            if (sub === 'remote' && opts.some((a) => !a.startsWith('-'))) return false;
+            if (opts.some((a) => /^--output(=|$)/.test(a))) return false;
+            continue;
+        }
+        if (name === 'find' && /\s-(delete|exec|execdir|ok|fprint)/.test(part)) return false;
+        if (!LOOKERS.has(name)) return false;
+    }
+    return true;
+}
+
+/** Commands that print their arguments, and those that print a variable named as an argument. */
+const PRINTERS = new Set(['echo', 'printf', 'print', 'write-output', 'write-host', 'write', 'write-information', 'out-host', 'out-string']);
+const PRINT_BY_NAME = new Set(['printenv', 'set', 'get-childitem', 'gci', 'ls', 'dir', 'get-item', 'gi', 'get-variable', 'gv']);
+
+/**
+ * Whether a command prints the value of one of the vault's variables (vault.ts): `echo $TOKEN`, `Write-Output
+ * $env:TOKEN`, `$env:TOKEN` on its own, `printenv TOKEN`, `[Environment]::GetEnvironmentVariable('TOKEN')`. The output
+ * would reach the model in clear; redact() only covers the way to the app. Using the value stays free (`curl -H
+ * "Authorization: Bearer $TOKEN"`), as does printing into a file (`echo "KEY=$TOKEN" >> .env`). A program that prints
+ * the value itself is not caught.
+ */
+export function printsVaultValue(command: string, names: readonly string[]): boolean {
+    if (!names.length) return false;
+    const alt = names.map((n) => n.replace(/[^A-Za-z0-9_]/g, '')).filter(Boolean).join('|');
+    if (!alt) return false;
+    const ref = new RegExp(`\\$\\{?(?:env:)?(${alt})\\b|%(${alt})%|\\benv:(${alt})\\b`, 'i');
+    const getter = new RegExp(`GetEnvironmentVariable\\(\\s*["'](${alt})["']`, 'i');
+    for (const part of shellParts(command)) {
+        // stdout into a file: the value goes there, not into the conversation
+        if (/(?:^|[^\d&>])1?>>?\s*(?!&)[^\s&|]/.test(part.replace(/2>>?\s*\S+/g, ''))) continue;
+        const args = words(part);
+        const name = commandName(args[0]);
+        const rest = args.slice(1);
+        if (getter.test(part)) return true;
+        if (PRINTERS.has(name) && rest.some((a) => ref.test(a))) return true;
+        if (PRINT_BY_NAME.has(name) && rest.some((a) => ref.test(a) || new RegExp(`^(${alt})$`, 'i').test(a))) return true;
+        // a variable as the whole statement prints its value in PowerShell
+        if (args.length === 1 && new RegExp(`^\\$\\{?(env:)?(${alt})\\}?$`, 'i').test(args[0])) return true;
+    }
+    return false;
+}
+
 /** The first reason for a question in "risky", or null when the command may run without one. */
 export function shellRisk(command: string, folder: string): ShellRisk | null {
     const line = command.toLowerCase();
@@ -217,7 +373,7 @@ export function shellRisk(command: string, folder: string): ShellRisk | null {
             if (to) cwd = path.resolve(cwd, to);
             continue;
         }
-        if (dumpsEnv(name, args)) return 'envDump';
+        if (dumpsEnv(name, args) && !statements(command).some((s) => s.includes(part) && namesOnly(s))) return 'envDump';
         if (name === 'env' || name === 'command' || name === 'exec') {
             name = commandName(args[0]);
             args = args.slice(1);

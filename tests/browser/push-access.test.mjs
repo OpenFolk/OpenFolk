@@ -14,6 +14,8 @@ export default async function ({ start, check }) {
         },
     });
     const p = h.page;
+    // the status is a tab of its own on the phone, without an arrow: the tab bar leads back to the chats
+    const back = async () => p.click((await p.isVisible('#git-back')) ? '#git-back' : '[data-tab=bots]');
     const hint = () => p.$$eval('#git-page .backend-hint', (n) => n.map((x) => x.textContent.replace(/\s+/g, ' ').trim()));
     const engines = { claude: 'ready' };
 
@@ -30,7 +32,7 @@ export default async function ({ start, check }) {
     const container = (await hint())[0] || '';
     check('page: host, bots and the git token in the settings for the container', container.startsWith('CLOUD cannot push to git.example.com')
         && container.includes('Skool Sven, Mail Mia') && container.includes('git token for git.example.com in the settings of CLOUD'), container);
-    await p.click('#git-back');
+    await back();
 
     await h.push({ type: 'setup_status', machine: 'desk', relay: 'remote', container: false, engines, push: [{ host: 'github.com', bots: ['pdf'] }] });
     await h.wait(300);
@@ -39,7 +41,7 @@ export default async function ({ start, check }) {
     await h.wait(200);
     const pc = (await hint()).find((x) => x.startsWith('DESK')) || '';
     check('a PC: sign in once with git there', pc.includes('Sign in to github.com once with git on DESK'), pc);
-    await p.click('#git-back');
+    await back();
 
     await h.push({ type: 'setup_status', machine: 'cloud', relay: 'remote', container: true, engines });
     await h.push({ type: 'setup_status', machine: 'desk', relay: 'remote', container: false, engines });

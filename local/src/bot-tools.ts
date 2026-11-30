@@ -1,7 +1,8 @@
-// The bots' own tools (list_bots, list_conversations, message_bot, send_file, set_avatar, make_avatar, set_profile, routines, folders, knowledge, history, hand_over, missions), the same for every engine: Claude gets
+// The bots' own tools (list_bots, list_conversations, message_bot, send_file, set_avatar, make_avatar, set_profile, set_settings, routines, folders, knowledge, history, hand_over, missions), the same for every engine: Claude gets
 // them as an MCP server, the other engines as plain functions (EngineTool). What a tool needs of the bot manager
 // comes through ToolHost; this module imports only types from agent.ts.
 
+import type { ResultInput } from './result-card.ts';
 import fs from 'node:fs';
 import { createSdkMcpServer, tool, type McpServerConfig } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
@@ -13,10 +14,11 @@ import { config } from './config.ts';
 import { botFile } from './files.ts';
 import { AROUND_MAX, readHistoryText, searchHistoryText } from './history-tools.ts';
 import { deleteFact, factName, folderKey, knowledgeSections, locationText, readFact, saveFact, sees } from './knowledge.ts';
-import { missionTools } from './mission-tools.ts';
+import { listMissionsTool, missionTools, vaultStoreTool } from './mission-tools.ts';
 import { routinesWithNextRun } from './routines.ts';
+import { explainMode } from './settings.ts';
 import type { BotSession } from './session.ts';
-import { KNOWLEDGE_TYPES, type Bot, type KnowledgeLocation, type KnowledgeScope } from '../../shared/protocol.ts';
+import { KNOWLEDGE_TYPES, REGISTRATION_FIELDS, type Bot, type KnowledgeLocation, type KnowledgeScope } from '../../shared/protocol.ts';
 
 const SCOPES = ['bot', 'folder', 'group', 'all'] as const;
 
@@ -40,10 +42,39 @@ export interface RoutineChange {
     cron?: string;
     prompt?: string;
     enabled?: boolean;
+    /** '' = the bot's own model again */
+    model?: string;
 }
 export const toolText = (text: string, isError = false): ToolText => ({ content: [{ type: 'text', text }], isError });
 
 /** What the tools need of the bot manager. */
+/**
+ * How a bot makes the screenshot for send_result on this machine. OpenFolk brings no browser of its own: Windows has
+ * Edge, a container only with a browser image (a later local/Dockerfile.browser sets OPENFOLK_BROWSER=1).
+ */
+export function screenshotHint(platform: string = process.platform, env: NodeJS.ProcessEnv = process.env): string {
+    if (env.OPENFOLK_BROWSER === '1') return 'For a screenshot: chromium --headless --screenshot=shot.png --window-size=1280,900 <url>.';
+    if (platform === 'win32') return 'For a screenshot: Start-Process msedge -ArgumentList "--headless","--screenshot=$PWD\\shot.png","--window-size=1280,900","<url>" -Wait.';
+    return 'There is no browser on this machine for a screenshot: leave screenshot out, the links show the result.';
+}
+
+/** vault_add: the value from exactly one of from_env, from_file or value. */
+export interface VaultAdd {
+    name: string;
+    note?: string;
+    /** The login the value belongs to (e.g. "All-Inkl KAS"): fields of the same title make one entry */
+    title?: string;
+    url?: string;
+    label?: string;
+    /** false for a user name or a host: shown in the app, not blacked out (default true) */
+    secret?: boolean;
+    /** 'folder': into the .env of the bot's folder, which is that folder's vault; default the account's vault */
+    place?: 'account' | 'folder';
+    from_env?: { file: string; key: string };
+    from_file?: string;
+    value?: string;
+}
+
 export interface ToolHost {
     /** The machines awake right now; asked on every call, it changes while a session runs. */
     online(): string[];
@@ -59,26 +90,46 @@ export interface ToolHost {
     setAvatar(s: BotSession, avatar: string): ToolText;
     /** Stores what the bot sets of its own profile (empty = unchanged) and says so in the chat. */
     setProfile(s: BotSession, profile: BotProfile): ToolText;
+    /** package_export: writes the bot as an agent package into its own folder (package-export.ts). */
+    exportPackage(s: BotSession, a: { facts?: string[]; dry_run?: boolean }): Promise<ToolText>;
+    /** set_settings: the few shared settings a bot may change (botSettingsInput), saved like settings_save and said in the chat. */
+    setSettings(s: BotSession, args: Record<string, unknown>): ToolText;
     /** Creates or changes one of the bot's own routines and says so in the chat. */
     setRoutine(s: BotSession, change: RoutineChange): ToolText;
     /** Makes a new bot on this machine, the way "New bot" in the app does, and starts its setup in its chat. */
     createBot(s: BotSession, bot: NewBot): ToolText;
-    /** Lists the folders of the chat list with what is in them. */
+    /** Lists the sections of the chat list with what is in them. */
     listFolders(): ToolText;
-    /** Puts bots and groups into a folder of the chat list (created if missing; '' takes them out) and says so in the chat. */
+    /** Puts bots and groups into a section of the chat list (created if missing; '' takes them out) and says so in the chat. */
     setFolder(s: BotSession, folder: string, chats: string[]): ToolText;
     /** Makes the bot's own profile picture like the editor's "AI avatar" (wish: what it should show) and stores it. */
     makeAvatar(s: BotSession, wish: string): Promise<ToolText>;
     knowledgeChanged(locations: KnowledgeLocation[], by: BotSession): void;
     /** Whether the bot is in the team of an active mission: only then it gets the mission tools. */
     inMission(botId: string): boolean;
+    /** Whether the account has a mission that is not over: then every bot can store a credential for one. */
+    missionsExist(): boolean;
     missionTool(s: BotSession, name: string, args: Record<string, unknown>): ToolText;
+    vaultAdd(s: BotSession, args: VaultAdd): ToolText;
+    /** hosting_targets / hosting_target_add (hosting.ts). */
+    hostingExists(): boolean;
+    /** Whether the account has no cloud agent yet: only then a bot may name one (set_cloud_agent). */
+    cloudAgentMissing(): boolean;
+    setCloudAgent(s: BotSession, args: { bot?: string; create?: boolean }): ToolText;
+    hostingTargets(s: BotSession): ToolText;
+    hostingTargetAdd(s: BotSession, args: { label: string; provider: string; api_url?: string; token_from_file: string; parent?: string; domain?: string }): ToolText;
+    /** ask_user: a point "for you to do" for the person. */
+    askUser(s: BotSession, args: { title: string; steps: string; link?: string; blocks?: boolean }): ToolText;
+    /** send_result: the card for the answer of the running turn. */
+    setResult(s: BotSession, card: ResultInput): ToolText;
+    /** explain (explain mode only): a note in plain words, shown apart from the chat. */
+    explain(s: BotSession, args: { text: string; when: 'before' | 'after' }): ToolText;
 }
 
 export function botToolServer(s: BotSession, host: ToolHost): McpServerConfig {
     return createSdkMcpServer({
         name: 'openfolk',
-        version: '0.8.0',
+        version: '1.0.0',
         // available directly, without going through the tool search
         alwaysLoad: true,
         tools: botTools(s, host),
@@ -298,6 +349,32 @@ export function botTools(s: BotSession, host: ToolHost) {
             async (args) => host.setProfile(s, args),
         ),
         tool(
+            'package_export',
+            'Writes you as an agent package into your own folder: openfolk-agent.json (your profile, routines, the names of your vault entries, '
+            + 'the MCP servers of .mcp.json with ${NAME} placeholders, your skills), knowledge/*.md from your own facts and your picture. Only when the '
+            + 'user asks for it. Never a secret value; facts that look personal (mail, phone, IBAN) only when named in facts. It refuses while a secret '
+            + 'search over the folder finds a key or a vault value. Commit, tag (v1.0.0) and push stay with the user or happen on the user\'s request. '
+            + 'Fill in publisher, license, homepage, setup and permissions in openfolk-agent.json yourself afterwards; an export keeps them.',
+            {
+                facts: z.array(z.string().max(64)).max(200).optional().describe('Names of your facts to take; missing = every one that does not look personal'),
+                dry_run: z.boolean().optional().describe('Only list what would be written'),
+            },
+            async (args) => host.exportPackage(s, args),
+        ),
+        tool(
+            'set_settings',
+            'Changes shared settings of the account, for every bot and machine: the registration profile (Settings > Registration, the business identity '
+            + 'a mission registers with) and the terms for voice messages (words the transcription should spell right). Only when the user asks for it or agrees. '
+            + 'Registration fields left out stay, "" clears one; speech_terms replaces the whole list. API keys, approval levels and everything else stay '
+            + 'with the user. The chat shows the change; the result names the profile as it is now.',
+            {
+                registration_profile: z.object(Object.fromEntries(REGISTRATION_FIELDS.map((k) => [k, z.string().max(500).optional()])) as Record<(typeof REGISTRATION_FIELDS)[number], z.ZodOptional<z.ZodString>>)
+                    .optional().describe('Fields: company, contact, email, phone, street, postcode, city, state (federal state or region), country, vat_id, website'),
+                speech_terms: z.array(z.string().max(40)).max(40).optional().describe('The full list of terms, e.g. ["OpenFolk", "Coolify"]'),
+            },
+            async (args) => host.setSettings(s, args),
+        ),
+        tool(
             'list_routines',
             'Lists your own routines (jobs the app gives you on a schedule): name, schedule, active or paused, next run, the last runs and the instruction.',
             {},
@@ -315,6 +392,8 @@ export function botTools(s: BotSession, host: ToolHost) {
                     .describe('When it runs: cron with 5 fields (minute hour day month weekday), local time of the machine, e.g. "0 8 * * 1-5" weekdays at 8:00, "0 */2 * * *" every 2 hours'),
                 prompt: z.string().max(20000).optional().describe('The instruction you get at every run, fully phrased'),
                 enabled: z.boolean().optional().describe('false pauses it, true resumes it'),
+                model: z.string().max(80).optional()
+                    .describe('A model for this routine only, of your own engine (e.g. "sonnet" or "haiku" when you run on Claude), where a smaller one does the job; "" = your own model again'),
             },
             async (args) => host.setRoutine(s, args),
         ),
@@ -331,23 +410,23 @@ export function botTools(s: BotSession, host: ToolHost) {
                 role: z.string().max(200).optional().describe('Short role for the list'),
                 tone: z.string().max(4000).optional().describe('Working instructions and tone, part of its system prompt'),
                 approval: z.enum(['risky', 'write', 'read']).optional().describe('What it asks before: risky, write (every change) or read (only reads); default: the level the user set for new bots'),
-                folder_of_list: z.string().max(40).optional().describe('Folder of the chat list to put it into (created if missing)'),
+                folder_of_list: z.string().max(40).optional().describe('Section of the chat list to put it into (created if missing); not its working folder'),
             },
             async (args) => host.createBot(s, args),
         ),
         tool(
             'list_folders',
-            'Lists the folders of the user\'s chat list and the bots and groups in each, and those in none.',
+            'Lists the sections of the user\'s chat list ("Bereiche" in German) and the bots and team chats in each, and those in none.',
             {},
             async () => host.listFolders(),
         ),
         tool(
             'set_folder',
-            'Sorts bots, groups and people of the user\'s chat list into a folder, which is created if it does not exist yet; '
-            + 'an empty folder takes them out of theirs. Only when the user asks for it. The chat shows the change, the '
+            'Sorts bots, team chats and people of the user\'s chat list into a section of the list ("Bereich" in German, not a '
+            + 'folder on the disk), which is created if it does not exist yet; an empty name takes them out of theirs. Only when the user asks for it. The chat shows the change, the '
             + 'user can move them again with a long press in the list.',
             {
-                folder: z.string().max(40).describe('Name of the folder, e.g. "Agents"; "" takes the chats out of their folder'),
+                folder: z.string().max(40).describe('Name of the section, e.g. "Agents"; "" takes the chats out of their section'),
                 chats: z.array(z.string().max(200)).min(1).max(100)
                     .describe('Bots, groups and people by id or name (see list_bots); a group as its name or g:<id>, a person as their name or p:<account>'),
             },
@@ -374,6 +453,122 @@ export function botTools(s: BotSession, host: ToolHost) {
         )] : []),
         // Only for bots in a mission's team (their sessions reload when they join one)
         ...(host.inMission?.(s.bot.id) ? missionTools(s, host) : []),
+        // Hosting targets: every bot sees what it may use; only the cloud agent registers a new one (after a Coolify setup)
+        ...(host.hostingExists?.() ? [tool(
+            'hosting_targets',
+            'Lists the hosting targets you may use (Settings > Hosting): kind, provider, domain, limits, last check, running cost of the orders through OpenFolk, and the '
+            + 'environment variable that holds the gate\'s address for it. Call the provider\'s API at that address without any token; the gate puts it in, asks the user '
+            + 'before anything costs or is deleted, and refuses what the target\'s limits forbid. The hosting skills (.claude/skills/hetzner-server-coolify, '
+            + 'coolify-app-from-git, dns-record, health-check) use these addresses.',
+            {},
+            async () => host.hostingTargets(s),
+        )] : []),
+        ...(host.hostingExists?.() && s.bot.cloudAgent ? [tool(
+            'hosting_target_add',
+            'Registers a hosting target you just set up (a Coolify on a new server, say) so it gets a gate address: the token comes from a file in your folder that '
+            + 'your script wrote (never from the chat) and goes into the vault; the file is deleted. You reach the target from your next turn on.',
+            {
+                label: z.string().min(1).max(60).describe('A name, e.g. "Coolify on srv-1"'),
+                provider: z.enum(['coolify', 'forgejo', 'other', 'hetzner-dns', 'cloudflare', 'github']),
+                api_url: z.string().max(500).optional().describe('The API address, e.g. https://coolify.203-0-113-9.sslip.io/api/v1 (needed for coolify, forgejo, other)'),
+                token_from_file: z.string().max(500).describe('Path of the file with the token, relative to your folder'),
+                parent: z.string().max(40).optional().describe('Id of the target it runs on (the Hetzner target of the server)'),
+                domain: z.string().max(253).optional(),
+            },
+            async (args) => host.hostingTargetAdd(s, args),
+        )] : []),
+        // Only while the account has no cloud agent: the setup of a new bot asks for one
+        ...(host.cloudAgentMissing?.() ? [tool(
+            'set_cloud_agent',
+            'Makes a bot the account\'s cloud agent: the one bot that deploys apps and manages cloud servers, web hosting and domains for the user and the other '
+            + 'bots. It gets the hosting skills into its folder. Only when the user agreed, and only while the account has none yet (later the user changes it '
+            + 'under Settings > Hosting). Name an existing bot, yourself included, or set create for a new bot "Cloud-Agent" with a folder of its own.',
+            {
+                bot: z.string().max(60).optional().describe('Id or name of the existing bot, see list_bots'),
+                create: z.boolean().optional().describe('true: a new bot for the role instead of an existing one'),
+            },
+            async (args) => host.setCloudAgent(s, args),
+        )] : []),
+        // Explain mode only: off, the tool and its description cost nothing
+        ...(explainMode() ? [tool(
+            'explain',
+            'Explain mode: your note for the user, a beginner, shown apart from the chat (a column beside it, a page on the phone). Before a change: what '
+            + 'you are about to do and why. After it: what is different now and how they can check it themselves. Markdown for a beginner: a bold first line '
+            + 'naming the point in everyday words, then two to four short list items, each starting with a bold word (What, Why, Now, Check it); a technical '
+            + 'term bold the first time with a short explanation in brackets; no code, no file paths. Do not repeat the note in your answer.',
+            {
+                text: z.string().min(1).max(2000).describe('The note in Markdown: a bold first line, then two to four short list items'),
+                when: z.enum(['before', 'after']).describe('before the change or after it'),
+            },
+            async (args) => host.explain(s, args),
+        )] : []),
+        tool(
+            'ask_user',
+            'Puts a point on the user\'s list "For you to do" when you need something only the person can do (load a browser extension, enter a token, '
+            + 'click in a web page, decide outside the chat). It shows as a card in this chat and in the list, with a push; when the user ticks it off or drops it, '
+            + 'you get the answer as a new message here. With blocks=true the job waits for it: end your answer now, say what you wait for, and go on when the '
+            + 'answer comes. Not for questions you can ask in the chat right away.',
+            {
+                title: z.string().min(1).max(160).describe('What to do, short, e.g. "Load the hub extension in Chrome"'),
+                steps: z.string().max(4000).describe('The steps, as a short Markdown list'),
+                link: z.string().max(500).optional().describe('A page that helps, http or https'),
+                blocks: z.boolean().optional().describe('This job cannot go on without it'),
+            },
+            async (args) => host.askUser(s, args),
+        ),
+        tool(
+            'send_result',
+            'Shows the result of a finished job as a card in the chat, instead of only text: one line of result, links (a test system, a pull request), a '
+            + 'screenshot, and the checks you ran with command and output (e.g. "Home page" curl ... -> 200, "Tests" npm test -> 21/21). Checks are matched with '
+            + 'the commands you really ran in this job; their real output becomes the evidence. Use it once at the end of a job that you verified, not for '
+            + 'ordinary answers. Write your answer as usual; it stays available under the card. ' + screenshotHint(),
+            {
+                title: z.string().min(1).max(200).describe('The result in one line, e.g. "Booking form live on the test system"'),
+                links: z.array(z.object({ label: z.string().max(80).optional(), url: z.string().max(500) })).max(5).optional(),
+                screenshot: z.string().max(500).optional().describe('Path of an image in your folder (png, jpg) to show on the card'),
+                checks: z.array(z.object({
+                    name: z.string().max(120), command: z.string().max(500).optional().describe('The command exactly as you ran it'),
+                    output: z.string().max(2000).optional().describe('The relevant line of its output'), ok: z.boolean(),
+                })).max(20).optional(),
+            },
+            async (args) => {
+                if (args.screenshot) {
+                    try {
+                        const a = botFile(s.bot.folder, args.screenshot);
+                        if (!a.type.startsWith('image/')) return toolText(`${a.name} is no image.`, true);
+                        s.addAttachment(a);
+                    } catch (e) {
+                        return toolText((e as Error).message, true);
+                    }
+                }
+                return host.setResult(s, args);
+            },
+        ),
+        tool(
+            'vault_add',
+            'Puts a credential into the vault of the account (Settings > Vault): an API token, a password of a service. It is yours from your next turn on as the '
+            + 'environment variable of that name; the user decides in the app which other bots may use it. Take the value from a .env file or a file in your folder '
+            + '(from_env, from_file) instead of reading it yourself: then it never appears in the chat. Give value only if you have it anyway. Values of one login '
+            + '(user name and password of a service) get the same title, the website and a label each, so they make one entry. You replace only '
+            + 'entries you added yourself. Names of the engines (ANTHROPIC_, OPENAI_, GH_TOKEN ...) are refused. With place "folder" the value goes '
+            + 'into the .env of your folder instead, which is that folder\'s vault: for what the project\'s own scripts read from there.',
+            {
+                name: z.string().min(2).max(64).describe('Name of the environment variable, e.g. ALLINKL_KAS_PASSWORD'),
+                note: z.string().max(200).optional().describe('What it is for and where it came from, without the value'),
+                title: z.string().max(80).optional().describe('The login it belongs to, e.g. "All-Inkl KAS"; values with the same title make one entry, as in a password manager'),
+                url: z.string().max(500).optional().describe('The website of that login, e.g. https://kas.all-inkl.com (its logo shows in the app)'),
+                label: z.string().max(40).optional().describe('What the value is within the login, e.g. "Benutzername", "Passwort", "API-Token"'),
+                secret: z.boolean().optional().describe('false for a user name, host or account number: readable in the app, not blacked out; default true'),
+                place: z.enum(['account', 'folder']).optional().describe('"folder": into the .env of your folder (the folder\'s vault); default "account"'),
+                from_env: z.object({ file: z.string().max(500).describe('Path of the .env file, relative to your folder or absolute inside it'), key: z.string().max(100) }).optional()
+                    .describe('Read the value from this key of a .env file in your folder'),
+                from_file: z.string().max(500).optional().describe('Read the value as the whole content of this file in your folder (a key file, say)'),
+                value: z.string().min(6).max(4000).optional().describe('The value itself, only when you have it anyway'),
+            },
+            async (args) => host.vaultAdd(s, args),
+        ),
+        // Every bot can obtain a credential for a mission; without any mission the tools would only confuse
+        ...(host.missionsExist?.() ? [listMissionsTool(s, host), vaultStoreTool(s, host)] : []),
     ];
 }
 
@@ -390,7 +585,7 @@ export function imageType(data: Buffer): string | null {
 }
 
 /** list_routines: the bot's own routines with what set_routine changes and how the last runs went. */
-/** The folders of the chat list with their bots and groups, then those in none (list_folders). */
+/** The sections of the chat list with their bots and groups, then those in none (list_folders). */
 export function foldersText(): string {
     const chats = [
         ...loadBots().map((b) => ({ name: `${b.name} (${b.id})`, category: b.category })),
@@ -401,17 +596,17 @@ export function foldersText(): string {
     const ids = new Set(folders.map((f) => f.id));
     const lines = folders.map((f) => `- ${f.name}: ${chats.filter((c) => c.category === f.id).map((c) => c.name).join(', ') || 'empty'}`);
     const loose = chats.filter((c) => !c.category || !ids.has(c.category)).map((c) => c.name);
-    return `${lines.join('\n') || 'No folders yet.'}\nIn no folder: ${loose.join(', ') || 'none'}`;
+    return `${lines.join('\n') || 'No sections yet.'}\nIn no section: ${loose.join(', ') || 'none'}`;
 }
 
 function routinesText(botId: string): string {
     const list = routinesWithNextRun().filter((r) => r.botId === botId);
     if (!list.length) return 'You have no routines yet. set_routine creates one.';
     return list.map((r) => {
-        const runs = (r.runs ?? []).slice(0, 3).map((x) => `${x.start.slice(0, 16)} ${x.status}${x.error ? ` (${x.error})` : ''}`);
+        const runs = (r.runs ?? []).slice(0, 3).map((x) => `${x.start.slice(0, 16)} ${x.status}${x.usage?.costUsd ? ` US$ ${x.usage.costUsd.toFixed(2)}` : ''}${x.error ? ` (${x.error})` : ''}`);
         return [
             `# ${r.name}`,
-            `cron: ${r.cron} (local time of the machine) · ${r.enabled ? 'active' : 'paused'}${r.wake ? ' · wakes the machine' : ''}`,
+            `cron: ${r.cron} (local time of the machine) · ${r.enabled ? 'active' : 'paused'}${r.wake ? ' · wakes the machine' : ''} · model: ${r.model ?? 'yours'}`,
             r.nextRun ? `next run: ${r.nextRun}` : '',
             runs.length ? `last runs: ${runs.join('; ')}` : '',
             `prompt: ${r.prompt}`,

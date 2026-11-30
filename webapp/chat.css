@@ -27,6 +27,8 @@
     --hover: #f0f2f5;
     --danger: #c0392b;
     --warning: #d97706;
+    /* the middle step of the context bar: yellower than --warning, which is close to the accent */
+    --caution: #ca8a04;
     --ok: #16a34a;
     --shadow: 0 1px 2px rgba(0, 0, 0, .12);
     --radius: 14px;
@@ -107,18 +109,73 @@ pre { white-space: pre-wrap; word-break: break-word; }
     grid-template-rows: minmax(0, 1fr) auto;
     /* iOS: the height above the keyboard (platform.js fitToKeyboard) */
     height: var(--app-height, 100dvh);
-    max-width: 1500px;
-    margin: 0 auto;
     background: var(--surface);
 }
-/* The desktop apps are a window of their own: no empty margins left and right */
-:root[data-platform="desktop"] .app { max-width: none; }
-/* Several panes side by side, or the info panel as a column of its own: the whole width counts */
-.app.multi, .app.info-docked { max-width: none; }
+/* The app takes the whole width on every screen, the pages and the chat too (wish of the user, 2026-11-29: on a wide
+   iPad nothing ends at a fixed number of pixels) */
 /* Wide screens: the bot info is a column of its own next to the chats instead of covering them */
-.app.info-docked { grid-template-columns: var(--sidebar-width) 1fr 400px; }
+.app.info-docked { grid-template-columns: var(--sidebar-width) 1fr var(--side-width, 400px); }
 .app.info-docked > #info { position: static; z-index: auto; background: none; display: flex; border-left: 1px solid var(--line); min-width: 0; min-height: 0; }
 .app.info-docked > #info > .dialog.panel { max-width: none; width: 100%; box-shadow: none; }
+/* The folder tree docks the same way; files.js keeps #info and #files from being open at once */
+.app.files-docked { grid-template-columns: var(--sidebar-width) 1fr var(--side-width, 400px); max-width: none; }
+.app.files-docked > #files { position: static; z-index: auto; background: none; display: flex; border-left: 1px solid var(--line); min-width: 0; min-height: 0; }
+.app.files-docked > #files > .dialog.panel { max-width: none; width: 100%; box-shadow: none; }
+/* The points "for you to do" dock the same way; todos.js keeps the three from being open at once */
+.app.todos-docked { grid-template-columns: var(--sidebar-width) 1fr var(--side-width, 400px); max-width: none; }
+.app.todos-docked > #todos { position: static; z-index: auto; background: none; display: flex; border-left: 1px solid var(--line); min-width: 0; min-height: 0; }
+.app.todos-docked > #todos > .dialog.panel { max-width: none; width: 100%; box-shadow: none; }
+.app.changes-docked { grid-template-columns: var(--sidebar-width) 1fr var(--side-width, 400px); max-width: none; }
+.app.changes-docked > #changes { position: static; z-index: auto; background: none; display: flex; border-left: 1px solid var(--line); min-width: 0; min-height: 0; }
+.app.changes-docked > #changes > .dialog.panel { max-width: none; width: 100%; box-shadow: none; }
+.app.terminal-docked { grid-template-columns: var(--sidebar-width) 1fr var(--side-width, 400px); max-width: none; }
+.app.terminal-docked > #terminal { position: static; z-index: auto; background: none; display: flex; border-left: 1px solid var(--line); min-width: 0; min-height: 0; }
+.app.terminal-docked > #terminal > .dialog.panel { max-width: none; width: 100%; box-shadow: none; }
+.app.vault-docked { grid-template-columns: var(--sidebar-width) 1fr var(--side-width, 400px); max-width: none; }
+.app.vault-docked > #vault-side { position: static; z-index: auto; background: none; display: flex; border-left: 1px solid var(--line); min-width: 0; min-height: 0; }
+.app.vault-docked > #vault-side > .dialog.panel { max-width: none; width: 100%; box-shadow: none; }
+.app.explain-docked { grid-template-columns: var(--sidebar-width) 1fr var(--side-width, 400px); max-width: none; }
+.app.explain-docked > #explain { position: static; z-index: auto; background: none; display: flex; border-left: 1px solid var(--line); min-width: 0; min-height: 0; }
+.app.explain-docked > #explain > .dialog.panel { max-width: none; width: 100%; box-shadow: none; }
+.app.chats-docked { grid-template-columns: var(--sidebar-width) 1fr var(--side-width, 400px); max-width: none; }
+.app.chats-docked > #chats { position: static; z-index: auto; background: none; display: flex; border-left: 1px solid var(--line); min-width: 0; min-height: 0; }
+.app.chats-docked > #chats > .dialog.panel { max-width: none; width: 100%; box-shadow: none; }
+/* The tabs on top of the docked column (side.js): which of the three it shows */
+.side-tabs { display: flex; flex-direction: column; gap: 4px; padding: 0 0 10px; }
+/* the head of every panel: the pin left of the label, a line below */
+.side-head { display: flex; align-items: center; gap: 6px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.side-head .side-title { margin: 0; font-size: 17px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* the tabs over the full width, each its share */
+.side-tab-row { display: flex; gap: 2px; }
+/* the icon above the label: narrower tabs, more of them fit (wish of the user, 2026-11-30) */
+.side-tab-row .tab { flex: 1 1 0; min-width: 0; flex-direction: column; justify-content: center; gap: 2px; }
+.side-tab-row .tab span { max-width: 100%; font-size: 11.5px; }
+.side-tab-row .tab span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* in the column the head's line is the only one at the top: none below the tabs or the path (wish of the user, 2026-11-29) */
+.panel-top:has(> .side-tabs:not([hidden])) { border-bottom: 0; }
+/* a head that stays below the tabs (the bot's picture and name, the folder's path) keeps the same distance to them as
+   the other panels' content */
+.panel-top > .side-tabs:not([hidden]) + .panel-head { margin-top: 6px; }
+/* with the head, the panel's own heading would say it twice */
+.panel-top:has(> .side-tabs:not([hidden])) #todos-title, .panel-top:has(> .side-tabs:not([hidden])) #changes .panel-head,
+#changes .panel-top:has(> .side-tabs:not([hidden])) .panel-head, #explain .panel-top:has(> .side-tabs:not([hidden])) .panel-head,
+#terminal .panel-top:has(> .side-tabs:not([hidden])) .panel-head, #vault-side .panel-top:has(> .side-tabs:not([hidden])) .panel-head, #chats .panel-top:has(> .side-tabs:not([hidden])) .panel-head,
+#todos .panel-top:has(> .side-tabs:not([hidden])) .panel-head { display: none; }
+/* the pin sits in the panel's top left corner, above the tabs (.panel-top is sticky, so it anchors it) */
+.side-tabs .side-pin { flex: 0 0 auto; width: 32px; height: 32px; margin-left: -6px; color: var(--muted); }
+.side-tabs .side-pin svg { width: 19px; height: 19px; }
+/* pinned: the pin filled in the accent colour */
+.side-tabs .side-pin.on { color: var(--accent); }
+.side-tabs .side-pin[hidden] { display: none; }
+.side-tabs .side-pin.on svg { fill: currentColor; }
+.side-tabs.single .side-tab-row { display: none; }
+.side-tabs[hidden] { display: none; }
+/* a row of tabs like the conversations' above a chat, not buttons (wish of the user, 2026-11-29): no frame, the open one underlined */
+.side-tabs .tab { display: inline-flex; align-items: center; gap: 5px; padding: 8px 4px 6px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; font-size: 13px; cursor: pointer; color: var(--muted); }
+.side-tabs .tab:hover:not(.on) { color: var(--text); }
+.side-tabs .tab svg { width: 18px; height: 18px; flex: 0 0 auto; }
+.side-tabs .tab[hidden] { display: none; }
+.side-tabs .tab.on { color: var(--text); font-weight: 600; border-bottom-color: var(--accent); background: none; }
 /* The settings: a page like the repos and status pages, a head with the title and the content below it over the
    whole width (each block at most as wide as on the status page). Wide screens: a pane after the chats with the X of
    a chat's head (panes.js); phone: over everything, with the arrow back. */
@@ -138,45 +195,34 @@ pre { white-space: pre-wrap; word-break: break-word; }
        long values (addresses, keys, paths) break instead of widening it */
     overflow-x: hidden; overflow-wrap: anywhere;
 }
-#settings > .dialog > * { max-width: 640px; min-width: 0; }
-/* The release notes are long reading: on a wide screen they take the room, the rest of "About" keeps its column */
-#settings > .dialog > #settings-about { max-width: 1200px; }
-#settings-about > :not(.release-notes) { max-width: 640px; }
+#settings > .dialog > * { min-width: 0; }
+/* The tabs of the blocks: the first label starts on the title's edge; a block jumped to keeps a little air above */
+#settings > .settings-tabs, .git-page > .missions-tabs { position: relative; flex: 0 0 auto; padding: 0 4px; }
+.missions-page > .mission-head, .missions-page > .mission-section { scroll-margin-top: 8px; }
+#settings > .dialog h3 { scroll-margin-top: 14px; }
 .sidebar { grid-area: 1 / 1; position: relative; display: flex; flex-direction: column; border-right: 1px solid var(--line); min-width: 0; min-height: 0; }
 /* The desktop apps: drag the sidebar's right edge to change its width, a double click restores it (start.js) */
 .sidebar-resize { display: none; position: absolute; top: 0; bottom: 0; right: -4px; width: 8px; z-index: 5; cursor: col-resize; touch-action: none; }
 :root[data-platform="desktop"] .sidebar-resize { display: block; }
+/* The desktop apps: the docked column's left edge changes its width too, like the sidebar's right edge (start.js) */
+/* fixed at the column's edge, not a grid cell: a cell of its own would push the docked panel out of its place */
+.side-resize { display: none; position: fixed; top: 0; bottom: 0; right: calc(var(--side-width, 400px) - 4px); width: 8px; z-index: 5; cursor: col-resize; touch-action: none; }
+:root[data-platform="desktop"] .app:is(.info-docked, .files-docked, .todos-docked, .changes-docked, .terminal-docked, .vault-docked, .explain-docked, .chats-docked) > .side-resize { display: block; }
+/* the web app with a mouse drags both edges as well (wish of the user, 2026-11-30); a touch screen keeps the fixed widths */
+@media (hover: hover) and (pointer: fine) {
+    .sidebar-resize { display: block; }
+    .app:is(.info-docked, .files-docked, .todos-docked, .changes-docked, .terminal-docked, .vault-docked, .explain-docked, .chats-docked) > .side-resize { display: block; }
+}
+.side-resize:hover, .side-resize:focus-visible, .side-resize.dragging { outline: none; background: linear-gradient(to right, transparent 3px, var(--accent) 3px, var(--accent) 5px, transparent 5px); }
 .sidebar-resize:hover, .sidebar-resize:focus-visible, .sidebar-resize.dragging { outline: none; background: linear-gradient(to right, transparent 3px, var(--accent) 3px, var(--accent) 5px, transparent 5px); }
 .app.sidebar-resizing { cursor: col-resize; user-select: none; }
 .chat { grid-area: 1 / 2; display: flex; min-width: 0; min-height: 0; background: var(--chat-bg); }
 .chat > * { flex: 1 1 0; min-width: 0; }
 .chat-content { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 
-/* ---------------------------------------------------------------- Panes (one chat column each) */
+/* ---------------------------------------------------------------- The chat pane; the settings and their dialog stand beside it as columns */
 .panes { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); height: 100%; min-height: 0; }
-.pane:not([hidden]) ~ .pane:not([hidden]) { border-left: 1px solid var(--line); }
-/* the active pane takes the keyboard; marked only when several are visible, statically */
-.pane.active > .bar { box-shadow: inset 0 -2px 0 var(--accent); }
-.pane-empty { display: none; }
-.pane.no-chat > :not(.pane-empty) { display: none; }
-.pane.no-chat > .pane-empty {
-    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
-    height: 100%; padding: 24px; color: var(--muted); text-align: center;
-}
-.pane-close svg { width: 20px; height: 20px; }
-/* a chat dragged from the list: where it will open */
 .pane { position: relative; }
-.pane.drop-target::after {
-    content: ''; position: absolute; inset: 4px; z-index: 6; pointer-events: none;
-    border: 2px dashed var(--accent); border-radius: 10px; background: color-mix(in srgb, var(--accent) 8%, transparent);
-}
-.chat > .pane-add.drop-target { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
-/* narrow strip at the right edge: one more column */
-.chat > .pane-add {
-    flex: 0 0 34px; border: 0; border-left: 1px solid var(--line); background: var(--bar-bg); color: var(--muted);
-    display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0;
-}
-.chat > .pane-add:hover { color: var(--accent); background: var(--hover); }
 
 
 .bar {
@@ -273,10 +319,11 @@ pre { white-space: pre-wrap; word-break: break-word; }
 /* Something typed in a chat not open: "Draft:" in front, as in a messenger */
 .last .draft-label { color: var(--danger); font-weight: 600; }
 /* open in another pane next to the active one */
-.chat-list li.open { background: color-mix(in srgb, var(--hover) 55%, transparent); }
 /* Further conversation of a bot: indented below its row, without avatar */
 .chat-list li.sub { padding-top: 6px; padding-bottom: 6px; }
-.chat-list li.sub .sub-mark { justify-self: end; color: var(--muted); font-size: 18px; }
+/* a conversation's row: the arrow flush with the avatars above, time and model flush right (wishes of the user, 2026-11-30) */
+.chat-list > li.sub[data-chat] { grid-template-columns: auto 1fr auto; column-gap: 8px; }
+.chat-list li.sub .sub-mark { justify-self: start; color: var(--muted); font-size: 18px; line-height: 1; }
 .chat-list li.sub .name { font-weight: 500; font-size: 14.5px; }
 /* Hover only with a mouse: on the iPhone :hover sticks after tapping, and a hover effect can swallow the first tap */
 @media (hover: hover) {
@@ -300,8 +347,9 @@ pre { white-space: pre-wrap; word-break: break-word; }
 .fav-tile.thinking .fav-ring::before { border-color: var(--accent); animation: pulse 1.2s infinite; }
 .fav-tile.waiting .fav-ring::before { border-color: var(--warning); }
 .chat-list .fav-tile .avatar { width: 58px; height: 58px; font-size: 22px; }
-.fav-ring .dot.new, .fav-ring .badge { position: absolute; top: 1px; right: 1px; box-shadow: 0 0 0 2px var(--bg); }
-.fav-ring .dot.new { width: 13px; height: 13px; }
+/* stronger than the list's ".chat-list li[data-chat] .dot.new { position: relative }", which would push the dot below the picture */
+.chat-list .fav-tile .fav-ring .dot.new, .fav-ring .badge { position: absolute; top: 1px; right: 1px; box-shadow: 0 0 0 2px var(--bg); }
+.chat-list .fav-tile .fav-ring .dot.new { width: 13px; height: 13px; }
 .fav-name { max-width: 72px; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-list li.section:active { background: none; }
 .chat-list li.section.category:active { background: var(--hover); }
@@ -326,6 +374,17 @@ pre { white-space: pre-wrap; word-break: break-word; }
 .dot.thinking { background: var(--accent); animation: pulse 1.2s infinite; }
 /* unread: solid orange dot (without pulsing, that means "working"), preview in bold */
 .dot.new { background: var(--accent); width: 11px; height: 11px; }
+/* in the list the unread dot is a button: a tap marks the chat read; a larger area to hit, a ring on hover */
+.chat-list li[data-chat] :is(.dot.new, .dot.read) { position: relative; cursor: pointer; }
+.chat-list li[data-chat] :is(.dot.new, .dot.read)::after { content: ''; position: absolute; inset: -8px; border-radius: 50%; }
+.chat-list li[data-chat] .dot.new:hover { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 25%, transparent); }
+/* read: a light dot in the same place, a tap marks the chat unread (wish of the user, 2026-11-30) */
+.dot.read { background: var(--line); width: 11px; height: 11px; }
+.chat-list li[data-chat] .dot.read:hover, .chat-read:hover .dot.read { background: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+/* the dot in the chat's head: a round button around it */
+.pane > .bar > .round.chat-read { width: 30px; height: 30px; flex: none; }
+.pane > .bar > .round.chat-read[hidden] { display: none; }
+.chat-read .dot { width: 11px; height: 11px; }
 .chat-list li.unread .last { color: var(--text); font-weight: 600; }
 .dot.waiting { background: var(--warning); }
 .dot.error { background: var(--danger); }
@@ -337,8 +396,9 @@ pre { white-space: pre-wrap; word-break: break-word; }
     display: block; cursor: default; padding: 10px 14px 4px; border-bottom: 0;
     font-size: 11.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted);
 }
-/* A folder of the list: its heading folds it (arrow; folded, the count), a long press renames or deletes it */
-.chat-list li.section.category { display: flex; align-items: center; gap: 6px; cursor: pointer; padding-right: 14px; }
+/* A section of the list: its heading folds it (arrow; folded, the count), a long press renames or deletes it. The
+   name is the user's, so it keeps its case ("iOS"); only the built-in headings are set in capitals */
+.chat-list li.section.category { display: flex; align-items: center; gap: 6px; cursor: pointer; padding-right: 14px; text-transform: none; letter-spacing: normal; font-size: 12.5px; }
 .chat-list li.section.category svg.chev { width: 15px; height: 15px; flex: 0 0 auto; stroke-width: 2.4; transition: transform .15s; }
 .chat-list li.section.category.closed svg.chev { transform: rotate(-90deg); }
 .chat-list li.section.category .count { margin-left: auto; font-variant-numeric: tabular-nums; }
@@ -384,10 +444,11 @@ pre { white-space: pre-wrap; word-break: break-word; }
     box-shadow: 0 4px 16px rgba(0, 0, 0, .12);
 }
 .tab {
-    flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 4px;
+    flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0;
     border: 0; border-radius: 24px; background: none; color: var(--muted); cursor: pointer; -webkit-tap-highlight-color: transparent;
 }
-.tab > span:last-child { font-size: 11px; line-height: 14px; font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* five tabs: "Einstellungen" still fits a 360 px phone */
+.tab > span:last-child { font-size: 10.5px; letter-spacing: -0.1px; line-height: 14px; font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tab.on { color: var(--text); background: rgba(0, 0, 0, .07); }
 :root[data-theme="dark"] .tab.on { background: rgba(255, 255, 255, .12); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .tab.on { background: rgba(255, 255, 255, .12); } }
@@ -398,16 +459,32 @@ pre { white-space: pre-wrap; word-break: break-word; }
     border: 1.5px solid var(--surface); background: var(--warning); color: #fff; font-size: 10px; line-height: 15px;
     font-weight: 700; text-align: center;
 }
+.tab-badge[hidden] { display: none; }
 .link { background: none; border: 0; color: var(--accent); cursor: pointer; padding: 0; font-size: 12px; font-weight: 600; }
 /* The tab "Machines": machines, usage of the plans, the engines' versions */
 /* Declared before .git-page-content, so the padding needs the double class to win */
 .git-page-content.machines-page { gap: 14px; padding: 14px 16px var(--tab-room); font-size: 13.5px; color: var(--muted); }
-.machines-page > * { max-width: 640px; }
 .machines-page h3 { margin: 0; font-size: 14px; color: var(--text); }
 .machines-page h3 + .usage, .machines-page h3 + .machines { margin-top: -4px; }
+/* The bell's page "Alerts": laid out like the status, the hint with "Mark all read", then the list */
+.git-page-content.notices-page { gap: 12px; padding: 14px 16px var(--tab-room); font-size: 13.5px; color: var(--muted); }
+.notices-page .hint { margin: 0; }
+/* the list keeps no padding of its own here: the page's margin is the status page's 16px */
+.notices-page .notice-group-head, .notices-page .notice-list { padding: 0; overflow: visible; }
+.notices-page .notice-list { color: var(--text); }
+.notices-page .notice-read-toggle { align-self: flex-start; }
+.notices-page .notice-read-toggle[hidden], .notices-page .notice-list[hidden] { display: none; }
+/* the open tasks like a tasks.md's block: the head folds, a row per task, unfolded its steps and the answer */
+.notices-page .notice-tasks[hidden], .notices-page .notice-tasks-list[hidden] { display: none; }
+.notices-page .notice-tasks { border-top: 0; }
+.notices-page .notice-tasks-list { margin-top: -10px; color: var(--text); }
+.notices-page .notice-tasks-list .task-text { display: flex; flex-direction: column; gap: 6px; padding: 0 4px 10px 30px; }
+.notices-page .notice-tasks-list .task-item > .error { margin: 0 0 6px 30px; }
+/* read alerts: the same rows, quieter */
+.notice.read .notice-title { font-weight: 500; color: var(--muted); }
 /* The open changes of all bots inside the status page: the page scrolls, the list not on its own */
 .status-repos { display: flex; flex-direction: column; margin-top: -4px; }
-.status-repos .git-list { max-height: none; max-width: 760px; overflow: visible; }
+.status-repos .git-list { max-height: none; max-width: none; overflow: visible; }
 /* The line under a machine: bots, engines, backend, repos */
 .machine-details { margin: -4px 0 4px 19px; font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
 .account-line { margin: 0; font-size: 12.5px; }
@@ -421,6 +498,18 @@ pre { white-space: pre-wrap; word-break: break-word; }
 .usage-bar.warning .fill { background: var(--warning); }
 .usage-bar.critical .fill { background: var(--danger); }
 .usage-bar .value { text-align: right; font-variant-numeric: tabular-nums; }
+/* How full the context is, in the chat header and the list (menus.js contextGauge, list.js contextBadge) */
+.bar .title .with-gauge { display: flex; align-items: center; gap: 6px; }
+.bar .title .with-gauge .sub-text { min-width: 0; }
+.bar .title .context-gauge { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 4px; overflow: visible; }
+/* in the name's line, after the role: small and quiet like the role */
+.bar .title strong .context-gauge, .bar .title strong .context-figure { margin-left: 8px; font-size: 11.5px; font-weight: 400; color: var(--muted); vertical-align: 1px; }
+.bar .title .context-gauge .track { display: block; width: 40px; height: 4px; background: var(--hover); border-radius: 2px; overflow: hidden; }
+.bar .title .context-gauge .fill { display: block; height: 100%; background: var(--ok); border-radius: 2px; }
+.bar .title .context-gauge.warning .fill { background: var(--caution); }
+.bar .title .context-gauge.critical .fill { background: var(--danger); }
+.bar .title .context-gauge .value { font-variant-numeric: tabular-nums; overflow: visible; }
+.context-full { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--danger); flex: 0 0 auto; }
 .limit { color: var(--danger); font-weight: 600; }
 
 /* Machines and waking */
@@ -444,11 +533,6 @@ pre { white-space: pre-wrap; word-break: break-word; }
     font-size: 10.5px; font-weight: 700; color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
     border-radius: 6px; padding: 0 5px;
 }
-.bar > .model-badge { flex: 0 1 auto; max-width: 34%; font-size: 12px; padding: 2px 7px; border-radius: 8px; }
-/* In the header both are buttons: a tap opens the switch below */
-.bar > .model-badge, .bar > .machine-badge { background: none; font-family: inherit; cursor: pointer; line-height: 1.5; }
-.bar > .machine-badge { flex: 0 0 auto; font-size: 12px; padding: 2px 7px; border-radius: 8px; }
-.bar > .model-badge:hover, .bar > .machine-badge:hover { background: var(--hover); }
 .header-menu { min-width: 200px; }
 .machine-badge { font-size: 10.5px; font-weight: 700; letter-spacing: .03em; color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: 0 5px; }
 .chat-list .last.sleeping { color: var(--muted); font-style: italic; }
@@ -474,10 +558,27 @@ pre { white-space: pre-wrap; word-break: break-word; }
 .menu button:hover { background: var(--hover); }
 .menu button:disabled { opacity: .5; cursor: default; background: none; }
 /* The account of this device next to the title; its menu lists the others, the current one checked */
-.account-switch { display: inline-flex; align-items: center; gap: 2px; min-width: 0; max-width: 42%; padding: 4px 6px 4px 11px; border: 1px solid var(--line); border-radius: 15px; background: var(--surface); color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
-.account-switch span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.account-switch svg { width: 16px; height: 16px; flex: 0 0 auto; color: var(--muted); }
+.bar .title.brand { cursor: pointer; border-radius: 10px; }
+.bar .title.brand:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* "OpenFolk · Alex": the account in the name's line, lighter than the name */
+.bar .title .brand-account { font-size: inherit; color: inherit; font-weight: 500; }
+.brand-account::before { content: " · "; }
+.brand-account[hidden] { display: none; }
 .account-menu { left: 10px; right: auto; }
+/* The plans in the head: a row per limit chosen in the settings, its short name, a thin bar and the share
+   (list.js renderPlanMeter); a tap opens the status page */
+.plan-meter {
+    display: grid; grid-template-columns: minmax(0, auto) 34px auto; align-items: center; gap: 4px 5px; flex: 0 0 auto; max-width: 40%;
+    padding: 4px 6px; border: 0; border-radius: 8px; background: none; color: var(--muted); font: inherit; font-size: 10.5px; line-height: 1; cursor: pointer;
+}
+.plan-meter[hidden] { display: none; }
+.plan-meter:hover { background: var(--hover); }
+.plan-meter .label { text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.plan-meter .value { font-size: 10px; color: var(--text); font-variant-numeric: tabular-nums; text-align: right; min-width: 24px; }
+.plan-meter .track { display: block; height: 5px; background: var(--hover); border-radius: 3px; overflow: hidden; }
+.plan-meter .fill { display: block; height: 100%; background: var(--ok); border-radius: 3px; }
+.plan-meter .track.warning .fill { background: var(--warning); }
+.plan-meter .track.critical .fill { background: var(--danger); }
 .menu button.current { font-weight: 600; }
 .menu button.current svg { color: var(--accent); }
 /* A bot of another account in the shared list: the account's name in its own tint after the bot's */
@@ -485,6 +586,24 @@ pre { white-space: pre-wrap; word-break: break-word; }
     color: var(--text); background: hsl(var(--account-hue, 210) 70% 50% / .16); border: 1px solid hsl(var(--account-hue, 210) 60% 50% / .45); }
 /* "+" menu with the bot choice for a new conversation: scrolls with many bots */
 #new-menu { max-height: 70dvh; overflow-y: auto; }
+/* "New …" at the end of the chat list; its menu opens above it (start.js places it) */
+.chat-list li.list-new { display: flex; justify-content: center; gap: 6px; padding: 14px 8px 10px; border: 0; background: none; cursor: default; }
+.chat-list li.list-new:hover { background: none; }
+/* .btn comes later in this file and is an inline-block: the double class keeps icon and label on one line, centered */
+/* the bar of things to start, like the bars at the bottom of the side panels: one row, an icon and a short label each */
+.new-bar { display: flex; flex: 1; min-width: 0; gap: 4px; justify-content: center; }
+/* the one "+ New" button: its natural width, not stretched (wish of the user, 2026-11-30) */
+.new-bar .btn[data-new="menu"] { flex: 0 0 auto; padding: 7px 16px; font-size: 13.5px; gap: 5px; }
+.new-bar .btn[data-new="menu"] svg { width: 16px; height: 16px; }
+.new-bar .btn { flex: 1 1 auto; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 3px; padding: 5px 6px; font-size: 12.5px; overflow: hidden; white-space: nowrap; }
+.new-bar .btn[hidden] { display: none; }
+.new-bar .btn svg { width: 14px; height: 14px; flex: 0 0 auto; }
+.new-bar .btn span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* folding all conversations: a small square beside "New" */
+.btn.list-fold { display: inline-flex; align-items: center; justify-content: center; padding: 9px 11px; color: var(--muted); }
+.btn.list-fold[hidden] { display: none; }
+.list-fold svg { display: block; width: 18px; height: 18px; }
+#new-menu.new-menu { position: fixed; top: auto; right: auto; max-height: min(70dvh, calc(var(--app-height, 100dvh) - 120px)); }
 .menu .danger { color: var(--danger); }
 .menu-info { display: flex; flex-direction: column; gap: 3px; padding: 8px 12px 10px; margin-bottom: 4px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--muted); }
 .menu-info strong { color: var(--text); font-weight: 600; }
@@ -500,6 +619,10 @@ pre { white-space: pre-wrap; word-break: break-word; }
 .messages > .conversation-hint:not(:only-child) { display: none; }
 /* Model switch at the top of the chat menu: chips side by side, the active one filled */
 .model-switch { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 8px 10px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
+.model-switch:has(.model-group) { display: block; }
+.model-group + .model-group { margin-top: 10px; }
+.model-group-title { color: var(--muted); font-size: 12px; font-weight: 600; margin-bottom: 5px; }
+.model-group-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
 .menu .model-switch button.chip { width: auto; display: inline-block; padding: 5px 11px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); font-size: 13px; }
 .menu .model-switch button.chip.on { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
 .menu .machine-switch button.chip.sleeping:not(.on) { color: var(--muted); border-style: dashed; }
@@ -526,11 +649,47 @@ mark.search-mark.current { background: #ff9f1a; box-shadow: 0 0 0 2px #ff9f1a; }
        then gets no keyboard) */
     -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
 }
+/* a chat's tabs all have the same width, a long name is cut (wish of the user, 2026-11-30); "+" and the tabs of the
+   settings and missions keep their own */
+.conv-tab[data-chat], .conv-tab.pending { position: relative; flex: 0 0 150px; width: 150px; max-width: none; justify-content: center; }
+.conv-tab .conv-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.conv-tab .conv-rename { flex: 1 1 0; min-width: 0; width: 0; }
 .conv-tab.on { color: var(--text); font-weight: 600; border-bottom-color: var(--accent); }
 .conv-tab:hover:not(.on):not(:disabled) { color: var(--text); }
 .conv-tab .dot { flex: 0 0 auto; }
 .conv-tab.conv-new { font-size: 17px; padding: 4px 12px; }
 .conv-tab:disabled { opacity: .4; cursor: default; }
+/* the tab of a conversation being made: there at once, quiet until the machine opens it */
+.conv-tab.pending:disabled { opacity: 1; color: var(--muted); font-style: italic; }
+/* the x that closes a conversation (to the archive): faint, clear on hover and on the open tab */
+.conv-tab .conv-close { display: inline-flex; margin: 0 -4px 0 2px; padding: 2px; border-radius: 4px; color: var(--muted); }
+.conv-tab .conv-close svg { width: 13px; height: 13px; }
+/* with a mouse the x shows only on hover and lies over the end of the name, so the name has the whole tab otherwise
+   (wishes of the user, 2026-11-30); a touch screen keeps it next to the name */
+@media (hover: hover) {
+    .conv-tab .conv-close { visibility: hidden; position: absolute; right: 4px; top: 50%; transform: translateY(-50%); margin: 0; background: var(--bar-bg); box-shadow: -6px 0 6px var(--bar-bg); }
+    .conv-tab:hover .conv-close { visibility: visible; }
+}
+/* the phone: narrower tabs, so more fit, and no x, a finger would hit it by mistake; the long press opens the tab's
+   menu with "Close the chat" (wishes of the user, 2026-11-30) */
+@media (hover: none) and (max-width: 760px) {
+    .conv-tab[data-chat], .conv-tab.pending { flex-basis: 116px; width: 116px; }
+    .conv-tab .conv-close { display: none; }
+}
+/* the x of a conversation's row in the list: a touch screen has the swipe and the long press, a mouse the x on hover */
+.chat-list li.sub .row-close { display: none; }
+/* with a mouse no column is kept free for the x (wish of the user, 2026-11-30): it shares the cell of time, model and
+   dots at the row's end and takes their place on hover, so the row keeps its full width */
+@media (hover: hover) {
+    .chat-list > li.sub[data-chat] > .meta, .chat-list li.sub .row-close { grid-column: 3; grid-row: 1; }
+    .chat-list li.sub .row-close { display: inline-flex; align-items: center; justify-content: center; justify-self: end; visibility: hidden; width: 26px; height: 26px; padding: 0; color: var(--muted); }
+    .chat-list li.sub .row-close svg { width: 15px; height: 15px; }
+    .chat-list li.sub:hover .row-close { visibility: visible; }
+    .chat-list li.sub:hover > .meta { visibility: hidden; }
+    .chat-list li.sub .row-close:hover { color: var(--text); background: var(--hover); }
+}
+/* opaque below the hover tint: the name under the x must not shine through */
+.conv-tab .conv-close:hover { background: linear-gradient(var(--hover), var(--hover)), var(--bar-bg); color: var(--text); }
 .pinned-bar { display: flex; align-items: center; gap: 4px; background: var(--bar-bg); border-bottom: 1px solid var(--line); padding: 0 6px 0 0; }
 .fx-text {
     flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; border: 0; background: none; color: var(--text);
@@ -541,7 +700,7 @@ mark.search-mark.current { background: #ff9f1a; box-shadow: 0 0 0 2px #ff9f1a; }
 .fx-text .fx-count { flex: 0 0 auto; color: var(--muted); font-size: 12px; }
 .fx-unpin { width: 32px; height: 32px; }
 .fx-unpin svg { width: 16px; height: 16px; }
-.bubble.highlighted { animation: highlight 1.6s ease-out; }
+.bubble.highlighted, .mission-approval.highlighted { animation: highlight 1.6s ease-out; }
 @keyframes highlight { 0%, 40% { box-shadow: 0 0 0 3px var(--accent); } 100% { box-shadow: var(--shadow); } }
 /* Menu of a message (long press, right click) */
 .menu.message-menu { position: fixed; right: auto; top: 0; min-width: 190px; z-index: 30; max-height: calc(100vh - 16px); overflow-y: auto; }
@@ -559,6 +718,8 @@ mark.search-mark.current { background: #ff9f1a; box-shadow: 0 0 0 2px #ff9f1a; }
 .git-repo { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 10px 8px 4px; font-size: 13.5px; }
 .git-repo:not(:first-child) { border-top: 1px solid var(--line); margin-top: 6px; }
 .git-meta { color: var(--muted); font-size: 12px; }
+.git-open { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.git-open:hover { color: var(--link); text-decoration: underline; }
 .git-file { display: flex; align-items: baseline; gap: 8px; padding: 2px 8px; font-size: 12.5px; }
 .git-path { min-width: 0; overflow-wrap: anywhere; font-family: var(--mono); }
 .git-code { flex: 0 0 14px; font-weight: 700; font-size: 11.5px; text-align: center; color: var(--warning); }
@@ -569,7 +730,7 @@ mark.search-mark.current { background: #ff9f1a; box-shadow: 0 0 0 2px #ff9f1a; }
 .menu.menu-inline { position: static; z-index: auto; border: 0; box-shadow: none; padding: 0; min-width: 0; background: none; }
 .menu.menu-inline:empty { display: none; }
 .menu.menu-inline > .model-switch, .menu.menu-inline > .menu-info { padding-left: 0; padding-right: 0; }
-/* Alone below a chat's header: no divider to the entries the chat menu has below */
+/* Alone above the composer: no divider to the entries the chat menu has below */
 .header-menu > .model-switch { border-bottom: 0; margin-bottom: 0; padding-bottom: 6px; }
 #info-actions { border-top: 1px solid var(--line); padding-top: 6px; }
 /* The open changes on the bot's page: the list of the git page, in the flow of the page */
@@ -614,10 +775,10 @@ mark.search-mark.current { background: #ff9f1a; box-shadow: 0 0 0 2px #ff9f1a; }
     background-image: radial-gradient(var(--pattern) 1px, transparent 1px);
     background-size: 22px 22px;
 }
-.answer { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; max-width: min(82%, 760px); }
+.answer { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; max-width: 82%; }
 .speaker { display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 700; margin-top: 6px; }
 .bubble {
-    max-width: min(78%, 720px); padding: 7px 11px 6px; border-radius: var(--radius);
+    max-width: 78%; padding: 7px 11px 6px; border-radius: var(--radius);
     box-shadow: var(--shadow); position: relative; overflow-wrap: anywhere;
 }
 /* Answers fill their column, however little they say; only your own messages are as wide as their content */
@@ -630,8 +791,15 @@ mark.search-mark.current { background: #ff9f1a; box-shadow: 0 0 0 2px #ff9f1a; }
 .bubble.me .text { white-space: pre-wrap; }
 .bubble.routine { background: var(--bubble-routine); }
 .bubble.bot { align-self: flex-start; background: var(--bubble-bot); border-bottom-left-radius: 4px; }
-.bubble.job { background: var(--bubble-job); white-space: pre-wrap; }
+.bubble.job { background: var(--bubble-job); }
+/* a job's or an answer's text is Markdown (chat-features.js); the plain fallback keeps its line breaks */
+.bubble.job > .text:not(.content) { white-space: pre-wrap; }
+.bubble.job { min-width: 0; }
+/* head, quote, text and time one below the other, the time not beside a list */
+.bubble.job:has(> .content) { display: flex; flex-direction: column; align-items: stretch; }
 .sender { font-size: 12px; font-weight: 700; margin-bottom: 2px; }
+.sender.reply-from { display: block; border: 0; background: none; padding: 0; font-family: inherit; text-align: start; cursor: pointer; }
+.sender.reply-from:hover { text-decoration: underline; text-underline-offset: 2px; }
 /* A liked message (person chats): the heart sits on the bubble's lower edge, on a ground of its own so it reads on every bubble color */
 .bubble.liked { margin-bottom: 10px; }
 .like-mark {
@@ -739,6 +907,8 @@ mark.search-mark.current { background: #ff9f1a; box-shadow: 0 0 0 2px #ff9f1a; }
     border: 1px solid var(--line); padding: 3px 7px; text-align: left; vertical-align: top; overflow-wrap: break-word;
 }
 .bubble .content a { color: var(--link); }
+/* a file of the bot's folder named in an answer (file-links.js): opens it in the tree */
+.bubble .content a.file-link { text-decoration: underline dotted; text-underline-offset: 2px; cursor: pointer; }
 /* No system link preview on a long press: iOS loads the target page for it, which took the app down with heavy pages
    and links meant for another app; a tap opens the link, "Copy link" is in the message's menu */
 .messages a { -webkit-touch-callout: none; }
@@ -782,7 +952,7 @@ mark.search-mark.current { background: #ff9f1a; box-shadow: 0 0 0 2px #ff9f1a; }
 
 /* Approval and question cards */
 .approval {
-    align-self: stretch; max-width: 640px; margin: 8px auto; width: 100%;
+    align-self: stretch; margin: 8px 0; width: 100%;
     background: var(--surface); border: 2px solid var(--warning); border-radius: 14px; padding: 12px 14px;
     display: flex; flex-direction: column; gap: 8px; box-shadow: 0 4px 16px rgba(0, 0, 0, .12);
 }
@@ -792,6 +962,13 @@ mark.search-mark.current { background: #ff9f1a; box-shadow: 0 0 0 2px #ff9f1a; }
 .approval-head { display: flex; align-items: center; gap: 8px; }
 .approval-what { margin: 0; font-weight: 600; }
 .approval pre { margin: 0; max-height: 220px; overflow: auto; background: var(--bar-bg); padding: 8px 10px; border-radius: 8px; font: 12.5px/1.4 var(--mono); }
+/* the own answer with its microphone (queue.js speakable): pulsing while it records, dimmed while the transcript is awaited */
+.approval .free-row { display: flex; align-items: center; gap: 6px; }
+.approval .free-row .free { flex: 1; min-width: 0; }
+.approval .free-mic { flex: none; width: 36px; height: 36px; color: var(--muted); }
+.approval .free-mic svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.approval .free-mic.on { color: var(--danger, #d33); background: var(--bar-bg); }
+.approval .free.dictating { opacity: .6; }
 .approval .free { font: inherit; color: var(--text); background: var(--bar-bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; width: 100%; }
 .question-text { margin: 0 0 6px; font-weight: 600; }
 .options { display: flex; flex-direction: column; gap: 6px; margin-bottom: 6px; }
@@ -806,9 +983,9 @@ mark.search-mark.current { background: #ff9f1a; box-shadow: 0 0 0 2px #ff9f1a; }
 .reply-bar .quote { flex: 1; min-width: 0; }
 .reply-bar .round { width: 32px; height: 32px; }
 .reply-bar .round svg { width: 16px; height: 16px; }
-.quote { display: flex; flex-direction: column; gap: 1px; border-left: 3px solid var(--accent); background: rgba(0, 0, 0, .06); border-radius: 6px; padding: 4px 8px; font-size: 13px; }
+.quote { display: flex; flex-direction: column; gap: 1px; min-width: 0; max-width: 100%; box-sizing: border-box; border-left: 3px solid var(--accent); background: rgba(0, 0, 0, .06); border-radius: 6px; padding: 4px 8px; font-size: 13px; }
 .quote strong { color: var(--accent); font-size: 12.5px; }
-.quote span { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.quote span { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; max-width: 100%; }
 .bubble .quote { margin-bottom: 4px; cursor: pointer; }
 /* A forward shows a few lines of what it carries (a tap opens its chat, or all of it); the bar above the input two */
 .quote.forwarded span, .reply-bar.forwarded .quote span { white-space: pre-wrap; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; }
@@ -863,6 +1040,57 @@ mark.search-mark.current { background: #ff9f1a; box-shadow: 0 0 0 2px #ff9f1a; }
 .swipe-delete.swipe-parallel.ready { background: var(--accent); }
 .queue-parallel { border: 1px solid var(--accent); color: var(--accent); background: none; border-radius: 12px; padding: 3px 10px; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
 .event.moved { cursor: pointer; color: var(--accent); }
+/* The panel "Chats" of the column (chats.js): a bot's chats, the closed ones below */
+#chats-panel { display: flex; flex-direction: column; }
+/* the rows flush with the panel's edge like the tree's and the bot page's, no inset of their own */
+.chats-search { flex: none; margin: 0 0 10px; }
+.chats-search input { width: 100%; box-sizing: border-box; }
+.chats-empty { margin: 8px 0; color: var(--muted); font-size: 14px; }
+.chats-body { flex: 1; overflow-y: auto; min-height: 0; padding: 0 0 12px; }
+.chats-list { display: flex; flex-direction: column; gap: 2px; }
+.chats-row { display: flex; align-items: center; gap: 4px; border-radius: 8px; }
+.chats-row.on { background: var(--bar-bg); }
+.chats-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 10px 8px; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; border-radius: 8px; }
+.chats-open:hover { background: var(--bar-bg); }
+.chats-row.on .chats-open { font-weight: 600; }
+.chats-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chats-open.closed { color: var(--muted); }
+.chats-date { flex: none; font-size: 12px; color: var(--muted); }
+.chats-close { flex: none; width: 30px; height: 30px; color: var(--muted); }
+.chats-close svg { width: 16px; height: 16px; }
+@media (hover: hover) {
+    .chats-delete { visibility: hidden; }
+    .chats-row:hover .chats-delete, .chats-delete:focus-visible { visibility: visible; }
+}
+.chats-delete:hover { color: var(--danger, #d64545); }
+.chats-section { margin: 16px 8px 4px; font-size: 13px; font-weight: 600; color: var(--muted); }
+/* The explain mode's note in the chat: a small line, the note itself in its panel (explain.js) */
+.event.explain-line { cursor: pointer; border: 0; font: inherit; font-size: 12px; color: var(--accent); }
+/* The notes in the panel: before and after, each with who and when */
+.explain-list { display: flex; flex-direction: column; gap: 10px; padding: 4px 16px 16px; overflow-y: auto; min-height: 0; }
+.explain-note { border-left: 3px solid var(--accent); background: var(--bar-bg); border-radius: 8px; padding: 8px 12px; }
+.explain-note.after { border-left-color: var(--ok, #2e9d58); }
+#explain-panel { display: flex; flex-direction: column; }
+#explain-panel .explain-list { flex: 1; }
+.explain-pager { flex: none; display: flex; align-items: center; justify-content: center; gap: 4px; padding: 2px 12px calc(2px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
+.explain-step { width: 32px; height: 28px; display: grid; place-items: center; border: 0; border-radius: 6px; background: none; color: var(--accent); cursor: pointer; padding: 0; }
+.explain-step:disabled { color: var(--muted); opacity: .4; cursor: default; }
+.explain-step svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.explain-pager[hidden] { display: none; }
+.explain-page { font-size: 12px; color: var(--muted); min-width: 4em; text-align: center; font-variant-numeric: tabular-nums; }
+.explain-head { display: flex; gap: 8px; align-items: baseline; margin: 0 0 4px; font-size: 12px; color: var(--muted); }
+.explain-head b { color: var(--text); }
+.explain-text > :first-child { margin-top: 0; }
+.explain-text > :last-child { margin-bottom: 0; }
+/* The notes are written for beginners: a bold first line, short points (persona.explain in local/src/i18n.ts) */
+.explain-text { font-size: 15px; line-height: 1.5; }
+.explain-text p { margin: 0 0 6px; }
+.explain-text > p:first-child strong { font-size: 16px; }
+.explain-text ul, .explain-text ol { margin: 4px 0 6px; padding-left: 1.3em; }
+.explain-text li { margin: 3px 0; }
+.explain-text li::marker { color: var(--accent); }
+.explain-text h1, .explain-text h2, .explain-text h3, .explain-text h4 { font-size: 16px; margin: 0 0 6px; }
+.explain-text code { font-size: 13px; }
 .mention .match { display: flex; align-items: center; gap: 10px; padding: 6px 14px; cursor: pointer; }
 .mention .match.active, .mention .match:hover { background: var(--hover); }
 .mention .match .avatar { width: 30px; height: 30px; font-size: 12px; }
@@ -877,16 +1105,130 @@ mark.search-mark.current { background: #ff9f1a; box-shadow: 0 0 0 2px #ff9f1a; }
 .upload .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .upload .remove { border: 0; background: none; cursor: pointer; font-size: 18px; line-height: 1; color: var(--muted); }
 .composer {
-    display: flex; align-items: flex-end; gap: 6px; padding: 8px 10px;
+    display: flex; padding: 8px 10px;
     padding-bottom: calc(8px + env(safe-area-inset-bottom));
     background: var(--bar-bg); border-top: 1px solid var(--line);
 }
 .members:not([hidden]) ~ .composer, .attachments:not([hidden]) + .composer { border-top: 0; }
-.composer textarea {
-    flex: 1; resize: none; border: 0; border-radius: 20px; padding: 10px 14px; max-height: 40dvh;
-    font: inherit; background: var(--surface); color: var(--text); outline: none; min-width: 0;
+/* One rounded box as in the chat apps: the text over its own full row, the buttons in the row below */
+.composer-box {
+    position: relative; flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px;
+    padding: 4px 6px 6px; background: var(--surface); border: 1px solid var(--line); border-radius: 22px;
 }
+.composer textarea {
+    flex: 1 0 100%; resize: none; border: 0; padding: 8px 8px 4px; max-height: 40dvh;
+    font: inherit; background: none; color: var(--text); outline: none; min-width: 0;
+}
+.composer-box .round { width: 36px; height: 36px; }
+.composer-box > [data-el=btn-attach] { background: var(--hover); color: var(--text); }
+.composer-gap { flex: 1; }
+.model-chip {
+    min-width: 0; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; height: 36px;
+    border: 0; border-radius: 18px; padding: 0 14px; background: var(--hover); color: var(--text);
+    font: inherit; font-size: 14px; cursor: pointer;
+}
+.model-chip[hidden] { display: none; }
+/* A voice message being recorded takes the whole row; the model waits */
+.composer-box:has(> .recording:not([hidden]):not(.dictate)) > :is(.model-chip, .composer-gap) { display: none; }
+/* The model switch opens above the box, not below it */
+.composer-menu { top: auto; bottom: calc(100% + 6px); left: 0; right: auto; max-width: calc(100vw - 24px); max-height: 60dvh; overflow-y: auto; }
 .composer .send { background: var(--accent); color: var(--accent-text); }
+.hosting-orders li.ended { opacity: 0.6; }
+/* "For you to do" (todos.js): the list icon with the number of open points in the head of the chat list and in every
+   chat header, the cards above a chat and in the panel */
+.todo-button { position: relative; }
+.todo-button[aria-pressed="true"] { color: var(--accent); }
+.todo-button .badge { position: absolute; top: 1px; right: 0; height: 17px; min-width: 17px; padding: 0 5px; font-size: 11px; box-shadow: 0 0 0 2px var(--bar-bg); pointer-events: none; }
+.todo-button .badge[hidden] { display: none; }
+.todo-button[hidden] { display: none; }
+@media (max-width: 760px) {
+    /* the phone's header holds folder, points, model and machine: a tighter gap keeps the model's name readable */
+    .pane > .bar { gap: 6px; }
+    .pane > .bar > .round.chat-todos { width: 34px; height: 34px; }
+    .pane > .bar > .round.chat-todos svg { width: 20px; height: 20px; }
+    .pane > .bar > .round.chat-todos .badge { top: -2px; right: -3px; }
+}
+/* The panel's head: the icon where the bot's page has the picture */
+#todos-panel { padding-top: 0; }
+.todo-bar[hidden] { display: none; }
+.todo-bar { display: flex; flex-direction: column; gap: 8px; padding: 8px 12px; max-height: 45vh; overflow: auto; border-bottom: 1px solid var(--line); }
+.todo-list { display: flex; flex-direction: column; gap: 10px; padding: 12px; overflow: auto; }
+.todo-card { border: 1px solid var(--accent); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; background: var(--bg, transparent); }
+.todo-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+.todo-kicker { color: var(--accent); font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; }
+.todo-blocks { font-weight: 600; }
+.todo-title { font-weight: 700; font-size: 15px; background: none; border: 0; padding: 0; color: inherit; font-family: inherit; text-align: left; cursor: default; }
+button.todo-title { cursor: pointer; }
+.todo-steps { font-size: 14px; }
+.todo-steps > :first-child { margin-top: 0; }
+.todo-steps > :last-child { margin-bottom: 0; }
+.todo-link { color: var(--accent); font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
+.todo-answer { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; }
+.todo-actions { display: flex; gap: 8px; }
+/* The bot's tasks.md below its points (todos.js tasksSection): the file's blocks, a task opens to its text */
+.tasks-file { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
+.tasks-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 12px; }
+.tasks-file > .btn.small { align-self: flex-start; }
+.task-form { display: flex; flex-direction: column; gap: 6px; }
+.task-form input, .task-form textarea, .task-form select { width: 100%; box-sizing: border-box; font: inherit; }
+.task-form textarea { resize: vertical; }
+.task-block { border-top: 1px solid var(--border); }
+.task-block-head { display: flex; width: 100%; justify-content: space-between; gap: 8px; padding: 8px 0 4px; background: none; border: 0; color: var(--muted); font: inherit; font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; cursor: pointer; text-align: left; }
+.task-block-count { font-variant-numeric: tabular-nums; font-weight: 500; }
+.task-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.task-item { border-radius: 8px; }
+.task-line { display: flex; align-items: center; gap: 4px; }
+.task-line .task-row { flex: 1; min-width: 0; }
+.task-work { flex: none; width: 30px; height: 30px; display: grid; place-items: center; background: none; border: 0; border-radius: 8px; color: var(--muted); cursor: pointer; }
+.task-work:hover { background: var(--hover); color: var(--accent); }
+.task-work.running { color: var(--accent); }
+.task-check { flex: none; width: 18px; height: 18px; margin: 0 2px 0 4px; cursor: pointer; }
+.task-delete { flex: none; width: 30px; height: 30px; display: grid; place-items: center; background: none; border: 0; border-radius: 8px; color: var(--muted); cursor: pointer; }
+.task-delete:hover { background: var(--hover); color: var(--danger, #d33); }
+.task-delete svg, .task-work svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.task-row { display: flex; width: 100%; align-items: baseline; gap: 6px; padding: 6px 4px; background: none; border: 0; color: var(--text); font: inherit; font-size: 14px; text-align: left; cursor: pointer; border-radius: 8px; }
+button.task-row:hover { background: var(--hover, var(--bar-bg)); }
+.task-num { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12.5px; }
+.task-tag { color: var(--accent); font-size: 12px; font-weight: 600; }
+.task-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.task-item.checked .task-title { color: var(--muted); text-decoration: line-through; }
+.task-state { color: var(--warning); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.task-item.pending .task-title { color: var(--muted); }
+.task-text { font-size: 13.5px; padding: 0 4px 6px; overflow-wrap: anywhere; }
+.task-text > :first-child { margin-top: 0; }
+.task-text > :last-child { margin-bottom: 0; }
+.task-item .todo-actions { padding: 0 4px 8px; align-items: center; flex-wrap: wrap; }
+.task-move { font: inherit; font-size: 12.5px; max-width: 100%; }
+/* The panel's two groups: "To do" (the cards) and "New" (the notifications) */
+.notice-group-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 12px 0; }
+.notice-group-head h3 { margin: 0; font-size: 13px; text-transform: uppercase; letter-spacing: 0.03em; color: var(--muted); }
+.notice-group-head .btn[hidden] { display: none; }
+#todos-panel .todo-list { overflow: visible; padding: 0 0 12px; }
+.notice-list { list-style: none; margin: 0; padding: 8px 12px 16px; display: flex; flex-direction: column; gap: 2px; }
+.notice-open { display: block; width: 100%; text-align: left; background: none; border: 0; border-radius: 10px; padding: 8px 10px; color: inherit; font: inherit; cursor: pointer; }
+.notice-open:hover { background: var(--hover, var(--bar-bg)); }
+.notice-head { display: flex; gap: 8px; align-items: baseline; }
+.notice-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notice-time { font-size: 12px; color: var(--muted); flex: none; }
+.notice-body { font-size: 14px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+/* Result card (send_result): the outcome, links, checks with evidence, the full answer folded */
+.bubble.result { min-width: min(100%, 320px); }
+.result-card { display: flex; flex-direction: column; gap: 8px; }
+.result-title { font-weight: 700; font-size: 15px; }
+.result-links { display: flex; flex-wrap: wrap; gap: 6px 12px; }
+.result-links a { color: var(--accent); font-weight: 600; text-decoration: none; }
+.result-checks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.result-checks li { display: flex; gap: 8px; align-items: flex-start; }
+.result-mark { font-weight: 700; color: var(--accent); }
+.result-checks li.failed .result-mark { color: var(--danger, #c0392b); }
+.result-check { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.result-check-name { font-weight: 600; display: flex; gap: 8px; flex-wrap: wrap; align-items: baseline; }
+.result-source { font-size: 11.5px; font-weight: 400; color: var(--muted); }
+.result-source.ran { color: var(--accent); }
+.result-command { font-size: 12px; overflow-wrap: anywhere; }
+.result-output { margin: 0; font-size: 12px; max-height: 6em; overflow: auto; white-space: pre-wrap; background: var(--code-bg, rgba(127, 127, 127, 0.1)); padding: 4px 6px; border-radius: 6px; }
+.result-facts { font-size: 12px; color: var(--muted); }
+.result-text summary { cursor: pointer; color: var(--muted); font-size: 13px; }
 /* "Afterwards" while the bot works: pressed, the next message waits behind the running job */
 .composer .later { align-self: center; border: 1px solid var(--line); background: none; color: var(--muted); border-radius: 12px; padding: 3px 10px; font: inherit; font-size: 12.5px; cursor: pointer; white-space: nowrap; }
 .composer .later.on { border-color: var(--accent); color: var(--accent); font-weight: 600; }
@@ -906,6 +1248,8 @@ mark.search-mark.current { background: #ff9f1a; box-shadow: 0 0 0 2px #ff9f1a; }
     @media (display-mode: standalone) and (max-width: 760px) {
         /* a dialog that is a page of its own on the phone */
         body:has(.overlay.page:not([hidden])) #top-edge { background: var(--surface); }
+        /* the tabs' own pages start with a grey head like the status page, not with a white page head */
+        body:has(#settings:not([hidden])) #top-edge { background: var(--bar-bg); }
     }
 }
 
@@ -923,6 +1267,7 @@ mark.search-mark.current { background: #ff9f1a; box-shadow: 0 0 0 2px #ff9f1a; }
 @media (max-width: 420px) { .recording.dictate .rec-level { display: none; } }
 /* The text of a dictation is on its way from the machine */
 .composer [data-el=btn-mic].busy { animation: pulse 1s infinite; }
+.composer [data-el=btn-mic].unready { opacity: 0.45; }
 .rec-level i { flex: 1; min-width: 2px; max-width: 4px; background: var(--accent); border-radius: 2px; height: 8%; transition: height .1s; }
 /* A voice message takes the full bubble width, however short its transcript, so the track is long enough to follow */
 .bubble.voice { width: 100%; min-width: 220px; }
@@ -940,6 +1285,24 @@ mark.search-mark.current { background: #ff9f1a; box-shadow: 0 0 0 2px #ff9f1a; }
 .voice-track { flex: 1; height: 4px; border-radius: 2px; background: rgba(0, 0, 0, .15); overflow: hidden; min-width: 80px; }
 .voice-fill { display: block; height: 100%; width: 0; background: var(--accent); }
 .voice-time { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+/* The vault as a password manager: the website's logo (or the title's initial) in front of each entry */
+.vault-logo { flex: 0 0 auto; width: 32px; height: 32px; border-radius: 8px; object-fit: contain; background: #fff; border: 1px solid var(--line); }
+span.vault-logo { display: inline-flex; align-items: center; justify-content: center; background: var(--bar-bg); color: var(--muted); font-weight: 600; font-size: 15px; }
+.vault-fields { display: flex; flex-direction: column; gap: 10px; }
+.vault-field { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto; gap: 6px 8px; align-items: end; padding: 10px; border: 1px solid var(--line); border-radius: 10px; }
+.vault-field label { margin: 0; }
+.vault-field .vault-field-name { grid-column: 1 / 3; }
+.vault-field .vault-field-name input { font-family: var(--mono); font-size: 13px; }
+.vault-field .check { grid-column: 1 / 3; font-size: 13px; }
+.vault-field .round { grid-row: 1; grid-column: 3; }
+/* The vault of a folder: one row per variable of its .env, the value to type over in place */
+.vault-folder-var { align-items: flex-start; }
+.vault-folder-var .d-text { gap: 6px; }
+.vault-folder-var strong { font-family: var(--mono); font-size: 13px; }
+.vault-folder-var .vf-value { width: 100%; font-family: var(--mono); font-size: 13px; }
+.vault-folder-var .check { font-size: 13px; margin: 0; }
+.vault-folder-path { font-family: var(--mono); word-break: break-all; }
+@media (max-width: 760px) { .vault-field { grid-template-columns: minmax(0, 1fr) auto; } .vault-field .vault-field-value, .vault-field .vault-field-name, .vault-field .check { grid-column: 1 / 2; } .vault-field .round { grid-column: 2; } }
 .device-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .device-list li { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
 .device-list li.current-device { border-color: var(--accent); }
@@ -998,8 +1361,26 @@ a.primary, a.btn { text-decoration: none; }
 .editor-saved.done { color: var(--ok); }
 /* A new bot: role, name, folder and repository, the role first; the model's suggestion buttons stay with editing */
 #editor.new #editor-form > :not(.on-new), #editor.new #editor-name-suggest, #editor.new #editor-role-suggest { display: none; }
+/* A new bot: one bot per repo below its folder, a list of suggestions under the box */
+.editor-repo-bots[hidden], .editor-repo-bots-list[hidden] { display: none; }
+.editor-repo-bots { display: flex; flex-direction: column; gap: 6px; }
+.editor-repo-bots-list { display: flex; flex-direction: column; gap: 4px; padding-left: 26px; max-height: 260px; overflow-y: auto; }
+.editor-repo-bots-list .check { overflow-wrap: anywhere; }
 #editor.new .page-back, #editor.new #editor-title, #editor.new #editor-new-hint { order: -2; }
 #editor.new .field-role { order: -1; }
+/* A bot's settings on its page (editors.js openEditor inline): the editor's form as a block of the page, no dialog;
+   it saves by itself, the page's back arrow and X close both */
+/* a block of the page's column at its full height: shrunk, the fields would lie over the routines below */
+.info-edit { flex: none; }
+#editor.inline:not([hidden]) { position: static; inset: auto; height: auto; z-index: auto; display: block; padding: 0; background: none; }
+#editor.inline > .dialog { height: auto; max-width: none; max-height: none; padding: 0; border-radius: 0; box-shadow: none; overflow: visible; animation: none; background: none; }
+#editor.inline .editor-close, #editor.inline #editor-title, #editor.inline .page-back { display: none; }
+/* on the bot's page the model is the chip in the composer; a new bot still picks it here */
+/* the bot's page without the texts that explain its fields (wish of the user, 2026-11-29); a new bot keeps them */
+#info .about, #info #editor-new-hint { display: none; }
+/* deleting, last on the bot's page: apart from the rest by a line */
+.info-danger:not(:empty) { margin-top: 18px; padding-top: 10px; border-top: 1px solid var(--line); }
+#editor.inline .editor-model-field, #editor.inline #editor-model-custom, #editor.inline #editor-machine-field { display: none; }
 /* Notifications, devices and accounts: blocks of the settings, laid out like the dialog around them */
 .settings-block { display: flex; flex-direction: column; gap: 12px; }
 .settings-block[hidden] { display: none; }
@@ -1038,7 +1419,7 @@ a.primary, a.btn { text-decoration: none; }
     position: relative; height: 100%; max-width: none; max-height: none; border-radius: 0; box-shadow: none; animation: none;
     padding: 14px 16px; overflow-x: hidden; overflow-wrap: anywhere;
 }
-#settings-dialog.docked > .dialog > * { max-width: 640px; min-width: 0; }
+#settings-dialog.docked > .dialog > * { min-width: 0; }
 #settings-dialog.docked .page-back { display: none; }
 #settings-dialog.docked .settings-dialog-close { display: inline-flex; position: absolute; top: 8px; right: 8px; }
 #settings-dialog.docked #settings-dialog-title { padding-right: 40px; }
@@ -1046,6 +1427,10 @@ a.primary, a.btn { text-decoration: none; }
 #settings-dialog-body > .pair-box { margin-top: 0; }
 /* An engine that runs on the machine: its state and sign-in, below its switch */
 .settings-engine { padding-left: 26px; margin-bottom: 8px; }
+/* The coding agents on top of "AI services": per machine its switches and sign-ins, with several machines its name */
+.settings-agents { display: flex; flex-direction: column; gap: 14px; }
+.settings-agents-machine { display: flex; flex-direction: column; gap: 6px; }
+.settings-agents-name { font-size: 13px; color: var(--muted); letter-spacing: .03em; }
 .settings-engine > .settings-hint { padding-left: 0; }
 /* Claude on subscription and key: the rules and where the sessions run now */
 .settings-fallback { margin-top: 6px; }
@@ -1090,7 +1475,6 @@ a.primary, a.btn { text-decoration: none; }
 .danger-zone strong { color: var(--danger); }
 .danger-zone ul { margin: 0; padding-left: 20px; }
 .danger-note { color: var(--muted); font-size: 13px; }
-.danger-name { overflow-wrap: anywhere; color: var(--text); }
 .primary.danger { background: var(--danger); color: #fff; }
 .primary.danger:disabled { opacity: .45; cursor: default; }
 .ask-text { white-space: pre-line; overflow-wrap: anywhere; color: var(--text); }
@@ -1104,16 +1488,57 @@ a.primary, a.btn { text-decoration: none; }
 }
 .page-back { display: none; }
 @keyframes page-in { from { transform: translateX(100%); } }
-/* The bot editor in the side panel, on top of the bot's page (editors.js): same place and width, no backdrop, the chats stay usable */
-@media (min-width: 761px) {
-    #editor.side-edit { background: none; justify-content: flex-end; padding: 0; pointer-events: none; }
-    #editor.side-edit .dialog { pointer-events: auto; max-width: 440px; height: var(--app-height, 100dvh); max-height: var(--app-height, 100dvh); border-radius: 0; box-shadow: -8px 0 24px rgba(0, 0, 0, .2); padding-top: calc(18px + env(safe-area-inset-top)); }
-    .app.info-docked ~ #editor.side-edit .dialog { max-width: 400px; box-shadow: none; border-left: 1px solid var(--line); }
-}
 .dialog.panel { max-width: 440px; height: var(--app-height, 100dvh); max-height: var(--app-height, 100dvh); border-radius: 0; padding-top: calc(18px + env(safe-area-inset-top)); }
 .panel-head { display: grid; grid-template-columns: auto 1fr; grid-auto-flow: column; grid-auto-columns: auto; gap: 14px; align-items: center; }
 /* The bot's page: head with the back arrow stays at the top, the rest scrolls. The padding sits in the head, so it can stick to the edge. */
-#info-panel { padding-top: 0; }
+#info-panel, #changes-panel, #explain-panel, #terminal-panel, #chats-panel, #vault-side-panel { padding-top: 0; }
+/* The terminal (terminal.js): the output fills the panel and scrolls, chips, folder and field stay below it */
+/* the whole height (wish of the user, 2026-11-30): only the output scrolls, not the panel */
+#terminal-panel { display: flex; flex-direction: column; overflow: hidden; }
+.dialog pre.term-out {
+    flex: 1 1 0; min-height: 120px; max-height: none; margin: 0 0 8px; padding: 8px 10px; overflow: auto; border-radius: 8px;
+    background: var(--bar-bg); border: 1px solid var(--line); font: 12.5px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    white-space: pre-wrap; word-break: break-word; user-select: text; -webkit-user-select: text;
+}
+.term-out .term-cmd { color: var(--accent); font-weight: 600; }
+.term-out .term-err { color: var(--danger, #d64545); }
+.term-out .term-note { color: var(--muted); font-style: italic; }
+/* The colors programs write (terminal.js ansiPieces): the 16 of a terminal, darker on light and lighter on dark, so
+   each stays readable on the output's background; black and white follow the text */
+.term-out {
+    --ansi-0: var(--text); --ansi-1: #c4302b; --ansi-2: #1f8a3e; --ansi-3: #9a6a00; --ansi-4: #2f62c9; --ansi-5: #a03cb0; --ansi-6: #12808f; --ansi-7: var(--muted);
+    --ansi-8: var(--muted); --ansi-9: #d9443d; --ansi-10: #23a04a; --ansi-11: #a87900; --ansi-12: #3b74e0; --ansi-13: #b84cc8; --ansi-14: #15909f; --ansi-15: var(--text);
+}
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .term-out {
+        --ansi-1: #f2716b; --ansi-2: #5fcf7c; --ansi-3: #e0b84c; --ansi-4: #75a4f5; --ansi-5: #d98ae6; --ansi-6: #4fc6d4;
+        --ansi-9: #ff8c86; --ansi-10: #7de398; --ansi-11: #f2cf6b; --ansi-12: #94bbff; --ansi-13: #e9a6f2; --ansi-14: #7ad9e3;
+    }
+}
+:root[data-theme="dark"] .term-out {
+    --ansi-1: #f2716b; --ansi-2: #5fcf7c; --ansi-3: #e0b84c; --ansi-4: #75a4f5; --ansi-5: #d98ae6; --ansi-6: #4fc6d4;
+    --ansi-9: #ff8c86; --ansi-10: #7de398; --ansi-11: #f2cf6b; --ansi-12: #94bbff; --ansi-13: #e9a6f2; --ansi-14: #7ad9e3;
+}
+.term-out .ansi-c0 { color: var(--ansi-0); } .term-out .ansi-c1 { color: var(--ansi-1); } .term-out .ansi-c2 { color: var(--ansi-2); } .term-out .ansi-c3 { color: var(--ansi-3); }
+.term-out .ansi-c4 { color: var(--ansi-4); } .term-out .ansi-c5 { color: var(--ansi-5); } .term-out .ansi-c6 { color: var(--ansi-6); } .term-out .ansi-c7 { color: var(--ansi-7); }
+.term-out .ansi-c8 { color: var(--ansi-8); } .term-out .ansi-c9 { color: var(--ansi-9); } .term-out .ansi-c10 { color: var(--ansi-10); } .term-out .ansi-c11 { color: var(--ansi-11); }
+.term-out .ansi-c12 { color: var(--ansi-12); } .term-out .ansi-c13 { color: var(--ansi-13); } .term-out .ansi-c14 { color: var(--ansi-14); } .term-out .ansi-c15 { color: var(--ansi-15); }
+.term-out .ansi-b { font-weight: 700; }
+.term-out .ansi-d { opacity: .7; }
+.term-out .ansi-i { font-style: italic; }
+.term-out .ansi-u { text-decoration: underline; }
+.term-saved { flex: none; display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; max-height: 92px; overflow-y: auto; }
+.term-saved[hidden] { display: none; }
+.term-chip { display: inline-flex; align-items: center; max-width: 100%; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); }
+.term-chip-use {
+    min-width: 0; max-width: 260px; padding: 3px 4px 3px 10px; border: 0; background: none; color: var(--text); cursor: pointer;
+    font: 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.term-chip-x { width: 24px; height: 24px; display: grid; place-items: center; padding: 0; border: 0; background: none; color: var(--muted); cursor: pointer; border-radius: 50%; }
+.term-chip-x svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.term-form { flex: none; display: flex; flex-direction: column; gap: 3px; margin-bottom: 8px; }
+.term-cwd { font: 11.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+.term-input { width: 100%; box-sizing: border-box; font: 14px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .panel-top { position: sticky; top: 0; z-index: 2; background: var(--surface); display: flex; flex-direction: column; padding: calc(18px + env(safe-area-inset-top)) 0 12px; border-bottom: 1px solid var(--line); }
 .panel-head h2 { margin: 0; }
 .panel-head p { margin: 2px 0 0; }
@@ -1300,6 +1725,9 @@ a.primary, a.btn { text-decoration: none; }
 .r-run.st-error .r-status { color: var(--danger); font-weight: 600; }
 .r-run.st-running .r-status { color: var(--muted); }
 .r-run .link { margin-left: auto; }
+.model-hint { margin: 8px 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
+.model-hint p { margin: 0 0 6px; font-size: 13px; }
+.r-run .r-cost { flex-basis: 100%; color: var(--muted); font-size: 12.5px; }
 .r-run .r-error { flex-basis: 100%; color: var(--danger); font-size: 12.5px; overflow-wrap: anywhere; }
 /* On/off switch from a checkbox */
 input.switch { appearance: none; flex: 0 0 auto; width: 38px; height: 22px; margin: 0; border-radius: 11px; background: var(--line); position: relative; cursor: pointer; transition: background .15s; }
@@ -1350,7 +1778,7 @@ details summary { cursor: pointer; }
     #settings > .settings-bar .pane-close { display: none; }
     #settings > .dialog { height: auto; padding-top: 14px; padding-bottom: var(--tab-room); }
     .sidebar { border-right: 0; }
-    :root[data-platform="desktop"] .sidebar-resize { display: none; }
+    :root[data-platform="desktop"] .sidebar-resize, .sidebar-resize { display: none; }
     .chat { display: none; }
     .app.chat-open .sidebar { display: none; }
     .app.chat-open .chat { display: flex; }
@@ -1359,8 +1787,13 @@ details summary { cursor: pointer; }
     .app.swiping .sidebar, .app.swiping .chat { grid-area: 1 / 1; }
     .app.swiping .chat { position: relative; z-index: 1; box-shadow: -8px 0 24px rgba(0, 0, 0, .25); will-change: transform; }
     .back, #git-back { display: inline-flex; }
+    /* The tabs' own pages (status, the missions' overview, settings, notifications) are no pages on top of something:
+       no arrow back, the tab bar below them leads elsewhere. A mission, a bot's repos and a file keep theirs. */
+    #git-page[data-page="machines"] #git-back, #git-page[data-page="notices"] #git-back, #git-page[data-page="missions"][data-view="list"] #git-back,
+    #settings .page-back { display: none; }
     /* with the arrow the heads keep the padding of a chat's */
     .git-page > .bar, #settings > .settings-bar { padding-left: 12px; }
+    #settings > .settings-tabs, .git-page > .missions-tabs { padding: 0; }
     .bubble { max-width: 88%; }
     .answer { max-width: 92%; }
     .dialog.panel { max-width: none; }
@@ -1398,14 +1831,12 @@ details summary { cursor: pointer; }
 /* "Commit & push all" in the head of the list, below the summary */
 .menu-info button.git-button.git-all { margin: 6px 0 0; align-self: flex-start; }
 /* Close at the top right in the list of open changes; the heading makes room for it */
-.menu button.git-close { position: absolute; top: 6px; right: 6px; width: 32px; height: 32px; padding: 0; justify-content: center; border-radius: 50%; color: var(--muted); }
-.menu button.git-close svg { width: 18px; height: 18px; }
 .menu[data-view="git"] > .menu-info { padding-right: 40px; }
 /* Page of its own "Open changes" in the chat area: summary at the top, below it the repos over the full height */
 .git-page { background: var(--surface); }
 .git-page-content { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; padding: 4px 8px calc(12px + env(safe-area-inset-bottom)); }
 .git-page-content > .menu-info { font-size: 13.5px; padding: 10px 8px 12px; }
-.git-page .git-list { max-height: none; max-width: 760px; overflow: visible; }
+.git-page .git-list { max-height: none; max-width: none; overflow: visible; }
 .git-page button.git-button { background: none; font-family: inherit; cursor: pointer; }
 .git-page button.git-button:disabled { opacity: .55; cursor: default; }
 /* Backend with old code: hint with restart button above the repos */
@@ -1482,9 +1913,6 @@ kbd { font: 12px var(--mono); padding: 2px 6px; border: 1px solid var(--line); b
 .device-list .account-row-avatar { width: 32px; height: 32px; font-size: 13px; }
 .account-avatar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .account-avatar .avatar.large { width: 64px; height: 64px; font-size: 24px; }
-/* The open changes in the chat's header: like in the list, a little larger to tap */
-.bar .chat-git { padding: 4px 6px; font-size: 13px; }
-.bar .chat-git svg { width: 15px; height: 15px; }
 /* Dragging in the list: a chat over a folder's heading, a folder before or after another */
 .chat-list li.section.drop-target { background: color-mix(in srgb, var(--accent) 18%, transparent); }
 .chat-list li.section.drop-before { box-shadow: inset 0 2px 0 var(--accent); }
@@ -1494,8 +1922,13 @@ kbd { font: 12px var(--mono); padding: 2px 6px; border: 1px solid var(--line); b
 .machines-page .status-signin { max-width: none; margin: 0 0 16px; }
 
 /* ---------------------------------------------------------------- Mission Control (missions.js) */
-.git-page-content.missions-page { gap: 14px; padding: 14px 16px var(--tab-room); font-size: 13.5px; color: var(--muted); }
-.missions-page > * { max-width: 760px; width: 100%; }
+/* overflow-x hidden and min-width 0 everywhere: WebKit sizes a select to its longest option and a date field to its
+   own idea of a width, which would let the whole page scroll sideways on an iPhone */
+.git-page-content.missions-page { gap: 14px; padding: 14px 16px var(--tab-room); font-size: 13.5px; color: var(--muted); overflow-x: hidden; overflow-wrap: anywhere; }
+.missions-page > * { width: 100%; min-width: 0; }
+.missions-page input, .missions-page select, .missions-page textarea { min-width: 0; max-width: 100%; }
+.missions-page label > *, .mission-field > *, .mission-member-fields > *, .mission-rule > *, .two-columns > * { min-width: 0; }
+.missions-page select { text-overflow: ellipsis; }
 .missions-page h3 { margin: 0 0 2px; font-size: 14px; color: var(--text); }
 .missions-page p { margin: 0; }
 .missions-page strong { color: var(--text); }
@@ -1526,9 +1959,12 @@ kbd { font: 12px var(--mono); padding: 2px 6px; border: 1px solid var(--line); b
 .mission-status[data-status="waiting_approval"], .mission-status[data-status="paused"] { background: color-mix(in srgb, var(--warning) 26%, transparent); }
 .mission-status[data-status="blocked"], .mission-status[data-status="failed"], .mission-status[data-status="killed"] { background: var(--danger); color: #fff; }
 .mission-type { font-size: 12px; }
+.mission-hold { color: var(--text); font-size: 13px; padding: 6px 10px; border-radius: 8px; background: color-mix(in srgb, var(--warning) 12%, transparent); overflow-wrap: anywhere; }
+.mission-hold.critical { background: color-mix(in srgb, var(--danger) 12%, transparent); }
 .mission-goal { color: var(--text); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .mission-goal.full { display: block; }
-.mission-card .usage-bar, .mission-head .usage-bar, .mission-section .usage-bar { grid-template-columns: 76px 1fr auto; }
+.mission-card .usage-bar, .mission-head .usage-bar, .mission-section .usage-bar { grid-template-columns: 96px 1fr auto; }
+.missions-page h4 { margin: 4px 0 0; font-size: 13px; color: var(--text); }
 .mission-card-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 12.5px; }
 .mission-team-mini { display: flex; }
 .mission-team-mini .avatar + .avatar { margin-left: -6px; }
@@ -1607,10 +2043,110 @@ kbd { font: 12px var(--mono); padding: 2px 6px; border: 1px solid var(--line); b
 .mission-member-fields summary { cursor: pointer; font-size: 12.5px; }
 .mission-form .mission-lead { flex-direction: row; align-items: center; gap: 4px; font-size: 12px; white-space: nowrap; }
 .mission-rules-edit { display: flex; flex-direction: column; gap: 6px; }
+.mission-form label.mission-use-profile { flex-direction: row; align-items: center; gap: 8px; color: var(--text); }
+.mission-use-profile input { width: auto; }
+.mission-profile { display: flex; flex-direction: column; gap: 8px; }
+.mission-profile[hidden] { display: none; }
+.mission-vault label.check { flex-direction: row; align-items: center; gap: 8px; color: var(--text); }
+.mission-vault input[type=checkbox] { width: auto; }
 .mission-rule { display: grid; grid-template-columns: 1fr 2fr auto auto; gap: 6px; align-items: center; }
 .missions-page .round.small { width: 30px; height: 30px; font-size: 16px; }
 @media (max-width: 760px) {
+    /* 16 px like the dialogs' fields: iOS zooms the page in on a smaller field and leaves it pannable sideways */
+    .missions-page input:not([type=checkbox]):not([type=radio]), .missions-page select, .missions-page textarea { font-size: 16px; }
     .mission-rule { grid-template-columns: 1fr 1fr; }
     .mission-member-edit { grid-template-columns: auto 1fr; }
     .mission-kill { margin-left: 0; }
 }
+
+/* ---- The folder tree of a bot (files.js): head and tools stay, the tree scrolls */
+#files-panel { padding-top: 0; }
+/* the path as the heading: long ones break anywhere instead of widening the panel */
+.panel-head h2.files-folder { font-size: 13px; font-weight: 400; line-height: 1.35; color: var(--muted); word-break: break-all; }
+/* The bar of buttons at the bottom of a panel (side.js setPanelFoot): stays in view while the panel scrolls; the panel
+   gives up its bottom padding for it, or it would float above the edge */
+.dialog.panel:has(> .panel-foot) { padding-bottom: 0; }
+.panel-foot { position: sticky; bottom: 0; z-index: 2; margin-top: auto; display: flex; flex-wrap: nowrap; gap: 6px; padding: 10px 0 calc(10px + env(safe-area-inset-bottom)); background: var(--surface); border-top: 1px solid var(--line); }
+/* always one row: the buttons share it, a label too long for its share is cut (wish of the user, 2026-11-29) */
+.panel-foot .btn { flex: 1 1 auto; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 4px; padding: 5px 8px; font-size: 13px; overflow: hidden; white-space: nowrap; }
+/* each an icon and a short label; the label is cut, the icon stays */
+.panel-foot .btn svg { width: 15px; height: 15px; flex: 0 0 auto; }
+.panel-foot .btn span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tree, .tree ul { list-style: none; margin: 0; padding: 0; }
+.tree ul { padding-left: 16px; }
+.tree-line { display: flex; align-items: center; }
+.tree-row {
+    flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 7px 8px; min-height: 36px;
+    border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.tree-row:hover { background: var(--hover); }
+.tree li.selected > .tree-line > .tree-row { background: var(--hover); font-weight: 600; }
+.tree li.open > .tree-line > .tree-row .tree-name { font-weight: 600; color: var(--accent); }
+.tree-row svg { width: 18px; height: 18px; flex: none; color: var(--muted); }
+.tree-row svg.tree-chevron { width: 14px; height: 14px; }
+.tree li[aria-expanded="true"] > .tree-line > .tree-row .tree-chevron { transform: rotate(90deg); }
+.tree-row[data-kind="file"] .tree-chevron { visibility: hidden; }
+.tree-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tree-size { font-size: 12px; color: var(--muted); }
+.tree-more { width: 32px; height: 32px; opacity: 0; }
+.tree-line:hover .tree-more, .tree-line:focus-within .tree-more { opacity: 1; }
+@media (hover: none) { .tree-more { opacity: 1; } }
+.tree-note { margin: 0; padding: 6px 8px 6px 36px; font-size: 13px; color: var(--muted); }
+.tree-note.error { color: var(--danger); }
+/* The row menu of the tree opens over the side panel (an overlay at z-index 20) */
+#row-menu { z-index: 25; }
+/* ---- The file page: actions under the head, the text field or the rendered Markdown fills the rest */
+.git-page-content.file-page { padding: 0; overflow: hidden; }
+/* on wide screens the other pages are left through the tabs; a file goes back to its chat */
+#git-page[data-page="file"] #git-back { display: inline-flex; }
+.file-actions { display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+.file-actions .spacer { flex: 1; }
+.file-actions .btn { padding: 5px 10px; font-size: 13px; }
+.file-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+#file-editor {
+    flex: 1; min-height: 0; width: 100%; resize: none; border: 0; outline: none; padding: 10px 12px; margin: 0; border-radius: 0;
+    font: 13px/1.5 var(--mono); background: var(--surface); color: var(--text); tab-size: 4; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+#file-editor[readonly] { color: var(--muted); }
+.bubble.doc-body.file-rendered { max-width: none; width: 100%; box-shadow: none; background: none; padding: 10px 16px calc(16px + env(safe-area-inset-bottom)); overflow-y: auto; flex: 1; min-height: 0; border-radius: 0; }
+#file-image { max-width: 100%; max-height: 100%; object-fit: contain; margin: auto; }
+.file-notice { padding: 24px 16px; color: var(--muted); text-align: center; }
+.file-notice.error { color: var(--danger); }
+.file-body .autosave-line { margin: 0; padding: 4px 12px; text-align: right; font-size: 12px; }
+.file-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); font-size: 13px; }
+.file-foot.conflict { color: var(--warning); }
+.file-foot.error { color: var(--danger); }
+.file-foot .btn { padding: 4px 10px; font-size: 13px; }
+/* The chat's head holds gear and folder next to the badges: the name keeps room, the model badge gives way first */
+.pane > .bar > .title-button { min-width: 72px; }
+/* the menu button for the column only on the phone */
+.pane > .bar > .round.chat-menu { display: none; }
+@media (max-width: 760px) {
+    /* the phone's head: search and one menu button for the column, its badge counts what waits there (wish of the
+       user, 2026-11-30); read and unread go by the list's dot there */
+    .pane > .bar > .round.chat-menu:not([hidden]) { display: inline-flex; width: 34px; height: 34px; }
+    .pane > .bar > .round.chat-menu svg { width: 20px; height: 20px; }
+    .pane > .bar > .round.chat-menu .badge { top: -2px; right: -3px; }
+    .pane > .bar > .round:is(.chat-files, .chat-todos, .chat-git, .chat-explain, .chat-read) { display: none; }
+}
+@media (max-width: 760px) {
+    /* the gear gives way to the name: a tap on the title opens the same page */
+    .pane > .bar > .round.chat-settings { display: none; }
+    .pane > .bar > .round.chat-files { width: 34px; height: 34px; }
+    .pane > .bar > .round.chat-files svg { width: 20px; height: 20px; }
+}
+/* Install from a package (packages.js): the package's texts as plain text, sections like the settings' blocks */
+.pkg-head { display: flex; gap: 14px; align-items: flex-start; }
+.pkg-head .avatar img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+.pkg-who { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.pkg-who .hint { margin: 0; }
+.pkg-warning { border-left: 3px solid var(--warning); padding: 6px 10px; font-size: 13.5px; }
+.pkg-section { margin-top: 14px; }
+.pkg-section h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted, inherit); margin: 0 0 6px; }
+.pkg-section p { margin: 4px 0; }
+.pkg-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13.5px; max-height: 14em; overflow: auto; }
+.pkg-section .mono, .pkg-section code { font-family: ui-monospace, monospace; font-size: 12.5px; overflow-wrap: anywhere; }
+.pkg-section details summary { cursor: pointer; overflow-wrap: anywhere; }
+.pkg-secret { margin-bottom: 10px; }
+#package-errors:empty { display: none; }
+#editor-from-package { align-self: flex-start; }

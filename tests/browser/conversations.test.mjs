@@ -7,27 +7,38 @@ export default async function ({ start, check }) {
         history: { 'skool~aa11': [{ id: 'h1', role: 'user', from: 'me', text: 'Please prepare the release', ts: '2026-10-08T05:00:00Z', readAt: '2026-10-08T05:00:00Z' }] },
         onSend: async (f, push, z) => {
             if (f.type !== 'conversation_new') return;
+            // the machine takes a moment: the app shows the new tab before
+            await new Promise((r) => setTimeout(r, 400));
             z.bots[0].conversations.push({ id: 'bb22', title: '', createdAt: '' });
             await push({ type: 'bots', machine: 'desk', bots: z.bots, groups: [], states: {}, activity: {}, activeChats: {}, approvals: [] });
             await push({ type: 'conversation_created', chatId: 'skool~bb22' });
         },
     });
     const p = h.page;
-    const list = () => p.evaluate(() => [...document.querySelectorAll('#chat-list li:not(.section)')].map((l) => (l.classList.contains('sub') ? '↳' : '') + l.querySelector('.name').firstChild.textContent.trim()));
-    const head = () => p.evaluate(() => `${document.querySelector('[data-el=chat-name]').textContent} / ${document.querySelector('[data-el=chat-sub]').textContent}`);
+    const list = () => p.evaluate(() => [...document.querySelectorAll('#chat-list li:not(.section):not(.list-new)')].map((l) => (l.classList.contains('sub') ? '↳' : '') + l.querySelector('.name').firstChild.textContent.trim()));
+    // the head names the bot in every chat of it; the open conversation is the marked tab below it
+    const head = () => p.evaluate(() => `${document.querySelector('.pane:not([hidden]) .conv-tab.on')?.textContent || ''} / ${document.querySelector('[data-el=chat-name]').textContent} / ${document.querySelector('[data-el=chat-sub]').textContent}`);
     check('conversation indented below its bot', (await list()).join('|') === 'Skool Sven|↳Webstore release|Cloud Carlo', await list());
     await p.locator('#chat-list li.sub').first().click();
     await h.wait(300);
-    check('header shows title and bot', (await head()).startsWith('Webstore release / Skool Sven'), await head());
+    check('the head names the bot and its role, the tab the conversation', (await head()).startsWith('Webstore release / Skool Sven · Test / '), await head());
     await p.click('[data-el=chat-title]');
     await h.wait(200);
     const top = (await p.locator('#info-actions > button').allTextContents()).slice(0, 2);
-    check('the conversation\'s page: "New conversation", then "Rename conversation" at the top of the entries below the switches', JSON.stringify(top) === '["New conversation","Rename conversation"]', top);
+    check('the conversation\'s page: "Rename chat" at the top of the entries below the switches, no "New chat"', JSON.stringify(top) === '["Rename chat","To the main chat of Skool Sven"]', top);
     const items = await p.locator('#info-switches button, #info-actions button').allTextContents();
-    check('the conversation\'s page: its title and entries', (await p.locator('#info-switches .menu-info strong').first().textContent()) === 'Webstore release' && ['To the main chat of Skool Sven', 'Archive', 'Delete permanently'].every((x) => items.includes(x)), items);
-    await p.click('#info-actions button[data-action="conversation_new"]');
-    await h.wait(300);
-    check('new conversation created and opened, the page left', (await head()).startsWith('New conversation') && await p.isHidden('#info'), await head());
+    check('the conversation\'s page: its title and entries', (await p.locator('#info-switches .menu-info strong').first().textContent()) === 'Webstore release' && ['To the main chat of Skool Sven', 'Rename chat'].every((x) => items.includes(x)), items);
+    // a new chat with the "+" of the tabs (the page has no entry for it any more)
+    await p.evaluate(() => closeDialog(document.getElementById('info')));
+    await p.click('.pane:not([hidden]) .conv-tab.conv-new');
+    await h.wait(100);
+    check('a new conversation shows its tab at once, marked, before the machine made it', await p.evaluate(() => {
+        const k = document.querySelector('.pane:not([hidden]) .conv-tab.pending');
+        return !!k && k.classList.contains('on') && k.textContent === 'New chat …' && document.querySelector('.pane:not([hidden]) .conv-new').disabled;
+    }));
+    await h.wait(600);
+    check('made: the waiting tab gives way to the conversation', !(await p.$('.pane:not([hidden]) .conv-tab.pending')));
+    check('new conversation created and opened, the page left', (await head()).startsWith('New chat') && await p.isHidden('#info'), await head());
     check('request to the bot\'s machine', h.sent.some((f) => f.type === 'conversation_new' && f.botId === 'skool' && f.machine === 'desk'));
     await h.push({ type: 'state', machine: 'desk', botId: 'skool~bb22', state: 'thinking', chatId: 'skool~bb22', activity: 'Bash: npm test' });
     await h.wait(150);
@@ -57,6 +68,16 @@ export default async function ({ start, check }) {
     await h.wait(100);
     check('expanded again', (await list()).filter((x) => x.startsWith('↳')).length === 2 && await p.evaluate(() => localStorage.getItem('openfolk-collapsed') === '[]'), await list());
 
+    // the button in the list's head folds every bot's conversations at once and unfolds them again
+    const foldAll = p.locator('#btn-fold');
+    check('fold-all button visible while a bot has conversations', await foldAll.isVisible());
+    await foldAll.click();
+    await h.wait(100);
+    check('fold all: conversations hidden', (await list()).filter((x) => x.startsWith('↳')).length === 0 && await p.evaluate(() => localStorage.getItem('openfolk-collapsed') === '["skool"]'), await list());
+    await foldAll.click();
+    await h.wait(100);
+    check('unfold all: conversations back', (await list()).filter((x) => x.startsWith('↳')).length === 2, await list());
+
     // swipe a conversation to the left: grey strip, releasing puts it into the archive without asking
     const row = () => p.evaluate(() => { const r = [...document.querySelectorAll('#chat-list li.sub')].find((l) => l.textContent.includes('Webstore release')).getBoundingClientRect(); return { x: r.x, y: r.y + r.height / 2, w: r.width }; });
     const requests = (type) => h.sent.filter((f) => f.type === type);
@@ -67,7 +88,7 @@ export default async function ({ start, check }) {
         await h.wait(20);
     }
     const strip = await p.evaluate(() => { const s = document.querySelector('.swipe-favorite'); return s ? `${s.textContent}${s.classList.contains('swipe-archive') && s.classList.contains('ready') ? ' (ready)' : ''}` : ''; });
-    check('strip "Archive" appears', strip === '🗄 Archive (ready)', strip);
+    check('strip "Close" appears', strip === '🗄 Close (ready)', strip);
     let question = '';
     await onceDialog(p, (d) => { question = d.message(); d.dismiss(); });
     await h.cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
@@ -77,29 +98,28 @@ export default async function ({ start, check }) {
     check('nothing deleted, no favorite', requests('conversation_delete').length === 0 && requests('favorite').length === 0);
     check('row gone from the overview, chat stays closed', !(await list()).includes('↳Webstore release') && await p.evaluate(() => !document.getElementById('app').classList.contains('chat-open')), await list());
     check('collapse button counts only the remaining ones', (await p.locator('#chat-list .collapse').textContent()) === '1');
+    // a bot list sent before the archiving reached the machine: the conversation does not pop up again
+    await h.push({ type: 'bots', machine: 'desk', bots: [bot('skool', 'Skool Sven', { conversations: [{ id: 'aa11', title: 'Webstore release', createdAt: '' }, { id: 'bb22', title: '', createdAt: '' }] }), bot('cloud', 'Cloud Carlo')], groups: [], states: {}, activity: {}, activeChats: {}, approvals: [] });
+    await h.wait(150);
+    check('an older bot list does not bring the archived conversation back', !(await list()).includes('↳Webstore release'), await list());
 
-    // bring it back via the bot's page
+    // bring it back via the tab "Chats" of the bot's page (wish of the user, 2026-11-30: no entry in the menu any more)
     await p.locator('#chat-list li[data-chat="skool"]').click();
     await h.wait(300);
     await p.click('[data-el=chat-title]');
     await h.wait(200);
-    check('the bot\'s page shows an entry for the archive, not the list', (await p.locator('#info-actions [data-action="archive"]').textContent()).trim() === 'Archive (1)'
-        && !(await p.locator('#info-actions button', { hasText: 'Webstore release' }).count()));
-    await p.click('#info-actions [data-action="archive"]');
+    check('the bot page has no entry for the earlier chats any more', (await p.locator('#info-actions [data-action="archive"]').count()) === 0);
+    await p.click('#side-tabs [data-side="chats"]');
     await h.wait(200);
-    const inArchive = await p.locator('#archive-list button').allTextContents();
-    check('the entry opens the archive page, the bot\'s page left', await p.isVisible('#archive') && await p.isHidden('#info') && inArchive.length === 1 && inArchive[0].startsWith('Webstore release'), inArchive);
-    await p.click('#archive [data-page-back]');
-    await h.wait(200);
-    check('back closes the archive page', await p.isHidden('#archive'));
-    await p.click('[data-el=chat-title]');
-    await h.wait(200);
-    await p.click('#info-actions [data-action="archive"]');
-    await h.wait(200);
-    await p.locator('#archive-list button', { hasText: 'Webstore release' }).click();
+    const rows = await p.locator('#chats-list .chats-open').allTextContents();
+    check('the tab "Chats" lists the main chat and the open one, then the closed one with its date', await p.isVisible('#chats') && await p.isHidden('#info')
+        && rows.length === 3 && rows[0] === 'Main chat' && rows[1] === 'New chat' && rows[2].startsWith('Webstore release')
+        && (await p.locator('#chats-list .chats-section').textContent()) === 'Closed (1)', rows);
+    check('… and "New chat" at its bottom', (await p.locator('#chats .panel-foot button').textContent()) === 'New chat');
+    await p.locator('#chats-list .chats-open.closed', { hasText: 'Webstore release' }).click();
     await h.wait(300);
     const b = requests('conversation_archive');
-    check('tapping brings it back, opens it and leaves the page', b.length === 2 && b[1].on === false && (await head()).startsWith('Webstore release') && await p.isHidden('#info') && await p.isHidden('#archive'), await head());
+    check('tapping brings it back, opens it and leaves the panel', b.length === 2 && b[1].on === false && (await head()).startsWith('Webstore release') && await p.isHidden('#chats'), await head());
     await p.click('[data-el=btn-back]');
     await h.wait(300);
     check('in the overview again', (await list()).includes('↳Webstore release'), await list());
@@ -107,15 +127,15 @@ export default async function ({ start, check }) {
     // rename with a long press (with the mouse: right click), only for conversations
     const rowItems = () => p.locator('#row-menu button').allTextContents();
     await p.locator('#chat-list li[data-chat="skool"]').click({ button: 'right' });
-    check('bot row: no rename, but edit the bot', !(await rowItems()).includes('Rename conversation') && (await rowItems()).includes('Edit bot'), await rowItems());
+    check('bot row: no rename, but edit the bot', !(await rowItems()).includes('Rename chat') && (await rowItems()).includes('Edit bot'), await rowItems());
     await p.locator('#row-menu button', { hasText: 'Edit bot' }).click();
     await h.wait(200);
-    check('"Edit bot" opens the editor with the bot', await p.isVisible('#editor') && (await p.inputValue('#editor-name')) === 'Skool Sven', await p.inputValue('#editor-name'));
-    await p.click('#editor [data-page-back]');
+    check('"Edit bot" opens the bot page with its settings', await p.isVisible('#info-edit #editor-name') && (await p.inputValue('#editor-name')) === 'Skool Sven', await p.inputValue('#editor-name'));
+    await p.click('#info .panel-top [data-page-back]');
     await h.wait(200);
     await p.locator('#chat-list li[data-chat="skool~aa11"]').click({ button: 'right' });
-    check('conversation: rename and edit the bot offered', (await rowItems()).includes('Rename conversation') && (await rowItems()).includes('Edit bot'), await rowItems());
-    await p.locator('#row-menu button', { hasText: 'Rename conversation' }).click();
+    check('conversation: rename and edit the bot offered', (await rowItems()).includes('Rename chat') && (await rowItems()).includes('Edit bot'), await rowItems());
+    await p.locator('#row-menu button', { hasText: 'Rename chat' }).click();
     await h.wait(100);
     const field = await p.evaluate(() => {
         const f = document.getElementById('text-input');
@@ -130,9 +150,23 @@ export default async function ({ start, check }) {
     check('the overview shows the new title right away, menu and dialog closed', (await list()).includes('↳Release 3.2')
         && await p.evaluate(() => document.getElementById('row-menu').hidden && document.getElementById('text-dialog').hidden), await list());
     await p.locator('#chat-list li[data-chat="skool~aa11"]').click({ button: 'right' });
-    await p.locator('#row-menu button', { hasText: 'Rename conversation' }).click();
-    await p.keyboard.type('Discarded');
+    await p.locator('#row-menu button', { hasText: 'Rename chat' }).click();
+    check('renaming: no Save button, it saves by itself', !(await p.isVisible('#text-submit')));
+    await p.keyboard.type('Kept');
     await p.keyboard.press('Escape');
     await h.wait(100);
-    check('Escape cancels, nothing sent', requests('conversation_rename').length === 1 && await p.evaluate(() => document.getElementById('text-dialog').hidden));
+    check('closing right after typing saves the new name', requests('conversation_rename').length === 2 && requests('conversation_rename').at(-1).title === 'Kept' && await p.evaluate(() => document.getElementById('text-dialog').hidden), requests('conversation_rename').at(-1));
+
+    // the x of a conversation's tab closes it to the archive; the main chat has none
+    await h.openChat('Skool Sven');
+    await h.wait(200);
+    check('the tab of every conversation has an x, the main chat none', await p.evaluate(() => {
+        const tabs = [...document.querySelectorAll('.pane:not([hidden]) .conv-tab[data-chat]')];
+        return tabs.length > 1 && !tabs[0].querySelector('.conv-close') && tabs.slice(1).every((k) => k.querySelector('.conv-close'));
+    }));
+    // on the phone the x is hidden (the tab's long press closes it there); its click is what is tested here
+    await p.$eval('.pane:not([hidden]) .conv-tab[data-chat="skool~bb22"] .conv-close', (x) => /** @type {HTMLElement} */ (x).click());
+    await h.wait(200);
+    const byX = requests('conversation_archive').at(-1);
+    check('the x archives the conversation, its tab goes', byX && byX.chatId === 'skool~bb22' && byX.on === true && !(await p.$('.pane:not([hidden]) .conv-tab[data-chat="skool~bb22"]')), byX);
 }

@@ -137,14 +137,21 @@ npm run build            # Windows: dist/OpenFolk-Setup-0.1.0.exe (NSIS one-clic
                          # admin rights once and installs for all users in C:\Program Files\OpenFolk, then starts)
 npm run build:portable   # Windows: a single EXE without installation
 npm run desktop:install  # Windows, from the repository root: build and install over the installed app, to try
-                         # the current state before a release (--no-build installs the last build again)
+                         # the current state before a release; quits a running app first (OpenFolk.exe --quit,
+                         # as from the tray) and waits as long as a bot works; only in a terminal of your own
+                         # (it refuses Windows session 0, where OpenFolk's terminal tab and its bots run);
+                         # --now ends it at once, --no-build installs the last build again. With the same version
+                         # installed it builds only the app folder and copies the changed files over it (robocopy,
+                         # one admin prompt, about half a minute); --installer builds and runs the full installer
 npm run build:linux      # Linux: dist/OpenFolk-0.1.0-x86_64.AppImage and dist/OpenFolk-0.1.0-amd64.deb
 npm run build:mac        # macOS: dist/OpenFolk-0.1.0-arm64.dmg and .zip on Apple Silicon, -x64.dmg on an Intel Mac
 ```
 
 Every build first runs `npm run bundle` (`../scripts/desktop-bundle.mjs`): backend, relay and web app as sources
-plus their production dependencies go to `build/openfolk` (about 300 MB, most of it the Claude Code binary) and from
-there to `resources/openfolk` in the app. Codex and Copilot stay out. npm installs the Claude Code binary of the
+plus their production dependencies go to `build/openfolk` (about 600 MB, most of it the Claude Code and OpenCode
+binaries) and from there to `resources/openfolk` in the app. Codex and Copilot stay out; of OpenCode only the variant
+the backend starts stays. While the lockfile and the manifests are unchanged, the next bundle keeps the dependencies
+(`--clean` installs them afresh). npm installs the Claude Code binary of the
 system it runs on, so each app is built on its own system: Windows on Windows, Linux on Linux (or WSL with WSLg),
 the Mac app on a Mac. Electron's own Node runs the backend; `backend.js` starts it, restarts it after a restart
 request and stops it on quit. A built app is checked with `node ../scripts/desktop-smoke.mjs --exe <app>`, e.g.

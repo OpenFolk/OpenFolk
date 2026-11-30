@@ -80,6 +80,10 @@ must expire, and the desktop has already shown the request. Whether a subscripti
 per device, so it lives with the subscription too and syncs with it, newer traits winning (`traitsAt`). Old clients
 send neither and keep getting their notifications at once.
 
+Every push also becomes an entry of the panel "Notifications" (`notifications.ts`), written before the decision who
+gets the push: a held-back push is exactly the case where the panel matters. The kind's setting "off" and a muted chat
+make none, so one setting governs both. The entry keeps the relative link, not the one with `relay=` and `account=`.
+
 The link of an app notification carries `account=` for an account other than main and `relay=` with the web app's
 address (`APP_URL`, otherwise the relay's own), because one app can be signed in to several accounts and relays; the
 tag gets both in front, so the same chat id elsewhere does not replace the notification. A browser's push stays

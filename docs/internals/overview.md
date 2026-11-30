@@ -119,7 +119,9 @@ refuses to move from the app.
 
 The same backend runs on every machine; bots exist once. Configuration (bots, groups, routines, knowledge,
 settings, push subscriptions) is synced between backends through the relay as peer data, newest wins per record
-(`local/src/sync.ts`). History is per chat and travels when a bot switches machines. Sessions are per machine;
+(`local/src/sync.ts`). Not the knowledge of the scope "folder": it lies in the working folder
+(`.openfolk/knowledge/`), where git carries it like the rest of the repository; two backends syncing it as well would
+fight with every pull. History is per chat and travels when a bot switches machines. Sessions are per machine;
 switching moves them with their context (`session-transfer.ts`), from the bot's old folder into its folder on the
 new machine.
 

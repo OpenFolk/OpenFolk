@@ -29,7 +29,8 @@ m.updateAgents(['workstation']);
 // No bot behind the chats: the message stops after closing the cards, before a session would start. The command only
 // has to ask in "risky" (git push does; deleting inside the folder, which lies in the temp folder here, no longer does)
 const session = (id: string) => ({ bot: { id, name: id, approval: 'risky', folder: root.replace(/\\/g, '/') }, state: 'thinking', setState() {} });
-const ask = (chatId: string) => m.approval(session(chatId.replace(/^g:/, '')), { chatId }, 'Bash', { command: 'git push origin main' }, new AbortController().signal);
+// A turn of the user (`from` decides whether a mission's autonomy replaces the bot's approval level)
+const ask = (chatId: string) => m.approval(session(chatId.replace(/^g:/, '')), { chatId, from: 'me' }, 'Bash', { command: 'git push origin main' }, new AbortController().signal);
 const settled = (p: Promise<Result>) => Promise.race([p, new Promise<null>((r) => setTimeout(() => r(null), 200))]);
 
 // ---- a new message in the same chat

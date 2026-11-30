@@ -14,8 +14,11 @@ import { loadRoutines, saveRoutines } from './routines.ts';
 import { applySeen, loadSeen } from './seen.ts';
 import { keysForSync, loadSettings, mergeApiKeys, mergeSettings } from './settings.ts';
 import { saveTombstones, tombstones } from './store.ts';
+import { loadTodos, saveTodos } from './todos.ts';
+import { loadNotifications, saveNotifications } from './notifications.ts';
+import { loadOrders, loadTargets, saveOrders, saveTargets } from './hosting.ts';
 import { mergeVault, vaultForSync } from './vault.ts';
-import { botIdOf, isPerson, personOf, type Bot, type Category, type Group, type KnowledgeLocation, type Mission, type Routine, type Snapshot } from '../../shared/protocol.ts';
+import { botIdOf, isPerson, personOf, type Bot, type Category, type Group, type KnowledgeLocation, type Mission, type HostingOrder, type HostingTarget, type Routine, type Snapshot, type Todo, type AppNotification } from '../../shared/protocol.ts';
 
 /** This many entries per chat go along with the first sync. */
 const HISTORY_PER_CHAT = 300;
@@ -35,6 +38,10 @@ export function snapshot(withHistory: boolean): Snapshot {
         pinned: loadPinned(),
         seen: loadSeen(),
         personChats: loadPersonChats(),
+        todos: loadTodos(),
+        notifications: loadNotifications(),
+        hosting: loadTargets(),
+        hostingOrders: loadOrders(),
         vault: vaultForSync(),
         missions: loadMissions(),
     };
@@ -74,6 +81,12 @@ export interface MergeResult {
     personChats: boolean;
     /** vault entries taken over from the other machine (the sessions get a new environment) */
     vault: boolean;
+    /** points "for you to do" taken over from the other machine */
+    todos: boolean;
+    /** notifications (new ones or newer reads) taken over from the other machine */
+    notifications: boolean;
+    /** hosting targets or their orders taken over from the other machine */
+    hosting: boolean;
     /** missions taken over from the other machine */
     missions: boolean;
 }
@@ -112,7 +125,7 @@ export function merge(incoming: Snapshot): MergeResult {
     const s = migrateSnapshot(incoming);
     const result: MergeResult = {
         config: false, botsChanged: [], botsMoved: [], botsDeleted: [], chatsDeleted: [], knowledge: [], history: [], mainCleared: [], pushSettings: false, settings: false, pinned: false, seen: false, personChats: false,
-        vault: false, missions: false,
+        vault: false, missions: false, todos: false, notifications: false, hosting: false,
     };
 
     // Unite tombstones (the later one wins)
@@ -171,6 +184,30 @@ export function merge(incoming: Snapshot): MergeResult {
     if (categories.changed.length || categories.removed.length) {
         saveCategories(categories.list);
         result.config = true;
+    }
+
+    const hosting = mergeById<HostingTarget>(loadTargets(), s.hosting ?? [], 'hosting', dead);
+    if (hosting.changed.length || hosting.removed.length) {
+        saveTargets(hosting.list);
+        result.hosting = true;
+    }
+    const orders = mergeById<HostingOrder>(loadOrders(), s.hostingOrders ?? [], 'hosting-order', dead);
+    if (orders.changed.length || orders.removed.length) {
+        saveOrders(orders.list);
+        result.hosting = true;
+    }
+
+    const todos = mergeById<Todo>(loadTodos(), s.todos ?? [], 'todo', dead);
+    if (todos.changed.length || todos.removed.length) {
+        saveTodos(todos.list);
+        result.todos = true;
+    }
+
+    // No tombstones: their age removes them on every machine alike
+    const notifications = mergeById<AppNotification>(loadNotifications(), (s.notifications ?? []).filter((x) => x && typeof x.ts === 'string'), 'notification', {});
+    if (notifications.changed.length) {
+        saveNotifications(notifications.list);
+        result.notifications = true;
     }
 
     const routines = mergeById<Routine>(loadRoutines(), s.routines ?? [], 'routine', dead);

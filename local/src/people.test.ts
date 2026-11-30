@@ -151,7 +151,8 @@ check('read_history refuses a person chat', inAccount('main', () => readHistoryT
 // Hand-over from a support bot of the customer account to Marco
 const support = inAccount('kunde', () => saveBot({ id: 'support', name: 'Support', role: '', folder: dir, model: 'default', tone: '', avatar: '', approval: 'never', machine: '', contact: 'main' }));
 const plain = inAccount('kunde', () => saveBot({ id: 'plain', name: 'Plain', role: '', folder: dir, model: 'default', tone: '', avatar: '', approval: 'never', machine: '' }));
-const names = (bot: typeof support) => botTools({ bot, currentTurn: null, key: bot.id } as never, {} as never).map((x) => x.name);
+// a session builds its tools inside its account (the settings decide e.g. the explain mode), so does the test
+const names = (bot: typeof support) => inAccount('kunde', () => botTools({ bot, currentTurn: null, key: bot.id } as never, {} as never)).map((x) => x.name);
 check('hand_over only for a bot with a contact', names(support).includes('hand_over') && !names(plain).includes('hand_over'));
 check('the contact is stored with the bot', support.contact === 'main');
 const host = (managers.kunde as unknown as { toolHost: { handOver: (s: unknown, summary: string) => { content: { text: string }[]; isError: boolean } } }).toolHost;

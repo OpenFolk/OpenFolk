@@ -1,4 +1,4 @@
-// Search in a chat: "Search in chat" on the bot's page, counter, ▲ older / ▼ newer hit, older ones are loaded on demand.
+// Search in a chat: the search button in the chat's head, counter, ▲ older / ▼ newer hit, older ones are loaded on demand.
 const all = Array.from({ length: 40 }, (_, i) => ({
     id: 'e' + i, role: i % 2 ? 'assistant' : 'user', from: 'me', botId: 'pdf', readAt: '2026-10-08T04:00:00Z',
     text: i === 2 ? 'First deploy to Coolify.' : i === 35 ? 'Second deploy, this time with tests.' : `Message ${i} `.repeat(6),
@@ -25,10 +25,12 @@ export default async function ({ start, check }) {
     await h.openChat('PDF');
     await p.click('[data-el=chat-title]');
     await h.wait(200);
-    check('"Search in chat" on the bot\'s page', (await p.locator('#info-actions button[data-action="search"]').textContent()) === 'Search in chat');
-    await p.click('#info-actions button[data-action="search"]');
+    check('the search button in the chat\'s head, not on the bot\'s page', await p.isVisible('.pane:not([hidden]) [data-el=chat-find]') && !(await p.$('#info-actions button[data-action="search"]')));
+    await p.click('#info [data-page-back]');
+    await h.wait(200);
+    await p.click('.pane:not([hidden]) [data-el=chat-find]');
     await h.wait(100);
-    check('the page closes, search bar open and focused', await p.isHidden('#info') && await p.evaluate(() => !document.querySelector('[data-el=chat-search]').hidden && document.activeElement.dataset.el === 'cs-text'));
+    check('the search bar opens, focused',  await p.evaluate(() => !document.querySelector('[data-el=chat-search]').hidden && document.activeElement.dataset.el === 'cs-text'));
     await p.type('[data-el=cs-text]', 'Deploy');
     await h.wait(500);
     const request = h.sent.find((f) => f.type === 'search');

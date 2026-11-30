@@ -1,0 +1,29 @@
+// The hosting skills ship with OpenFolk (local/skills/hosting/<skill>/SKILL.md + scripts) and are copied into the cloud
+// agent's folder under .claude/skills/<skill>/, where Claude Code finds them and the other engines read them by the
+// path the system prompt names. Copied anew whenever a bot is made the cloud agent, so an update of OpenFolk reaches it.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { REPO } from './restart.ts';
+
+export const SKILLS_DIR = path.join(REPO, 'local', 'skills', 'hosting');
+
+/** The skills shipped: the folders with a SKILL.md. */
+export function shippedSkills(dir = SKILLS_DIR): string[] {
+    try {
+        return fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory() && fs.existsSync(path.join(dir, e.name, 'SKILL.md'))).map((e) => e.name).sort();
+    } catch {
+        return [];
+    }
+}
+
+/** Copies every shipped skill into the bot's folder; returns their names. Existing files are replaced, others kept. */
+export function installHostingSkills(folder: string, dir = SKILLS_DIR): string[] {
+    const names = shippedSkills(dir);
+    for (const name of names) {
+        const to = path.join(folder, '.claude', 'skills', name);
+        fs.mkdirSync(to, { recursive: true });
+        for (const f of fs.readdirSync(path.join(dir, name))) fs.copyFileSync(path.join(dir, name, f), path.join(to, f));
+    }
+    return names;
+}

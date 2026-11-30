@@ -5,12 +5,268 @@ and the project uses [Semantic Versioning](https://semver.org/) once it leaves 0
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-11-30
+
+### License
+
+- **OpenFolk changes its license from MIT to the GNU Affero General Public License, version 3 (AGPL-3.0-only),
+  starting with this version.** Every version up to and including 0.8.x stays under the MIT License for good.
+  What stays allowed: running OpenFolk yourself, in your company and for your customers, setting it up and hosting it
+  for others, changing it and passing it on, also for money. What is new: whoever passes on a changed version, or
+  runs a changed version as a service for others, offers them the source of that version under the same license;
+  hosting for others stays allowed, also changed.
+  [LICENSING.md](https://github.com/OpenFolk/OpenFolk/blob/main/LICENSING.md) says how we read the license: separate
+  works that only use OpenFolk's interfaces (agent packages, skills, MCP servers, programs talking to it from outside)
+  and whatever your bots produce are not regarded as covered; an additional permission allows combining OpenFolk
+  with the Claude Agent SDK and the GitHub Copilot CLI. Other license terms are available on request. The name
+  "OpenFolk" and its logo belong to Flowdesk GmbH and are not licensed with the code.
+- **The agent package format is Apache-2.0** and lives in a repository of its own (specification, JSON Schema,
+  validator), independent of OpenFolk's license: anyone may build, check and publish packages, free or paid, under
+  the license they choose.
+- **Contributions come in under a contributor agreement** ([CLA.md](https://github.com/OpenFolk/OpenFolk/blob/main/CLA.md)): you keep your copyright and allow
+  Flowdesk GmbH to license your contribution under other terms as well; Flowdesk commits to keep it publicly
+  available with its source. A check on every pull request asks for it once. Contributions made before under MIT are
+  named in [NOTICE](https://github.com/OpenFolk/OpenFolk/blob/main/NOTICE) and stay available under MIT.
+
 ### Added
+- **The vault of a folder is its `.env`.** A tab "Vault" in the column next to the chat (admins only) and Settings ›
+  Vault, which lists every bot folder, show the variables of
+  the folder's `.env` as the machine reads them now and write every change into the file at once, so the two never
+  differ. The first variable creates the file (in a git repository after putting `.env` into the `.gitignore`). The
+  bots in the folder get its variables as environment variables, the secret ones are blacked out from the chats, and
+  `vault_add` writes there with `place: "folder"`. A secret is write-only in the app, a host stays readable; which is
+  which follows the name and can be switched. New frames `vault_folder`, `vault_folder_save`, `vault_folder_delete`.
+- The folder tree lists a `.env` or key file by its name, marked "credentials"; a tap does not open it. The `.env` of
+  the bot's folder opens the folder's vault, any other points to Settings › Vault. The content of a key file never
+  leaves the machine (new optional field `FileEntry.secret`).
+- The own answer to a bot's question can be spoken: a microphone next to the field records like the composer's, a
+  second tap ends it, and the machine's transcript goes into the field.
+- A tab "Chats" first in the column next to the chat: the bot's main chat and further chats (with the dots for running
+  and unread), then the closed ones with their date; a tap opens one or brings a closed one back, an × closes one,
+  "New chat" at the bottom starts one. It replaces the entry "Earlier conversations" and its page on the bot's page.
+- "Restart now": while a requested backend restart waits, the hint names what holds it up (the bots working, open
+  approvals) and the button restarts at once after a question, aborting what runs. New optional fields
+  `backend_restart.now` and `backend_status.blockers`.
+- Terminal in the column next to the chat, its tab between "Open" and "Bot": run shell commands in the bot's
+  folder on its machine (PowerShell on Windows, the shell elsewhere), the output streamed in its colors, stop, a `cd` carries over
+  to the next command, arrow up brings back the last ones. Commands can be saved and come back as chips above the
+  field, on every device of the account. Admins only; vault values are blacked out of the output.
+- Agent packages: a bot as a git repository with `openfolk-agent.json` (profile, publisher, author, picture, link,
+  license, engines, proposed approval, knowledge, routines, names of access data, MCP servers, declared permissions,
+  setup; version = git tag). "Install from a package…" on the new-bot page fetches it without running anything (no
+  hook templates, hooks path, submodules or LFS, https only, a token for a private repository stays on the machine),
+  shows what it brings and may do, and installs it: routines paused, access data into the vault for this bot alone,
+  MCP servers only those ticked, `.claude/settings.json`, `.mcp.json` and the other engines' configuration put aside
+  as `*.package-disabled`, approval never looser than the package's and `write` for a source the account has no bot
+  from. "Write as package" on the bot's page and the bot tool `package_export` write one, after a search for vault
+  values and keys. A newer tag shows at the bot with what it changes and is taken over only as a fast-forward of a
+  clean folder; package bots are left out of the automatic pull. Engines but Claude get the package's skills with the
+  path of their `SKILL.md` in the system prompt, Claude a pointer to `AGENTS.md`. An anonymous measurement (installed,
+  used in weeks 1–8, people joined) is kept only with consent, off by default, and sends nothing yet. New frames
+  `package_preview`, `package_install`, `package_cancel`, `package_export`, `package_update`, `package_telemetry` and
+  their answers, new optional field `Bot.package`.
+- `set_settings`: a bot changes the account's registration profile (Settings › Registration; fields merge, "" clears
+  one) and the words for voice messages at the user's request, saved like a change in the app (new `updatedAt`, to
+  every browser and machine) with a line in the bot's chat. Only these two; API keys, approval levels and the other
+  settings are refused, and a vault value is blacked out before it is stored.
+- Model hints: a routine whose last 5 runs were short (under 1500 output tokens) and fine, and a bot whose turns this
+  month were mostly light (20 or more on its model, 80 % without tools, under 800 output tokens and without error),
+  show "<smaller> would likely do" with "Switch to …" and "Do not suggest again": at the routine, on the bot's page
+  and in the usage of the settings, for admins. Never a switch by itself. One step smaller only (Fable/Opus → Sonnet →
+  Haiku, Codex to its "-mini"), none for the ACP engines. On an API key the hint names what the work cost so far, on
+  a subscription that it spares the plan's limits. `usage.json` counts turns and light turns per model (routines and
+  missions not); new optional fields `Bot.modelHintOff`, `Routine.modelHintOff`, `UsageMonth…models` and the frame
+  `model_hint_off`.
+- A routine can run on a model of its own (routine editor › "Model", or the bot with `set_routine`), of its bot's
+  engine only: the session switches before the run's message and back for the next turn (Claude in the running
+  process, ACP agents back to the session's default). Each run keeps its model, tokens, cost and number of tool calls,
+  and the routine's page shows them. New optional fields `Routine.model`, `RoutineRun.model/usage/subscription/tools`
+  and `TurnSpec.model`.
+- A restart (web app, desktop app, phone app) draws the chat list at once from what the device saw last: bots, team
+  chats, sections, each chat's last message and the plans' quota in the head, kept per relay and account; the
+  machines' answers then replace it.
+  Large pictures stay out of the cache, forgetting an account on the device takes its list along.
+- A "+" in a bot chat's head starts a new conversation of that bot (disabled while its machine sleeps).
+- Alerts: a bell in the tab bar ("Alerts", between Bots and Status) opens the page "Alerts", laid out like the status
+  page. It lists the unread alerts, one for every push the backend sends, whether a device got it, a desktop in use
+  held it back or no device is subscribed (a kind set to off makes none, a muted chat neither); their number is the
+  bell's badge. Tasks are not on it: a task's push is an alert like any other and leads to its chat. The list icon
+  left the head of the chat list; in a chat header it counts and opens only the open tasks of that chat's bot (a
+  group: its members), none in a person chat. A tap leads to the chat and the message, opening a chat reads its
+  alerts, "Mark all read" clears the list; opening the page reads nothing. Per account in `notifications.json`, at most 200, a week long,
+  synced (`notifications`, the newer read wins). New frames `notifications` and `notification_read`.
+- Hosting: Settings › "Hosting" keeps the targets bots may deploy to (Hetzner Cloud, Coolify, GitHub, Forgejo, Hetzner
+  DNS, Cloudflare, All-Inkl, other) with their limits (orders that cost never / ask / free up to a monthly budget,
+  ask before deleting). The token is a vault entry for the gate only; bots reach the provider through the gate on
+  their machine (`OPENFOLK_HOSTING_<NAME>_URL`), which classifies every request, works out Hetzner prices, asks on a
+  card in the running job's chat and logs what it ordered, so the budget counts only orders through OpenFolk;
+  "Check connection" per target. One bot is the account's cloud agent (`Bot.cloudAgent`, chosen or made under
+  Settings › Hosting); it gets the hosting skills `hetzner-server-coolify`, `coolify-app-from-git`, `dns-record` and
+  `health-check` in its folder, the tools `hosting_targets` and `hosting_target_add`, and the other bots give it jobs.
+  New frames `hosting`, `hosting_save`, `hosting_delete`, `hosting_check`, `hosting_agent`; synced `hosting` and
+  `hostingOrders`.
+- Settings › Bots: "Explain mode", shared by all machines of the account, off by default. Switched on, every bot
+  says before a change in two or three plain sentences what it is about to do and why, afterwards what is different
+  and how to check it, and explains a technical term the first time it comes up; it still works on its own, without
+  more questions. Off, the system prompt is exactly as before. Claude and Codex take it over with their next message
+  (the context stays), the ACP engines with their next new session. New field `explain` of the shared settings.
+  The notes stand apart from the chat: the bots send them with the new tool `explain` (only while the mode is on), the
+  chat shows a small line for each, and a button "Information" in the chat's head (only in a chat that has notes) opens them,
+  marked "Before" and "After", a "before" and its "after" on one page, the newest first as page 1, a bar at the bottom pages back to the earlier ones ("2 / 5"): the fifth part of the column next to the chat on wide screens, a panel on a tablet, a
+  page on the phone. New field `explain` of a history entry; older apps show the note as a plain line.
+- Files: a folder icon in a bot's chat header opens its working folder as a tree, a page on the phone, a panel over
+  the chat on a tablet, a column of its own on wide screens (it takes turns with the bot's page). Folders load as
+  they unfold, a file takes the main area: text in a field that saves by itself, Markdown rendered first with
+  "Edit", images shown, the rest as a download. The tools and the row menu (long press, right click, ⋯) create,
+  rename, delete and upload; a file the bot changed meanwhile is not overwritten without asking. `.git`,
+  `node_modules` and secret files stay hidden and unreachable. New frames `files_list`, `file_read`, `file_write`,
+  `file_create`, `file_rename`, `file_delete`, `file_upload` and their answers `files_listed`, `file_content`,
+  `file_written`.
+- Chat header: how full the context is, as a thin bar with the percentage next to the figure, green up to 40 %,
+  amber up to 80 % (a yellower amber than the accent), red from there; the exact figures ("588,000 of 1,000,000 tokens
+  (59%)") in its tooltip and on the bot's page, and a red mark in the chat list from 80 %. The engines report the
+  model's context window (Claude: `modelUsage` of the result, Codex: `modelContextWindow`, ACP: `usage_update.size`);
+  `context.json` keeps it next to the tokens, the frames carry it as the optional `max` and `contextMax`. Without a
+  reported window the figure stays as before. (#72)
+- The sidebar's head keeps the plans in sight: two limits as thin bars with their share, by default after the
+  subscription (Pro: 5 hours and the week; Max and bigger: the week and a model's own week such as Fable), chosen
+  per device with checkboxes in Settings › Appearance; a tap opens the status page. Room for it comes from the account switch,
+  which is gone: the account stands after the name ("OpenFolk · Alex"), and a tap on logo or name opens the accounts.
+- Settings: a row of tabs below the head, one per block (Appearance, AI services, Bots, Machines …), styled like a
+  bot's conversation tabs. A tab scrolls to its block, the block in view is marked, a block hidden on this device has
+  no tab.
+- "For you to do": a bot puts what only the person can do on their list with the new tool `ask_user` (title, steps,
+  link, "the job waits for it"). It shows as a card above the bot's chat; a list icon with the number of the bot's
+  open points in its chat header opens them as a panel (a page on the phone, a panel over
+  the chat on a tablet, a column of its own on wide screens, taking turns with the bot's page and the folder tree),
+  with a push like an approval. Done with a short answer or dropped with a reason,
+  it writes into the bot's chat and wakes the bot (a waiting job goes on); a bot that gave the job hears of it too.
+  Per account, synced (`todos`), answered points go after a week, at most 10 open per bot; a plain line in the
+  chat for older apps. New frames `todos` and `todo_resolve`.
+- The backend counts tokens and cost of every turn itself, as the engines report them (Claude: tokens and cost;
+  Codex: tokens; ACP engines: cost when they send one), never estimated: per month and bot in `usage.json`, shown on
+  the result card, on the bot's page ("This month") and in Settings › "Usage this month", added up over the machines
+  awake (new frame `usage_summary`). On the Claude subscription the cost is marked as at API prices. `send_result`
+  names the way to a screenshot on the machine (Edge headless on Windows, none in a container without a browser).
+- Result card: a bot closes a verified job with the new tool `send_result` (one line of result, links, a screenshot,
+  the checks it ran). The app shows a card with each check's evidence, the cost and duration of the job and the full
+  answer folded; a check whose command really ran in the job carries that run's output, the others say "only stated".
+  The entry's text is a plain fallback with everything in it, for older apps, push, search, the sync and results
+  passed to other bots (new optional `result` on a history entry).
+- Words for voice messages (Settings): local Whisper spells the bots' names and a short list of the account's terms
+  as written (start list OpenFolk, Claude Code, Codex, Cursor, Copilot, GitHub, Coolify,
+  Whisper), in voice messages, dictation and the voice conversation; synced like the other settings (new optional
+  `speechTerms`).
+- Bots put credentials into the account's vault with the new tool `vault_add`: the value comes from a key of a `.env`
+  file or a file in the bot's folder, read by the backend, so it never passes the model or the chat (or given as
+  `value`). The entry is for that bot only until an admin shares it under Settings › Vault, which shows who added it
+  and from where; a bot replaces only its own entries. New optional `by` and `source` on a vault entry.
 - The store apps ask once for the terms of use before the first message to a person (Apple's rules for content of
   other people); the browser and the desktop apps do not.
 - Settings › About links the privacy policy and the page on deleting your account at openfolk.app.
 
 ### Changed
+- The menu of a chat in the list (long press, right click) no longer has "Open changes" and "Search in chat": both
+  are buttons in the chat's head.
+- The Windows installer is smaller (about 320 instead of 405 MB, 600 instead of 950 MB installed): of OpenCode
+  only the build the backend starts is shipped, not also the build for older CPUs and a third copy.
+  `npm run desktop:install` waits as long as a bot works before it installs (before, it gave up after three minutes),
+  `--now` ends the app at once. With the same version installed it builds only the app folder and copies the
+  changed files over the installation, about half a minute instead of four (`--installer` runs the full installer);
+  it keeps the dependencies of the last build when nothing changed, and removes
+  installers of earlier builds. It numbers its steps with the time so far, and a step that stays quiet says every
+  15 seconds that it is still running; the notes about the missing signature of a local build come as one line. It
+  refuses to run in OpenFolk's terminal tab or from a bot (Windows session 0, where it cannot reach the app's window
+  or show the admin prompt).
+- Wording: "conversation" is "chat" everywhere in the app, in both languages ("New chat", "Close the chat", a bot's
+  further chats); "session" stays the word for the agent's context. Internal names (`conversation_new` …) stay.
+- One chat at a time. On wide screens (from about 1320 px, the desktop app and the browser alike) the bot's page, its
+  folder tree, its tasks and its open changes open as a panel over the chat that a click beside it closes; the pin on
+  its top pins it as a column next to the chat, which stays, follows the chat that opens and is switched by tabs on
+  its top or the icons in the chat's head. A second tap on that icon folds it away until an icon opens it again (the three panels have no × any more); pin, part and fold stay
+  on the device. The chats side by side are gone: no Ctrl-click or middle click into a column of its
+  own, no "+" strip, no dragging a chat onto a column, no Ctrl+Enter in the palette. Tablets keep the panel over the
+  chat, phones the page.
+- A conversation closes with the x on its tab or its row in the list (with a mouse it shows on hover); closed ones
+  are the bot's "Earlier conversations" (was: archive), a tap opens one again. The bot's page no longer offers "Close". In the desktop app a double
+  click on a conversation's tab edits its name right in the tab: Enter saves, Escape keeps it. The tabs above a bot's chat are always there, with the main chat alone too, so their "+"
+  is always in sight; the "+" in the chat's head is gone.
+- The microphone stays when text is in the field: what is spoken then goes into the field at the cursor (or at the
+  end) instead of becoming a voice message; an empty field still records a voice message.
+- "Mark as unread" in a message's menu and in the list's menu marks a chat unread again: it moves up and keeps its
+  dot until it is read, the open chat too. A tap on the unread dot in the list marks the chat read without opening it.
+- The tab of the chat list is called "Chats" instead of "Bots": the list holds people too.
+- "For you to do" is called "Tasks" everywhere (the bell's page, the panel, the counts). The icons in a chat's head
+  stand in the order of the column's tabs: bot, files, tasks, open changes; each tab carries the icon of its button. The git icon stands there for every bot like the others, the number of
+  repos with open changes as a badge. The bot's page has no model switch any more (the chip in the composer has it), and
+  the open changes in the column start with the repos, without the count above them. With more than one machine the bot's machine sits in the composer right of the model
+  and moves the bot from there; the bot's page shows it only.
+- The app takes the whole width in the browser too (it stopped at 1500 px), and so do the chat, the status, the
+  notifications, the missions and the settings: no block ends at 640 or 760 px any more. While one of these pages is
+  open the column next to the chat gives way; it comes back with the chat.
+- Knowledge of the scope "folder" lies in the working folder itself, one Markdown file per fact under
+  `.openfolk/knowledge/` plus an `INDEX.md`, so every engine and tool can read it and git carries it between machines;
+  the backends no longer sync it. Existing folder facts move there on the next start (folders not on the machine or
+  outside the allowed folders stay as they are). Engines without a memory of their own are told to keep the user's
+  corrections and preferences with `remember_fact`.
+- The composer is one rounded box as in the chat apps: the text on top, below it "+" for attachments, the bot's
+  model (a tap opens the switch above the box), then microphone, voice conversation and send. The model badge in the
+  chat's header is gone. The model in the composer, its switch and the routine's model name the version the machine
+  reports ("Opus 5.5", "Sol 6.1"); the chat list keeps the short family name. The switch no longer offers an engine
+  on its own ("OpenCode", "Cursor") next to its models: it only followed the engine's default, so a bot set to it
+  shows the model behind it as active. OpenCode's free models are listed strongest first, by a ranking kept in the
+  web app (its list names no size).
+- Deleting a bot or a team chat no longer asks to type its name: the warning with what goes and the red button
+  confirm it, as for a conversation.
+- The bell's page looks like the status page (a plain head with the title, the same margins and headings) and no
+  longer slides in or closes with a swipe; a chat's own points keep the bot page's look.
+- Claude Agent SDK 0.3.332: "Fable" now runs Fable 5.2 (it was Fable 5.1 with the bundled Claude Code before).
+- A conversation left without a word in it is deleted on its machine, so no empty row stays in the list; one with
+  a message, a draft, a message on its way or a running job stays.
+- The button that folds or unfolds every bot's conversations left the head of the chat list: a small square beside
+  "New bot, team chat or conversation" at the end of the list.
+- Chat head: with the model's window known, the context shows as the bar with its share only; the token figures
+  are in its tooltip.
+- Phone: the pages of the tab bar (status, the missions' overview, settings, notifications) are tabs of their own,
+  like the chats: no arrow back, the tab bar always below them. The bell closes the other tabs' pages. A mission, a
+  bot's repos, a file and a chat keep their way back.
+- Commit & push: the message field with its suggestion no longer takes the focus, so the phone's keyboard stays
+  closed until it is tapped.
+- Chat head: the machine badge is gone; a bot moves to another machine on its page (machine chips and settings).
+- The "+" left the head of the chat list: "New bot, team chat or conversation" is the last entry of the list, its
+  menu opens above it (below while the list is short).
+- Chat head: the line below the name no longer names the folder (or, in a conversation, the bot); the context bar
+  starts it, followed by the figure.
+- A bot's settings are part of its page: name, role, model, approvals, voice, instructions and the rest stand below
+  the facts and save by themselves, on a computer in the side panel, on the phone as the page. There is no "Edit bot"
+  of its own any more; that entry of the chat's menu opens the page at the settings. A new bot and moving a bot keep
+  their dialog.
+- Settings: "AI services" is the first block and starts with the coding agents of each machine that is awake (which
+  engines run, subscription or key), so what is set up shows at once; they left the folded settings of the machine.
+- Phone: the gear in a chat's head is gone, its name gets the room; a tap on the title opens the same page.
+- Status page: the quota of the plans comes right after the machines, above the open changes, which can run long.
+- The "folders" of the chat list are called sections now, and groups team chats: "New section", "Into which
+  section?", "No section", "Rename section", "Keep its bots in the section", "New team chat", "Edit team chat" and so
+  on, in both languages (German "Bereich" and "Teamchat"); a bot's working folder, the folder picker and the
+  knowledge tab "Folder" keep their word, so the three things no longer share one. The bots' tools keep their names
+  (`set_folder`, `list_folders`, `folder_of_list`) and describe a section of the list now; nothing changes in the
+  protocol (`category` stays). The name of a section is shown as typed, no longer in capitals; the built-in headings
+  ("Running now", "Favorites", "All") keep theirs. (#70)
+- The light/dark button is gone from the top of the chat list; the appearance is chosen in the settings only.
+- No Save button anywhere: editing a group, a routine, a fact of the knowledge, a vault entry and renaming (a
+  conversation, a folder, a relay) save every change by themselves, typing after a short pause, a choice at once, a
+  change still waiting when the dialog closes; a line says "Saved", "Cancel" became "Close". Creating something new
+  keeps its button, now "Create" (`webapp/js/autosave.js`).
+- A mission's settings save every change by themselves, without a Save button: typing after a short pause, a choice
+  or an added team member at once, a change still waiting when the settings are left; a line below says "Saved". A
+  new mission keeps "Create as draft" and "Start mission".
+- The vault works like a password manager: an entry is a login with a title, a website (the backend fetches the
+  site's own logo, apple-touch-icon or favicon, and the list shows it), a note and fields such as user name and
+  password, more with "Add field"; each field is an environment variable of the bots, its name suggested from title
+  and label. A secret field stays write-only and blacked out, a user name is readable in the app and in the bots'
+  output. `vault_add` takes `title`, `url`, `label` and `secret`, so the values of one login become one entry. Entries
+  from before stay one secret each; an older app changes the field of the name it sends. New optional fields `title`,
+  `url`, `icon` and `fields` of `VaultEntryView` and `VaultEntryInput`; the main secret stays in `name`/`value`.
 - "Report" without another admin on the relay stays in the app: the backend sends the report to the OpenFolk team
   through the push service of openfolk.app (`POST /report`, kept in `reports.jsonl` there; reason, note, the message,
   the model and the version, nothing that names you, a bot or a chat). The mail to the support address remains the
@@ -29,9 +285,38 @@ and the project uses [Semantic Versioning](https://semver.org/) once it leaves 0
   description.
 
 ### Fixed
+- Missions: a field added to Settings › Registration after a mission was set up (a phone number, say) now reaches its
+  team; the mission keeps only the fields set for it, empty ones show and use the account's profile. The profile has a
+  new field "State / region", which some services ask for.
+- The cost of a Claude turn: the CLI reports a running total per session, which was taken as the turn's cost. A
+  routine in a long chat (whose process stops after 15 idle minutes, so every run resumes) booked the whole chat's
+  cost each day, and the month's usage, a mission's budget and the spend on an API key added it up again. A turn now
+  costs the difference to the total last seen for its session (`session-costs.json` of the machine); after a resume
+  without one, the turn has no cost rather than a wrong one. Figures recorded before stay as they are.
+- iPhone home screen app: no light strip above the grey head of the settings and the notifications any more.
+- Jobs between conversations: every chat knows which one it is from its start (a line in the system prompt: main
+  chat, or the conversation's name and id; a rename reaches the bot with its next message), so a conversation no longer
+  guesses its own name from the history. A job names the chat that gave it ("bot › conversation", "main chat of …",
+  the group), and the result names the chat that answered, in the bot's prompt, the event line and the push alike.
+  In the chat the result is headed "Reply from {bot} › {conversation}" instead of "Job from {bot}", quotes the first
+  line of the job, and a tap on head or quote opens the answering conversation at the job. New optional field
+  `fromChat` on the history entry, synced with it; the job's entry in the answering chat carries the job's id. (#71)
+- The level of a voice recording fills the composer on a tablet and a PC too: as many bars as fit instead of a fixed
+  40 that ended after a third of the width.
+- An archived conversation no longer pops up again for a moment: a bot list sent before the archiving reached its
+  machine keeps the archiving done in the app until a list confirms it.
 - A computer whose name is cut to 32 characters right after a dash or dot (long macOS host names) joins a relay
   again: joining registered the name with the dash at its end, the backend signed in without it, and the relay
   rejected every sign-in.
+- Desktop app: the window no longer opens out of sight on a display that is gone (an unplugged second screen); it
+  comes up centred on the primary display, shrunk if it is larger. A display that goes away or changes its
+  resolution while the app runs takes the window along (#73).
+- An expired Claude sign-in on a machine shows one message instead of four: which machine, and that `claude` with
+  /login there signs in again. The CLI's text ("Failed to authenticate …") no longer appears as the bot's answer; the
+  same for a rejected API key (#74).
+- The microphone of a bot whose machine has no voice messages set up is greyed and says so before recording; a tap
+  opens the machine's settings at "Set up voice messages". Without the machine's settings (an older backend, another
+  account) it stays as before (#75).
 
 ## [0.8.0] - 2026-11-26
 
@@ -52,7 +337,12 @@ and the project uses [Semantic Versioning](https://semver.org/) once it leaves 0
   mission page. New frames `missions`, `mission_open`, `mission_propose`, `mission_save`, `mission_control`,
   `mission_approval_reply`, `mission_task_save`, `mission_delete` and the answers `missions`, `mission_detail`,
   `mission_proposal`, `mission_saved`; new tools `mission_*` for the bots of a mission's team; missions travel in the
-  sync.
+  sync. Vault entries can be attached to a mission (its team gets them as environment variables), and a team bot puts
+  credentials it obtained into the vault with `vault_store`, attached to the mission, without the value touching a chat.
+  The supervisor proposes changes of the frame (goal, criteria, guardrails, budget, schedule) with
+  `mission_propose_change`; the user's "allow" applies them. A mission's new folder starts as a git repository. The team grows and equips
+  itself: `mission_add_member` adds a bot to the team, `mission_add_tool` an MCP server to the project's `.mcp.json`
+  (approval kinds `team` and `tools`).
 - Drafts per chat: text typed and not sent stays with its chat when the pane shows another one, which starts with an
   empty field (or its own draft); coming back brings the text again, also after a reload (this device only). The list
   shows "Draft: …" for a chat not open; sending clears it.
@@ -868,7 +1158,8 @@ Docker runs.
 - Files in the backend's data folder are written with mode 0600 (Linux and macOS). Recursive deletes go through
   `removeTree`, because `fs.rmSync` on Windows under Node 24 follows directory junctions.
 
-[Unreleased]: https://github.com/OpenFolk/OpenFolk/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/OpenFolk/OpenFolk/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/OpenFolk/OpenFolk/compare/v0.8.0...v1.0.0
 [0.8.0]: https://github.com/OpenFolk/OpenFolk/compare/v0.7.1...v0.8.0
 [0.7.1]: https://github.com/OpenFolk/OpenFolk/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/OpenFolk/OpenFolk/compare/v0.6.0...v0.7.0

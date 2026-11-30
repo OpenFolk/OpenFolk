@@ -14,7 +14,7 @@ const ROUTINES = [
     routine('r1', 'Report', '0 8 * * 1-5', {
         prompt: 'Summarize the inbox.\nOnly what matters.', nextRun: day(1, 8), lastRun: day(-1, 8), lastStatus: 'ok',
         runs: [
-            { start: day(-1, 8), end: new Date(new Date(day(-1, 8)).getTime() + 45_000).toISOString(), status: 'ok', entryId: 'e-answer' },
+            { start: day(-1, 8), end: new Date(new Date(day(-1, 8)).getTime() + 45_000).toISOString(), status: 'ok', entryId: 'e-answer', model: 'sonnet', usage: { inputTokens: 12000, outputTokens: 800, costUsd: 0.04 } },
             { start: day(-2, 8), end: day(-2, 8, 1), status: 'error', error: 'The machine OFFICE is asleep.', entryId: 'e-prompt' },
             { start: day(-3, 8), status: 'running' },
         ],
@@ -92,8 +92,9 @@ export default async function ({ start, check }) {
     check('opened: the instruction as written', (await body.locator('.r-prompt').textContent()) === 'Summarize the inbox.\nOnly what matters.');
     const runs = await body.locator('.r-run').evaluateAll((k) => k.map((x) => ({
         status: x.querySelector('.r-status').textContent, took: x.querySelector('.r-took').textContent,
-        error: x.querySelector('.r-error')?.textContent ?? '', jump: !!x.querySelector('button'),
+        error: x.querySelector('.r-error')?.textContent ?? '', jump: !!x.querySelector('button'), cost: x.querySelector('.r-cost')?.textContent ?? '',
     })));
+    check('a run shows its model, tokens and cost; one that reported none nothing', runs[0].cost === 'Sonnet · 12.0k in / 800 out · US$ 0.04' && runs[1].cost === '', runs[0]);
     check('runs newest first with status and duration', runs.length === 3 && runs[0].status === 'ok' && runs[0].took === '45.0 s' && runs[1].status === 'error' && runs[2].status === 'running' && runs[2].took === '', runs);
     check('the reason of a failed run', runs[1].error === 'The machine OFFICE is asleep.', runs[1]);
     check('a jump where the run names an entry', runs[0].jump && runs[1].jump && !runs[2].jump, runs);
@@ -131,6 +132,15 @@ export default async function ({ start, check }) {
     await p.locator('#info-routines li.routine.open', { hasText: 'Report' }).locator('button[data-action=edit]').click();
     await h.wait(100);
     check('edit opens the routine editor', await p.isVisible('#routine-editor') && (await p.inputValue('#routine-name')) === 'Report');
+    const choices = await p.$$eval('#routine-model option', (o) => o.map((x) => `${x.value}=${x.textContent}`));
+    check('the model: "as the bot" first, then the models of its engine only', choices[0].startsWith('=As the bot') && choices.includes('haiku=Haiku') && choices.includes('sonnet=Sonnet')
+        && !choices.some((c) => c.startsWith('codex')) && (await p.inputValue('#routine-model')) === '', choices);
+    await p.selectOption('#routine-model', 'haiku');
+    await h.wait(200);
+    check('choosing one saves it with the routine', h.sent.findLast((f) => f.type === 'routine_save')?.routine.model === 'haiku', h.sent.findLast((f) => f.type === 'routine_save'));
+    await p.selectOption('#routine-model', '');
+    await h.wait(200);
+    check('"as the bot" sends "" to clear it', h.sent.findLast((f) => f.type === 'routine_save')?.routine.model === '');
 
     // German
     const de = await start({

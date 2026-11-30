@@ -10,6 +10,10 @@ import { startRelay } from './relay.ts';
 import { parseWakeConfig } from './wakeup.ts';
 import type { NativePushMessage, NativePushSubscription } from '../../shared/protocol.ts';
 
+// "without credentials" means without them in this process too: a machine that sends pushes itself (a relay with APNs/FCM
+// in its environment, a backend started from it) would otherwise turn the 404 below into a real delivery attempt
+for (const name of ['APNS_KEY_FILE', 'APNS_KEY', 'APNS_KEY_ID', 'APNS_TEAM_ID', 'APNS_TOPIC', 'FCM_SERVICE_ACCOUNT_FILE', 'FCM_SERVICE_ACCOUNT']) delete process.env[name];
+
 let failed = 0;
 const check = (name: string, ok: boolean, detail?: unknown) => {
     console.log(`${ok ? 'ok    ' : 'FAIL  '} ${name}${ok || detail === undefined ? '' : ` (${JSON.stringify(detail)})`}`);

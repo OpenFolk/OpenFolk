@@ -7,7 +7,7 @@ import path from 'node:path';
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-folders-'));
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-folders-data-'));
 process.env.ALLOWED_ROOTS = root;
-const { botRoot, cloneName, cloneRepository, createFolder, inspectFolder, listFolder, needsCredentials, placeOf, planMove, prepareMove, proposeFolder } = await import('./folders.ts');
+const { botRoot, cloneName, cloneRepository, createFolder, inspectFolder, listFolder, needsCredentials, placeOf, planMove, prepareMove, proposeFolder, reposIn } = await import('./folders.ts');
 const { saveMachineSettings } = await import('./machine-settings.ts');
 
 let failures = 0;
@@ -145,6 +145,18 @@ check('create: below a given folder', createFolder('drafts', slash(own)) === sla
 for (const bad of ['..', '   ', '...']) check(`create: no name refused (${JSON.stringify(bad)})`, (await refused(() => createFolder(bad))) !== '');
 check('create: below a folder outside the allowed folders refused', (await refused(() => createFolder('x', os.homedir()))) !== '');
 check('create: below a missing folder refused', (await refused(() => createFolder('x', path.join(bots, 'gone')))) !== '');
+
+// The repos below a folder, for one bot per repo next to the folder's own bot
+const work = path.join(root, 'work');
+for (const r of ['shop', 'tools/cli', 'tools/lib/deep/too-deep', 'node_modules/pkg', '.hidden/x']) {
+    fs.mkdirSync(path.join(work, r), { recursive: true });
+    execFileSync('git', ['init', '-q'], { cwd: path.join(work, r) });
+}
+fs.mkdirSync(path.join(work, 'plain'));
+const found = reposIn(work);
+check('repos: up to three levels, sorted, without hidden folders and node_modules', JSON.stringify(found) === JSON.stringify(['shop', 'tools/cli'].map((r) => slash(path.join(work, r)))), found);
+check('repos: a folder without repos has none', reposIn(path.join(work, 'plain')).length === 0);
+check('repos: outside the allowed folders refused', (await refused(() => reposIn(os.homedir()))) !== '');
 
 for (const d of [root, source, process.env.DATA_DIR!]) fs.rmSync(d, { recursive: true, force: true });
 if (failures) process.exit(1);

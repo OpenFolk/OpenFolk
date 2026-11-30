@@ -1,5 +1,5 @@
-// The bot's page keeps its head (back arrow or cross, avatar, name, edit and close buttons) at the top while the
-// rest scrolls; the head's pencil opens the same editor as "Edit bot" in the page's menu. On the phone and docked on a PC.
+// The bot's page keeps its head (back arrow or cross, avatar, name, close button) at the top while the rest scrolls;
+// the bot's settings are on the page itself, so the head has no pencil. On the phone and docked on a PC.
 import { bot } from './harness.mjs';
 
 export default async function ({ start, check }) {
@@ -30,13 +30,10 @@ export default async function ({ start, check }) {
         const after = await scrolledDown();
         check(`${label}: scrolled down, the head stays at the top`, after.scrollTop > 0 && after.head === 0 && await p.isVisible('#info-name') && await p.isVisible('#info-avatar'), after);
         check(`${label}: the content moved under it`, after.end < before.end, [before, after]);
-        check(`${label}: pencil with tooltip in the head`, await p.isVisible('#info-edit-top') && (await p.getAttribute('#info-edit-top', 'aria-label')) === 'Edit bot' && (await p.getAttribute('#info-edit-top', 'title')) === 'Edit bot');
-        await p.click('#info-edit-top');
+        check(`${label}: no pencil in the head, the settings of this bot on the page`, (await p.locator('#info .panel-top [aria-label="Edit bot"]').count()) === 0
+            && await p.isVisible('#info-edit #editor-name') && (await p.inputValue('#editor-name')) === 'PDF-Reader');
+        await p.keyboard.press('Escape');
         await h.wait(200);
-        check(`${label}: the pencil opens the editor of this bot`, await p.isVisible('#editor') && (await p.inputValue('#editor-name')) === 'PDF-Reader');
-        await p.locator('#editor [data-close], #editor [data-page-back]').locator('visible=true').first().click();
-        await h.wait(200);
-        if (await p.isVisible('#info')) await p.keyboard.press('Escape');
         await h.wait(100);
     }
     await h.close();

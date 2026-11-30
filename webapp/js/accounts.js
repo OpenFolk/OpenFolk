@@ -2,6 +2,7 @@
    list), adding one with any link or an address, switching, one's own account, and managing the accounts of the relay. */
 import { locale, t } from './i18n.js';
 import { ACCOUNTS_KEY, DEVICE_KEY, SIGNED_OUT_KEY, deviceAccounts, deviceRelays, el, loadedAccount, node, relayEntry, state, storage, toast } from './core.js';
+import { dropListCache } from './list-cache.js';
 import { adoptPairingLink, clockTime, fillAvatar, send, upper } from './e2e.js';
 import { ICONS, askText, closeSettingsDialog, menuButton, openSettingsDialog } from './menus.js';
 import { connect, showLogin } from './connection.js';
@@ -64,6 +65,7 @@ export function dropCurrentAccount() {
 
 /** Another account's key no longer works (others.js), or the user removes it here: it leaves this device's list. */
 export function forgetAccount(id) {
+    for (const a of deviceAccounts()) if (a.id === id && a.device !== storage.get(DEVICE_KEY)) dropListCache(a.device);
     save(deviceAccounts().filter((a) => a.id !== id || a.device === storage.get(DEVICE_KEY)));
     renderAccountSwitch();
     renderAccountList();
@@ -208,6 +210,7 @@ async function forgetOnDevice(a) {
     if (!(await confirmDialog(t('accounts.forgetConfirm', { name: a.name || 'Main' })))) return;
     const rest = deviceAccounts().filter((x) => x.id !== a.id);
     save(rest);
+    dropListCache(a.device);
     if (a.device && a.device === storage.get(DEVICE_KEY)) storage.remove(DEVICE_KEY);
     if (!rest.length) {
         storage.remove(SIGNED_OUT_KEY);
@@ -445,17 +448,15 @@ export function renderAccountList() {
 
 // ---------------------------------------------------------------- Switching in the sidebar
 
-/** The relay's and the account's name in the sidebar; only when there is more than one relay or more than main to tell apart. */
+/** The relay's and the account's name after "OpenFolk"; only when there is more than one relay or more than main to tell apart. */
 export function renderAccountSwitch() {
     const current = state.account;
     const relay = currentRelayName();
-    // With accounts on the relay always: its menu is where one switches (signing out is at the bottom of the settings)
-    const accounts = !!current;
-    el.accountSwitch.hidden = !accounts && !relay;
-    if (el.accountSwitch.hidden) return;
-    const name = [relay, accounts ? current.name : ''].filter(Boolean).join(' · ');
-    el.accountSwitch.querySelector('span').textContent = name;
-    el.accountSwitch.title = t(relay ? 'relays.switchTitle' : 'accounts.switchTitle', { name });
+    // With accounts on the relay always: the brand's menu is where one switches (signing out is at the bottom of the settings)
+    const name = [relay, current ? current.name : ''].filter(Boolean).join(' · ');
+    el.brandAccount.hidden = !name;
+    el.brandAccount.textContent = name;
+    el.brand.title = name ? t(relay ? 'relays.switchTitle' : 'accounts.switchTitle', { name }) : t('accounts.title');
 }
 
 /** The same rows as the list in the settings, and "Accounts …" to get there. */

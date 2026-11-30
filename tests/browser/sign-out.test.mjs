@@ -27,7 +27,7 @@ export default async function ({ start, check }) {
     // ---- signing out at the bottom of the settings (the sidebar's menu has no "Sign out"): the choice, no sign-in with a key
     const h = await start({ auth: byDevice({ test: MAIN, 'w.key': WORK }), before: knows([{ ...MAIN, device: 'test', used: now }, { ...WORK, device: 'w.key', used: now }]) });
     const p = h.page;
-    await p.click('#account-switch');
+    await p.click('#brand');
     check('the sidebar\'s account menu: no "Sign out"', await p.isVisible('#account-menu')
         && !(await p.locator('#account-menu').textContent()).includes('Sign out'));
     await p.keyboard.press('Escape');
@@ -117,7 +117,7 @@ export default async function ({ start, check }) {
     });
     const r = n.page;
     await n.wait(300);
-    await r.click('#account-switch');
+    await r.click('#brand');
     await r.click('#account-menu [data-account-action="new"]');
     await r.fill('#text-input', 'Neu');
     await r.click('#text-submit');

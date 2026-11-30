@@ -43,7 +43,7 @@ export default async function ({ start, check }) {
     check('session row only once', (await p.locator('#info-facts dt', { hasText: 'Session' }).count()) === 1);
 
     await p.locator('#info-knowledge-tabs .tab', { hasText: 'Team' }).click();
-    check('group tab shows group knowledge and hint', (await rows()).includes('standup') && (await p.textContent('#info-knowledge-hint')).includes('members of the group'), await rows());
+    check('group tab shows group knowledge and hint', (await rows()).includes('standup') && (await p.textContent('#info-knowledge-hint')).includes('members of the team chat'), await rows());
     await p.locator('#info-knowledge-tabs .tab', { hasText: 'Folder' }).click();
     check('empty folder', (await rows()) === 'Nothing remembered yet.', await rows());
 
@@ -78,11 +78,13 @@ export default async function ({ start, check }) {
     // edit and delete
     await p.locator('#info-knowledge li', { hasText: 'tea' }).locator('button').click();
     check('editing fills the dialog', (await p.inputValue('#knowledge-text')) === 'Green tea.' && await p.isVisible('#knowledge-delete'));
+    check('editing: no Save button', !(await p.isVisible('#knowledge-form button[type=submit]')));
     await p.fill('#knowledge-text', 'Green tea, no sugar.');
-    await p.click('#knowledge-form button[type=submit]');
-    await h.wait(300);
+    await h.wait(1200);
     const changed = h.sent.findLast((f) => f.type === 'knowledge_save');
-    check('changing sends oldName', changed.oldName === 'tea' && changed.fact.text === 'Green tea, no sugar.' && await p.isHidden('#knowledge-editor'), changed);
+    check('a change saves by itself with oldName, the dialog stays', changed.oldName === 'tea' && changed.fact.text === 'Green tea, no sugar.' && await p.isVisible('#knowledge-editor'), changed);
+    await p.keyboard.press('Escape');
+    await h.wait(150);
 
     await p.locator('#info-knowledge li', { hasText: 'tea' }).locator('button').click();
     await onceDialog(p, (d) => d.accept());

@@ -126,7 +126,8 @@ const anna = loadBots().find((b) => b.id === 'anna')!;
 check('app reads bots', anna.machine === 'desk' && anna.conversations?.[0].title === 'Release' && anna.sessionId === 'abc');
 check('app reads groups', loadGroups()[0].favorite === true);
 check('app reads facts', readFacts({ scope: 'bot', key: 'anna' })[0]?.type === 'user' && readFacts({ scope: 'all', key: '' }).find((f) => f.name === 'stil')?.type === 'reference');
-check('app builds the index from all scopes', ['tee (user)', 'deploy (project)', 'standup (workstyle)'].every((x) => knowledgeIndex(anna, loadGroups()).includes(x)), knowledgeIndex(anna, loadGroups()));
+// The folder's facts reach the index only after moving into the working folder (knowledge.test.ts); C:/www/project is not here
+check('app builds the index from all scopes', ['tee (user)', 'standup (workstyle)', 'stil (reference)'].every((x) => knowledgeIndex(anna, loadGroups()).includes(x)), knowledgeIndex(anna, loadGroups()));
 check('app reads push settings', pushSettings().kinds.done === 'off' && pushSettings().kinds.approval === 'high');
 check('app reads seen and pinned', loadSeen().anna.until === T && loadPinned().anna.entries.length === 2);
 check('app reads history with stable ids', readHistory('anna')[0].id === oldHash && searchHistory('very old')[0]?.from === 'me');
@@ -174,7 +175,7 @@ check('peer: English data stays as it is', JSON.stringify(migratePeerData({ kind
 const { merge } = await import('./sync.ts');
 const result = merge(oldSnapshot as never);
 check('merge: old snapshot taken over', result.config && loadBots().find((b) => b.id === 'dora')?.machine === 'desk' && readHistory('dora')[0].from === 'me'
-    && readFacts({ scope: 'folder', key: 'c--x' })[0]?.type === 'workstyle', result);
+    && result.knowledge.length === 0, result);
 
 for (const d of [dir, empty]) fs.rmSync(d, { recursive: true, force: true });
 console.log(failures ? `\n${failures} failures` : '\nall ok');

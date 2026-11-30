@@ -1,4 +1,4 @@
-// The set of profile pictures in the bot editor: "AI avatar" opens it first (two groups, all pictures loaded), a tap takes
+// The set of profile pictures in the bot's settings (on its page): "AI avatar" opens it first (two groups, all pictures loaded), a tap takes
 // a picture over like an upload and the bot is saved with it, "Make a new one" asks the model as before.
 import { bot } from './harness.mjs';
 
@@ -11,6 +11,8 @@ export default async function ({ start, check }) {
     });
     const p = h.page;
     const openEditor = async () => {
+        // the bot's page covers the list on the phone: its settings open again from the row
+        await p.evaluate(() => closeDialog(el.info));
         await p.locator('#chat-list li[data-chat="pdf"]').click({ button: 'right' });
         await p.locator('#row-menu button', { hasText: 'Edit bot' }).click();
         await h.wait(200);

@@ -27,26 +27,36 @@ allowed. Production pages have no globals besides the two vendored libraries.
 
 ## Panes
 
-Every open chat lives in a pane: a clone of `#pane-template` in `index.html` whose elements are found by
-`data-el`, never by id, because the template is cloned once per pane. On wide screens several panes stand side by
-side (`js/panes.js`: one per 640 px next to the sidebar); below that there is exactly one, and the phone layout is the
-one-pane case, not a separate mode.
+The open chat lives in a pane: a clone of `#pane-template` in `index.html` whose elements are found by `data-el`,
+never by id. There is one pane on every screen. Until 2026-11-29 wide screens put several side by side; the user
+preferred one chat with a fixed column next to it (below), so the code still speaks of `panes` and `paneFor(chatId)`
+without needing more than one. Frames carry a chat id and go to `paneFor(chatId)`.
 
-- **A chat is open in at most one pane.** Frames carry a chat id and go to `paneFor(chatId)`; opening a chat that is
-  already open focuses its pane. Two panes on the same chat would fight over the running answer's DOM in
-  `state.live`.
 - **What belongs to one chat on screen lives on the pane,** not in `state`: follow, queue open, uploads, reply,
   chat search, mention list, what was rendered. `state` keeps what is true per chat regardless of the screen
   (history, live answers, approvals).
 - **Events are delegated on `#panes`** (`start.js`), because panes are created after `start.js` ran and nothing may
   import it. A handler finds its pane with `paneOf(event)`. Only the scroll observers are attached per pane, in
   `createPane()`.
-- **Singletons record their pane.** One microphone: the recording belongs to the pane and chat it was started in and
-  is discarded when that pane switches chats. The message menu and the dialogs are global and close over the pane
-  they were opened from. Messages without a chat (errors, file saving) go to the active pane.
-- **Visible means read.** Chats in visible panes count as seen; panes parked because the window got narrower keep
-  their draft and scroll position but not the read state. Push is unaffected; the backend only knows whether the
+- **Singletons record their pane.** The recording belongs to the chat it was started in and is discarded when the
+  pane switches chats. Messages without a chat (errors, file saving) go to the pane.
+- **Visible means read.** The chat on screen counts as seen; one hidden behind a page (status, settings) does not. Push is unaffected; the backend only knows whether the
   app is visible and, on a desktop, in use (`activity.js`, [push.md](./push.md)).
+- **Notifications are per machine.** Each backend keeps the notifications of its own pushes and sends its whole list;
+  the app keeps one list per machine and unites them by id, a read anywhere winning. A read goes to every machine
+  awake, because a frame without `machine` reaches only the first one; a machine that comes back with one read here
+  still unread is told again. The app reads by id, never "all", so one arriving meanwhile is not read unseen.
+- **One column on the right.** The bot's page (`#info`), the folder tree (`#files`), the open changes (`#changes`) and the tasks
+  (`#todos`, one chat's points from its header) use the same three-way layout (page, side overlay, docked column from
+  `canDockInfo()`) and are never open together: opening one closes the others. Docking needs the user's pin as well (`js/side.js`, `setSidePinned()`); pinned, the column is always there for
+  the open chat: `syncSide()` after every chat change and resize opens the part chosen last for that
+  chat, `noteSide()` after the user's own tap (tabs, the header icons, whose second tap closes) records the part and whether it is folded. Only
+  user taps write the choice; the panels also open and close each other on the way, and reading those as choices
+  would fold the column by itself. Docking needs the overlay
+  to be a direct child of `#app`; a dialog placed after the app cannot become a column. A file of the tree is a page of the frame over the panes
+  (`#git-page`, page `file`), like the status and the missions, not a pane: it must work where only one pane fits.
+  Leaving that page in any way (`closeGitPage`, another page, `openChat`) goes through `leaveFilePage()`, so a change
+  still in the autosave pause is written.
 
 ## The platform layer
 
@@ -100,6 +110,30 @@ microphone and no voice of its own. What would be easy to get wrong:
   with the stored key to OpenAI (`local/src/realtime.ts`). A browser could not reach OpenAI anyway (the relay's
   `connect-src 'self'`), and the key never leaves the machine. Audio then flows between the device and OpenAI
   directly; the relay sees neither.
+
+## The tasks.md in the panel
+
+The panel of a bot's points also shows the `tasks.md` of its folder (`local/src/tasks-file.ts`, `todos.js`).
+
+- **The backend only reads it, the bot writes it.** People keep these files by rules of their own: numbers and
+  anchors, an overview with counts, done ones moved into a block with a date. A writer in the backend would either
+  break those rules or have to know every one of them. So a new task, a deletion and a move are a job for the
+  bot (`task_change`), in a conversation "Tasks" of its own with fresh context each time, and the job names the
+  task's line so the bot does not read a large file whole. This costs a turn per change; the user chose that over a
+  plain line the backend would append.
+- **Ticking off is the one write of the backend** (`task_tick`, `tickTask`). The user wanted it instant and free:
+  the task's lines move to the top of the done block with the box set, unticking moves them to the top of the block
+  they left (kept in `tasks-origin.json`, else the first open block). Nothing else is touched, so an overview with
+  counts goes stale until the bot's next pass over the file.
+- **The parser is lenient on purpose.** Every `## ` heading is a block in the file's order, every checkbox at the
+  margin a task, an indented one a step of the task above; blocks without a checkbox (an overview) drop out. Nothing
+  else about the file is assumed, so a list without headings works as well as one by priority.
+- **"Implement" is a conversation per task.** The button behind a task starts a new conversation of the bot with the
+  task's full text (`task_work`), so the main chat stays free and several tasks run side by side. The conversation
+  carries the task's key (`Conversation.task`), which syncs with the bot; that is how the panel on any device knows a
+  task is being implemented and leads there instead of starting it twice.
+- **No sync of its own.** The file travels between machines with the repository (git); the panel asks the bot's
+  machine each time it opens, and after any turn of that bot the backend compares the file's time and sends it again.
 
 ## Texts
 

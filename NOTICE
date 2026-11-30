@@ -1,0 +1,53 @@
+OpenFolk
+Copyright (C) 2026 Flowdesk GmbH
+
+From version 1.0.0 on, OpenFolk is licensed under the GNU Affero General Public License, version 3 only (see LICENSE),
+with the clarifications and the additional permission in LICENSING.md.
+
+================================================================================
+Contributions made under the MIT License
+================================================================================
+
+Before OpenFolk had a contributor agreement, the following contributions were taken over into this repository under
+the MIT License. They remain available under that license; the copyright in them stays with their author.
+
+Copyright (c) 2026 Sven van Brügge (GitHub: SvenvanB)
+
+  Pull requests of github.com/OpenFolk/OpenFolk taken over by hand, released with 0.2.1 and 0.4.0 (the changelog
+  names each as "by @SvenvanB"): #18 to #32 (desktop setup page, allowed folders in the desktop app, the hint when a
+  folder is refused, versions in "About", required fields of the bot editor, local or relay in the status lines, the
+  head of the bot's page, the explanation of a new conversation, the iPhone home screen hint, the color of one's own
+  messages, the switch for update checks, "Moved to <relay>", plain answers of the relay with end-to-end encryption)
+  and #47 to #56 (the full pairing link in the "Key needed" dialog, HTML dialogs instead of confirm() and alert(),
+  the danger zone when deleting, the gear in the chat header, the sign-in page in a low window, the names of the
+  secrets of sign-in and pairing, the read-aloud switch, answers in full column width, the bar above code blocks,
+  the bot editor in the side panel). They touch files under webapp/ and desktop/.
+
+================================================================================
+Versions up to and including 0.8.x: MIT License
+================================================================================
+
+Every version of OpenFolk up to and including 0.8.x was published under the following license and stays under it.
+It is also the license of the contributions named above.
+
+MIT License
+
+Copyright (c) 2026 Flowdesk GmbH
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

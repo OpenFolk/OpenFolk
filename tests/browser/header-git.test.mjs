@@ -16,7 +16,8 @@ export default async function ({ start, check }) {
     const p = h.page;
     const badge = () => p.evaluate(() => {
         const b = document.querySelector('.pane:not([hidden]) [data-el=chat-git]');
-        return b && !b.hidden ? `${b.textContent}|${b.title}` : '';
+        const n = b && b.querySelector('.badge');
+        return b && !b.hidden && n && !n.hidden ? `${n.textContent}|${b.title}` : '';
     });
 
     await h.openChat('Skool Sven');
@@ -24,10 +25,10 @@ export default async function ({ start, check }) {
     await h.push({ type: 'git_status', machine: 'desk', status: { skool: [DIRTY, LIB] } });
     await h.wait(150);
     check('open changes: the badge with their count in the header', (await badge()).startsWith('2|'), await badge());
-    await p.click('.pane:not([hidden]) [data-el=chat-git]');
+    await p.$eval('.pane:not([hidden]) [data-el=chat-git]', (b) => b.click());
     await h.wait(200);
-    check('a tap opens the bot\'s open changes', await p.isVisible('#git-page') && (await p.textContent('#git-sub')) === 'Skool Sven' && h.sent.some((f) => f.type === 'git_changes' && f.botId === 'skool'));
-    await p.evaluate(() => closeGitPage());
+    check('a tap opens the bot\'s open changes as a page', await p.isVisible('#changes-panel') && h.sent.some((f) => f.type === 'git_changes' && f.botId === 'skool'));
+    await p.click('#changes [data-page-back]');
     await h.wait(100);
 
     // back from the page the chat is there again (the phone's list is behind it): open the others directly
@@ -41,17 +42,17 @@ export default async function ({ start, check }) {
     await h.wait(150);
     check('clean again: the badge goes', (await badge()) === '');
 
-    // A tablet: the changes in the side panel, as the bot's page scrolled to them (like "Edit bot"), not a page over all
+    // A tablet: the changes in a panel of their own over the chat, not a page over all
     await p.setViewportSize({ width: 1100, height: 820 });
     await h.push({ type: 'git_status', machine: 'desk', status: { skool: [DIRTY] } });
     await h.wait(200);
-    await p.click('.pane:not([hidden]) [data-el=chat-git]');
+    await p.$eval('.pane:not([hidden]) [data-el=chat-git]', (b) => b.click());
     await h.wait(300);
     const side = await p.evaluate(() => {
-        const g = document.getElementById('info-git').getBoundingClientRect();
-        return { info: !document.getElementById('info').hidden, page: !document.getElementById('git-page').hidden, inView: g.top >= document.querySelector('#info-panel .panel-top').getBoundingClientRect().bottom - 1 && g.top < window.innerHeight, right: Math.round(document.getElementById('info-panel').getBoundingClientRect().right) };
+        const g = document.getElementById('changes-panel').getBoundingClientRect();
+        return { changes: !document.getElementById('changes').hidden, info: !document.getElementById('info').hidden, page: !document.getElementById('git-page').hidden, right: Math.round(g.right) };
     });
-    check('tablet: the badge opens the bot page in the side panel at its open changes', side.info && !side.page && side.inView && side.right === 1100, side);
+    check('tablet: the badge opens the open changes in the side panel', side.changes && !side.info && !side.page && side.right === 1100, side);
     check('tablet: the changes are asked for', h.sent.filter((f) => f.type === 'git_changes' && f.botId === 'skool').length >= 2);
     check('no page errors', h.errors.length === 0, h.errors);
 }

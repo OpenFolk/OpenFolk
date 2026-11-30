@@ -2,7 +2,7 @@
 
 import path from 'node:path';
 import { isUnder } from './bots.ts';
-import { shellRisk } from './shell-policy.ts';
+import { printsVaultValue, readOnlyShell, readsSecret, shellRisk } from './shell-policy.ts';
 import { t } from './i18n.ts';
 import type { ApprovalPolicy } from '../../shared/protocol.ts';
 
@@ -25,6 +25,19 @@ export const foreignMcp = (tool: string): boolean => (tool.startsWith('mcp__') &
  */
 export function rememberable(tool: string): boolean {
     return foreignMcp(tool) && !MCP_RESOURCES.has(tool) && !tool.startsWith('mcp__acp__') && tool.split('__').length >= 3;
+}
+
+/**
+ * The entry that allows every tool of the tool's MCP server (`mcp__<server>__*`): for a server whose tools are one
+ * capability (a browser), where allowing them one by one would be twenty-five cards.
+ */
+export function serverPattern(tool: string): string {
+    return `${tool.split('__').slice(0, 2).join('__')}__*`;
+}
+
+/** Whether the list of allowed tools covers the tool: by name, or by its server's pattern. */
+export function allowedFor(allowed: readonly string[], tool: string): boolean {
+    return allowed.includes(tool) || allowed.includes(serverPattern(tool));
 }
 
 /** Tools that write or execute. */
@@ -64,9 +77,16 @@ const READ_TARGETS: Record<string, string[]> = {
 /**
  * Reason to refuse a reading tool aimed at a secret (.env, keys), in every approval level: secrets never go into a
  * conversation. Claude does not pass reads through canUseTool, so its sessions check this in a PreToolUse hook as
- * well (session.ts). A shell command such as `cat .env` is not covered here.
+ * well (session.ts). A shell command that prints such a file (`cat .env`, `Get-Content .env`) is refused the same
+ * way (shell-policy.ts readsSecret); one that hides the file behind a variable or a program of its own is not caught.
+ * `vault`: the names of the vault variables the bot has; a command printing one of their values is refused too.
  */
-export function secretRead(tool: string, input: Record<string, unknown>): string | null {
+export function secretRead(tool: string, input: Record<string, unknown>, vault: readonly string[] = []): string | null {
+    if (tool === 'Bash' || tool === 'PowerShell') {
+        const command = String(input.command ?? '');
+        if (readsSecret(command)) return t('policy.secretRead');
+        return printsVaultValue(command, vault) ? t('policy.vaultPrint') : null;
+    }
     const keys = READ_TARGETS[tool];
     if (!keys) return null;
     for (const k of keys) {
@@ -80,7 +100,9 @@ export function secretRead(tool: string, input: Record<string, unknown>): string
 /** The guardrails of a mission, written by the backend for the project (missions.ts). */
 const GUARDRAILS = /\.openfolk[\\/]+mission\.json$/i;
 const GUARDRAILS_IN_COMMAND = /\.openfolk[\\/]+mission\.json/i;
-const WRITES_IN_COMMAND = />|\b(Set-Content|Out-File|Add-Content|Remove-Item|Move-Item|Copy-Item|New-Item|rm|mv|cp|del|tee|truncate)\b|\bsed\s+-i/i;
+/** A redirect into the file (`> .openfolk/mission.json`, also `>>`), not one elsewhere like `2>/dev/null` after a read. */
+const REDIRECT_INTO = />>?\s*["']?[^\s"'|;&]*\.openfolk[\\/]+mission\.json/i;
+const WRITES_IN_COMMAND = /\b(Set-Content|Out-File|Add-Content|Remove-Item|Move-Item|Copy-Item|New-Item|rm|mv|cp|del|tee|truncate)\b|\bsed\s+-i/i;
 
 /**
  * Reason to refuse a change of a mission's guardrail file, in every approval level, "never" included: the user sets
@@ -94,14 +116,24 @@ export function guardrailWrite(tool: string, input: Record<string, unknown>): st
     }
     if (tool === 'Bash' || tool === 'PowerShell') {
         const command = String(input.command ?? '');
-        if (GUARDRAILS_IN_COMMAND.test(command) && WRITES_IN_COMMAND.test(command)) return t('policy.guardrails');
+        if (REDIRECT_INTO.test(command) || (GUARDRAILS_IN_COMMAND.test(command) && WRITES_IN_COMMAND.test(command))) return t('policy.guardrails');
     }
     return null;
 }
 
-export function needsApproval(policy: ApprovalPolicy, tool: string, input: Record<string, unknown>, folder: string, allowed: readonly string[] = []): Decision {
+/**
+ * A second opinion (bots.ts isReviewConversation): reading only like the level "read", but a shell command that only
+ * looks (readOnlyShell: git diff, cat, rg …) runs, so an engine that reads through its shell (Codex) sees the code too.
+ * Secrets stay refused.
+ */
+export function reviewApproval(tool: string, input: Record<string, unknown>, folder: string, vault: readonly string[] = []): Decision {
+    if ((tool === 'Bash' || tool === 'PowerShell') && !secretRead(tool, input, vault) && readOnlyShell(String(input.command ?? ''))) return { ask: false };
+    return needsApproval('read', tool, input, folder, [], vault);
+}
+
+export function needsApproval(policy: ApprovalPolicy, tool: string, input: Record<string, unknown>, folder: string, allowed: readonly string[] = [], vault: readonly string[] = []): Decision {
     if (tool === 'AskUserQuestion') return { ask: true, reason: t('policy.question') };
-    const secret = secretRead(tool, input);
+    const secret = secretRead(tool, input, vault);
     if (secret) return { ask: false, deny: true, reason: secret };
     const guardrails = guardrailWrite(tool, input);
     if (guardrails) return { ask: false, deny: true, reason: guardrails };
@@ -110,7 +142,7 @@ export function needsApproval(policy: ApprovalPolicy, tool: string, input: Recor
     // Reading only: whatever writes, runs commands or reaches a foreign service is refused without a card. Also a tool
     // the user allowed for good: the level was chosen by whoever set the bot up.
     if (policy === 'read') return READ_ONLY.has(tool) || !writing ? { ask: false } : { ask: false, deny: true, reason: t('policy.readOnly') };
-    if (allowed.includes(tool) && rememberable(tool)) return { ask: false };
+    if (rememberable(tool) && allowedFor(allowed, tool)) return { ask: false };
     if (policy === 'never' || READ_ONLY.has(tool)) return { ask: false };
 
     if (policy === 'write') return { ask: writing, reason: t('policy.writing') };
@@ -151,7 +183,10 @@ export function approvalText(tool: string, input: Record<string, unknown>): { su
         case 'Edit':
         case 'MultiEdit':
             return { summary: t('policy.changeFile', { path: s('file_path') }), detail: `- ${s('old_string').slice(0, 600)}\n+ ${s('new_string').slice(0, 600)}` };
-        default:
-            return { summary: tool.replace(/^mcp__/, '').replace(/__/g, ' › '), detail: JSON.stringify(input, null, 2).slice(0, 1500) };
+        default: {
+            // The first short text of the call (a URL, a query, a name) tells what the step is about; the JSON stays below
+            const first = Object.values(input).find((v): v is string => typeof v === 'string' && v.trim().length > 0 && v.length <= 200);
+            return { summary: tool.replace(/^mcp__/, '').replace(/__/g, ' › ') + (first ? ` – ${first.trim().replace(/\s+/g, ' ')}` : ''), detail: JSON.stringify(input, null, 2).slice(0, 1500) };
+        }
     }
 }

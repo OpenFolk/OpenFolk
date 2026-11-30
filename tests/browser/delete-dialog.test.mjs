@@ -1,5 +1,5 @@
-// Deleting a bot, a group or a conversation: a "danger zone" dialog with what goes and what stays. A bot or group is
-// confirmed by typing its name, a conversation by the red button alone. The backend here is one before the question
+// Deleting a bot, a group or a conversation: a "danger zone" dialog with what goes and what stays. A bot, a group
+// and a conversation are deleted with the red button, no name to type. The backend here is one before the question
 // about the working folder (folder-delete.test.mjs has the newer one): the folder is not part of it.
 
 export default async function ({ start, check }) {
@@ -31,55 +31,47 @@ export default async function ({ start, check }) {
     await p.evaluate(() => state.routines.push({ id: 'r1', botId: 'skool', name: 'Nightly', cron: '0 3 * * *', prompt: 'x', enabled: true }));
     await p.evaluate(() => { openInfo('skool'); });
     await h.wait(200);
-    await p.click('#info-actions button[data-action="delete"]');
+    await p.click('#info-danger button[data-action="delete"]');
     await h.wait(100);
     const bot = await dialog();
     check('bot: title and the red button named after the action', bot && bot.title === 'Delete bot “Skool Sven”?' && bot.action === 'Delete bot', bot);
-    check('bot: lists what goes', bot && JSON.stringify(bot.items) === JSON.stringify(['The chat history', '2 further conversations with their history', '1 routine', 'The membership in 1 group']), bot);
+    check('bot: lists what goes', bot && JSON.stringify(bot.items) === JSON.stringify(['The chat history', '2 further chats with their history', '1 routine', 'The membership in 1 team chat']), bot);
     check('bot: the working folder stays', bot && bot.notes.length === 1 && bot.notes[0] === 'The working folder C:/www/skool is not deleted.', bot);
-    check('bot: the button waits for the name', bot && bot.typed && bot.disabled);
-    check('focus is in the name field', await p.evaluate(() => document.activeElement === document.querySelector('.overlay.ask input')));
-    await p.fill('.overlay.ask input', 'skool sven');
-    check('a different spelling does not unlock', (await dialog()).disabled);
-    await p.keyboard.press('Enter');
-    check('Enter does not delete with a wrong name', (await dialog()) !== null && sent('bot_delete').length === 0);
-    await p.fill('.overlay.ask input', ' Skool Sven ');
-    check('the name unlocks the button', !(await dialog()).disabled);
-    await p.fill('.overlay.ask input', 'Skool Sven');
+    check('bot: no name to type, the red button ready and focused', bot && !bot.typed && !bot.disabled
+        && await p.evaluate(() => document.activeElement === document.querySelector('.overlay.ask button[type=submit]')));
     await p.keyboard.press('Enter');
     await h.wait(100);
-    check('bot deleted after the name', sent('bot_delete').length === 1 && sent('bot_delete')[0].botId === 'skool' && (await dialog()) === null, sent('bot_delete'));
+    check('bot deleted with the red button', sent('bot_delete').length === 1 && sent('bot_delete')[0].botId === 'skool' && (await dialog()) === null, sent('bot_delete'));
 
     await p.evaluate(() => { openGroupEditor(state.groups[0]); });
     await h.wait(200);
     await p.click('#group-actions button[data-action="group_delete"]');
     await h.wait(100);
     const group = await dialog();
-    check('group: name to type, history listed, bots stay', group && group.title === 'Delete group “Team”?' && group.action === 'Delete group' && group.typed && group.disabled
+    check('group: no name to type, history listed, bots stay', group && group.title === 'Delete team chat “Team”?' && group.action === 'Delete team chat' && !group.typed && !group.disabled
         && JSON.stringify(group.items) === '["The chat history"]' && group.notes[0] === 'The bots stay.', group);
     await p.keyboard.press('Escape');
     await h.wait(100);
     check('Escape keeps the group', (await dialog()) === null && sent('group_delete').length === 0 && await p.isVisible('#group-editor'));
     await p.click('#group-actions button[data-action="group_delete"]');
     await h.wait(100);
-    await p.fill('.overlay.ask input', 'Team');
     await p.click('.overlay.ask button[type=submit]');
     await h.wait(100);
-    check('group deleted after the name', sent('group_delete').length === 1 && sent('group_delete')[0].groupId === 'team', sent('group_delete'));
+    check('group deleted with the red button', sent('group_delete').length === 1 && sent('group_delete')[0].groupId === 'team', sent('group_delete'));
 
     // a conversation: no name to type
     await p.evaluate(() => { openInfo('skool~aa11'); });
     await h.wait(200);
-    await p.click('#info-actions button[data-action="conversation_delete"]');
+    await p.click('#info-danger button[data-action="conversation_delete"]');
     await h.wait(100);
     const conv = await dialog();
-    check('conversation: button alone, archive named as the alternative', conv && conv.title === 'Delete conversation “Release”?' && !conv.typed && !conv.disabled && conv.action === 'Delete conversation'
-        && conv.notes[0] === '“Archive” keeps the conversation instead.', conv);
+    check('conversation: button alone, archive named as the alternative', conv && conv.title === 'Delete chat “Release”?' && !conv.typed && !conv.disabled && conv.action === 'Delete chat'
+        && conv.notes[0] === "“Close the chat” keeps it among the bot's closed chats instead.", conv);
     check('conversation: a cancel button is there', await p.locator('.overlay.ask [data-cancel]').count() === 1);
     await p.click('.overlay.ask [data-cancel]');
     await h.wait(100);
     check('cancel: nothing deleted', sent('conversation_delete').length === 0);
-    await p.click('#info-actions button[data-action="conversation_delete"]');
+    await p.click('#info-danger button[data-action="conversation_delete"]');
     await h.wait(100);
     await p.click('.overlay.ask button[type=submit]');
     await h.wait(100);

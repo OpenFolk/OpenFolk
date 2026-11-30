@@ -57,6 +57,10 @@ check('nothing to set: error, nothing changed', r3.error && bots.findBot('ada')?
 m.handle({ type: 'bot_save', setup: true, bot: { ...base, id: '', name: 'Lena' } }, 'c1');
 check('a new bot with setup: the setup turn starts in its main chat', turns.length === 1 && turns[0].botId === 'lena' && turns[0].chatId === 'lena' && String(turns[0].content).includes('set_profile'), turns);
 check('the chat says the bot sets itself up', readHistory('lena').some((e) => e.role === 'event' && e.text.includes('Lena sets itself up')));
+check('the first setup of an account without a cloud agent asks for one', String(turns[0].content).includes('set_cloud_agent'));
+m.handle({ type: 'bot_save', setup: true, bot: { ...base, id: '', name: 'Nora' } }, 'c1');
+check('… the next one does not ask again', turns.length === 2 && turns[1].botId === 'nora' && !String(turns[1].content).includes('set_cloud_agent'), turns[1]);
+turns.pop();
 m.handle({ type: 'bot_save', bot: { ...base, id: '', name: 'Max', role: 'Docs' } }, 'c1');
 m.handle({ type: 'bot_save', setup: true, bot: { ...base, id: 'lena', name: 'Lena' } }, 'c1');
 check('without setup, or saving the bot again: no turn', turns.length === 1, turns);

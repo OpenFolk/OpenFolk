@@ -23,7 +23,7 @@ export function chatName(chatId: string): string {
 }
 
 /** Who wrote: "user", a bot's name or "routine …". */
-function senderName(from: string): string {
+export function senderName(from: string): string {
     if (from === 'me') return 'user';
     if (from.startsWith('routine:')) return `routine ${from.slice(8)}`;
     return loadBots().find((b) => b.id === from)?.name ?? from;

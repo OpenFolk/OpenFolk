@@ -27,8 +27,9 @@ export default async function ({ start, check }) {
     await h.openChat('PDF');
 
     await more('a1');
-    check('"⋯" opens the menu', (await menu()) === 'Reply|Like|Pin|Read aloud|Copy|Forward|Report', await menu());
-    await p.locator('#message-menu button', { hasText: 'Pin' }).click();
+    check('"⋯" opens the menu', (await menu()) === 'Reply|Like|Pin|Read aloud|Copy|Forward|Mark as unread|Second opinion|Report', await menu());
+    // exactly "Pin": "Second opinion" contains the letters too
+    await p.locator('#message-menu button', { hasText: /^Pin$/ }).click();
     await h.wait(200);
     check('bar shows the pinned answer', (await bar()).includes('PDF-Reader: The deploy command is npm run deploy.'), await bar());
     const request = h.sent.find((f) => f.type === 'pin');
@@ -40,7 +41,7 @@ export default async function ({ start, check }) {
     check('tapping the bar jumps there and highlights', await p.evaluate(() => { const b = document.querySelector('.bubble[data-eid="a1"]'); const r = b.getBoundingClientRect(); return b.classList.contains('highlighted') && r.top > 0 && r.bottom < innerHeight; }));
 
     await more('u4');
-    await p.locator('#message-menu button', { hasText: 'Pin' }).click();
+    await p.locator('#message-menu button', { hasText: /^Pin$/ }).click();
     await h.wait(200);
     check('second pinned: counter 1/2', (await bar()).endsWith('1/2'), await bar());
     await p.click('[data-el=fx-unpin]');

@@ -17,14 +17,17 @@ export default async function ({ start, check }) {
     });
     const p = h.page;
 
-    await p.click('#btn-new');
-    check('"+" menu: icon, then label', (await checkMenu(p, '#new-menu')).length === 0 && (await p.locator('#new-menu button').count()) === 5, await checkMenu(p, '#new-menu'));
-    await p.locator('#new-menu button span', { hasText: 'New bot' }).click();
+    check('one "+ New" button: icon, then label', (await p.locator('#new-bar .btn:not([hidden])').count()) === 1
+        && await p.evaluate(() => [...document.querySelectorAll('#new-bar .btn:not([hidden])')].every((b) => b.firstElementChild?.tagName === 'svg' && b.lastElementChild?.tagName === 'SPAN')));
+    await p.click('#new-bar [data-new="menu"]');
+    check('its menu: chat, bot, team, section, sessions, each with its icon', JSON.stringify(await p.locator('#new-menu [data-new]').evaluateAll((k) => k.map((x) => x.dataset.new))) === '["conversation","bot","group","category","vscode"]'
+        && await p.evaluate(() => [...document.querySelectorAll('#new-menu [data-new]')].every((b) => b.firstElementChild?.tagName === 'svg')));
+    await p.click('#new-menu [data-new="bot"]');
     check('a tap on the label opens the editor', await p.evaluate(() => !document.getElementById('editor').hidden));
     await p.evaluate(() => { document.getElementById('editor').hidden = true; });
 
     for (const [name, row, sel] of [['bot', 'PDF-Reader', '#info-actions'], ['conversation', 'On the side', '#info-actions'], ['group', 'Team', '#group-actions']]) {
-        await p.locator('#chat-list li', { hasText: row }).last().click();
+        await p.locator('#chat-list li[data-chat]', { hasText: row }).last().click();
         await h.wait(200);
         // the chat's entries are on the bot's page or in the group editor, opened via the header
         await p.click('[data-el=chat-title]');
@@ -39,13 +42,15 @@ export default async function ({ start, check }) {
     await h.openChat('PDF-Reader');
     await p.click('[data-el=chat-title]');
     await h.wait(200);
-    await p.locator('#info-actions button span', { hasText: 'Search in chat' }).click();
+    await p.click('#info [data-close], #info [data-page-back]:visible').catch(() => undefined);
+    await p.keyboard.press('Escape');
+    await p.click('.pane:not([hidden]) [data-el=chat-find]');
     check('a tap on the label on the bot\'s page works', await p.evaluate(() => !document.querySelector('[data-el=chat-search]').hidden));
     await p.click('[data-el=cs-close]');
 
     await p.click('.bubble[data-eid="a1"] .more');
     const errors = await checkMenu(p, '#message-menu');
-    check('message menu: all entries with the icon before the label', errors.length === 0 && (await p.locator('#message-menu button').count()) === 7, errors);
+    check('message menu: all entries with the icon before the label', errors.length === 0 && (await p.locator('#message-menu button').count()) === 9, errors);
     await p.locator('#message-menu button svg').first().click();
     check('a tap on the icon works (Reply)', await p.evaluate(() => !document.querySelector('[data-el=reply-bar]').hidden));
 }

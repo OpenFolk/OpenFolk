@@ -1,33 +1,46 @@
 /* OpenFolk web app: bot, group and routine editors, info panel, knowledge. */
+import { tokensText, usageText } from './usage.js';
+import { botHintBlock, routineHintBlock } from './model-hint.js';
 import { locale, t, tn } from './i18n.js';
 import { desktopLocal } from './platform.js';
 import { AVATAR_EDGE, TEMPLATES, el, node, state, toast } from './core.js';
 import { initialOf, namesWith } from './names.js';
-import { layoutPanes, paneFor } from './panes.js';
-import { bot, clockTime, duration, fillAvatar, group, isConversation, modelsOf, responsibleMachine, send, upper } from './e2e.js';
+import { layoutPanes, paneFor, panes } from './panes.js';
+import { bot, clockTime, duration, fillAvatar, group, isConversation, modelOf, modelsOf, modelsOfChat, responsibleMachine, send, upper } from './e2e.js';
 import { openChat } from './chat.js';
 import { shrinkImage } from './voice.js';
 import { backendVoice, guessVoice, previewVoice, stopPreview } from './read-aloud.js';
 import { VOICE_CATALOG } from './voices.js';
-import { chatMenuButtons, closeDialog, gitOpenOf, leaveInfo, menuButton, openGitPage, renderInfoChat, showGitChanges } from './menus.js';
+import { chatMenuButtons, closeDialog, gitOpenOf, leaveInfo, menuButton, modelDisplay, renderInfoChat, routineModels, showGitChanges } from './menus.js';
+import { closeSideExcept } from './side.js';
 import { sortedCategories } from './connection.js';
 import { alertDialog } from './dialogs.js';
 import { openGitSettings } from './settings.js';
+import { autosaved } from './autosave.js';
 
 // ================================================================ Bot editor
+
+/** Where the editor lives when it is a dialog; as a bot's settings its form moves onto the bot's page. */
+const editorHome = { parent: el.editor.parentElement, next: el.editor.nextSibling };
 
 /**
  * `machine`: move the bot there (the machine switch): a small dialog with folder and repository only, both filled
  * in from the bot's repository where that works; the rest of the bot stays as it is.
+ * `inline`: the bot's settings as a block of its page (embedBotSettings), not a dialog.
  */
-export function openEditor(b, machine) {
+export function openEditor(b, machine, inline = false) {
     // A bot of an admin's setup changes through the setup; its machine refuses the save anyway
     if (b && b.managed) {
         toast(t('setup.managedBot', { name: b.name }), 5000);
         return;
     }
+    // a change of the bot shown before still waiting for its pause goes first
+    if (!el.editor.hidden) flushEditor();
     state.editorBot = b || null;
     moving = Boolean(b && machine);
+    inline = Boolean(inline && b && !moving);
+    if (inline) el.infoEdit.appendChild(el.editor);
+    else if (el.editor.parentElement !== editorHome.parent) editorHome.parent.insertBefore(el.editor, editorHome.next);
     autosaving = false;
     clearTimeout(autoTimer);
     autoTimer = null;
@@ -35,10 +48,9 @@ export function openEditor(b, machine) {
     savedSnapshot = '';
     // Editing saves every change by itself: no Save and Cancel (editorChanged)
     el.editor.classList.toggle('autosave', Boolean(b) && !moving);
-    // From the bot's page, the editor takes the place of that page in the side panel instead of opening over everything
-    el.editor.classList.toggle('side-edit', Boolean(b && !moving && !el.info.hidden && state.infoBot === b.id));
+    el.editor.classList.toggle('inline', inline);
     el.editor.classList.toggle('moving', moving);
-    el.editor.classList.toggle('page', !moving);
+    el.editor.classList.toggle('page', !moving && !inline);
     // A new bot: the short page (role, name, folder, repository); the rest it asks in its chat or waits in its settings
     el.editor.classList.toggle('new', !b);
     state.editorAvatar = b ? b.avatar : '';
@@ -47,6 +59,7 @@ export function openEditor(b, machine) {
     el.editorRepo.value = '';
     filled.folder = filled.repo = false;
     folderAsked = '';
+    hideRepoBots();
     el.editorMachine.value = '';
     el.editorTitle.textContent = moving ? t('editor.moveTitle', { name: b.name, machine: upper(machine) }) : b ? t('editor.editBot') : t('editor.newBot');
     editorValues(b || blankBot());
@@ -69,8 +82,8 @@ export function openEditor(b, machine) {
     }
     el.editor.hidden = false;
     if (b && !moving) savedSnapshot = editorSnapshot();
-    // In the side panel the editor is looked at first, not typed into: no field takes the focus (no keyboard on a tablet)
-    if (!el.editor.classList.contains('side-edit')) (moving ? el.editorFolder : b ? el.editorName : el.editorRole).focus();
+    // On the bot's page the settings are looked at first, not typed into: no field takes the focus (no keyboard on a phone)
+    if (!inline) (moving ? el.editorFolder : b ? el.editorName : el.editorRole).focus();
 }
 
 /** A new bot before anything is typed. */
@@ -238,7 +251,7 @@ function allowedToolValues(v) {
         cb.type = 'checkbox';
         cb.value = tool;
         cb.checked = true;
-        l.append(cb, document.createTextNode(` ${tool.replace(/^mcp__/, '').replace(/__/g, ' › ')}`));
+        l.append(cb, document.createTextNode(` ${tool.endsWith('__*') ? t('editor.allowedServer', { server: tool.split('__')[1] }) : tool.replace(/^mcp__/, '').replace(/__/g, ' › ')}`));
         el.editorAllowedTools.appendChild(l);
     }
     el.editorAllowedTools.appendChild(node('p', 'hint', t('editor.allowedToolsHint')));
@@ -315,6 +328,7 @@ export function folderTyped() {
     filled.folder = false;
     clearTimeout(folderTimer);
     const v = el.editorFolder.value.trim();
+    if (!v && !state.editorBot) hideRepoBots();
     if (!isRepository(v)) {
         folderTimer = setTimeout(folderChanged, 600);
         return;
@@ -340,6 +354,97 @@ export function folderChanged() {
     if (!folder || filled.folder || !state.online.includes(machine) || `${machine}|${folder}` === folderAsked) return;
     folderAsked = `${machine}|${folder}`;
     send({ type: 'folder_check', folder }, machine);
+    if (!state.editorBot) askRepoBots(machine, folder);
+}
+
+// ---------------------------------------------------------------- A new bot: one more bot per repo in its folder
+// A new bot's folder with git repos below it (up to three levels): a box offers one bot per repo besides it, a list
+// of suggestions all ticked; the folder's own bot becomes the Chief of Staff that hands them work. Each new bot sets
+// itself up in its own chat, as one created alone does.
+
+/** The folder and machine the repos were asked for, and the repos found there (as that machine stores them). */
+const repoBots = { asked: '', repos: /** @type {string[]} */ ([]) };
+
+const sameFolder = (a, b) => a.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase() === b.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+
+function hideRepoBots() {
+    repoBots.asked = '';
+    repoBots.repos = [];
+    el.editorRepoBots.hidden = true;
+    el.editorRepoBotsOn.checked = false;
+    el.editorRepoBotsList.hidden = true;
+    el.editorRepoBotsList.replaceChildren();
+}
+
+function askRepoBots(machine, folder) {
+    const key = `${machine}|${folder}`;
+    if (repoBots.asked === key) return;
+    hideRepoBots();
+    repoBots.asked = key;
+    send({ type: 'folder_repos', folder }, machine);
+}
+
+/** The repos below the folder: the box with the list, or nothing; a bot already in a repo's folder is shown, not offered. */
+export function receiveFolderReposListed(f) {
+    const machine = el.editorMachine.value;
+    if (el.editor.hidden || state.editorBot || repoBots.asked !== `${machine}|${f.asked}`) return;
+    const folder = el.editorFolder.value.trim();
+    const repos = f.ok ? (f.repos || []).filter((r) => !sameFolder(r, folder)) : [];
+    repoBots.repos = repos;
+    el.editorRepoBots.hidden = !repos.length;
+    if (!repos.length) return;
+    el.editorRepoBotsLabel.textContent = tn('editor.repoBots', repos.length);
+    const base = folder.replace(/\\/g, '/').replace(/\/+$/, '');
+    el.editorRepoBotsList.replaceChildren(...repos.map((repo) => {
+        const taken = state.bots.find((b) => homeOf(b) === machine && sameFolder(b.folder, repo));
+        const l = node('label', 'check');
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.value = repo;
+        cb.checked = !taken;
+        cb.disabled = Boolean(taken);
+        const shown = repo.toLowerCase().startsWith(base.toLowerCase() + '/') ? repo.slice(base.length + 1) : repo;
+        l.append(cb, document.createTextNode(` ${shown}`));
+        if (taken) l.append(node('span', 'hint', ` – ${t('editor.repoBotTaken', { name: taken.name })}`));
+        return l;
+    }));
+    el.editorRepoBotsList.hidden = !el.editorRepoBotsOn.checked;
+}
+
+/** The box ticked: the list shows and the folder's own bot takes the Chief of Staff; unticked, it drops it again. */
+export function repoBotsToggled() {
+    const on = el.editorRepoBotsOn.checked;
+    el.editorRepoBotsList.hidden = !on;
+    const chief = TEMPLATES.find((x) => x.id === 'chief');
+    if (!chief) return;
+    if (on) {
+        pickedTemplate = chief;
+        el.editorRole.value = t(chief.role);
+        el.editorTone.value = t(chief.tone);
+        renderNameChips();
+    } else if (pickedTemplate === chief) {
+        pickedTemplate = null;
+        el.editorRole.value = '';
+        el.editorTone.value = '';
+        renderNameChips();
+    }
+}
+
+/** The repos still ticked in the list, when the box is. */
+const repoBotsChosen = () => !el.editorRepoBots.hidden && el.editorRepoBotsOn.checked
+    ? [.../** @type {NodeListOf<HTMLInputElement>} */ (el.editorRepoBotsList.querySelectorAll('input:checked:not(:disabled)'))].map((x) => x.value)
+    : [];
+
+/** One new bot per chosen repo, named after its folder; it asks the rest in its own setup chat. */
+function saveRepoBots(model, to) {
+    const repos = repoBotsChosen();
+    for (const folder of repos) {
+        send({
+            type: 'bot_save', setup: true,
+            bot: { id: '', name: folder.split('/').findLast(Boolean) || folder, role: '', folder, model, tone: '', avatar: '', approval: el.editorApproval.value, machine: el.editorMachine.value, category: el.editorCategory.value },
+        }, to);
+    }
+    if (repos.length) toast(tn('editor.repoBotsCreated', repos.length), 5000);
 }
 
 /** A repository: its machine says which folder it goes into (or already lies in). */
@@ -372,6 +477,8 @@ function offerRemote() {
 
 export function machineChanged() {
     folderHint();
+    // A new bot's repos are those of the folder on the machine now chosen
+    if (!state.editorBot && repoBots.asked) { hideRepoBots(); folderAsked = ''; folderChanged(); }
     engineOptions();
     const b = state.editorBot;
     // A folder derived from the repository is the one on the previous machine: derive it there again
@@ -541,6 +648,7 @@ function saveBot(folder, to) {
             voice: el.editorVoice.value, voices: { ...editorVoices }, talkFast: el.editorTalkFast.checked, category: el.editorCategory.value, canMessage: canMessageInput(), allowedTools: allowedToolsInput(), contact: contactInput(),
         },
     }, to);
+    if (!b) saveRepoBots(model, to);
     setSaving(false);
     if (autosaving) {
         autosaving = false;
@@ -583,6 +691,7 @@ const editorSnapshot = () => JSON.stringify([
 let savedSnapshot = '';
 
 function autosave() {
+    autoTimer = null;
     if (el.editor.hidden || !state.editorBot || !el.editorName.value.trim() || (!el.editorFolder.value.trim() && !el.editorRepo.value.trim())) {
         el.editorSaved.textContent = '';
         return;
@@ -855,6 +964,7 @@ async function pickAvatar(file) {
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         state.editorAvatar = await shrinkImage(await r.blob(), AVATAR_EDGE, true);
         renderEditorAvatar();
+        editorChanged();
         closeDialog(el.avatarPicker);
     } catch (e) {
         el.avatarError.textContent = t('avatars.loadFailed', { error: e.message });
@@ -1013,6 +1123,7 @@ export function openGroupEditor(g) {
     }
     fillAvatar(el.gAvatar, { name: el.gName.value || 'G', avatar: state.groupAvatarData }, 'group');
     el.gEditor.hidden = false;
+    autosaved.group?.reset();
     el.gName.focus();
 }
 
@@ -1047,41 +1158,83 @@ export function openInfo(chatId) {
     renderRoutines();
     // the next runs as of now; the list in hand may be hours old
     send({ type: 'routines' }, responsibleMachine(b) || undefined);
-    // The machine: a tap opens the editor at its machine field, to move the bot (the chips above do the same)
-    const where = node('button', 'link info-machine', upper(b.machine || responsibleMachine(b)) || '–');
-    where.type = 'button';
-    where.title = t('info.machineMove');
-    where.addEventListener('click', () => {
-        openEditor(b);
-        el.editorMachine.focus();
-    });
-    const dd = node('dd', '');
-    dd.appendChild(where);
-    el.infoFacts.append(node('dt', '', t('info.machine')), dd);
+    // The machine, as a fact: it is switched at the chip in the composer, next to the model
+    fact(t('info.machine'), upper(b.machine || responsibleMachine(b)) || '–');
+    closeSideExcept('info');
     el.info.hidden = false;
     layoutPanes();
     renderInfoChat(true);
-    showGitChanges(b, el.infoGit, (...parts) => el.infoGit.replaceChildren(...parts));
+    embedBotSettings(b);
     send({ type: 'bot_info', botId }, responsibleMachine(b) || undefined);
 }
 
 /**
- * The open changes of a bot (the git badge in the chat's header and in the list): on a tablet or a computer in the side
- * panel, as the bot's page scrolled to them, like "Edit bot"; on the phone the page of their own as before.
- * `chatId`: the chat the badge belongs to (a conversation keeps its page).
+ * The open changes of a bot (the git badge in the chat's header and in the list): a panel of their own (#changes) like
+ * the bot's page, a page on the phone, a panel on a tablet, a tab of the column next to the chat (side.js).
  */
-export function openBotChanges(chatId, fromChat = false) {
+export function openBotChanges(chatId) {
     const b = bot(chatId);
     if (!b) return;
-    if (window.innerWidth <= 760) {
-        openGitPage(b, fromChat);
+    closeSideExcept('changes');
+    state.changesBot = b.id;
+    el.changes.hidden = false;
+    layoutPanes();
+    markChangesButtons();
+    showGitChanges(b, el.changesList, (...parts) => el.changesList.replaceChildren(...parts));
+}
+
+/** Closes the open changes (closeDialog(el.changes) lands here). */
+export function closeChanges() {
+    el.changes.hidden = true;
+    state.changesBot = null;
+    layoutPanes();
+    markChangesButtons();
+}
+
+/** The git icon in the heads shows whether its bot's changes are open, like the folder and the list icon. */
+function markChangesButtons() {
+    for (const p of panes) p.el.chatGit.setAttribute('aria-pressed', String(!el.changes.hidden && Boolean(p.chatId) && state.changesBot === bot(p.chatId)?.id));
+}
+
+/**
+ * The bot's settings on its page: the editor's form, saving every change by itself. Filled anew when the page is
+ * redrawn (a save, a move, a change on another device), but not while a field of it has the focus or a change waits
+ * for its pause: that typing stays. A bot of an admin's setup has none here.
+ */
+function embedBotSettings(b) {
+    const managed = Boolean(b.managed);
+    el.infoSettingsTitle.hidden = el.infoEdit.hidden = managed;
+    if (managed) return;
+    const busy = editorInline() && !el.editor.hidden && state.editorBot?.id === b.id && (Boolean(autoTimer) || el.editor.contains(document.activeElement));
+    if (!busy) openEditor(b, undefined, true);
+}
+
+/** Whether the editor is the settings block of the bot's page. */
+export const editorInline = () => el.editor.classList.contains('inline');
+
+/** The bot's settings: its page, scrolled to them ("Edit bot" of the menus). */
+export function openBotSettings(chatId) {
+    const b = bot(chatId);
+    if (!b) return;
+    if (b.managed) {
+        toast(t('setup.managedBot', { name: b.name }), 5000);
         return;
     }
     if (el.info.hidden || state.infoChat !== chatId) openInfo(chatId);
-    // right below the page's head, which stays in view while the page scrolls
-    const panel = /** @type {HTMLElement} */ (el.infoGit.closest('.panel'));
+    scrollToSettings();
+}
+
+/** Brings the settings block of the bot's page to the top, below the page's head that stays in view. */
+export function scrollToSettings() {
+    const panel = /** @type {HTMLElement} */ (el.infoSettingsTitle.closest('.panel'));
     const head = /** @type {HTMLElement | null} */ (panel?.querySelector('.panel-top'));
-    if (panel) panel.scrollTop += el.infoGit.getBoundingClientRect().top - panel.getBoundingClientRect().top - (head ? head.offsetHeight : 0);
+    if (panel) panel.scrollTop += el.infoSettingsTitle.getBoundingClientRect().top - panel.getBoundingClientRect().top - (head ? head.offsetHeight : 0);
+}
+
+/** A dialog of the editor (a new bot, a move) closed while the bot's page is open: the settings go back onto it. */
+export function editorDialogClosed() {
+    const b = bot(state.infoBot);
+    if (b && !el.info.hidden) embedBotSettings(b);
 }
 
 /** What the top of the bot's page shows of the bot; the page is drawn again when it changes. */
@@ -1089,12 +1242,12 @@ const infoFields = (b) => JSON.stringify([b.name, b.area, b.role, b.folder, b.ap
 let infoDrawn = '';
 
 /**
- * The bot's page keeps what openInfo drew: after the bot changed (saved in the editor, or on another device) it is drawn
- * again, unless the editor is open over it.
+ * The bot's page keeps what openInfo drew: after the bot changed (saved in its settings, or on another device) it is
+ * drawn again, unless the editor is open over it as a dialog.
  */
 export function refreshInfo() {
     const b = bot(state.infoBot);
-    if (!b || el.info.hidden || !el.editor.hidden || infoFields(b) === infoDrawn) return;
+    if (!b || el.info.hidden || (!el.editor.hidden && !editorInline()) || infoFields(b) === infoDrawn) return;
     openInfo(state.infoChat || b.id);
 }
 
@@ -1108,6 +1261,15 @@ export function fillInfo(info) {
     el.infoClaude.textContent = info.claudeMd || t('info.noClaudeMd');
     el.infoFacts.append(node('dt', '', t('info.session')), node('dd', '', info.sessionId ? info.sessionId.slice(0, 8) + '…' : t('info.noSessionYet')));
     el.infoFacts.append(node('dt', '', t('info.messages')), node('dd', '', String(info.messages)));
+    if (info.usage) el.infoFacts.append(node('dt', '', t('usage.thisMonth')), node('dd', '', usageText(info.usage)));
+    // the hint only for admins, like the usage in the settings; from this machine's month
+    const b = bot(state.infoBot);
+    const hint = b && info.usage && (!state.account || state.account.admin) ? botHintBlock(b, info.usage) : null;
+    if (hint) {
+        const dd = node('dd', 'model-hint-dd');
+        dd.append(hint);
+        el.infoFacts.append(node('dt', '', t('modelHint.title')), dd);
+    }
 }
 
 // ================================================================ Knowledge
@@ -1185,6 +1347,7 @@ export function openKnowledgeEditor(section, f) {
     el.kDelete.hidden = !f;
     el.kError.hidden = true;
     el.kEditor.hidden = false;
+    autosaved.knowledge?.reset();
     (f ? el.kText : el.kName).focus();
 }
 
@@ -1318,7 +1481,11 @@ function routineDetails(r) {
     button(t('routine.runNow'), () => send({ type: 'routine_run', id: r.id })).dataset.action = 'run';
     button(t('routine.edit'), () => openRoutineEditor(r)).dataset.action = 'edit';
     button(t('routine.editInChat'), () => editRoutineInChat(r)).dataset.action = 'chat';
-    body.append(actions, node('div', 'r-label', t('routine.history')));
+    body.append(actions);
+    const b = bot(r.botId);
+    const hint = b ? routineHintBlock(r, b) : null;
+    if (hint) body.append(hint);
+    body.append(node('div', 'r-label', t('routine.history')));
     const runs = r.runs || [];
     if (!runs.length) {
         body.append(node('p', 'hint', t('routine.noRuns')));
@@ -1338,11 +1505,23 @@ function routineDetails(r) {
             });
             li.append(go);
         }
+        const cost = runCost(x, r.botId);
+        if (cost) li.append(node('div', 'r-cost', cost));
         if (x.error) li.append(node('div', 'r-error', x.error));
         ul.append(li);
     }
     body.append(ul);
     return body;
+}
+
+/** "Sonnet · 12.3k in / 1.2k out · US$ 0.04": the run's model and what it cost, as far as the engine reported it. */
+function runCost(x, botId) {
+    const parts = [];
+    if (x.model) parts.push(modelDisplay(x.model, modelsOfChat(botId)));
+    const u = x.usage || {};
+    if (u.inputTokens || u.outputTokens) parts.push(tokensText(u));
+    if (u.costUsd) parts.push(t(x.subscription ? 'result.costSubscription' : 'result.cost', { cost: u.costUsd.toFixed(2) }));
+    return parts.length > 1 || u.costUsd ? parts.join(' · ') : '';
 }
 
 /** "Edit in chat": the composer of the bot's chat gets the start of the request, the bot changes it (set_routine). */
@@ -1370,6 +1549,7 @@ export function openRoutineEditor(r) {
     el.rPrompt.value = r ? r.prompt : '';
     el.rEnabled.checked = r ? r.enabled : true;
     el.rWake.checked = !!(r && r.wake);
+    fillRoutineModels(r);
     el.rDelete.hidden = !r;
     el.rError.hidden = true;
     const cron = r ? r.cron : '30 7 * * 1-5';
@@ -1386,7 +1566,22 @@ export function openRoutineEditor(r) {
     el.rCron.value = cron;
     routineFields();
     el.rEditor.hidden = false;
+    autosaved.routine?.reset();
     el.rName.focus();
+}
+
+/** The models of the bot's engine, "as the bot" first; a routine's model the machine does not list stays choosable. */
+function fillRoutineModels(r) {
+    const botId = r ? r.botId : state.infoBot;
+    const own = (r && r.model) || '';
+    const options = [['', t('routine.modelBot', { model: modelDisplay(modelOf(botId), modelsOfChat(botId), true) })],
+        ...routineModels(botId, own).map((m) => [m.value, m.text])];
+    el.rModel.replaceChildren(...options.map(([value, text]) => {
+        const o = /** @type {HTMLOptionElement} */ (node('option', '', text));
+        o.value = value;
+        return o;
+    }));
+    el.rModel.value = options.some(([value]) => value === own) ? own : '';
 }
 
 export function routineFields() {

@@ -30,6 +30,17 @@ export default async function ({ start, check }) {
     await p.keyboard.press('Escape');
     await h.wait(200);
     check('closed right after typing: saved as it goes', saves().length === before + 1 && saves().at(-1).bot.name === 'PDF-Writer', saves().length - before);
+    // a picture of the ready-made set: saved at once
+    await p.evaluate(() => openEditor(bot('pdf')));
+    await h.wait(200);
+    const beforePick = saves().length;
+    await p.click('#editor-avatar-ai');
+    await h.wait(400);
+    await p.locator('#avatar-grid .avatar-choice').first().click();
+    await h.wait(600);
+    check('a picture from "AI avatar": saved at once', saves().length === beforePick + 1 && saves().at(-1).bot.avatar.startsWith('data:image/'), saves().length - beforePick);
+    await p.keyboard.press('Escape');
+    await h.wait(100);
     await p.evaluate(() => openEditor(null));
     await h.wait(200);
     check('a new bot keeps its button', await p.isVisible('#editor-form button[type=submit]'));

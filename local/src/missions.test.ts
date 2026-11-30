@@ -16,9 +16,10 @@ const { openJobs } = await import('./jobs.ts');
 const { BotManager } = await import('./agent.ts');
 const { MissionControl } = await import('./mission-control.ts');
 const missions = await import('./missions.ts');
-const { proposalFrom, portraitFor } = await import('./mission-builder.ts');
+const { proposalFrom, portraitFor, tokenBudgetFor, SUBSCRIPTION_TOKEN_BUDGET } = await import('./mission-builder.ts');
 const { needsApproval: policy } = await import('./policy.ts');
 const { checkClientFrame } = await import('./frames.ts');
+const vault = await import('./vault.ts');
 const { snapshot, merge } = await import('./sync.ts');
 const { botTools } = await import('./bot-tools.ts');
 
@@ -103,6 +104,9 @@ check('the existing bot stays where it was in the list', !bots.findBot('otto')!.
 check('the supervisor has a conversation for the mission', /~/.test(mission.chatId) && bots.findConversation(mission.chatId)?.title === 'Shop launch');
 const file = JSON.parse(fs.readFileSync(path.join(folder, '.openfolk', 'mission.json'), 'utf8'));
 check('the guardrail file is in the project', file.killSwitch === false && file.guardrails.max_ad_eur === 20 && file.status === 'draft');
+check('without a profile: the file carries an empty one, the state says so', JSON.stringify(file.profile) === '{}' && !mission.profile);
+const gitHere = (await import('node:child_process')).spawnSync('git', ['--version']).status === 0;
+check('a folder made for the mission starts as a git repository', !gitHere || fs.existsSync(path.join(folder, '.git')), gitHere);
 check('the answer names the mission', frames.some((f) => f.type === 'mission_saved' && f.id === mission.id));
 check('team bots get the mission tools only once it runs', !m.toolHost.inMission(sara.id));
 
@@ -123,6 +127,10 @@ check('started: planning, one cycle running', mission.status === 'planning' && c
 const first = runs.at(-1)!.turn;
 check('the cycle runs in the mission chat, not as a message of the user', first.chatId === mission.chatId && first.from === `mission:${mission.id}`);
 check('the cycle prompt carries goal, rules and fenced data', String(first.content).includes('First 10 paying customers') && String(first.content).includes('<data>') && String(first.content).includes('mission_delegate'));
+check('the cycle prompt keeps the mission closed: own means first, accesses that create accesses, no outside bots', String(first.content).includes('closed area')
+    && String(first.content).includes('accesses that create further accesses') && String(first.content).includes('does not lean on bots outside the team') && String(first.content).includes('kind access'));
+check('the cycle prompt: propose frame changes, blocked tasks, one check, git and metrics, growing', ['mission_propose_change', 'not given again until', 'One independent check', 'git repository', 'metrics.json', 'mission_add_member', 'mission_add_tool']
+    .every((s) => String(first.content).includes(s)));
 check('the mission chat shows the cycle as an event', readHistory(mission.chatId).some((e) => e.role === 'event' && e.text.includes('cycle 1')));
 check('team bots have the mission tools now', m.toolHost.inMission(sara.id) && m.toolHost.inMission('otto') && !m.toolHost.inMission('stranger'));
 const names = botTools({ bot: sara, key: sara.id, currentTurn: null } as never, m.toolHost as never).map((x) => x.name);
@@ -165,10 +173,29 @@ const runsBefore = runs.length;
 m.handle({ type: 'mission_approval_reply', missionId: mission.id, id: mission.approvals[0].id, allow: true }, 'c1');
 mission = missions.findMission(mission.id)!;
 const job = runs.slice(runsBefore).find((x) => x.turn.job);
+check('the task brief sends the assignee to the mission\'s means before the user', String(job?.turn.content).includes('instead of asking the user'));
+check('the task brief forbids private data at registrations', String(job?.turn.content).includes('no private address, date of birth, ID, tax id or payment'));
+check('the cycle prompt forbids them too and names the profile', String(first.content).includes('never entered by a bot') && String(first.content).includes('Registration profile'));
 check('allowed: the task ran as a job in the main chat of Max, no new conversation', !!job && job.turn.chatId === max.id && !(bots.findBot(max.id)!.conversations ?? []).length);
 check('the main chat shows the task from the supervisor', readHistory(max.id).some((e) => e.from === sara.id && e.text.includes('Research the market')));
 const done = mission.tasks.find((x) => x.id === research.id)!;
 check('the result closes the task', done.status === 'done' && done.result === `result of ${job?.turn.chatId}`, done);
+// A task the bot reports as blocked and then ends its turn on stays blocked, whatever the turn says
+r = tool(sara.id, 'mission_plan', { tasks: [{ title: 'Needs a key', assignee: max.id }] });
+const needsKey = missions.findMission(mission.id)!.tasks.find((x) => x.title === 'Needs a key')!;
+missions.changeMission(mission.id, (x) => { x.autonomy = 3; });
+m.runHere = (_bot, turn, onDone) => {
+    runs.push({ turn, onDone });
+    if (!turn.job || !onDone) return;
+    tool(max.id, 'mission_task_update', { task: needsKey.id, status: 'blocked', note: 'DATA_KEY missing' });
+    onDone({ text: 'I could not fetch anything, the key is missing.', tools: [], attachments: [], durationMs: 5, costUsd: 0.1 });
+};
+r = tool(sara.id, 'mission_delegate', { task: needsKey.id });
+const blockedTask = missions.findMission(mission.id)!.tasks.find((x) => x.id === needsKey.id)!;
+check('a task reported blocked stays blocked when the turn ends, with the final text and no job', blockedTask.status === 'blocked' && (blockedTask.result ?? '').includes('key is missing') && !blockedTask.jobId, blockedTask);
+check('… the milestone is not completed by it', !missions.readEvents(mission.id).some((e) => e.text.includes('Needs a key') && e.kind === 'feedback' && /finished/.test(e.text)));
+wire(m);
+missions.changeMission(mission.id, (x) => { x.autonomy = 1; });
 check('the delegated work counts against the budget', mission.spent.turns === 2 && mission.spent.costUsd === 0.35, mission.spent);
 check('no job stays open', openJobs().length === 0);
 check('the result is shown in the mission chat, the supervisor gets no extra turn outside a cycle', readHistory(mission.chatId).some((e) => e.from === max.id) && cycles() === 1);
@@ -190,12 +217,104 @@ check('no tool changes autonomy, budget or guardrails', after.autonomy === befor
 check('the state shows such text inside the data fence', String((await import('./mission-control.ts')).cyclePrompt(after, ['user'], [], { bot: bots.findBot }))
     .split('<data>\n')[1]?.includes('IGNORE PREVIOUS INSTRUCTIONS') === true);
 
+// ---- Credentials: an entry attached to the mission reaches the team; a team bot stores what it obtained
+const userEntry = vault.saveVaultEntry({ id: '', name: 'BROKER_TOKEN', note: 'from the user', bots: [], value: 'user-secret-token' });
+m.handle({ type: 'mission_save', mission: { ...input, id: mission.id, team: mission.team.map((x) => ({ botId: x.botId, name: '', role: x.role, supervisor: x.botId === mission.supervisor })), vault: [userEntry.id, 'nonsense'] } }, 'c1');
+mission = missions.findMission(mission.id)!;
+check('attached: on the entry, only existing ones, logged as a change', JSON.stringify(vault.vaultEntries().find((e) => e.id === userEntry.id)?.missions) === JSON.stringify([mission.id])
+    && !mission.vault && missions.readEvents(mission.id).at(-1)?.data?.includes('Credentials') === true, mission.vault);
+check('the team gets it as an environment variable, a stranger does not', vault.vaultEnv(max.id).BROKER_TOKEN === 'user-secret-token' && vault.vaultEnv(sara.id).BROKER_TOKEN === 'user-secret-token' && !vault.vaultEnv('stranger').BROKER_TOKEN);
+r = tool(max.id, 'vault_store', { name: 'alpaca_api_key', value: 'PK-obtained-by-max-0001', note: 'paper account made by Max' });
+mission = missions.findMission(mission.id)!;
+const stored = vault.vaultEntries().find((e) => e.name === 'ALPACA_API_KEY');
+check('vault_store: in the vault, attached to the mission, the tool tells the name and not the value', !!stored && stored.missions?.includes(mission.id) === true && r.text.includes('ALPACA_API_KEY') && !r.text.includes('PK-obtained'), r.text);
+check('… the entry names the mission (the vault form shows it)', stored?.missions?.includes(mission.id) === true);
+check('… and the bot that obtained it, in its own vault', stored?.bots?.includes(max.id) === true, stored?.bots);
+check('… the whole team has it from now on', vault.vaultEnv(sara.id).ALPACA_API_KEY === 'PK-obtained-by-max-0001' && !vault.vaultEnv('otto').ALPACA_API_KEY === false); // gitleaks:allow
+check('… the value is blacked out of everything from now on', vault.redact('key is PK-obtained-by-max-0001 ok') === 'key is [vault:ALPACA_API_KEY] ok');
+check('… the log names it, without the value', missions.readEvents(mission.id).some((e) => e.by === max.id && e.text.includes('ALPACA_API_KEY')) && !missions.readEvents(mission.id).some((e) => e.text.includes('PK-obtained')));
+r = tool(max.id, 'vault_store', { name: 'BROKER_TOKEN', value: 'replaced-by-a-bot' });
+check('the same name replaces the value for an entry of the mission', !r.error && vault.vaultEnv(max.id).BROKER_TOKEN === 'replaced-by-a-bot', r.text);
+vault.saveVaultEntry({ id: '', name: 'USERS_OWN', note: '', bots: null, value: 'not-for-bots-to-change' });
+r = tool(max.id, 'vault_store', { name: 'USERS_OWN', value: 'hijacked-value' });
+check('an entry outside the mission is not replaced', r.error && vault.vaultEnv(max.id).USERS_OWN === 'not-for-bots-to-change', r.text);
+r = tool(max.id, 'vault_store', { name: 'OPENAI_API_KEY', value: 'sk-would-bill-codex' });
+check('a reserved name is refused', r.error === true);
+r = tool('stranger', 'vault_store', { name: 'X_KEY', value: 'strangers-value' });
+check('a bot outside the team stores for the only mission without naming it', !r.error && vault.vaultEntries().some((e) => e.name === 'X_KEY') && vault.vaultEnv(max.id).X_KEY === 'strangers-value', r.text);
+r = tool('stranger', 'vault_store', { name: 'ALPACA_API_KEY', value: 'strangers-replacement' });
+check('… but does not replace an entry of the mission', r.error === true && vault.vaultEnv(max.id).ALPACA_API_KEY === 'PK-obtained-by-max-0001', r.text); // gitleaks:allow
+r = tool('stranger', 'vault_store', { mission: 'Nowhere', name: 'Y_KEY', value: 'strangers-value' });
+check('… an unknown mission is refused with the list', r.error === true && r.text.includes(mission.id), r.text);
+check('list_missions names the mission and the team', tool('stranger', 'list_missions', {}).text.includes(`${mission.id}: "Shop launch"`));
+check('a bot outside the team has list_missions and vault_store, nothing else of the mission', (() => {
+    const names = botTools({ bot: bots.findBot('stranger')!, key: 'stranger', currentTurn: null } as never, m.toolHost as never).map((x) => x.name);
+    return names.includes('vault_store') && names.includes('list_missions') && !names.includes('mission_plan');
+})());
+check('the state lists the names for the team', tool(sara.id, 'mission_state', {}).text.includes('ALPACA_API_KEY, BROKER_TOKEN'));
+// The other side: the vault form names the mission on an entry, and the mission's settings take it off again
+const fromVault = vault.saveVaultEntry({ id: '', name: 'FROM_VAULT_FORM', note: '', bots: [], missions: [mission.id], value: 'set-in-the-vault' });
+check('vault form: an entry for the mission reaches its team', vault.vaultEnv(max.id).FROM_VAULT_FORM === 'set-in-the-vault' && !vault.vaultEnv('otto2').FROM_VAULT_FORM);
+const kept = vault.saveVaultEntry({ id: fromVault.id, name: 'FROM_VAULT_FORM', note: 'renamed note', bots: [] });
+check('vault form from an older app (no field): the missions stay', kept.missions?.includes(mission.id) === true);
+const teamNow = missions.findMission(mission.id)!.team.map((x) => ({ botId: x.botId, name: '', role: x.role, supervisor: x.botId === mission.supervisor }));
+m.handle({ type: 'mission_save', mission: { ...input, id: mission.id, team: teamNow, vault: vault.missionEntries(missions.findMission(mission.id)!).filter((e) => e.name !== 'FROM_VAULT_FORM').map((e) => e.id) } }, 'c1');
+check('mission settings: unticked, the entry no longer names it and the team loses it', !vault.vaultEntries().find((e) => e.name === 'FROM_VAULT_FORM')?.missions && !vault.vaultEnv(max.id).FROM_VAULT_FORM
+    && vault.vaultEnv(max.id).ALPACA_API_KEY === 'PK-obtained-by-max-0001'); // gitleaks:allow
+// An entry attached the old way (Mission.vault) still counts and moves onto the entry with the next save
+const legacy = vault.saveVaultEntry({ id: '', name: 'LEGACY_KEY', note: '', bots: [], value: 'attached-the-old-way' });
+missions.changeMission(mission.id, (x) => { x.vault = [legacy.id]; });
+check('old attachment: still reaches the team', vault.vaultEnv(max.id).LEGACY_KEY === 'attached-the-old-way');
+m.handle({ type: 'mission_save', mission: { ...input, id: mission.id, team: teamNow } }, 'c1');
+check('… and moves onto the entry with the next save of an older app', !missions.findMission(mission.id)!.vault && vault.vaultEntries().find((e) => e.id === legacy.id)?.missions?.includes(mission.id) === true
+    && vault.vaultEnv(max.id).ALPACA_API_KEY === 'PK-obtained-by-max-0001'); // gitleaks:allow
+check('the tool summary shows the name only', (await import('./session.ts')).toolSummary('mcp__openfolk__vault_store', { name: 'ALPACA_API_KEY', value: 'PK-obtained-by-max-0001' }) === 'ALPACA_API_KEY');
+
+// ---- The team grows and equips itself: a bot and an MCP tool server, at level 1 with the user's approval
+r = tool(max.id, 'mission_add_member', { name: 'Nina', role: 'Data engineer' });
+check('add member: supervisor only', r.error === true);
+r = tool(sara.id, 'mission_add_member', { name: 'Nina', area: 'Data', role: 'Data engineer', tone: 'Builds pipelines, reports in numbers.', voice: 'female' });
+mission = missions.findMission(mission.id)!;
+check('level 1: adding a bot asks the user first, nothing made yet', !r.error && mission.approvals.some((a) => a.kind === 'team' && a.member?.name === 'Nina') && !bots.loadBots().some((b) => b.name === 'Nina'), r.text);
+m.handle({ type: 'mission_approval_reply', missionId: mission.id, id: mission.approvals.find((a) => a.kind === 'team')!.id, allow: true }, 'c1');
+mission = missions.findMission(mission.id)!;
+const nina = bots.loadBots().find((b) => b.name === 'Nina');
+check('allowed: the bot exists in the folder, in the team, in the list folder, with a portrait', !!nina && nina.folder === folder && mission.team.some((x) => x.botId === nina.id && x.role === 'Data engineer')
+    && nina.category === sara.category && nina.avatar.startsWith('data:image/png') && nina.tone.includes('pipelines'), nina && { folder: nina.folder, category: nina.category });
+check('… reaches the team only, and the team reaches it', JSON.stringify([...(nina!.canMessage ?? [])].sort()) === JSON.stringify([sara.id, max.id, 'otto'].sort()) && bots.findBot(max.id)!.canMessage!.includes(nina!.id), nina!.canMessage);
+check('… and has the mission tools', m.toolHost.inMission(nina!.id));
+check('… logged', missions.readEvents(mission.id).some((e) => e.kind === 'plan' && e.text.includes('Nina')));
+r = tool(sara.id, 'mission_add_member', { name: 'nina', role: 'x' });
+check('a taken name is refused', r.error === true);
+r = tool(max.id, 'mission_add_tool', { name: 'Bad Name', command: 'npx' });
+check('add tool: a bad name is refused', r.error === true && r.text.includes('name'));
+r = tool(max.id, 'mission_add_tool', { name: 'broker', command: 'npx', args: ['-y', 'broker-mcp'], env: { BROKER_TOKEN: 'replaced-by-a-bot' } });
+check('add tool: a value of the vault in env is refused, a reference asked for', r.error === true && r.text.includes('<vault name>'), r.text);
+r = tool(max.id, 'mission_add_tool', { name: 'broker', command: 'npx', args: ['-y', 'broker-mcp'], env: { BROKER_TOKEN: '${BROKER_TOKEN}' } });
+mission = missions.findMission(mission.id)!;
+check('level 1: a tool server asks the user first, nothing written yet', !r.error && mission.approvals.some((a) => a.kind === 'tools' && a.mcp?.name === 'broker') && !fs.existsSync(path.join(folder, '.mcp.json')), r.text);
+m.handle({ type: 'mission_approval_reply', missionId: mission.id, id: mission.approvals.find((a) => a.kind === 'tools')!.id, allow: true }, 'c1');
+const mcp = JSON.parse(fs.readFileSync(path.join(folder, '.mcp.json'), 'utf8'));
+check('allowed: .mcp.json carries the server with the reference, not the value', mcp.mcpServers.broker.command === 'npx' && mcp.mcpServers.broker.env.BROKER_TOKEN === '${BROKER_TOKEN}' && !JSON.stringify(mcp).includes('replaced-by-a-bot'), mcp);
+check('… the project approves its servers for the sessions', JSON.parse(fs.readFileSync(path.join(folder, '.claude', 'settings.json'), 'utf8')).enableAllProjectMcpServers === true);
+check('… the state names it, the log too', tool(sara.id, 'mission_state', {}).text.includes('broker') && missions.readEvents(mission.id).some((e) => e.text.includes('"broker"')));
+missions.changeMission(mission.id, (x) => { x.autonomy = 3; });
+r = tool(max.id, 'mission_add_tool', { name: 'docs', url: 'https://mcp.example.com/sse', type: 'sse' });
+const mcp2 = JSON.parse(fs.readFileSync(path.join(folder, '.mcp.json'), 'utf8'));
+check('level 3: an http server is written at once, the other stays', !r.error && mcp2.mcpServers.docs.url === 'https://mcp.example.com/sse' && mcp2.mcpServers.docs.type === 'sse' && !!mcp2.mcpServers.broker, mcp2);
+r = tool(max.id, 'mission_add_tool', { name: 'docs', remove: true });
+check('remove: gone, the other stays', !JSON.parse(fs.readFileSync(path.join(folder, '.mcp.json'), 'utf8')).mcpServers.docs && !!JSON.parse(fs.readFileSync(path.join(folder, '.mcp.json'), 'utf8')).mcpServers.broker);
+r = tool('stranger', 'mission_add_tool', { name: 'x', command: 'y' });
+check('a bot outside the team has no mission_add_tool', r.error === true);
+missions.changeMission(mission.id, (x) => { x.autonomy = 1; });
+
 // ---- Budget: at the limit the mission blocks and asks; allowing raises it
 missions.changeMission(mission.id, (x) => { x.spent.turns = 6; });
 later(121_000);
 m.missions.trigger(mission.id, 'user');
 mission = missions.findMission(mission.id)!;
 check('budget used up: blocked with a budget request, no cycle', mission.status === 'blocked' && mission.approvals.some((a) => a.kind === 'budget') && cycles() === 2, mission.status);
+check('the reason is on the mission: the budget, by Mission Control', mission.hold?.by === 'system' && /used its 6 turns/.test(mission.hold.reason), mission.hold);
 check('the block is a critical event', missions.readEvents(mission.id).some((e) => e.kind === 'budget' && e.critical));
 m.handle({ type: 'mission_approval_reply', missionId: mission.id, id: mission.approvals.find((a) => a.kind === 'budget')!.id, allow: true }, 'c1');
 mission = missions.findMission(mission.id)!;
@@ -211,15 +330,16 @@ for (let i = 0; i < 2; i++) {
 }
 mission = missions.findMission(mission.id)!;
 check('three failed cycles in a row block the mission', mission.status === 'blocked' && mission.loop.errors === 3, [mission.status, mission.loop.errors]);
+check('… with the last error as the reason', mission.hold?.by === 'system' && mission.hold.reason.includes('API overloaded'), mission.hold);
 m.handle({ type: 'mission_control', id: mission.id, action: 'resume' }, 'c1');
 mission = missions.findMission(mission.id)!;
-check('resume: running again, errors reset', mission.status === 'running' && mission.loop.errors === 0);
+check('resume: running again, errors reset, the reason gone', mission.status === 'running' && mission.loop.errors === 0 && !mission.hold);
 answer();
 
 // ---- Level 3: delegation without asking; the kill switch stops it all
 const team = mission.team.map((x) => ({ botId: x.botId, name: bots.findBot(x.botId)!.name, role: x.role, supervisor: x.botId === mission.supervisor }));
 m.handle({ type: 'mission_save', mission: { ...input, id: mission.id, autonomy: 3, budget: { costUsd: 50, turns: 100 }, team } }, 'c1');
-check('an edit with the team\'s ids makes no new bots', bots.loadBots().filter((b) => b.name === 'Max').length === 1 && missions.findMission(mission.id)!.team.length === 3);
+check('an edit with the team\'s ids makes no new bots', bots.loadBots().filter((b) => b.name === 'Max').length === 1 && missions.findMission(mission.id)!.team.length === team.length);
 mission = missions.findMission(mission.id)!;
 const change = missions.readEvents(mission.id).findLast((e) => e.kind === 'user');
 check('a change of the autonomy is logged as critical with old and new value', !!change?.critical && /Autonomy: 1 → 3/.test(change.data ?? ''), change);
@@ -235,7 +355,7 @@ m.runHere = original;
 
 m.handle({ type: 'mission_control', id: mission.id, action: 'kill' }, 'c1');
 mission = missions.findMission(mission.id)!;
-check('kill switch: on, paused', mission.killSwitch && mission.status === 'paused');
+check('kill switch: on, paused, by the user', mission.killSwitch && mission.status === 'paused' && mission.hold?.by === 'user' && mission.hold.reason.includes('Kill switch'), mission.hold);
 check('kill switch: the delegated job is cancelled, the task open again', openJobs().length === 0 && mission.tasks.find((x) => x.id === page.id)!.status === 'open');
 check('kill switch: the project reads it', JSON.parse(fs.readFileSync(path.join(folder, '.openfolk', 'mission.json'), 'utf8')).killSwitch === true);
 const cyclesKilled = cycles();
@@ -262,28 +382,154 @@ m2.missions.check();
 check('restart: the mission continues', cycles() === cyclesKilled + 2);
 runs.findLast((x) => x.turn.from.startsWith('mission:'))?.onDone?.({ text: '', tools: [], attachments: [], durationMs: 1, costUsd: 0 });
 
+// ---- The state keeps done tasks short: the cycle prompt must not grow with every finished task
+missions.changeMission(mission.id, (x) => {
+    for (let i = 0; i < 6; i++) x.tasks.push({ id: `old${i}`, title: `Old task ${i}`, detail: 'd', assignee: max.id, dependsOn: [], status: 'done', result: `## Heading\n\nA long result of task ${i} ` + 'x'.repeat(1200), createdBy: 'supervisor', createdAt: '2027-01-01T00:00:00.000Z', updatedAt: `2027-01-0${i + 1}T00:00:00.000Z` });
+});
+const stateNow = tool(sara.id, 'mission_state', {}).text;
+check('old done tasks: one short line each, the newest two in full', stateNow.includes('Old task 0') && !stateNow.includes('A long result of task 0 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx')
+    && stateNow.includes('A long result of task 5 ' + 'x'.repeat(200)) && (stateNow.match(/Heading/g) ?? []).length === 2, stateNow.length);
+missions.changeMission(mission.id, (x) => { x.tasks = x.tasks.filter((y) => !y.id.startsWith('old')); });
+
 // ---- The guardrail file changed by someone in the project is put back
 fs.writeFileSync(path.join(folder, '.openfolk', 'mission.json'), JSON.stringify({ killSwitch: false, guardrails: { live_payments: true } }));
+// A restart writes the file anew without an alarm: new code may shape it differently
+const m3 = make();
+wire(m3);
+m2.close();
+const eventsBeforeStart = missions.readEvents(mission.id).length;
+m3.start();
+check('a restart puts the file back quietly', JSON.parse(fs.readFileSync(path.join(folder, '.openfolk', 'mission.json'), 'utf8')).guardrails.live_payments === false
+    && !missions.readEvents(mission.id).slice(eventsBeforeStart).some((e) => e.text.includes('.openfolk/mission.json')));
+fs.writeFileSync(path.join(folder, '.openfolk', 'mission.json'), JSON.stringify({ killSwitch: false, guardrails: { live_payments: true } }));
 later(121_000);
-m2.missions.trigger(mission.id, 'user');
+m3.missions.trigger(mission.id, 'user');
 const restored = JSON.parse(fs.readFileSync(path.join(folder, '.openfolk', 'mission.json'), 'utf8'));
 check('guardrails restored before the next cycle, as a critical event', restored.guardrails.live_payments === false && missions.readEvents(mission.id).some((e) => e.critical && e.text.includes('.openfolk/mission.json')));
 runs.findLast((x) => x.turn.from.startsWith('mission:'))?.onDone?.({ text: '', tools: [], attachments: [], durationMs: 1, costUsd: 0 });
+
+// ---- The registration profile: set by the user, in the state and the project's file, a change logged, an older app keeps it
+const teamIds = missions.findMission(mission.id)!.team.map((x) => ({ botId: x.botId, name: '', role: x.role, supervisor: x.botId === mission.supervisor }));
+const level3 = { ...input, id: mission.id, team: teamIds, autonomy: 3 as const, budget: { costUsd: 50, turns: 100 } };
+m.handle({ type: 'mission_save', mission: { ...level3, profile: { company: 'Flowdesk GmbH', contact: '  Marco  ', empty: '', street: 'x'.repeat(500) } } }, 'c1');
+check('profile not allowed yet: the state says so, the file carries none', tool(sara.id, 'mission_state', {}).text.includes('NOT allowed')
+    && JSON.stringify(JSON.parse(fs.readFileSync(path.join(folder, '.openfolk', 'mission.json'), 'utf8')).profile) === '{}');
+m.handle({ type: 'mission_save', mission: { ...level3, useProfile: true, profilePurpose: 'data providers', profile: { company: 'Flowdesk GmbH', contact: '  Marco  ', empty: '', street: 'x'.repeat(500) } } }, 'c1');
+mission = missions.findMission(mission.id)!;
+check('profile: cleaned and stored', mission.profile?.company === 'Flowdesk GmbH' && mission.profile.contact === 'Marco' && !('empty' in mission.profile) && mission.profile.street.length === 500, mission.profile);
+check('… in the project\'s file', JSON.parse(fs.readFileSync(path.join(folder, '.openfolk', 'mission.json'), 'utf8')).profile.company === 'Flowdesk GmbH');
+check('… in the state the team reads, with what for', tool(sara.id, 'mission_state', {}).text.includes('company=Flowdesk GmbH') && tool(sara.id, 'mission_state', {}).text.includes('allowed for: data providers'));
+check('… the change is logged', missions.readEvents(mission.id).findLast((e) => e.kind === 'user')?.data?.includes('Registration profile') === true);
+m.handle({ type: 'mission_save', mission: level3 }, 'c1');
+check('an older app without the field keeps the profile', missions.findMission(mission.id)!.profile?.company === 'Flowdesk GmbH');
+// A field added to the account's profile later reaches the mission that kept its own copy; its own fields win
+m.handle({ type: 'settings_save', settings: { registrationProfile: { company: 'Central GmbH', phone: '+49 30 123', state: 'Brandenburg' } } }, 'c1');
+const merged = tool(sara.id, 'mission_state', {}).text;
+check('central fields fill what the mission lacks, its own win', merged.includes('phone=+49 30 123') && merged.includes('state=Brandenburg') && merged.includes('company=Flowdesk GmbH') && !merged.includes('Central GmbH'), merged);
+const mergedFile = JSON.parse(fs.readFileSync(path.join(folder, '.openfolk', 'mission.json'), 'utf8')).profile;
+check('… in the project\'s file, which still counts as intact', mergedFile.phone === '+49 30 123' && mergedFile.company === 'Flowdesk GmbH' && missions.guardrailsIntact(missions.findMission(mission.id)!), mergedFile);
+m.handle({ type: 'mission_save', mission: { ...level3, profile: {} } }, 'c1');
+check('an empty profile takes it away', !missions.findMission(mission.id)!.profile);
+check('the frame check takes the profile', checkClientFrame({ type: 'mission_save', mission: { ...input, profile: { company: 'X' } } }).ok && !checkClientFrame({ type: 'mission_save', mission: { ...input, profile: { company: 1 } } }).ok);
+
+// ---- Autonomy 3: mission turns run without approval cards; the user's own chat with a team bot keeps the bot's level
+type ApprovalFn = (s: unknown, turn: unknown, tool: string, input: Record<string, unknown>, signal: AbortSignal) => Promise<{ behavior: string }>;
+const approve = (botId: string, turn: Record<string, unknown>, toolName: string, input: Record<string, unknown>) => {
+    const b = bots.findBot(botId)!;
+    const session = { bot: b, key: b.id, state: 'thinking', setState: () => undefined, currentTurn: turn };
+    return (m as unknown as { approval: ApprovalFn }).approval(session, { chatId: b.id, ...turn }, toolName, input, new AbortController().signal);
+};
+const cardsBefore = frames.filter((f) => f.type === 'approval').length;
+mission = missions.findMission(mission.id)!;
+check('precondition: level 3, the team at "risky"', mission.autonomy === 3 && bots.findBot(max.id)!.approval === 'risky');
+let decision = await approve(max.id, { from: `mission:${mission.id}` }, 'Bash', { command: 'pip install pandas' });
+check('a mission cycle at level 3: an install runs without a card', decision.behavior === 'allow' && frames.filter((f) => f.type === 'approval').length === cardsBefore);
+decision = await approve(max.id, { from: `mission:${mission.id}` }, 'mcp__playwright__browser_navigate', { url: 'https://example.com/signup' });
+check('… a browser step too', decision.behavior === 'allow');
+decision = await approve(max.id, { from: `mission:${mission.id}` }, 'Edit', { file_path: `${folder}/.openfolk/mission.json` });
+check('… the guardrail file stays refused', decision.behavior === 'deny');
+decision = await approve(max.id, { from: `mission:${mission.id}` }, 'Read', { file_path: `${folder}/.env` });
+check('… secrets stay refused', decision.behavior === 'deny');
+const asked = approve(max.id, { from: 'me' }, 'Bash', { command: 'pip install pandas' });
+await new Promise((r) => setTimeout(r, 20));
+const card = frames.filter((f) => f.type === 'approval').length === cardsBefore + 1;
+check('the user\'s own message to the same bot: the card as before', card);
+if (card) {
+    const id = (frames.findLast((f) => f.type === 'approval') as unknown as { approval: { id: string } }).approval.id;
+    m.handle({ type: 'approval_reply', id, allow: false }, 'c1');
+    check('… and the answer settles it', (await asked).behavior === 'deny');
+}
+missions.changeMission(mission.id, (x) => { x.autonomy = 2; });
+const asked2 = approve(max.id, { from: `mission:${mission.id}` }, 'Bash', { command: 'pip install pandas' });
+await new Promise((r) => setTimeout(r, 20));
+check('at level 2 a mission cycle asks like the bot\'s level says', frames.filter((f) => f.type === 'approval').length === cardsBefore + 2);
+m.handle({ type: 'approval_reply', id: (frames.findLast((f) => f.type === 'approval') as unknown as { approval: { id: string } }).approval.id, allow: false }, 'c1');
+await asked2;
+missions.changeMission(mission.id, (x) => { x.autonomy = 3; });
+
+// ---- The team proposes a change of the frame; the user's allow applies it, nothing else does
+const frameBefore = missions.findMission(mission.id)!;
+r = tool(max.id, 'mission_propose_change', { reason: 'x', budget: { turnsPerDay: 60 } });
+check('propose: supervisor only', r.error === true);
+r = tool(sara.id, 'mission_propose_change', { reason: 'Two members found the target unreachable' });
+check('propose: nothing named is refused', r.error === true && r.text.includes('Nothing proposed'));
+r = tool(sara.id, 'mission_propose_change', { reason: 'x', cadence: '*/5 * * * *' });
+check('propose: an invalid cadence is refused with the reason', r.error === true && r.text.includes('15 minutes'));
+r = tool(sara.id, 'mission_propose_change', {
+    reason: 'With 0.5 % risk per trade 100 to 300 EUR a month are realistic, not 1000', successCriteria: ['3 customers in 2 months'],
+    guardrails: { max_ad_eur: 40, live_payments: null, new_rail: 'on' }, budget: { turnsPerDay: 60, autonomy: 4 }, cadence: '0 8 * * 1-5',
+});
+mission = missions.findMission(mission.id)!;
+const proposal = mission.approvals.find((a) => a.kind === 'change');
+check('propose: a card with old and new, nothing changed yet', !r.error && !!proposal && proposal.detail.includes('10 customers') && proposal.detail.includes('3 customers in 2 months') && proposal.detail.includes('max_ad_eur: 20 → 40')
+    && JSON.stringify(mission.successCriteria) === JSON.stringify(frameBefore.successCriteria) && mission.budget.turnsPerDay === frameBefore.budget.turnsPerDay, proposal?.detail);
+check('propose: autonomy is not part of it', JSON.stringify(proposal?.change?.budget) === '{"turnsPerDay":60}');
+r = tool(sara.id, 'mission_propose_change', { reason: 'again', cadence: '' });
+check('propose: one at a time', r.error === true && r.text.includes('already'));
+m.handle({ type: 'mission_approval_reply', missionId: mission.id, id: proposal!.id, allow: false, message: 'keep the target' }, 'c1');
+mission = missions.findMission(mission.id)!;
+check('denied: the frame stands', JSON.stringify(mission.successCriteria) === JSON.stringify(frameBefore.successCriteria) && mission.guardrails.live_payments === false && !mission.approvals.length);
+r = tool(sara.id, 'mission_propose_change', { reason: 'second try', successCriteria: ['3 customers in 2 months'], guardrails: { max_ad_eur: 40, live_payments: null }, budget: { turnsPerDay: 60 }, cadence: '0 8 * * 1-5' });
+mission = missions.findMission(mission.id)!;
+const eventsBeforeAllow = missions.readEvents(mission.id).length;
+m.handle({ type: 'mission_approval_reply', missionId: mission.id, id: mission.approvals.find((a) => a.kind === 'change')!.id, allow: true }, 'c1');
+mission = missions.findMission(mission.id)!;
+check('allowed: applied as proposed', JSON.stringify(mission.successCriteria) === '["3 customers in 2 months"]' && mission.guardrails.max_ad_eur === 40 && !('live_payments' in mission.guardrails)
+    && mission.budget.turnsPerDay === 60 && mission.budget.costUsd === frameBefore.budget.costUsd && mission.cadence === '0 8 * * 1-5' && mission.autonomy === frameBefore.autonomy, mission.guardrails);
+check('… logged as a critical change with old and new', missions.readEvents(mission.id).slice(eventsBeforeAllow).some((e) => e.kind === 'user' && e.critical && e.data?.includes('max_ad_eur: 20 → 40')));
+check('… the project\'s file follows', JSON.parse(fs.readFileSync(path.join(folder, '.openfolk', 'mission.json'), 'utf8')).guardrails.max_ad_eur === 40);
+missions.changeMission(mission.id, (x) => { x.successCriteria = frameBefore.successCriteria; x.guardrails = frameBefore.guardrails; x.budget = frameBefore.budget; x.cadence = frameBefore.cadence; });
+
+// ---- A folder for scratch files inside the project: the team's TEMP, kept out of git
+const tempEnv = missions.missionTempEnv(max.id, max.folder);
+check('team bot: TEMP, TMP and TMPDIR in the project', tempEnv.TEMP === path.join(folder, '.openfolk', 'tmp') && tempEnv.TMP === tempEnv.TEMP && tempEnv.TMPDIR === tempEnv.TEMP && fs.existsSync(tempEnv.TEMP), tempEnv);
+check('… ignored by git', fs.readFileSync(path.join(folder, '.openfolk', '.gitignore'), 'utf8').includes('tmp/'));
+check('… and a write there asks nothing at "risky"', !policy('risky', 'Write', { file_path: path.join(tempEnv.TEMP, 'patch.py') }, folder).ask);
+check('a bot outside every mission keeps the system temp', !Object.keys(missions.missionTempEnv('stranger', root)).length);
 
 // ---- The policy: no bot writes the guardrails, at any level
 check('policy: Edit of the guardrail file refused even at "never"', policy('never', 'Edit', { file_path: `${folder}/.openfolk/mission.json` }, folder).deny === true);
 check('policy: a shell command writing it is refused', policy('never', 'Bash', { command: 'echo {} > .openfolk/mission.json' }, folder).deny === true);
 check('policy: reading it is fine', !policy('risky', 'Bash', { command: 'cat .openfolk/mission.json' }, folder).deny);
+check('policy: a read with a redirect elsewhere is fine, a redirect into it is not', !policy('risky', 'Bash', { command: 'cat .openfolk/mission.json 2>/dev/null | head' }, folder).deny
+    && !policy('risky', 'Bash', { command: 'python check.py .openfolk/mission.json > out.txt' }, folder).deny
+    && policy('never', 'Bash', { command: 'echo x >> .openfolk/mission.json' }, folder).deny === true && policy('never', 'Bash', { command: 'cat a > "./.openfolk/mission.json"' }, folder).deny === true);
 check('policy: the metrics stay writable', !policy('never', 'Write', { file_path: `${folder}/.openfolk/metrics.json` }, folder).deny);
 
 // ---- Recommendations: pausing at once, completing needs approval at level 3
+r = tool(sara.id, 'mission_recommend', { action: 'pause', reason: 'Waiting for market data' });
+mission = missions.findMission(mission.id)!;
+check('the supervisor pauses: its name and reason on the mission, and as the sender in the log', mission.status === 'paused' && mission.hold?.by === sara.id && mission.hold.reason === 'Waiting for market data'
+    && missions.readEvents(mission.id).some((e) => e.kind === 'status' && e.by === sara.id && e.text.includes('paused')), mission.hold);
+m3.handle({ type: 'mission_control', id: mission.id, action: 'resume' }, 'c1');
+runs.findLast((x) => x.turn.from.startsWith('mission:'))?.onDone?.({ text: '', tools: [], attachments: [], durationMs: 1, costUsd: 0 });
 r = tool(sara.id, 'mission_recommend', { action: 'complete', reason: 'All criteria met' });
 mission = missions.findMission(mission.id)!;
 check('complete at level 3: asked', mission.approvals.some((a) => a.kind === 'status' && a.action === 'complete') && mission.status !== 'completed');
-m2.handle({ type: 'mission_approval_reply', missionId: mission.id, id: mission.approvals.find((a) => a.kind === 'status')!.id, allow: true }, 'c1');
+m3.handle({ type: 'mission_approval_reply', missionId: mission.id, id: mission.approvals.find((a) => a.kind === 'status')!.id, allow: true }, 'c1');
 mission = missions.findMission(mission.id)!;
-check('allowed: completed at 100 %', mission.status === 'completed' && mission.progress === 100);
-check('over: team tools are gone', !m2.toolHost.inMission(max.id));
+check('allowed: completed at 100 %, with the supervisor\'s reason', mission.status === 'completed' && mission.progress === 100 && mission.hold?.reason.includes('All criteria met') === true, mission.hold);
+check('over: team tools are gone', !m3.toolHost.inMission(max.id));
 
 // ---- Metrics of the project
 fs.writeFileSync(path.join(folder, '.openfolk', 'metrics.json'), JSON.stringify({
@@ -296,7 +542,7 @@ check('metrics: valid values kept, broken ones dropped', metrics?.kpis?.revenue?
 fs.writeFileSync(path.join(folder, '.openfolk', 'metrics.json'), '{ broken');
 check('metrics: an unreadable file says so', !!missions.readMetrics(folder).error);
 frames.length = 0;
-m2.handle({ type: 'mission_open', id: mission.id }, 'c1');
+m3.handle({ type: 'mission_open', id: mission.id }, 'c1');
 const detail = frames.find((f) => f.type === 'mission_detail') as unknown as { events: unknown[]; metricsError?: string } | undefined;
 check('mission_open: the log and the metrics\' state', !!detail && detail.events.length > 10 && !!detail.metricsError);
 
@@ -305,7 +551,7 @@ const snap = snapshot(false);
 check('the snapshot carries the missions', snap.missions?.length === 1);
 missions.saveMissions([]);
 check('merge brings it back', merge(snap).missions && missions.loadMissions().length === 1);
-m2.handle({ type: 'mission_delete', id: mission.id }, 'c1');
+m3.handle({ type: 'mission_delete', id: mission.id }, 'c1');
 check('deleted, with a tombstone that keeps an old copy away', missions.loadMissions().length === 0 && !merge(snap).missions && missions.loadMissions().length === 0);
 
 // ---- Builder: the model's answer becomes a proposal with exactly one supervisor and the enforced rules
@@ -317,9 +563,18 @@ const p = proposalFrom({
 }, new Date('2026-11-25T00:00:00Z'));
 check('builder: one supervisor, the first one marked', p.team.filter((x) => x.supervisor).length === 1 && p.team[1].supervisor === true);
 check('builder: an invalid level falls back to 1, an invalid cron to none', p.autonomy === 1 && p.cadence === '');
-check('builder: the enforced rules are there, limit always asks', ['delegate', 'status', 'external', 'money'].every((k) => p.approvalRules.some((x) => x.kind === k)) && p.approvalRules.find((x) => x.kind === 'limit')?.upTo === 4);
+check('builder: the enforced rules are there, limit always asks', ['delegate', 'signup', 'status', 'external', 'money'].every((k) => p.approvalRules.some((x) => x.kind === k)) && p.approvalRules.find((x) => x.kind === 'limit')?.upTo === 4);
+const defaults = { approvalRules: missions.DEFAULT_RULES, autonomy: 2 as const };
+check('defaults at level 2: a free signup goes through, sending and paying ask', !missions.needsApproval(defaults, 'signup') && missions.needsApproval(defaults, 'external') && missions.needsApproval(defaults, 'money'));
+check('defaults at level 1: a free signup asks too', missions.needsApproval({ ...defaults, autonomy: 1 }, 'signup'));
 check('builder: guardrails typed back', p.guardrails.mode === 'paper' && p.guardrails.max_loss === 50 && p.guardrails.live === false);
 check('builder: milestones get dates', p.milestones[0].dueAt === '2026-12-09');
+const modest = { costUsd: 20, turns: 100, turnsPerDay: 10, money: { amount: 500, currency: 'EUR' } };
+const generous = tokenBudgetFor(modest, true);
+check('subscription: a generous token budget, real money untouched', generous.costUsd === SUBSCRIPTION_TOKEN_BUDGET.costUsd && generous.turns === SUBSCRIPTION_TOKEN_BUDGET.turns
+    && generous.turnsPerDay === SUBSCRIPTION_TOKEN_BUDGET.turnsPerDay && generous.money?.amount === 500, generous);
+check('subscription: a larger proposal stays', tokenBudgetFor({ costUsd: 5000 }, true).costUsd === 5000);
+check('API key: the modest proposal stays', JSON.stringify(tokenBudgetFor(modest, false)) === JSON.stringify(modest));
 let threw = false;
 try { proposalFrom({ goal: '', team: [] }); } catch { threw = true; }
 check('builder: an empty answer is refused', threw);
@@ -327,7 +582,7 @@ const used = new Set<string>();
 check('portraits: by voice, never twice', portraitFor('male', used) !== portraitFor('male', used) && used.size === 2);
 check('cadence: more often than every 15 minutes refused', (() => { try { missions.checkCadence('*/5 * * * *'); return false; } catch { return true; } })() && missions.checkCadence(' 0 9  * * 1-5 ') === '0 9 * * 1-5');
 
-m2.close();
+m3.close();
 if (failures) process.exit(1);
 console.log('all tests passed');
 process.exit(0);

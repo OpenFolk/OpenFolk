@@ -35,7 +35,7 @@ Schluss ein Profilbild an.
 ## 3. Das Profil eines Bots
 
 Jeder Bot hat eine eigene Seite mit allem, was ihn ausmacht: Bild, Fachgebiet, Rolle, Ton, Modell, Freigabe-Stufe,
-der Ordner, in dem er in der Liste steht, die Bots, denen er Aufträge geben darf, und die Stimme, die seine Antworten
+der Bereich der Liste, in dem er steht, die Bots, denen er Aufträge geben darf, und die Stimme, die seine Antworten
 vorliest.
 
 Für das Bild gibt es ein Set fertiger Porträts. Mit einem OpenAI- oder Gemini-Schlüssel in den Einstellungen erzeugt
@@ -43,7 +43,7 @@ Für das Bild gibt es ein Set fertiger Porträts. Mit einem OpenAI- oder Gemini-
 über das Projekt verrät. Ein Bot kann sein Bild auch selbst setzen oder erzeugen, wenn du ihn im Chat darum bittest.
 
 „Bot duplizieren“ legt eine Kopie unter neuem Namen an, mit demselben Profil, Modell, Ordner und Bild. Seine Routinen
-kommen pausiert mit; Verlauf, Wissen und Unterhaltungen bleiben beim Original.
+kommen pausiert mit; Verlauf, Wissen und weitere Chats bleiben beim Original.
 
 ## 4. Freigaben im Chat
 
@@ -66,7 +66,8 @@ geheimen Dateien und Schlüssel bekommt ein Bot in keiner Stufe zu lesen.
 Manchmal braucht ein Bot keine Erlaubnis, sondern eine Entscheidung: welcher von drei Wegen, welcher Name, welcher
 der offenen Punkte zuerst. Er fragt mit einer Karte im Chat, die die Optionen als Knöpfe zeigt.
 
-Ein Tipp antwortet. Passt keine der Optionen, hat die Karte ein Freitextfeld. Die Rückfrage kommt wie eine Freigabe
+Ein Tipp antwortet. Passt keine der Optionen, hat die Karte ein Freitextfeld, und mit dem Mikrofon daneben sprichst
+du die Antwort ein, statt sie am Handy zu tippen. Die Rückfrage kommt wie eine Freigabe
 als Benachrichtigung, damit kein Bot stundenlang stillsteht wegen einer Entscheidung, die dich fünf Sekunden kostet.
 
 ## 6. Benachrichtigungen
@@ -82,6 +83,15 @@ niemand den Chat geöffnet oder geantwortet hat. Ein Schalter auf dem Handy stel
 Benachrichtigung willst.
 
 Du bestimmst, wie viel eine Benachrichtigung der Mobile-Apps zeigt: den Namen des Bots oder nichts als „OpenFolk“.
+
+Das Listen-Icon im Kopf eines Chats öffnet die Tasks des Bots. Oben stehen die Punkte, die der Bot von dir braucht.
+Darunter steht die tasks.md seines Ordners, wenn es eine gibt, in den Blöcken der Datei: nach Priorität oder wie
+die Datei sonst gegliedert ist. Ein Tipp öffnet eine Aufgabe, das Kästchen links hakt sie ab. Abhaken verschiebt die Aufgabe sofort oben in den Erledigt-Block, Zurücknehmen oben in ihren alten Block, ohne den Bot. Eine neue Aufgabe, das Löschen (nach Rückfrage) oder das Verschieben in
+einen anderen Block geht an den Bot, der es so in die Datei schreibt, wie sie es vorsieht, samt Nummern und
+Übersicht. Ohne Datei legt der Bot auf Wunsch eine an.
+Der Knopf hinter einer offenen Aufgabe übergibt sie dem Bot zur Umsetzung: in einem neuen Chat, mit dem
+vollen Text der Aufgabe, und ist sie umgesetzt und geprüft, verbucht der Bot sie in der Datei als erledigt. Solange
+dieser Chat besteht, führt der Knopf dorthin.
 
 ## 7. Nachrichten während der Arbeit
 
@@ -102,45 +112,48 @@ Lange Aufgaben, die ein Bot im Hintergrund startet, ein Testlauf, ein Build, ein
 Statuszeile über dem Eingabefeld. Laufen nur noch sie, beendet „Stopp“ sie nach einer Rückfrage auf dem Rechner
 des Bots. Was sie bis dahin getan haben, bleibt.
 
-## 9. Unterhaltungen und Entwürfe
+## 9. Weitere Chats und Entwürfe
 
-Ein Bot, mehrere Themen. Neben seinem Hauptchat kann ein Bot weitere Unterhaltungen haben, jede eine frische Session
+Ein Bot, mehrere Themen. Neben seinem Hauptchat kann ein Bot weitere Chats haben, jeder eine frische Session
 im selben Ordner: eine für das Refactoring, eine für den Fehler des Tages, eine fürs Brainstorming. Sie stehen als
-Tabs direkt unter dem Namen des Bots. Ein Tipp wechselt, „+“ beginnt eine neue, und ein Punkt markiert einen Tab,
-der arbeitet oder etwas Ungelesenes hat.
+Tabs direkt unter dem Namen des Bots. Ein Tipp wechselt, „+“ beginnt einen neuen, und ein Punkt markiert einen Tab,
+der arbeitet oder etwas Ungelesenes hat. Der Tab „Chats“ in der Spalte neben dem Chat zeigt alle Chats des Bots auf
+einen Blick, auch die geschlossenen: Ein Tipp öffnet einen, ein geschlossener kommt damit zurück, „Neuer Chat“ unten
+beginnt einen neuen.
 
 Text, den du getippt und nicht abgeschickt hast, bleibt bei seinem Chat. Schau in einen anderen Chat und komm
 zurück, und der Text ist wieder da, auch nach einem Neuladen. Die Liste zeigt für so einen Chat „Entwurf: …“, damit
 du die halb geschriebene Nachricht nicht vergisst.
 
-## 10. Gruppenchats
+## 10. Teamchats
 
-Mehrere Bots in einem Chat. Einen Bot sprichst du mit @ und seinem Namen an, alle mit @all, und jeder antwortet aus
-seinem Ordner mit seinem Wissen: der Entwickler zum Code, der Infrastruktur-Bot zum Server.
+Mehrere Bots in einem Chat („Neuer Teamchat“). Einen Bot sprichst du mit @ und seinem Namen an, alle mit @all, und
+jeder antwortet aus seinem Ordner mit seinem Wissen: der Entwickler zum Code, der Infrastruktur-Bot zum Server.
 
-Bots können sich in der Gruppe per @ weiterreichen, bis zu viermal je Nachricht. Eine Frage zu einem gescheiterten
+Bots können sich im Teamchat per @ weiterreichen, bis zu viermal je Nachricht. Eine Frage zu einem gescheiterten
 Deploy geht vom Entwickler zum Infrastruktur-Bot und zurück, ohne dass du Nachrichten zwischen zwei Chats hin- und
 herträgst.
 
-## 11. Ordner
+## 11. Bereiche
 
-Bei zehn oder zwanzig Bots braucht die Liste Ordnung. „+“ → „Neuer Ordner“ legt einen Ordner in der Liste an; Bots
-und Gruppen kommen über ihr Menü hinein oder indem du sie auf die Überschrift des Ordners ziehst. Ein Tipp auf die
-Überschrift klappt den Ordner ein, und Ordner lassen sich umbenennen, verschieben und löschen.
+Bei zehn oder zwanzig Bots braucht die Liste Ordnung. „+“ → „Neuer Bereich“ legt eine eigene Überschrift in der Liste
+an (kein Ordner auf der Platte; das ist der Arbeitsordner des Bots); Bots und Teamchats kommen über ihr Menü hinein
+oder indem du sie auf die Überschrift des Bereichs ziehst. Ein Tipp auf die Überschrift klappt den Bereich zu, und
+Bereiche lassen sich umbenennen, verschieben und löschen. Der Name eines Bereichs steht so da, wie du ihn getippt hast.
 
-Bots, die arbeiten oder eine ungelesene Antwort haben, rücken in der Liste nach oben, egal in welchem Ordner sie
-stehen. Für einen Ordner, bei dem du das nicht willst, gibt es „Bots bleiben im Ordner“.
+Bots, die arbeiten oder eine ungelesene Antwort haben, rücken in der Liste nach oben, egal in welchem Bereich sie
+stehen. Für einen Bereich, bei dem du das nicht willst, gibt es „Bots bleiben im Bereich“.
 
-Du kannst auch einfach einen Bot bitten aufzuräumen: Er sortiert Bots und Gruppen in Ordner, legt neue an und sagt
-in seinem Chat, was er verschoben hat. Die Ordner sind auf allen deinen Geräten gleich.
+Du kannst auch einfach einen Bot bitten aufzuräumen: Er sortiert Bots und Teamchats in Bereiche, legt neue an und sagt
+in seinem Chat, was er verschoben hat. Die Bereiche sind auf allen deinen Geräten gleich.
 
 ## 12. Bot an Bot
 
 Ein Bot kann einem anderen Bot einen Auftrag geben, auf demselben Rechner oder auf einem anderen. Der Produkt-Bot
 bittet den Entwickler, etwas zu bauen, der Entwickler bittet den Infrastruktur-Bot, den Server zu prüfen. Ein Bot
-kann auch einer eigenen Unterhaltung einen Auftrag geben, etwa vom Brainstorming zum Coden.
+kann auch einem eigenen Chat einen Auftrag geben, etwa vom Brainstorming zum Coden.
 
-Der auftraggebende Bot wartet nicht blockiert. Das Ergebnis kommt von selbst in die Unterhaltung zurück, die den
+Der auftraggebende Bot wartet nicht blockiert. Das Ergebnis kommt von selbst in den Chat zurück, der den
 Auftrag gegeben hat, egal wie lange es dauert; der Bot macht dort damit weiter, und du bekommst eine
 Benachrichtigung. Eine Leiste über dem Eingabefeld zeigt, auf wen der Chat seit wann wartet, mit „Nicht mehr warten“
 und „Auftrag abbrechen“.
@@ -172,7 +185,20 @@ Eine Routine ist ein Auftrag nach Zeitplan: täglich, werktags, wöchentlich, st
 
 Auf der Seite des Bots hat jede Routine eine Zeile, die in Worten sagt, wann sie läuft, wann der nächste Lauf ist,
 und einen Schalter zum Pausieren. Aufgeklappt zeigt sie ihre Anweisung, „Jetzt ausführen“ und die letzten 20 Läufe
-mit Beginn, Dauer, Status und, bei einem Fehlschlag, dem Grund. „Im Chat zeigen“ springt zur Antwort.
+mit Beginn, Dauer, Status und, bei einem Fehlschlag, dem Grund, dazu Modell, Tokens und Kosten jedes Laufs, wie die
+Engine sie meldet. „Im Chat zeigen“ springt zur Antwort.
+
+Eine Routine kann mit einem eigenen Modell laufen, etwa Sonnet oder Haiku für einen kurzen Tagesbericht, während der
+Bot selbst mit Opus arbeitet. Zur Wahl stehen nur Modelle der Engine des Bots, so bleibt die Routine in seiner
+Sitzung; die nächste Nachricht an den Bot läuft wieder mit seinem Modell. Mit API-Schlüssel spart das Geld, im Abo
+schont es das Kontingent.
+
+OpenFolk schlägt das auch vor, wechselt aber nie von selbst. Waren die letzten fünf Läufe einer Routine kurz und ohne
+Fehler, zeigt die Routine „Sonnet würde wahrscheinlich reichen“ mit „Auf Sonnet umstellen“ und „Nicht mehr
+vorschlagen“. Dasselbe gilt für einen Bot, dessen Antworten diesen Monat meist kurz und ohne Werkzeuge waren
+(mindestens 20 Turns, vier von fünf davon): in der Nutzung in den Einstellungen und auf seiner Seite. Vorgeschlagen
+wird immer eine Stufe kleiner (Fable oder Opus zu Sonnet, Sonnet zu Haiku, Codex zu seinem „mini“); die anderen
+Engines bekommen keinen Vorschlag, ihre Modelllisten sagen nichts über die Größe.
 
 Du kannst auch den Bot im Chat bitten: Er legt seine eigenen Routinen an und ändert sie, nie die eines anderen Bots.
 Eine Routine kann ihren Rechner für den Lauf wecken und danach wieder herunterfahren.
@@ -197,17 +223,26 @@ erzeugte Bild, den Plan.
 Bilder stehen im Chat und öffnen sich mit einem Tipp groß, Videos laufen in der App, und Markdown-Dateien wie ein
 Plan, den ein Bot geschrieben hat, öffnen sich formatiert zum Lesen, mit „Speichern“ für die Datei.
 
+Das Ordner-Icon im Kopf eines Bots öffnet seinen Arbeitsordner als Baum: Ordner klappen auf, eine Datei öffnet sich
+im Hauptbereich. Text wird direkt dort bearbeitet und speichert sich selbst; Markdown zeigt sich zuerst formatiert,
+„Bearbeiten“ schaltet auf den Text. Bilder werden angezeigt, andere Dateien heruntergeladen. Neue Datei, neuer
+Ordner, Hochladen, Umbenennen und Löschen stehen in der Werkzeugleiste und im Zeilenmenü. Der Baum verbirgt `.git`,
+`node_modules` und geheime Dateien, und eine Datei, die der Bot seit dem Öffnen geändert hat, wird nicht ungefragt
+überschrieben.
+
 Dateien reisen Ende-zu-Ende-verschlüsselt, bis 20 MB je Datei. Geheime Dateien und Schlüssel werden nie
 herausgegeben, egal wer fragt.
 
 ## 17. Wissen
 
 Bots merken sich Dinge. Ein Bot behält einzelne Fakten, etwa wie du Commits geschrieben haben willst oder welcher
-Server das Staging-System ist, und hat sie in jeder späteren Unterhaltung parat. Ein Fakt gehört einem Bot, einem
-Ordner, einer Gruppe oder allen.
+Server das Staging-System ist, und hat sie in jedem späteren Chat parat. Ein Fakt gehört einem Bot, einem
+Ordner, einer Gruppe oder allen. Was die Bots eines Ordners wissen, liegt im Ordner selbst, als einfache
+Markdown-Dateien in `.openfolk/knowledge/`: Claude, Codex, Cursor oder jedes andere Werkzeug liest sie, auch außerhalb
+von OpenFolk, und Git nimmt sie zu deinen anderen Rechnern mit.
 
 Bots durchsuchen außerdem die früheren Nachrichten aller Chats auf ihrem Rechner. „Was haben wir zum Deploy
-entschieden?“ wird aus der Unterhaltung beantwortet, in der es entschieden wurde, auch wenn das vor Wochen der Chat
+entschieden?“ wird aus dem Chat beantwortet, in dem es entschieden wurde, auch wenn das vor Wochen der Chat
 eines anderen Bots war.
 
 Wissen von außen, ein Wiki, Notion oder Confluence, kommt über die Dienste herein, die du an deine Bots anbindest.
@@ -256,7 +291,7 @@ deines Satzes und lässt sich unterbrechen. Deine Stimme geht dann an OpenAI und
 
 ## 22. Weiterleiten
 
-„Weiterleiten“ im Menü einer Nachricht gibt sie an einen anderen Bot, eine Unterhaltung, eine Gruppe oder eine
+„Weiterleiten“ im Menü einer Nachricht gibt sie an einen anderen Bot, einen Chat, eine Gruppe oder eine
 Person. Der gewählte Chat öffnet sich mit der Nachricht über dem Eingabefeld; du ergänzt ein paar Worte oder keine
 und schickst sie ab.
 
@@ -273,19 +308,27 @@ Tipp entfernt.
 All das, und was du gelesen hast, ist auf jedem Gerät gleich. Liest du eine Antwort auf dem Handy, ist sie am
 Desktop gelesen; fixierst du eine Nachricht am Schreibtisch, ist sie auf dem Handy fixiert.
 
-## 24. Spalten auf breiten Bildschirmen
+## 24. Eine Spalte neben dem Chat
 
-Auf einem breiten Bildschirm ist ein einzelner Chat verschenkter Platz. Strg-Klick oder ein Klick mit der mittleren
-Maustaste öffnet einen Chat in einer eigenen Spalte neben den anderen, so viele wie Platz haben. Du kannst einen
-Chat auch aus der Liste auf eine Spalte ziehen.
+Am Computer öffnen sich die Seite des Bots, sein Ordnerbaum, seine Tasks und seine offenen Änderungen als Panel über dem
+Chat, ein Klick daneben schließt es wieder. Heftest du es mit der Stecknadel oben an, wird es eine eigene Spalte neben
+dem Chat: Sie bleibt, während du schreibst, folgt dem Chat, den du öffnest, und die Reiter oder die Symbole im Kopf
+des Chats schalten zwischen ihnen um. So sind Einstellungen, Dateien und offene Punkte des Bots immer einen
+Blick entfernt. Der erste Reiter, „Chats“, zeigt Hauptchat und weitere Chats des Bots, auch die geschlossenen: Ein
+Tipp öffnet einen oder holt einen geschlossenen zurück, „Neuer Chat“ unten beginnt einen weiteren.
 
-Jede Spalte hat ihr eigenes Eingabefeld, ihre eigene Warteschlange und ihre eigene Suche. So siehst du drei Bots
-nebeneinander arbeiten und antwortest jedem dort, wo er steht. Die Seite des Bots dockt ebenfalls als Spalte an.
-Handy und Laptop bleiben bei einem Chat.
+Ein zweiter Tipp auf das Symbol im Kopf des Chats klappt die angeheftete Spalte ein, wenn du den Platz brauchst; ein Tipp holt sie zurück.
+Anheften und Wahl merkt sich die App auf dem Gerät. Auf dem Tablet öffnen sich die drei als Panel über dem Chat, auf
+dem Handy als Seite.
+
+Der Reiter „Terminal“ gibt einem Admin eine Kommandozeile im Ordner des Bots auf seinem Rechner, für ein schnelles
+`git status` oder `npm test`, ohne den Bot zu fragen. Die Ausgabe läuft mit, „Stopp“ beendet einen langen Befehl, und
+ein `cd` gilt für den nächsten. Befehle, die du oft brauchst, speicherst du mit einem Tipp; sie stehen als Chips über
+dem Feld, auf jedem Gerät.
 
 ## 25. Befehlspalette und Tastenkürzel
 
-Strg+K (Cmd+K am Mac) öffnet eine Palette über alles: Bots, Gruppen, Personen, Unterhaltungen, Routinen, die
+Strg+K (Cmd+K am Mac) öffnet eine Palette über alles: Bots, Gruppen, Personen, Chats, Routinen, die
 Abschnitte der Einstellungen und Aktionen wie „Neuer Bot“ oder das Wecken eines ausgeschalteten Rechners. Sie findet
 auch Nachrichten und angehängte Dateien, und ein Treffer öffnet den Chat an dieser Nachricht.
 
@@ -316,7 +359,7 @@ in den Einstellungen schaltet es ab.
 ## 28. VS Code und Terminal
 
 OpenFolk ersetzt deinen Editor nicht. Am Schreibtisch arbeitest du weiter in VS Code, Cursor oder im Terminal, und
-OpenFolk listet die Sessions, die du dort hattest. Du kannst sie live mitlesen und eine davon als Unterhaltung mit
+OpenFolk listet die Sessions, die du dort hattest. Du kannst sie live mitlesen und eine davon als Chat mit
 einem Bot fortsetzen, mit ihrem ganzen Kontext. Du fängst am Schreibtisch an und machst vom Sofa aus weiter.
 
 Andersherum geht es auch: „Diesen Chat in der IDE öffnen“ oder „im Terminal öffnen“ übergibt die Session eines Chats
@@ -334,7 +377,7 @@ Einstellungen dazu.
 ## 30. Einen Bot umziehen
 
 Ein Bot zieht mit einem Tipp auf seiner Seite auf einen anderen Rechner. Das Repository wird dort geklont, falls es
-fehlt, ein schlafender Rechner wird für den Umzug geweckt, und die Unterhaltungen kommen mit ihrem ganzen Kontext
+fehlt, ein schlafender Rechner wird für den Umzug geweckt, und die Chats kommen mit ihrem ganzen Kontext
 mit. Der Bot macht dort weiter, wo er aufgehört hat.
 
 Arbeit, die noch nicht auf dem Git-Server liegt, kommt von selbst mit: nicht committete Änderungen, neue Dateien,
@@ -360,9 +403,15 @@ Er zeigt auch, wie viel von deinem Abo verbraucht ist, das 5-Stunden- und das Wo
 zurückgesetzt wird. So weißt du vor einem langen Auftrag, ob noch Platz dafür ist. Eine Benachrichtigung meldet,
 wenn ein Limit erreicht ist.
 
+Arbeitet eine Routine oder ein Bot dauerhaft leicht auf einem großen Modell, schlägt die App das nächstkleinere vor
+(„Sonnet würde wohl reichen“), mit dem, was es spart. Sie wechselt nie von selbst: Du entscheidest oder sagst, dass
+sie es nicht mehr vorschlagen soll. Läuft das Backend mit altem Code, bietet die Statusseite einen Neustart an, der
+wartet, bis kein Bot mehr arbeitet; sie nennt, worauf er wartet, und „Jetzt neu starten“ startet nach einer
+Rückfrage sofort.
+
 ## 33. KI-Anbieter
 
-Bots laufen standardmäßig mit Claude Code. Ein Bot, oder eine einzelne Unterhaltung, kann auch OpenAI Codex, Cursor,
+Bots laufen standardmäßig mit Claude Code. Ein Bot, oder ein einzelner Chat, kann auch OpenAI Codex, Cursor,
 GitHub Copilot, Google Antigravity oder OpenCode nutzen. Das Modell wählst du je Bot, der Infrastruktur-Bot kann
 also auf etwas anderem laufen als der Entwickler.
 
@@ -422,12 +471,18 @@ Installationen wechseln, um zu sehen, wer auf dich wartet.
 ## 39. Der Tresor
 
 Bots brauchen Zugangsdaten für ihre Arbeit: das API-Token des Hosters, das Passwort eines Mail-Kontos. Die gehören
-nicht in einen Chat. Sie kommen in den Tresor in den Einstellungen, mit einem Namen, einer Notiz und den Bots, die
-sie nutzen dürfen.
+nicht in einen Chat. Sie kommen in den Tresor in den Einstellungen, der wie ein Passwortmanager funktioniert: je Dienst
+ein Eintrag mit Titel, Webseite (die App zeigt das Logo der Seite daneben), Feldern wie Benutzername und Passwort, bei
+Bedarf weiteren, und den Bots, die ihn nutzen dürfen.
 
-Ein Bot verwendet einen Eintrag über dessen Namen, ohne den Wert je zu sehen. Der Wert wird in der App nie wieder
-angezeigt, nur ersetzt oder gelöscht, und er wird in allem geschwärzt, was ein Bot sagt und tut. Er kann so nicht in
+Jedes Feld ist eine Umgebungsvariable, die ein Bot über ihren Namen verwendet, ohne den Wert je zu sehen. Ein
+Benutzername bleibt lesbar; ein geheimes Feld (ein Passwort, ein Token) wird in der App nie wieder angezeigt, nur
+ersetzt oder gelöscht, und er wird in allem geschwärzt, was ein Bot sagt und tut. Er kann so nicht in
 einer Antwort oder im Verlauf landen. Auf der Festplatte liegt der Tresor verschlüsselt.
+
+Jeder Bot-Ordner hat einen eigenen Tresor: seine `.env`. Die Einstellungen listen jeden Ordner; seine Seite zeigt die
+Variablen der Datei und schreibt jede Änderung direkt hinein, sodass die Skripte des Projekts und die Bots immer
+dasselbe sehen. Gibt es noch keine `.env`, legt die erste Variable sie an und hält sie aus Git heraus.
 
 ## 40. Ende-zu-Ende-Verschlüsselung
 
@@ -490,8 +545,27 @@ auf denen die Bots laufen.
 
 ## 46. Open Source
 
-OpenFolk ist Open Source unter der MIT-Lizenz. Du darfst es nutzen, ändern und weitergeben, auch in eigenen
-Produkten. Es gibt kein Konto bei uns und kein Abo bei uns, und deine Chats bleiben auf deinen eigenen Rechnern.
+OpenFolk ist Open Source unter der AGPL (GNU Affero General Public License, Version 3). Du darfst es nutzen, ändern
+und weitergeben, für dich und für deine Kunden; wer eine geänderte Fassung weitergibt oder anderen als Dienst
+anbietet, teilt diese Änderungen unter derselben Lizenz. Was deine Bots bauen und die Agenten-Pakete, Skills und
+Werkzeuge, die du ergänzt, bleiben deins und sind davon nicht berührt. Betreibst du es selbst, gibt es kein Konto bei
+uns und kein Abo bei uns, und deine Chats bleiben auf deinen eigenen Rechnern.
 
 Der Code liegt auf GitHub unter [OpenFolk/OpenFolk](https://github.com/OpenFolk/OpenFolk). Fehler, Ideen und
 Beiträge sind dort willkommen.
+
+## 47. Agenten-Pakete
+
+Ein Bot, den du gebaut hast, kann als Paket zu jemand anderem: ein Git-Repository mit seinen Anweisungen
+(`AGENTS.md`), seinen Skills, seinem Wissen, seinen Routinen und einer Datei, `openfolk-agent.json`, die
+Herausgeber, Lizenz und die nötigen Zugangsdaten nennt, ohne deren Werte. „Als Paket schreiben“ auf der Seite des Bots
+legt diese Datei in seinen Ordner; veröffentlicht wird mit einem Commit und einem Tag wie `v1.0.0`.
+
+Installieren geht andersherum: „Aus Paket installieren …“ auf der Seite für einen neuen Bot nimmt die Adresse des
+Repositorys (und für ein privates einen Token). Bevor etwas installiert wird, siehst du, was das Paket mitbringt und
+darf: seine Arbeitsanweisungen im Wortlaut, Routinen, Skills, Werkzeug-Server und die Dateien, die von selbst wirken
+würden. Beim Holen und Installieren läuft nichts davon. Routinen kommen pausiert, Werkzeug-Server nur die, die du
+anhakst, Zugangsdaten landen in deinem Tresor nur für diesen Bot, und ein Paket aus einer Quelle, die keiner deiner
+Bots nutzt, fragt vor jeder Änderung.
+
+Eine neuere Version zeigt sich am Bot mit dem, was sie ändert; übernommen wird sie nur, wenn du es sagst.

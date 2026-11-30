@@ -25,9 +25,9 @@ export default async function ({ start, check }) {
         },
     });
     const p = h.page;
-    await p.click('#btn-new');
     await h.wait(100);
-    check('"+" menu offers the sessions', (await p.locator('#new-menu button').allTextContents()).includes('Machine sessions'));
+    await p.click('#new-bar [data-new="menu"]');
+    check('the "+" menu offers the sessions', (await p.textContent('#new-menu [data-new="vscode"]')) === 'Machine sessions');
     await p.click('#new-menu [data-new="vscode"]');
     await h.wait(250);
     check('page open, every machine asked without a bot', await p.isVisible('#vscode')
