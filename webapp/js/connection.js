@@ -1,19 +1,20 @@
 /* OpenFolk web app: connection to the relay and handling of incoming frames. */
 import { t, tn } from './i18n.js';
-import { receivePackageExported, receivePackageInstalled, receivePackagePreviewed, receivePackageTelemetry, receivePackageUpdated } from './packages.js';
+import { receivePackageExported, receivePackageInstalled, receiveCatalog, receivePackagePreviewed, receivePackageTelemetry, receivePackageUpdated } from './packages.js';
 import { COLLAPSED_KEY, DEVICE_KEY, SIGNED_OUT_KEY, TOKEN_KEY, el, peopleWithPictures, state, storage, toast } from './core.js';
 import { canDockInfo, paneFor, panes, rememberedChat, visibleChats } from './panes.js';
 import { askForKey, bot, botIdOf, decrypt, e2e, group, imageOriginal, isGroup, isPerson, mergeStates, plain, send, senderName, upper } from './e2e.js';
 import { jumpToEntry, listTap, renderChatList, renderSearchResult, renderPlanMeter, renderUsage, setSearchMarks } from './list.js';
 import { cachedLast, saveListCache } from './list-cache.js';
-import { BRIEFLY_GONE_MS, closeChat, conversationCreated, loadingBar, openChat, renderChatHeader, renderHeaders, updateSendAllowed } from './chat.js';
+import { BRIEFLY_GONE_MS, closeChat, conversationCreated, creatingChat, loadingBar, openChat, openCreatedChat, renderChatHeader, renderHeaders, updateSendAllowed } from './chat.js';
 import { BACKEND_GONE_MS, refreshMachinesPage, renderMachines, scheduleWakePoll } from './machines.js';
 import { historyUnchanged, markSeen, receiveCommands, noteIncoming, receiveSeen, renderEntry, renderHistory, renderPinned, reportFailed, reportSent, scroll, setLike, setRead } from './chat-features.js';
-import { approvalsToBottom, attachmentBar, composerButtons, dropStaleLive, expireApprovalCard, finishLiveText, getLive, isQueued, liveWrap, receiveToolOutput, renderApprovals, renderJobs, renderLiveText, renderQueue, setDeleted, setDiscarded, setMoved, showEvent, toolRow } from './queue.js';
+import { approvalsToBottom, attachmentBar, composerButtons, dropStaleLive, expireApprovalCard, finishLiveText, getLive, isQueued, liveWrap, receiveToolOutput, renderApprovals, renderJobs, renderLiveText, renderQueue, setDeleted, setDiscarded, setMoved, setSuggestion, showEvent, toolRow } from './queue.js';
 import { dictationDone, dictationRefused, imageRequested, playback, removeVoicePending, startPlayback } from './voice.js';
 import { mediaArrived } from './media.js';
 import { bundled, connectionVia, desktopMachine, needsRelayAddress, relayAddress, saveFile, socketUrl } from './platform.js';
 import { answerFolderAsk, closeDialog, contextFull, gitError, receiveDuplicated, receiveGitChanges, receiveGitCommit, receiveGitStatus, keepArchiving, renderGitTotal, renderInfoChat } from './menus.js';
+import { previewCame, receiveChatsSessions } from './chats.js';
 import { receiveVscodeHistory, receiveVscodeSessions, vs, vscodeError, vscodeReconnected, vscodeShown } from './vscode.js';
 import {
     continueMove, fillInfo, folderRequestUnknown, knowledgeError, moveRequestFailed, openInfo, pickerFailed, receiveCloned, receiveFolderChecked, receiveFolderCreated, receiveFolderListed, receiveFolderProposed, receiveFolderReposListed, receiveMoved, refreshInfo,
@@ -42,7 +43,7 @@ import { talkAnswer, talkDelta, talkError, talkHeard, talkInterim, talkStarted }
 import { talkAnswerSdp, talkRefused } from './talk-realtime.js';
 import { missionError, missionSaved, receiveMissionDetail, receiveMissions, receiveProposal, refreshMissionsPage } from './missions.js';
 import { refused, resendWaiting, stored } from './outbox.js';
-import { filesAfterTurn, filesBotsChanged, filesError, receiveFileContent, receiveFilesListed, receiveFileWritten } from './files.js';
+import { filesAfterTurn, filesBotsChanged, filesError, receiveFileContent, receiveFilesFound, receiveFilesListed, receiveFileWritten } from './files.js';
 import { terminalDone, terminalError, terminalOutput } from './terminal.js';
 
 // ================================================================ Connection
@@ -346,7 +347,7 @@ function receive(f) {
             receiveHosting(f);
             break;
         case 'todos':
-            receiveTodos(f.list);
+            receiveTodos(f.list, f.machine);
             break;
         case 'tasks':
             receiveTasks(f);
@@ -550,6 +551,8 @@ function receive(f) {
                 if (created || state.openNewBot.until <= Date.now()) state.openNewBot = null;
                 if (created) state.openAfterBots = created.id;
             }
+            // a new chat asked for here: it opens as soon as the list carries it
+            openCreatedChat();
             if (state.openAfterBots && allChats().includes(state.openAfterBots)) {
                 openChat(state.openAfterBots);
                 state.openAfterBots = null;
@@ -583,8 +586,10 @@ function receive(f) {
         case 'history': {
             const last = f.entries[f.entries.length - 1];
             setLast(f.chatId, last);
+            previewCame(f.chatId);
             noteIncoming(f.chatId, f.entries);
             dropStaleLive(f.chatId, f.live, f.machine);
+            setSuggestion(f.chatId, f.suggestion || '');
             // a preview (limit 1) must not replace the full history of an open chat
             const p = paneFor(f.chatId);
             if (p && (f.entries.length > 1 || f.live.length || !state.history[f.chatId] || f.entries.length === 0)) {
@@ -651,6 +656,9 @@ function receive(f) {
         case 'search_result':
             renderSearchResult(f);
             break;
+        case 'suggestion':
+            setSuggestion(f.chatId, f.text);
+            break;
         case 'context': {
             const full = contextFull(f.botId);
             state.context[f.botId] = f.tokens;
@@ -672,6 +680,7 @@ function receive(f) {
         }
         case 'vscode_sessions':
             receiveVscodeSessions(f);
+            receiveChatsSessions(f);
             break;
         case 'vscode_history':
             receiveVscodeHistory(f);
@@ -703,6 +712,9 @@ function receive(f) {
             if (!el.settings.hidden) renderAbout();
             renderGitTotal();
             refreshMachinesPage();
+            // a restart due counts in the badges of the bots whose repo that backend runs from
+            renderChatList();
+            renderHeaders();
             break;
         case 'setup_status':
             state.setupPerMachine[f.machine || '?'] = f;
@@ -723,6 +735,14 @@ function receive(f) {
             relayClaimed(f.machine || '?', f.url);
             break;
         case 'conversation_created':
+            // already opened with the bot list (openCreatedChat): the user may have gone on meanwhile
+            if (!creatingChat(bot(f.chatId)) && paneFor(f.chatId)) {
+                if (vs.adopting) {
+                    vs.adopting = false;
+                    closeDialog(el.vscode);
+                }
+                break;
+            }
             conversationCreated();
             if (vs.adopting) {
                 vs.adopting = false;
@@ -987,6 +1007,9 @@ function receive(f) {
         case 'package_previewed':
             receivePackagePreviewed(f);
             break;
+        case 'catalog_listed':
+            receiveCatalog(f);
+            break;
         case 'package_installed':
             receivePackageInstalled(f);
             break;
@@ -1016,6 +1039,9 @@ function receive(f) {
             break;
         case 'files_listed':
             receiveFilesListed(f);
+            break;
+        case 'files_found':
+            receiveFilesFound(f);
             break;
         case 'file_content':
             receiveFileContent(f);

@@ -18,6 +18,8 @@ const ENGINE_NAMES = { claude: 'Claude', codex: 'Codex', cursor: 'Cursor', copil
 /** The preview shown, and the machine that fetched it. */
 let shown = null;
 let machine = '';
+/** The address asked for last: the answer of an older request is not shown. */
+let asked = '';
 /** Consent to the measurement per machine (package_telemetry_state). */
 const consent = new Map();
 
@@ -42,7 +44,36 @@ export function openPackagePage() {
     $('package-errors').replaceChildren();
     input('package-token').value = '';
     page.hidden = false;
+    // the checked agents of the catalog, from the machine that would install (catalog_listed)
+    $('package-catalog').hidden = true;
+    const from = select.value || awakeMachines()[0] || '';
+    if (from) send({ type: 'catalog' }, from);
     input('package-url').focus();
+}
+
+/** The catalog's agents above the address field; nothing when the machine has none or it cannot be had. */
+export function receiveCatalog(f) {
+    const list = $('package-catalog-list');
+    const entries = f.ok ? f.entries || [] : [];
+    $('package-catalog').hidden = $('package').hidden || !entries.length;
+    list.replaceChildren(...entries.map((e) => {
+        const k = node('button', 'pkg-entry');
+        k.type = 'button';
+        k.dataset.catalog = e.id;
+        const avatar = node('div', 'avatar', (e.name[0] || '?').toUpperCase());
+        const text = node('div', 'pkg-entry-text');
+        text.append(node('strong', '', e.name + (e.area ? ` · ${e.area}` : '')), node('span', '', e.role), node('span', 'hint', e.summary));
+        k.append(avatar, text);
+        k.addEventListener('click', () => {
+            machine = /** @type {HTMLSelectElement} */ ($('package-machine')).value || awakeMachines()[0] || '';
+            if (!machine) return error(t('package.noMachine'));
+            error('');
+            setBusy(true);
+            asked = e.url;
+            send({ type: 'package_preview', url: e.url, catalogId: e.id }, machine);
+        });
+        return k;
+    }));
 }
 
 function closePackagePage(cancel = true) {
@@ -73,12 +104,13 @@ function fetchPreview() {
     setBusy(true);
     const token = input('package-token').value;
     const ref = input('package-ref').value.trim();
+    asked = url;
     send({ type: 'package_preview', url, ...(ref ? { ref } : {}), ...(token ? { token, user: input('package-user').value.trim() } : {}) }, machine);
     input('package-token').value = '';
 }
 
 export function receivePackagePreviewed(f) {
-    if ($('package').hidden || $('package-source').hidden || f.url !== input('package-url').value.trim()) return;
+    if ($('package').hidden || $('package-source').hidden || f.url !== asked) return;
     if (!f.ok) {
         if (f.credentials) $('package-private').setAttribute('open', '');
         return error(f.credentials ? t('package.needsToken') : f.message || t('editor.noAnswer'), f.errors || []);
@@ -100,6 +132,14 @@ function textBlock(text) {
     const p = node('p', 'pkg-text');
     p.textContent = text;
     return p;
+}
+
+function hostOf(url) {
+    try {
+        return new URL(url).host;
+    } catch {
+        return url;
+    }
 }
 
 function link(label, url) {
@@ -130,6 +170,11 @@ function renderPreview(p) {
         node('p', 'hint', `${p.id} · ${p.ref || t('package.unreleased', { commit: p.commit.slice(0, 7) })} · ${t('package.license', { license: p.license })}`));
     if (p.homepage) who.appendChild(link(t('package.homepage'), p.homepage));
     head.replaceChildren(avatar, who);
+    // checked at this commit for the catalog, or a free address nobody checked
+    const badge = $('package-curated');
+    badge.hidden = false;
+    badge.classList.toggle('curated', !!p.curated);
+    badge.textContent = p.curated ? t('catalog.curated', { host: hostOf(p.curated.catalog) }) : t('catalog.notCurated');
     $('package-foreign').hidden = !p.foreign;
 
     const perm = p.permissions || {};

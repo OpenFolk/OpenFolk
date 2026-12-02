@@ -55,7 +55,8 @@ export default async function ({ check }) {
         const pending = () => [...live].map((t) => `${t.kind}:${t.ms}`).sort().join();
 
         check('updates: switched on (the default): a first check after half a minute and one every six hours', pending() === 'interval:21600000,timeout:30000', pending());
-        check('updates: the menu entry is a checked checkbox right after "Check for updates", before the count switch', item().checked && item().enabled && item().label === 'Automatic' && updates.updateMenuItems()[0].label === 'Check' && updates.updateMenuItems()[2].label === 'countActive', updates.updateMenuItems());
+        check('updates: the menu entry is a checked checkbox right after "Check for updates"; the count switch is in the settings only', item().checked && item().enabled && item().label === 'Automatic' && updates.updateMenuItems()[0].label === 'Check' && updates.updateMenuItems().length === 2, updates.updateMenuItems());
+        check('updates: the count switch in the settings: stored and reported', updates.updateState().counting === true && updates.setCountingFromApp(false).counting === false && updates.setCountingFromApp(true).counting === true);
         [...live].find((t) => t.kind === 'timeout').fn();
         check('updates: the timer checks', checks.length === 1);
 

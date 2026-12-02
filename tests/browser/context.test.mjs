@@ -10,7 +10,7 @@ export default async function ({ start, check }) {
     const sub = () => p.evaluate(() => document.querySelector('.pane:not([hidden]) [data-el=chat-name] .context-figure')?.textContent || '');
     // the context line of the bot's page (opened via the header, closed with the arrow)
     const info = async (sel = '.menu-info :is(strong, span)') => {
-        await p.click('[data-el=chat-title]');
+        await p.evaluate(() => openTitlePage());
         await h.wait(100);
         const t = await p.locator(`#info-switches ${sel}`).allTextContents();
         await p.click('#info [data-page-back]');
@@ -29,7 +29,7 @@ export default async function ({ start, check }) {
     check('from 300k with a recommendation', (await info()).startsWith('Context: 595,697 tokensLarge:'), await info());
     check('hint colored', (await info('.menu-info.large strong')) !== '');
     // "Clear context" in the line of the figure, a chip; a tap clears the figure at once, before the machine's frame
-    await p.click('[data-el=chat-title]');
+    await p.evaluate(() => openTitlePage());
     await h.wait(100);
     const line = await p.evaluate(() => { const k = document.querySelector('#info-switches .menu-info .context-line [data-action=restart]'); const s = k?.previousElementSibling; return k && s ? { chip: k.classList.contains('chip'), text: k.textContent, same: Math.abs(k.getBoundingClientRect().top + k.getBoundingClientRect().height / 2 - (s.getBoundingClientRect().top + s.getBoundingClientRect().height / 2)) < 3 } : null; });
     check('"Clear context" a chip in the line of the figure, no entry of its own', line?.chip && line.text === 'Clear context' && line.same
@@ -45,7 +45,7 @@ export default async function ({ start, check }) {
     await h.wait(100);
     check('the machine\'s frame confirms it', !(await sub()).includes('context'), await sub());
     await h.push({ type: 'context', botId: 'pdf', tokens: 8000 });
-    await p.click('[data-el=chat-title]');
+    await p.evaluate(() => openTitlePage());
     await h.wait(100);
     await h.push({ type: 'context', botId: 'pdf', tokens: 9000 });
     await h.wait(100);

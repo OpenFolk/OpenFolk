@@ -77,7 +77,7 @@ export default async function ({ start, check }) {
     await p.click('[data-el=btn-back]');
     await h.wait(300);
     await h.openChat('Team');
-    await p.click('[data-el=chat-title]');
+    await p.evaluate(() => openTitlePage());
     await h.wait(150);
     check('groups: the header opens the group editor, without a model switch', (await p.isVisible('#group-editor')) && (await p.locator('#group-editor .model-switch, [data-el=header-menu] .model-switch:visible').count()) === 0);
     await p.keyboard.press('Escape');

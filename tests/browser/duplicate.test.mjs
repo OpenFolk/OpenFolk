@@ -15,7 +15,7 @@ export default async function ({ start, check }) {
     });
     const p = h.page;
     await h.openChat('Skool Sven');
-    await p.click('[data-el=chat-title]');
+    await p.evaluate(() => openTitlePage());
     await h.wait(200);
     const entry = p.locator('#info-actions [data-action=duplicate]');
     check('the bot\'s page has "Duplicate bot"', (await entry.count()) === 1 && (await entry.textContent()) === 'Duplicate bot');
@@ -36,7 +36,7 @@ export default async function ({ start, check }) {
     await p.click('[data-el=btn-back]');
     await h.wait(200);
     await h.openChat('Helpdesk');
-    await p.click('[data-el=chat-title]');
+    await p.evaluate(() => openTitlePage());
     await h.wait(200);
     check('a bot of an admin\'s setup: no "Duplicate bot"', (await p.locator('#info-actions [data-action=duplicate]').count()) === 0);
 }

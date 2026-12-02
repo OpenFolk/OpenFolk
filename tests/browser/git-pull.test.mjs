@@ -27,7 +27,7 @@ export default async function ({ start, check }) {
     await p.setViewportSize({ width: 1200, height: 860 });
     await p.click('#chat-list li[data-chat="skool"]');
     await h.wait(300);
-    await p.click('.pane:not([hidden]) [data-el=chat-git]');
+    await p.$eval('.pane:not([hidden]) [data-el=chat-git]', (b) => b.click());
     await h.wait(200);
     check('row with "Pull"', JSON.stringify(await rows()) === JSON.stringify(['lib main · 3 not pulled Pull']), await rows());
 

@@ -119,6 +119,12 @@ check('a bot of the team on another machine is refused', (() => {
     m.handle({ type: 'mission_save', mission: { ...input, name: 'Far', folder: path.join(root, 'far'), team: [{ botId: 'far', name: 'Far', role: 'x' }] } }, 'c1');
     return /lives on CLOUD/.test(errorOf('mission_save') ?? '');
 })());
+// A name without a path lies in the folder for bots (the first allowed folder here), not in the backend's working directory (#80)
+m.handle({ type: 'mission_save', mission: { ...input, name: 'Relative', folder: 'relative-shop', team: [{ name: 'Rita', role: 'Leads', supervisor: true }] } }, 'c1');
+const relative = missions.loadMissions().find((x) => x.name === 'Relative');
+check('a project folder given as a name is made in the folder for bots', !!relative && path.resolve(relative.folder) === path.resolve(root, 'relative-shop') && fs.existsSync(path.join(root, 'relative-shop')), relative?.folder ?? errorOf('mission_save'));
+m.handle({ type: 'mission_delete', id: relative!.id }, 'c1');
+bots.deleteBot(bots.loadBots().find((b) => b.name === 'Rita')!.id);
 
 // ---- Start: the first cycle runs as a turn of the supervisor in the mission chat, with the state as fenced data
 m.handle({ type: 'mission_control', id: mission.id, action: 'start' }, 'c1');
@@ -306,6 +312,33 @@ r = tool(max.id, 'mission_add_tool', { name: 'docs', remove: true });
 check('remove: gone, the other stays', !JSON.parse(fs.readFileSync(path.join(folder, '.mcp.json'), 'utf8')).mcpServers.docs && !!JSON.parse(fs.readFileSync(path.join(folder, '.mcp.json'), 'utf8')).mcpServers.broker);
 r = tool('stranger', 'mission_add_tool', { name: 'x', command: 'y' });
 check('a bot outside the team has no mission_add_tool', r.error === true);
+
+// create_bot on a turn for the mission: the bot joins the team like mission_add_member makes one, never reaching every bot (#81)
+const inCycle = (botId: string, from = `mission:${mission.id}`, chatId = mission.chatId) => ({ bot: bots.findBot(botId), key: botId, currentTurn: { chatId, from } });
+const run = async (s: unknown, name: string, args: Record<string, unknown>) => {
+    const w = botTools(s as never, m.toolHost as never).find((x) => x.name === name)!;
+    const x = await w.handler(args as never, undefined) as { content: { text: string }[]; isError?: boolean };
+    return { text: x.content[0].text, error: !!x.isError };
+};
+r = await run(inCycle(max.id), 'create_bot', { name: 'Olaf', folder: root, role: 'Copywriter' });
+check('create_bot in a mission turn: a member who is not the supervisor is refused', r.error && !bots.loadBots().some((b) => b.name === 'Olaf'), r.text);
+r = await run(inCycle(sara.id), 'create_bot', { name: 'Olga', folder: root, role: 'Copywriter', tone: 'Writes short.', folder_of_list: 'Elsewhere' });
+mission = missions.findMission(mission.id)!;
+const olga = bots.loadBots().find((b) => b.name === 'Olga');
+check('create_bot in a mission turn: the bot is in the team, the mission folder and its list folder', !r.error && !!olga && mission.team.some((x) => x.botId === olga.id)
+    && olga.folder === folder && olga.category === sara.category, r.text);
+check('… reaches the team only, and the team reaches it', JSON.stringify([...(olga!.canMessage ?? [])].sort()) === JSON.stringify([sara.id, max.id, 'otto', nina!.id].sort())
+    && bots.findBot(sara.id)!.canMessage!.includes(olga!.id), olga!.canMessage);
+r = await run(inCycle(sara.id, 'user', sara.id), 'create_bot', { name: 'Paul', folder: root, role: 'Helper' });
+const paul = bots.loadBots().find((b) => b.name === 'Paul');
+check('create_bot in the user\'s own chat with a team bot: an ordinary bot, not in the team', !r.error && !!paul && !missions.findMission(mission.id)!.team.some((x) => x.botId === paul.id), r.text);
+// A member the user added with "all bots" (otto, no list) reaches only the team on a mission turn; its own chat keeps its list
+r = await run(inCycle('otto'), 'list_bots', {});
+check('closed area: on a mission turn list_bots shows the team only', r.text.includes(sara.id) && !r.text.includes('stranger'), r.text);
+r = await run(inCycle('otto'), 'message_bot', { bot: 'stranger', text: 'Help me' });
+check('… and message_bot to a bot outside is refused', r.error && r.text.includes('closed area'), r.text);
+r = await run(inCycle('otto', 'user', 'otto'), 'list_bots', {});
+check('… while its own chat keeps the list the user gave it', r.text.includes('stranger'), r.text);
 missions.changeMission(mission.id, (x) => { x.autonomy = 1; });
 
 // ---- Budget: at the limit the mission blocks and asks; allowing raises it

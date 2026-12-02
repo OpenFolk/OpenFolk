@@ -6,7 +6,7 @@ import { el, node, state, toast } from './core.js';
 import { locale, t } from './i18n.js';
 import { bot, responsibleMachine, send } from './e2e.js';
 import { layoutPanes } from './panes.js';
-import { closeSideExcept } from './side.js';
+import { closeSideExcept, setPanelFoot } from './side.js';
 import { confirmDialog } from './dialogs.js';
 import { closeSettingsDialog, openSettingsDialog } from './menus.js';
 import { autosave, autosaved } from './autosave.js';
@@ -14,6 +14,16 @@ import { autosave, autosaved } from './autosave.js';
 /** The name as the backend takes it: an environment variable. */
 const NAME = /^[A-Z][A-Z0-9_]{1,63}$/;
 const VALUE_MIN = 6;
+
+/** A round trash button to delete `what` (wish of the user, 2026-12-01: an icon, no word). */
+function trashButton(what) {
+    const b = node('button', 'round chats-close vault-trash', '');
+    b.type = 'button';
+    b.title = t('vault.deleteTitle', { name: what });
+    b.setAttribute('aria-label', b.title);
+    b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>';
+    return b;
+}
 
 /** Id of the entry in the form, '' for a new one. */
 let editing = '';
@@ -97,8 +107,7 @@ export function renderVault() {
         edit.type = 'button';
         edit.disabled = asleep;
         edit.addEventListener('click', () => openVaultForm(e));
-        const remove = node('button', 'btn small danger', t('common.delete'));
-        remove.type = 'button';
+        const remove = trashButton(e.title || e.name);
         remove.disabled = asleep;
         remove.addEventListener('click', async () => {
             if (await confirmDialog(t('vault.deleteConfirm', { name: e.title || e.name }))) send({ type: 'vault_delete', id: e.id });
@@ -159,12 +168,26 @@ function renderFolderList() {
     }
 }
 
+/** Where "Create" stands in the settings; in the chat menu it goes to the bar at the bottom like every panel's actions. */
+const addHome = el.vaultFolderAdd.parentElement;
+
+/** @param {boolean} inPanel */
+function placeAdd(inPanel) {
+    el.vaultFolderAdd.className = inPanel ? 'btn' : 'primary';
+    if (inPanel) setPanelFoot(el.vaultSide, [el.vaultFolderAdd]);
+    else {
+        setPanelFoot(el.vaultSide, []);
+        addHome?.appendChild(el.vaultFolderAdd);
+    }
+}
+
 /** Opens the vault of a bot's folder as a page of its own; its machine answers with the file as it is. */
 export function openFolderVault(botId) {
     const b = state.bots.find((x) => x.id === botId);
     if (!b) return;
     // one page, two places: it leaves the column for the settings
     if (!el.vaultSide.hidden) closeVaultSide();
+    placeAdd(false);
     loadFolder(b);
     openSettingsDialog(t('vaultFolder.pageTitle', { name: baseName(b.folder) }), el.vaultFolderPage, true);
 }
@@ -185,6 +208,7 @@ export function openVaultSide(chatId) {
     sideBot = b.id;
     el.vaultSide.hidden = false;
     el.vaultFolderPage.hidden = false;
+    placeAdd(true);
     loadFolder(b);
     layoutPanes();
 }
@@ -202,14 +226,15 @@ function loadFolder(b) {
     const botId = b.id;
     const machine = responsibleMachine(b);
     folderOpen = { botId, folder: b.folder, machine: machine || '' };
-    el.vaultFolderPath.textContent = [b.folder, b.machine ? b.machine.toUpperCase() : ''].filter(Boolean).join(' · ');
+    // the file the values are: the folder's .env (wish of the user, 2026-12-01)
+    el.vaultFolderPath.textContent = [`${b.folder.replace(/[\\/]+$/, '')}/.env`, b.machine ? b.machine.toUpperCase() : ''].filter(Boolean).join(' · ');
+    el.vaultFolderSearch.value = '';
     el.vaultFolderName.value = '';
     el.vaultFolderValue.value = '';
     el.vaultFolderSecret.checked = true;
     el.vaultFolderValue.type = 'password';
     folderError(machine ? '' : t('files.asleep'));
-    el.vaultFolderVars.replaceChildren(node('li', 'empty-small', t('common.loading')));
-    el.vaultFolderTemplate.hidden = true;
+    el.vaultFolderVars.replaceChildren(node('li', 'empty-small', t('files.loading')));
     if (machine) send({ type: 'vault_folder', botId }, machine);
 }
 
@@ -239,20 +264,39 @@ function sendFolder(frame) {
     send({ ...frame, botId: folderOpen.botId }, folderOpen.machine);
 }
 
+/** The last report the page drew, to filter it again while the search is typed. */
+let shownFolder = null;
+
+/** The search above the variables. */
+export function searchFolderVars() {
+    if (shownFolder) renderFolderPage(shownFolder);
+}
+
 /** One row per variable: the name, its value (a secret only to replace, never shown), "secret" and delete. */
 function renderFolderPage(f) {
-    el.vaultFolderTemplate.hidden = !f.template;
     // the row in use keeps the focus and what is typed in it but not yet sent
     const active = /** @type {HTMLInputElement | null} */ (el.vaultFolderVars.contains(document.activeElement) ? document.activeElement : null);
     const kept = active && { name: /** @type {HTMLElement} */ (active.closest('li')).dataset.name, value: active.className === 'vf-value' ? active.value : null, cls: active.className };
     el.vaultFolderVars.replaceChildren();
+    shownFolder = f;
+    const words = el.vaultFolderSearch.value.toLowerCase().split(/\s+/).filter(Boolean);
+    // by name, and by value where it is shown (a host, a port), never a secret's
+    const vars = f.vars.filter((x) => words.every((w) => x.name.toLowerCase().includes(w) || (!x.secret && (x.value || '').toLowerCase().includes(w))));
     if (!f.vars.length) el.vaultFolderVars.appendChild(node('li', 'empty-small', t(f.exists ? 'vaultFolder.empty' : 'vaultFolder.noFileYet')));
-    for (const v of f.vars) {
+    else if (!vars.length) el.vaultFolderVars.appendChild(node('li', 'empty-small', t('vaultFolder.noHit')));
+    for (const v of vars) {
         const li = node('li', 'vault-folder-var');
         li.dataset.name = v.name;
-        const text = node('div', 'd-text');
-        text.append(node('strong', '', v.name));
-        if (v.reserved) text.append(node('span', '', t('vaultFolder.reserved')));
+        // laid out like a field of the settings: the name as its label above the input (wish of the user, 2026-12-01)
+        const field = node('label', 'vault-folder-field');
+        const head = node('span', '', v.name);
+        field.append(head);
+        const text = node('div', 'vault-folder-body');
+        if (v.reserved) {
+            const tag = node('span', 'vault-tag', t('vaultFolder.reserved'));
+            tag.title = t('vaultFolder.reservedTitle');
+            head.append(' ', tag);
+        }
         const value = document.createElement('input');
         value.type = v.secret ? 'password' : 'text';
         value.className = 'vf-value';
@@ -260,31 +304,46 @@ function renderFolderPage(f) {
         value.spellcheck = false;
         value.maxLength = 4000;
         value.setAttribute('aria-label', t('vaultFolder.value'));
-        if (v.secret) value.placeholder = t('vault.valueKeep');
+        if (v.secret) value.placeholder = '••••••••';
         else value.value = v.value ?? '';
-        // saved by itself when the field is left: a secret left empty stays as it is
-        value.addEventListener('change', () => {
-            if (v.secret && !value.value) return;
-            if (!v.secret && value.value === (v.value ?? '')) return;
+        // a button "Save" while the value differs from the stored one (wish of the user, 2026-12-01: a secret typed blind
+        // wants a clear end); Enter does the same, leaving the field too; a secret left empty stays as it is
+        const save = node('button', 'btn small vf-save', t('common.save'));
+        save.type = 'button';
+        save.hidden = true;
+        let sent = v.secret ? '' : v.value ?? '';
+        const dirty = () => (v.secret ? value.value !== '' : value.value !== (v.value ?? '')) && value.value !== sent;
+        const commit = () => {
+            if (!dirty()) return;
+            sent = value.value;
+            save.hidden = true;
             sendFolder({ type: 'vault_folder_save', name: v.name, value: value.value });
-        });
+        };
+        value.addEventListener('input', () => { save.hidden = !dirty(); });
+        value.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); commit(); } });
+        value.addEventListener('change', commit);
+        // the field's blur would come first and hide the button under the pointer: the press keeps the focus
+        save.addEventListener('pointerdown', (ev) => ev.preventDefault());
+        save.addEventListener('click', commit);
         const check = node('label', 'check');
         const secret = document.createElement('input');
         secret.type = 'checkbox';
         secret.checked = v.secret;
         secret.addEventListener('change', () => sendFolder({ type: 'vault_folder_save', name: v.name, secret: secret.checked }));
-        check.append(secret, document.createTextNode(` ${t('vault.fieldSecret')}`));
-        const remove = node('button', 'btn small danger', t('common.delete'));
-        remove.type = 'button';
+        check.append(secret, document.createTextNode(` ${t('vaultFolder.secret')}`));
+        const remove = trashButton(v.name);
         remove.addEventListener('click', async () => {
             if (await confirmDialog(t('vaultFolder.deleteConfirm', { name: v.name }))) sendFolder({ type: 'vault_folder_delete', name: v.name });
         });
-        text.append(value, check);
-        li.append(text, remove);
+        field.append(value);
+        const row = node('div', 'vault-folder-input');
+        row.append(field, save, remove);
+        text.append(row, check);
+        li.append(text);
         el.vaultFolderVars.appendChild(li);
         if (kept && kept.name === v.name) {
-            if (kept.value !== null) value.value = kept.value;
-            /** @type {HTMLElement | null} */ (kept.cls === 'vf-value' ? value : kept.cls.includes('danger') ? remove : secret)?.focus();
+            if (kept.value !== null) { value.value = kept.value; save.hidden = !dirty(); }
+            /** @type {HTMLElement | null} */ (kept.cls === 'vf-value' ? value : kept.cls.includes('vault-trash') ? remove : secret)?.focus();
         }
     }
 }

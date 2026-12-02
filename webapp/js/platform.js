@@ -61,13 +61,13 @@ export const desktopMachine = (() => {
 })();
 
 /**
- * @typedef {{ supported: boolean, auto: boolean, forced: boolean, current: string, phase: 'idle' | 'checking' | 'none' | 'downloading' | 'ready' | 'failed', version: string, message: string }} DesktopUpdate
+ * @typedef {{ supported: boolean, auto: boolean, forced: boolean, counting?: boolean, current: string, phase: 'idle' | 'checking' | 'none' | 'downloading' | 'ready' | 'failed', version: string, message: string, percent?: number, installOnQuit?: boolean }} DesktopUpdate
  */
 /**
  * The desktop app's own update (desktop/updater.js) for the settings: its state, a check, the switch for the automatic
  * checks, the restart into a downloaded version, and `changes` for the states that follow (a download done). Only the
  * app's own page gets it (desktop/preload.js); null in the browser, the mobile apps and a desktop app before 0.7.2.
- * @type {{ state: () => Promise<DesktopUpdate | null>, check: () => Promise<DesktopUpdate | null>, auto: (on: boolean) => Promise<DesktopUpdate | null>, restart: () => void, changes: (handler: (s: DesktopUpdate) => void) => void } | null}
+ * @type {{ state: () => Promise<DesktopUpdate | null>, check: () => Promise<DesktopUpdate | null>, auto: (on: boolean) => Promise<DesktopUpdate | null>, count: ((on: boolean) => Promise<DesktopUpdate | null>) | null, restart: () => void, changes: (handler: (s: DesktopUpdate) => void) => void } | null}
  */
 export const desktopUpdates = (() => {
     const d = /** @type {any} */ (window).openfolkDesktop;
@@ -77,10 +77,18 @@ export const desktopUpdates = (() => {
         state: () => safe(d.updateState()),
         check: () => safe(d.updateCheck()),
         auto: (on) => safe(d.updateAuto(on)),
+        // The anonymous count of active installations; absent before this version of the desktop app
+        count: typeof d.updateCount === 'function' ? (on) => safe(d.updateCount(on)) : null,
         restart: () => { void d.updateRestart(); },
         changes: (handler) => { if (typeof d.onUpdateState === 'function') d.onUpdateState(handler); },
     };
 })();
+
+/** Tells the desktop app the keys of the commands, for its menu "Go" (desktop/preload.js); nothing elsewhere. */
+export function desktopPageKeys(/** @type {Record<string, string[]>} */ map) {
+    const d = /** @type {any} */ (window).openfolkDesktop;
+    if (platformKind === 'desktop' && d && typeof d.pageKeys === 'function') Promise.resolve(d.pageKeys(map)).catch(() => undefined);
+}
 
 /** An Apple keyboard: the shortcuts take Cmd instead of Ctrl, and the overview shows the keys' symbols. */
 export const appleKeys = /Mac|iPhone|iPad/.test(/** @type {any} */ (navigator).userAgentData?.platform || navigator.platform || '');
@@ -92,10 +100,23 @@ export const shortcutKey = (/** @type {KeyboardEvent} */ ev) => (appleKeys ? ev.
  */
 export const browserOwnsKeys = platformKind === 'web';
 
+/** The plugins asked for so far: Capacitor registers each name once and warns at every further registerPlugin. */
+const plugins = new Map();
+
 /** A native plugin of the mobile app, or null (browser, desktop, plugin not built into the app). */
 function plugin(name) {
-    if (!isNative || !cap.isPluginAvailable(name)) return null;
-    return cap.registerPlugin(name);
+    if (!isNative) return null;
+    if (plugins.has(name)) return plugins.get(name);
+    // Without Capacitor's runtime (vendor/capacitor.js, mobile/scripts/copy-web.mjs) the bridge has neither
+    // Capacitor.Plugins nor registerPlugin: the app runs on without the plugin instead of failing to load
+    let found = null;
+    try {
+        if (cap.isPluginAvailable(name)) found = cap.registerPlugin(name);
+    } catch (e) {
+        console.warn(`Plugin ${name}:`, e);
+    }
+    plugins.set(name, found);
+    return found;
 }
 
 // ================================================================ Relay address
@@ -115,11 +136,16 @@ export function relayAddress() {
  * 127.0.0.1), ' · via <host>' for a relay elsewhere; '' while there is no address.
  */
 export function connectionVia() {
+    const r = relayHost();
+    return r ? ' · ' + (r.local ? t('status.viaLocal') : t('status.viaRelay', { host: r.host })) : '';
+}
+
+/** Host name of the relay this device uses and whether that is the relay on this computer; null while there is no address. */
+export function relayHost() {
     let host = '';
-    try { host = new URL(relayAddress()).hostname; } catch { return ''; }
-    if (!host) return '';
-    const local = host === 'localhost' || host.endsWith('.localhost') || host === '127.0.0.1' || host === '[::1]';
-    return ' · ' + (local ? t('status.viaLocal') : t('status.viaRelay', { host }));
+    try { host = new URL(relayAddress()).hostname; } catch { return null; }
+    if (!host) return null;
+    return { host, local: host === 'localhost' || host.endsWith('.localhost') || host === '127.0.0.1' || host === '[::1]' };
 }
 
 /** The app has no relay address yet; the login form asks for it. */

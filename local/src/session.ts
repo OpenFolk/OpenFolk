@@ -17,6 +17,7 @@ import {
 import { checkSignIn, claudeSignedIn, keyRejected, type AuthMode } from './auth.ts';
 import { config } from './config.ts';
 import { accountAuth, claudeEnv, claudeSettings, engineAvailable } from './engine-home.ts';
+import { DEMO_MODEL, isDemoAccount } from './demo-limits.ts';
 import { readSessionId, roleLine, setSessionId } from './bots.ts';
 import { ACP_AGENTS, AcpRun, acpModels, type AcpAgent } from './acp.ts';
 import { claudeInstructions, CodexRun, codexBinary, codexModels, type CodexLimits, type EngineStart, type EngineTool, type EngineTarget } from './codex.ts';
@@ -36,7 +37,7 @@ import { carryOverText, clearMoved, movedFrom } from './carry-over.ts';
 import { readVisible } from './history.ts';
 import { senderName } from './history-tools.ts';
 import {
-    ENGINE_NAMES, OTHER_ENGINES, engineModelId, engineOf, type Attachment, type Bot, type BotState, type Engine, type EngineStatus, type EngineStatuses, type LiveTurn, type ModelInfo, type ModelWindow,
+    ENGINE_NAMES, OTHER_ENGINES, engineModelId, engineOf, isGroup, type Attachment, type Bot, type BotState, type Engine, type EngineStatus, type EngineStatuses, type LiveTurn, type ModelInfo, type ModelWindow,
     type Conversation, type JobOrigin, type ToolCall, type TurnUsage,
 } from '../../shared/protocol.ts';
 
@@ -167,6 +168,8 @@ export interface SessionHooks {
     /** The same tools for the other engines (Codex: dynamic tools, ACP: MCP over HTTP). */
     engineTools(s: BotSession): EngineTool[];
     codexLimits(l: CodexLimits): void;
+    /** Claude's guess at the user's next message after a turn the user started in `chatId`. */
+    suggestion?(s: BotSession, chatId: string, text: string): void;
 }
 
 /**
@@ -263,6 +266,8 @@ export class BotSession {
     private generatorNr = 0;
     private pending: Turn[] = [];
     private active: Turn | null = null;
+    /** The turn that ended last: Claude's prompt suggestion arrives after its result. */
+    private ended: Turn | null = null;
     /** The user's messages folded into the running turn (fold()); its answer answers them too. */
     private folded: Turn[] = [];
     private answerText = '';
@@ -384,6 +389,21 @@ export class BotSession {
         this.wake?.();
         this.hooks.started(this, turn);
         this.hooks.folded(this, turn);
+    }
+
+    /**
+     * A waiting message into the running turn after all (wish of the user, 2026-12-01: "Add now" in the queue): as if it
+     * had been sent without "Afterwards"; false where the running turn cannot take it (another engine, a job, a group).
+     */
+    foldQueued(entryId: string): boolean {
+        const i = this.pending.findIndex((x) => x.entryId === entryId);
+        if (i < 0) return false;
+        const turn = { ...this.pending[i], later: false };
+        if (!this.canFold(turn)) return false;
+        this.pending.splice(i, 1);
+        this.fold(turn);
+        this.hooks.state(this, this.state, this.pending.length ? t('session.queued', { count: this.pending.length }) : undefined);
+        return true;
     }
 
     stillWaits(entryId: string): boolean {
@@ -624,6 +644,8 @@ ${turn.content}` : [{ type: 'text', text: carried }, ...turn.content];
      * runs on the first engine that is on instead of starting a CLI nobody signed in to ("Not logged in").
      */
     private get modelChoice(): string {
+        // A demo account of the stores' reviewers runs on the owner's key: always on Haiku (demo-limits.ts)
+        if (isDemoAccount() && engineEnabled('claude')) return DEMO_MODEL;
         const chat = this.conversation?.model ?? this.bot.model;
         // A turn's own model (a routine's) only within the chat's engine: another would need a session of its own
         const own = this.active?.model;
@@ -702,9 +724,12 @@ ${turn.content}` : [{ type: 'text', text: carried }, ...turn.content];
             },
             mcpServers: { 'openfolk': this.hooks.tools(this) },
             includePartialMessages: true,
+            // the predicted next prompt the IDE plugins show; rides on the turn's prompt cache. The option alone is
+            // not enough: the CLI's feature flag keeps suggestions off for SDK callers unless the env var below says on
+            promptSuggestions: true,
             settingSources: ['user', 'project', 'local'],
             systemPrompt: { type: 'preset', preset: 'claude_code', append: persona(this.bot, knowledgeIndex(this.bot), 'claude', vaultNames(this.bot.id, this.bot.folder), this.whereLine('claude')), snapshot: false },
-            env: { ...claudeEnv(auth), ...vaultEnv(this.bot.id, this.bot.folder), ...this.hooks.hostingEnv?.(this), ...missionTempEnv(this.bot.id, this.bot.folder) },
+            env: { ...claudeEnv(auth), CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: 'true', ...vaultEnv(this.bot.id, this.bot.folder), ...this.hooks.hostingEnv?.(this), ...missionTempEnv(this.bot.id, this.bot.folder) },
             settings: claudeSettings(auth),
             stderr: (line) => {
                 if (process.env.OPENFOLK_DEBUG) process.stderr.write(`[cli ${this.bot.id}] ${line}`);
@@ -894,6 +919,7 @@ ${turn.content}` : [{ type: 'text', text: carried }, ...turn.content];
             stopped: stopped || undefined,
         };
         this.active = null;
+        this.ended = turn;
         this.folded = [];
         if (this.auth === 'apikey') keyTurnCost(result.costUsd);
         if (extra.error && !stopped) this.setState('error', extra.error);
@@ -1024,6 +1050,16 @@ ${turn.content}` : [{ type: 'text', text: carried }, ...turn.content];
                 const max = contextWindow(m.modelUsage);
                 if (max && this.context) this.setContext(this.context, max);
                 this.finishTurn({ error, costUsd: turnCost(m.session_id, m.total_cost_usd, this.resumed), resultText });
+                break;
+            }
+
+            case 'prompt_suggestion': {
+                // Only for the user's own message in a bot's chat, and only while nothing else has started since:
+                // a routine, another bot's job or a group round has nobody to type the next message
+                const last = this.ended;
+                const text = m.suggestion.trim();
+                if (!text || this.active || this.pending.length || !last || last.from !== 'me' || isGroup(last.chatId)) break;
+                this.hooks.suggestion?.(this, last.chatId, text);
                 break;
             }
 

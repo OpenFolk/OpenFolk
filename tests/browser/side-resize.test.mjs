@@ -13,7 +13,7 @@ export default async function ({ start, check }) {
     await p.setViewportSize({ width: 1600, height: 800 });
     await h.wait(200);
     await h.openChat('PDF');
-    await p.click('.pane:not([hidden]) [data-el=chat-files]');
+    await p.$eval('.pane:not([hidden]) [data-el=chat-files]', (b) => b.click());
     await h.wait(200);
     await p.click('#files .side-pin');
     await h.wait(300);
@@ -40,7 +40,7 @@ export default async function ({ start, check }) {
     const web = await start({ bots: [bot('pdf', 'PDF-Reader')], context: { isMobile: false, hasTouch: false } });
     await web.page.setViewportSize({ width: 1600, height: 800 });
     await web.openChat('PDF');
-    await web.page.click('.pane:not([hidden]) [data-el=chat-files]');
+    await web.page.$eval('.pane:not([hidden]) [data-el=chat-files]', (b) => b.click());
     await web.wait(200);
     await web.page.click('#files .side-pin');
     await web.wait(200);

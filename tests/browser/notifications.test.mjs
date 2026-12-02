@@ -50,7 +50,7 @@ export default async function ({ start, check }) {
         notice('n-mission', { kind: 'approval', title: 'Shop · approval needed', body: 'Send the newsletter', url: '/?chat=cloud&mission=m1&approval=a1', chatId: 'cloud', ts: ago(4), updatedAt: ago(4) }),
     ] });
     await h.wait(150);
-    check('the bell counts the alerts without a chat, not the points nor the chats', (await badge()) === '3' && (await p.getAttribute(head, 'title')) === '3 new alerts', [await badge(), await p.getAttribute(head, 'title')]);
+    check('the bell counts the alerts without a chat and the open points, not the chats', (await badge()) === '5' && (await p.getAttribute(head, 'title')) === '3 new alerts · 2 open tasks', [await badge(), await p.getAttribute(head, 'title')]);
 
     await p.click(head);
     await h.wait(300);
@@ -90,7 +90,8 @@ export default async function ({ start, check }) {
     await h.wait(300);
     const sent = reads();
     check('a tap reads it, on every machine awake', sent.some((f) => f.machine === 'desk' && f.ids.includes('n-limit')) && sent.some((f) => f.machine === 'lap' && f.ids.includes('n-limit')), sent);
-    check('the badge counts one less', (await badge()) === '2', await badge());
+    // two alerts left and the one task not ticked off
+    check('the badge counts one less', (await badge()) === '3', await badge());
 
     // the chat header's icon: only this bot's open points; opening the chat reads it, the tab "Bots" counts one less
     await p.click('[data-tab=bots]');
@@ -101,7 +102,7 @@ export default async function ({ start, check }) {
     await h.wait(300);
     const scoped = await p.evaluate(() => ({
         shown: !document.getElementById('todos').hidden, title: document.getElementById('todos-title').textContent,
-        cards: [...document.querySelectorAll('#todo-list .todo-card')].map((c) => c.dataset.todo),
+        cards: [...document.querySelectorAll('#todo-list .task-item')].map((c) => c.dataset.todo),
     }));
     check('… opens just his points in the panel', scoped.shown && scoped.title === 'Tasks · Hugo' && JSON.stringify(scoped.cards) === '["todo-a"]', scoped);
     await p.click('#todos [data-page-back]');
@@ -125,7 +126,7 @@ export default async function ({ start, check }) {
     await p.click('#notice-read-toggle');
     await h.wait(100);
     check('… and a second tap folds them again', await hidden('notice-read-list'));
-    check('nothing new: the list says so, no button, no badge', ((await p.textContent('#notice-list')) || '').includes('Nothing new.') && (await hidden('notice-all-read')) && (await badge()) === null);
+    check('nothing new: the list says so, no button, the badge counts the open points only', ((await p.textContent('#notice-list')) || '').includes('Nothing new.') && (await hidden('notice-all-read')) && (await badge()) === '1');
 
     // iPad and desktop: a page over the chat like the status, no side panel
     for (const width of [1100, 1900]) {

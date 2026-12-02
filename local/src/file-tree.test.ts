@@ -7,7 +7,7 @@ import { removeTree } from './remove-tree.ts';
 const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-tree-'));
 process.env.ALLOWED_ROOTS = sandbox;
 process.env.DATA_DIR = path.join(sandbox, 'data');
-const { listDir, readText, writeText, createEntry, renameEntry, deleteEntry, uploadFiles, resolveIn, parentOf } = await import('./file-tree.ts');
+const { findFiles, listDir, readText, writeText, createEntry, renameEntry, deleteEntry, uploadFiles, resolveIn, parentOf } = await import('./file-tree.ts');
 const { saveBot } = await import('./bots.ts');
 
 let failures = 0;
@@ -31,6 +31,14 @@ const bot = saveBot({ id: 'work', name: 'Work', role: '', folder, model: 'defaul
 const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-outside-'));
 
 try {
+    // ---- findFiles: by name, every word, shallow first, nothing of what the tree hides
+    const found = (q: string) => findFiles(bot, q).hits.map((h) => `${h.kind}:${h.path}${h.secret ? '!' : ''}`).join(' ');
+    check('a name in a subfolder', found('plan') === 'file:docs/plan.md', found('plan'));
+    check('case ignored, every word', found('READ me') === 'file:README.md', found('READ me'));
+    check('folders too, shallow ones first', found('doc') === 'dir:docs', found('doc'));
+    check('.git and node_modules are not searched', !found('HEAD') && !found('modules'), [found('HEAD'), found('modules')]);
+    check('a secret file by its name, marked', found('.env') === 'file:.env!', found('.env'));
+
     // ---- resolveIn: everything stays in the folder
     check('root resolves to the folder', resolveIn(bot, '') === path.resolve(folder));
     check('nested path', resolveIn(bot, 'docs/plan.md') === path.join(folder, 'docs', 'plan.md'));

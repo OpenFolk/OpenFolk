@@ -38,9 +38,30 @@ function botsOf(chatId) {
 /** @param {string} chatId */
 const openOf = (chatId) => { const ids = botsOf(chatId); return open().filter((x) => ids.includes(x.botId)); };
 
-export function receiveTodos(list) {
-    state.todos = Array.isArray(list) ? list : [];
+/**
+ * A machine's list (on connect and after every change). Every machine keeps a copy of the account's points and they
+ * reach each other by sync, so for a moment one may still report a point as open that another already has as done, or
+ * miss a new one: the lists are united by id, the newer updatedAt wins (on a tie the answered one), in the order they
+ * were made. Replacing the whole list with the last one to arrive let a point come back or vanish and the order flip.
+ * @param {Todo[]} list @param {string} [machine]
+ */
+export function receiveTodos(list, machine) {
+    state.todosBy[machine || '?'] = (Array.isArray(list) ? list : []).filter((x) => x && typeof x.id === 'string');
+    unite();
     renderTodos();
+}
+
+function unite() {
+    /** @type {Map<string, Todo & { updatedAt?: string }>} */
+    const all = new Map();
+    for (const list of Object.values(state.todosBy)) {
+        for (const x of list) {
+            const had = all.get(x.id);
+            const a = had?.updatedAt || '', b = /** @type {any} */ (x).updatedAt || '';
+            if (!had || b > a || (b === a && had.state === 'open' && x.state !== 'open')) all.set(x.id, x);
+        }
+    }
+    state.todos = [...all.values()].sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || '') || a.id.localeCompare(b.id));
 }
 
 // ---------------------------------------------------------------- Notifications
@@ -149,9 +170,32 @@ function renderNoticesPage() {
     renderNoticeList();
 }
 
-/** The tasks list on the alerts page is folded; which tasks are unfolded (for this page load). */
-let noticeTodosFolded = false;
+/** Which lists of tasks are folded ('notices', 'panel') and which tasks are unfolded (for this page load). */
+const todosFolded = new Set();
 const noticeTodoOpen = new Set();
+
+/**
+ * The open tasks as a list like a block of the tasks.md (wish of the user, 2026-12-02): a head with their number that
+ * folds it, a row per task with a checkbox (done), the bot and the title; a tap on the row shows the steps, the link and
+ * the answer with "Done" and "Drop". @param {Todo[]} list @param {string} key @param {() => void} redraw
+ */
+function todoBlock(list, key, redraw) {
+    const box = node('div', 'task-block');
+    const folded = todosFolded.has(key);
+    const head = button('', 'task-block-head', () => {
+        if (folded) todosFolded.delete(key);
+        else todosFolded.add(key);
+        redraw();
+    });
+    head.setAttribute('aria-expanded', String(!folded));
+    head.append(node('span', 'task-block-name', t('notify.todo')), node('span', 'task-block-count', String(list.length)));
+    box.appendChild(head);
+    if (folded) return box;
+    const items = node('ul', 'task-items');
+    for (const x of list) items.appendChild(noticeTodoItem(x, redraw));
+    box.appendChild(items);
+    return box;
+}
 
 /**
  * The open tasks of every bot on top of the alerts (wish of the user, 2026-11-29), as a list like the tasks.md's: a head
@@ -170,20 +214,13 @@ function renderNoticeTodos() {
         el.noticeTodoList.replaceChildren();
         return;
     }
-    const head = button('', 'task-block-head', () => {
-        noticeTodosFolded = !noticeTodosFolded;
-        renderNoticeTodos();
-    });
-    head.setAttribute('aria-expanded', String(!noticeTodosFolded));
-    head.append(node('span', 'task-block-name', t('notify.todo')), node('span', 'task-block-count', String(list.length)));
-    el.noticeTodoHead.appendChild(head);
-    const items = node('ul', 'task-items');
-    if (!noticeTodosFolded) for (const x of list) items.appendChild(noticeTodoItem(x));
-    el.noticeTodoList.replaceChildren(...(noticeTodosFolded ? [] : [items]));
+    const block = todoBlock(list, 'notices', renderNoticeTodos);
+    el.noticeTodoHead.appendChild(/** @type {Node} */ (block.firstChild));
+    el.noticeTodoList.replaceChildren(...block.childNodes);
 }
 
-/** One task of the alerts page: checkbox, bot, title; unfolded its steps and the answer. @param {Todo} x */
-function noticeTodoItem(x) {
+/** One task of a list: checkbox, bot, title; unfolded its steps and the answer. @param {Todo} x @param {() => void} redraw */
+function noticeTodoItem(x, redraw) {
     const li = node('li', 'task-item' + (x.blocks ? ' blocks' : ''));
     li.dataset.todo = x.id;
     const unfolded = noticeTodoOpen.has(x.id);
@@ -206,7 +243,7 @@ function noticeTodoItem(x) {
     const row = button('', 'task-row', () => {
         if (unfolded) noticeTodoOpen.delete(x.id);
         else noticeTodoOpen.add(x.id);
-        renderNoticeTodos();
+        redraw();
     });
     row.setAttribute('aria-expanded', String(unfolded));
     row.appendChild(node('span', 'task-tag', senderName(x.botId)));
@@ -226,12 +263,17 @@ function noticeTodoItem(x) {
     return li;
 }
 
-/** The bell in the tab bar: the number of unread notifications, also in its label. */
+/**
+ * The bell in the tab bar: the unread notifications and the open tasks, which its page lists on top (wish of the user,
+ * 2026-12-02), as one badge; its label names both.
+ */
 function renderBell() {
-    const k = fresh().length;
+    const news = fresh().length;
+    const tasks = open().length;
+    const k = news + tasks;
     el.tabNoticeBadge.textContent = String(k);
     el.tabNoticeBadge.hidden = k === 0;
-    el.tabNotices.title = k ? tn('notify.newCount', k) : t('notify.title');
+    el.tabNotices.title = k ? [news ? tn('notify.newCount', news) : '', tasks ? tn('todo.count', tasks) : ''].filter(Boolean).join(' · ') : t('notify.title');
 }
 
 /**
@@ -310,10 +352,11 @@ function renderTodoPage() {
     // a card being answered or a task being written keeps what is typed in it while other things change
     const active = document.activeElement;
     if (active && /^(TEXTAREA|INPUT|SELECT)$/.test(active.tagName) && el.todoList.contains(active)) return;
-    const cards = openOf(scope).map((x) => todoCard(x, true));
+    // the points for the user as a list to tick off, like the tasks.md below it (wish of the user, 2026-12-02)
+    const mine = openOf(scope);
     const file = isGroup(scope) || isPerson(scope) ? null : tasksSection(botIdOf(scope));
-    el.todoList.replaceChildren(...cards);
-    if (!cards.length && !file) el.todoList.appendChild(node('p', 'empty-small', t('todo.none')));
+    el.todoList.replaceChildren(...(mine.length ? [todoBlock(mine, 'panel', renderTodoPage)] : []));
+    if (!mine.length && !file) el.todoList.appendChild(node('p', 'empty-small', t('todo.none')));
     if (file) el.todoList.appendChild(file);
     setPanelFoot(el.todos, isGroup(scope) || isPerson(scope) ? [] : tasksFoot(botIdOf(scope)));
 }
@@ -655,24 +698,6 @@ function goTo(x) {
     openChat(x.chatId, x.entryId);
 }
 
-/** @param {Todo} x @param {boolean} withBot */
-function todoCard(x, withBot) {
-    const card = node('div', 'todo-card' + (x.blocks ? ' blocks' : ''));
-    card.dataset.todo = x.id;
-    const head = node('div', 'todo-head');
-    head.appendChild(node('span', 'todo-kicker', withBot ? t('todo.from', { bot: senderName(x.botId) }) : t('todo.kicker')));
-    if (x.blocks) head.appendChild(node('span', 'todo-blocks', t('todo.blocks')));
-    card.appendChild(head);
-    const title = node(withBot ? 'button' : 'div', 'todo-title', x.title);
-    if (withBot) {
-        /** @type {HTMLButtonElement} */ (title).type = 'button';
-        title.addEventListener('click', () => { leaveTodos(); openChat(x.chatId); });
-    }
-    card.appendChild(title);
-    card.append(...todoBody(x));
-    return card;
-}
-
 /** What a task says and the way to answer it: its steps, its link, a short answer with "Done" and "Drop". @param {Todo} x */
 function todoBody(x) {
     const out = [];
@@ -730,6 +755,9 @@ function resolve(x, how, answer, hint) {
         return;
     }
     send({ type: 'todo_resolve', id: x.id, state: how, ...(answer.trim() ? { answer: answer.trim() } : {}) }, where || undefined);
+    // in every machine's copy, so another machine's list arriving before the sync does not bring it back
+    for (const list of Object.values(state.todosBy)) for (const y of list) if (y.id === x.id) y.state = how;
     x.state = how;
+    unite();
     renderTodos();
 }

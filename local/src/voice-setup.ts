@@ -52,7 +52,36 @@ export function voicePython(): string | null {
 }
 
 let state: VoiceSetup = { state: 'missing' };
-let checked = false;
+/** When the environment was last looked at; 0 = not yet. */
+let checkedAt = 0;
+/**
+ * A check that found nothing is asked again after this long: importing faster-whisper on a machine that is just
+ * starting or busy can outlast the check, and a "missing" kept until the next restart locked the app's microphone
+ * although Whisper was there (2026-12-01).
+ */
+const RECHECK_MS = 60_000;
+/** Importing faster-whisper, av and ctranslate2 on a cold disk takes long; the check waits for it. */
+const CHECK_TIMEOUT_MS = 180_000;
+const listeners = new Set<(s: VoiceSetup) => void>();
+
+/** Called when a later look changes what voiceStatus() says (not for the setup's own steps, which report themselves). */
+export function onVoiceStatusChange(fn: (s: VoiceSetup) => void): () => void {
+    listeners.add(fn);
+    return () => listeners.delete(fn);
+}
+
+function changed(before: VoiceSetup['state']): void {
+    if (state.state !== before) for (const fn of listeners) fn(state);
+}
+
+/** A transcription went through: Whisper works here, whatever the last check found. */
+export function voiceWorked(): void {
+    if (state.state === 'ready' || state.state === 'installing') return;
+    const before = state.state;
+    state = { state: 'ready', detail: voicePython() ?? undefined, speech: state.speech };
+    checkedAt = Date.now();
+    changed(before);
+}
 
 const run = (file: string, args: string[], timeout = 60_000): Promise<{ ok: boolean; out: string }> => new Promise((resolve) => {
     try {
@@ -63,17 +92,35 @@ const run = (file: string, args: string[], timeout = 60_000): Promise<{ ok: bool
     }
 });
 
-/** Where things stand; checks once whether faster-whisper loads in the environment found. */
+/** The check running right now: whoever asks meanwhile waits for it instead of getting the old answer. */
+let checking: Promise<VoiceSetup> | null = null;
+
+/**
+ * Where things stand: whether faster-whisper loads in the environment found. A "ready" is kept, a "missing" is looked
+ * at again after RECHECK_MS.
+ */
 export async function voiceStatus(): Promise<VoiceSetup> {
     // A container sets nothing up; the "-voice" image brings its Python as WHISPER_PYTHON, which is checked like any other
     if (process.env.OPENFOLK_CONTAINER === '1' && !process.env.WHISPER_PYTHON) return { state: 'unavailable' };
-    if (state.state === 'installing' || checked) return state;
-    checked = true;
+    if (state.state === 'installing' || state.state === 'failed') return state;
+    if (checking) return checking;
+    if (checkedAt && (state.state === 'ready' || Date.now() - checkedAt < RECHECK_MS)) return state;
+    checking = check().finally(() => { checking = null; });
+    return checking;
+}
+
+async function check(): Promise<VoiceSetup> {
+    checkedAt = Date.now();
+    const before = state.state;
     const python = voicePython() ?? (systemPython = await installedPython());
-    if (!python) return (state = { state: 'missing' });
-    const r = await run(python, ['-c', CHECK]);
-    if (!r.ok) return (state = { state: 'missing', detail: lastLine(r.out) });
-    state = { state: 'ready', detail: python, speech: (await run(python, ['-c', SPEECH_CHECK])).ok };
+    if (!python) state = { state: 'missing' };
+    else {
+        const r = await run(python, ['-c', CHECK], CHECK_TIMEOUT_MS);
+        state = r.ok ? { state: 'ready', detail: python, speech: (await run(python, ['-c', SPEECH_CHECK])).ok } : { state: 'missing', detail: lastLine(r.out) };
+    }
+    // the time of the answer, so a check that took long is not repeated at once
+    checkedAt = Date.now();
+    changed(before);
     return state;
 }
 
@@ -166,7 +213,7 @@ export async function setupVoice(report: (s: VoiceSetup) => void, language: Lang
         } catch (e) {
             log(`voices not loaded, they come with the first use: ${(e as Error).message}`);
         }
-        checked = false;
+        checkedAt = 0;
         state = { state: 'missing' };
         const done = await voiceStatus();
         log(done.state === 'ready' ? 'ready' : `not usable: ${done.detail ?? ''}`);

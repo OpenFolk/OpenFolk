@@ -42,7 +42,10 @@ if (location.protocol === 'file:') {
         updateState: () => ipcRenderer.invoke('update-state'),
         updateCheck: () => ipcRenderer.invoke('update-check'),
         updateAuto: (on) => ipcRenderer.invoke('update-auto', on),
+        updateCount: (on) => ipcRenderer.invoke('update-count', on),
         updateRestart: () => ipcRenderer.invoke('update-restart'),
         onUpdateState: (handler) => ipcRenderer.on('update-state', (e, state) => handler(state)),
+        // The keys of the commands as set in the web app's settings, for the menu "Go"
+        pageKeys: (map) => ipcRenderer.invoke('page-keys', map),
     });
 }

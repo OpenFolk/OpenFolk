@@ -27,10 +27,29 @@ try {
     process.exit(1);
 }
 
+// Capacitor's JS runtime: the native bridge only injects the transport (getPlatform, isPluginAvailable on
+// Capacitor.Plugins); registerPlugin and Capacitor.Plugins come from @capacitor/core. Without it platform.js throws
+// while loading and the app stays an empty page.
+const capacitorCore = path.join(MOBILE, 'node_modules', '@capacitor', 'core', 'dist', 'capacitor.js');
+if (!fs.existsSync(capacitorCore)) {
+    console.error('@capacitor/core not found: run "npm install" in mobile/ first.');
+    process.exit(1);
+}
+
 fs.rmSync(TARGET, { recursive: true, force: true });
 fs.cpSync(SOURCE, TARGET, { recursive: true, filter: (src) => !SKIP(path.basename(src)) });
 fs.mkdirSync(path.join(TARGET, 'vendor'), { recursive: true });
 for (const [name, file] of Object.entries(vendor)) fs.copyFileSync(file, path.join(TARGET, 'vendor', name));
+fs.copyFileSync(capacitorCore, path.join(TARGET, 'vendor', 'capacitor.js'));
+// Before every other script: the relay does not serve this file, so only the apps' index.html names it
+const index = path.join(TARGET, 'index.html');
+const html = fs.readFileSync(index, 'utf8');
+const anchor = '<script src="theme.js"></script>';
+if (!html.includes(anchor)) {
+    console.error(`${anchor} not found in index.html: cannot put Capacitor's runtime before it.`);
+    process.exit(1);
+}
+fs.writeFileSync(index, html.replace(anchor, `<script src="vendor/capacitor.js"></script>\n${anchor}`));
 
 const count = (dir) => fs.readdirSync(dir, { withFileTypes: true }).reduce((n, e) => n + (e.isDirectory() ? count(path.join(dir, e.name)) : 1), 0);
 console.log(`web app copied to ${path.relative(ROOT, TARGET)} (${count(TARGET)} files)`);

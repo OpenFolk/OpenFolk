@@ -61,6 +61,8 @@ export interface StagedPackage {
     /** Whether a token was given for a private repository (its file lies in the account's data), and its user. */
     token: boolean;
     user: string;
+    /** The catalog it came from at its checked commit (catalog.ts); missing for a free address. */
+    curated?: { catalog: string };
 }
 
 export class PackageError extends Error {
@@ -119,7 +121,11 @@ export function dropStaging(stagingId: string): void {
  * default branch's head) on the default branch, so that later tags arrive by fast-forward. `token`: for a private
  * repository, kept in a file of the account and handed to git by a credential helper, never in the address.
  */
-export async function stagePackage(input: { url: string; ref?: string; token?: string; user?: string }): Promise<StagedPackage> {
+/**
+ * `commit`: the commit the catalog checked; the tag has to point to it, else the package is refused (a moved tag or
+ * a changed repository is no longer what was checked).
+ */
+export async function stagePackage(input: { url: string; ref?: string; token?: string; user?: string; commit?: string }): Promise<StagedPackage> {
     cleanStaging();
     const stagingId = crypto.randomBytes(8).toString('hex');
     const folder = stagingFolder(stagingId);
@@ -138,6 +144,7 @@ export async function stagePackage(input: { url: string; ref?: string; token?: s
         const branch = (await quietGit(folder, ['symbolic-ref', '--short', 'HEAD'])).trim();
         await quietGit(folder, ref ? ['checkout', '-q', '-B', branch, `refs/tags/${ref}`] : ['checkout', '-q', branch]);
         const commit = (await quietGit(folder, ['rev-parse', 'HEAD'])).trim();
+        if (input.commit && commit !== input.commit) throw new PackageError(`the tag ${ref} no longer points to the checked commit ${input.commit.slice(0, 7)} but to ${commit.slice(0, 7)}; it was not installed`);
         const read = readPackage(folder);
         return { stagingId, folder, url: input.url.trim(), ref, commit, tags, token: !!input.token, user: input.user ?? '', ...read };
     } catch (e) {

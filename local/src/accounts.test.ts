@@ -173,7 +173,7 @@ const { startDeviceLogin } = await import('./engine-login.ts');
 const guestEngines = path.join(dir, 'accounts', 'guest', 'engines');
 const guestEnv = inAccount('guest', () => home.claudeEnv());
 check('other account: own Claude folder in its data', guestEnv.CLAUDE_CONFIG_DIR === path.join(guestEngines, 'claude') && fs.existsSync(path.join(guestEngines, 'claude')));
-check('other account: never the owner\'s API key', !('ANTHROPIC_API_KEY' in guestEnv) && inAccount('guest', home.accountAuth) === 'subscription'
+check('other account: never the owner\'s API key', !('ANTHROPIC_API_KEY' in guestEnv) && !('OPENFOLK_CLAUDE_API_KEY' in guestEnv) && inAccount('guest', home.accountAuth) === 'subscription'
     && !('apiKeyHelper' in inAccount('guest', home.claudeSettings)));
 {
     const machine = await import('./machine-settings.ts');
@@ -184,8 +184,29 @@ check('other account: never the owner\'s API key', !('ANTHROPIC_API_KEY' in gues
     machine.saveMachineSettings({ claudeAiConnectors: false });
 }
 const mainEnv = inAccount('main', () => home.claudeEnv());
-check('main: the machine\'s Claude folder and its API key, as before', !('CLAUDE_CONFIG_DIR' in mainEnv) && mainEnv.ANTHROPIC_API_KEY === 'sk-test-owner'
+check('main: the machine\'s Claude folder and its API key, as before', !('CLAUDE_CONFIG_DIR' in mainEnv) && mainEnv.OPENFOLK_CLAUDE_API_KEY === 'sk-test-owner' && !('ANTHROPIC_API_KEY' in mainEnv)
     && inAccount('main', home.accountAuth) === 'apikey');
+{
+    // The one exception: a demo account of the stores' reviewers runs on the owner's key, in its own Claude folder
+    const { setPeople } = await import('./people.ts');
+    const machine = await import('./machine-settings.ts');
+    setPeople([{ id: 'apple-review', name: 'Apple Review', admin: false, reach: 'admins', demo: true }, { id: 'guest', name: 'Guest', admin: false, reach: 'admins' }]);
+    const demoEnv = inAccount('apple-review', () => home.claudeEnv());
+    check('demo account: the owner\'s API key, its own Claude folder', demoEnv.OPENFOLK_CLAUDE_API_KEY === 'sk-test-owner' && !('ANTHROPIC_API_KEY' in demoEnv) && inAccount('apple-review', home.accountAuth) === 'apikey'
+        && 'apiKeyHelper' in inAccount('apple-review', home.claudeSettings) && demoEnv.CLAUDE_CONFIG_DIR === path.join(dir, 'accounts', 'apple-review', 'engines', 'claude'));
+    check('demo account: no other key of the owner', inAccount('apple-review', () => home.engineKeyFor('codex')) === '');
+    check('an account that is no demo: still never the owner\'s key', inAccount('guest', home.accountAuth) === 'subscription' && !('OPENFOLK_CLAUDE_API_KEY' in inAccount('guest', () => home.claudeEnv())));
+    machine.saveMachineSettings({ claudeAuth: 'subscription' });
+    check('owner on the subscription: the demo account on a login of its own', inAccount('apple-review', home.accountAuth) === 'subscription'
+        && !('OPENFOLK_CLAUDE_API_KEY' in inAccount('apple-review', () => home.claudeEnv())));
+    machine.saveMachineSettings({ claudeAuth: 'both' });
+    check('owner on subscription and key: the demo account on the key', inAccount('apple-review', home.accountAuth) === 'apikey');
+    machine.saveAnthropicKey('');
+    check('no key stored: the demo account on a login of its own', inAccount('apple-review', home.accountAuth) === 'subscription');
+    machine.saveAnthropicKey('sk-test-owner');
+    machine.saveMachineSettings({ claudeAuth: 'apikey' });
+    setPeople([]);
+}
 check('other account: own CODEX_HOME', inAccount('guest', () => codexEnv()).CODEX_HOME === path.join(guestEngines, 'codex') && !('CODEX_HOME' in inAccount('main', () => codexEnv())));
 {
     const machine = await import('./machine-settings.ts');

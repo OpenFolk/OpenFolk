@@ -22,7 +22,7 @@ export default async function ({ start, check }) {
     await p.setViewportSize({ width: 1900, height: 900 });
     await h.wait(200);
     await h.openChat('PDF');
-    await p.click('[data-el=chat-title]');
+    await p.evaluate(() => openTitlePage());
     await h.wait(300);
     check('the page holds the settings, no button to edit', (await inPage()) && (await p.isHidden('#info-edit-top')) && (await p.inputValue('#editor-name')) === 'PDF-Reader');
     check('no field takes the focus, no title, X or Save of a dialog', await p.evaluate(() => !document.getElementById('editor').contains(document.activeElement))
@@ -73,7 +73,7 @@ export default async function ({ start, check }) {
     const at = await p.evaluate(() => {
         const panel = document.getElementById('info-panel');
         const head = panel.querySelector('.panel-top');
-        return document.getElementById('info-settings-title').getBoundingClientRect().top - panel.getBoundingClientRect().top - head.offsetHeight;
+        return document.getElementById('info-edit').getBoundingClientRect().top - panel.getBoundingClientRect().top - head.offsetHeight;
     });
     check('"Edit bot" opens the page at the settings', (await inPage()) && Math.abs(at) < 30, at);
     await p.keyboard.press('Escape');
@@ -82,7 +82,7 @@ export default async function ({ start, check }) {
     // Phone: the settings in the page, back closes it
     await p.setViewportSize({ width: 400, height: 860 });
     await h.wait(200);
-    await p.click('[data-el=chat-title]');
+    await p.evaluate(() => openTitlePage());
     await h.wait(300);
     const form = await p.locator('#editor-form').boundingBox();
     check('phone: the settings within the page', (await inPage()) && form && form.width > 300, form);

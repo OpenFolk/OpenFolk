@@ -7,14 +7,16 @@ import { adoptKey, adoptPairingLink, askForKey, bot, e2eStart, fillAvatar, forge
 import { allChats, checkConnection, checkTotp, connect, credentials, renderAccount, setAgentStatus, showLogin } from './connection.js';
 import { bundled, fitToKeyboard, platformKind, onNotificationOpen, parsePairingLink, relayAddress, requestPushPermission, setRelayAddress } from './platform.js';
 import { INFO_PX, SIDEBAR_PX, activePane, closeSettings, createPane, layoutPanes, paneOf, panes, setActivePane, setSideWidth, setSidebarWidth, visibleChats } from './panes.js';
-import { chooseSearchFilter, closeChatSearch, listTap, openChatSearch, onChatSearchInput, onSearchInput, openRowMenu, renderChatList, rowHead, showRowMenu, renderUsage, savePlanMeterChoice, setupFolderDrop, setupListLongPress, setupListSwipe, setupSearchBox, stepChatSearch } from './list.js';
+import { closeChatSearch, listTap, openChatSearch, onChatSearchInput, onSearchInput, openRowMenu, renderChatList, rowHead, showRowMenu, renderUsage, savePlanMeterChoice, setupFolderDrop, setupListLongPress, setupListSwipe, setupSearchBox, stepChatSearch } from './list.js';
 import { loadListCache } from './list-cache.js';
 import { noteSide, openSideFor, setupSide } from './side.js';
 import { setupTerminal } from './terminal.js';
-import { closeChat, openChat, renderConversationTabs, startConversation, paneActivated, renderChatHeader, setupSwipeBack, stopBackground, swipeBack } from './chat.js';
+import { setupTooltips } from './tooltip.js';
+import { setupSettingsSide } from './settings-side.js';
+import { closeChat, openChat, renderConversationTabs, setupTabDrag, startConversation, paneActivated, renderChatHeader, setupSwipeBack, stopBackground, swipeBack } from './chat.js';
 import { renderMachines, wake } from './machines.js';
 import { checkMention, closeMention, markSeen, renderReadDots, toggleUnread, mentionKey, renderForwardList, renderHistory, renderPinned, scroll, setReply, setupMessageMenu, setupReport, tapPinned, unpinShown } from './chat-features.js';
-import { composerButtons, renderQueue, saveDraft, sendMessage, setupQueueSwipe, textHeight } from './queue.js';
+import { acceptSuggestion, composerButtons, renderQueue, saveDraft, sendMessage, setupQueueSwipe, textHeight } from './queue.js';
 import { autoReadOn, setAutoRead, primeReadAloud, readWaitingAnswer, setupSpeechBar } from './read-aloud.js';
 import { addFiles, finishDictation, pauseRecording, rec, setDictation, shrinkImage, startRecording, stopRecording, voiceBlocked } from './voice.js';
 import { endTalk, startTalk, talkVisibility, tapTalk, toggleTalkMic } from './talk.js';
@@ -40,9 +42,10 @@ import { renewQrLogin, scanToApprove, scanToSignIn, showScanButtons, signInWithL
 import { VERSION } from './release.js';
 import { alertDialog, confirmDialog } from './dialogs.js';
 import { showSetupLanding, takeSetupLink } from './setups.js';
-import { addFolderVar, addVaultField, closeVaultForm, folderSecretChanged, openVaultForm, renderVault, saveVaultEntry, vaultBotsChanged } from './vault.js';
+import { addFolderVar, addVaultField, closeVaultForm, folderSecretChanged, openVaultForm, searchFolderVars, renderVault, saveVaultEntry, vaultBotsChanged } from './vault.js';
 import { applyMethod, focusMethod } from './login-method.js';
-import { onShortcutKey, runCommand, setupPalette } from './palette.js';
+import { editShortcuts, onShortcutKey, runCommand, setupPalette } from './palette.js';
+import { setupKeySettings } from './shortcuts.js';
 import { closeVideo } from './media.js';
 import { missionsBack, openMissionApproval, watchMissionTabs } from './missions.js';
 import { downloadOpenFile, filesBack, newEntry, pickUploads, refreshTree, setupFilesPage, setupTreeGestures, showTreeFromPage, toggleFileMode, toggleFiles, treeClick, uploadChosen } from './files.js';
@@ -311,14 +314,11 @@ function startNew(ev) {
 el.newBar.addEventListener('click', startNew);
 el.newMenu.addEventListener('click', startNew);
 el.search.addEventListener('input', onSearchInput);
-// The phone's search: what it looks for
-el.searchFilters.addEventListener('click', (ev) => {
-    const chip = closest(ev, '[data-filter]');
-    if (chip) chooseSearchFilter(chip.dataset.filter);
-});
 // The command palette and the keyboard shortcuts (palette.js); the desktop app's menu sends the same commands
 setupPalette();
 document.addEventListener('keydown', onShortcutKey);
+setupKeySettings();
+document.getElementById('shortcuts-edit')?.addEventListener('click', editShortcuts);
 document.addEventListener('openfolk:command', (ev) => {
     const command = /** @type {CustomEvent} */ (ev).detail;
     if (state.signedIn && typeof command === 'string') runCommand(command);
@@ -351,6 +351,8 @@ setupReport();
 setupSpeechBar();
 setupSide();
 setupTerminal();
+setupTooltips();
+setupTabDrag();
 const releaseList = (ms) => {
     clearTimeout(listTap.timer);
     listTap.timer = setTimeout(() => {
@@ -421,12 +423,13 @@ const PANE_CLICKS = {
     'chat-read': (p) => { if (p.chatId) { toggleUnread(p.chatId); renderReadDots(); } },
     'btn-close': (p) => closeChat(p),
     // the header leads to the bot's page, which also holds what the chat's menu did (a group: its editor)
-    'chat-title': (p, ev) => openChatSettings(p, ev),
     'chat-settings': (p, ev) => openChatSettings(p, ev),
     // the chat's search bar; a second tap closes it
     'chat-find': (p) => { if (p.el.chatSearch.hidden) openChatSearch(p); else closeChatSearch(p); },
     'chat-files': (p) => toggleFiles(p.chatId),
-    'chat-menu': (p) => openSideFor(p.chatId),
+    // the only button of the head that opens a page (the title does not, wish of the user, 2026-12-01); a person's chat
+    // has no chat menu, its menu instead
+    'chat-menu': (p, ev) => { if (!openSideFor(p.chatId) && isPerson(p.chatId)) openRowMenu(p.chatId, ev.clientX, ev.clientY); },
     'chat-todos': (p) => toggleTodos(p.chatId || ''),
     'chat-model': (p, ev) => { ev.stopPropagation(); toggleHeaderSwitch(p, 'model'); },
     'chat-machine': (p, ev) => { ev.stopPropagation(); toggleHeaderSwitch(p, 'machine'); },
@@ -453,6 +456,7 @@ const PANE_CLICKS = {
     'rec-done': () => { void finishDictation(); },
     'btn-talk': (p) => startTalk(p),
     'btn-later': (p) => { p.later = !p.later; composerButtons(p); },
+    'btn-suggest': (p) => acceptSuggestion(p),
     'btn-stop': (p) => { if (p.chatId) send({ type: 'interrupt', chatId: p.chatId }); },
     'btn-stop-tasks': (p) => { if (p.chatId) void stopBackground(p.chatId); },
     'btn-attach': (p) => p.el.fileInput.click(),
@@ -460,7 +464,7 @@ const PANE_CLICKS = {
     'sleep-wake': (p) => wake(p.el.sleepWake.dataset.host),
 };
 
-const SIDE_CLICKS = ['chat-title', 'chat-settings', 'chat-files', 'chat-todos', 'chat-git', 'chat-explain'];
+const SIDE_CLICKS = ['chat-settings', 'chat-files', 'chat-todos', 'chat-git', 'chat-explain'];
 
 const PANE_CLICK_TARGETS = Object.keys(PANE_CLICKS).map((k) => `[data-el="${k}"]`).join(', ');
 
@@ -476,6 +480,8 @@ el.panes.addEventListener('click', (ev) => {
         // its x closes the conversation: to the archive, the main chat takes its place when it was open
         const x = /** @type {HTMLElement | null} */ (closest(ev, '.conv-close'));
         if (x) { archiveConversation(x.dataset.close, true); return; }
+        const read = /** @type {HTMLElement | null} */ (closest(ev, '.read-toggle'));
+        if (read) { toggleUnread(read.dataset.read || ''); return; }
         if (tab.dataset.new) startConversation(bot(tab.dataset.new));
         else if (tab.dataset.chat && tab.dataset.chat !== p.chatId) openChat(tab.dataset.chat, undefined, undefined, p);
         return;
@@ -509,8 +515,12 @@ function editTabTitle(p, chatId) {
     const field = /** @type {HTMLInputElement} */ (node('input', 'conv-rename'));
     field.value = old;
     field.maxLength = 60;
-    field.size = Math.max(6, old.length);
     field.setAttribute('aria-label', t('menu.renameConversation'));
+    // the tab is as wide as its name: while renaming it widens with the text, so the whole name stays in sight
+    const fit = () => { field.style.width = `${Math.min(Math.max(field.value.length, 8) + 1, 40)}ch`; };
+    fit();
+    field.addEventListener('input', fit);
+    k.classList.add('renaming');
     if (label) label.replaceWith(field);
     else k.prepend(field);
     field.focus();
@@ -521,6 +531,7 @@ function editTabTitle(p, chatId) {
         done = true;
         const title = field.value.replace(/\s+/g, ' ').trim();
         field.replaceWith(label || document.createTextNode(old));
+        k.classList.remove('renaming');
         if (save && title && title !== old) saveConversationTitle(chatId, title);
         // what changed meanwhile (state, order) shows now
         renderConversationTabs(p);
@@ -536,7 +547,8 @@ function editTabTitle(p, chatId) {
 }
 
 /**
- * The menu of a tab (right click, long press; wish of the user, 2026-11-30): rename it right in the tab, close it,
+ * The menu of a tab (right click, long press; wish of the user, 2026-11-30): to the bot's main chat (2026-12-01), rename
+ * it right in the tab, close it,
  * close the chats right of it, close all chats. Closing sends a chat to the archive; the main chat never closes.
  */
 function openTabMenu(p, chatId, x, y) {
@@ -544,7 +556,9 @@ function openTabMenu(p, chatId, x, y) {
     const all = shown.filter((c) => isConversation(c));
     const right = all.filter((c) => shown.indexOf(c) > shown.indexOf(chatId));
     const own = isConversation(chatId);
+    const b = bot(chatId);
     const entries = /** @type {[string, string, string][]} */ ([
+        own && b && ['main', 'back', t('menu.mainChat', { name: b.name })],
         own && ['rename', 'pencil', t('menu.renameConversation')],
         own && ['close', 'close', t('conversation.close')],
         right.length && ['close-right', 'close', t('conversation.closeRight')],
@@ -557,7 +571,8 @@ function openTabMenu(p, chatId, x, y) {
         return b;
     });
     showRowMenu(() => rowHead(chatId), x, y, buttons, (action) => {
-        if (action === 'rename') editTabTitle(p, chatId);
+        if (action === 'main' && b) openChat(b.id, undefined, undefined, p);
+        else if (action === 'rename') editTabTitle(p, chatId);
         else if (action === 'close') archiveConversation(chatId, true);
         else for (const c of action === 'close-right' ? right : all) archiveConversation(c, true);
     });
@@ -637,6 +652,8 @@ el.panes.addEventListener('keydown', (ev) => {
     if (!p) return;
     if (ev.target === p.el.text) {
         if (mentionKey(p, ev)) return;
+        // Tab in the empty box takes Claude's guess for the next message, as in the Claude Code plugins
+        if (ev.key === 'Tab' && !ev.shiftKey && !ev.ctrlKey && !ev.altKey && !ev.metaKey && acceptSuggestion(p)) { ev.preventDefault(); return; }
         // Escape in the field ends a dictation without text, as in Claude Code
         if (ev.key === 'Escape' && rec.pane === p && rec.recorder && rec.dictate) { ev.preventDefault(); ev.stopPropagation(); void stopRecording(false); return; }
         if (ev.key === 'Enter' && !ev.shiftKey && window.innerWidth > 760) { ev.preventDefault(); sendMessage(p); }
@@ -995,6 +1012,7 @@ el.kDelete.addEventListener('click', async () => {
 el.machineAdd.addEventListener('click', askMachineJoin);
 el.settingsPlanMeter.addEventListener('change', savePlanMeterChoice);
 watchSettingsTabs();
+setupSettingsSide();
 watchMissionTabs();
 el.settingsAutoRead.addEventListener('change', () => setAutoRead(el.settingsAutoRead.checked));
 el.settingsDictation.addEventListener('change', () => setDictation(el.settingsDictation.checked));
@@ -1038,10 +1056,12 @@ el.vaultFieldAdd.addEventListener('click', () => addVaultField());
 el.vaultFolderAdd.addEventListener('click', addFolderVar);
 el.vaultFolderValue.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); addFolderVar(); } });
 el.vaultFolderSecret.addEventListener('change', folderSecretChanged);
+el.vaultFolderSearch.addEventListener('input', searchFolderVars);
 el.settingsVoiceLanguage.addEventListener('change', () => chooseShared('voiceLanguage', el.settingsVoiceLanguage.value));
 el.settingsSpeechTerms.addEventListener('change', saveSpeechTerms);
 el.settingsBotApproval.addEventListener('change', () => chooseShared('botApproval', el.settingsBotApproval.value));
 el.settingsExplain.addEventListener('change', () => chooseShared('explain', el.settingsExplain.checked));
+el.settingsCatalog.addEventListener('change', () => chooseShared('catalog', el.settingsCatalog.checked));
 el.settingsPushPreview.addEventListener('change', () => chooseShared('pushPreview', el.settingsPushPreview.value));
 el.settingsGitPull.addEventListener('change', () => chooseShared('gitAutoPull', el.settingsGitPull.checked));
 

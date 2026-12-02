@@ -83,6 +83,7 @@ export function previewOf(p: StagedPackage): PackagePreview {
         secrets: m.secrets.map((s) => ({ ...s, ...(findByName(s.name) ? { exists: true } : {}) })),
         skills: p.skills, mcp: Object.entries(m.mcp).map(([name, s]) => ({ name, summary: mcpSummary(s), secrets: placeholders(s) })),
         permissions: m.permissions, activeConfig: p.activeConfig, installScripts: p.installScripts, setup: m.setup, folder,
+        ...(p.curated ? { curated: p.curated } : {}),
     };
 }
 

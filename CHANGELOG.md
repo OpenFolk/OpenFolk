@@ -5,6 +5,71 @@ and the project uses [Semantic Versioning](https://semver.org/) once it leaves 0
 
 ## [Unreleased]
 
+### Added
+- Suggested next message, as in the Claude Code plugins: after a turn you started, a bot on Claude predicts your next
+  message, and the empty input field shows it greyed; Tab or the arrow in the field takes it, to be changed or sent.
+  Not for routines, jobs of other bots, team chats and the other engines. New frame `suggestion` and the optional
+  field `suggestion` of `history`.
+- Catalog of checked agents in the app: "Install from a package" lists the agents of the catalog above the address
+  field; a tap shows the preview of exactly the checked version, marked "Checked", while a package by an address of
+  your own is marked "Not checked". The official catalog on openfolk.app is on by default (`CATALOG_URL` names another,
+  `off` none) and can be switched off in Settings › Bots for every machine of the account (new shared setting `catalog`).
+- Catalog of checked agents, backend part: `CATALOG_URL` names a `catalog.json` (schema 1: id, repository, tag and
+  commit, name, role, summary, publisher, license, engines); the frame `catalog` lists its agents, and `package_preview`
+  with `catalogId` installs exactly the commit that was checked, refusing a tag that points elsewhere now. The preview
+  of such a package carries `curated`. The app's part follows.
+- Keyboard shortcuts of your own: Settings › Keyboard shortcuts lists every command, a tap on its key records a new
+  combination (Esc cancels, Backspace removes it), one already taken moves over with a note, Ctrl+C/V/Z, zoom and
+  close stay the system's. Per device; the shortcuts so far keep their keys. New and without a key at first:
+  microphone (on, pressed again send or insert the dictation), discard the recording, voice conversation, attach,
+  send later, stop the bot, read the last answer aloud, automatic reading, new chat, close chat, unread, to the end,
+  status, notifications and the tabs of the chat menu. The overview (Ctrl+/) shows your keys and leads to the settings
+  with "Change", the desktop app's "Go" menu shows them too.
+
+- The relay's version on the status page next to its address and in Settings › About. When the relay is older than
+  the app or a connected backend (major.minor only), a line on the status page says so and the status tab gets a "!".
+  The relay tells it in `relay_hello` (new optional field `version`), the backends pass it on as `relayVersion` in
+  `backend_status`; a relay before 1.1.0 sends none and shows as "unknown (older than 1.1.0)" (#76 by @SvenvanB,
+  fixes #69).
+- Desktop app: the update shows what it does. "Restart now" opens a small window "Installing OpenFolk {version} …"
+  while the backend ends, and the Windows installer then runs with its own progress window instead of silently. The
+  download's progress shows in Settings › About, on the taskbar button (the Dock on macOS) and in the dialog of "Check
+  for updates" (#77 by @SvenvanB, fixes #68).
+
+### Changed
+- Demo accounts of the store reviewers (`DEMO_ACCOUNTS`) run Claude on the API key of the backend's main account once
+  that account set Claude to the key, so the demo bot no longer depends on a Claude login that expires and the card
+  "Sign in to an AI provider" goes away for reviewers. Every other account still never uses the owner's keys. So the
+  reviewers cannot empty that key, a demo account always runs on Haiku, whatever its bots are set to, and starts at
+  most `DEMO_DAILY_MESSAGES` turns a day (default 50, `0` = no limit); past that its chat says "Demo limit reached for
+  today" instead of starting a turn.
+- `npm run desktop:fresh` starts the installed Windows app with an empty profile, to try the setup as after a fresh
+  installation; it also works from OpenFolk's terminal tab and leaves the real app and profile alone.
+- Desktop app on Windows and Linux: "Later" in the dialog "Update ready" means not now. Quitting no longer installs
+  the update, so no administrator prompt comes as a surprise; the app asks again at its next start. This revises #58.
+  On macOS the update still installs on quit, which Squirrel.Mac needs for "Restart now" (no prompt there). The dialog
+  comes to the front, says on Windows that the administrator prompt may appear behind other windows, and while the app
+  waits for a working bot after "Restart now" it can be cancelled (#77 by @SvenvanB, fixes #68).
+- A bot's settings on its page: "Saved" now shows in the page's head, which stays in view while the settings scroll,
+  green with a check mark next to the bot's name and gone after two seconds. A save that did not go through shows
+  "Not saved" in red there, with its reason below the head, until the next save works; before, both sat at the end of
+  the settings, out of sight. A new bot and the move dialog keep both above their buttons (#78 by @SvenvanB).
+
+### Fixed
+- Bot settings: the field "Repository" of a bot whose folder is a repository already only shows the folder's origin,
+  with a note that the address is read from the folder and changed there. It looked editable, but clearing it and
+  saving did nothing and the address was back on the next opening. It stays editable where the address is used: a new
+  bot, a move, another folder or machine than the bot's own, a folder without a repository (#79 by @SvenvanB).
+- Bot settings: while a save still clones its repository the line no longer says "Saved" too early.
+- Missions: a bot that a team member makes with `create_bot` while working for the mission joins the team the way
+  `mission_add_member` makes one: in the mission's folder and list folder, reaching the team only and reached by it,
+  only by the supervisor and, up to level 2, after the user allows it. Before, it landed outside the mission, out of the
+  supervisor's reach, and could give every bot of the account jobs. On a turn for the mission a member reaches only the
+  team, also one the user added with "all bots"; in its own chats it keeps its list (#81).
+- Missions: a project folder given as a name without a path is made in the folder for new bots (otherwise the first
+  allowed folder), as the hint says, instead of in the backend's working directory, which in a container refused
+  "Save as draft" with "Folder does not exist: /app/…" (#80).
+
 ## [1.0.0] - 2026-11-30
 
 ### License
@@ -166,6 +231,9 @@ and the project uses [Semantic Versioning](https://semver.org/) once it leaves 0
 - Settings › About links the privacy policy and the page on deleting your account at openfolk.app.
 
 ### Changed
+- Desktop app: "Change setup …" is no longer in the tray menu; it stays under File (on the Mac in the app menu).
+- Desktop app: "Count this installation anonymously" moved from the menus to a block "Privacy" at the end of the
+  settings.
 - The menu of a chat in the list (long press, right click) no longer has "Open changes" and "Search in chat": both
   are buttons in the chat's head.
 - The Windows installer is smaller (about 320 instead of 405 MB, 600 instead of 950 MB installed): of OpenCode

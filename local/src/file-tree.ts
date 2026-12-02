@@ -8,7 +8,7 @@ import { t } from './i18n.ts';
 import { isUnder, realPath } from './bots.ts';
 import { fileBlocked, MAX_FILE, mimeOf, SECRET } from './files.ts';
 import { removeTree } from './remove-tree.ts';
-import type { Bot, FileEntry, UploadInput } from '../../shared/protocol.ts';
+import type { Bot, FileEntry, FileHit, UploadInput } from '../../shared/protocol.ts';
 
 /** Entries of one folder the app gets at most; the rest is counted. */
 export const LIST_MAX = 500;
@@ -97,6 +97,64 @@ export function listDir(bot: Bot, rel: string): Listed {
     all.sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'dir' ? -1 : 1) || a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }));
     const entries = all.slice(0, LIST_MAX);
     return all.length > LIST_MAX ? { entries, truncated: all.length - LIST_MAX } : { entries };
+}
+
+/** Hits of a search the app gets at most. */
+export const FIND_MAX = 200;
+/** Entries looked at at most, and how long: a search in a huge folder stops instead of holding up the backend. */
+const FIND_VISIT_MAX = 50_000;
+const FIND_MS = 2000;
+
+/**
+ * Entries whose name holds every word of `text` (case ignored), level by level so the shallow ones come first; what
+ * the tree hides is not searched, a secret file shows by its name as in the tree, a link leading out is not followed.
+ */
+export function findFiles(bot: Bot, text: string): { hits: FileHit[]; truncated?: boolean } {
+    const words = text.toLowerCase().split(/\s+/).filter(Boolean);
+    const hits: FileHit[] = [];
+    const queue = [''];
+    const until = Date.now() + FIND_MS;
+    let visited = 0;
+    while (queue.length) {
+        const rel = queue.shift()!;
+        const abs = rel ? path.join(bot.folder, ...rel.split('/')) : bot.folder;
+        let dirents: fs.Dirent[];
+        try {
+            dirents = fs.readdirSync(abs, { withFileTypes: true });
+        } catch {
+            continue;
+        }
+        dirents.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }));
+        for (const d of dirents) {
+            if (++visited > FIND_VISIT_MAX || Date.now() > until || hits.length >= FIND_MAX) return { hits, truncated: true };
+            if (HIDDEN.has(d.name)) continue;
+            const p = rel ? `${rel}/${d.name}` : d.name;
+            const full = path.join(abs, d.name);
+            const match = words.every((w) => d.name.toLowerCase().includes(w));
+            if (d.isFile() && SECRET.test(d.name) && !fileBlocked(path.join(abs, '_'), bot.folder)) {
+                if (match) hits.push({ path: p, kind: 'file', secret: true });
+                continue;
+            }
+            if (fileBlocked(full, bot.folder)) continue;
+            let dir = d.isDirectory();
+            let file = d.isFile();
+            if (d.isSymbolicLink()) {
+                if (!isUnder(full, bot.folder)) continue;
+                const st = statOrNull(full);
+                if (!st) continue;
+                dir = st.isDirectory();
+                file = st.isFile();
+                // a linked folder is listed but not walked into: it may lead back up and around
+                if (dir && match) hits.push({ path: p, kind: 'dir' });
+                if (dir) continue;
+            }
+            if (dir) {
+                if (match) hits.push({ path: p, kind: 'dir' });
+                queue.push(p);
+            } else if (file && match) hits.push({ path: p, kind: 'file' });
+        }
+    }
+    return { hits };
 }
 
 /** No NUL byte and valid UTF-8 in the first bytes; `stream` tolerates a character cut at the sample's end. */

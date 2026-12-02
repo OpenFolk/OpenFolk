@@ -7,7 +7,7 @@ export default async function ({ start, check }) {
         before: () => {
             Object.defineProperty(navigator, 'userAgent', { get: () => 'Mozilla/5.0 OpenFolk/0.7.1 Electron/44' });
             window.__calls = [];
-            let state = { supported: true, auto: true, forced: false, current: '0.7.1', phase: 'idle', version: '', message: '' };
+            let state = { supported: true, auto: true, forced: false, counting: true, current: '0.7.1', phase: 'idle', version: '', message: '' };
             let listener = null;
             window.__push = (s) => { state = s; listener?.(s); };
             window.openfolkDesktop = {
@@ -19,6 +19,7 @@ export default async function ({ start, check }) {
                     return state;
                 },
                 updateAuto: async (on) => { window.__calls.push(['auto', on]); state = { ...state, auto: on }; return state; },
+                updateCount: async (on) => { window.__calls.push(['count', on]); state = { ...state, counting: on }; return state; },
                 updateRestart: async () => { window.__calls.push(['restart']); },
                 onUpdateState: (h) => { listener = h; },
             };
@@ -30,6 +31,13 @@ export default async function ({ start, check }) {
     const box = '#about-update';
     check('desktop app: the update below the versions', await p.isVisible(`${box} .about-update-check`) && (await p.textContent(`${box} h4`)) === 'Updates');
     check('the automatic checks: switched on as the app says', await p.isChecked(`${box} .about-update-auto`));
+    // The anonymous count: a block "Privacy" of its own at the end, no longer in the app's menus
+    check('privacy: its own block with the count switched on', await p.isVisible('#settings-privacy') && (await p.textContent('#settings-privacy h3')) === 'Privacy'
+        && await p.isChecked('#privacy-count'));
+    check('privacy: a tab of its own', (await p.$$eval('#settings-tabs > *', (tabs) => tabs.map((t) => t.textContent))).includes('Privacy'));
+    await p.click('#privacy-count');
+    await desk.wait(100);
+    check('privacy: the switch goes to the app', (await p.evaluate(() => window.__calls)).some((c) => c[0] === 'count' && c[1] === false) && !(await p.isChecked('#privacy-count')));
 
     await p.click(`${box} .about-update-check`);
     await desk.wait(50);
@@ -37,11 +45,22 @@ export default async function ({ start, check }) {
     await desk.wait(300);
     check('a new version found: it is downloading', (await p.textContent(`${box} .about-update-state`)) === 'Version 0.7.2 is downloading …', await p.textContent(box));
 
+    // The download's percentage comes with the app's state: the line and a bar
+    await p.evaluate(() => window.__push({ supported: true, auto: true, forced: false, current: '0.7.1', phase: 'downloading', version: '0.7.2', message: '', percent: 37 }));
+    await desk.wait(100);
+    check('downloading: the percentage in the line and in a bar', (await p.textContent(`${box} .about-update-state`)) === 'Version 0.7.2 is downloading … 37 %'
+        && (await p.getAttribute(`${box} progress.about-update-progress`, 'value')) === '37', await p.textContent(box));
+
     // The download finished: the app sends the new state by itself
     await p.evaluate(() => window.__push({ supported: true, auto: true, forced: false, current: '0.7.1', phase: 'ready', version: '0.7.2', message: '' }));
     await desk.wait(100);
     check('downloaded: "ready" and "Restart now" instead of the check', (await p.textContent(`${box} .about-update-state`)) === 'Version 0.7.2 is ready.'
         && await p.isVisible(`${box} .about-update-restart`) && !(await p.isVisible(`${box} .about-update-check`)));
+    check('ready: the hint says the update waits and the app asks again (no install on quit)', (await p.textContent(box)).includes('the app asks again the next time it starts') && !(await p.textContent(box)).includes('quits'), await p.textContent(box));
+    // macOS installs on quit (Squirrel.Mac), and the hint says so
+    await p.evaluate(() => window.__push({ supported: true, auto: true, forced: false, current: '0.7.1', phase: 'ready', version: '0.7.2', message: '', installOnQuit: true }));
+    await desk.wait(100);
+    check('ready on macOS: the hint says the update is installed on quit', (await p.textContent(box)).includes('installed the next time the app quits'), await p.textContent(box));
     await p.click(`${box} .about-update-restart`);
     await p.click(`${box} .about-update-auto`);
     await desk.wait(100);
@@ -69,5 +88,6 @@ export default async function ({ start, check }) {
     await web.page.click('[data-tab=settings]');
     await web.wait(300);
     check('browser: no update block', await web.page.isHidden('#about-update'));
+    check('browser: no privacy block', await web.page.isHidden('#settings-privacy'));
     await web.close();
 }

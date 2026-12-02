@@ -1,4 +1,4 @@
-// The menu of a chat's tab (right click): close this chat, the chats to its right, or all chats; the main chat stays.
+// The menu of a chat's tab (right click): to the main chat, close this chat, the chats to its right, or all chats; the main chat stays.
 import { bot } from './harness.mjs';
 
 export default async function ({ start, check }) {
@@ -21,6 +21,14 @@ export default async function ({ start, check }) {
     };
     check('the tabs in their order', (await tabs()).join('|') === 'skool|skool~aa11|skool~bb22|skool~cc33|skool~dd44', await tabs());
 
+    await menu('skool~cc33', 'main');
+    check('"To the main chat": the main chat opens in the pane', (await p.evaluate(() => activePane().chatId)) === 'skool');
+    await p.locator('.pane:not([hidden]) .conv-tab[data-chat="skool"]').click({ button: 'right' });
+    await h.wait(150);
+    check('the tab of the main chat has no such entry', !(await p.$('#row-menu [data-action="main"]')));
+    await p.keyboard.press('Escape');
+    await p.mouse.click(700, 500);
+    await h.wait(150);
     await menu('skool~bb22', 'close');
     check('close: only that chat goes', closed().join('|') === 'skool~bb22' && (await tabs()).join('|') === 'skool|skool~aa11|skool~cc33|skool~dd44', [closed(), await tabs()]);
 

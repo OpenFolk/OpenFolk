@@ -38,6 +38,7 @@ function clean(s: Partial<SharedSettings>): SharedSettings {
     if (oneOf(TALK_MODES, s.talkMode)) r.talkMode = s.talkMode;
     if (oneOf(APPROVALS, s.botApproval)) r.botApproval = s.botApproval;
     if (typeof s.explain === 'boolean') r.explain = s.explain;
+    if (typeof s.catalog === 'boolean') r.catalog = s.catalog;
     if (s.registrationProfile && typeof s.registrationProfile === 'object') {
         const p: Record<string, string> = {};
         for (const k of REGISTRATION_FIELDS) {

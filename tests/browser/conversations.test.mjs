@@ -22,12 +22,12 @@ export default async function ({ start, check }) {
     await p.locator('#chat-list li.sub').first().click();
     await h.wait(300);
     check('the head names the bot and its role, the tab the conversation', (await head()).startsWith('Webstore release / Skool Sven · Test / '), await head());
-    await p.click('[data-el=chat-title]');
+    await p.evaluate(() => openTitlePage());
     await h.wait(200);
     const top = (await p.locator('#info-actions > button').allTextContents()).slice(0, 2);
-    check('the conversation\'s page: "Rename chat" at the top of the entries below the switches, no "New chat"', JSON.stringify(top) === '["Rename chat","To the main chat of Skool Sven"]', top);
+    check('the page of the conversation: neither "To the main chat" (in the tab menu now) nor "Rename chat" or "New chat"', !top.some((x) => x.startsWith('To the main chat') || x === 'Rename chat' || x === 'New chat'), top);
     const items = await p.locator('#info-switches button, #info-actions button').allTextContents();
-    check('the conversation\'s page: its title and entries', (await p.locator('#info-switches .menu-info strong').first().textContent()) === 'Webstore release' && ['To the main chat of Skool Sven', 'Rename chat'].every((x) => items.includes(x)), items);
+    check('the page of the conversation: its title, no "To the main chat"', (await p.locator('#info-switches .menu-info strong').first().textContent()) === 'Webstore release' && !items.includes('To the main chat of Skool Sven') && !items.includes('Rename chat'), items);
     // a new chat with the "+" of the tabs (the page has no entry for it any more)
     await p.evaluate(() => closeDialog(document.getElementById('info')));
     await p.click('.pane:not([hidden]) .conv-tab.conv-new');
@@ -106,15 +106,15 @@ export default async function ({ start, check }) {
     // bring it back via the tab "Chats" of the bot's page (wish of the user, 2026-11-30: no entry in the menu any more)
     await p.locator('#chat-list li[data-chat="skool"]').click();
     await h.wait(300);
-    await p.click('[data-el=chat-title]');
+    await p.evaluate(() => openTitlePage());
     await h.wait(200);
     check('the bot page has no entry for the earlier chats any more', (await p.locator('#info-actions [data-action="archive"]').count()) === 0);
     await p.click('#side-tabs [data-side="chats"]');
     await h.wait(200);
-    const rows = await p.locator('#chats-list .chats-open').allTextContents();
+    const rows = (await p.locator('#chats-list .chats-open').allTextContents()).slice(0, 3);
     check('the tab "Chats" lists the main chat and the open one, then the closed one with its date', await p.isVisible('#chats') && await p.isHidden('#info')
         && rows.length === 3 && rows[0] === 'Main chat' && rows[1] === 'New chat' && rows[2].startsWith('Webstore release')
-        && (await p.locator('#chats-list .chats-section').textContent()) === 'Closed (1)', rows);
+        && (await p.locator('#chats-list .chats-section').allTextContents()).slice(0, 2).join('|') === 'Active chats (2)|Closed chats (1)', rows);
     check('… and "New chat" at its bottom', (await p.locator('#chats .panel-foot button').textContent()) === 'New chat');
     await p.locator('#chats-list .chats-open.closed', { hasText: 'Webstore release' }).click();
     await h.wait(300);

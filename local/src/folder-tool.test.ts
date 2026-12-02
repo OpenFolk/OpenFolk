@@ -29,7 +29,7 @@ type Inner = { toolHost: unknown; updateAgents: (o: string[]) => void };
 const sent: { type: string }[] = [];
 const m = new BotManager((f: { type: string }) => { sent.push(f); }) as unknown as Inner;
 m.updateAgents(['workstation']);
-const s = { bot: me, currentTurn: { chatId: 'chief' } };
+const s = { bot: me, currentTurn: { chatId: 'chief', from: 'user' } };
 const tools = botTools(s as never, m.toolHost as never);
 const run = async (name: string, args: Record<string, unknown>) => {
     const r = await tools.find((x) => x.name === name)!.handler(args as never, undefined);

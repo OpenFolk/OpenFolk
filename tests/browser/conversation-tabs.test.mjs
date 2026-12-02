@@ -13,7 +13,7 @@ export default async function ({ start, check }) {
     const p = h.page;
     const tabs = () => p.evaluate(() => {
         const nav = document.querySelector('.pane:not([hidden]) [data-el=conv-tabs]');
-        return nav && !nav.hidden ? [...nav.querySelectorAll('.conv-tab')].map((k) => k.textContent + (k.classList.contains('on') ? '*' : '') + (k.querySelector('.dot') ? '•' : '')) : null;
+        return nav && !nav.hidden ? [...nav.querySelectorAll('.conv-tab')].map((k) => k.textContent + (k.classList.contains('on') ? '*' : '') + (k.querySelector('.conv-dot:not(.quiet)') ? '•' : '')) : null;
     });
     const open = () => p.evaluate(() => activePane().chatId);
 
@@ -51,7 +51,7 @@ export default async function ({ start, check }) {
     await h.wait(700);
     await h.cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await h.wait(200);
-    check('long press on the last tab: rename, close, close all (nothing to its right)', (await menuItems())?.join('|') === 'rename|close|close-all' && (await open()) === 'skool', [await menuItems(), await open()]);
+    check('long press on the last tab: to the main chat, rename, close, close all (nothing to its right)', (await menuItems())?.join('|') === 'main|rename|close|close-all' && (await open()) === 'skool', [await menuItems(), await open()]);
     await p.locator('#row-menu [data-action=rename]').click();
     await h.wait(100);
     const TAB = '.pane:not([hidden]) .conv-tab[data-chat="skool~bb22"]';
@@ -70,7 +70,7 @@ export default async function ({ start, check }) {
     await p.mouse.click(5, 5);
     await p.locator('.pane:not([hidden]) .conv-tab', { hasText: 'Release' }).click({ button: 'right' });
     await h.wait(150);
-    check('right click on the first conversation: all four entries', (await menuItems())?.join('|') === 'rename|close|close-right|close-all', await menuItems());
+    check('right click on the first conversation: all five entries', (await menuItems())?.join('|') === 'main|rename|close|close-right|close-all', await menuItems());
     await p.keyboard.press('Escape');
     await p.mouse.click(5, 5);
     await h.wait(100);

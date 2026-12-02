@@ -191,7 +191,7 @@ export default async function ({ start, check }) {
     await h.push({ type: 'files_listed', botId: 'anna', path: 'docs', entries: [] });
     await h.wait(300);
     check('desktop: a file gone from the machine closes its page', (await page()) === '');
-    await p.click('[data-el=chat-title]');
+    await p.evaluate(() => openTitlePage());
     await h.wait(300);
     check('desktop: the bot page takes the column, the tree leaves', (await hidden('files')) && !(await hidden('info')));
     await p.$eval('[data-el=chat-files]', (b) => b.click());

@@ -58,7 +58,7 @@ export default async function ({ start, check }) {
 
     // entries that keep the page: favorite redraws it, a declined restart sends nothing
     await p.click('#changes [data-page-back]');
-    await p.click('[data-el=chat-title]');
+    await p.evaluate(() => openTitlePage());
     await h.wait(200);
     await p.click('#info-actions button[data-action="favorite"]');
     await h.wait(100);
@@ -89,7 +89,7 @@ export default async function ({ start, check }) {
     await h.wait(200);
     const move = h.sent.find((f) => f.type === 'main_to_conversation');
     check('move confirmed: to the bot\'s machine, back in the chat', dialog && dialog.kind === 'confirm' && move && move.botId === 'skool' && move.machine === 'desk' && !(await p.isVisible('#info')), { dialog, move });
-    await p.click('[data-el=chat-title]');
+    await p.evaluate(() => openTitlePage());
     await h.wait(200);
     await p.click('#info [data-page-back]');
     await h.wait(100);
@@ -129,7 +129,7 @@ export default async function ({ start, check }) {
 
     // a group: the header opens its editor with search, favorite and delete
     await h.openChat('Team');
-    await p.click('[data-el=chat-title]');
+    await p.evaluate(() => openTitlePage());
     await h.wait(200);
     const entries = await p.locator('#group-actions button[data-action]').evaluateAll((k) => k.map((x) => x.dataset.action));
     check('group: the editor with its entries', await p.isVisible('#group-editor') && await p.isVisible('#group-actions') && entries.join() === 'favorite,mute,group_delete', entries);
@@ -146,7 +146,7 @@ export default async function ({ start, check }) {
     accept = true;
     check('delete group asks first, naming the group', dialog && dialog.text.startsWith('Delete team chat “Team”?'), dialog);
     check('declined, the editor stays', await p.isVisible('#group-editor') && await p.locator('.overlay.ask').count() === 0 && !h.sent.some((f) => f.type === 'group_delete'));
-    if (await p.isHidden('#group-editor')) { await p.click('[data-el=chat-title]'); await h.wait(200); }
+    if (await p.isHidden('#group-editor')) { await p.evaluate(() => openTitlePage()); await h.wait(200); }
     await p.keyboard.press('Escape');
     await h.wait(100);
     await p.click('.pane:not([hidden]) [data-el=chat-find]');

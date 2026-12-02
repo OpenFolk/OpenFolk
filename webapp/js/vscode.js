@@ -92,7 +92,8 @@ function renderVscodeList() {
     }
 }
 
-function vscodeRow(machine, s) {
+/** A session as a row: title, its first words, time, size, where it runs; a click opens it. */
+function vscodeRow(machine, s, botId = vs.botId, open = () => openVscodeSession(machine, s)) {
     const li = node('li', 'vs-session');
     const head = node('div', 'vs-row');
     head.append(node('strong', '', s.title));
@@ -103,16 +104,80 @@ function vscodeRow(machine, s) {
     const parts = [clockTime(s.lastModified), fileSize(s.size)];
     if (s.engine === 'codex') parts.push('Codex');
     if (s.origin === 'terminal') parts.push(t('vscode.terminal'));
-    if (s.folder) parts.push(vscodeSubfolder(s.folder));
+    if (s.folder) parts.push(vscodeSubfolder(s.folder, botId));
     if (s.branch) parts.push(s.branch);
     li.appendChild(node('span', 'vs-meta', parts.join(' · ')));
-    li.addEventListener('click', () => openVscodeSession(machine, s));
+    li.addEventListener('click', open);
     return li;
 }
 
+/**
+ * The bot's sessions on its machines as rows for the panel "Chats" of the chat menu (chats.js, wish of the user,
+ * 2026-12-01): a click opens the session's view, as the list of "Machine sessions" did.
+ * @param {string} botId @param {Record<string, any[]>} lists the sessions per machine
+ */
+export function machineSessionRows(botId, lists) {
+    const rows = [];
+    for (const [machine, list] of Object.entries(lists).sort()) {
+        for (const s of list) {
+            // a row like the panel's chats (wish of the user, 2026-12-02): title, a dot while it works or is open, the day
+            const k = node('button', 'chats-open');
+            k.type = 'button';
+            k.append(node('span', 'chats-title', s.title));
+            if (s.working || s.open) k.append(node('i', 'dot ' + (s.working ? 'thinking' : 'read')));
+            k.append(node('small', 'chats-date', clockTime(s.lastModified)));
+            k.title = [s.origin === 'terminal' ? t('vscode.terminal') : 'VS Code', s.engine === 'codex' ? 'Codex' : '', upper(machine)].filter(Boolean).join(' · ');
+            k.addEventListener('click', () => {
+                openVscode(botId);
+                openVscodeSession(machine, s);
+            });
+            const r = node('div', 'chats-row');
+            r.append(k, previewToggle(r, `s:${machine}:${s.id}`, () => s.last || s.firstPrompt || ''));
+            rows.push(r);
+        }
+    }
+    return rows;
+}
+
+/**
+ * The chevron of a row in the panel "Chats" (wish of the user, 2026-12-02): unfolds the last message below the row, a
+ * second tap folds it. `text` is asked each time; it may come later (a closed chat's history).
+ * The panel is drawn anew often (a status, a list): what is unfolded is kept by `key` and unfolds again.
+ * @param {HTMLElement} row @param {string} key @param {() => string} text @param {() => void} [ask]
+ */
+export function previewToggle(row, key, text, ask) {
+    const k = node('button', 'round chats-close chats-more');
+    k.type = 'button';
+    k.title = k.ariaLabel = t('chats.preview');
+    k.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
+    const show = () => {
+        row.after(node('p', 'chats-preview', text() || t('common.loading')));
+        k.setAttribute('aria-expanded', 'true');
+    };
+    k.setAttribute('aria-expanded', 'false');
+    // the row is placed by the caller: unfold once it stands in the panel
+    if (unfolded.has(key)) queueMicrotask(() => { if (row.isConnected) show(); });
+    k.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        if (unfolded.has(key)) {
+            unfolded.delete(key);
+            if (row.nextElementSibling?.classList.contains('chats-preview')) row.nextElementSibling.remove();
+            k.setAttribute('aria-expanded', 'false');
+            return;
+        }
+        unfolded.add(key);
+        if (!text()) ask?.();
+        show();
+    });
+    return k;
+}
+
+/** The rows of the panel "Chats" unfolded right now (previewToggle). */
+const unfolded = new Set();
+
 /** Subfolder relative to the bot's folder, e.g. "backend/". */
-function vscodeSubfolder(folder) {
-    const b = bot(vs.botId);
+function vscodeSubfolder(folder, botId = vs.botId) {
+    const b = bot(botId);
     const base = b ? b.folder.replace(/\\/g, '/').replace(/\/$/, '') : '';
     const o = folder.replace(/\\/g, '/');
     return (base && o.toLowerCase().startsWith(base.toLowerCase() + '/') ? o.slice(base.length + 1) : shortFolder(o)) + '/';

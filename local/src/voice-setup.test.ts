@@ -13,7 +13,7 @@ delete process.env.WHISPER_PYTHON;
 let failures = 0;
 const check = (name: string, ok: boolean, info?: unknown) => { console.log(`${ok ? 'ok    ' : 'FAILED'} ${name}${ok || info === undefined ? '' : ' ' + JSON.stringify(info)}`); if (!ok) failures++; };
 
-const { voicePython, voiceStatus, voiceVenv, setupVoice } = await import('./voice-setup.ts');
+const { voicePython, voiceStatus, voiceVenv, setupVoice, voiceWorked, onVoiceStatusChange } = await import('./voice-setup.ts');
 
 check('its own environment lies in the data folder', voiceVenv().startsWith(dir));
 const fake = path.join(voiceVenv(), process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python3');
@@ -41,6 +41,17 @@ delete process.env.OPENFOLK_CONTAINER;
 
 // The empty file is no Python: the check reports "not set up" instead of "ready"
 check('an environment that does not run: missing', (await voiceStatus()).state === 'missing');
+
+// A check that found nothing is not final (it can time out on a busy machine): a transcription that went through
+// makes it "ready", and whoever listens hears of it, so the app's microphone is free again
+const heard: string[] = [];
+const off = onVoiceStatusChange((s) => heard.push(s.state));
+voiceWorked();
+check('a transcription that went through: ready', (await voiceStatus()).state === 'ready');
+check('… and the change is told', heard.join() === 'ready', heard);
+voiceWorked();
+check('already ready: nothing told twice', heard.join() === 'ready', heard);
+off();
 
 fs.rmSync(dir, { recursive: true, force: true });
 if (failures) process.exit(1);

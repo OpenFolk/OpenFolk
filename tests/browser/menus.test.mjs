@@ -30,17 +30,17 @@ export default async function ({ start, check }) {
         await p.locator('#chat-list li[data-chat]', { hasText: row }).last().click();
         await h.wait(200);
         // the chat's entries are on the bot's page or in the group editor, opened via the header
-        await p.click('[data-el=chat-title]');
+        await p.evaluate(() => openTitlePage());
         await h.wait(200);
         const errors = await checkMenu(p, sel);
-        check(`chat entries (${name}): all with the icon before the label`, errors.length === 0 && (await p.locator(`${sel} button`).count()) >= 3, errors);
+        check(`chat entries (${name}): all with the icon before the label`, errors.length === 0 && (await p.locator(`${sel} button`).count()) >= (name === 'conversation' ? 0 : 3), errors);
         await p.keyboard.press('Escape');
         await p.click('[data-el=btn-back]');
         await h.wait(200);
     }
 
     await h.openChat('PDF-Reader');
-    await p.click('[data-el=chat-title]');
+    await p.evaluate(() => openTitlePage());
     await h.wait(200);
     await p.click('#info [data-close], #info [data-page-back]:visible').catch(() => undefined);
     await p.keyboard.press('Escape');

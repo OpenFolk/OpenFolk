@@ -187,33 +187,26 @@ export default async function ({ start, check }) {
     check('German: the overview in German, Shift is "Umschalt"', await p.evaluate(() => [...document.querySelectorAll('#shortcuts-list dt')].some((d) => d.textContent === 'Ctrl + Umschalt + N') && document.getElementById('shortcuts-title').textContent === 'Tastenkürzel'));
     await p.keyboard.press('Escape');
 
-    // ---- the phone: chips in the sidebar's search instead of the palette
+    // ---- the phone: the sidebar's search finds every kind at once instead of the palette
     const m = await start({ bots: BOTS, history, onSend: async (f, push) => { const a = answer(f); if (a) await push(a); } });
     const q = m.page;
     await q.evaluate(() => state.routines.push({ id: 'r1', botId: 'skool', name: 'Nightly report', cron: '0 3 * * *', prompt: 'Summarize the day', enabled: true }));
     await q.evaluate(() => document.getElementById('search-box').classList.remove('closed'));
     await m.wait(300);
-    const chips = await q.evaluate(() => [...document.querySelectorAll('#search-filters .chip')].filter((c) => c.getBoundingClientRect().height > 0).map((c) => c.textContent));
-    check('phone: chips for messages, bots, files and routines', chips.join('|') === 'Messages|Bots|Files|Routines', chips);
-    const hits = () => q.evaluate(() => [...document.querySelectorAll('#search-results li')].map((l) => l.querySelector('.s-head')?.firstChild?.textContent ?? l.textContent));
-    await q.click('#search-filters [data-filter=bots]');
-    await q.fill('#search', 'sv');
+    const hits = () => q.evaluate(() => [...document.querySelectorAll('#search-results li')].map((l) => (l.classList.contains('section') ? `[${l.textContent}]` : l.querySelector('.s-head')?.firstChild?.textContent ?? l.querySelector('.name')?.firstChild?.textContent ?? l.textContent)));
+    await q.fill('#search', 's');
     await m.wait(400);
-    check('phone, bots: found by name without the backend, in the full row', (await hits()).length === 1 && await q.isVisible('#search-results li[data-chat="skool"] .avatar') && !m.sent.some((f) => f.type === 'search'), await hits());
-    await q.click('#search-filters [data-filter=routines]');
+    check('phone, one letter: agents and routines found here, nothing asked of the backend', (await hits())[0] === '[Agents]' && await q.isVisible('#search-results li[data-chat="skool"] .avatar') && !m.sent.some((f) => f.type === 'search'), await hits());
     await q.fill('#search', 'nightly');
-    await m.wait(100);
-    check('phone, routines', (await hits()).join('|') === 'Nightly report', await hits());
-    await q.click('#search-filters [data-filter=files]');
+    await m.wait(500);
+    check('phone, routines', (await hits()).includes('[Routines]') && (await hits()).includes('Nightly report'), await hits());
     await q.fill('#search', 'deploy');
     await m.wait(500);
-    check('phone, files: the backend matches the attachments\' names', m.sent.some((f) => f.type === 'search' && f.files === true) && (await hits()).join('|') === 'Skool Sven', await hits());
-    await q.click('#search-filters [data-filter=messages]');
-    await m.wait(500);
-    const all = m.sent.findLast((f) => f.type === 'search');
-    check('phone, messages: the last weeks first, then "Search older messages"', all && !all.files && !!all.since && (await hits()).join('|') === 'Cloud Carlo|Search older messages', [all, await hits()]);
+    const asked = m.sent.filter((f) => f.type === 'search' && f.text === 'deploy');
+    check('phone: messages (the last weeks) and files asked at once', asked.some((f) => f.files === true) && asked.some((f) => !f.files && !!f.since), asked);
+    const shown = await hits();
+    check('phone: the messages with "Search older messages", then the files', shown.indexOf('[Messages]') >= 0 && shown.indexOf('Search older messages') > shown.indexOf('[Messages]') && shown.indexOf('[Files]') > shown.indexOf('Search older messages'), shown);
     await q.click('#search-results li.search-older');
     await m.wait(300);
-    check('phone, older: the whole history, newest first', !m.sent.findLast((f) => f.type === 'search').since && (await hits()).join('|') === 'Cloud Carlo|Anna', await hits());
-    check('phone: the chips are radio buttons', await q.evaluate(() => document.querySelector('#search-filters [data-filter=messages]').getAttribute('aria-checked') === 'true' && document.querySelector('#search-filters [data-filter=files]').getAttribute('aria-checked') === 'false'));
+    check('phone, older: the whole history', !m.sent.findLast((f) => f.type === 'search' && !f.files).since && !(await hits()).includes('Search older messages'), await hits());
 }

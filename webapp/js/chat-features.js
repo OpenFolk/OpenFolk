@@ -18,7 +18,7 @@ import { renderOutbox } from './outbox.js';
 import { isNative } from './platform.js';
 import { readChatNotices } from './todos.js';
 import { explainChanged, explainLine, openExplain } from './explain.js';
-import { noteSide } from './side.js';
+import { noteSide, renderSideButton } from './side.js';
 
 /** @typedef {import('./panes.js').Pane} Pane */
 
@@ -563,6 +563,8 @@ export function renderReadDots() {
         k.title = t(unread ? 'list.markRead' : 'list.markUnread');
         k.setAttribute('aria-label', k.title);
         k.setAttribute('aria-pressed', String(unread));
+        // the chat menu counts the bot's other chats with something unread
+        renderSideButton(p);
     }
 }
 

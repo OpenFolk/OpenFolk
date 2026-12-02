@@ -139,7 +139,10 @@ per QR-Code. Alles Weitere steht unter [Loslegen](#loslegen).
   ihn um, verschiebt ihn (nach oben, nach unten) oder löscht ihn. Mit der Maus zieht man einen Bot oder Teamchat auf die
   Überschrift eines Bereichs (auf „Ohne Bereich“, um ihn herauszunehmen) und einen Bereich auf einen anderen, um seinen
   Platz zu tauschen. Laufende Bots und ungelesene Antworten stehen derweil oben, egal in welchem Bereich, außer der
-  Bereich hält seine Bots („Bots bleiben im Bereich“ in seinem Menü). Auf Wunsch sortiert ein Bot die Liste selbst mit
+  Bereich hält seine Bots („Bots bleiben im Bereich“ in seinem Menü). Der Schalter in der Zeile unter der Suche
+  („Bereiche“ / „Chats“) listet stattdessen jeden Chat einzeln ohne Überschriften nach der letzten Aktion: die weiteren
+  Chats eines Bots als eigene Zeilen mit seinem Bild, der Bereich hinter der Rolle; „Ungelesen“ daneben zeigt in beiden
+  Ordnungen nur die Chats mit Ungelesenem. Jedes Gerät merkt sich beides. Auf Wunsch sortiert ein Bot die Liste selbst mit
   `set_folder` (Bots und Teamchats nach Id oder Name, ein neuer Bereich wird angelegt) und zeigt sie mit
   `list_folders`; sein Chat sagt, was er verschoben hat.
 - **Bot an Bot** über die Werkzeuge `message_bot`, `list_bots` und `list_conversations`: Ein Bot gibt einem anderen
@@ -258,10 +261,11 @@ per QR-Code. Alles Weitere steht unter [Loslegen](#loslegen).
   weiter zurück) und angehängte Dateien nach Namen; ein Treffer öffnet den Chat an der Stelle. Weitere Kürzel: Strg+N
   neuer Bot, Strg+Umschalt+N neue Gruppe, Strg+F im Chat suchen, Strg+1 bis 9 der n-te Chat der Liste, Alt+↑/↓
   voriger oder nächster, Strg+[ und Strg+] zurück und vor durch die geöffneten Chats, Strg+I Eingabefeld, Strg+Enter
-  senden von überall, Strg+B Liste ausblenden, Strg+, Einstellungen, Strg+/ Übersicht aller Kürzel. Im Browser-Tab
+  senden von überall, Strg+B Liste ausblenden, Strg+, Einstellungen, Strg+/ Übersicht aller Kürzel; unter Einstellungen › Tastenkürzel lässt sich jeder Befehl frei belegen, auch Mikrofon, Vorlesen, Bot anhalten und die Tabs des Chat-Menüs. Im Browser-Tab
   behält der Browser Strg+N, Strg+Umschalt+N und Strg+1 bis 9; die Desktop-App kennt alle und zeigt sie im Menü
-  „Gehe zu“. Auf dem Handy hat die Suche über der Liste stattdessen Filter: Nachrichten, Bots, Dateien, Routinen; Nachrichten auch
-  dort erst aus den letzten vier Wochen, die neuesten zuerst.
+  „Gehe zu“. Die Suche über der Liste leistet auf jedem Bildschirm dasselbe: ein Feld findet Agenten,
+  Nachrichten, Dateien und Routinen auf einmal, nach Art gruppiert, die Agenten zuerst; Nachrichten auch dort erst aus
+  den letzten vier Wochen, die neuesten zuerst.
 - **Tabs** schwebend unten an der Liste: Bots, Repos (offene Änderungen aller Bots, mit Zähler), Missionen (mit der
   Zahl offener Entscheidungen), Status (die Rechner
   mit ihren Bots, Engines und Backend, Wecken und Herunterfahren, Kontingent der Abos mit 5-Stunden- und Wochenfenster, Fable getrennt, und wann jedes
@@ -278,7 +282,7 @@ per QR-Code. Alles Weitere steht unter [Loslegen](#loslegen).
   Dateien, nicht gepushte Commits), nimmt der Umzug sie mit. Sie geht verschlüsselt über das Relay,
   ohne Push; der neue Rechner spielt ein, was sauber passt, und legt den Rest unter `.git/openfolk-work/` im Repo ab.
 - **VS Code und Terminal:** Sessions aus VS Code oder dem Terminal mitlesen und als Chat übernehmen; auf der
-  Seite eines Bots die seines Ordners, über „Sessions am Rechner“ im „+“-Menü die aller Ordner jedes wachen Rechners,
+  Chat-Menü im Panel „Chats“ ganz unten die seines Ordners (mit „Alle und Übergabe“ zu ihrer Seite), über „Sessions am Rechner“ im „+“-Menü die aller Ordner jedes wachen Rechners,
   neueste zuerst („Hier weitermachen“ nimmt dort den Bot, in dessen Ordner die Session liegt). Codex-Threads aus der
   VS-Code-Erweiterung und der CLI stehen mit darin; weitergemacht wird mit Codex, und das braucht die ChatGPT-Anmeldung.
   Für Cursor, Copilot, Antigravity und OpenCode gibt es keine lesbare Liste ihrer Sessions.
@@ -344,8 +348,8 @@ Die Desktop-Apps für Windows, Linux (AppImage, .deb) und macOS bringen das Back
 diesem Rechner starten“ wählen, bei Claude Code anmelden, wenn die App danach fragt, fertig (`desktop/README.md`,
 englisch). Sie kommen aus den [Releases](https://github.com/OpenFolk/OpenFolk/releases) und aktualisieren sich von dort
 selbst. Die erste Update-Prüfung eines Tages zählt openfolk.app anonym mit (eine Tagessumme je System und Version, ohne
-IP-Adresse und Kennung, öffentlich unter [openfolk.app/update/stats.json](https://openfolk.app/update/stats.json)); im
-Menü der App lässt sich das abschalten. Aus dem Quellcode:
+IP-Adresse und Kennung, öffentlich unter [openfolk.app/update/stats.json](https://openfolk.app/update/stats.json)); in den
+Einstellungen unter „Datenschutz“ lässt sich das abschalten. Aus dem Quellcode:
 
 ```sh
 git clone https://github.com/OpenFolk/OpenFolk.git openfolk

@@ -25,7 +25,9 @@ export default async function ({ start, check }) {
     await pick();
     const box = await p.locator('#new-menu').boundingBox();
     const button = await p.locator(chat).boundingBox();
-    check('a short list: the choice opens below the button, on the screen', await p.isVisible('#new-menu') && box.y >= button.y + button.height && box.y + box.height <= 844, { box, button });
+    // above the button where there is room, else below it: either way whole on the screen and not over the button
+    const clear = box.y >= button.y + button.height || box.y + box.height <= button.y;
+    check('a short list: the choice opens beside the button, on the screen', await p.isVisible('#new-menu') && clear && box.y >= 0 && box.y + box.height <= 844, { box, button });
     await p.click(chat);
     await h.wait(100);
     check('a tap on "+" closes the choice', await p.isHidden('#new-menu'));

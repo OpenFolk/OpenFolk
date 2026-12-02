@@ -7,6 +7,7 @@
 import { t, tn } from './i18n.js';
 import { el, md, node } from './core.js';
 import { codeBlocks } from './code-blocks.js';
+import { jsonView } from './json-view.js';
 import { layoutPanes, panes } from './panes.js';
 import { bot, botIdOf, fileSize, responsibleMachine, send } from './e2e.js';
 import { fileUrl } from './media.js';
@@ -58,6 +59,9 @@ const baseName = (p) => p.slice(p.lastIndexOf('/') + 1);
 const parentOf = (p) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
 const join = (dir, name) => (dir ? `${dir}/${name}` : name);
 const isMarkdownPath = (p) => /\.(md|markdown)$/i.test(p);
+const isJsonPath = (p) => /\.(json|jsonc|webmanifest)$/i.test(p);
+/** Files the page shows rendered first, with "Edit" to change them: Markdown, and JSON indented and in colour. */
+const isViewPath = (p) => isMarkdownPath(p) || isJsonPath(p);
 const folderSlashes = () => tree.folder.replace(/\\/g, '/').replace(/\/+$/, '');
 /** The absolute path on the machine, for file_get (images, downloads). */
 const absPath = (rel) => folderSlashes() + (rel ? `/${rel}` : '');
@@ -83,6 +87,9 @@ export function openFiles(chatId) {
     const b = bot(chatId);
     if (!b) return;
     if (tree.botId !== b.id) {
+        el.filesSearch.value = '';
+        find.text = '';
+        find.hits = null;
         tree.expanded.clear();
         tree.lists.clear();
         tree.pending.clear();
@@ -186,8 +193,72 @@ export function filesBotsChanged() {
     if (!el.files.hidden) refreshTree();
 }
 
+/**
+ * The search above the tree (wish of the user, 2026-12-01): by name in the whole folder, which only the backend can
+ * walk; while it has text its hits stand in place of the tree, a tap opens the file or unfolds the tree to the folder.
+ */
+const find = { text: '', /** @type {{ path: string, kind: 'dir' | 'file', secret?: boolean }[] | null} */ hits: null, truncated: false, timer: /** @type {any} */ (null) };
+
+function onFindInput() {
+    clearTimeout(find.timer);
+    find.text = el.filesSearch.value.trim();
+    find.hits = null;
+    if (!find.text) { renderTree(); return; }
+    renderTree();
+    find.timer = setTimeout(() => {
+        if (!tree.botId || !tree.machine) { find.hits = []; renderTree(); return; }
+        send({ type: 'files_find', botId: tree.botId, text: find.text }, tree.machine);
+    }, 250);
+}
+
+/** connection.js: the backend's hits, if they still answer the text in the field. */
+export function receiveFilesFound(f) {
+    if (f.botId !== tree.botId || f.text !== find.text) return;
+    find.hits = f.hits;
+    find.truncated = Boolean(f.truncated);
+    if (!el.files.hidden) renderTree();
+}
+
+function renderHits() {
+    if (!find.hits) return [note(t('files.searching'))];
+    if (!find.hits.length) return [note(t('files.searchNone'))];
+    const ul = node('ul', '');
+    for (const h of find.hits) {
+        const li = node('li', '');
+        li.dataset.path = h.path;
+        li.dataset.kind = h.kind;
+        li.dataset.hit = '1';
+        if (h.secret) li.dataset.secret = '1';
+        const row = line(h.path, h.kind, baseName(h.path), h.secret ? { name: baseName(h.path), kind: 'file', secret: true } : undefined);
+        const where = parentOf(h.path);
+        if (where) row.querySelector('.tree-row')?.appendChild(node('span', 'tree-where', where));
+        li.appendChild(row);
+        ul.appendChild(li);
+    }
+    return find.truncated ? [ul, note(t('files.searchMore'))] : [ul];
+}
+
+/** A hit tapped: the search ends, the tree unfolds to it; a file opens, a folder is selected and unfolded. */
+function openHit(path, kind) {
+    el.filesSearch.value = '';
+    find.text = '';
+    find.hits = null;
+    if (kind === 'file') { openFileOf(tree.botId, path); return; }
+    for (const d of path.split('/').map((_, i, all) => all.slice(0, i + 1).join('/'))) {
+        if (tree.expanded.has(d)) continue;
+        tree.expanded.add(d);
+        if (tree.machine) requestList(d);
+    }
+    tree.selected = path;
+    renderTree();
+}
+
 /** The tree starts with the folder's entries: no row of the root, its path is the panel's head (wish of the user, 2026-11-29). */
 function renderTree() {
+    if (find.text) {
+        el.filesTree.replaceChildren(...renderHits());
+        return;
+    }
     if (tree.error) {
         el.filesTree.replaceChildren(note(tree.error, true));
         return;
@@ -276,6 +347,7 @@ export function treeClick(ev) {
         return;
     }
     if (!target.closest('.tree-row')) return;
+    if (li.dataset.hit) { openHit(path, kind); return; }
     if (kind === 'dir') {
         // folding a folder leaves the new files to its parent (the root has no row to select any more)
         tree.selected = tree.expanded.has(path) ? parentOf(path) : path;
@@ -512,7 +584,7 @@ export function openFileOf(botId, rel) {
 export function openFile(path) {
     if (!tree.botId) return;
     if (file && file.path !== path) saver?.flush();
-    file = { path, text: '', truncated: false, mode: isMarkdownPath(path) ? 'view' : 'edit', loading: true, saving: null, force: false };
+    file = { path, text: '', truncated: false, mode: isViewPath(path) ? 'view' : 'edit', loading: true, saving: null, force: false };
     el.fileEditor.value = '';
     showPage('file', true);
     leaveFiles();
@@ -557,12 +629,16 @@ function renderFilePage() {
         return;
     }
     const markdown = isMarkdownPath(f.path);
-    el.fileEdit.hidden = !markdown || f.truncated;
+    // the field holds the current text, also an edit not yet saved; JSON that does not parse is shown as it is
+    const json = !markdown && isJsonPath(f.path) && !f.truncated ? jsonView(el.fileEditor.value) : null;
+    el.fileEdit.hidden = !(markdown || json) || f.truncated;
     el.fileEdit.textContent = t(f.mode === 'view' ? 'files.edit' : 'files.view');
-    if (markdown && f.mode === 'view') {
-        // the field holds the current text, also an edit not yet saved
-        el.fileRendered.innerHTML = md(el.fileEditor.value);
-        codeBlocks(el.fileRendered);
+    if ((markdown || json) && f.mode === 'view') {
+        if (json) el.fileRendered.replaceChildren(json);
+        else {
+            el.fileRendered.innerHTML = md(el.fileEditor.value);
+            codeBlocks(el.fileRendered);
+        }
         el.fileRenderedWrap.hidden = false;
         el.fileRenderedWrap.scrollTop = 0;
     } else {
@@ -705,6 +781,7 @@ export function filesAfterTurn(botId) {
 
 /** start.js: the autosave of the text field, once. */
 export function setupFilesPage() {
+    el.filesSearch.addEventListener('input', onFindInput);
     saver = autosave(el.fileBody, {
         enabled: () => file !== null && file.kind === 'text' && !file.truncated && !file.loading,
         snapshot: () => el.fileEditor.value,

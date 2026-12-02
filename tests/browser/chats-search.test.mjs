@@ -18,7 +18,7 @@ export default async function ({ start, check }) {
     await p.setViewportSize({ width: 1440, height: 800 });
     await h.wait(200);
     await h.openChat('Skool');
-    await p.click('.pane:not([hidden]) [data-el=chat-title]');
+    await p.evaluate(() => openTitlePage());
     await h.wait(200);
     await p.click('#side-tabs [data-side="chats"]');
     await h.wait(200);
@@ -36,7 +36,7 @@ export default async function ({ start, check }) {
     check('Enter opens the first chat found', (await p.evaluate(() => activePane().chatId)) === 'skool~bb22');
 
     // a closed chat: a bin on hover deletes it for good, after asking (the panel, not pinned, gave way to the chat)
-    await p.click('.pane:not([hidden]) [data-el=chat-title]');
+    await p.evaluate(() => openTitlePage());
     await h.wait(200);
     await p.click('#side-tabs [data-side="chats"]');
     await h.wait(200);
@@ -58,7 +58,7 @@ export default async function ({ start, check }) {
     // the panel lies over the list now: switch with the app's own calls
     await p.evaluate(() => { closeDialog(document.getElementById('chats')); openChat('pdf'); });
     await h.wait(200);
-    await p.evaluate(() => document.querySelector('.pane:not([hidden]) [data-el=chat-title]').click());
+    await p.evaluate(() => openTitlePage());
     await h.wait(200);
     await p.evaluate(() => document.querySelector('#side-tabs [data-side="chats"]').click());
     await h.wait(200);

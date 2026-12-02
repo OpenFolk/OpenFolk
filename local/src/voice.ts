@@ -10,7 +10,7 @@ import { LANGUAGES } from '../../shared/protocol.ts';
 import { config, projectRoot } from './config.ts';
 import { t } from './i18n.ts';
 import { machineSettings } from './machine-settings.ts';
-import { voicePython, voiceStatus } from './voice-setup.ts';
+import { voicePython, voiceStatus, voiceWorked } from './voice-setup.ts';
 
 const SCRIPT = path.join(projectRoot, 'local', 'tools', 'transcribe.py');
 const IDLE_MIN = 30;
@@ -208,6 +208,8 @@ class Transcriber {
             const x = await result;
             const model = waited >= 100 ? `, ${seconds(waited)} s of it waiting for the model${cold ? ' (cold start)' : ''}` : '';
             log(`${seconds(x.duration * 1000)} s of audio transcribed in ${seconds(Date.now() - since)} s${model}`);
+            // whatever an earlier check found: it works, the app's microphone is free
+            voiceWorked();
             return x;
         } finally {
             this.idleLater();

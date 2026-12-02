@@ -13,7 +13,7 @@ export default async function ({ start, check }) {
         const bar = document.getElementById('tab-bar');
         const r = bar.getBoundingClientRect();
         const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-        return { arrows: arrows.length, bar: shown(bar) && bar.contains(top), on: document.querySelector('.tab.on')?.dataset.tab };
+        return { arrows: arrows.length, bar: shown(bar) && bar.contains(top), on: document.querySelector('#tab-bar .tab.on')?.dataset.tab };
     });
     for (const tab of ['machines', 'missions', 'settings', 'notices', 'bots']) {
         await p.click(`[data-tab=${tab}]`);

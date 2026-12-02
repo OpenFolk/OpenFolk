@@ -162,16 +162,19 @@ export function chatMenuButtons(id, onPage = false) {
         : !b
         ? [...(onPage ? [] : [['group', 'group', t('menu.editGroup')]]), ...read, fav, mute, ...(onPage ? [] : [folder]), ['group_delete', 'delete', t('menu.deleteGroup'), 'danger']]
         : isConversation(id)
-            ? [...(onPage ? [] : [conversationNew]), ['rename', 'pencil', t('menu.renameConversation')],
+            // renaming is the tab's (a double click, a long press) and the list's, not the page's (wish of the user, 2026-12-01)
+            ? [...(onPage ? [] : [conversationNew, ['rename', 'pencil', t('menu.renameConversation')]]),
                 // the main chat is the bot's row and the first tab: not in the context menu (wish of the user, 2026-11-30)
-                ...(onPage ? [['main_chat', 'back', t('menu.mainChat', { name: b.name })]] : []), vscode, ...(onPage ? [] : [editBot]),
+                // "To the main chat" is in the tab's menu (wish of the user, 2026-12-01)
+                ...(onPage ? [] : [vscode, editBot]),
                 // the bot's page has no "Close": the x on the tab and on the row does that (wish of the user, 2026-11-30)
                 ...(onPage ? [] : [['to_archive', 'archive', t('menu.toArchive')]]),
                 // deleting only on the page, not in the list's menu (wish of the user, 2026-11-30)
                 ...(onPage ? [['conversation_delete', 'delete', t('menu.deletePermanently'), 'danger']] : [])]
             : onPage
                 // no "New chat" on the bot's page: the "+" of the tabs and the panel "Chats" do that (wish of the user, 2026-11-30)
-                ? [mainMove, vscode, ...duplicate, ...pkg, ...read, fav, mute, folder, ['delete', 'delete', t('menu.deleteBot'), 'danger']]
+                // the sessions on the machine are the last section of the panel "Chats" (wish of the user, 2026-12-01)
+                ? [mainMove, ...duplicate, ...pkg, ...read, fav, mute, folder, ['delete', 'delete', t('menu.deleteBot'), 'danger']]
                 : [conversationNew, mainMove, vscode, ['info', 'info', t('menu.info')], editBot, ...duplicate, ...pkg, ...read, fav, mute, folder];
     return entries.map(([action, icon, text, cls, disabled]) => {
         const k = menuButton(icon, text, cls);
@@ -587,7 +590,9 @@ export function renderInfoChat(force = false) {
     // deleting goes to the very end of the page, the critical one apart from the rest (wish of the user, 2026-11-30)
     const buttons = chatMenuButtons(id, true);
     const danger = buttons.filter((k) => k.classList.contains('danger'));
-    el.infoActions.replaceChildren(...buttons.filter((k) => !danger.includes(k)));
+    // the section is a field of the settings on the page (its block "Profile"); a bot of a setup keeps the entry
+    const inSettings = (k) => k.dataset.action === 'category' && !b.managed;
+    el.infoActions.replaceChildren(...buttons.filter((k) => !danger.includes(k) && !inSettings(k)));
     el.infoDanger.replaceChildren(...danger);
 }
 
@@ -1023,6 +1028,25 @@ const gitIsOpen = (r) => r.files.length || r.more || r.ahead || r.behind || r.er
 export function gitOpenOf(b) {
     const r = responsibleMachine(b);
     return ((r && state.gitPerMachine[r] && state.gitPerMachine[r][b.id]) || []).filter(gitIsOpen);
+}
+
+/**
+ * What waits in a bot's open changes, for its badges (wish of the user, 2026-12-02): the changed files of its repos (a
+ * repo with commits only to push counts one), plus one when its machine's backend runs from one of its repos and waits
+ * for a restart. `files` and `restart` for the label.
+ */
+export function gitCountOf(b) {
+    const open = gitOpenOf(b);
+    const files = open.reduce((n, r) => n + (r.files.length + (r.more || 0) || (r.ahead || r.behind ? 1 : 0)), 0);
+    const m = responsibleMachine(b);
+    const all = (m && state.gitPerMachine[m] && state.gitPerMachine[m][b.id]) || [];
+    const restart = Boolean(m) && all.some((r) => r.backend) && outdatedBackends().includes(m);
+    return { count: files + (restart ? 1 : 0), files, restart, repos: open.length };
+}
+
+/** The label of those badges: the files, the restart, or "Open changes". */
+export function gitCountLabel(c) {
+    return [c.files ? tn('git.files', c.files) : '', c.restart ? t('git.restartDue') : ''].filter(Boolean).join(' · ') || t('git.openChanges');
 }
 
 /** Open repos of all bots, each with `botId`, in the order of the bots. */

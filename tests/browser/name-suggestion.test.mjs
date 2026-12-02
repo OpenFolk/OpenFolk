@@ -19,7 +19,7 @@ export default async function ({ start, check }) {
     const chips = () => p.locator('#editor-name-suggestions .chip').allTextContents();
 
     await h.openChat('Research');
-    await p.click('[data-el=chat-title]');
+    await p.evaluate(() => openTitlePage());
     await h.wait(200);
     check('info without a field of work: line hidden', !(await p.isVisible('#info-area')));
 

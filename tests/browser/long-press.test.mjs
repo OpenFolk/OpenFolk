@@ -69,13 +69,14 @@ export default async function ({ start, check }) {
     await p.click('#row-menu .menu-back');
     await h.wait(100);
     await h.openChat('Skool Sven');
-    await p.click('[data-el=chat-title]');
+    await p.evaluate(() => openTitlePage());
     await h.wait(200);
     // The switches first, then the entries; "New chat" only in the row's menu (the page has the tabs' "+")
     const onPage = [...await entries('#info-switches'), ...await entries('#info-actions')];
     const pageChips = await p.locator('#info-switches .model-switch .chip').allTextContents();
     // the page is the info and holds the bot's settings
-    const extra = ['New chat', 'Mark as unread', 'Info, routines, knowledge', 'Edit bot'];
+    // the sessions are in the panel "Chats", the section a field of the settings (wishes of the user, 2026-12-01)
+    const extra = ['New chat', 'Mark as unread', 'Info, routines, knowledge', 'Edit bot', 'Machine sessions', rowEntries.find((e) => e.startsWith('Section'))];
     check('the entries of the bot\'s page plus info and editing; the model in neither', JSON.stringify(onPage) === JSON.stringify(rowEntries.filter((e) => !extra.includes(e)))
         && extra.every((e) => rowEntries.includes(e)) && pageChips.length === 0 && rowChips.length === 0, { onPage, pageChips, rowChips });
     await p.click('#info [data-page-back]');

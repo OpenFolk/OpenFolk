@@ -25,11 +25,11 @@ fallback.subscriptionLimit('rejected', inSeconds(600));
 check('subscription only: a limit changes nothing', !fallback.claudeOnKey() && accountAuth() === 'subscription' && changes === 0);
 
 machine.saveMachineSettings({ claudeAuth: 'both' });
-check('both: on the subscription until it reports its limit', accountAuth() === 'subscription' && !('ANTHROPIC_API_KEY' in claudeEnv()));
+check('both: on the subscription until it reports its limit', accountAuth() === 'subscription' && !('OPENFOLK_CLAUDE_API_KEY' in claudeEnv()));
 fallback.subscriptionLimit('allowed_warning', inSeconds(600));
 check('the warning alone does not switch with the rule "limit"', !fallback.claudeOnKey() && changes === 0);
 fallback.subscriptionLimit('rejected', inSeconds(600));
-check('limit reached: on the key, sessions told once', fallback.claudeOnKey() && accountAuth() === 'apikey' && claudeEnv().ANTHROPIC_API_KEY === 'sk-ant-test' && changes === 1, changes);
+check('limit reached: on the key, sessions told once', fallback.claudeOnKey() && accountAuth() === 'apikey' && claudeEnv().OPENFOLK_CLAUDE_API_KEY === 'sk-ant-test' && changes === 1, changes);
 const state = fallback.keyFallbackState();
 check('browsers see until when', state.active && Math.abs((state.until ?? 0) - inSeconds(600)) < 2 && state.spentUsd === 0, state);
 fallback.subscriptionLimit('rejected', inSeconds(600));

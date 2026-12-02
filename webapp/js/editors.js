@@ -24,6 +24,60 @@ import { autosaved } from './autosave.js';
 const editorHome = { parent: el.editor.parentElement, next: el.editor.nextSibling };
 
 /**
+ * On the bot's page the line "Saved" and a save's error go into the page's head, which stays in view while the
+ * settings scroll (at the end of the form they were out of sight); in a dialog (a new bot, a move) they stay in the form,
+ * above its buttons.
+ */
+function placeSaveState(inline) {
+    const top = el.info.querySelector('.panel-top');
+    const head = top?.querySelector('.panel-head');
+    if (inline && top && head) {
+        if (el.editorSaved.parentElement !== head) head.append(el.editorSaved);
+        if (el.editorError.parentElement !== top) top.append(el.editorError);
+        return;
+    }
+    const actions = el.editorForm.querySelector(':scope > .actions');
+    if (el.editorError.parentElement !== el.editorForm) el.editorForm.insertBefore(el.editorError, actions);
+    if (el.editorSaved.parentElement !== el.editorForm) el.editorForm.insertBefore(el.editorSaved, actions);
+}
+
+/** The form's own order, to give it back when it leaves the bot's page. */
+const formOrder = [...el.editorForm.children];
+
+/**
+ * The bot's settings on its page in blocks with a heading and a card each (wish of the user, 2026-12-01); as a dialog
+ * (a new bot, a move) the form is one column as before. A block takes the form's children that hold the named fields.
+ */
+const PAGE_BLOCKS = [
+    ['info.blockProfile', ['.avatar-picker', 'editor-name', 'editor-name-suggestions', 'editor-area', 'editor-role', 'editor-role-suggestions', 'editor-category', 'editor-tone']],
+    ['info.blockWork', ['editor-approval', 'editor-folder', 'editor-repo', 'editor-repo-hint', 'editor-folder-hint', 'editor-allowed-tools', 'editor-from-package']],
+    ['info.blockTeam', ['editor-can-message', 'editor-can-message-bots', 'editor-contact-block']],
+    ['info.blockVoice', ['editor-voice', 'editor-talk-fast', 'editor-voice-choice', 'editor-voice-hint']],
+];
+
+function groupForPage(inline) {
+    const form = el.editorForm;
+    for (const b of form.querySelectorAll(':scope > .info-block')) b.remove();
+    // back into the form's own order, the blocks' wrappers gone
+    for (const k of formOrder) form.appendChild(k);
+    if (!inline) return;
+    const top = (k) => { let n = k; while (n && n.parentElement !== form) n = n.parentElement; return n; };
+    let at = /** @type {Element | null} */ (form.firstElementChild);
+    for (const [title, fields] of PAGE_BLOCKS) {
+        const card = node('div', 'info-card');
+        for (const f of fields) {
+            const k = f.startsWith('.') ? form.querySelector(f) : document.getElementById(f);
+            const child = k && top(k);
+            if (child && child.parentElement === form) card.appendChild(child);
+        }
+        const block = node('section', 'info-block');
+        block.append(node('h3', '', t(title)), card);
+        form.insertBefore(block, at);
+        at = block.nextElementSibling;
+    }
+}
+
+/**
  * `machine`: move the bot there (the machine switch): a small dialog with folder and repository only, both filled
  * in from the bot's repository where that works; the rest of the bot stays as it is.
  * `inline`: the bot's settings as a block of its page (embedBotSettings), not a dialog.
@@ -41,10 +95,12 @@ export function openEditor(b, machine, inline = false) {
     inline = Boolean(inline && b && !moving);
     if (inline) el.infoEdit.appendChild(el.editor);
     else if (el.editor.parentElement !== editorHome.parent) editorHome.parent.insertBefore(el.editor, editorHome.next);
+    groupForPage(inline);
+    placeSaveState(inline);
     autosaving = false;
     clearTimeout(autoTimer);
     autoTimer = null;
-    el.editorSaved.textContent = '';
+    savedLine('');
     savedSnapshot = '';
     // Editing saves every change by itself: no Save and Cancel (editorChanged)
     el.editor.classList.toggle('autosave', Boolean(b) && !moving);
@@ -80,6 +136,7 @@ export function openEditor(b, machine, inline = false) {
         machineOptions(machine);
         machineChanged();
     }
+    syncRepoLock();
     el.editor.hidden = false;
     if (b && !moving) savedSnapshot = editorSnapshot();
     // On the bot's page the settings are looked at first, not typed into: no field takes the focus (no keyboard on a phone)
@@ -315,9 +372,26 @@ const filled = { folder: false, repo: false };
 
 /** The bot's repository goes into its field, unless the user typed another one there. */
 function fillRepo(remote) {
-    if (el.editorRepo.value.trim() && !filled.repo) return;
+    if (el.editorRepo.value.trim() && !filled.repo) { syncRepoLock(); return; }
     el.editorRepo.value = remote;
     filled.repo = Boolean(remote);
+    syncRepoLock();
+}
+
+/**
+ * The folder of the bot, on its own machine, is a repository already: the address in the field is that folder's origin.
+ * Nothing here can change it (a cleared field would not unlink anything, the address would be back on the next
+ * opening), so the field only shows it, with a note where it is changed. Editable are the cases where the address is
+ * used: a new bot, a move, another folder or machine than the bot's own, a folder without a repository.
+ */
+function syncRepoLock() {
+    const b = state.editorBot;
+    const machine = el.editorMachine.value;
+    const locked = Boolean(b) && !moving && machine === homeOf(b) && el.editorFolder.value.trim() === b.folder
+        && Boolean(state.editorRemote) && el.editorRepo.value.trim() === state.editorRemote;
+    el.editorRepo.readOnly = locked;
+    el.editorRepoHint.hidden = !locked;
+    el.editorRepoHint.textContent = locked ? t('editor.repoFromFolder', { machine: upper(machine) }) : '';
 }
 
 /** Asks the machine about the folder shortly after typing stops, not only when the field is left. */
@@ -326,6 +400,7 @@ let folderTimer = null;
 /** The folder field typed in: an address there belongs into the repository field. */
 export function folderTyped() {
     filled.folder = false;
+    syncRepoLock();
     clearTimeout(folderTimer);
     const v = el.editorFolder.value.trim();
     if (!v && !state.editorBot) hideRepoBots();
@@ -476,6 +551,7 @@ function offerRemote() {
 }
 
 export function machineChanged() {
+    syncRepoLock();
     folderHint();
     // A new bot's repos are those of the folder on the machine now chosen
     if (!state.editorBot && repoBots.asked) { hideRepoBots(); folderAsked = ''; folderChanged(); }
@@ -599,6 +675,7 @@ export function chooseFolder() {
     el.editorFolder.value = picker.folder;
     queueMicrotask(() => editorChanged());
     filled.folder = false;
+    syncRepoLock();
     closeDialog(el.folderPicker);
     folderChanged();
 }
@@ -652,8 +729,8 @@ function saveBot(folder, to) {
     setSaving(false);
     if (autosaving) {
         autosaving = false;
-        el.editorSaved.textContent = t('editor.saved');
-        el.editorSaved.classList.add('done');
+        el.editorError.hidden = true;
+        savedLine('saved');
         return;
     }
     closeDialog(el.editor);
@@ -668,6 +745,28 @@ let autoTimer = null;
 const AUTOSAVE_MS = 800;
 const AT_LEAVING = new Set(['editor-folder', 'editor-repo', 'editor-machine']);
 
+/** The check mark before "Saved" (an icon, no emoji). */
+const SAVED_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+let savedTimer = null;
+
+/**
+ * The line that tells what became of a change: 'saving', 'saved' (fades after two seconds), 'failed' (stays until a
+ * save works) or '' for nothing. The text stays in the line while it fades, so a screen reader hears it once.
+ */
+function savedLine(kind) {
+    clearTimeout(savedTimer);
+    const line = el.editorSaved;
+    line.className = `hint editor-saved${kind ? ' ' + kind : ''}`;
+    line.dataset.state = kind;
+    line.textContent = kind ? t({ saving: 'editor.saving', saved: 'editor.saved', failed: 'editor.notSaved' }[kind]) : '';
+    if (kind !== 'saved') return;
+    line.insertAdjacentHTML('afterbegin', SAVED_ICON);
+    savedTimer = setTimeout(() => {
+        line.classList.add('fading');
+        savedTimer = setTimeout(() => savedLine(''), 400);
+    }, 2000);
+}
+
 /** A field of the editor changed (input, change), or a picture or a suggestion was taken (no event). */
 export function editorChanged(ev) {
     const b = state.editorBot;
@@ -678,8 +777,7 @@ export function editorChanged(ev) {
     const target = /** @type {HTMLInputElement | null} */ (ev && ev.target);
     if (ev && ev.type === 'input' && target && (target.tagName === 'SELECT' || target.type === 'checkbox' || target.type === 'radio')) return;
     clearTimeout(autoTimer);
-    el.editorSaved.textContent = t('editor.saving');
-    el.editorSaved.classList.remove('done');
+    savedLine('saving');
     autoTimer = setTimeout(autosave, ev && ev.type === 'input' ? AUTOSAVE_MS : 0);
 }
 
@@ -693,13 +791,13 @@ let savedSnapshot = '';
 function autosave() {
     autoTimer = null;
     if (el.editor.hidden || !state.editorBot || !el.editorName.value.trim() || (!el.editorFolder.value.trim() && !el.editorRepo.value.trim())) {
-        el.editorSaved.textContent = '';
+        savedLine('');
         return;
     }
     const now = editorSnapshot();
     if (now === savedSnapshot) {
-        el.editorSaved.textContent = t('editor.saved');
-        el.editorSaved.classList.add('done');
+        // a folder check or a clone of this very change is still under way: it says itself how it ended
+        if (!saving && !cloning) savedLine('saved');
         return;
     }
     savedSnapshot = now;
@@ -712,7 +810,7 @@ export function flushEditor() {
     if (!autoTimer) return;
     clearTimeout(autoTimer);
     autoTimer = null;
-    if (el.editorSaved.textContent === t('editor.saving')) autosave();
+    if (el.editorSaved.dataset.state === 'saving') autosave();
 }
 
 /**
@@ -814,6 +912,7 @@ export function receiveFolderChecked(f) {
         if (!el.editor.hidden && el.editorMachine.value === homeOf(state.editorBot)) fillRepo(f.remote);
         offerRemote();
     }
+    syncRepoLock();
     if (!saving || f.asked !== saving.asked) {
         // A folder typed in: its repository goes into the other field
         if (!el.editor.hidden && f.ok && f.asked === el.editorFolder.value.trim() && !filled.folder) fillRepo(f.remote || '');
@@ -1073,9 +1172,11 @@ function splitFolderRefusal(text) {
 /** @param {string} text @param {{ folder: string, roots: string[] }} [refused] from the backend's answer */
 /** An error of the editor; a change saved by itself is not saved then. */
 function showEditorError(text, refused) {
+    // A save that did not go through stays red until the next one works; other errors (a suggestion, a picture) leave
+    // the line alone, so a change still waiting for its pause is still saved on closing (flushEditor)
+    if (autosaving) savedLine('failed');
     autosaving = false;
     savedSnapshot = '';
-    el.editorSaved.textContent = '';
     showEditorErrorShown(text, refused);
 }
 
@@ -1149,8 +1250,11 @@ export function openInfo(chatId) {
     el.infoRole.textContent = b.role || '';
     el.infoFacts.innerHTML = '';
     const fact = (k, v) => { el.infoFacts.append(node('dt', '', k), node('dd', '', v)); };
-    fact(t('info.folder'), b.folder);
-    fact(t('info.approvals'), APPROVAL_LABELS[b.approval] ? t(APPROVAL_LABELS[b.approval]) : b.approval);
+    // folder and approvals are fields of the settings below; a bot of a setup has none, its page names them here
+    if (b.managed) {
+        fact(t('info.folder'), b.folder);
+        fact(t('info.approvals'), APPROVAL_LABELS[b.approval] ? t(APPROVAL_LABELS[b.approval]) : b.approval);
+    }
     state.infoKnowledge = null;
     renderKnowledge();
     el.infoSkills.textContent = t('common.loading');
@@ -1204,7 +1308,11 @@ function markChangesButtons() {
 function embedBotSettings(b) {
     const managed = Boolean(b.managed);
     el.infoSettingsTitle.hidden = el.infoEdit.hidden = managed;
-    if (managed) return;
+    if (managed) {
+        // the head of the page does not keep what became of the last bot's change
+        if (editorInline()) { savedLine(''); el.editorError.hidden = true; }
+        return;
+    }
     const busy = editorInline() && !el.editor.hidden && state.editorBot?.id === b.id && (Boolean(autoTimer) || el.editor.contains(document.activeElement));
     if (!busy) openEditor(b, undefined, true);
 }
@@ -1226,9 +1334,9 @@ export function openBotSettings(chatId) {
 
 /** Brings the settings block of the bot's page to the top, below the page's head that stays in view. */
 export function scrollToSettings() {
-    const panel = /** @type {HTMLElement} */ (el.infoSettingsTitle.closest('.panel'));
+    const panel = /** @type {HTMLElement} */ (el.infoEdit.closest('.panel'));
     const head = /** @type {HTMLElement | null} */ (panel?.querySelector('.panel-top'));
-    if (panel) panel.scrollTop += el.infoSettingsTitle.getBoundingClientRect().top - panel.getBoundingClientRect().top - (head ? head.offsetHeight : 0);
+    if (panel) panel.scrollTop += el.infoEdit.getBoundingClientRect().top - panel.getBoundingClientRect().top - (head ? head.offsetHeight : 0);
 }
 
 /** A dialog of the editor (a new bot, a move) closed while the bot's page is open: the settings go back onto it. */

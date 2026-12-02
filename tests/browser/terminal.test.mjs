@@ -12,7 +12,7 @@ export default async function ({ start, check }) {
     await p.setViewportSize({ width: 1440, height: 900 });
     await h.openChat('Skool');
     await h.wait(200);
-    await p.click('.pane:not([hidden]) [data-el=chat-settings]');
+    await p.$eval('.pane:not([hidden]) [data-el=chat-settings]', (b) => b.click());
     await h.wait(200);
     const tabs = await p.$$eval('#side-tabs [data-side]:not([hidden])', (n) => n.map((b) => b.dataset.side));
     check('the tab "Terminal" stands between the open changes and the bot', tabs.join().includes('changes,terminal,info'), tabs);

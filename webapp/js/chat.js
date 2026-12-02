@@ -1,17 +1,17 @@
 /* OpenFolk web app: open a chat in a pane, header, status line. */
 import { renderTodoBar, renderTodoButton } from './todos.js';
 import { missionsBack } from './missions.js';
-import { t, tn } from './i18n.js';
-import { $, el, node, state, closest } from './core.js';
+import { t } from './i18n.js';
+import { $, el, node, state, closest, TAB_ORDER_KEY, storage } from './core.js';
 import { activePane, closeSettings, layoutPanes, paneFor, panes, savePanes, setActivePane } from './panes.js';
-import { bot, conversationTitle, fillAvatar, group, isConversation, isGroup, isPerson, modelOf, modelsOfChat, person, responsibleMachine, send, senderName, upper } from './e2e.js';
+import { bot, conversationTitle, fillAvatar, group, isConversation, isGroup, isPerson, modelOf, modelsOfChat, person, responsibleMachine, send, senderName, upper, clockTime } from './e2e.js';
 import { backgroundOf, backgroundText, chatStatus, closeChatSearch, latest, renderChatList, revealInList } from './list.js';
 import { renderMembers } from './machines.js';
 import { closeMention, isUnread, markSeen, renderHistory, renderReadDots, renderPinned, setReply } from './chat-features.js';
 import { rec, renderUploads, stopRecording } from './voice.js';
-import { closeGitPage, contextGauge, gitOpenOf, gitPageFromChat, machineHosts, modelDisplay, renderInfoChat, tokensShort } from './menus.js';
+import { closeGitPage, contextGauge, gitPageFromChat, machineHosts, modelDisplay, renderInfoChat, tokensShort, gitCountOf, gitCountLabel } from './menus.js';
 import { allChats, conversationsOf, isBlocked } from './connection.js';
-import { draftOf, loadDraft, saveDraft } from './queue.js';
+import { composerButtons, draftOf, loadDraft, saveDraft } from './queue.js';
 import { hasPending } from './outbox.js';
 import { confirmDialog } from './dialogs.js';
 import { filesOpenFor, leaveFilePage } from './files.js';
@@ -317,13 +317,14 @@ export function swipeBack(area, o) {
  * @param {import('./panes.js').Pane} p
  */
 /** A new conversation asked of the machine: its tab shows at once, until conversation_created opens it. */
-const creating = { botId: '', timer: /** @type {any} */ (null) };
+const creating = { botId: '', known: /** @type {string[]} */ ([]), timer: /** @type {any} */ (null) };
 
 /** Starts a new conversation with the bot: the tab "New conversation …" right away, the machine makes it. */
 export function startConversation(b) {
     if (!b) return;
     send({ type: 'conversation_new', botId: b.id }, responsibleMachine(b) || undefined);
     creating.botId = b.id;
+    creating.known = conversationsOf(b);
     clearTimeout(creating.timer);
     // a machine that does not answer: the waiting tab goes again
     creating.timer = setTimeout(conversationCreated, 15000);
@@ -339,6 +340,19 @@ export function conversationCreated() {
 }
 
 /**
+ * The bot list came: a chat of the bot being asked for that was not there before is the new one. It opens at once in
+ * place of the waiting tab; conversation_created, which the machine sends after sharing it with the other machines,
+ * would otherwise leave both tabs side by side until it comes (wish of the user, 2026-12-01).
+ */
+export function openCreatedChat() {
+    const b = creating.botId ? bot(creating.botId) : null;
+    const made = b ? conversationsOf(b).find((cid) => !creating.known.includes(cid)) : null;
+    if (!made) return;
+    conversationCreated();
+    openChat(made);
+}
+
+/**
  * A bot's open further chats in the order of the list: working or waiting first, then finished with something unread,
  * then the rest, each newest message first (the tabs above the chat and the panel "Chats" of the column).
  */
@@ -349,6 +363,84 @@ export function orderedChats(b) {
     };
     return conversationsOf(b).map((cid, i) => ({ cid, i, r: rank(cid), ts: latest(cid) }))
         .sort((x, y) => x.r - y.r || y.ts.localeCompare(x.ts) || x.i - y.i).map((x) => x.cid);
+}
+
+/**
+ * The switch of read and unread that a mouse finds on hover next to a chat's x, in its tab and its row of the list: the
+ * light dot marks it unread, the orange one read (wish of the user, 2026-12-01). @returns {HTMLElement}
+ */
+export function readToggle(chatId, cls) {
+    const unread = isUnread(chatId);
+    const k = node('span', cls + ' read-toggle');
+    k.dataset.read = chatId;
+    k.setAttribute('role', 'button');
+    k.title = t(unread ? 'list.markRead' : 'list.markUnread');
+    k.setAttribute('aria-label', k.title);
+    k.appendChild(node('i', 'dot ' + (unread ? 'new' : 'read')));
+    return k;
+}
+
+/** A mouse: the tabs can be dragged (a finger keeps its long press for renaming). */
+const FINE = window.matchMedia('(pointer: fine)');
+const TAB_DRAG = 'application/x-openfolk-tab';
+
+function loadTabOrder() {
+    try {
+        const o = JSON.parse(storage.get(TAB_ORDER_KEY) || '{}');
+        return o && typeof o === 'object' ? o : {};
+    } catch {
+        return {};
+    }
+}
+
+/**
+ * The order of a bot's further chats in its tabs: the one the user dragged them into on this device (wish of the user,
+ * 2026-12-01), chats that came later behind them; never dragged, the order of the list (orderedChats).
+ */
+function tabOrder(b) {
+    const chosen = loadTabOrder()[b.id];
+    const auto = orderedChats(b);
+    if (!Array.isArray(chosen) || !chosen.length) return auto;
+    const kept = chosen.filter((cid) => auto.includes(cid));
+    return [...kept, ...auto.filter((cid) => !kept.includes(cid))];
+}
+
+/** start.js: dragging a tab of a further chat onto another one puts it before or after that one. */
+export function setupTabDrag() {
+    let dragged = '';
+    const target = (ev) => /** @type {HTMLElement | null} */ (ev.target instanceof Element ? ev.target.closest('.conv-tab[data-chat]') : null);
+    const after = (ev, k) => { const r = k.getBoundingClientRect(); return ev.clientX > r.left + r.width / 2; };
+    const clear = () => { for (const k of document.querySelectorAll('.conv-tab.drop-before, .conv-tab.drop-after')) k.classList.remove('drop-before', 'drop-after'); };
+    el.panes.addEventListener('dragstart', (ev) => {
+        const k = target(ev);
+        if (!k || !k.draggable) return;
+        dragged = k.dataset.chat || '';
+        ev.dataTransfer?.setData(TAB_DRAG, dragged);
+        if (ev.dataTransfer) ev.dataTransfer.effectAllowed = 'move';
+    });
+    el.panes.addEventListener('dragover', (ev) => {
+        const k = target(ev);
+        if (!dragged || !k || !k.draggable || k.dataset.chat === dragged || bot(k.dataset.chat || '')?.id !== bot(dragged)?.id) return;
+        ev.preventDefault();
+        clear();
+        k.classList.add(after(ev, k) ? 'drop-after' : 'drop-before');
+    });
+    el.panes.addEventListener('dragleave', (ev) => { if (target(ev)) clear(); });
+    el.panes.addEventListener('drop', (ev) => {
+        const k = target(ev);
+        const b = dragged ? bot(dragged) : null;
+        if (!k || !b || !k.classList.contains('drop-before') && !k.classList.contains('drop-after')) { clear(); return; }
+        ev.preventDefault();
+        const order = tabOrder(b).filter((cid) => cid !== dragged);
+        const at = order.indexOf(k.dataset.chat || '') + (k.classList.contains('drop-after') ? 1 : 0);
+        order.splice(at, 0, dragged);
+        const all = loadTabOrder();
+        all[b.id] = order;
+        storage.set(TAB_ORDER_KEY, JSON.stringify(all));
+        clear();
+        for (const p of panes) if (p.chatId && bot(p.chatId)?.id === b.id) renderConversationTabs(p);
+    });
+    el.panes.addEventListener('dragend', () => { dragged = ''; clear(); });
 }
 
 /** Whether a new chat of this bot was asked for and is not made yet. */
@@ -368,7 +460,7 @@ export function renderConversationTabs(p) {
         p.el.convTabs.replaceChildren();
         return;
     }
-    const tabs = [b.id, ...orderedChats(b)].map((cid) => {
+    const tabs = [b.id, ...tabOrder(b)].map((cid) => {
         const on = cid === id && !waiting;
         // the name in an element of its own: the tab has a fixed width, a long name is cut there
         const k = node('button', 'conv-tab' + (on ? ' on' : ''));
@@ -378,10 +470,20 @@ export function renderConversationTabs(p) {
         k.dataset.chat = cid;
         k.setAttribute('role', 'tab');
         k.setAttribute('aria-selected', String(on));
+        // one dot at the top right of the name (wish of the user, 2026-12-02: never several): working or waiting where the
+        // tab is not open, else unread, else (with a mouse, on hover) the light dot of a read chat; a click switches read
+        // and unread
         const st = chatStatus(cid).state;
-        if (cid !== id && (st === 'thinking' || st === 'waiting' || backgroundOf(cid).length)) k.appendChild(node('i', 'dot ' + (st === 'waiting' ? 'waiting' : 'thinking')));
-        else if (cid !== id && isUnread(cid)) k.appendChild(node('i', 'dot new'));
-        // a conversation closes with its x (it goes to the archive, from where it comes back); the main chat stays
+        const busy = cid !== id && (st === 'thinking' || st === 'waiting' || backgroundOf(cid).length);
+        const dot = readToggle(cid, 'conv-dot');
+        if (busy) /** @type {HTMLElement} */ (dot.firstElementChild).className = 'dot ' + (st === 'waiting' ? 'waiting' : 'thinking');
+        dot.classList.toggle('quiet', !busy && !isUnread(cid));
+        k.firstElementChild?.after(dot);
+        // a further chat moves with the mouse; the main chat stays first
+        if (cid !== b.id && FINE.matches) k.draggable = true;
+        // with a mouse, on hover: the x that closes a conversation (it goes to the archive, from where it comes back); the
+        // main chat stays
+        const tools = node('span', 'conv-tools');
         if (cid !== b.id) {
             const x = node('span', 'conv-close');
             x.dataset.close = cid;
@@ -389,8 +491,9 @@ export function renderConversationTabs(p) {
             x.title = t('conversation.close');
             x.setAttribute('aria-label', t('conversation.close'));
             x.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg>';
-            k.appendChild(x);
+            tools.appendChild(x);
         }
+        if (tools.firstChild) k.appendChild(tools);
         return k;
     });
     // asked for, not made yet: a tab of its own right away, marked as the open one
@@ -413,6 +516,20 @@ export function renderConversationTabs(p) {
     p.el.convTabs.replaceChildren(...tabs, add);
     const on = /** @type {HTMLElement | null} */ (p.el.convTabs.querySelector('.on'));
     if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+
+/** What a bot did last in a chat, kept for the line under its name once it is done (wish of the user, 2026-12-01). */
+const lastActivity = new Map();
+
+/**
+ * The line under a bot's name when it does nothing: done, when, and the last thing it did where this device saw it
+ * working; nothing in a chat without a message yet.
+ */
+function doneLine(chatId) {
+    const ts = state.lastTs[chatId];
+    if (!ts) return '';
+    const what = lastActivity.get(chatId);
+    return what ? t('chat.doneLast', { time: clockTime(ts), what }) : t('chat.done', { time: clockTime(ts) });
 }
 
 export function renderChatHeader(p) {
@@ -439,10 +556,11 @@ export function renderChatHeader(p) {
     // free for what the bot is doing; the bar with its share where the model's window is known, else the figure
     const gauge = b ? contextGauge(id) || (state.context[id] ? node('span', 'context-figure', t('chat.context', { tokens: tokensShort(state.context[id]) })) : null) : null;
     if (gauge) p.el.chatName.appendChild(gauge);
+    if (st === 'thinking' && activity) lastActivity.set(id, activity);
     p.el.chatSub.textContent = st === 'waiting' ? t('status.waitingForYou')
         : st === 'thinking' ? activity
             : behind.length ? backgroundText(behind)
-            : g ? g.members.map((m) => senderName(m)).join(', ') : '';
+            : g ? g.members.map((m) => senderName(m)).join(', ') : doneLine(id);
     p.el.chatSub.classList.remove('with-gauge');
     p.el.chatSettings.hidden = false;
     p.el.chatSettings.title = p.el.chatSettings.ariaLabel = t(g ? 'header.groupSettings' : 'header.botSettings');
@@ -456,17 +574,17 @@ export function renderChatHeader(p) {
     p.el.chatMachine.hidden = !b || machineHosts(b).length < 2;
     if (!p.el.chatMachine.hidden) p.el.chatMachine.textContent = upper(b.machine || responsibleMachine(b) || '');
     // open changes of the bot's repos: always the icon for a bot, their number as a badge like the tasks'
-    const git = b ? gitOpenOf(b) : [];
+    const git = b ? gitCountOf(b) : { count: 0, files: 0, restart: false, repos: 0 };
     p.el.chatGit.hidden = !b;
     const gitBadge = /** @type {HTMLElement} */ (p.el.chatGit.querySelector('.badge'));
-    gitBadge.textContent = String(git.length);
-    gitBadge.hidden = !git.length;
-    p.el.chatGit.title = git.length ? tn('git.reposWithChanges', git.length) : t('git.openChanges');
+    gitBadge.textContent = String(git.count);
+    gitBadge.hidden = !git.count;
+    p.el.chatGit.title = gitCountLabel(git);
     p.el.chatGit.setAttribute('aria-label', p.el.chatGit.title);
     p.el.chatGit.setAttribute('aria-pressed', String(Boolean(b) && !el.changes.hidden && state.changesBot === b.id));
     renderSideButton(p);
     p.el.btnStop.hidden = st !== 'thinking' && st !== 'waiting';
-    p.el.text.placeholder = g ? t('composer.placeholderGroup') : t('composer.placeholder');
+    setPlaceholder(p, g ? t('composer.placeholderGroup') : t('composer.placeholder'));
     renderSleepHint(p);
     updateSendAllowed();
     renderWorking();
@@ -485,9 +603,15 @@ function renderPersonHeader(p) {
     p.el.chatFiles.hidden = true;
     p.el.btnStop.hidden = true;
     p.el.btnStopTasks.hidden = true;
-    p.el.text.placeholder = t(isBlocked(p.chatId) ? 'people.blockedPlaceholder' : 'people.placeholder', { name: who.name });
+    setPlaceholder(p, t(isBlocked(p.chatId) ? 'people.blockedPlaceholder' : 'people.placeholder', { name: who.name }));
     renderSleepHint(p);
     updateSendAllowed();
+}
+
+/** The box's own placeholder; Claude's guess for the next message stands there instead while it has one (queue.js). */
+function setPlaceholder(p, text) {
+    p.el.text.dataset.plain = text;
+    composerButtons(p);
 }
 
 /**

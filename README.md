@@ -140,7 +140,10 @@ phone with a QR code. Everything else is in [Getting started](#getting-started).
   mouse a bot or team chat is dragged onto a section's heading (onto "No section" to take it out), and a section onto
   another to take its place; the order syncs like the sections. Running bots and unread answers sit at the top of the
   list meanwhile, whatever section they are in, unless the section keeps its bots ("Keep its bots in the section" in
-  its menu); sections sync like bots. Asked to, a bot sorts the list itself with `set_folder` (bots and team chats by
+  its menu); sections sync like bots. The switch in the row below the search ("Sections" / "Chats") lists every
+  chat on its own by its last action instead, without any heading: a bot's further chats as rows with its picture, the
+  section after the role; "Unread" next to it shows only the chats with something unread, in either order. Each device
+  keeps both. Asked to, a bot sorts the list itself with `set_folder` (bots and team chats by
   id or name, a new section is created) and shows it with `list_folders`; its chat says what it moved.
 - **Bot to bot.** With `message_bot`, `list_bots` and `list_conversations` a bot gives another bot a job, or a
   specific chat (also another one of its own, say from brainstorming to coding), also on another machine.
@@ -256,9 +259,10 @@ phone with a QR code. Everything else is in [Getting started](#getting-started).
   files by name; a hit opens the chat at the message. Further keys: Ctrl+N new bot, Ctrl+Shift+N new group, Ctrl+F
   search in the chat, Ctrl+1 to 9 the n-th chat of the list, Alt+Up/Down the previous or next one, Ctrl+[ and Ctrl+]
   back and forward through the chats opened, Ctrl+I the input field, Ctrl+Enter send from anywhere, Ctrl+B hide the
-  list, Ctrl+, the settings, Ctrl+/ the overview of all keys. A browser tab keeps Ctrl+N, Ctrl+Shift+N and Ctrl+1 to 9
-  for itself; the desktop app has them all and lists them in its menu "Go". On the phone the search above the list
-  has chips instead: messages, bots, files, routines; messages there too from the last four weeks first, newest first.
+  list, Ctrl+, the settings, Ctrl+/ the overview of all keys; Settings › Keyboard shortcuts gives any command a key of your own, also the microphone, reading aloud, stopping the bot and the tabs of the chat menu. A browser tab keeps Ctrl+N, Ctrl+Shift+N and Ctrl+1 to 9
+  for itself; the desktop app has them all and lists them in its menu "Go". The search above the list does the
+  same on every screen: one field finds agents, messages, files and routines at once, grouped by kind with the agents
+  first; messages there too from the last four weeks first, newest first.
 - **Tabs.** Floating at the bottom of the list: Bots, Repos (open changes of all bots, with a badge), Missions (with
   the number of decisions waiting for you), Status
   (the machines with their bots, engines and backend, waking and shutting down, the plans' quota with the 5-hour and weekly windows, a separate one for Fable, and when
@@ -273,7 +277,8 @@ phone with a QR code. Everything else is in [Getting started](#getting-started).
   It never merges, rebases or resets, and leaves a repo alone while a bot works in it; what it cannot take over shows
   in "Open changes" with the reason. A switch in the settings turns it off.
 - **VS Code and terminal.** Lists sessions you ran in VS Code or with `claude` in the terminal in the bot's
-  folder, follows them live and branches them into a chat. "Machine sessions" in the "+" menu lists them
+  folder (the last section of the panel "Chats" in the chat menu, with "All and handover" to their page), follows them
+  live and branches them into a chat. "Machine sessions" in the "+" menu lists them
   for every folder of each awake machine, newest first; "Continue here" there takes the bot whose folder holds the
   session. Codex threads from its VS Code extension and CLI are listed too; continuing one runs the chat on
   Codex and needs the ChatGPT sign-in (with an API key the bots keep their threads apart). Cursor, Copilot,
@@ -307,8 +312,9 @@ phone with a QR code. Everything else is in [Getting started](#getting-started).
   what happens after wake routines, automatic sign-in, "Open in the IDE / in a terminal", the speech model. A browser
   only learns whether a key is stored; keys travel to the other machines only end-to-end encrypted. What runs
   commands or draws a security line (scripts, commands, allowed folders) stays in the `.env`. "About" at the end lists
-  the desktop app's version, the web app's protocol version and, per connected backend, its protocol version and start;
-  software versions of backend and relay do not reach the app.
+  the desktop app's version, the web app's protocol version, the relay's version and address and, per connected
+  backend, its version, protocol version and start. When the relay is older than the app or a backend, the status page
+  says so above the machines.
 
 ## Layout
 
@@ -387,7 +393,7 @@ their first start, sign in to Claude Code when the app asks, and that is all (`d
 the [releases](https://github.com/OpenFolk/OpenFolk/releases) (direct links [above](#openfolk)) and update themselves
 from there. Their first update check
 of a day is counted anonymously on openfolk.app (a daily total per system and version, no IP, no identifier, public at
-[openfolk.app/update/stats.json](https://openfolk.app/update/stats.json)); the app's menu switches that off. From source:
+[openfolk.app/update/stats.json](https://openfolk.app/update/stats.json)); "Privacy" in the settings switches that off. From source:
 
 ```sh
 git clone https://github.com/OpenFolk/OpenFolk.git openfolk

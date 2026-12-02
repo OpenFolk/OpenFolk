@@ -95,6 +95,10 @@ the terminal. The chat tells you that this happened.
 If the message is meant for later, "Afterwards" next to the input field queues it behind the running job. This works
 for bots on Claude; the other AI providers queue every message until the job is done.
 
+When a bot on Claude has answered you, the empty input field often shows a greyed guess at your next message, as in
+Claude Code in VS Code. Tab on a keyboard or the arrow in the field puts it into the field, where you can change it
+before sending; typing something else makes it disappear.
+
 ## 8. Activity
 
 A bot's chat shows what the bot is doing, not just what it says. Every step, a file it reads, a command it runs, a
@@ -311,7 +315,8 @@ files, and a hit opens the chat at that message.
 For everything you do often there is a key: new bot, search in the chat, jump to the n-th chat, back and forward
 through the chats you opened, send from anywhere. Ctrl+/ shows them all.
 
-On the phone the search above the list does the same with filters for messages, bots, files and routines.
+The search above the list does the same on every screen: one field finds agents, messages, files and routines at
+once, grouped by kind, the agents first.
 
 ## 26. Open changes
 
@@ -529,3 +534,8 @@ it runs while it is fetched or installed. Routines come paused, tool servers onl
 into your vault for this bot alone, and a package from a source none of your bots uses asks before every change.
 
 A newer version shows at the bot with what it changes; it is taken over only when you say so.
+
+Above the address field the page lists the catalog of checked agents: agents of OpenFolk, each looked at in the exact
+version that is installed. A tap shows the same preview, marked "Checked"; should the version in the repository have
+changed since, it is refused instead of installed. A package by an address of your own is marked "Not checked". The
+catalog can be switched off in the settings.

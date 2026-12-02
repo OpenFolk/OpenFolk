@@ -5,6 +5,77 @@ dieselben.
 
 ## [Unreleased]
 
+### Neu
+- Vorschlag für die nächste Nachricht, wie in den Claude-Code-Plugins: Nach einer Runde, die du angestoßen hast, sagt
+  ein Bot mit Claude deine nächste Nachricht voraus, und das leere Eingabefeld zeigt sie grau; Tab oder der Pfeil im
+  Feld übernimmt sie, zum Ändern oder Senden. Nicht für Routinen, Aufträge anderer Bots, Teamchats und die anderen
+  Engines. Neuer Frame `suggestion` und das optionale Feld `suggestion` von `history`.
+- Katalog geprüfter Agenten in der App: „Aus Paket installieren“ listet die Agenten des Katalogs über dem Adressfeld;
+  ein Tipp zeigt die Vorschau genau der geprüften Version, markiert „Geprüft“, ein Paket über eine eigene Adresse
+  „Nicht geprüft“. Der offizielle Katalog auf openfolk.app ist standardmäßig an (`CATALOG_URL` nennt einen anderen,
+  `off` keinen) und lässt sich unter Einstellungen › Bots für alle Rechner des Kontos abschalten (neue gemeinsame
+  Einstellung `catalog`).
+- Katalog geprüfter Agenten, Teil im Backend: `CATALOG_URL` nennt eine `catalog.json` (Schema 1: Id, Repository, Tag
+  und Commit, Name, Rolle, Kurztext, Herausgeber, Lizenz, Engines); der Frame `catalog` listet ihre Agenten, und
+  `package_preview` mit `catalogId` installiert genau den geprüften Commit und lehnt einen Tag ab, der inzwischen woanders
+  hinzeigt. Die Vorschau eines solchen Pakets trägt `curated`. Der Teil in der App folgt.
+- Tastenkürzel frei belegbar: Einstellungen › Tastenkürzel listet jeden Befehl, ein Tipp auf die Taste nimmt eine neue
+  Kombination auf (Esc bricht ab, Rücktaste entfernt sie), eine schon vergebene wandert mit Hinweis um, Strg+C/V/Z,
+  Zoom und Schließen bleiben dem System. Gilt pro Gerät; die bisherigen Kürzel bleiben vorbelegt. Neu und zunächst
+  ohne Taste: Mikrofon (an, beim zweiten Druck senden oder Diktat einfügen), Aufnahme verwerfen, Sprachdialog, Datei
+  anhängen, Später senden, Bot anhalten, letzte Antwort vorlesen, automatisch vorlesen, neuer Chat, Chat schließen,
+  ungelesen, ans Ende, Status, Meldungen und die Tabs des Chat-Menüs. Die Übersicht (Strg+/) zeigt die eigene
+  Belegung und führt mit „Ändern“ in die Einstellungen, das Menü „Gehe zu“ der Desktop-App ebenso.
+
+- Die Version des Relays auf der Status-Seite neben seiner Adresse und in Einstellungen › Über. Ist das Relay älter als
+  die App oder ein verbundenes Backend (nur Major.Minor), sagt es eine Zeile auf der Status-Seite, und der Status-Tab
+  bekommt ein „!“. Das Relay nennt sie in `relay_hello` (neues optionales Feld `version`), die Backends reichen sie als
+  `relayVersion` in `backend_status` weiter; ein Relay vor 1.1.0 nennt keine und erscheint als „unbekannt (älter als
+  1.1.0)“ (#76 von @SvenvanB, behebt #69).
+- Desktop-App: Das Update zeigt, was es tut. „Jetzt neu starten“ öffnet ein kleines Fenster „OpenFolk {version} wird
+  installiert …“, solange das Backend endet, und der Windows-Installer läuft danach mit eigenem Fortschrittsfenster
+  statt still. Der Fortschritt des Downloads steht in Einstellungen › Über, auf der Taskleistenschaltfläche (unter
+  macOS im Dock) und im Dialog von „Nach Updates suchen“ (#77 von @SvenvanB, behebt #68).
+
+### Geändert
+- Demo-Konten der Store-Prüfer (`DEMO_ACCOUNTS`) nutzen für Claude den API-Schlüssel des Hauptkontos des Backends,
+  sobald dieses Claude auf den Schlüssel gestellt hat. Der Demo-Bot hängt damit nicht mehr an einem ablaufenden
+  Claude-Login, und die Karte „Bei einem KI-Anbieter anmelden“ verschwindet für die Prüfer. Alle anderen Konten nutzen
+  die Schlüssel des Eigentümers weiterhin nie. Damit die Prüfer diesen Schlüssel nicht leeren, läuft ein Demo-Konto
+  immer auf Haiku, egal worauf seine Bots stehen, und startet höchstens `DEMO_DAILY_MESSAGES` Durchgänge am Tag
+  (Vorgabe 50, `0` = keine Grenze); danach sagt sein Chat „Demo-Limit für heute erreicht“, statt einen zu starten.
+- `npm run desktop:fresh` startet die installierte Windows-App mit leerem Profil, um die Einrichtung wie nach einer
+  Neuinstallation zu testen; das geht auch aus dem Terminal-Tab von OpenFolk, die echte App und ihr Profil bleiben
+  unberührt.
+- Desktop-App unter Windows und Linux: „Später“ im Dialog „Update bereit“ heißt: nicht jetzt. Beim Beenden wird das
+  Update nicht mehr installiert, es kommt also keine überraschende Administrator-Abfrage; die App fragt beim nächsten
+  Start erneut. Das ändert #58. Unter macOS installiert sich das Update weiter beim Beenden, das braucht Squirrel.Mac
+  für „Jetzt neu starten“ (ohne Abfrage). Der Dialog kommt nach vorn, sagt unter Windows, dass die Administrator-Abfrage
+  hinter anderen Fenstern erscheinen kann, und das Warten auf einen arbeitenden Bot nach „Jetzt neu starten“ lässt sich
+  abbrechen (#77 von @SvenvanB, behebt #68).
+- Einstellungen eines Bots auf seiner Seite: „Gespeichert“ steht jetzt im Kopf der Seite, der beim Scrollen sichtbar
+  bleibt, grün mit Häkchen neben dem Namen des Bots und nach zwei Sekunden wieder weg. Eine Speicherung, die nicht
+  geklappt hat, zeigt dort „Nicht gespeichert“ in Rot mit dem Grund unter dem Kopf, bis die nächste klappt; vorher
+  standen beide am Ende der Einstellungen, außer Sicht. Neuer Bot und Umzugsdialog behalten beides über ihren Knöpfen
+  (#78 von @SvenvanB).
+
+### Behoben
+- Einstellungen eines Bots: Das Feld „Repository“ eines Bots, dessen Ordner schon ein Repository ist, zeigt nur noch
+  den origin des Ordners, mit dem Hinweis, dass die Adresse aus dem Ordner gelesen und dort geändert wird. Es sah
+  bearbeitbar aus, aber Leeren und Speichern bewirkte nichts, und beim nächsten Öffnen stand die Adresse wieder da.
+  Bearbeitbar bleibt es, wo die Adresse gebraucht wird: neuer Bot, Umzug, ein anderer Ordner oder Rechner als der des
+  Bots, ein Ordner ohne Repository (#79 von @SvenvanB).
+- Einstellungen eines Bots: Solange eine Speicherung noch ihr Repository klont, steht nicht vorzeitig „Gespeichert“ da.
+- Missionen: Ein Bot, den ein Teammitglied bei der Arbeit für die Mission mit `create_bot` anlegt, kommt ins Team, so
+  wie `mission_add_member` einen anlegt: in den Ordner und den Listenbereich der Mission, erreicht nur das Team und wird
+  von ihm erreicht, nur durch den Supervisor und bis Stufe 2 erst nach Freigabe. Bisher landete er außerhalb der
+  Mission, der Supervisor erreichte ihn nicht, und er durfte allen Bots des Kontos Aufträge geben. In einer Runde für
+  die Mission erreicht ein Mitglied nur das Team, auch eines, das der Nutzer mit „alle Bots“ hinzugefügt hat; in seinen
+  eigenen Chats behält es seine Liste (#81).
+- Missionen: Ein Projektordner, der nur als Name ohne Pfad angegeben ist, entsteht im Ordner für neue Bots (sonst im
+  ersten erlaubten Ordner), wie es der Hinweis sagt, statt im Arbeitsverzeichnis des Backends; im Container lehnte
+  „Als Entwurf speichern“ deshalb mit „Ordner existiert nicht: /app/…“ ab (#80).
+
 ## [1.0.0] - 2026-11-30
 
 ### Lizenz
@@ -175,6 +246,9 @@ dieselben.
   ausgeblendeter Block hat keinen Tab.
 
 ### Geändert
+- Desktop-App: „Einrichtung ändern …“ steht nicht mehr im Tray-Menü; es bleibt unter Datei (auf dem Mac im App-Menü).
+- Desktop-App: „Installation anonym mitzählen“ steht nicht mehr in den Menüs, sondern im Block „Datenschutz“ am Ende
+  der Einstellungen.
 - Das Menü eines Chats in der Liste (lange drücken, Rechtsklick) hat kein „Offene Änderungen“ und kein „Im Chat
   suchen“ mehr: beides sind Knöpfe im Kopf des Chats.
 - Der Windows-Installer ist kleiner (etwa 320 statt 405 MB, installiert 600 statt 950 MB): Von OpenCode kommt nur

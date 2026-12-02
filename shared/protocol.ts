@@ -219,6 +219,27 @@ export interface PackagePreview {
     setup?: string;
     /** Where it would go on this machine. */
     folder: string;
+    /** From the catalog at its checked commit (catalog.ts); missing = a free address, not checked by anyone. */
+    curated?: { catalog: string };
+}
+
+/**
+ * One agent of the catalog (catalog.ts): a package checked at exactly this tag and commit. The app lists these and
+ * installs one through package_preview with `catalogId`; the backend refuses when the tag points elsewhere now.
+ */
+export interface CatalogEntry {
+    id: string;
+    url: string;
+    ref: string;
+    commit: string;
+    name: string;
+    area?: string;
+    role: string;
+    summary: string;
+    category?: string;
+    publisher: { name: string; url?: string };
+    license: string;
+    engines: Engine[];
 }
 
 export interface PackageInstallInput {
@@ -593,6 +614,8 @@ export interface SharedSettings {
     botApproval?: ApprovalPolicy;
     /** Explain mode: every bot says in plain words what it is about to change and why, afterwards what is different (default false). */
     explain?: boolean;
+    /** The official catalog of checked agents in "Install from a package" (default true; catalog.ts). */
+    catalog?: boolean;
     /** The business identity for registrations (REGISTRATION_FIELDS); a mission's own fields go over it. */
     registrationProfile?: Record<string, string>;
     /** Commands saved in the terminal of the column next to the chat, for every bot (at most TERMINAL_COMMANDS_MAX). */
@@ -603,7 +626,7 @@ export interface SharedSettings {
 }
 
 /** What a browser may change of the shared settings. */
-export type SharedSettingsInput = Partial<Pick<SharedSettings, 'language' | 'avatarModel' | 'voiceLanguage' | 'speechTerms' | 'gitAutoPull' | 'pushPreview' | 'readAloud' | 'talkMode' | 'botApproval' | 'explain' | 'registrationProfile' | 'terminalCommands'>>;
+export type SharedSettingsInput = Partial<Pick<SharedSettings, 'language' | 'avatarModel' | 'voiceLanguage' | 'speechTerms' | 'gitAutoPull' | 'pushPreview' | 'readAloud' | 'talkMode' | 'botApproval' | 'explain' | 'catalog' | 'registrationProfile' | 'terminalCommands'>>;
 
 /** How many commands the terminal keeps, and the longest one (also of "terminal_run"). */
 export const TERMINAL_COMMANDS_MAX = 50;
@@ -1165,6 +1188,8 @@ export interface VscodeSession {
     /** Custom title, summary or first message */
     title: string;
     firstPrompt: string;
+    /** The last message of the user or of Claude, cut short, for a preview (missing where unknown, Codex). */
+    last?: string;
     /** Last change (ISO) */
     lastModified: string;
     /** Transcript size in bytes */
@@ -1276,6 +1301,13 @@ export interface UploadInput {
     durationMs?: number;
 }
 
+/** A hit of files_find: the path relative to the bot's folder with '/'. */
+export interface FileHit {
+    path: string;
+    kind: 'dir' | 'file';
+    secret?: boolean;
+}
+
 /** One entry of a bot's folder as the tree shows it (files_listed); size and mtime for files only. */
 export interface FileEntry {
     name: string;
@@ -1342,7 +1374,11 @@ export type ClientFrame =
      * Fetch an agent package (package_previewed) without running anything of it. `token`/`user`: for a private
      * repository; the token stays on the machine for this bot's clone.
      */
-    | { type: 'package_preview'; url: string; ref?: string; token?: string; user?: string }
+    | { type: 'package_preview'; url: string; ref?: string; token?: string; user?: string;
+        /** An entry of the catalog: its address, tag and commit count, `url` and `ref` are ignored. */
+        catalogId?: string }
+    /** The agents of the catalog (catalog_listed); `refresh` skips the cache of an hour. */
+    | { type: 'catalog'; refresh?: boolean }
     /** Install a previewed package (package_installed) */
     | { type: 'package_install'; install: PackageInstallInput }
     /** Drop a previewed package that is not installed */
@@ -1424,6 +1460,8 @@ export type ClientFrame =
     | { type: 'queue_to_conversation'; chatId: string; entryId: string }
     /** Delete a waiting message from the queue (only while the bot has not started it). */
     | { type: 'queue_delete'; chatId: string; entryId: string }
+    /** Put a waiting message into the bot's running turn after all (Claude, the user's own chat); answer an error if not. */
+    | { type: 'queue_fold'; chatId: string; entryId: string }
     /**
      * Like a message of the other person in a person chat or a bot's answer in a bot chat (on), or take the like back;
      * answer "liked" to all browsers. Bot chats: to the bot's machine, which tells the bot with the next message.
@@ -1494,6 +1532,8 @@ export type ClientFrame =
      * the four changing frames answer with a "files_listed" of the folder that changed, to all browsers.
      */
     | { type: 'files_list'; botId: string; path: string }
+    /** Entries of the bot's folder whose name holds every word of `text`, the tree's rules apply; answer "files_found". */
+    | { type: 'files_find'; botId: string; text: string }
     | { type: 'file_read'; botId: string; path: string }
     /** `mtime`: what the app read; differs the file's, the write is refused as a conflict unless `force`. */
     | { type: 'file_write'; botId: string; path: string; text: string; mtime?: number; force?: boolean }
@@ -1850,7 +1890,10 @@ export type AgentFrame =
     | { type: 'background'; botId: string; tasks: BackgroundTask[] }
     /** New context size of a session (botId = session key); 0 after "New session". `max`: the context window, if known. */
     | { type: 'context'; botId: string; tokens: number; max?: number }
-    | { type: 'history'; chatId: string; entries: HistoryEntry[]; live: LiveTurn[] }
+    /** `suggestion`: Claude's guess at the user's next message (see the frame 'suggestion'); missing from older backends. */
+    | { type: 'history'; chatId: string; entries: HistoryEntry[]; live: LiveTurn[]; suggestion?: string }
+    /** Claude's guess at the user's next message in a bot's chat, shown greyed in the empty box; '' = gone. */
+    | { type: 'suggestion'; chatId: string; text: string }
     /** `result` is missing if the entry or tool is unknown. */
     | { type: 'tool_output'; chatId: string; entryId: string; toolId: string; result?: string }
     | { type: 'user'; chatId: string; entry: HistoryEntry }
@@ -1890,7 +1933,9 @@ export type AgentFrame =
         /** Name of the IDE "Open in the IDE" opens (the machine setting); missing when the .env sets its own command or from older backends. */
         ide?: string;
         /** Version of OpenFolk the backend runs (local/package.json); missing = backend before 0.2.1. */
-        version?: string }
+        version?: string;
+        /** Version of the relay this backend is connected to, from its relay_hello; missing = relay before 1.1.0 or backend before it. */
+        relayVersion?: string }
     /**
      * History of a VS Code session: `from` is the index of the first entry; from there the browser replaces its
      * state (everything on open, afterwards only the changed end).
@@ -1946,6 +1991,8 @@ export type AgentFrame =
     /** `credentials`: git refused the clone for want of credentials (a private repository); the app points to the git token. */
     | { type: 'folder_cloned'; url: string; ok: boolean; folder?: string; push?: false; message?: string; refused?: FolderRefusal; credentials?: true }
     /** `errors`: what is wrong with the manifest, one line each; `credentials`: a private repository wants a token. */
+    /** The catalog's agents; `source` names it, missing when this machine has no catalog set (CATALOG_URL). */
+    | { type: 'catalog_listed'; ok: boolean; source?: string; entries?: CatalogEntry[]; message?: string }
     | { type: 'package_previewed'; url: string; ok: boolean; preview?: PackagePreview; message?: string; errors?: string[]; credentials?: true }
     /** `todo`: secrets left empty, now points on the user's list. */
     | { type: 'package_installed'; stagingId: string; ok: boolean; botId?: string; todo?: string[]; message?: string; refused?: FolderRefusal }
@@ -1978,6 +2025,8 @@ export type AgentFrame =
     | { type: 'file'; path: string; name: string; mime: string; data: string }
     /** One level of a bot's folder; `truncated`: how many entries beyond the first 500 were left out. */
     | { type: 'files_listed'; botId: string; path: string; entries: FileEntry[]; truncated?: number }
+    /** The hits of "files_find", shallow ones first; `truncated`: the search stopped at its limit, there may be more. */
+    | { type: 'files_found'; botId: string; text: string; hits: FileHit[]; truncated?: boolean }
     /**
      * A file for the file page: `text` for text files (UTF-8, without BOM; the first MiB when `truncated`), nothing
      * for `binary` (the app shows images and offers downloads through file_get).
@@ -2641,6 +2690,8 @@ export type AgentInbound =
     | { type: 'warning'; code: 'new_device' | 'duplicate_agent'; params: Record<string, string>; account?: string }
     /** First message after connecting: what the relay can do for this backend. Older relays send none. */
     | { type: 'relay_hello'; /** app push channels the relay can deliver to (APNS_* / FCM_* set on the relay) */ pushChannels: NativePushChannel[];
+        /** the version of OpenFolk the relay runs (relay/package.json); missing = relay before 1.1.0 */
+        version?: string;
         /** the accounts there are and the ones deleted (their data goes); missing = relay without accounts, only 'main' */
         accounts?: string[]; deletedAccounts?: string[];
         /** the accounts with name and reach, for person chats; missing = relay from before them */

@@ -228,6 +228,17 @@ function openSessions(): Promise<Set<string>> {
     return ids;
 }
 
+/** The text of the last message, the user's or Claude's, from the end of a transcript ('' if none is in it). */
+export function lastTextFrom(lines: Record<string, unknown>[]): string {
+    for (let i = lines.length - 1; i >= 0; i--) {
+        const r = lines[i];
+        if (r.isSidechain || r.isMeta || (r.type !== 'assistant' && r.type !== 'user')) continue;
+        const text = userText(r).trim();
+        if (text) return text;
+    }
+    return '';
+}
+
 /** Is Claude still working according to the last message (answer or tool open)? */
 export function workingFrom(lines: Record<string, unknown>[]): boolean {
     for (let i = lines.length - 1; i >= 0; i--) {
@@ -314,11 +325,13 @@ function describe(s: SDKSessionInfo, o: string, open: Set<string>): Omit<VscodeS
     const h = origin(file);
     if (!h) return null;
     let working = false;
+    let last = '';
     try {
         const size = fs.statSync(file).size;
         const tail = linesFrom(readBytes(file, Math.max(0, size - TAIL_BYTES), TAIL_BYTES));
         const isOpen = open.has(s.sessionId);
         working = workingFrom(tail) && (isOpen || Date.now() - s.lastModified < WORKING_MAX_MIN * 60_000);
+        last = oneLine(lastTextFrom(tail), 240);
     } catch {
         return null;
     }
@@ -326,6 +339,7 @@ function describe(s: SDKSessionInfo, o: string, open: Set<string>): Omit<VscodeS
         id: s.sessionId,
         title: oneLine(s.customTitle || s.summary || s.firstPrompt || t('vscode.untitled'), 80),
         firstPrompt: oneLine(s.firstPrompt ?? '', 140),
+        ...(last ? { last } : {}),
         lastModified: new Date(s.lastModified).toISOString(),
         size: s.fileSize ?? 0,
         origin: h,

@@ -15,6 +15,7 @@ import { cliEnv, cliSettings, type AuthMode } from './auth.ts';
 import { config } from './config.ts';
 import { claudeOnKey } from './key-fallback.ts';
 import { anthropicKey, engineKey, machineSettings } from './machine-settings.ts';
+import { isDemoAccount } from './demo-limits.ts';
 import { accountPath, currentAccount, ownerAccount } from './store.ts';
 import type { Engine, KeyEngine } from '../../shared/protocol.ts';
 
@@ -49,12 +50,22 @@ export function claudeConfigDir(): string {
 }
 
 /**
+ * Whether the current account is a demo account of the app stores' reviewers (DEMO_ACCOUNTS on the relay). Such an
+ * account cannot sign in to anything itself, so it runs Claude on the owner's API key once the owner switched Claude
+ * to the key (claudeAuth 'apikey' or 'both') and stored one. A capped key is meant for this; demo-limits.ts keeps
+ * such an account on Haiku and to a number of messages a day.
+ */
+function demoOnOwnersKey(): boolean {
+    return isDemoAccount() && config.auth !== 'subscription' && anthropicKey() !== '';
+}
+
+/**
  * How Claude signs in for the account right now. The API key of the machine settings is the machine owner's key:
- * another account runs on a subscription login of its own, never on that key. 'both' resolves by the rules
- * (key-fallback.ts).
+ * another account runs on a subscription login of its own, never on that key; the one exception is a demo account of
+ * the stores' reviewers (demoOnOwnersKey). 'both' resolves by the rules (key-fallback.ts).
  */
 export function accountAuth(): AuthMode {
-    if (currentAccount() !== ownerAccount()) return 'subscription';
+    if (currentAccount() !== ownerAccount()) return demoOnOwnersKey() ? 'apikey' : 'subscription';
     const mode = config.auth;
     if (mode === 'both') return claudeOnKey() ? 'apikey' : 'subscription';
     return mode;

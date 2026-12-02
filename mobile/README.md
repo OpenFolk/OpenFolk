@@ -113,6 +113,17 @@ The backend of the demo relay runs with `DEMO_BOT` (`.env.sample`): every demo a
 that template, by default one that only answers. Run it with `E2E_KEY=off`: a device signed in with a password does not
 know the end-to-end key, and a reviewer cannot be asked to type it. The demo holds no real people and no real data.
 
+The demo bot runs on an API key, never on a Claude login that expires. A reviewer cannot sign in to an AI provider, so
+the demo accounts, unlike every other account, use the API key of the backend's main account: in the main account,
+switch Claude on (first steps or *Settings*, engines) and set it to the API key with a capped key of its own. Once the
+backend reports Claude ready for the demo account (within 30 seconds, or at once after a restart), the card *Sign in
+to an AI provider* is gone for the reviewers too.
+
+So that the reviewers cannot empty the key, a demo account always runs on Haiku, whatever its bots are set to, and
+starts at most `DEMO_DAILY_MESSAGES` turns a day (UTC, default 50; its messages, routines and jobs of other bots
+together; `.env.sample`). Past that its chat says "Demo limit reached for today" and no turn starts
+(`local/src/demo-limits.ts`). Give the key a spending limit in the Anthropic Console as well.
+
 Reviewers sign in with *URL and password*, the relay address, then *Sign in to another account than the main one?*,
 the account's name and the password.
 

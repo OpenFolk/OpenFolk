@@ -32,6 +32,15 @@ async function exposeModules(page) {
                 try { window[k] = v; } catch { /* read-only window property */ }
             }
         }
+        // What a tap on the chat's title did before the menu button took it over (2026-12-01): the bot's page (a second
+        // call closes it), a group's editor, a person's menu; the tests that reach these pages take this way
+        window.openTitlePage = () => {
+            const id = window.activePane().chatId;
+            if (window.isGroup(id)) window.openGroupEditor(window.group(id));
+            else if (window.isPerson(id)) window.openRowMenu(id, 200, 100);
+            else if (!document.getElementById('info').hidden && window.state.infoChat === (window.isConversation(id) ? id : window.bot(id).id)) window.closeDialog(document.getElementById('info'));
+            else window.openInfo(id);
+        };
     }).catch(() => undefined);
 }
 

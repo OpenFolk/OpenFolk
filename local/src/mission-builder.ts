@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { projectRoot } from './config.ts';
+import { typedFolder } from './folders.ts';
 import { language, t } from './i18n.ts';
 import { machineSettings } from './machine-settings.ts';
 import { DEFAULT_RULES, folderTaken } from './missions.ts';
@@ -147,8 +148,9 @@ export function proposalFrom(data: unknown, now = new Date()): MissionProposal {
 }
 
 /** Asks the model for a proposal; `folder`: an existing project folder whose README gives context. */
-export async function propose(goal: string, folder = '', model?: string): Promise<MissionProposal> {
+export async function propose(goal: string, typed = '', model?: string): Promise<MissionProposal> {
     if (!goal.trim()) throw new Error(t('missions.goalMissing'));
+    const folder = typedFolder(typed);
     const context = folder ? folderContext(folder) : '';
     const taken = folder ? folderTaken(folder) : undefined;
     if (taken) throw new Error(t('missions.folderTaken', { name: taken.name }));

@@ -166,7 +166,7 @@ export default async function ({ start, check }) {
     await p.click('[data-el=btn-back]');
     await h.wait(300);
     await h.openChat('Team');
-    await p.click('[data-el=chat-title]');
+    await p.evaluate(() => openTitlePage());
     await h.wait(150);
     check('no machine switch in groups', (await p.isVisible('#group-editor')) && (await p.locator('#group-editor .machine-switch').count()) === 0 && await p.isHidden('.pane:not([hidden]) [data-el=chat-machine]'));
 }

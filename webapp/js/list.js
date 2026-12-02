@@ -1,16 +1,16 @@
 /* OpenFolk web app: sidebar: chat list, swiping in the overview, search across all chats. */
 import { locale, t, tn } from './i18n.js';
-import { el, node, state, closest, storage, toast } from './core.js';
+import { LIST_SORT_KEY, LIST_UNREAD_KEY, el, node, state, closest, storage, toast } from './core.js';
 import { cachedSubscription } from './list-cache.js';
 import { CHAT_DRAG, activePane, paneFor, panes } from './panes.js';
 import { bot, clockTime, conversationTitle, fillAvatar, group, isConversation, isGroup, isPerson, modelOf, modelsOfChat, openApprovals, person, responsibleMachine, send, senderName, shortFolder, upper } from './e2e.js';
 import { allChats, baseChats, categoryOf, collapsed, conversationsOf, isFavorite, isMuted, moveCategory, setCategory, sortedCategories, toggleAllConversations, toggleCollapsed, toggleConversations, toggleFavorite } from './connection.js';
-import { loadingBar, openChat, renderConversationTabs, swipeBack } from './chat.js';
+import { loadingBar, openChat, readToggle, renderConversationTabs, swipeBack } from './chat.js';
 import { isUnread, renderReadDots, toggleUnread } from './chat-features.js';
 import { draftOf } from './queue.js';
 
 /** @typedef {import('./panes.js').Pane} Pane */
-import { ICONS, archiveConversation, openGitPage, chatMenuAction, contextFigures, contextFull, deleteCategory, toggleCategoryStay, fillChatMenu, gitOpenOf, menuButton, modelDisplay, renameCategory, withoutVersion } from './menus.js';
+import { ICONS, archiveConversation, gitCountLabel, gitCountOf, openGitPage, chatMenuAction, contextFigures, contextFull, deleteCategory, toggleCategoryStay, fillChatMenu, menuButton, modelDisplay, renameCategory, withoutVersion } from './menus.js';
 import { setBadge } from './platform.js';
 import { openBotChanges, openInfo, openRoutineEditor } from './editors.js';
 import { RECENT_DAYS, renderPaletteResult } from './palette.js';
@@ -130,6 +130,47 @@ function renderFoldButton() {
 }
 el.btnFold.addEventListener('click', () => toggleAllConversations([...foldable]));
 
+/**
+ * The switch beside the search's filters (wish of the user, 2026-12-01): the list by section (running, unread, the
+ * sections, the rest) or "Chats": without any heading every chat by its last action, a bot's further chats as rows of
+ * their own with its picture, and the section after the role. Kept on this device.
+ */
+let byRecent = storage.get(LIST_SORT_KEY) === 'recent';
+
+function renderSortSwitch() {
+    for (const k of /** @type {NodeListOf<HTMLElement>} */ (el.listSort.querySelectorAll('[data-sort]'))) {
+        k.setAttribute('aria-checked', String((k.dataset.sort === 'recent') === byRecent));
+    }
+}
+el.listSort.addEventListener('click', (ev) => {
+    const k = /** @type {HTMLElement | null} */ (closest(ev, '[data-sort]'));
+    if (!k || (k.dataset.sort === 'recent') === byRecent) return;
+    byRecent = k.dataset.sort === 'recent';
+    storage.set(LIST_SORT_KEY, byRecent ? 'recent' : 'sections');
+    renderChatList();
+});
+
+/** The filter beside it (wish of the user, 2026-12-01): only the chats with something unread, in either order. */
+let onlyUnread = storage.get(LIST_UNREAD_KEY) === '1';
+el.listUnread.addEventListener('click', () => {
+    onlyUnread = !onlyUnread;
+    storage.set(LIST_UNREAD_KEY, onlyUnread ? '1' : '');
+    renderChatList();
+});
+
+function renderUnreadFilter() {
+    el.listUnread.setAttribute('aria-pressed', String(onlyUnread));
+    el.listUnread.title = t(onlyUnread ? 'list.filterUnreadOff' : 'list.filterUnreadOn');
+}
+
+/** Whether a row stays while the filter is on: something unread in the chat, for a bot in one of its chats. */
+function keptByFilter(id, other, single = false) {
+    if (!onlyUnread) return true;
+    if (other) return other.section === 0;
+    const b = single || isGroup(id) || isPerson(id) ? null : bot(id);
+    return [id, ...(b ? conversationsOf(b) : [])].some(isUnread);
+}
+
 export function renderChatList() {
     if (listTap.active) {
         listTap.pending = true;
@@ -147,6 +188,8 @@ export function renderChatList() {
         el.chatList.appendChild(item);
     }
     renderStartSetup();
+    renderSortSwitch();
+    renderUnreadFilter();
     const ids = baseChats();
     // Bots and groups of the other accounts this device is signed in to (others.js), sorted in with the own ones
     const foreign = otherRows();
@@ -193,14 +236,32 @@ export function renderChatList() {
     const favRank = (s) => Math.min(s, 2);
     const favorites = sorted.filter((x) => !x.foreign && isFavorite(x.id))
         .sort((x, y) => favRank(x.s) - favRank(y.s) || y.ts.localeCompare(x.ts) || x.i - y.i).map((x) => x.id);
-    if (favorites.length) el.chatList.appendChild(favoriteStrip(favorites));
+    if (favorites.length && !onlyUnread) el.chatList.appendChild(favoriteStrip(favorites));
+    if (onlyUnread && !sorted.some((x) => keptByFilter(x.id, x.foreign))) el.chatList.appendChild(node('li', 'empty-hint', t('list.noUnread')));
+    if (byRecent) {
+        // one list without headings, every chat on its own (a bot's further chats too), the newest action first
+        const flat = sorted.flatMap((x) => {
+            const b = x.foreign || isGroup(x.id) ? null : bot(x.id);
+            return [x.id, ...(b ? conversationsOf(b) : [])].map((id, k) => ({ id, i: x.i + k / 1000, foreign: x.foreign, ts: x.foreign ? x.ts : state.lastTs[id] || '' }));
+        });
+        for (const x of flat.sort((x, y) => y.ts.localeCompare(x.ts) || x.i - y.i)) {
+            if (!keptByFilter(x.id, x.foreign, true)) continue;
+            if (x.foreign) el.chatList.appendChild(foreignRow(x.foreign));
+            else if (isPerson(x.id)) el.chatList.appendChild(personRow(x.id));
+            else el.chatList.appendChild(chatRow(x.id, true).li);
+        }
+        finishList();
+        return;
+    }
     const titles = [t('list.running'), t('list.unreadDone'), t('list.favorites'), ...cats.map((c) => c.name), cats.length ? t('list.unfiled') : t('list.all')];
     const several = cats.length > 0 || new Set(sorted.map((x) => x.s)).size > 1;
     const rows = {};
     for (const x of sorted) (rows[x.s] = rows[x.s] || []).push(x);
     for (let s = 0; s < titles.length; s++) {
         const cat = cats[s - 3];
-        const inSection = rows[s] || [];
+        const inSection = (rows[s] || []).filter((x) => keptByFilter(x.id, x.foreign));
+        // filtered: a section without anything unread leaves no empty heading behind
+        if (onlyUnread && !inSection.length) continue;
         if (cat) el.chatList.appendChild(categoryHeading(cat, inSection.length));
         else if (s === REST && cats.length) {
             // "In no folder": also the place to drop a chat that is to leave its folder, so it stands while folders exist
@@ -208,25 +269,32 @@ export function renderChatList() {
             rest.dataset.category = '';
             el.chatList.appendChild(rest);
         } else if (several && inSection.length) el.chatList.appendChild(node('li', 'section', titles[s]));
-        const folded = Boolean(cat) && collapsed.has('c:' + cat.id);
-        for (const { id, foreign: other } of inSection) {
-            // a folded section hides all its chats, the open one too (wish of the user, 2026-11-29)
-            if (folded) continue;
-            if (other) {
-                el.chatList.appendChild(foreignRow(other));
-                continue;
-            }
-            if (isPerson(id)) {
-                el.chatList.appendChild(personRow(id));
-                continue;
-            }
-            const { li, subs, closed } = chatRow(id);
-            if (subs.length) foldable.push(id);
-            el.chatList.appendChild(li);
-            // collapsed: only conversations that are open in a pane right now stay visible
-            for (const cid of subs) if (!closed || paneFor(cid)) el.chatList.appendChild(conversationRow(cid));
-        }
+        // a folded section hides all its chats, the open one too (wish of the user, 2026-11-29)
+        if (Boolean(cat) && collapsed.has('c:' + cat.id)) continue;
+        for (const { id, foreign: other } of inSection) appendRow(id, other);
     }
+    finishList();
+}
+
+/** One chat of the list with its further conversations; a chat of another account or a person on its own. */
+function appendRow(id, other) {
+    if (other) {
+        el.chatList.appendChild(foreignRow(other));
+        return;
+    }
+    if (isPerson(id)) {
+        el.chatList.appendChild(personRow(id));
+        return;
+    }
+    const { li, subs, closed } = chatRow(id);
+    if (subs.length) foldable.push(id);
+    el.chatList.appendChild(li);
+    // collapsed: only conversations that are open in a pane right now stay visible
+    for (const cid of subs) if (!closed || paneFor(cid)) el.chatList.appendChild(conversationRow(cid));
+}
+
+/** What follows the chats: "New" at the bottom, the fold button, the unread count, the dots above open chats. */
+function finishList() {
     el.chatList.appendChild(el.listNew);
     // "Person" in the bar below only while there is someone on the relay to write to
     const person = /** @type {HTMLElement | null} */ (el.newBar.querySelector('[data-new="person"]'));
@@ -243,17 +311,21 @@ export function renderChatList() {
  * badges; also the search's hits for bots (wish of the user, 2026-11-30). `subs` are the bot's further chats, `closed`
  * whether they are folded away.
  */
-function chatRow(id) {
+function chatRow(id, flat = false) {
     const g = isGroup(id) ? group(id) : null;
     const b = g ? null : bot(id);
+    // "Chats" (flat): a bot's further chat is a row like its main chat, with its title after the bot's name
+    const sub = flat && isConversation(id);
     const li = node('li');
     li.dataset.chat = id;
     markOpen(li, id);
     const av = node('div', 'avatar' + (g ? ' group' : ''));
-    fillAvatar(av, g || b, id);
+    fillAvatar(av, g || b, sub ? b.id : id);
     const info = node('div', 'info');
     const name = node('div', 'name', (g || b).name);
-    if (b && (b.area || b.role)) name.appendChild(node('small', '', ' · ' + (b.area || b.role)));
+    const section = flat ? state.categories.find((c) => c.id === categoryOf(g ? id : b.id))?.name : '';
+    const tag = [sub ? conversationTitle(id) : b && (b.area || b.role), section].filter(Boolean).join(' · ');
+    if (tag) name.appendChild(node('small', '', ' · ' + tag));
     const { state: st, activity } = chatStatus(id);
     const open = openApprovals(id).length;
     const where = b ? responsibleMachine(b) : null;
@@ -263,22 +335,22 @@ function chatRow(id) {
         st === 'waiting' ? '⏳ ' + t('status.waitingForYou') : st === 'thinking' ? activity
             : behind.length ? backgroundText(behind)
             : sleeping ? '💤 ' + (b.machine ? t('list.sleepingMachineOff', { machine: upper(b.machine) }) : t('list.sleepingNoMachine'))
-                : (state.last[id] || (g ? tn('list.bots', g.members.length) : shortFolder(b.folder))));
+                : (state.last[id] || (sub ? t('list.noMessageYet') : g ? tn('list.bots', g.members.length) : shortFolder(b.folder))));
     if (sleeping) last.classList.add('sleeping');
     showDraft(last, id);
     if (st === 'thinking' || behind.length) last.classList.add('working');
     if (st === 'waiting') last.classList.add('waiting');
     info.append(name, last);
     const meta = node('div', 'meta');
-    timeBadge(meta, latest(id));
+    timeBadge(meta, flat ? state.lastTs[id] || '' : latest(id));
     const tags = node('div', 'tags');
     if (b) tags.appendChild(modelBadge(id));
     if (where && state.online.length > 1) tags.appendChild(node('span', 'machine-badge', upper(where)));
     if (tags.firstChild) meta.appendChild(tags);
     // side by side in one line, so git, queue and conversations do not make the row higher
     const icons = node('div', 'meta-icons');
-    const git = b ? gitOpenOf(b) : [];
-    if (git.length) icons.appendChild(gitBadge(b, git));
+    const git = b && !sub ? gitCountOf(b) : null;
+    if (git && git.count) icons.appendChild(gitBadge(b, git));
     if (isMuted(id)) icons.appendChild(node('span', 'muted-badge', '🔕'));
     if (open) icons.appendChild(node('span', 'badge', String(open)));
     // a background task: the dot pulses like a running job until it ends
@@ -287,7 +359,7 @@ function chatRow(id) {
     queueBadge(icons, id);
     contextBadge(icons, id);
     meta.appendChild(icons);
-    const subs = b ? byTime(conversationsOf(b)) : [];
+    const subs = b && !flat ? byTime(conversationsOf(b)) : [];
     const closed = subs.length > 0 && collapsed.has(id);
     if (subs.length) {
         // collapsed: dot on the button when something runs or something new waits in a hidden conversation
@@ -645,13 +717,13 @@ export function showRowMenu(head, x, y, buttons, onAction) {
 }
 
 /** Badge on a bot with open repos; tapping opens the page with its open changes. */
-function gitBadge(b, open) {
+function gitBadge(b, c) {
     const m = node('button', 'git-badge');
     m.type = 'button';
-    m.title = tn('git.reposWithChanges', open.length);
+    m.title = gitCountLabel(c);
     m.setAttribute('aria-label', m.title);
     m.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS.git}</svg>`;
-    m.appendChild(node('span', '', String(open.length)));
+    m.appendChild(node('span', '', String(c.count)));
     m.addEventListener('click', (ev) => {
         ev.stopPropagation();
         // the phone shows the list: the page of the bot's repos belongs to the status tab; wider, the panel next to the chat
@@ -887,7 +959,7 @@ export function setupListLongPress() {
     el.chatList.addEventListener('scroll', () => { rowMenu.hidden = true; });
     // the dot of something unread is a button: a tap marks the chat read and does not open it (wish of the user, 2026-11-30)
     el.chatList.addEventListener('click', (ev) => {
-        const dot = ev.target instanceof Element ? ev.target.closest('li[data-chat] :is(.dot.new, .dot.read)') : null;
+        const dot = ev.target instanceof Element ? ev.target.closest('li[data-chat] :is(.dot.new, .dot.read, .read-toggle)') : null;
         const li = /** @type {HTMLElement | null} */ (dot && dot.closest('li[data-chat]'));
         if (!li) return;
         ev.stopPropagation();
@@ -923,50 +995,79 @@ export function setupSearchBox() {
 }
 
 // ---------------------------------------------------------- Search across all chats
-// The backend searches the whole history of all chats; hits replace the chat list, a tap opens
-// the chat and jumps to the message. Chips above the hits choose what is searched: messages, bots (names of the
-// chats), files (names of attachments, in the backend too) or routines; the command palette (palette.js) does all of
-// them at once.
+// One field searches everything at once (wish of the user, 2026-12-01): the agents (names, roles, fields of work of the
+// chats) and the routines here, the messages and the names of attachments in the backends; hits replace the chat list,
+// grouped by kind, the agents first. A tap opens the chat (and jumps to the message), the routine or the file's chat.
 let searchTimer = null;
-/** @type {'messages' | 'bots' | 'files' | 'routines'} */
-let searchFilter = 'messages';
 /**
  * Messages are searched in the last weeks first, newest first, like the palette; `since` is '' once older ones are
- * asked for, `hits` null while the backends are still answering.
+ * asked for. `messages` and `files` are null while the backends are still answering.
  */
-const sidebar = { since: '', /** @type {any[] | null} */ hits: null };
+const sidebar = { since: '', /** @type {any[] | null} */ messages: null, /** @type {any[] | null} */ files: null };
 
 export function onSearchInput() {
     clearTimeout(searchTimer);
     const text = el.search.value.trim();
-    const filter = searchFilter;
-    const local = filter === 'bots' || filter === 'routines';
-    const active = text.length >= (local ? 1 : 2);
+    const active = text.length >= 1;
     el.searchResults.hidden = !active;
     el.chatList.hidden = active;
+    el.listTools.hidden = active;
     if (!active) return;
-    if (local) return renderLocalResults(text, filter);
-    if (!el.searchResults.querySelector('[data-hit]')) el.searchResults.replaceChildren(node('li', 'empty-hint', t('search.searching')));
-    sidebar.since = filter === 'files' ? '' : new Date(Date.now() - RECENT_DAYS * 864e5).toISOString();
-    sidebar.hits = null;
-    searchTimer = setTimeout(() => send(filter === 'files' ? { type: 'search', text, files: true } : { type: 'search', text, since: sidebar.since }), 250);
+    sidebar.since = new Date(Date.now() - RECENT_DAYS * 864e5).toISOString();
+    // one letter finds agents and routines; the backends only from two on
+    sidebar.messages = sidebar.files = text.length < 2 ? [] : null;
+    renderSidebarSearch(text);
+    if (text.length < 2) return;
+    searchTimer = setTimeout(() => {
+        send({ type: 'search', text, since: sidebar.since });
+        send({ type: 'search', text, files: true });
+    }, 250);
 }
 
 /** "Search older messages" below the recent hits: the whole history, the hits so far stay until it answers. */
 function searchOlderInSidebar() {
     sidebar.since = '';
-    sidebar.hits = null;
+    sidebar.messages = null;
+    renderSidebarSearch(el.search.value.trim());
     send({ type: 'search', text: el.search.value.trim() });
 }
 
-/** A chip of the search: what it looks for; the text stays and is searched again. */
-export function chooseSearchFilter(filter) {
-    if (filter === searchFilter) return;
-    searchFilter = filter;
-    for (const b of el.searchFilters.querySelectorAll('[data-filter]')) b.setAttribute('aria-checked', String(/** @type {HTMLElement} */ (b).dataset.filter === filter));
-    el.searchResults.replaceChildren();
-    el.searchResults.classList.remove('chat-list');
-    onSearchInput();
+/** A hit of a message or a file: the chat's name, the time, the excerpt with the word marked. */
+function hitRow(h, text) {
+    const li = node('li');
+    li.dataset.hit = '';
+    const head = node('div', 's-head', chatTitle(h.chatId));
+    head.appendChild(node('span', '', clockTime(h.ts)));
+    const line = node('div', 's-text');
+    if (h.from && (h.from !== 'me' || isGroup(h.chatId))) line.append(`${senderName(h.from)}: `);
+    line.append(withMark(h.excerpt, text));
+    li.append(head, line);
+    li.addEventListener('click', () => openChat(h.chatId, h.id, text));
+    return li;
+}
+
+/** The hits by kind: agents, messages, files, routines; a kind without hits leaves no heading. */
+function renderSidebarSearch(text) {
+    const groups = [];
+    const add = (title, rows) => { if (rows.length) groups.push(node('li', 'section', title), ...rows); };
+    // agents and chats in the full row of the list: picture, role, state, time (wish of the user, 2026-11-30)
+    add(t('search.groupAgents'), findChats(text).map((id) => (isPerson(id) ? personRow(id) : isConversation(id) ? conversationRow(id) : chatRow(id).li)));
+    if (sidebar.messages && sidebar.since && text.length >= 2) {
+        // the last weeks searched: the heading stays, with the way to the older messages below their hits
+        const older = node('li', 'search-older');
+        older.append(node('div', 's-head', t('palette.older')), node('div', 's-text', t('palette.olderSub', { days: RECENT_DAYS })));
+        older.addEventListener('click', searchOlderInSidebar);
+        const rows = sidebar.messages.map((h) => hitRow(h, text));
+        if (!rows.length) rows.push(node('li', 'empty-small search-none', t('palette.noRecent', { days: RECENT_DAYS })));
+        groups.push(node('li', 'section', t('search.groupMessages')), ...rows, older);
+    } else add(t('search.groupMessages'), (sidebar.messages || []).map((h) => hitRow(h, text)));
+    add(t('search.groupFiles'), (sidebar.files || []).map((h) => hitRow(h, text)));
+    add(t('search.groupRoutines'), findRoutines(text).map((r) => searchRow(r.name, `${(bot(r.botId) || { name: '' }).name} · ${r.cron}`, () => openRoutine(r))));
+    const waiting = sidebar.messages === null || sidebar.files === null;
+    if (waiting) groups.push(node('li', 'empty-hint', t('search.searching')));
+    else if (!groups.length) groups.push(node('li', 'empty-hint', t('search.nothingFound', { text })));
+    el.searchResults.classList.add('chat-list');
+    el.searchResults.replaceChildren(...groups);
 }
 
 /** Name of a chat as the search shows it: a conversation with its bot. */
@@ -1000,16 +1101,6 @@ export function findChats(query) {
 /** Routines whose name, bot or prompt matches. */
 export function findRoutines(query) {
     return state.routines.filter((r) => matchesWords([r.name, (bot(r.botId) || { name: '' }).name, r.prompt].join(' '), query));
-}
-
-/** The phone's search for bots or routines: found here, without the backend. */
-function renderLocalResults(text, filter) {
-    // bots and chats in the full row of the list: picture, role, state, time (wish of the user, 2026-11-30)
-    const rows = filter === 'bots'
-        ? findChats(text).map((id) => (isPerson(id) ? personRow(id) : isConversation(id) ? conversationRow(id) : chatRow(id).li))
-        : findRoutines(text).map((r) => searchRow(r.name, `${(bot(r.botId) || { name: '' }).name} · ${r.cron}`, () => openRoutine(r)));
-    el.searchResults.classList.toggle('chat-list', filter === 'bots');
-    el.searchResults.replaceChildren(...(rows.length ? rows : [node('li', 'empty-hint', t('search.nothingFound', { text }))]));
 }
 
 function searchRow(title, sub, open) {
@@ -1162,38 +1253,17 @@ export function renderSearchResult(f) {
     }
     // the palette's searches (palette.js) answer through the same frame
     renderPaletteResult(f);
-    const filter = searchFilter;
-    if (f.text !== el.search.value.trim() || !!f.files !== (filter === 'files') || filter === 'bots' || filter === 'routines') return;
+    const text = el.search.value.trim();
+    if (el.searchResults.hidden || f.text !== text) return;
     // A backend from before `since` answers without it, over the whole history: still hits for the query
     if (!f.files && f.since && f.since !== sidebar.since) return;
     // every awake machine answers for its chats
     const key = (h) => h.chatId + '\n' + h.id;
-    const seen = new Set((sidebar.hits || []).map(key));
-    sidebar.hits = [...(sidebar.hits || []), ...f.hits.filter((h) => !seen.has(key(h)) && allChats().includes(h.chatId))]
+    const kind = f.files ? 'files' : 'messages';
+    const seen = new Set((sidebar[kind] || []).map(key));
+    sidebar[kind] = [...(sidebar[kind] || []), ...f.hits.filter((h) => !seen.has(key(h)) && allChats().includes(h.chatId))]
         .sort((a, b) => b.ts.localeCompare(a.ts));
-    const hits = sidebar.hits;
-    el.searchResults.innerHTML = '';
-    if (!hits.length) {
-        el.searchResults.appendChild(node('li', 'empty-hint', sidebar.since ? t('palette.noRecent', { days: RECENT_DAYS }) : t('search.nothingFound', { text: f.text })));
-    }
-    for (const h of hits) {
-        const li = node('li');
-        li.dataset.hit = '';
-        const head = node('div', 's-head', chatTitle(h.chatId));
-        head.appendChild(node('span', '', clockTime(h.ts)));
-        const text = node('div', 's-text');
-        if (h.from && (h.from !== 'me' || isGroup(h.chatId))) text.append(`${senderName(h.from)}: `);
-        text.append(withMark(h.excerpt, f.text));
-        li.append(head, text);
-        li.addEventListener('click', () => openChat(h.chatId, h.id, f.text));
-        el.searchResults.appendChild(li);
-    }
-    if (sidebar.since) {
-        const older = node('li', 'search-older');
-        older.append(node('div', 's-head', t('palette.older')), node('div', 's-text', t('palette.olderSub', { days: RECENT_DAYS })));
-        older.addEventListener('click', searchOlderInSidebar);
-        el.searchResults.appendChild(older);
-    }
+    renderSidebarSearch(text);
 }
 
 /** Jumps to the message in `jumpTo` of the pane, if it is in the loaded history. @param {Pane} p */
@@ -1257,7 +1327,10 @@ function conversationRow(chatId) {
         ev.stopPropagation();
         archiveConversation(chatId, true);
     });
-    li.append(node('div', 'sub-mark', '↳'), info, meta, close);
+    // with a mouse, on hover, read or unread to switch left of the x (wish of the user, 2026-12-01)
+    const tools = node('div', 'row-tools');
+    tools.append(readToggle(chatId, 'row-read'), close);
+    li.append(node('div', 'sub-mark', '↳'), info, meta, tools);
     openOnClick(li, chatId);
     return li;
 }

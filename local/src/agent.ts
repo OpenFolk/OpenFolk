@@ -21,10 +21,11 @@ import { startClaudeLogin, startDeviceLogin } from './engine-login.ts';
 import { claudeSignInCommand, engineAvailable, engineEnv } from './engine-home.ts';
 import { runTerminal, type TerminalRun } from './terminal.ts';
 import { checkFolderDeletion, deleteBotFolder } from './folder-delete.ts';
-import { cloneRepository, createFolder, inspectFolder, listFolder, needsCredentials, originOf, placeOf, planMove, prepareMove, proposeFolder, reposIn } from './folders.ts';
+import { cloneRepository, createFolder, inspectFolder, listFolder, needsCredentials, originOf, placeOf, planMove, prepareMove, proposeFolder, reposIn, typedFolder } from './folders.ts';
 import type { WarningCode } from './relay-client.ts';
 import type { PersonInbox } from './accounts.ts';
 import { seedDemoBot } from './demo-bot.ts';
+import { demoDailyLimit, demoMessageAllowed } from './demo-limits.ts';
 import { allPeople, canReach, clearPersonChat, contactsOf, dropPersonCategory, isBlocked, loadPersonChats, personName, setPersonCategory, setPersonFlag } from './people.ts';
 import {
     archiveConversation, botSessionIds, clearMainChat, createConversation, createReviewConversation, isReviewConversation, isTalkConversation, talkConversation, tasksConversation, taskWorkConversation, deleteBot, deleteGroup, findBot, findConversation, findGroup, isMuted, isUnder, loadBots, loadGroups, mayMessage,
@@ -33,6 +34,7 @@ import {
 } from './bots.ts';
 import { autologon, canAutologon, type AutologonState } from './autologon.ts';
 import { BACKEND_VERSION, config } from './config.ts';
+import { relayInfo } from './relay-info.ts';
 import { pin, pinnedForBrowser } from './pinned.ts';
 import { applySeen, loadSeen, seenSince } from './seen.ts';
 import { chatCommands, folderCommands, isCommand } from './commands.ts';
@@ -44,13 +46,14 @@ import {
     withoutToolOutput,
 } from './history.ts';
 import { claudeMdExcerpt, readFile, saveUploads, skillsFor } from './files.ts';
-import { createEntry, deleteEntry, listDir, parentOf, readText, renameEntry, uploadFiles, writeText } from './file-tree.ts';
+import { createEntry, deleteEntry, findFiles, listDir, parentOf, readText, renameEntry, uploadFiles, writeText } from './file-tree.ts';
 import { locale, t } from './i18n.ts';
 import {
     deleteFact, isValidLocation, knowledgeSections, readFact, saveFact, sees,
 } from './knowledge.ts';
 import type { CodexLimits, EngineTool } from './codex.ts';
 import { approvalText, needsApproval, rememberable, reviewApproval, serverPattern } from './policy.ts';
+import { catalogEntry, catalogUrl, loadCatalog } from './catalog.ts';
 import { apiKey, botApproval, botSettingsInput, gitAutoPull, loadSettings, promptSettings, saveApiKeys, saveLanguage, saveSettings, settingsForBrowser, speechTerms, talkMode, voiceLanguage } from './settings.ts';
 import { explainMode } from './settings.ts';
 import { connectRealtime, realtimeSession } from './realtime.ts';
@@ -97,7 +100,7 @@ import { keywordTitle } from './title.ts';
 import { avatarDataUrl, suggest } from './suggestions.ts';
 import { synthesize } from './speech.ts';
 import { transcriber } from './voice.ts';
-import { setupVoice, voiceStatus } from './voice-setup.ts';
+import { onVoiceStatusChange, setupVoice, voiceStatus } from './voice-setup.ts';
 import { isInside, MAX_ENTRIES, MAX_LIST, projectDir, listMachineSessions, listVscodeSessions, showSessionToIde, transcriptStoreError, transcriptPath, Watcher } from './vscode.ts';
 import { availableTemplate, handOver, handoverIdeName, handoverTargets, hasDesktop, ideFromEnv, openSignInTerminal, signInCommand } from './handover.ts';
 import { claimRelay } from './relay-switch.ts';
@@ -174,6 +177,8 @@ const GATE_TOOL = 'openfolk_hosting';
 export class BotManager implements SessionHooks {
     private sessions = new Map<string, BotSession>();
     private approvals = new Map<string, OpenApproval>();
+    /** Claude's prompt suggestion per chat, until the chat's next turn starts. */
+    private suggestions = new Map<string, string>();
     private clients = new Map<string, Presence>();
     private claudeAccount: AccountInfo | null = null;
     /** machine_settings_save frames whose Anthropic key Anthropic accepted or could not judge. */
@@ -224,6 +229,7 @@ export class BotManager implements SessionHooks {
     /** Repeating work of start(); close() ends it, an account can be deleted while the process runs. */
     private intervals: NodeJS.Timeout[] = [];
     private offKeyFallback: (() => void) | null = null;
+    private offVoiceStatus: (() => void) | null = null;
     /** Whether another account on this machine is busy or watched (accounts.ts); the machine is shared. */
     othersInUse: () => boolean = () => false;
     /** Another account's manager on this machine, for its half of a person chat (accounts.ts). */
@@ -257,6 +263,9 @@ export class BotManager implements SessionHooks {
         this.rememberPlaces();
         this.interruptedJobs();
         // Claude on subscription and key: sessions change sides on their next turn, the browsers see on which
+        // Whisper found after all (a check that timed out at the start, a transcription that went through): the app's
+        // microphone follows at once instead of after the next reconnect
+        if (this.accountId === ownerAccount()) this.offVoiceStatus = onVoiceStatusChange(() => this.sendMachineSettings());
         if (this.accountId === ownerAccount()) this.offKeyFallback = onKeyFallbackChange(() => {
             console.log(`claude: ${claudeOnKey() ? 'on the API key' : 'back on the subscription'}`);
             for (const s of this.sessions.values()) s.reload();
@@ -366,6 +375,7 @@ export class BotManager implements SessionHooks {
             ...(w ? { requested: { reason: w.reason, since: w.since }, blockers: this.restartBlockers() } : {}),
             protocol: PROTOCOL_VERSION, minClientProtocol: MIN_CLIENT_PROTOCOL,
             handover: this.accountId === ownerAccount() ? handoverTargets() : [], ...(BACKEND_VERSION ? { version: BACKEND_VERSION } : {}),
+            ...(relayInfo.version ? { relayVersion: relayInfo.version } : {}),
         };
         const ide = this.accountId === ownerAccount() ? handoverIdeName() : null;
         if (ide) Object.assign(status, { ide });
@@ -946,6 +956,14 @@ export class BotManager implements SessionHooks {
             onDone?.({ text: '', tools: [], attachments: [], durationMs: 0, costUsd: 0, error });
             return;
         }
+        // A demo account of the stores' reviewers past its turns for the day (demo-limits.ts): every turn counts, also a
+        // routine's or a job of another bot, so none of them empties the owner's key. The chat says so, nothing breaks.
+        if (!demoMessageAllowed()) {
+            const text = t('demo.limitReached', { limit: String(demoDailyLimit()) });
+            this.entry(turn.chatId, { role: 'event', text, ts: new Date().toISOString() });
+            onDone?.({ text: '', tools: [], attachments: [], durationMs: 0, costUsd: 0, error: text });
+            return;
+        }
         const go = () => this.session(bot, turn.chatId).send(newTurn({ ...turn, onDone }));
         // A support bot of a setup reads the repository as it is upstream
         const pull = freshen(bot, (text) => console.log(text));
@@ -1296,6 +1314,12 @@ export class BotManager implements SessionHooks {
                 case 'package_install':
                     void this.packageInstall(frame.install, cid);
                     break;
+                case 'catalog':
+                    loadCatalog(frame.refresh === true).then(
+                        (c) => this.send({ type: 'catalog_listed', ok: true, source: c.source, entries: c.entries }, cid),
+                        (e) => this.send({ type: 'catalog_listed', ok: false, ...(catalogUrl() ? { source: catalogUrl() } : {}), message: (e as Error).message }, cid),
+                    );
+                    break;
                 case 'package_cancel':
                     this.packages.delete(frame.stagingId);
                     dropStaging(frame.stagingId);
@@ -1566,7 +1590,7 @@ export class BotManager implements SessionHooks {
                     this.shareConfig();
                     break;
                 case 'history':
-                    this.send({ type: 'history', chatId: frame.chatId, entries: withoutToolOutput(readVisible(frame.chatId, frame.limit)), live: this.live(frame.chatId) }, cid);
+                    this.send({ type: 'history', chatId: frame.chatId, entries: withoutToolOutput(readVisible(frame.chatId, frame.limit)), live: this.live(frame.chatId), ...this.suggestionOf(frame.chatId) }, cid);
                     break;
                 case 'tool_output':
                     this.send({ ...frame, result: toolOutput(frame.chatId, frame.entryId, frame.toolId) }, cid);
@@ -1636,8 +1660,9 @@ export class BotManager implements SessionHooks {
                 case 'conversation_new': {
                     const chatId = createConversation(frame.botId);
                     this.sendBots();
-                    this.shareConfig();
+                    // the app opens it with this answer: before sharing it with the other machines, not after
                     this.send({ type: 'conversation_created', chatId }, cid);
+                    this.shareConfig();
                     break;
                 }
                 case 'main_to_conversation': {
@@ -1667,6 +1692,13 @@ export class BotManager implements SessionHooks {
                         role: 'user', text: turn.text, ts: new Date().toISOString(), from: 'me', voice: old?.voice, attachments: old?.attachments,
                     }, true);
                     this.session(bot, to).send(newTurn({ chatId: to, from: 'me', text: turn.text, content: turn.content, entryId }));
+                    break;
+                }
+                case 'queue_fold': {
+                    const bot = isGroup(frame.chatId) ? null : findBot(botIdOf(frame.chatId));
+                    const s = bot ? this.sessions.get(isConversation(frame.chatId) ? frame.chatId : bot.id) : undefined;
+                    if (!s?.stillWaits(frame.entryId)) throw new Error(t('errors.notQueued'));
+                    if (!s.foldQueued(frame.entryId)) throw new Error(t('errors.notFoldable'));
                     break;
                 }
                 case 'queue_delete': {
@@ -1939,6 +1971,7 @@ export class BotManager implements SessionHooks {
                     break;
                 }
                 case 'files_list':
+                case 'files_find':
                 case 'file_read':
                 case 'file_write':
                 case 'file_create':
@@ -3263,10 +3296,15 @@ export class BotManager implements SessionHooks {
     }
 
     /** package_preview: fetches the package into a staging folder of the account and shows what it would bring. */
-    private async packagePreview(f: { url: string; ref?: string; token?: string; user?: string }, cid?: string): Promise<void> {
-        const url = f.url.trim();
+    private async packagePreview(f: { url: string; ref?: string; token?: string; user?: string; catalogId?: string }, cid?: string): Promise<void> {
+        let url = f.url.trim();
         try {
-            const staged = await stagePackage({ url, ref: f.ref, token: f.token, user: f.user });
+            // From the catalog: its address, tag and commit, whatever the frame says; a curated package needs no token
+            const from = f.catalogId ? await catalogEntry(f.catalogId) : null;
+            if (from) url = from.entry.url;
+            const staged = from
+                ? { ...(await stagePackage({ url, ref: from.entry.ref, commit: from.entry.commit })), curated: { catalog: from.source } }
+                : await stagePackage({ url, ref: f.ref, token: f.token, user: f.user });
             this.packages.set(staged.stagingId, staged);
             console.log(`package: ${staged.manifest.id} ${staged.ref || staged.commit.slice(0, 7)} staged from ${url}`);
             this.send({ type: 'package_previewed', url, ok: true, preview: previewOf(staged) }, cid);
@@ -3439,6 +3477,8 @@ export class BotManager implements SessionHooks {
 
     /** Remember the context size per session on this machine (also across restarts) and pass it to the browsers. */
     context(s: BotSession, tokens: number, max?: number): void {
+        // a new session: the guess belonged to the old one (the session key is the chat's id)
+        if (!tokens && this.suggestions.delete(s.key)) this.send({ type: 'suggestion', chatId: s.key, text: '' });
         this.storeContext(s.key, tokens, max);
     }
 
@@ -3456,7 +3496,14 @@ export class BotManager implements SessionHooks {
         this.record(turn.chatId, { role: 'event', text: t('events.folded', { bot: s.bot.name }), ts: new Date().toISOString() }, true);
     }
 
+    /** Kept on this machine only until the next turn in the chat starts; a restart forgets it. */
+    suggestion(_s: BotSession, chatId: string, text: string): void {
+        this.suggestions.set(chatId, text);
+        this.send({ type: 'suggestion', chatId, text });
+    }
+
     started(_s: BotSession, turn: Turn): void {
+        if (this.suggestions.delete(turn.chatId)) this.send({ type: 'suggestion', chatId: turn.chatId, text: '' });
         if (!turn.entryId) return;
         const ts = new Date().toISOString();
         // Groups: the entry may live only on the machine that accepted the message; the app shows the ticks anyway
@@ -3774,6 +3821,7 @@ export class BotManager implements SessionHooks {
         makeAvatar: (s, wish) => this.makeOwnAvatar(s, wish),
         knowledgeChanged: (locations, by) => this.knowledgeChanged(locations, by),
         inMission: (botId) => this.missions.missionsOf(botId).length > 0,
+        reaches: (s, to) => this.reaches(s, to),
         missionsExist: () => loadMissions().some((m) => !TERMINAL.has(m.status)),
         vaultAdd: (s, args) => this.vaultAdd(s, args),
         hostingExists: () => loadTargets().length > 0,
@@ -3893,7 +3941,27 @@ export class BotManager implements SessionHooks {
      * first turn asks the user and fills in its profile). Without a level it gets the one of the settings for new bots,
      * but never "never": that stays the user's.
      */
+    /**
+     * Whether a bot may give another one a job: its list of the settings, and on a turn for a mission the team only,
+     * because a mission is a closed area even for a member the user added with "all bots" (its list stays the user's,
+     * and its own chats keep it).
+     */
+    private reaches(s: BotSession, to: Bot): boolean {
+        if (!mayMessage(s.bot, to)) return false;
+        const turn = s.currentTurn;
+        const m = turn ? this.missions.missionOfTurn(turn.from, turn.job?.id) : undefined;
+        return !m || inTeam(m, to.id);
+    }
+
     private createBotFor(s: BotSession, n: NewBot): ToolText {
+        // A mission is a closed area: a bot made for it joins its team the way mission_add_member makes one (in its
+        // folder and list folder, reaching the team only, under the rule 'team'), never one reaching every bot
+        const turn = s.currentTurn;
+        const m = turn ? this.missions.missionOfTurn(turn.from, turn.job?.id) : undefined;
+        if (turn && m) {
+            const r = this.missions.tool(s.bot.id, turn.chatId, 'mission_add_member', { mission: m.id, name: n.name, area: n.area, role: n.role, tone: n.tone });
+            return toolText(`You work for the mission "${m.name}": a bot made here joins its team in the mission's folder, reaching the team only (folder, approval and folder_of_list of create_bot do not apply). ${r.text}`, r.error);
+        }
         const name = n.name.trim();
         if (loadBots().some((b) => b.name.toLowerCase() === name.toLowerCase())) return toolText(`There is a bot "${name}" already; choose another name.`, true);
         let bot: Bot;
@@ -4055,7 +4123,11 @@ export class BotManager implements SessionHooks {
             if (targetBot.id === s.bot.id) return text('You cannot give yourself a job in this chat. A conversation of yours takes one: conversation="new" opens a new one, conversation=<id> an existing one (list_conversations).', true);
         }
         if (chatId === here) return text('That is the conversation you are in.', true);
-        if (targetBot.id !== s.bot.id && !mayMessage(s.bot, targetBot)) return text(`You may not give ${targetBot.name} jobs; the user decides in your settings which bots you can reach. Solve the task yourself or tell the user.`, true);
+        if (targetBot.id !== s.bot.id && !this.reaches(s, targetBot)) {
+            return text(mayMessage(s.bot, targetBot)
+                ? `${targetBot.name} is not in the team of the mission you work for, which is a closed area: solve it within the team, or report the task as blocked.`
+                : `You may not give ${targetBot.name} jobs; the user decides in your settings which bots you can reach. Solve the task yourself or tell the user.`, true);
+        }
         const chain = [...(turn?.chain ?? []), s.bot.id];
         const chats = [...(turn?.chats ?? []), here];
         if (chain.length > MAX_CHAIN) return text('Too many hand-offs in a row.', true);
@@ -4447,7 +4519,12 @@ export class BotManager implements SessionHooks {
 
     /** The visible history of a chat to all browsers, which replace theirs with it. */
     private sendHistory(chatId: string): void {
-        this.send({ type: 'history', chatId, entries: withoutToolOutput(readVisible(chatId)), live: this.live(chatId) });
+        this.send({ type: 'history', chatId, entries: withoutToolOutput(readVisible(chatId)), live: this.live(chatId), ...this.suggestionOf(chatId) });
+    }
+
+    private suggestionOf(chatId: string): { suggestion?: string } {
+        const text = this.suggestions.get(chatId);
+        return text ? { suggestion: text } : {};
     }
 
     /**
@@ -4594,7 +4671,7 @@ export class BotManager implements SessionHooks {
         const draft = !existing || existing.status === 'draft';
         let folder = existing?.folder ?? '';
         if (draft) {
-            const wanted = input.folder.trim();
+            const wanted = typedFolder(input.folder);
             if (!wanted) throw new Error(t('missions.folderMissing'));
             if (!fs.existsSync(wanted) && underAllowedRoot(path.resolve(wanted))) {
                 fs.mkdirSync(wanted, { recursive: true });
@@ -4746,7 +4823,7 @@ export class BotManager implements SessionHooks {
      * file page shows it where it was asked. A change answers with the folder it happened in, to every browser, so
      * a second device with the tree open follows; a write too, for the new size.
      */
-    private handleFiles(frame: Extract<ClientFrame, { type: 'files_list' | 'file_read' | 'file_write' | 'file_create' | 'file_rename' | 'file_delete' | 'file_upload' }>, cid: string): void {
+    private handleFiles(frame: Extract<ClientFrame, { type: 'files_list' | 'files_find' | 'file_read' | 'file_write' | 'file_create' | 'file_rename' | 'file_delete' | 'file_upload' }>, cid: string): void {
         try {
             const bot = findBot(frame.botId);
             if (!bot) throw new Error(t('bots.botNotFound'));
@@ -4754,6 +4831,9 @@ export class BotManager implements SessionHooks {
             switch (frame.type) {
                 case 'files_list':
                     this.send({ type: 'files_listed', botId: bot.id, path: frame.path, ...listDir(bot, frame.path) }, cid);
+                    break;
+                case 'files_find':
+                    this.send({ type: 'files_found', botId: bot.id, text: frame.text, ...findFiles(bot, frame.text) }, cid);
                     break;
                 case 'file_read':
                     this.send({ type: 'file_content', botId: bot.id, path: frame.path, ...readText(bot, frame.path) }, cid);
@@ -4916,6 +4996,7 @@ export class BotManager implements SessionHooks {
         if (this.scheduler) clearInterval(this.scheduler);
         for (const i of this.intervals) clearInterval(i);
         this.offKeyFallback?.();
+        this.offVoiceStatus?.();
         for (const timer of [this.pushTimer, this.gitTimer, this.offTimer, this.pullTimer]) if (timer) clearTimeout(timer);
         for (const f of this.approvals.values()) f.settle({ behavior: 'deny', message: 'Backend is shutting down' }, t('approval.aborted'));
         for (const s of this.sessions.values()) s.close();

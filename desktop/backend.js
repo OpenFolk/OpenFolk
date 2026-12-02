@@ -277,6 +277,19 @@ class Backend {
         return Promise.race([this.exited.then(() => 'restarted'), new Promise((resolve) => setTimeout(() => resolve('waiting'), ms))]);
     }
 
+    /**
+     * Takes back stop() while the backend still waits for its bots: without the request it keeps running
+     * (restart.ts checks for the file every two seconds); should it end anyway, `stopping` lets the app start it again.
+     */
+    cancelStop() {
+        this.stopping = false;
+        try {
+            fs.rmSync(path.join(dataDir(), 'restart.request'), { force: true });
+        } catch {
+            // ends then, and is started again
+        }
+    }
+
     /** Ends the backend and the sessions it started at once. */
     kill() {
         this.stopping = true;
@@ -290,18 +303,23 @@ class Backend {
 
 /**
  * Quitting the app ends the backend first. The backend waits until no bot is working; when that takes longer than a
- * moment, `ask` decides between waiting (the app quits by itself afterwards) and quitting now.
+ * moment, `ask` answers 'wait' (the app quits by itself afterwards), 'now' (quit at once) or 'cancel' (called off:
+ * the backend keeps running and `cancelled` is called; `ask` offers it only while there is something to take back).
  */
-function guardQuit(getBackend, ask) {
+function guardQuit(getBackend, ask, cancelled = () => undefined) {
     let done = false;
     let pending = false;
+    /** A quit that was called off must not be finished by the backend ending later. */
+    let attempt = 0;
     app.on('before-quit', (e) => {
         const backend = getBackend();
         if (done || !backend?.child) return;
         e.preventDefault();
         if (pending) return;
         pending = true;
+        const mine = ++attempt;
         const quit = () => {
+            if (mine !== attempt) return;
             done = true;
             app.quit();
         };
@@ -309,7 +327,16 @@ function guardQuit(getBackend, ask) {
         // An idle backend needs up to about eight seconds (restart.ts checks every 2 s, then waits for five quiet ones)
         // plus closing down; asking earlier showed "bots still working" on a slower machine where none was
         setTimeout(async () => {
-            if (!done && (await ask())) backend.kill().then(quit);
+            if (done || mine !== attempt) return;
+            const answer = await ask();
+            if (done || mine !== attempt) return;
+            if (answer === 'now') backend.kill().then(quit);
+            else if (answer === 'cancel') {
+                attempt++;
+                pending = false;
+                backend.cancelStop();
+                cancelled();
+            }
         }, 12_000);
     });
 }

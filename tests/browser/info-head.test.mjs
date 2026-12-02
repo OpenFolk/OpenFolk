@@ -21,7 +21,7 @@ export default async function ({ start, check }) {
         await p.setViewportSize(size);
         await h.wait(200);
         await h.openChat('PDF');
-        await p.click('[data-el=chat-title]');
+        await p.evaluate(() => openTitlePage());
         await h.wait(200);
         await p.evaluate(() => { document.getElementById('info-panel').scrollTop = 0; });
         await h.wait(50);

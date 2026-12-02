@@ -214,6 +214,7 @@ const en = {
     'session.apiKeyRejected': 'API key rejected',
     'session.answerError': 'Answer error: {error}',
     'session.signInExpired': 'The Claude sign-in on {machine} has expired. Run `claude` on that machine and sign in again with /login, then send the message once more.',
+    'demo.limitReached': 'Demo limit reached for today: this demo account can send {limit} messages a day. Thank you for trying OpenFolk, the bots answer again tomorrow.',
     'session.keySignInFailed': 'Anthropic rejects the API key on {machine}. Check the key in the settings of that machine, then send the message once more.',
     // ---- persona (system prompt of the bots)
     'persona.intro': 'You are "{name}"{role} and work in the folder {folder}.',
@@ -411,6 +412,7 @@ const en = {
     'errors.groupNoMove': 'Nothing can be moved from group chats into a chat of its own.',
     'errors.mainOnly': 'Only the owner of {machine} may do that: it concerns the machine itself or its sign-ins.',
     'errors.notQueued': 'The message is no longer in the queue: the bot has already started on it.',
+    'errors.notFoldable': 'The bot cannot take this message into its running work (only Claude can, in this chat): it stays in the queue.',
     'errors.groupOwnModel': 'In a group every bot uses its own model.',
     'errors.vscodeSessions': 'VS Code sessions: {error}',
     'errors.openChanges': 'Open changes: {error}',
@@ -826,6 +828,7 @@ const de: Record<Key, string> = {
     'session.apiKeyRejected': 'API-Key abgelehnt',
     'session.answerError': 'Antwortfehler: {error}',
     'session.signInExpired': 'Die Claude-Anmeldung auf {machine} ist abgelaufen. Dort `claude` starten und mit /login neu anmelden, dann die Nachricht noch einmal senden.',
+    'demo.limitReached': 'Demo-Limit für heute erreicht: Dieses Demo-Konto kann {limit} Nachrichten am Tag senden. Danke, dass du OpenFolk ausprobierst, die Bots antworten morgen wieder.',
     'session.keySignInFailed': 'Anthropic lehnt den API-Key auf {machine} ab. Den Schlüssel in den Einstellungen dieses Rechners prüfen, dann die Nachricht noch einmal senden.',
     // ---- persona (system prompt of the bots)
     'persona.intro': 'Du bist „{name}“{role} und arbeitest im Ordner {folder}.',
@@ -1023,6 +1026,7 @@ const de: Record<Key, string> = {
     'errors.groupNoMove': 'Aus Gruppenchats lässt sich nichts in einen eigenen Chat verschieben.',
     'errors.mainOnly': 'Das darf nur der Besitzer von {machine}: Es betrifft den Rechner selbst oder seine Anmeldungen.',
     'errors.notQueued': 'Die Nachricht ist nicht mehr in der Warteschlange: Der Bot hat schon damit angefangen.',
+    'errors.notFoldable': 'Der Bot kann diese Nachricht nicht in seine laufende Arbeit aufnehmen (das kann nur Claude, in diesem Chat): Sie bleibt in der Warteschlange.',
     'errors.groupOwnModel': 'In einer Gruppe nutzt jeder Bot sein eigenes Modell.',
     'errors.vscodeSessions': 'VS-Code-Sessions: {error}',
     'errors.openChanges': 'Offene Änderungen: {error}',

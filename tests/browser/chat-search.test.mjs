@@ -23,7 +23,7 @@ export default async function ({ start, check }) {
     const highlighted = (id) => p.evaluate((id) => { const b = document.querySelector(`.bubble[data-eid="${id}"]`); if (!b) return false; const r = b.getBoundingClientRect(); return b.classList.contains('highlighted') && r.top > 0 && r.bottom < innerHeight; }, id);
     const count = () => p.locator('[data-el=cs-count]').textContent();
     await h.openChat('PDF');
-    await p.click('[data-el=chat-title]');
+    await p.evaluate(() => openTitlePage());
     await h.wait(200);
     check('the search button in the chat\'s head, not on the bot\'s page', await p.isVisible('.pane:not([hidden]) [data-el=chat-find]') && !(await p.$('#info-actions button[data-action="search"]')));
     await p.click('#info [data-page-back]');

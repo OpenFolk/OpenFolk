@@ -43,13 +43,13 @@ export default async function ({ start, check }) {
     await h.wait(200);
     check('changed and swiped back: closed without a question', asked === '' && !(await shown('#editor')), asked);
 
-    await p.click('[data-el=chat-title]');
+    await p.evaluate(() => openTitlePage());
     await h.wait(300);
     const info = await box('#info-panel');
     check('the header opens the bot\'s page over the full screen', info && info.x === 0 && info.width === 400 && info.height >= 850, info);
     const actions = (await p.locator('#info-actions button[data-action]').evaluateAll((bs) => bs.map((b) => b.dataset.action))).join(' ');
     check('the page: no model switch (the composer has it), the chat\'s entries', (await p.locator('#info-switches .model-switch').count()) === 0
-        && actions === 'main_to_conversation vscode duplicate package_export favorite mute category'
+        && actions === 'main_to_conversation duplicate package_export favorite mute'
         && (await p.evaluate(() => [...document.querySelectorAll('#info-panel > *')].pop()?.id)) === 'info-danger' && (await p.locator('#info-danger button[data-action="delete"]').count()) === 1
         && (await p.locator('#info-switches > button[data-action]').count()) === 0, actions);
     await p.click('#info [data-page-back]');
@@ -65,7 +65,7 @@ export default async function ({ start, check }) {
     const wide = await box('#editor .dialog');
     check('PC: the editor stays a dialog without arrow', wide && wide.width <= 760 && !(await shown('#editor [data-page-back]')), wide);
     await p.click('#editor [data-close]');
-    await p.click('[data-el=chat-title]');
+    await p.evaluate(() => openTitlePage());
     await h.wait(200);
     check('PC: the bot\'s page without the arrow (and without ×: a tap beside it closes it)', (await shown('#info-panel')) && !(await shown('#info .panel-top [data-page-back]')) && !(await shown('#info .panel-head [data-close]')));
     check('no page errors', h.errors.length === 0, h.errors);

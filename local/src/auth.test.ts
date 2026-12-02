@@ -1,5 +1,5 @@
 // Tests for switching between subscription and API key:  node local/src/auth.test.ts
-import { checkSignIn, claudeSignedIn, cliEnv, cliSettings, keyRejected } from './auth.ts';
+import { checkSignIn, claudeSignedIn, cliEnv, cliSettings, keyRejected, KEY_VAR } from './auth.ts';
 
 let failures = 0;
 const check = (name: string, ok: boolean) => {
@@ -13,12 +13,13 @@ const base = {
     CLAUDE_CODE_USE_BEDROCK: '1',
 };
 const sub = cliEnv('subscription', 'sk-test', base);
-check('subscription: API key removed', !('ANTHROPIC_API_KEY' in sub));
+check('subscription: API key removed', !('ANTHROPIC_API_KEY' in sub) && !(KEY_VAR in sub));
 check('subscription: token, proxy and Bedrock removed', !('ANTHROPIC_AUTH_TOKEN' in sub) && !('ANTHROPIC_BASE_URL' in sub) && !('CLAUDE_CODE_USE_BEDROCK' in sub));
 check('subscription: rest of the environment stays', sub.PATH === 'x');
 
 const key = cliEnv('apikey', ' sk-test ', base);
-check('API key: the stored key, never the one from the environment', key.ANTHROPIC_API_KEY === 'sk-test');
+check('API key: the stored key for the helper, never the one from the environment', key[KEY_VAR] === 'sk-test');
+check('API key: not as ANTHROPIC_API_KEY, which the CLI would report as the source instead of the helper', !('ANTHROPIC_API_KEY' in key));
 check('API key: token, proxy and Bedrock removed', !('ANTHROPIC_AUTH_TOKEN' in key) && !('ANTHROPIC_BASE_URL' in key) && !('CLAUDE_CODE_USE_BEDROCK' in key));
 check('API key without key: error instead of subscription fallback', throws(() => cliEnv('apikey', '', { PATH: 'x' })));
 check('API key only in the environment: error', throws(() => cliEnv('apikey', '  ', base)));

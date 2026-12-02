@@ -7,3 +7,4 @@ secrets/
 *.keystore
 *.p8
 google-services.json
+store/release/

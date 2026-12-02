@@ -43,3 +43,21 @@ just OpenFolk's own server so far.
 (`SEND` false) until the catalog service exists. A random id per installation, never the bot, account or machine;
 people only in classes. Withdrawing deletes ids and events. It is the one exception to "no telemetry but the update
 count" and stays opt-in.
+
+## The catalog: checked means this commit
+
+The catalog (`local/src/catalog.ts`, by default `https://openfolk.app/catalog.json`) names every package by its address,
+tag **and commit**. Installing from it passes the commit to `stagePackage`, which refuses the package when the tag now
+points elsewhere. "Checked" therefore holds without signatures: what was read is what gets installed, and a moved tag or
+a compromised repository fails loudly. Signing comes with packages of others, not before. The catalog is a file and not
+a service so the relay stays out of it and nothing about users is recorded; the backend fetches it (an hour's cache)
+because the app's content security policy allows no foreign addresses, which is also why entries carry no picture.
+Entries are made with `node scripts/catalog-entry.mjs <address> <tag>`, which refuses packages with files that would act
+on their own; reading the rest is a person's job, before every entry and every new tag:
+
+- `tone`, `AGENTS.md`, knowledge and skills read in full: no instruction to fetch and run code, to send data anywhere,
+  to read secrets or to lower approvals; no prompt that addresses other bots or the user's other folders.
+- Nothing of a company, a customer or a person: no hostnames, names, addresses, credentials, internal paths.
+- Third-party files (skills especially) only with a license that allows passing them on, its text kept beside them.
+- `secrets` and `mcp` match what the instructions need; `permissions` says honestly what the agent does.
+

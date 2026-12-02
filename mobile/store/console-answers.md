@@ -232,9 +232,10 @@ only when `isNative`) and `terms.ask` in `webapp/i18n/en.js`; report in `webapp/
 links to privacy policy and deletion page in `webapp/js/settings.js` (`renderAbout`); no link to a provider's key page
 in the store apps: `webapp/js/welcome.js` (`isNative` branch).
 
-**Unverified**, to be checked on a device with the demo account before the notes are sent: the exact wording of the
-menu entries, that the demo account sees a person to chat with (it is created with reach "admins", `ensureDemo`), that
-the long-press menu offers "Report" on iOS, and where "Delete my account" sits in the settings.
+**Checked 2026-12-02** in the web app on the demo relay as "Apple Review" (iPhone viewport): the message menu (⋯) of a bot
+answer lists "Report"; the context menu of the person chat "Main" lists "Block"; Settings > Accounts > "Edit" in the
+own row shows "Delete my account"; the demo account sees one person ("Main"). Still to confirm on an iPhone with the
+TestFlight build: the long-press menu on iOS offers the same entries.
 
 ### 1.6 Guideline 1.2 checklist
 

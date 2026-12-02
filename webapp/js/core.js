@@ -13,7 +13,7 @@ export const MIN_BACKEND_PROTOCOL = 0;
 export const el = {
     app: $('app'), login: $('login'), loginForm: /** @type {HTMLFormElement} */ ($('login-form')), loginToken: /** @type {HTMLInputElement} */ ($('login-token')), loginRelay: /** @type {HTMLInputElement} */ ($('login-relay')), loginError: $('login-error'),
     loginTotp: /** @type {HTMLInputElement} */ ($('login-totp')), loginTotpField: $('login-totp-field'), loginName: /** @type {HTMLInputElement} */ ($('login-name')), loginIntro: $('login-intro'),
-    aboutList: $('about-list'), aboutUpdate: $('about-update'), releaseNotes: $('release-notes'), brandVersion: $('brand-version'), settingsDevices: $('settings-devices'), deviceList: $('device-list'), e2eStatus: $('e2e-status'), relayClaimBox: $('relay-claim-box'),
+    aboutList: $('about-list'), aboutUpdate: $('about-update'), settingsPrivacy: $('settings-privacy'), privacyCount: $('privacy-count'), releaseNotes: $('release-notes'), brandVersion: $('brand-version'), settingsDevices: $('settings-devices'), deviceList: $('device-list'), e2eStatus: $('e2e-status'), relayClaimBox: $('relay-claim-box'),
     loginAccount: /** @type {HTMLInputElement} */ ($('login-account')), loginOtherAccount: $('login-other-account'), loginCancel: /** @type {HTMLButtonElement} */ ($('login-cancel')),
     brand: $('brand'), brandAccount: $('brand-account'), accountMenu: $('account-menu'), planMeter: /** @type {HTMLButtonElement} */ ($('plan-meter')),
     loginChoose: $('login-choose'), loginAccounts: $('login-accounts'),
@@ -50,19 +50,19 @@ export const el = {
     vaultFields: $('settings-vault-fields'), vaultFieldAdd: /** @type {HTMLButtonElement} */ ($('settings-vault-field-add')), vaultNote: /** @type {HTMLInputElement} */ ($('settings-vault-note')),
     vaultBots: /** @type {HTMLSelectElement} */ ($('settings-vault-bots')), vaultBotList: $('settings-vault-bot-list'), vaultMissionList: $('settings-vault-mission-list'),
     vaultError: $('settings-vault-error'), vaultSave: /** @type {HTMLButtonElement} */ ($('settings-vault-save')), vaultCancel: /** @type {HTMLButtonElement} */ ($('settings-vault-cancel')),
-    vaultFolders: $('settings-vault-folders'), vaultSide: $('vault-side'), vaultFolderPage: $('vault-folder-page'), vaultFolderPath: $('vault-folder-path'), vaultFolderTemplate: $('vault-folder-template'),
+    vaultFolders: $('settings-vault-folders'), vaultSide: $('vault-side'), vaultFolderPage: $('vault-folder-page'), vaultFolderPath: $('vault-folder-path'), vaultFolderSearch: /** @type {HTMLInputElement} */ ($('vault-folder-search')),
     vaultFolderVars: $('vault-folder-vars'), vaultFolderName: /** @type {HTMLInputElement} */ ($('vault-folder-name')), vaultFolderValue: /** @type {HTMLInputElement} */ ($('vault-folder-value')),
     vaultFolderSecret: /** @type {HTMLInputElement} */ ($('vault-folder-secret')), vaultFolderError: $('vault-folder-error'), vaultFolderAdd: /** @type {HTMLButtonElement} */ ($('vault-folder-add')),
     settingsAvatarModel: /** @type {HTMLSelectElement} */ ($('settings-avatar-model')), settingsVoiceLanguage: /** @type {HTMLSelectElement} */ ($('settings-voice-language')), settingsSpeechTerms: /** @type {HTMLTextAreaElement} */ ($('settings-speech-terms')),
     settingsBotApproval: /** @type {HTMLSelectElement} */ ($('settings-bot-approval')), settingsRegistrationFields: $('settings-registration-fields'),
-    settingsPushPreview: /** @type {HTMLSelectElement} */ ($('settings-push-preview')), settingsReadAloud: /** @type {HTMLSelectElement} */ ($('settings-read-aloud')), settingsTalkMode: /** @type {HTMLSelectElement} */ ($('settings-talk-mode')), settingsGitPull: /** @type {HTMLInputElement} */ ($('settings-git-pull')), settingsExplain: /** @type {HTMLInputElement} */ ($('settings-explain')),
+    settingsPushPreview: /** @type {HTMLSelectElement} */ ($('settings-push-preview')), settingsReadAloud: /** @type {HTMLSelectElement} */ ($('settings-read-aloud')), settingsTalkMode: /** @type {HTMLSelectElement} */ ($('settings-talk-mode')), settingsGitPull: /** @type {HTMLInputElement} */ ($('settings-git-pull')), settingsCatalog: /** @type {HTMLInputElement} */ ($('settings-catalog')), settingsExplain: /** @type {HTMLInputElement} */ ($('settings-explain')),
     keyDialog: $('key-dialog'), keyForm: /** @type {HTMLFormElement} */ ($('key-form')), keyInput: /** @type {HTMLInputElement} */ ($('key-input')), keyText: $('key-text'), keyError: $('key-error'),
     settingsDialog: $('settings-dialog'), settingsDialogTitle: $('settings-dialog-title'), settingsDialogBody: $('settings-dialog-body'), settingsDialogActions: $('settings-dialog-actions'),
     textDialog: $('text-dialog'), textForm: /** @type {HTMLFormElement} */ ($('text-form')), textInput: /** @type {HTMLInputElement} */ ($('text-input')),
     textTitle: $('text-title'), textHint: $('text-hint'), textSubmit: /** @type {HTMLButtonElement} */ ($('text-submit')),
     agentStatus: $('agent-status'), chatList: $('chat-list'), account: $('account'), usage: $('usage'),
     newBar: $('new-bar'), listNew: $('list-new'), newMenu: $('new-menu'), btnFold: /** @type {HTMLButtonElement} */ ($('btn-fold')), searchBox: $('search-box'), search: /** @type {HTMLInputElement} */ ($('search')), searchResults: $('search-results'),
-    searchFilters: $('search-filters'), palette: $('palette'), paletteInput: /** @type {HTMLInputElement} */ ($('palette-input')), paletteList: $('palette-list'), paletteHint: $('palette-hint'),
+    listTools: $('list-tools'), listSort: $('list-sort'), listUnread: $('list-unread'), palette: $('palette'), paletteInput: /** @type {HTMLInputElement} */ ($('palette-input')), paletteList: $('palette-list'), paletteHint: $('palette-hint'),
     docView: $('doc-view'), docTitle: $('doc-title'), docContent: $('doc-content'), docSave: /** @type {HTMLButtonElement} */ ($('doc-save')),
     shortcuts: $('shortcuts'), shortcutsList: $('shortcuts-list'), shortcutsNote: $('shortcuts-note'),
     chatEmpty: $('chat-empty'), chatSetup: $('chat-setup'), panes: $('panes'), sideTabs: $('side-tabs'), sideResize: $('side-resize'), sideTitle: $('side-title'), sidebarResize: $('sidebar-resize'),
@@ -73,7 +73,7 @@ export const el = {
     editorMachineField: $('editor-machine-field'), editorAvatar: $('editor-avatar'), editorImage: /** @type {HTMLInputElement} */ ($('editor-image')), editorImageRemove: /** @type {HTMLButtonElement} */ ($('editor-image-remove')),
     editorAvatarAi: /** @type {HTMLButtonElement} */ ($('editor-avatar-ai')), avatarPicker: $('avatar-picker'), avatarGrid: $('avatar-grid'), avatarError: $('avatar-error'), avatarGenerate: /** @type {HTMLButtonElement} */ ($('avatar-generate')), editorNameSuggest: /** @type {HTMLButtonElement} */ ($('editor-name-suggest')), editorNameSuggestions: $('editor-name-suggestions'),
     editorRoleSuggest: /** @type {HTMLButtonElement} */ ($('editor-role-suggest')),
-    editorName: /** @type {HTMLInputElement} */ ($('editor-name')), editorArea: /** @type {HTMLInputElement} */ ($('editor-area')), editorRole: /** @type {HTMLInputElement} */ ($('editor-role')), editorFolder: /** @type {HTMLInputElement} */ ($('editor-folder')), editorRepo: /** @type {HTMLInputElement} */ ($('editor-repo')), editorModel: /** @type {HTMLSelectElement} */ ($('editor-model')),
+    editorName: /** @type {HTMLInputElement} */ ($('editor-name')), editorArea: /** @type {HTMLInputElement} */ ($('editor-area')), editorRole: /** @type {HTMLInputElement} */ ($('editor-role')), editorFolder: /** @type {HTMLInputElement} */ ($('editor-folder')), editorRepo: /** @type {HTMLInputElement} */ ($('editor-repo')), editorRepoHint: $('editor-repo-hint'),editorModel: /** @type {HTMLSelectElement} */ ($('editor-model')),
     editorModelCustom: /** @type {HTMLInputElement} */ ($('editor-model-custom')), editorApproval: /** @type {HTMLSelectElement} */ ($('editor-approval')), editorTone: /** @type {HTMLTextAreaElement} */ ($('editor-tone')), editorVoice: /** @type {HTMLSelectElement} */ ($('editor-voice')), editorTalkFast: /** @type {HTMLInputElement} */ ($('editor-talk-fast')), editorVoiceChoice: $('editor-voice-choice'), editorVoiceWhere: $('editor-voice-where'),
     editorVoiceName: /** @type {HTMLSelectElement} */ ($('editor-voice-name')), editorVoiceListen: /** @type {HTMLButtonElement} */ ($('editor-voice-listen')), editorVoiceHint: $('editor-voice-hint'), editorCategory: /** @type {HTMLSelectElement} */ ($('editor-category')),
     editorContact: /** @type {HTMLSelectElement} */ ($('editor-contact')), editorContactBlock: $('editor-contact-block'),
@@ -99,7 +99,7 @@ export const el = {
     files: $('files'), filesPanel: $('files-panel'), filesFolder: $('files-folder'),
     filesNewFile: /** @type {HTMLButtonElement} */ ($('files-new-file')), filesNewFolder: /** @type {HTMLButtonElement} */ ($('files-new-folder')),
     filesUploadButton: /** @type {HTMLButtonElement} */ ($('files-upload-button')), filesUpload: /** @type {HTMLInputElement} */ ($('files-upload')),
-    filesRefresh: /** @type {HTMLButtonElement} */ ($('files-refresh')), filesTree: $('files-tree'),
+    filesRefresh: /** @type {HTMLButtonElement} */ ($('files-refresh')), filesTree: $('files-tree'), filesSearch: /** @type {HTMLInputElement} */ ($('files-search')),
     filePage: $('file-page'), fileTreeButton: /** @type {HTMLButtonElement} */ ($('file-tree-button')), fileEdit: /** @type {HTMLButtonElement} */ ($('file-edit')),
     fileDownload: /** @type {HTMLButtonElement} */ ($('file-download')), fileBody: $('file-body'), fileEditor: /** @type {HTMLTextAreaElement} */ ($('file-editor')),
     fileRendered: $('file-rendered'), fileRenderedWrap: $('file-rendered-wrap'), fileImage: /** @type {HTMLImageElement} */ ($('file-image')), fileNotice: $('file-notice'), fileStatus: $('file-status'),
@@ -112,7 +112,7 @@ export const el = {
     kType: /** @type {HTMLSelectElement} */ ($('knowledge-type')), kDescription: /** @type {HTMLInputElement} */ ($('knowledge-description')), kText: /** @type {HTMLTextAreaElement} */ ($('knowledge-text')), kError: $('knowledge-error'), kDelete: /** @type {HTMLButtonElement} */ ($('knowledge-delete')),
     machines: $('machines'), machinesNone: $('machines-none'), usageNone: $('usage-none'), machinesPage: $('machines-page'),
     missionsPage: $('missions-page'), missionsTabs: $('missions-tabs'), tabMissionsBadge: $('tab-missions-badge'),
-    tabBar: $('tab-bar'), tabStatus: /** @type {HTMLElement} */ ($('tab-bar').querySelector('[data-tab=machines]')), tabStatusBadge: $('tab-status-badge'), statusRepos: $('status-repos'), machinesSignin: $('machines-signin'),
+    tabBar: $('tab-bar'), tabStatus: /** @type {HTMLElement} */ ($('tab-bar').querySelector('[data-tab=machines]')), tabStatusBadge: $('tab-status-badge'), statusRepos: $('status-repos'), machinesSignin: $('machines-signin'), machinesRelay: $('machines-relay'),
     gitPage: $('git-page'), gitPageContent: $('git-page-content'), gitBack: /** @type {HTMLButtonElement} */ ($('git-back')), gitTitle: $('git-title'), gitSub: $('git-sub'),
     report: $('report'), reportForm: /** @type {HTMLFormElement} */ ($('report-form')), reportQuote: $('report-quote'), reportReason: /** @type {HTMLSelectElement} */ ($('report-reason')),
     reportNote: /** @type {HTMLTextAreaElement} */ ($('report-note')), reportTo: $('report-to'), reportError: $('report-error'), reportMail: /** @type {HTMLAnchorElement} */ ($('report-mail')),
@@ -169,7 +169,8 @@ export const state = {
     pushChannels: {},        // machine -> push channels its backend can send to ('web', 'apns', 'fcm')
     pushSettings: null,      // { kinds: { done: 'normal', … }, updatedAt } for all devices
     settings: null,          // shared settings { language, avatarModel, …, apiKeys, updatedAt }, the newest any backend reported
-    todos: [],               // points "for you to do" of the account (todos.js), as the backends report them
+    todos: [],               // points "for you to do" of the account (todos.js), every machine's list united by id
+    todosBy: Object.create(null), // machine -> its list of those points, as it reported them last
     notifications: Object.create(null), // machine -> its notifications of the account (todos.js unites them by id)
     vault: null,             // the vault's entries without values [{ id, name, note, bots, createdAt, updatedAt }], admins only; null = not yet reported
     machineSettings: {},     // host -> { settings, anthropicKey, gitPushToken, engineKeys, keyFallback, offers, shutdownMethod, voice }
@@ -200,6 +201,7 @@ export const state = {
     incoming: {},            // chatId -> time of the last incoming message (bot, job from a bot)
     context: {},             // session key (bot id or conversation chatId) -> tokens in context
     contextMax: {},          // session key -> the model's context window, where the engine reported it
+    suggestions: {},         // chatId -> Claude's guess at the user's next message (greyed in the empty box)
     /** "Keep its bots in the folder" just set, until the machine answered: { id, stay, until } (connection.js) */
     categoryStayPending: null,
     backgroundPerMachine: Object.create(null), // machine -> { session key -> [{ id, description }] } running background tasks
@@ -409,10 +411,16 @@ export const loadedAccount = deviceAccounts().find((a) => a.device && a.device =
 export const accountScopeOf = (id, scope = relayScope) => scope + (id === 'main' ? '' : `:${id}`);
 const accountScope = accountScopeOf(loadedAccount);
 export const COLLAPSED_KEY = 'openfolk-collapsed' + accountScope;
+/** The order of a bot's chat tabs the user dragged them into, per bot (chat.js). */
+export const TAB_ORDER_KEY = 'openfolk-tab-order' + accountScope;
 export const SEEN_KEY = 'openfolk-seen' + accountScope;
 export const PANES_KEY = 'openfolk-panes' + accountScope;
 /** What the column next to the chat shows on wide screens and whether it is folded away (side.js). */
 export const SIDE_KEY = 'openfolk-side';
+/** How this device sorts the chat list: 'sections' (default) or 'recent' (list.js). */
+export const LIST_SORT_KEY = 'openfolk-list-sort';
+/** Whether this device shows only the chats with something unread: '1' or nothing (list.js). */
+export const LIST_UNREAD_KEY = 'openfolk-list-unread';
 
 /** Contact of the app's publisher (stores: support URL, reports without an admin on the relay). */
 export const SUPPORT_MAIL = 'support@openfolk.app';

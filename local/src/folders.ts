@@ -80,6 +80,15 @@ export function botRoot(): string {
     return config.allowedRoots[0] ?? '';
 }
 
+/**
+ * A folder the user typed: a name or a relative path lies in the folder for bots, not in the backend's working
+ * directory (in a container that is the image's /app, outside every allowed folder).
+ */
+export function typedFolder(typed: string): string {
+    const p = typed.trim();
+    return p && !path.isAbsolute(p) ? path.resolve(botRoot() || '.', p) : p;
+}
+
 /** An origin as the other machines get it: without a password or token in the address. */
 const withoutSecret = (url: string) => url.replace(/^([a-z][a-z0-9+.-]*:\/\/[^/@:]*):[^/@]*@/i, '$1@');
 

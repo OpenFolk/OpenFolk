@@ -67,6 +67,7 @@ import { $, PANES_KEY, el, storage } from './core.js';
  * @property {HTMLButtonElement} btnMic
  * @property {HTMLButtonElement} btnTalk
  * @property {HTMLButtonElement} btnLater
+ * @property {HTMLButtonElement} btnSuggest
  * @property {HTMLElement} recording
  * @property {HTMLButtonElement} recDiscard
  * @property {HTMLElement} recDot

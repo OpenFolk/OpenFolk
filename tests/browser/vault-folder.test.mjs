@@ -39,12 +39,19 @@ export default async function ({ start, check }) {
     await h.wait(250);
     const asked = h.sent.filter((f) => f.type === 'vault_folder');
     check('opening asks the folder\'s machine', asked.length === 1 && asked[0].botId === 'anna', asked);
-    const rows = () => p.evaluate(() => [...document.querySelectorAll('#vault-folder-vars li')].map((li) => ({ name: li.dataset.name, type: li.querySelector('.vf-value').type, value: li.querySelector('.vf-value').value, secret: li.querySelector('input[type=checkbox]').checked })));
+    const rows = () => p.evaluate(() => [...document.querySelectorAll('#vault-folder-vars li[data-name]')].map((li) => ({ name: li.dataset.name, type: li.querySelector('.vf-value').type, value: li.querySelector('.vf-value').value, secret: li.querySelector('input[type=checkbox]').checked })));
     const first = await rows();
     check('a page of its own: the host readable, the token only to replace', await p.isVisible('#vault-folder-page') && (await p.textContent('#settings-dialog-title')) === 'Vault of shop'
         && first[0].name === 'DB_HOST' && first[0].type === 'text' && first[0].value === 'localhost' && first[1].type === 'password' && first[1].value === '' && first[1].secret, first);
-    check('the hint for a .env from a password manager shows', await p.isVisible('#vault-folder-template'));
     check('the list of folders counts the variables now', (await p.textContent('#settings-vault-folders')).includes('2 variable(s)'));
+    check('the path names the file: the folder /.env', (await p.textContent('#vault-folder-path')).startsWith('C:/www/shop/.env'), await p.textContent('#vault-folder-path'));
+    await p.fill('#vault-folder-search', 'token');
+    check('the search keeps the variables whose name matches', (await rows()).map((r) => r.name).join() === 'API_TOKEN', await rows());
+    await p.fill('#vault-folder-search', 'localhost');
+    check('… and those whose readable value matches', (await rows()).map((r) => r.name).join() === 'DB_HOST');
+    await p.fill('#vault-folder-search', 'tok-0123');
+    check('… never by the value of a secret', (await rows()).length === 0 && (await p.textContent('#vault-folder-vars')).includes('No variable matches'));
+    await p.fill('#vault-folder-search', '');
 
     // a value typed over: saved when the field is left
     await p.fill('#vault-folder-vars li[data-name=API_TOKEN] .vf-value', 'tok-new-value-1');
@@ -59,6 +66,20 @@ export default async function ({ start, check }) {
     await p.press('#vault-folder-vars li[data-name=API_TOKEN] .vf-value', 'Tab');
     await h.wait(150);
     check('an empty secret field sends nothing', h.sent.filter((f) => f.type === 'vault_folder_save').length === 1);
+
+    // a button "Save" while the value differs; it sends once and goes
+    const btn = '#vault-folder-vars li[data-name=API_TOKEN] .vf-save';
+    check('no save button while nothing is typed', await p.isHidden(btn));
+    await p.fill('#vault-folder-vars li[data-name=API_TOKEN] .vf-value', 'tok-by-button-2');
+    check('typed: the save button shows', await p.isVisible(btn));
+    await p.click(btn);
+    await h.wait(200);
+    const byButton = h.sent.filter((f) => f.type === 'vault_folder_save');
+    check('the button saves it, once', byButton.length === 2 && byButton[1].value === 'tok-by-button-2', byButton);
+    await p.fill('#vault-folder-vars li[data-name=API_TOKEN] .vf-value', 'tok-by-enter-3');
+    await p.press('#vault-folder-vars li[data-name=API_TOKEN] .vf-value', 'Enter');
+    await h.wait(200);
+    check('Enter saves too', h.sent.findLast((f) => f.type === 'vault_folder_save')?.value === 'tok-by-enter-3');
 
     await p.click('#vault-folder-vars li[data-name=DB_HOST] input[type=checkbox]');
     await h.wait(200);
@@ -76,13 +97,13 @@ export default async function ({ start, check }) {
     await p.fill('#vault-folder-name', '1BAD');
     await p.click('#vault-folder-add');
     await h.wait(100);
-    check('a name a .env cannot take: refused on the page, nothing sent', (await p.textContent('#vault-folder-error')).includes('starts with a letter') && h.sent.filter((f) => f.type === 'vault_folder_save').length === 3);
+    check('a name a .env cannot take: refused on the page, nothing sent', (await p.textContent('#vault-folder-error')).includes('starts with a letter') && h.sent.filter((f) => f.type === 'vault_folder_save').length === 5);
     await p.fill('#vault-folder-name', 'BAD');
     await p.click('#vault-folder-add');
     await h.wait(200);
     check('the machine\'s refusal shows on the page', (await p.textContent('#vault-folder-error')).includes('cannot be written'));
 
-    await p.click('#vault-folder-vars li[data-name=SMTP_PASSWORD] .btn.danger');
+    await p.click('#vault-folder-vars li[data-name=SMTP_PASSWORD] .vault-trash');
     await h.wait(200);
     check('removed after asking', h.sent.some((f) => f.type === 'vault_folder_delete' && f.name === 'SMTP_PASSWORD') && !(await rows()).some((r) => r.name === 'SMTP_PASSWORD'));
 

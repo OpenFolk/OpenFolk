@@ -93,7 +93,7 @@ and Linux the app lives in the tray, on the Mac in the Dock and the menu bar; ev
   the .deb package, not the AppImage, which mounts its files at another path on every start. macOS has no such switch.
 - **Profile folder:** `%APPDATA%\OpenFolk` (Windows), `~/.config/OpenFolk` (Linux),
   `~/Library/Application Support/OpenFolk` (macOS). The choice and the address are stored in its `config.json`;
-  change them via the tray menu, "File → Change setup" or, on the Mac, "OpenFolk → Change setup".
+  change them via "File → Change setup" (Alt shows the menu bar) or, on the Mac, "OpenFolk → Change setup".
 - **Allowed folders:** bots only work in the folders of `ALLOWED_ROOTS`. The app never leaves it empty (the backend's
   own default would be the whole user folder): without a choice it creates `OpenFolk` in the user folder and writes
   only that. Choosing the user folder or a drive root is allowed, with a warning. "Allowed
@@ -143,6 +143,8 @@ npm run desktop:install  # Windows, from the repository root: build and install 
                          # --now ends it at once, --no-build installs the last build again. With the same version
                          # installed it builds only the app folder and copies the changed files over it (robocopy,
                          # one admin prompt, about half a minute); --installer builds and runs the full installer
+npm run desktop:fresh    # Windows, from the repository root: the installed app with an empty profile of its own
+                         # (%TEMP%\openfolk-fresh), to walk through the setup; also from OpenFolk's terminal tab
 npm run build:linux      # Linux: dist/OpenFolk-0.1.0-x86_64.AppImage and dist/OpenFolk-0.1.0-amd64.deb
 npm run build:mac        # macOS: dist/OpenFolk-0.1.0-arm64.dmg and .zip on Apple Silicon, -x64.dmg on an Intel Mac
 ```
@@ -183,8 +185,8 @@ installs only signed apps), and the smoke test (`OPENFOLK_NO_UPDATE=1`); there t
 repo `openfolk.app`); it hands out the feed files of the latest release and redirects every package to GitHub. When
 openfolk.app does not answer, the same check goes straight to GitHub. The first check of a day (UTC) sends the header
 `X-OpenFolk-Active: <version>`; openfolk.app adds one to a daily total per system and version, without IP address or
-any identifier. These totals are public at `https://openfolk.app/update/stats.json`. The menu entry "Count this
-installation anonymously" (next to "Check for updates …") switches the header off; the setting lives in
+any identifier. These totals are public at `https://openfolk.app/update/stats.json`. The switch "Count this
+installation anonymously" in the settings' block "Privacy" (the app's own page only) switches the header off; the setting lives in
 `update-count.json` in the profile.
 
 **Signing:** CI signs each system as soon as its secrets exist in the repository's settings (Settings, Secrets and

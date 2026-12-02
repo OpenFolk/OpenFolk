@@ -20,6 +20,8 @@ export default async function ({ start, check }) {
     await h.wait(100);
     check('desktop: a double click turns the name into a field in the tab, no dialog', await p.isVisible(`${TAB} input.conv-rename`)
         && (await p.inputValue(`${TAB} input.conv-rename`)) === 'Webstore release' && await p.isHidden('#text-dialog'));
+    const w = await p.$eval(`${TAB} input.conv-rename`, (f) => ({ field: f.getBoundingClientRect().width, text: f.scrollWidth }));
+    check('the field shows the whole name', w.field >= w.text - 2 && w.field > 100, w);
     await p.keyboard.press('Escape');
     await h.wait(100);
     check('Escape keeps the old name, nothing sent', (await p.textContent(TAB)).startsWith('Webstore release') && !h.sent.some((f) => f.type === 'conversation_rename'));

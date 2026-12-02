@@ -111,7 +111,7 @@ export default async function ({ start, check }) {
     check('a field removed and all bots chosen: saved, the form closed', await p.isHidden('#settings-dialog') && changed.entry.fields.length === 2 && changed.entry.bots === null && (await rows())[0].includes('all bots'), changed?.entry);
 
     // ---- deleting asks
-    await p.click('#settings-vault-list li[data-id=e1] button.danger');
+    await p.click('#settings-vault-list li[data-id=e1] button.vault-trash');
     await h.wait(150);
     check('deleted after the question', h.sent.some((f) => f.type === 'vault_delete' && f.id === 'e1') && (await rows()).length === 1 && (await rows())[0].includes('All-Inkl'));
 

@@ -115,6 +115,18 @@ export function renderQueue(p, settled = false) {
             footer.appendChild(k);
             li.dataset.parallel = '1';
         }
+        // while the bot works: into its running turn right away, as a message sent without "Afterwards" (wish of the
+        // user, 2026-12-01); the machine refuses where it cannot (another engine than Claude)
+        if (!isGroup(id) && e.id && chatStatus(id).state === 'thinking') {
+            const k = node('button', 'queue-fold', '⤵ ' + t('queue.fold'));
+            k.type = 'button';
+            k.title = t('queue.foldTitle');
+            k.addEventListener('click', () => {
+                const b = bot(id);
+                if (b) send({ type: 'queue_fold', chatId: id, entryId: e.id }, responsibleMachine(b) || undefined);
+            });
+            footer.appendChild(k);
+        }
         if (e.id) {
             const remove = node('button', 'queue-delete', t('common.delete'));
             remove.type = 'button';
@@ -703,6 +715,8 @@ function sendAccepted(p) {
     p.later = false;
     dropExpected(chatId);
     setReply(p, null);
+    // the guess is used up, also while the message waits for a sleeping machine
+    delete state.suggestions[chatId];
     p.el.text.value = '';
     saveDraft(p);
     p.uploads = [];
@@ -765,4 +779,44 @@ export function composerButtons(p) {
     e.btnLater.hidden = !working || (recording && !!rec.talk);
     e.btnLater.setAttribute('aria-pressed', String(!!p.later));
     e.btnLater.classList.toggle('on', !!p.later);
+    renderSuggestion(p, recording);
+}
+
+/** Claude's guess at the next message of a chat ('' = none); the backend sends it after a turn and drops it at the next. */
+export function setSuggestion(chatId, text) {
+    if ((state.suggestions[chatId] || '') === text) return;
+    if (text) state.suggestions[chatId] = text;
+    else delete state.suggestions[chatId];
+    const p = paneFor(chatId);
+    if (p) renderSuggestion(p);
+}
+
+/** The guess the pane shows: only in the empty box, not while recording. @param {Pane} p */
+function suggestionOf(p, recording = !!rec.recorder && rec.pane === p) {
+    return (p.chatId && !p.el.text.value && !recording && state.suggestions[p.chatId]) || '';
+}
+
+/**
+ * As in the Claude Code plugins: the guess stands greyed in the empty box as its placeholder, Tab or the arrow takes
+ * it. The chat's own placeholder waits in data-plain (renderChatHeader). @param {Pane} p
+ */
+function renderSuggestion(p, recording = !!rec.recorder && rec.pane === p) {
+    const e = p.el;
+    const guess = suggestionOf(p, recording);
+    e.text.placeholder = guess || e.text.dataset.plain || e.text.placeholder;
+    e.text.classList.toggle('suggested', !!guess);
+    e.text.title = guess;
+    e.btnSuggest.hidden = !guess;
+}
+
+/** Puts the guess into the box to be changed or sent; false without one. @param {Pane} p */
+export function acceptSuggestion(p) {
+    const guess = suggestionOf(p);
+    if (!guess) return false;
+    p.el.text.value = guess;
+    p.el.text.focus();
+    p.el.text.setSelectionRange(guess.length, guess.length);
+    textHeight(p);
+    saveDraft(p);
+    return true;
 }

@@ -6,9 +6,9 @@
    fold stay on this device. Narrower, the three stay what they were: a page on the phone, a panel on a tablet. */
 import { t } from './i18n.js';
 import { SIDE_KEY, closest, el, node, state, storage } from './core.js';
-import { activePane, canDockInfo, layoutPanes, onLayout, setSidePinned } from './panes.js';
-import { bot, isConversation, isGroup } from './e2e.js';
-import { closeChanges, openBotChanges, openInfo } from './editors.js';
+import { activePane, canDockInfo, layoutPanes, onLayout, panes, setSidePinned } from './panes.js';
+import { bot, group, isConversation, isGroup, isPerson } from './e2e.js';
+import { closeChanges, openBotChanges, openGroupEditor, openInfo } from './editors.js';
 import { closeFiles, filesOpenFor, openFiles } from './files.js';
 import { closeTodos, openTodos } from './todos.js';
 import { closeExplain, explainOpenFor, hasExplain, openExplain } from './explain.js';
@@ -16,6 +16,8 @@ import { closeTerminal, openTerminal, terminalAllowed, terminalOpenFor } from '.
 import { chatsOpenFor, closeChats, openChats } from './chats.js';
 import { closeDialog } from './menus.js';
 import { closeVaultSide, mayManageVault, openVaultSide, vaultSideOpenFor } from './vault.js';
+import { conversationsOf } from './connection.js';
+import { isUnread } from './chat-features.js';
 
 /** @typedef {'chats' | 'info' | 'files' | 'vault' | 'todos' | 'changes' | 'terminal' | 'explain'} SideView */
 
@@ -108,7 +110,11 @@ const PANELS = {
  * and the tablet they would cover each other). @param {SideView | ''} view
  */
 export function closeSideExcept(view) {
-    for (const [name, panel] of Object.entries(PANELS)) if (name !== view && !panel.node().hidden) panel.close();
+    for (const [name, panel] of Object.entries(PANELS)) {
+        if (name !== view && !panel.node().hidden) panel.close();
+        // a panel opening anew slides in again, whatever a switch of tabs left on it
+        if (name !== view || panel.node().hidden) panel.node().classList.remove('no-slide');
+    }
 }
 
 /**
@@ -200,29 +206,67 @@ function togglePin() {
 /** The part of the column shown last, for the phone's menu button. @type {SideView | null} */
 let lastShown = null;
 
-/** The phone's menu button: the column with the part shown last, else the bot's page. */
+/**
+ * The menu button of a chat's head: the chat menu with the part shown last, else the bot's page; a second tap, while
+ * it shows this chat's part, closes it (pinned: folds it away, as the icons it replaced did).
+ */
 export function openSideFor(chatId) {
-    if (!chatId) return;
+    if (!chatId) return false;
+    if (shownFor(chatId)) {
+        closeAll();
+        noteSide();
+        layoutPanes();
+        return true;
+    }
     const views = viewsOf(chatId);
-    if (!views.length) return;
+    if (!views.length) return false;
     show(lastShown && views.includes(lastShown) ? lastShown : views.includes('info') ? 'info' : views[0], chatId);
+    return true;
+}
+
+/** @param {HTMLElement} badge @param {number} n */
+function setBadge(badge, n) {
+    badge.textContent = String(n);
+    badge.hidden = n === 0;
 }
 
 /**
- * The badge of the phone's menu button: the open tasks and the repos with open changes, the numbers of the buttons it
- * stands for (wish of the user, 2026-11-30).
+ * What waits in the parts of the chat menu (wish of the user, 2026-12-01: a badge wherever a part has a number): the
+ * bot's other chats with something unread, the open tasks and the repos with open changes.
+ * @param {import('./panes.js').Pane} p @returns {{ chats: number, todos: number, changes: number }}
+ */
+function countsOf(p) {
+    // the buttons of the head, not its pane: a chat being opened draws its head before the pane shows
+    const count = (b) => (b && !b.hidden ? Number(b.querySelector('.badge:not([hidden])')?.textContent || 0) : 0);
+    const b = p.chatId ? bot(p.chatId) : null;
+    const chats = b ? [b.id, ...conversationsOf(b)].filter((cid) => cid !== p.chatId && isUnread(cid)).length : 0;
+    return { chats, todos: count(p.el.chatTodos), changes: count(p.el.chatGit) };
+}
+
+/** The badges on the tabs of the chat menu, for the open chat. */
+function renderTabBadges() {
+    const p = activePane();
+    const n = p ? countsOf(p) : { chats: 0, todos: 0, changes: 0 };
+    for (const [view, k] of Object.entries(n)) {
+        const badge = /** @type {HTMLElement | null} */ (el.sideTabs.querySelector(`[data-side="${view}"] > .badge`));
+        if (badge) setBadge(badge, k);
+    }
+}
+
+/**
+ * The badge of the phone's menu button: the sum of the badges on the tabs of the chat menu it opens (wish of the user,
+ * 2026-11-30).
  * @param {import('./panes.js').Pane} p
  */
 export function renderSideButton(p) {
     const k = p.el.chatMenu;
     if (!k) return;
-    k.hidden = !p.chatId || !viewsOf(p.chatId).length;
-    // the button itself, not its pane: a chat being opened draws its head before the pane shows
-    const count = (b) => (b && !b.hidden ? Number(b.querySelector('.badge:not([hidden])')?.textContent || 0) : 0);
-    const n = count(p.el.chatTodos) + count(p.el.chatGit);
-    const badge = /** @type {HTMLElement} */ (k.querySelector('.badge'));
-    badge.textContent = String(n);
-    badge.hidden = n === 0;
+    // a person's chat has no chat menu: the button opens the person's menu (start.js)
+    k.hidden = !p.chatId || (!viewsOf(p.chatId).length && !isPerson(p.chatId));
+    k.setAttribute('aria-pressed', String(Boolean(p.chatId) && Boolean(shownFor(p.chatId))));
+    const n = countsOf(p);
+    setBadge(/** @type {HTMLElement} */ (k.querySelector('.badge')), n.chats + n.todos + n.changes);
+    if (p === activePane() && !el.sideTabs.hidden) renderTabBadges();
 }
 
 /** The pin and the tabs on top of the panel the open chat shows; the tabs only where there is more than one to choose. */
@@ -234,7 +278,7 @@ function renderSideTabs() {
     const views = viewsOf(chatId);
     el.sideTabs.hidden = !shown;
     if (el.sideTabs.hidden) return;
-    el.sideTabs.classList.toggle('single', views.length < 2);
+    el.sideTabs.classList.toggle('single', views.length + (isGroup(chatId) ? 1 : 0) < 2);
     // one label for every panel, from the one key per part (wish of the user, 2026-11-29)
     el.sideTitle.textContent = t(`side.title.${shown}`);
     const top = PANELS[shown].node().querySelector('.panel-top');
@@ -246,12 +290,17 @@ function renderSideTabs() {
     pin.hidden = !canDockInfo();
     pin.classList.toggle('on', side.pinned);
     pin.setAttribute('aria-pressed', String(side.pinned));
+    const groupChat = isGroup(chatId);
     for (const b of /** @type {NodeListOf<HTMLElement>} */ (el.sideTabs.querySelectorAll('[data-side]'))) {
         const on = b.dataset.side === shown;
-        b.hidden = !views.includes(/** @type {SideView} */ (b.dataset.side));
+        // a team chat's settings: the last tab, opening its editor (the title no longer does, wish of the user, 2026-12-01)
+        const groupSettings = groupChat && b.dataset.side === 'info';
+        b.hidden = !views.includes(/** @type {SideView} */ (b.dataset.side)) && !groupSettings;
+        if (b.dataset.side === 'info') /** @type {HTMLElement} */ (b.querySelector('span')).textContent = t(groupChat ? 'side.groupInfo' : 'side.info');
         b.classList.toggle('on', on);
         b.setAttribute('aria-pressed', String(on));
     }
+    renderTabBadges();
 }
 
 export function setupSide() {
@@ -259,13 +308,20 @@ export function setupSide() {
     onLayout(() => {
         if (!syncing && pinnedHere() && pageCovers() !== covered) syncSide();
         renderSideTabs();
+        // the menu buttons show whether the chat menu is open for their chat
+        for (const p of panes) renderSideButton(p);
     });
     el.sideTabs.addEventListener('click', (ev) => {
         const chatId = activePane()?.chatId;
         if (closest(ev, '[data-side-pin]')) { togglePin(); return; }
         const tab = /** @type {HTMLElement | null} */ (closest(ev, '[data-side]'));
         if (!tab || !chatId) return;
-        show(/** @type {SideView} */ (tab.dataset.side), chatId);
+        if (tab.dataset.side === 'info' && isGroup(chatId)) { openGroupEditor(group(chatId)); return; }
+        // from one tab to the next the page does not slide in again, it only changes (wish of the user, 2026-12-01); the
+        // mark goes when the panel closes, taken off while shown the slide would start then
+        const view = /** @type {SideView} */ (tab.dataset.side);
+        show(view, chatId);
+        PANELS[view].node().classList.add('no-slide');
         noteSide();
     });
 }

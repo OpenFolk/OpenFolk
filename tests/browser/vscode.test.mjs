@@ -27,12 +27,12 @@ export default async function ({ start, check }) {
     });
     const p = h.page;
     await h.openChat('Skool Sven');
-    await p.click('[data-el=chat-title]');
+    await p.evaluate(() => openTitlePage());
     await h.wait(150);
-    check('entry on the bot\'s page', (await p.locator('#info-actions button').allTextContents()).includes('Machine sessions'));
-    await p.click('#info-actions button[data-action="vscode"]');
+    check('no entry on the page of the bot: the panel "Chats" has the sessions', !(await p.locator('#info-actions button').allTextContents()).includes('Machine sessions'));
+    await p.evaluate(() => { document.querySelector('#side-tabs [data-side=chats]').click(); document.querySelector('#chats .chats-sessions-head .link-button').click(); });
     await h.wait(200);
-    check('view open, the bot\'s page left', await p.isVisible('#vscode') && await p.isHidden('#info'));
+    check('view open, the bot\'s page left', await p.isVisible('#vscode') && await p.isHidden("#chats"));
     check('list requested from the machine', h.sent.some((f) => f.type === 'vscode_sessions' && f.botId === 'skool' && f.machine === 'desk'));
     const rows = await p.locator('#vs-list .vs-session').allTextContents();
     check('two sessions with badges', rows.length === 2 && rows[0].includes('open') && rows[1].includes('working') && rows[1].includes('Terminal'), rows);
@@ -81,9 +81,9 @@ export default async function ({ start, check }) {
     });
     const p2 = h2.page;
     await h2.openChat('Skool Sven');
-    await p2.click('[data-el=chat-title]');
+    await p2.evaluate(() => openTitlePage());
     await h2.wait(150);
-    await p2.click('#info-actions button[data-action="vscode"]');
+    await p2.evaluate(() => { document.querySelector('#side-tabs [data-side=chats]').click(); document.querySelector('#chats .chats-sessions-head .link-button').click(); });
     await h2.wait(200);
     check('both machines asked', ['desk', 'workstation'].every((r) => h2.sent.some((f) => f.type === 'vscode_sessions' && f.machine === r)));
     const machines = await p2.locator('#vs-list .vs-machine').allTextContents();

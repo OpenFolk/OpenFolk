@@ -1,12 +1,13 @@
 /* OpenFolk web app: settings (appearance, language, autologin per machine, entry to notifications and devices). */
 import { BACKEND_LANGUAGE_KEY, LANGUAGE_KEY, i18n, isLanguage, locale, readSetting, resolveLanguage, setLanguage, t, writeSetting } from './i18n.js';
+import { renderKeySettings } from './shortcuts.js';
 import { BUBBLE_DEFAULT, BUBBLE_KEY, PROTOCOL_VERSION, SUPPORT_MAIL, THEME_KEY, el, md, node, state, storage, toast } from './core.js';
 import { clockTime, e2e, send, upper } from './e2e.js';
-import { askAutologon, machineCan } from './machines.js';
+import { RELAY_VERSION_SINCE, askAutologon, machineCan, relayStatus } from './machines.js';
 import { setShowAllAccounts } from './others.js';
 import { qrSvg } from './qr-login.js';
 import { layoutPanes } from './panes.js';
-import { desktopUpdates, desktopVersion, iosBrowserTab, relayAddress } from './platform.js';
+import { desktopUpdates, desktopVersion, iosBrowserTab, relayAddress, relayHost } from './platform.js';
 import { loadPushSettings } from './push.js';
 import { loadAccounts } from './accounts.js';
 import { relayClaimForm } from './relay-claim.js';
@@ -22,6 +23,7 @@ import { loadHosting } from './hosting.js';
 import { renderPlanMeterChoice } from './list.js';
 import { explainChanged } from './explain.js';
 import { terminalSettingsChanged } from './terminal.js';
+import { markInfo, refreshSettingsSide } from './settings-side.js';
 
 // ================================================================ Settings
 
@@ -65,6 +67,7 @@ export function openSettings() {
     for (const note of el.settings.querySelectorAll('.ios-hint')) /** @type {HTMLElement} */ (note).hidden = !iosBrowserTab();
     renderBubbleChoice();
     renderPlanMeterChoice();
+    renderKeySettings();
     el.settingsTheme.value = storage.get(THEME_KEY) || 'auto';
     el.settingsAutoRead.checked = autoReadOn();
     el.settingsDictation.checked = dictationOn();
@@ -84,6 +87,7 @@ export function openSettings() {
     jumpedTo = null;
     el.settings.hidden = false;
     layoutPanes();
+    refreshSettingsSide();
 }
 
 // ---------------------------------------------------------------- Tabs: anchors to the blocks
@@ -130,6 +134,8 @@ function markSettingsTab() {
     if (jumpedTo && tabHeads.includes(jumpedTo)) on = jumpedTo;
     else if (box.scrollTop + box.clientHeight >= box.scrollHeight - 2) on = tabHeads.at(-1);
     else for (const h of tabHeads) if (h.getBoundingClientRect().top - top <= 48) on = h;
+    // the explanation of that block in the column next to the settings
+    markInfo(on?.dataset.i18n || '');
     const row = el.settingsTabs;
     tabHeads.forEach((h, i) => {
         const b = /** @type {HTMLElement} */ (row.children[i]);
@@ -255,8 +261,9 @@ function renderAgents(hosts) {
 }
 
 /**
- * "About": the versions the app really knows. The backends send their protocol version in backend_status (software
- * versions of backend and relay do not reach the app); the desktop app is named in its user agent.
+ * "About": the versions the app really knows. The backends send their version and protocol version in backend_status,
+ * with the version of the relay they are connected to (relayVersion, from the relay's own hello); the desktop app is
+ * named in its user agent.
  */
 export function renderAbout() {
     const rows = [];
@@ -267,6 +274,9 @@ export function renderAbout() {
     rows.push([t('about.openfolk'), version]);
     if (desktopVersion) rows.push([t('about.desktop'), desktopVersion]);
     rows.push([t('about.webapp'), t('about.protocol', { n: PROTOCOL_VERSION })]);
+    const relay = relayStatus();
+    const via = relayHost();
+    if (relay && via) rows.push([t('about.relay'), `${relay.version || t('status.relayUnknown', { since: RELAY_VERSION_SINCE })} · ${via.local ? t('status.viaLocal') : via.host}`]);
     const machines = Object.keys(state.backendPerMachine).filter((m) => state.online.includes(m)).sort();
     for (const machine of machines) {
         const st = state.backendPerMachine[machine];
@@ -325,11 +335,17 @@ function renderUpdate() {
         const line = {
             checking: t('about.updateChecking'),
             none: t('about.updateNone', { version: s.current }),
-            downloading: t('about.updateDownloading', { version: s.version }),
+            downloading: s.percent ? t('about.updateDownloadingPercent', { version: s.version, percent: s.percent }) : t('about.updateDownloading', { version: s.version }),
             ready: t('about.updateReady', { version: s.version }),
             failed: t('about.updateFailed', { reason: s.message }),
         }[s.phase];
         if (line) parts.push(node('p', s.phase === 'failed' ? 'error about-update-state' : 'hint about-update-state', line));
+        if (s.phase === 'downloading' && s.percent) {
+            const bar = /** @type {HTMLProgressElement} */ (node('progress', 'about-update-progress'));
+            bar.max = 100;
+            bar.value = s.percent;
+            parts.push(bar);
+        }
         const actions = node('div', 'actions left');
         if (s.phase === 'ready') {
             const restart = node('button', 'btn primary about-update-restart', t('about.updateRestart'));
@@ -347,7 +363,7 @@ function renderUpdate() {
             actions.append(check);
         }
         parts.push(actions);
-        if (s.phase === 'ready') parts.push(node('p', 'hint', t('about.updateRestartHint')));
+        if (s.phase === 'ready') parts.push(node('p', 'hint', t(s.installOnQuit ? 'about.updateRestartHintQuit' : 'about.updateRestartHint')));
         const label = node('label', 'check');
         const auto = /** @type {HTMLInputElement} */ (node('input', 'about-update-auto'));
         auto.type = 'checkbox';
@@ -359,6 +375,18 @@ function renderUpdate() {
         if (s.forced) parts.push(node('p', 'hint', t('about.updateForced')));
     }
     box.replaceChildren(...parts);
+    renderPrivacy();
+}
+
+/** The block "Privacy" (desktop app only): the switch for the anonymous count of active installations. */
+function renderPrivacy() {
+    const s = update;
+    const count = desktopUpdates?.count;
+    el.settingsPrivacy.hidden = !count || !s?.supported;
+    if (el.settingsPrivacy.hidden) return;
+    const box = /** @type {HTMLInputElement} */ (el.privacyCount);
+    box.checked = Boolean(s.counting);
+    box.onchange = () => void count(box.checked).then(showUpdate);
 }
 
 const RELEASES_URL = 'https://github.com/OpenFolk/OpenFolk/releases';
@@ -821,7 +849,7 @@ export function renderSharedSettings() {
     const asleep = !state.online.length;
     el.settingsBotsAsleep.hidden = !asleep;
     el.settingsAiAsleep.hidden = !asleep;
-    for (const c of [el.settingsAvatarModel, el.settingsReadAloud, el.settingsVoiceLanguage, el.settingsSpeechTerms, el.settingsBotApproval, el.settingsExplain, el.settingsPushPreview, el.settingsGitPull]) c.disabled = asleep;
+    for (const c of [el.settingsAvatarModel, el.settingsReadAloud, el.settingsVoiceLanguage, el.settingsSpeechTerms, el.settingsBotApproval, el.settingsExplain, el.settingsCatalog, el.settingsPushPreview, el.settingsGitPull]) c.disabled = asleep;
     el.settingsAvatarModel.value = s.avatarModel || 'gemini-3.1-flash-image';
     el.settingsReadAloud.value = s.readAloud || 'auto';
     el.settingsTalkMode.value = s.talkMode || 'app';
@@ -830,6 +858,7 @@ export function renderSharedSettings() {
     if (document.activeElement !== el.settingsSpeechTerms) el.settingsSpeechTerms.value = (s.speechTerms || SPEECH_TERMS_START).join(', ');
     el.settingsBotApproval.value = s.botApproval || 'risky';
     el.settingsExplain.checked = s.explain === true;
+    el.settingsCatalog.checked = s.catalog !== false;
     el.settingsPushPreview.value = s.pushPreview || 'title';
     el.settingsGitPull.checked = s.gitAutoPull !== false;
     renderRegistration(s.registrationProfile || {}, asleep);

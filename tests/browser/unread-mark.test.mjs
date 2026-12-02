@@ -51,16 +51,8 @@ export default async function ({ start, check }) {
     await p.click('#chat-list li[data-chat="anna"] .dot.read');
     await h.wait(300);
     check('a tap on the light dot marks it unread, the open chat stays', (await order()).includes('anna•') && await p.evaluate(() => activePane().chatId === 'pdf'), await order());
-    // the head of the open chat: the same dot, both ways
-    const head = '.pane:not([hidden]) [data-el=chat-read]';
-    const headDot = () => p.$eval(`${head} .dot`, (d) => d.className);
-    check('the head of the open chat: a light dot', (await headDot()) === 'dot read', await headDot());
-    await p.click(head);
-    await h.wait(300);
-    check('a tap in the head marks the chat unread: orange there and in the list', (await headDot()) === 'dot new' && (await order()).includes('pdf•'), [await headDot(), await order()]);
-    await p.click(head);
-    await h.wait(300);
-    check('… and read again', (await headDot()) === 'dot read' && !(await order()).includes('pdf•'), [await headDot(), await order()]);
+    // the head of the open chat has no dot (the menu button stands there, wish of the user, 2026-12-01)
+    check('no dot in the head of the open chat', await p.isHidden('.pane:not([hidden]) [data-el=chat-read]'));
     check('no errors', h.errors.length === 0, h.errors);
     await h.close();
 }

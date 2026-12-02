@@ -39,6 +39,13 @@ check('… not counted as waiting', s.waiting() === 0);
 ({ s, i } = fresh());
 s.send(turn({ later: true }));
 check('"Afterwards": queued behind the job', i.inbox.length === 0 && i.pending.length === 1);
+// "Add now" in the queue: a message sent "afterwards" goes into the running turn after all
+s.foldQueued('e2');
+check('"Add now": the waiting message goes into the running turn', i.pending.length === 0 && i.inbox.length === 1 && i.inbox[0].priority === 'next', i.inbox);
+({ s, i } = fresh());
+s.send(turn({ later: true, chatId: 'fred~a1' }));
+check('"Add now" for another chat than the running one: refused, still waiting', !s.foldQueued('e2') && i.pending.length === 1 && i.inbox.length === 0);
+check('the frame is known', checkClientFrame({ type: 'queue_fold', chatId: 'fred', entryId: 'e2' }).ok === true);
 ({ s, i } = fresh());
 s.send(turn({ from: 'cloud' }));
 check('a job of another bot: queued', i.inbox.length === 0 && i.pending.length === 1);

@@ -180,7 +180,11 @@ Its Claude transcripts, global `CLAUDE.md` and skills live there too, so nothing
 Copilot, Cursor, Antigravity and OpenCode are not known to keep their login in a folder one can move (a keychain, a fixed
 path); an account running on someone else's login without noticing is the failure this design exists to prevent, so
 they serve `main` only. For the same reason the keys in a machine's settings are the owner's: other accounts always run on a
-subscription login of their own.
+subscription login of their own. The one exception is a demo account of the app stores' reviewers (`DEMO_ACCOUNTS` on
+the relay, `demo: true`): it cannot sign in to anything itself, so it runs Claude on the owner's API key as soon as the
+owner switched Claude to the key (or to subscription and key) and stored one, still in a Claude folder of its own
+(`local/src/engine-home.ts`). Give such a relay a capped key; no other key of the owner reaches the demo account. A demo
+account also runs on Haiku only and has a number of turns a day (`DEMO_DAILY_MESSAGES`, `local/src/demo-limits.ts`).
 
 The sign-in to Claude with a subscription always completes in Anthropic's own flow, and OpenFolk never handles its
 codes or tokens: Anthropic does not let third-party apps offer the claude.ai login or collect, store or pass on its

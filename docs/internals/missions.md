@@ -40,7 +40,9 @@ every 20 seconds like the routines'; a daily limit holds the pending reasons unt
 ## Limits only change through the user
 
 Budget, autonomy, approval rules, guardrails, team and the kill switch change only through the user's frames
-(`mission_save`, `mission_control`, `mission_approval_reply`). The bots' tools have no parameter for any of them, so
+(`mission_save`, `mission_control`, `mission_approval_reply`), with one exception: the team grows by a new bot of its
+own under the rule `team` (below), which by default asks the user up to level 2. No tool takes an existing bot in or puts one
+out. The bots' tools have no parameter for any of the others, so
 nothing a bot reads, a web page or a task's result, can talk a bot into raising one; every change the user makes is
 logged with old and new value, those of limits as critical. The backend enforces the rules it carries out itself
 ('delegate' asks before `mission_delegate` at the levels named, 'status' before completing or failing); the other
@@ -85,8 +87,10 @@ obtains itself, accounts, mailboxes and API keys, it puts into the vault with `v
 to the mission; the value never reaches a chat, because the tool's summary shows the name only and, once stored, the
 vault's redaction blacks it out of everything. A name in use outside the mission is refused, so a bot cannot replace
 the user's entries. OpenFolk provides no mailboxes or hosting for this, and a mission is a closed area: its team reaches
-only itself (the builder sets `canMessage` to the team), and the prompts send it to its folder and its vault, not to bots
-outside. The way to new accesses is an access that creates further accesses (a hosting or mail provider's API, a git
+only itself, and the prompts send it to its folder and its vault, not to bots outside. The bots the mission makes get
+the team as their `canMessage`; a bot the user brings in keeps its own list, which the mission does not narrow (nothing
+would widen it again when the mission ends), so on a turn for the mission `list_bots`, `list_conversations` and
+`message_bot` reach the team only (`reaches` in `agent.ts`), and in its own chats the bot keeps the reach the user gave it. The way to new accesses is an access that creates further accesses (a hosting or mail provider's API, a git
 server's token, a cloud account's key), attached to the mission once by the user; from it the team derives mailboxes,
 repositories and accounts itself and stores them with `vault_store`. Missing such a way, the team asks the user once for
 that kind of access (`mission_request_approval` of kind `access`), never per item. Opening a supervisor's reach to
@@ -141,6 +145,8 @@ from the first measurable result on.
 
 A closed area must not mean a fixed one: the supervisor adds a bot with `mission_add_member` (made like the builder makes
 a team's bots: in the folder, with a portrait, in the mission's list folder, reaching the team only, at most eight), and
+`create_bot` on a turn for the mission goes the same way, so a bot made there never lands outside, reaching every bot;
+in the user's own chat with a team bot it makes an ordinary bot, because there the user asked. And
 any member adds an MCP server to the project with `mission_add_tool`. The server goes into the folder's `.mcp.json`,
 which the team's Claude sessions read as project settings, with `enableAllProjectMcpServers` set once in the folder's
 `.claude/settings.json`, so no approval of Claude Code's own stands in the way; the team's sessions reload and have

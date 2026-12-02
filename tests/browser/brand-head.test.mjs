@@ -57,7 +57,7 @@ export default async function ({ start, check }) {
 
     await p.click('#plan-meter');
     await h.wait(200);
-    check('a tap on the meter opens the status page', await p.evaluate(() => !document.getElementById('git-page').hidden && document.querySelector('.tab.on')?.dataset.tab === 'machines'));
+    check('a tap on the meter opens the status page', await p.evaluate(() => !document.getElementById('git-page').hidden && document.querySelector('#tab-bar .tab.on')?.dataset.tab === 'machines'));
     check('no errors', h.errors.length === 0, h.errors);
     await h.close();
 }

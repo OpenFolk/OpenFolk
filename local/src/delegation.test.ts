@@ -48,7 +48,7 @@ m.runHere = (_bot, turn, onDone) => {
     else pending.push(() => onDone({ text: 'late', tools: [], attachments: [], durationMs: 5, costUsd: 0 }));
 };
 const say = (r: { content: { text: string }[] }) => r.content[0].text;
-const s = (b = sender, chatId = 'chief') => ({ bot: b, key: chatId, currentTurn: { chatId, chain: [], chats: [] } });
+const s = (b = sender, chatId = 'chief') => ({ bot: b, key: chatId, currentTurn: { chatId, from: 'user', chain: [], chats: [] } });
 
 // ---- Default: returns at once, the result comes back into the chat as a new turn of the source
 let r = await m.botMessage(s(), 'helper', 'What is your folder called?', false);
@@ -108,7 +108,7 @@ r = await m.botMessage(s(), '', 'Nowhere', false, 'helper~ffffffff');
 check('an unknown conversation: refused', r.isError && say(r).includes('list_conversations'));
 
 // ---- Loops: a chat waiting in the same chain
-const inChain = { bot: bots.findBot('helper')!, key: 'helper', currentTurn: { chatId: 'helper', chain: ['chief'], chats: ['chief'] } };
+const inChain = { bot: bots.findBot('helper')!, key: 'helper', currentTurn: { chatId: 'helper', from: 'user', chain: ['chief'], chats: ['chief'] } };
 r = await m.botMessage(inChain, 'chief', 'Back to you', false);
 check('a job into a chat waiting in the same chain: refused with what to do', r.isError && say(r).includes('itself waiting for the result of this job'), say(r));
 
@@ -181,7 +181,7 @@ answer = { text: 'done', tools: [], attachments: [], durationMs: 5, costUsd: 0 }
 
 // ---- Who may reach whom: the sender's canMessage, set in its settings
 const { botTools } = await import('./bot-tools.ts');
-const host = { machineOf: () => 'here', online: () => ['here'], busy: () => false } as never;
+const host = { machineOf: () => 'here', online: () => ['here'], busy: () => false, reaches: (s: { bot: never }, b: never) => bots.mayMessage(s.bot, b) } as never;
 const tool = (b: unknown, name: string) => botTools({ bot: b, key: (b as { id: string }).id, currentTurn: null } as never, host).find((x) => x.name === name)!;
 const listed = async (b: unknown, name = 'list_bots') => ((await tool(b, name).handler({} as never, undefined)).content[0] as { text: string }).text;
 bots.saveBot({ ...base, id: 'third', name: 'Third' });

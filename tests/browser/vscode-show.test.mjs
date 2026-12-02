@@ -22,11 +22,11 @@ export default async function ({ start, check }) {
     const events = () => p.locator('[data-el=messages] .event').allTextContents();
 
     await h.openChat('Skool Sven');
-    await p.click('[data-el=chat-title]');
+    await p.evaluate(() => openTitlePage());
     await h.wait(150);
     const labels = await p.locator('#info-actions button[data-action]').allTextContents();
-    check('one entry "Machine sessions"', labels.filter((l) => l.includes('Machine sessions')).join() === 'Machine sessions', labels);
-    await p.click('#info-actions button[data-action="vscode"]');
+    check('no entry "Machine sessions" on the page', !labels.some((l) => l.includes('Machine sessions')), labels);
+    await p.evaluate(() => { document.querySelector('#side-tabs [data-side=chats]').click(); document.querySelector('#chats .chats-sessions-head .link-button').click(); });
     await h.wait(100);
     check('a backend from before: only the IDE', (await p.isVisible('#vs-show')) && !(await p.isVisible('#vs-terminal')));
     await p.click('#vs-show');
@@ -49,9 +49,9 @@ export default async function ({ start, check }) {
     // the machine offers both targets: a terminal as well
     const status = { type: 'backend_status', machine: 'desk', since: '2026-10-17T08:00:00Z', changed: [], protocol: 2, minClientProtocol: 2 };
     await h.push({ ...status, handover: ['ide', 'terminal'] });
-    await p.click('[data-el=chat-title]');
+    await p.evaluate(() => openTitlePage());
     await h.wait(150);
-    await p.click('#info-actions button[data-action="vscode"]');
+    await p.evaluate(() => { document.querySelector('#side-tabs [data-side=chats]').click(); document.querySelector('#chats .chats-sessions-head .link-button').click(); });
     await h.wait(100);
     check('both targets offered', (await p.isVisible('#vs-show')) && (await p.isVisible('#vs-terminal')));
     await p.click('#vs-terminal');
@@ -61,9 +61,9 @@ export default async function ({ start, check }) {
     check('terminal: hint in the chat', (await events()).some((t) => t.includes('Opening in a terminal on DESK')), await events());
     // the machine names its IDE (the machine setting): the button and the hint say which
     await h.push({ ...status, handover: ['ide'], ide: 'Cursor' });
-    await p.click('[data-el=chat-title]');
+    await p.evaluate(() => openTitlePage());
     await h.wait(150);
-    await p.click('#info-actions button[data-action="vscode"]');
+    await p.evaluate(() => { document.querySelector('#side-tabs [data-side=chats]').click(); document.querySelector('#chats .chats-sessions-head .link-button').click(); });
     await h.wait(100);
     check('the button names the IDE of the machine', (await p.textContent('#vs-show')) === 'Open this chat in Cursor', await p.textContent('#vs-show'));
     await p.click('#vs-show');
@@ -71,18 +71,18 @@ export default async function ({ start, check }) {
     check('the question and the hint name it too', dialog.includes('in Cursor on DESK') && (await events()).some((t) => t.includes('Opening in Cursor on DESK')), dialog);
     // nothing offered (a container, another account): no buttons
     await h.push({ ...status, handover: [] });
-    await p.click('[data-el=chat-title]');
+    await p.evaluate(() => openTitlePage());
     await h.wait(150);
-    await p.click('#info-actions button[data-action="vscode"]');
+    await p.evaluate(() => { document.querySelector('#side-tabs [data-side=chats]').click(); document.querySelector('#chats .chats-sessions-head .link-button').click(); });
     await h.wait(100);
     check('no target: no buttons', !(await p.isVisible('#vs-show')) && !(await p.isVisible('#vs-terminal')));
     await p.keyboard.press('Escape');
     await h.wait(100);
 
     // session from a subfolder
-    await p.click('[data-el=chat-title]');
+    await p.evaluate(() => openTitlePage());
     await h.wait(150);
-    await p.click('#info-actions button[data-action="vscode"]');
+    await p.evaluate(() => { document.querySelector('#side-tabs [data-side=chats]').click(); document.querySelector('#chats .chats-sessions-head .link-button').click(); });
     await h.wait(200);
     const row = await p.locator('#vs-list .vs-session').first().textContent();
     check('subfolder in the row', row.includes('backend/') && row.includes('Terminal'), row);

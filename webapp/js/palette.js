@@ -2,17 +2,22 @@
    keyboard shortcuts and their overview (Ctrl+/). The desktop app's menu runs the same commands (openfolk:command). */
 import { t } from './i18n.js';
 import { el, node, state } from './core.js';
-import { appleKeys, browserOwnsKeys, shortcutKey } from './platform.js';
+import { appleKeys, browserOwnsKeys } from './platform.js';
+import { comboKbd, comboText, commandOfEvent, keysOf, overviewRows, recordingKeys } from './shortcuts.js';
 import { activePane, toggleSidebar } from './panes.js';
-import { clockTime, isGroup, send, senderName, upper } from './e2e.js';
+import { bot, clockTime, isGroup, isPerson, responsibleMachine, send, senderName, upper } from './e2e.js';
 import { allChats } from './connection.js';
 import { chatKind, chatTitle, findChats, findRoutines, matchesWords, openChatSearch, openRoutine } from './list.js';
-import { openChat, paneActivated, stepVisited } from './chat.js';
+import { openChat, paneActivated, startConversation, stepVisited } from './chat.js';
 import { ICONS, openMachinesPage } from './menus.js';
 import { newGroup, openEditor } from './editors.js';
-import { openSettings, openSettingsAt, settingsHeadings } from './settings.js';
+import { openSettings, openSettingsAt, openVoiceSettings, settingsHeadings } from './settings.js';
 import { wake, wakeableMachines } from './machines.js';
 import { sendMessage } from './queue.js';
+import { canRecord, finishDictation, rec, startRecording, stopRecording, voiceBlocked } from './voice.js';
+import { autoReadOn, primeReadAloud, setAutoRead, stopReadAloud } from './read-aloud.js';
+import { closeTerminal, openTerminal, terminalAllowed, terminalOpenFor } from './terminal.js';
+import { openNoticesPage } from './todos.js';
 
 /** Messages are searched in this many days first; "Search older messages" drops the limit. */
 export const RECENT_DAYS = 28;
@@ -117,20 +122,20 @@ export function renderPaletteResult(f) {
 // ---------------------------------------------------------------- What it finds
 
 /** Shortcut of an action, as the overview writes it. */
-const keysOf = (id) => SHORTCUTS.find((s) => s.id === id)?.keys.map(keyLabel).join(' + ') || '';
+const keysText = (id) => comboText(keysOf(id));
 
 function actions() {
     /** @type {PaletteItem[]} */
     const list = [
-        { key: 'a:newBot', section: 'palette.actions', icon: 'bot', label: t('editor.newBot'), meta: keysOf('newBot'), run: () => openEditor(null) },
-        { key: 'a:newGroup', section: 'palette.actions', icon: 'group', label: t('group.new'), meta: keysOf('newGroup'), run: () => newGroup() },
-        { key: 'a:settings', section: 'palette.actions', icon: 'sliders', label: t('settings.title'), meta: keysOf('settings'), run: () => openSettings() },
-        { key: 'a:status', section: 'palette.actions', icon: 'monitor', label: t('tabs.status'), run: () => openMachinesPage() },
+        { key: 'a:newBot', section: 'palette.actions', icon: 'bot', label: t('editor.newBot'), meta: keysText('newBot'), run: () => openEditor(null) },
+        { key: 'a:newGroup', section: 'palette.actions', icon: 'group', label: t('group.new'), meta: keysText('newGroup'), run: () => newGroup() },
+        { key: 'a:settings', section: 'palette.actions', icon: 'sliders', label: t('settings.title'), meta: keysText('settings'), run: () => openSettings() },
+        { key: 'a:status', section: 'palette.actions', icon: 'monitor', label: t('tabs.status'), meta: keysText('status'), run: () => openMachinesPage() },
     ];
     for (const host of wakeableMachines()) {
         list.push({ key: 'a:wake:' + host, section: 'palette.actions', icon: 'restart', label: t('palette.wake', { machine: upper(host) }), run: () => wake(host) });
     }
-    list.push({ key: 'a:shortcuts', section: 'palette.actions', icon: 'info', label: t('shortcuts.title'), meta: keysOf('shortcuts'), run: () => openShortcuts() });
+    list.push({ key: 'a:shortcuts', section: 'palette.actions', icon: 'info', label: t('shortcuts.title'), meta: keysText('shortcuts'), run: () => openShortcuts() });
     return list;
 }
 
@@ -285,59 +290,21 @@ export function setupPalette() {
 
 // ---------------------------------------------------------------- Shortcuts
 
-/** `mod`: Ctrl, Cmd on a Mac. The order is the overview's. */
-const SHORTCUTS = [
-    { id: 'palette', keys: ['mod', 'K'] },
-    { id: 'newBot', keys: ['mod', 'N'] },
-    { id: 'newGroup', keys: ['mod', 'shift', 'N'] },
-    { id: 'search', keys: ['mod', 'F'] },
-    { id: 'chatN', keys: ['mod', '1 … 9'] },
-    { id: 'previous', keys: ['alt', '↑'] },
-    { id: 'next', keys: ['alt', '↓'] },
-    { id: 'back', keys: ['mod', '['] },
-    { id: 'forward', keys: ['mod', ']'] },
-    { id: 'composer', keys: ['mod', 'I'] },
-    { id: 'send', keys: ['mod', 'enter'] },
-    { id: 'sidebar', keys: ['mod', 'B'] },
-    { id: 'settings', keys: ['mod', ','] },
-    { id: 'shortcuts', keys: ['mod', '/'] },
-    { id: 'close', keys: ['Esc'] },
-];
-
-function keyLabel(k) {
-    if (k === 'mod') return appleKeys ? '⌘' : 'Ctrl';
-    if (k === 'alt') return appleKeys ? '⌥' : 'Alt';
-    if (k === 'shift') return appleKeys ? '⇧' : t('keys.shift');
-    if (k === 'enter') return t('keys.enter');
-    return k;
-}
-
-/** The command a key press means, or null. Letters by their key, the brackets and digits by their place on the keyboard. */
-function commandOf(/** @type {KeyboardEvent} */ ev) {
-    if (ev.altKey && !ev.ctrlKey && !ev.metaKey && !ev.shiftKey) return ev.key === 'ArrowUp' ? 'previous' : ev.key === 'ArrowDown' ? 'next' : null;
-    if (!shortcutKey(ev)) return null;
-    const key = ev.key.length === 1 ? ev.key.toLowerCase() : ev.key;
-    if (key === 'Enter') return 'send';
-    // A German keyboard has / on Shift+7
-    if (key === '/') return 'shortcuts';
-    if (ev.shiftKey) return key === 'n' ? 'newGroup' : null;
-    if (/^Digit[1-9]$/.test(ev.code)) return 'chat' + ev.code.slice(5);
-    if (key === '[' || ev.code === 'BracketLeft') return 'back';
-    if (key === ']' || ev.code === 'BracketRight') return 'forward';
-    return { k: 'palette', n: 'newBot', f: 'search', i: 'composer', b: 'sidebar', ',': 'settings' }[key] || null;
-}
-
 /** A dialog or page over the chats; navigating behind it would surprise. The settings are a pane on wide screens. */
 function dialogOpen() {
+    // the column next to the chat (Chat menu) is no dialog while it is docked
+    const docked = new Map([[el.files, 'files-docked'], [el.todos, 'todos-docked'], [el.changes, 'changes-docked'], [el.explain, 'explain-docked'],
+        [el.terminal, 'terminal-docked'], [el.chats, 'chats-docked'], [el.vaultSide, 'vault-docked']]);
     return [...document.querySelectorAll('.overlay')].some((o) => !(/** @type {HTMLElement} */ (o).hidden) && o !== el.settings && o !== el.info && o !== el.palette && o !== el.shortcuts
+        && !(docked.has(/** @type {HTMLElement} */ (o)) && el.app.classList.contains(docked.get(/** @type {HTMLElement} */ (o))))
         // the bot's settings on its page are part of the page, not a dialog
         && !(o === el.editor && o.classList.contains('inline')));
 }
 
 /** The keydown on the document: a shortcut runs its command and the browser does not see the key. */
 export function onShortcutKey(/** @type {KeyboardEvent} */ ev) {
-    if (ev.defaultPrevented || ev.isComposing || !state.signedIn) return;
-    const command = commandOf(ev);
+    if (ev.defaultPrevented || ev.isComposing || !state.signedIn || recordingKeys()) return;
+    const command = commandOfEvent(ev);
     if (!command) return;
     const anywhere = command === 'palette' || command === 'shortcuts';
     if (!anywhere && (!el.palette.hidden || dialogOpen())) return;
@@ -392,6 +359,26 @@ export function runCommand(command) {
             if (!p.chatId) return false;
             sendMessage(p);
             return true;
+        case 'mic': return toggleMic(p);
+        case 'micDiscard':
+            if (!rec.recorder || rec.talk) return false;
+            void stopRecording(false);
+            return true;
+        case 'readAloud': return readLast(p);
+        case 'autoRead': setAutoRead(!autoReadOn()); return true;
+        case 'status': openMachinesPage(); return true;
+        case 'notices': openNoticesPage(); return true;
+        case 'newChat': {
+            const b = p.chatId && !isGroup(p.chatId) && !isPerson(p.chatId) ? bot(p.chatId) : null;
+            if (!b || !responsibleMachine(b)) return false;
+            startConversation(b);
+            return true;
+        }
+        case 'terminal':
+            if (!p.chatId || !bot(p.chatId) || !terminalAllowed()) return false;
+            if (terminalOpenFor(p.chatId)) closeTerminal();
+            else openTerminal(p.chatId);
+            return true;
         case 'sidebar':
             if (!toggleSidebar()) return false;
             paneActivated();
@@ -401,22 +388,71 @@ export function runCommand(command) {
         case 'previous': stepList(-1); return true;
         case 'next': stepList(1); return true;
     }
-    return false;
+    const button = PANE_BUTTONS[command];
+    return button ? pressButton(p, button) : false;
 }
 
-/** The overview of the shortcuts; in a browser tab with the note on the keys the browser keeps. */
+/** Commands that do what a button of the open chat does; the button decides whether it can right now. */
+const PANE_BUTTONS = {
+    talk: 'btn-talk', attach: 'btn-attach', later: 'btn-later', stop: 'btn-stop', closeChat: 'btn-close', unread: 'chat-read',
+    toBottom: 'to-bottom', chatMenu: 'chat-menu', botPage: 'chat-settings', files: 'chat-files', todos: 'chat-todos',
+    changes: 'chat-git', explain: 'chat-explain', model: 'chat-model', machine: 'chat-machine',
+};
+
+/** Clicks a button of the pane, if it is there and shown. */
+function pressButton(p, name) {
+    const b = /** @type {HTMLButtonElement | null} */ (p.root.querySelector(`[data-el="${name}"]`));
+    if (!p.chatId || !b || b.disabled || b.closest('[hidden]')) return false;
+    b.click();
+    return true;
+}
+
+/** Reads the last answer of the chat aloud; while something is read, stops it. */
+function readLast(p) {
+    if (document.querySelector('.speak.speaking')) { stopReadAloud(); return true; }
+    const buttons = /** @type {NodeListOf<HTMLButtonElement>} */ (p.root.querySelectorAll('.speak'));
+    const last = buttons[buttons.length - 1];
+    if (!p.chatId || !last) return false;
+    primeReadAloud();
+    last.click();
+    return true;
+}
+
+/**
+ * The composer's microphone by key: the first press starts it as the button does (voice message or dictation, as set),
+ * the second sends the voice message or puts the dictated text into the field. The voice conversation keeps its own.
+ */
+function toggleMic(p) {
+    if (rec.recorder) {
+        if (rec.talk) return false;
+        if (rec.dictate) void finishDictation();
+        else { primeReadAloud(); void stopRecording(true); }
+        return true;
+    }
+    if (!p.chatId || !canRecord()) return false;
+    const blocked = voiceBlocked(p.chatId);
+    if (blocked) openVoiceSettings(blocked.machine);
+    else void startRecording(p);
+    return true;
+}
+
+/** The overview of the shortcuts as set on this device; in a browser tab with the note on the keys the browser keeps. */
 export function openShortcuts() {
-    const rows = SHORTCUTS.flatMap((s) => {
+    const rows = overviewRows().flatMap((r) => {
         const keys = node('dt');
-        s.keys.forEach((k, i) => {
-            if (i) keys.append(' + ');
-            keys.append(node('kbd', '', keyLabel(k)));
-        });
-        return [keys, node('dd', '', t(`shortcuts.${s.id}`))];
+        keys.append(comboKbd(r.keys));
+        return [keys, node('dd', '', r.text)];
     });
     el.shortcutsList.replaceChildren(...rows);
-    el.shortcutsNote.textContent = t('shortcuts.browserNote', { mod: keyLabel('mod'), shift: keyLabel('shift') });
+    el.shortcutsNote.textContent = t('shortcuts.browserNote', { mod: appleKeys ? '⌘' : 'Ctrl', shift: appleKeys ? '⇧' : t('keys.shift') });
     el.shortcutsNote.hidden = !browserOwnsKeys;
     el.shortcuts.hidden = false;
     /** @type {HTMLElement} */ (el.shortcuts.querySelector('[data-close]')).focus();
+}
+
+/** "Change" in the overview: the settings at the block of the shortcuts. */
+export function editShortcuts() {
+    el.shortcuts.hidden = true;
+    const block = document.getElementById('settings-keys');
+    if (block) openSettingsAt(block);
 }

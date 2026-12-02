@@ -7,7 +7,7 @@ import { removeTree } from './remove-tree.ts';
 process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-vscode-'));
 // The Claude folder depends on the current account; the real local/data may hold several
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-vscode-data-'));
-const { Watcher, Transcript, workingFrom, clean, originFrom, projectDir, projectName, listMachineSessions, listVscodeSessions, showSessionToIde, transcriptStoreError, transcriptPath } = await import('./vscode.ts');
+const { Watcher, Transcript, workingFrom, lastTextFrom, clean, originFrom, projectDir, projectName, listMachineSessions, listVscodeSessions, showSessionToIde, transcriptStoreError, transcriptPath } = await import('./vscode.ts');
 type HistoryPart = import('./vscode.ts').HistoryPart;
 
 let failures = 0;
@@ -67,6 +67,8 @@ check('transcript: interruption as a note', t.line(user([{ type: 'text', text: '
 
 check('workingFrom: tool open', workingFrom([user('a'), answer([{ type: 'tool_use', id: 'x', name: 'Bash', input: {} }], 'tool_use')]));
 check('workingFrom: done', !workingFrom([user('a'), answer([{ type: 'text', text: 'x' }], 'end_turn'), answer([], null)]));
+check('lastTextFrom: the text of the answer, not an empty step after it', lastTextFrom([user('a'), answer([{ type: 'text', text: 'Done, all green' }], 'end_turn'), answer([], null)]) === 'Done, all green');
+check('lastTextFrom: the message of the user when it is the last', lastTextFrom([answer([{ type: 'text', text: 'x' }], 'end_turn'), user('One more thing')]) === 'One more thing');
 check('workingFrom: question asked', workingFrom([answer([{ type: 'text', text: 'x' }], 'end_turn'), user('new')]));
 
 // ---- List

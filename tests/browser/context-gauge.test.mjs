@@ -31,7 +31,7 @@ export default async function ({ start, check }) {
     check('amber from 40 %, not the accent', amber?.level === 'warning' && amber.color === 'rgb(202, 138, 4)', amber);
     check('the exact figures in the tooltip', amber?.title === '588,000 of 1,000,000 tokens (59%)', amber?.title);
     check('no mark in the list below 80 %', (await mark()) === 0);
-    await p.click('[data-el=chat-title]');
+    await p.evaluate(() => openTitlePage());
     await h.wait(100);
     const page = (await p.locator('#info-switches .menu-info strong').allTextContents()).join('');
     check('the bot\'s page: the figures with the window', page === 'Context: 588,000 of 1,000,000 tokens (59%)', page);

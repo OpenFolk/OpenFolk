@@ -11,12 +11,19 @@ export type AuthMode = EngineAuth;
 
 const helper = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'tools', 'api-key.mjs');
 
+/**
+ * The variable the key reaches the helper in. Not ANTHROPIC_API_KEY: with that one set the CLI reports and
+ * uses it as the source itself instead of the helper, and the sign-in check (checkSignIn) aborts every session.
+ * OPENFOLK_ names are reserved in the vault (vault.ts), so no vault entry can replace it.
+ */
+export const KEY_VAR = 'OPENFOLK_CLAUDE_API_KEY';
+
 /** Variables that would redirect the CLI to other sign-in methods or foreign endpoints. */
 const FOREIGN_AUTH = ['ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY', 'ANTHROPIC_BASE_URL'];
 
 /**
  * Environment for the CLI. In subscription mode without any API key, so nothing is billed through the
- * Console. In API key mode `key` (from the machine settings) goes in as ANTHROPIC_API_KEY for the helper; if it is
+ * Console. In API key mode `key` (from the machine settings) goes in as KEY_VAR for the helper; if it is
  * missing, this fails right away instead of silently falling back to the subscription. A key in the backend's own
  * environment never counts.
  */
@@ -24,9 +31,10 @@ export function cliEnv(mode: AuthMode, key = '', base: NodeJS.ProcessEnv = proce
     const env: Record<string, string | undefined> = { ...base, CLAUDE_AGENT_SDK_CLIENT_APP: 'openfolk/1.0.0' };
     for (const k of FOREIGN_AUTH) delete env[k];
     delete env.ANTHROPIC_API_KEY;
+    delete env[KEY_VAR];
     if (mode === 'apikey') {
         if (!key.trim()) throw new Error('Claude is set to the API key, but none is stored (settings of this machine)');
-        env.ANTHROPIC_API_KEY = key.trim();
+        env[KEY_VAR] = key.trim();
         // The key helper runs with process.execPath, which in the desktop app is Electron: only as Node with this
         if (process.versions.electron) env.ELECTRON_RUN_AS_NODE = '1';
     }
@@ -34,9 +42,8 @@ export function cliEnv(mode: AuthMode, key = '', base: NodeJS.ProcessEnv = proce
 }
 
 /**
- * Settings for the CLI. With a subscription login the CLI ignores ANTHROPIC_API_KEY; an apiKeyHelper
- * takes precedence though. The helper reads the key from the environment so it does not appear on the
- * CLI's command line.
+ * Settings for the CLI. The apiKeyHelper takes precedence over a subscription login. It reads the key from the
+ * environment (KEY_VAR) so it does not appear on the CLI's command line.
  */
 export function cliSettings(mode: AuthMode, node = process.execPath): { apiKeyHelper: string } | undefined {
     if (mode === 'subscription') return undefined;

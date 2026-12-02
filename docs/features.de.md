@@ -102,6 +102,10 @@ sie in seinen Plan auf, so wie im Terminal. Der Chat sagt dir, dass das passiert
 Ist die Nachricht für später gedacht, stellt „Danach“ neben dem Eingabefeld sie hinter den laufenden Auftrag. Das
 gilt für Bots mit Claude; bei den anderen KI-Anbietern wartet jede Nachricht, bis der Auftrag fertig ist.
 
+Hat ein Bot mit Claude dir geantwortet, steht im leeren Eingabefeld oft grau ein Vorschlag für deine nächste
+Nachricht, wie bei Claude Code in VS Code. Tab auf der Tastatur oder der Pfeil im Feld übernimmt ihn ins Feld, wo du
+ihn vor dem Senden noch ändern kannst; tippst du etwas anderes, verschwindet er.
+
 ## 8. Aktivität
 
 Der Chat eines Bots zeigt, was der Bot tut, nicht nur, was er sagt. Jeder Schritt, eine Datei, die er liest, ein
@@ -335,7 +339,8 @@ auch Nachrichten und angehängte Dateien, und ein Treffer öffnet den Chat an di
 Für alles, was du oft tust, gibt es eine Taste: neuer Bot, im Chat suchen, zum n-ten Chat springen, zurück und vor
 durch die geöffneten Chats, senden von überall. Strg+/ zeigt alle.
 
-Auf dem Handy leistet die Suche über der Liste dasselbe, mit Filtern für Nachrichten, Bots, Dateien und Routinen.
+Die Suche über der Liste leistet auf jedem Bildschirm dasselbe: ein Feld findet Agenten, Nachrichten, Dateien und
+Routinen auf einmal, nach Art gruppiert, die Agenten zuerst.
 
 ## 26. Offene Änderungen
 
@@ -569,3 +574,8 @@ anhakst, Zugangsdaten landen in deinem Tresor nur für diesen Bot, und ein Paket
 Bots nutzt, fragt vor jeder Änderung.
 
 Eine neuere Version zeigt sich am Bot mit dem, was sie ändert; übernommen wird sie nur, wenn du es sagst.
+
+Über dem Adressfeld steht der Katalog geprüfter Agenten: Agenten von OpenFolk, jeder genau in der Version angesehen, die
+installiert wird. Ein Tipp zeigt dieselbe Vorschau, markiert „Geprüft“; hat sich die Version im Repository seitdem
+geändert, wird sie abgelehnt statt installiert. Ein Paket über eine eigene Adresse ist „Nicht geprüft“. Der Katalog
+lässt sich in den Einstellungen abschalten.

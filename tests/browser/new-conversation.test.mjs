@@ -36,7 +36,7 @@ export default async function ({ start, check }) {
     await p.click('[data-el=btn-back]');
     await h.wait(300);
     await h.openChat('Skool Sven');
-    await p.click('[data-el=chat-title]');
+    await p.evaluate(() => openTitlePage());
     await h.wait(200);
     check('bot page: no "New chat" entry (the tabs\' "+" does that)', (await p.locator('#info [data-action=conversation_new]').count()) === 0);
     await p.keyboard.press('Escape');

@@ -12,6 +12,7 @@ import { query } from '@anthropic-ai/claude-agent-sdk';
 import { ACP_AGENTS, AcpRun } from './acp.ts';
 import { CodexRun, type EngineTarget } from './codex.ts';
 import { claudeEnv, claudeSettings, engineAvailable } from './engine-home.ts';
+import { DEMO_MODEL, isDemoAccount } from './demo-limits.ts';
 import { engineEnabled } from './machine-settings.ts';
 import { underAllowedRoot } from './bots.ts';
 import { projectRoot } from './config.ts';
@@ -321,7 +322,8 @@ async function askClaude(q: JsonQuestion): Promise<unknown> {
             prompt: q.prompt,
             options: {
                 cwd,
-                model: !q.model || q.model === 'default' ? undefined : q.model,
+                // A demo account runs on the owner's key: Haiku whatever was asked for (demo-limits.ts)
+                model: isDemoAccount() ? DEMO_MODEL : !q.model || q.model === 'default' ? undefined : q.model,
                 tools: [],
                 // The structured answer needs a second round depending on the model
                 maxTurns: 3,

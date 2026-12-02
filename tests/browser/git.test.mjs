@@ -28,7 +28,7 @@ export default async function ({ start, check }) {
     await p.setViewportSize({ width: 1200, height: 860 });
     await p.click('#chat-list li[data-chat="skool"]');
     await h.wait(300);
-    await p.click('.pane:not([hidden]) [data-el=chat-git]');
+    await p.$eval('.pane:not([hidden]) [data-el=chat-git]', (b) => b.click());
     await h.wait(200);
     const request = h.sent.find((f) => f.type === 'git_changes');
     check('request to the bot\'s machine', request && request.botId === 'skool' && request.machine === 'desk', request);

@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import { createSdkMcpServer, tool, type McpServerConfig } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import type { Sender } from './agent.ts';
-import { loadBots, loadCategories, loadGroups, mayMessage, roleLine, sortCategories } from './bots.ts';
+import { loadBots, loadCategories, loadGroups, roleLine, sortCategories } from './bots.ts';
 import { loadPersonChats, personName } from './people.ts';
 import type { EngineTool } from './codex.ts';
 import { config } from './config.ts';
@@ -107,6 +107,8 @@ export interface ToolHost {
     knowledgeChanged(locations: KnowledgeLocation[], by: BotSession): void;
     /** Whether the bot is in the team of an active mission: only then it gets the mission tools. */
     inMission(botId: string): boolean;
+    /** Whether the bot may give another one a job: its list, and on a turn for a mission only the team. */
+    reaches(s: BotSession, to: Bot): boolean;
     /** Whether the account has a mission that is not over: then every bot can store a credential for one. */
     missionsExist(): boolean;
     missionTool(s: BotSession, name: string, args: Record<string, unknown>): ToolText;
@@ -151,7 +153,7 @@ export function engineToolsFor(s: BotSession, host: ToolHost): EngineTool[] {
 export function botTools(s: BotSession, host: ToolHost) {
     return [
         tool('list_bots', 'Lists the user\'s bots you can give jobs, with id, name, field of work, role, folder and the machine they would run on right now.', {}, async () => {
-            const reachable = loadBots().filter((b) => b.id === s.bot.id || mayMessage(s.bot, b));
+            const reachable = loadBots().filter((b) => b.id === s.bot.id || host.reaches(s, b));
             const lines = reachable.map((b) => {
                 const where = host.machineOf(b);
                 return `- ${b.id}: ${b.name}${roleLine(b) ? ` – ${roleLine(b)}` : ''} (folder ${b.folder}, ${where ? `runs on ${where.toUpperCase()}` : `asleep, needs ${b.machine.toUpperCase()}`})${b.id === s.bot.id ? ' [you]' : ''}`;
@@ -165,7 +167,7 @@ export function botTools(s: BotSession, host: ToolHost) {
             + '(for the conversation of message_bot), title, whether it works right now and its machine.',
             {},
             async () => {
-                const reachable = loadBots().filter((b) => b.id === s.bot.id || mayMessage(s.bot, b));
+                const reachable = loadBots().filter((b) => b.id === s.bot.id || host.reaches(s, b));
                 const here = s.currentTurn?.chatId ?? s.key;
                 const lines = reachable.flatMap((b) => {
                     const where = host.machineOf(b);
@@ -402,7 +404,8 @@ export function botTools(s: BotSession, host: ToolHost) {
             'Creates a new bot for the user on this machine, like "New bot" in the app: a name and a working folder, '
             + 'optionally field of work, role, working instructions and approval level. Only when the user asks for it. '
             + 'The new bot starts its setup in its own chat (asks the user a few questions there); never write bots.json '
-            + 'or other files of the backend yourself to make a bot.',
+            + 'or other files of the backend yourself to make a bot. Working for a mission, the bot joins its team instead, '
+            + 'as with mission_add_member.',
             {
                 name: z.string().min(1).max(60).describe('The bot\'s name, e.g. "Hugo"'),
                 folder: z.string().min(1).max(1000).describe('Its working folder on this machine (absolute path, must exist, inside the allowed folders)'),

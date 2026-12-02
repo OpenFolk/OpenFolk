@@ -58,7 +58,7 @@ const upTo = (max: number) => z.number().int().min(0).max(max);
 const sharedSettings = loose({
     language: z.enum(LANGUAGES).optional(), avatarModel: z.enum(AVATAR_MODELS).optional(), voiceLanguage: z.enum(['', ...LANGUAGES]).optional(), speechTerms: z.array(z.string().max(40)).max(40).optional(),
     gitAutoPull: z.boolean().optional(), pushPreview: z.enum(PUSH_PREVIEWS).optional(), readAloud: z.enum(READ_ALOUD_VOICES).optional(),
-    talkMode: z.enum(TALK_MODES).optional(), botApproval: z.enum(APPROVALS).optional(), explain: z.boolean().optional(),
+    talkMode: z.enum(TALK_MODES).optional(), botApproval: z.enum(APPROVALS).optional(), explain: z.boolean().optional(), catalog: z.boolean().optional(),
     registrationProfile: z.record(z.string().max(60), z.string().max(500)).optional(),
     terminalCommands: z.array(z.string().max(TERMINAL_COMMAND_MAX)).max(TERMINAL_COMMANDS_MAX).optional(),
 });
@@ -117,7 +117,9 @@ const SCHEMAS = {
     package_preview: frame('package_preview', {
         url: z.string().max(1000).regex(/^https:\/\/[^\s@]+$/), ref: z.string().max(100).regex(/^[\w.+-]+$/).optional(),
         token: z.string().min(1).max(VAULT_VALUE_MAX).optional(), user: z.string().max(200).optional(),
+        catalogId: z.string().max(100).optional(),
     }),
+    catalog: frame('catalog', { refresh: z.boolean().optional() }),
     package_install: frame('package_install', {
         install: loose({
             stagingId: z.string().regex(/^[a-f0-9]{16}$/), folder: z.string().min(1).max(1000).optional(), approval: z.enum(APPROVALS), model: z.string().max(200).optional(),
@@ -159,6 +161,7 @@ const SCHEMAS = {
     search: frame('search', { text: str, chatId: id.optional(), since: str.max(40).optional(), files: z.boolean().optional() }),
     queue_to_conversation: frame('queue_to_conversation', { chatId: id, entryId: str }),
     queue_delete: frame('queue_delete', { chatId: id, entryId: str }),
+    queue_fold: frame('queue_fold', { chatId: id, entryId: str }),
     like: frame('like', { chatId: id, entryId: id, on: z.boolean() }),
     second_opinion: frame('second_opinion', { chatId: id, entryId: id, model: z.string().min(1).max(200) }),
     pin: frame('pin', { chatId: id, entry: pinnedEntry, on: z.boolean() }),
@@ -189,6 +192,7 @@ const SCHEMAS = {
     knowledge_delete: frame('knowledge_delete', { botId: id, location: knowledgeLocation, name: str }),
     file_get: frame('file_get', { path: z.string().min(1) }),
     files_list: frame('files_list', { botId: id, path: z.string().max(1000) }),
+    files_find: frame('files_find', { botId: id, text: z.string().trim().min(1).max(200) }),
     file_read: frame('file_read', { botId: id, path: z.string().min(1).max(1000) }),
     file_write: frame('file_write', { botId: id, path: z.string().min(1).max(1000), text: z.string().max(1024 * 1024), mtime: z.number().optional(), force: z.boolean().optional() }),
     file_create: frame('file_create', { botId: id, path: z.string().min(1).max(1000), kind: z.enum(['file', 'dir']) }),

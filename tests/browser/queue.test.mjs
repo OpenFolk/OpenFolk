@@ -22,6 +22,11 @@ export default async function ({ start, check }) {
     check('not in the history', b.history.join('|') === 'First question ✓✓|LIVE', b.history);
     await h.page.click('[data-el=queue-head]');
     check('expanded with both texts', (await h.page.locator('[data-el=queue-list] .queue-text').allTextContents()).join('|') === 'Second question|Third question');
+    // "Add now": into the running work instead of afterwards
+    await h.page.locator('[data-el=queue-list] li[data-id="u3"] .queue-fold').click();
+    await h.wait(100);
+    const fold = h.sent.findLast((f) => f.type === 'queue_fold');
+    check('"Add now" asks the machine to take it into the running work', fold && fold.chatId === 'pdf' && fold.entryId === 'u3', fold);
 
     // this is how the backend reports: end of job 1, start of job 2
     await h.push({ type: 'state', machine: 'desk', botId: 'pdf', state: 'idle' });

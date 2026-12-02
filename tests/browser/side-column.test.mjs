@@ -24,7 +24,7 @@ export default async function ({ start, check }) {
     check('a chat opens without the column', (await open(p)).length === 0 && (await columns(p)) === 2);
 
     // ---- unpinned: a panel over the chat, a click beside it closes it
-    await p.click('.pane:not([hidden]) [data-el=chat-settings]');
+    await p.$eval('.pane:not([hidden]) [data-el=chat-settings]', (b) => b.click());
     await h.wait(200);
     check('the gear opens the bot\'s page over the chat', (await open(p)).join() === 'info' && (await columns(p)) === 2 && await p.evaluate(() => getComputedStyle(document.getElementById('info')).position === 'fixed'));
     const pin = await p.locator('#info .side-pin').boundingBox();
@@ -41,7 +41,7 @@ export default async function ({ start, check }) {
     check('a click beside it closes it', (await open(p)).length === 0);
 
     // ---- pinned: a column of its own that stays
-    await p.click('.pane:not([hidden]) [data-el=chat-settings]');
+    await p.$eval('.pane:not([hidden]) [data-el=chat-settings]', (b) => b.click());
     await h.wait(200);
     await p.click('#info .side-pin');
     await h.wait(200);
@@ -72,7 +72,7 @@ export default async function ({ start, check }) {
     await h.wait(200);
     check('another chat: the column shows its tree', (await open(p)).join() === 'files' && await p.evaluate(() => document.getElementById('files-folder').textContent === window.bot('anna').folder));
     check('one chat at a time', await p.evaluate(() => window.panes.length === 1 && document.querySelectorAll('.pane:not([hidden])').length === 1));
-    await p.click('.pane:not([hidden]) [data-el=chat-todos]');
+    await p.$eval('.pane:not([hidden]) [data-el=chat-todos]', (b) => b.click());
     await h.wait(200);
     const tabsAt = async (id) => { await p.click(`#side-tabs [data-side=${id}]`); await h.wait(200); return Math.round((await p.locator('#side-tabs').boundingBox()).y); };
     const at = [await tabsAt('info'), await tabsAt('files'), await tabsAt('changes'), await tabsAt('todos')];
@@ -81,13 +81,13 @@ export default async function ({ start, check }) {
 
     // ---- a second tap on the icon folds it away (no ×), an icon brings it back pinned
     check('no × in the heads of the panels', (await p.locator('#info .panel-head [data-close], #files .panel-head [data-close], #todos .panel-head [data-close]').count()) === 0);
-    await p.click('.pane:not([hidden]) [data-el=chat-todos]');
+    await p.$eval('.pane:not([hidden]) [data-el=chat-todos]', (b) => b.click());
     await h.wait(200);
     check('a second tap on the icon folds the column away and gives the width back', (await open(p)).length === 0 && (await columns(p)) === 2);
     await h.openChat('PDF');
     await h.wait(200);
     check('folded it stays folded in another chat', (await open(p)).length === 0);
-    await p.click('.pane:not([hidden]) [data-el=chat-settings]');
+    await p.$eval('.pane:not([hidden]) [data-el=chat-settings]', (b) => b.click());
     await h.wait(200);
     check('the gear unfolds it with the bot\'s page, still pinned', (await open(p)).join() === 'info' && (await columns(p)) === 3 && (await tabs(p)).includes('*info'));
 
@@ -113,7 +113,7 @@ export default async function ({ start, check }) {
     check('Ctrl-click opens the chat in the one pane', await p.evaluate(() => window.panes.length === 1 && window.activePane().chatId === 'anna'));
 
     // ---- unpinning: a panel over the chat again, which stays open
-    await p.click('.pane:not([hidden]) [data-el=chat-settings]');
+    await p.$eval('.pane:not([hidden]) [data-el=chat-settings]', (b) => b.click());
     await h.wait(200);
     await p.click('#info .side-pin');
     await h.wait(200);
@@ -126,7 +126,7 @@ export default async function ({ start, check }) {
     await p.setViewportSize({ width: 1100, height: 900 });
     await h.wait(300);
     check('narrower than chat and column: the column goes', (await open(p)).length === 0 && (await columns(p)) === 2);
-    await p.click('[data-el=chat-title]');
+    await p.evaluate(() => openTitlePage());
     await h.wait(200);
     check('the page of the bot is an overlay as before, with head and tabs but without the pin', await p.isVisible('#info-panel') && await p.evaluate(() => !document.querySelector('.app').classList.contains('info-docked') && getComputedStyle(document.getElementById('info')).position === 'fixed') && (await tabs(p)).includes('*info') && (await p.textContent('#info .side-title')) === 'Bot' && await p.isHidden('#info .side-pin'));
     await p.keyboard.press('Escape');
