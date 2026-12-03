@@ -12,7 +12,7 @@ import { isUnread } from './chat-features.js';
 import { archivedOf } from './connection.js';
 import { creatingChat, openChat, orderedChats, startConversation } from './chat.js';
 import { ICONS, archiveConversation, deleteConversation } from './menus.js';
-import { machineSessionRows, openVscode, previewToggle } from './vscode.js';
+import { machineSessionRows, previewToggle, rowActions, takeOverButton } from './vscode.js';
 
 /** Whether the panel shows this bot's chats. @param {string | null | undefined} chatId */
 export const chatsOpenFor = (chatId) => {
@@ -150,11 +150,6 @@ function renderChats() {
             k.dataset.chat = cid;
             k.append(node('span', 'chats-title', conversationTitle(cid)),
                 node('small', 'chats-date', new Date(conversation(cid).archived).toLocaleDateString(locale())));
-            k.title = t('conversation.reopen');
-            k.addEventListener('click', () => {
-                if (!el.app.classList.contains('chats-docked')) closeChats();
-                archiveConversation(cid, false);
-            });
             // a closed chat can be deleted for good, after asking (wish of the user, 2026-11-30); with a mouse on hover
             const del = node('button', 'round chats-close chats-delete');
             del.type = 'button';
@@ -162,29 +157,20 @@ function renderChats() {
             del.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS.delete}</svg>`;
             del.addEventListener('click', () => void deleteConversation(cid));
             const r = node('div', 'chats-row');
-            // the last message, unfolded below the row; asked of the machine the first time
-            r.append(k, previewToggle(r, cid, () => state.last[cid] || '', () => askPreview(cid)), del);
+            // a tap unfolds the last message below the row (asked of the machine the first time); "Take over" opens the
+            // chat again to go on with it (wish of the user, 2026-12-03)
+            previewToggle(r, k, cid, () => state.last[cid] || '', () => askPreview(cid));
+            r.append(k, rowActions(takeOverButton(() => archiveConversation(cid, false)), del));
             list.append(r);
         }
         parts.push(list);
     }
-    // the sessions on the machines, unfolded at the bottom while nothing is searched; "All" opens their page with the
-    // handover to VS Code or a terminal
+    // the sessions on the machines at the bottom while nothing is searched; without "All" and the handover (wish of the
+    // user, 2026-12-03)
     if (!el.chatsSearch.value.trim()) {
         const machine = sessions.botId === b.id ? machineSessionRows(b.id, sessions.lists) : [];
-        const head = node('h3', 'chats-section chats-sessions-head', sessions.botId === b.id && machine.length ? `${t('chats.machine')} (${machine.length})` : t('chats.machine'));
-        const all = node('button', 'link-button', t('chats.sessionsAll'));
-        all.type = 'button';
-        all.addEventListener('click', () => {
-            // their page takes the place of the panel, as a chat chosen in it does
-            if (!el.app.classList.contains('chats-docked')) closeChats();
-            openVscode(b.id, open && bot(open)?.id === b.id ? open : b.id);
-        });
-        head.append(all);
-        parts.push(head);
+        parts.push(node('h3', 'chats-section', sessions.botId === b.id && machine.length ? `${t('chats.machine')} (${machine.length})` : t('chats.machine')));
         const waiting = state.online.some((r) => !(r in sessions.lists));
-        // a session's view takes the panel's place, as a chat chosen in it does
-        for (const r of machine) r.querySelector('.chats-open')?.addEventListener('click', () => { if (!el.app.classList.contains('chats-docked')) closeChats(); }, { capture: true });
         if (machine.length) {
             const list = node('div', 'chats-list');
             list.append(...machine);
@@ -202,6 +188,11 @@ function renderChats() {
     add.addEventListener('click', () => startConversation(b));
     setPanelFoot(el.chats, [add]);
 }
+
+// "Take over": the chat takes the place of the panel, as a chat chosen in it does; docked the panel stays
+el.chatsList.addEventListener('click', (ev) => {
+    if (/** @type {HTMLElement} */ (ev.target).closest('.chats-take') && !el.app.classList.contains('chats-docked')) closeChats();
+});
 
 // typing filters at once; Enter opens the first chat found
 el.chatsSearch.addEventListener('input', () => renderChats());

@@ -1,6 +1,7 @@
 /* OpenFolk web app: menus, git changes and dialogs. */
 import { renderMissionsPage, showMissionList } from './missions.js';
 import { checkPackageUpdate, exportPackage } from './packages.js';
+import { sendTracked } from './outbox.js';
 import { locale, t, tn } from './i18n.js';
 import { MIN_BACKEND_PROTOCOL, PROTOCOL_VERSION, el, node, state, toast } from './core.js';
 import { activePane, layoutPanes, onSettingsGone, paneFor, settingsDialogDocked, settingsSideBySide } from './panes.js';
@@ -57,18 +58,26 @@ export function contextFigures(id) {
     return share === null ? '' : t('chat.contextOf', { tokens: state.context[id].toLocaleString(locale()), max: state.contextMax[id].toLocaleString(locale()), percent: percent(share) });
 }
 
-/** A thin bar with the percentage, the exact figures in its tooltip; null without a known window. */
-export function contextGauge(id) {
+/**
+ * The ring next to the composer's plus (wish of the user, 2026-12-02): filled clockwise by the context's share, the
+ * percentage inside, the exact figures in its tooltip. Without a known window an empty ring with the tokens used;
+ * without anything known it hides. @param {HTMLElement} ring @param {string} id
+ */
+export function fillContextRing(ring, id) {
     const share = contextShare(id);
-    if (share === null) return null;
-    const gauge = node('span', 'context-gauge ' + contextLevel(share));
-    gauge.title = contextFigures(id);
-    const track = node('span', 'track');
-    const fill = node('span', 'fill');
-    fill.style.width = `${Math.round(share * 100)}%`;
-    track.appendChild(fill);
-    gauge.append(track, node('span', 'value', percent(share)));
-    return gauge;
+    const tokens = state.context[id];
+    ring.hidden = share === null && !tokens;
+    if (ring.hidden) return;
+    const r = 13;
+    const length = 2 * Math.PI * r;
+    const filled = share === null ? 0 : Math.min(1, share) * length;
+    ring.className = 'context-ring' + (share === null ? '' : ' ' + contextLevel(share));
+    ring.title = share === null ? t('chat.context', { tokens: tokensShort(tokens) }) : contextFigures(id);
+    ring.setAttribute('aria-label', ring.title);
+    const label = share === null ? tokensShort(tokens) : String(Math.round(share * 100)) + '%';
+    ring.innerHTML = `<svg viewBox="0 0 32 32" aria-hidden="true"><circle class="track" cx="16" cy="16" r="${r}"/>`
+        + (filled ? `<circle class="fill" cx="16" cy="16" r="${r}" stroke-dasharray="${filled.toFixed(2)} ${length.toFixed(2)}"/>` : '') + '</svg>';
+    ring.appendChild(node('span', 'value', label));
 }
 
 // Menu icons: lines 24×24 like the other icons of the app (stroke in text color, see svg in chat.css)
@@ -187,27 +196,45 @@ export function chatMenuButtons(id, onPage = false) {
 }
 
 /**
- * Context size of the chat's session with "Clear context" in its line (groups: different per bot, so not shown), model
- * and machine switch. `picked` runs after a choice: the menu closes, the bot's page shows the new state. `onPage`: the
- * bot's page, without the model (the composer's chip has it).
+ * The menu of the context ring in the composer (wish of the user, 2026-12-02), opened like the model's: the figures, a
+ * hint when the context is large, "Compact" (Claude only: its /compact sums the conversation up and goes on with the
+ * summary) and "Clear context" (a new session). The bot's page no longer shows the context.
+ * @param {string} id @param {() => void} picked
+ */
+function contextSwitch(id, picked) {
+    const b = bot(id);
+    const tokens = b ? state.context[id] : 0;
+    if (!b || !tokens) return null;
+    const box = node('div', 'context-switch');
+    const info = node('div', 'menu-info' + (tokens >= CONTEXT_LARGE ? ' large' : ''));
+    info.append(node('strong', '', contextShare(id) === null ? t('menu.contextTokens', { tokens: tokens.toLocaleString(locale()) }) : t('menu.contextOf', { figures: contextFigures(id) })));
+    if (tokens >= CONTEXT_LARGE) info.append(node('span', '', t('menu.contextLarge')));
+    const buttons = node('div', 'context-actions');
+    const chip = (action, text, title, run) => {
+        const k = node('button', 'chip', text);
+        k.type = 'button';
+        k.dataset.action = action;
+        k.title = title;
+        k.addEventListener('click', (ev) => { ev.stopPropagation(); picked(); run(); });
+        buttons.appendChild(k);
+    };
+    if (engineOfModel(modelOf(id)) === 'claude') {
+        chip('compact', t('menu.compactContext'), t('menu.compactExplain'), () => {
+            sendTracked({ type: 'send', chatId: id, text: '/compact' }, responsibleMachine(b) || undefined);
+        });
+    }
+    chip('restart', t('menu.clearContext'), t('menu.newSession'), () => { void chatMenuAction(id, 'restart', box); });
+    box.append(info, buttons);
+    return box;
+}
+
+/**
+ * Model and machine switch of a chat. `picked` runs after a choice: the menu closes, the bot's page shows the new
+ * state. `onPage`: the bot's page, without the model (the composer's chip has it).
  */
 export function chatSwitches(id, picked, onPage = false) {
     const b = isGroup(id) ? null : bot(id);
     const parts = [];
-    const tokens = b ? state.context[id] : 0;
-    if (tokens) {
-        const info = node('div', 'menu-info' + (tokens >= CONTEXT_LARGE ? ' large' : ''));
-        // "Clear context" in the line of the figure it clears, a chip like the model's (handled like the menu's entries)
-        const line = node('div', 'context-line');
-        const clear = node('button', 'chip context-clear', t('menu.clearContext'));
-        clear.type = 'button';
-        clear.dataset.action = 'restart';
-        clear.title = t('menu.newSession');
-        line.append(node('strong', '', contextShare(id) === null ? t('menu.contextTokens', { tokens: tokens.toLocaleString(locale()) }) : t('menu.contextOf', { figures: contextFigures(id) })), clear);
-        info.append(line);
-        if (tokens >= CONTEXT_LARGE) info.append(node('span', '', t('menu.contextLarge')));
-        parts.push(info);
-    }
     // the bot's page leaves the model to the chip in the composer (wish of the user, 2026-11-29)
     if (b && !onPage) parts.push(modelSwitch(id, picked));
     // the machine too sits in the composer now, next to the model (wish of the user, 2026-11-29)
@@ -1356,7 +1383,7 @@ export function closeAllMenus() {
 /**
  * A tap on the model or the machine in a chat's composer: the switch right above it. A second tap closes it.
  * @param {import('./panes.js').Pane} p
- * @param {'model' | 'machine'} kind
+ * @param {'model' | 'machine' | 'context'} kind
  */
 export function toggleHeaderSwitch(p, kind) {
     const menu = p.el.headerMenu;
@@ -1365,7 +1392,7 @@ export function toggleHeaderSwitch(p, kind) {
     const b = bot(p.chatId);
     if (open || !b) return;
     const close = () => { menu.hidden = true; };
-    const row = kind === 'machine' ? machineSwitch(b, close) : modelSwitch(p.chatId, close);
+    const row = kind === 'machine' ? machineSwitch(b, close) : kind === 'context' ? contextSwitch(p.chatId, close) : modelSwitch(p.chatId, close);
     if (!row) return;
     menu.replaceChildren(row);
     menu.dataset.kind = kind;

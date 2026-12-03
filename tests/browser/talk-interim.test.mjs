@@ -1,6 +1,6 @@
 // The voice conversation in the app: text the bot says before a tool runs is read while it works, and the final answer
 // goes on after it. A failed transcription shows its message on the page and keeps it open.
-import { bot } from './harness.mjs';
+import { bot, holdMic } from './harness.mjs';
 
 export default async function ({ start, check }) {
     const h = await start({
@@ -41,6 +41,7 @@ export default async function ({ start, check }) {
     const frame = (f) => h.push({ machine: 'desk', chatId: 'pdf', botId: 'pdf', ...f });
 
     await h.openChat('PDF');
+    await holdMic(p);
     await p.click('[data-el=btn-talk]');
     await h.wait(400);
     await say();

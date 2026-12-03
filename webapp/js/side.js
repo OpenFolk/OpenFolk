@@ -6,7 +6,7 @@
    fold stay on this device. Narrower, the three stay what they were: a page on the phone, a panel on a tablet. */
 import { t } from './i18n.js';
 import { SIDE_KEY, closest, el, node, state, storage } from './core.js';
-import { activePane, canDockInfo, layoutPanes, onLayout, panes, setSidePinned } from './panes.js';
+import { NARROW_PX, activePane, canDockInfo, layoutPanes, onLayout, panes, setSidePinned } from './panes.js';
 import { bot, group, isConversation, isGroup, isPerson } from './e2e.js';
 import { closeChanges, openBotChanges, openGroupEditor, openInfo } from './editors.js';
 import { closeFiles, filesOpenFor, openFiles } from './files.js';
@@ -59,12 +59,15 @@ function pageCovers() {
 
 /**
  * What the column can show for a chat: a bot's chats the first four, a group its members' points, a person nothing;
- * the notes of the explain mode wherever the chat has some. @returns {SideView[]}
+ * the notes of the explain mode wherever the chat has some, but not on the phone (wish of the user, 2026-12-02).
+ * @returns {SideView[]}
  */
 function viewsOf(chatId) {
     if (!chatId) return [];
+    const phone = window.innerWidth <= NARROW_PX;
     const own = /** @type {SideView[]} */ (isGroup(chatId) ? ['todos', 'explain'] : bot(chatId) ? VIEWS : ['explain']);
-    return own.filter((v) => (v !== 'explain' || hasExplain(chatId)) && (v !== 'terminal' || terminalAllowed()) && (v !== 'vault' || mayManageVault()));
+    return own.filter((v) => (v !== 'explain' || (hasExplain(chatId) && !phone))
+        && (v !== 'terminal' || terminalAllowed()) && (v !== 'vault' || mayManageVault()));
 }
 
 /** Which of the three shows this chat's part right now, or null. @returns {SideView | null} */

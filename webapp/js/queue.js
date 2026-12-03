@@ -754,7 +754,10 @@ export function composerButtons(p) {
     // a touch screen with text in the field: the send button alone, the microphone gives way (wish of the user,
     // 2026-11-30); a mouse keeps dictating into the text
     e.btnMic.hidden = recording || !canRecord() || (!noText && TOUCH.matches);
-    e.btnTalk.hidden = !empty || recording || !canRecord() || !p.chatId || isGroup(p.chatId) || isPerson(p.chatId);
+    // the voice conversation: a touch screen shows it only after a long press on the microphone, to save room in the
+    // box (wish of the user, 2026-12-02); a mouse keeps it beside the microphone
+    e.btnTalk.hidden = !empty || recording || !canRecord() || !p.chatId || isGroup(p.chatId) || isPerson(p.chatId) || (TOUCH.matches && !p.talkOffered);
+    if (e.btnTalk.hidden) p.talkOffered = false;
     e.btnSend.hidden = (empty && canRecord()) || recording;
     e.recording.hidden = !recording;
     e.recording.classList.toggle('dictate', dictate);

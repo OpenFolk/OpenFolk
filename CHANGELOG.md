@@ -5,7 +5,15 @@ and the project uses [Semantic Versioning](https://semver.org/) once it leaves 0
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-03
+
 ### Added
+- Desktop app: a bot folder outside the allowed folders gets a button "Allow this folder" in the bot editor instead of
+  the words about `ALLOWED_ROOTS` and the `.env`. The app asks in a dialog of its own, creates the folder if it is
+  missing, adds it to its list and restarts the backend (once no bot is working); the editor then saves by itself.
+- From the source: a new installation without `ALLOWED_ROOTS` sets the default folder for new bots to `OpenFolk` in
+  the home folder, as the desktop app does, so a bot without a folder of its own no longer lands directly in the home
+  folder. Existing installations keep theirs.
 - Suggested next message, as in the Claude Code plugins: after a turn you started, a bot on Claude predicts your next
   message, and the empty input field shows it greyed; Tab or the arrow in the field takes it, to be changed or sent.
   Not for routines, jobs of other bots, team chats and the other engines. New frame `suggestion` and the optional
@@ -17,7 +25,7 @@ and the project uses [Semantic Versioning](https://semver.org/) once it leaves 0
 - Catalog of checked agents, backend part: `CATALOG_URL` names a `catalog.json` (schema 1: id, repository, tag and
   commit, name, role, summary, publisher, license, engines); the frame `catalog` lists its agents, and `package_preview`
   with `catalogId` installs exactly the commit that was checked, refusing a tag that points elsewhere now. The preview
-  of such a package carries `curated`. The app's part follows.
+  of such a package carries `curated`.
 - Keyboard shortcuts of your own: Settings › Keyboard shortcuts lists every command, a tap on its key records a new
   combination (Esc cancels, Backspace removes it), one already taken moves over with a note, Ctrl+C/V/Z, zoom and
   close stay the system's. Per device; the shortcuts so far keep their keys. New and without a key at first:
@@ -25,7 +33,6 @@ and the project uses [Semantic Versioning](https://semver.org/) once it leaves 0
   send later, stop the bot, read the last answer aloud, automatic reading, new chat, close chat, unread, to the end,
   status, notifications and the tabs of the chat menu. The overview (Ctrl+/) shows your keys and leads to the settings
   with "Change", the desktop app's "Go" menu shows them too.
-
 - The relay's version on the status page next to its address and in Settings › About. When the relay is older than
   the app or a connected backend (major.minor only), a line on the status page says so and the status tab gets a "!".
   The relay tells it in `relay_hello` (new optional field `version`), the backends pass it on as `relayVersion` in
@@ -69,6 +76,8 @@ and the project uses [Semantic Versioning](https://semver.org/) once it leaves 0
 - Missions: a project folder given as a name without a path is made in the folder for new bots (otherwise the first
   allowed folder), as the hint says, instead of in the backend's working directory, which in a container refused
   "Save as draft" with "Folder does not exist: /app/…" (#80).
+- Liking a bot's answer and taking the like back right away no longer leaves it liked: when both landed within the
+  same millisecond, the taking back was dropped and the bot still heard of the like.
 
 ## [1.0.0] - 2026-11-30
 
@@ -1226,7 +1235,8 @@ Docker runs.
 - Files in the backend's data folder are written with mode 0600 (Linux and macOS). Recursive deletes go through
   `removeTree`, because `fs.rmSync` on Windows under Node 24 follows directory junctions.
 
-[Unreleased]: https://github.com/OpenFolk/OpenFolk/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/OpenFolk/OpenFolk/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/OpenFolk/OpenFolk/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/OpenFolk/OpenFolk/compare/v0.8.0...v1.0.0
 [0.8.0]: https://github.com/OpenFolk/OpenFolk/compare/v0.7.1...v0.8.0
 [0.7.1]: https://github.com/OpenFolk/OpenFolk/compare/v0.7.0...v0.7.1

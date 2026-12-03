@@ -101,7 +101,10 @@ and Linux the app lives in the tray, on the Mac in the Dock and the menu bar; ev
   writes `ALLOWED_ROOTS` into the profile's `.env` and restarts the backend as soon as no bot is working. The setup
   page offers the same list for "start on this computer". An environment variable `ALLOWED_ROOTS` on the computer
   takes precedence over the `.env` (the backend inherits the app's environment and `dotenv` does not override); the
-  window says so when it is set.
+  window says so when it is set. When a bot is saved with a folder outside the list, the refusal in the bot editor has
+  a button "Allow this folder": the app asks in a dialog of its own (a page must not widen the folders by itself),
+  creates the folder if it is missing, adds it to the list and restarts the backend; the editor saves again by itself
+  once the backend names the folder as allowed.
 - **Closing** only hides the window, the chat stays connected. It comes back through the tray icon, the Dock icon
   or a second start; quit via the tray menu, Ctrl+Q or Cmd+Q.
 - **Start at login:** checkbox in the tray menu ("Start with Windows") or, on the Mac, in the "OpenFolk" menu. On

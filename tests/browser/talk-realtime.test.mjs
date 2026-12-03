@@ -1,7 +1,7 @@
 // The voice conversation over OpenAI Realtime: the offer goes to the bot's machine, OpenAI's events drive the page,
 // a request of the model goes into the bot's chat and the bot's answer goes back as the tool's result. RTCPeerConnection
 // and the data channel are fakes; the test plays OpenAI through window.__server(event).
-import { bot } from './harness.mjs';
+import { bot, holdMic } from './harness.mjs';
 
 export default async function ({ start, check }) {
     // how long the scripted backend takes to answer a talk_connect
@@ -43,6 +43,7 @@ export default async function ({ start, check }) {
     const server = (e) => p.evaluate((e) => window.__server(e), e);
     await h.push({ type: 'settings', machine: 'desk', settings: { language: 'en', talkMode: 'openai', apiKeys: { openai: true }, updatedAt: '2026-11-07T10:00:00Z' } });
     await h.openChat('PDF');
+    await holdMic(p);
     await p.click('[data-el=btn-talk]');
     await h.wait(300);
     const connect = h.sent.find((f) => f.type === 'talk_connect');
@@ -110,6 +111,7 @@ export default async function ({ start, check }) {
     answerDelay = 500;
     await p.evaluate(() => { window.__closed = false; });
     const before = h.sent.length;
+    await holdMic(p);
     await p.click('[data-el=btn-talk]');
     await h.wait(30);
     const second = h.sent.slice(before).find((f) => f.type === 'talk_connect');
@@ -124,6 +126,7 @@ export default async function ({ start, check }) {
     // without a key: the app's own way, no offer
     await h.push({ type: 'settings', machine: 'desk', settings: { language: 'en', talkMode: 'openai', apiKeys: { openai: false }, updatedAt: '2026-11-07T11:00:00Z' } });
     const count = h.sent.filter((f) => f.type === 'talk_connect').length;
+    await holdMic(p);
     await p.click('[data-el=btn-talk]');
     await h.wait(300);
     check('without a key: local recording, no offer', h.sent.filter((f) => f.type === 'talk_connect').length === count && await p.evaluate(() => Boolean(window.rec.recorder)));

@@ -90,6 +90,19 @@ export function desktopPageKeys(/** @type {Record<string, string[]>} */ map) {
     if (platformKind === 'desktop' && d && typeof d.pageKeys === 'function') Promise.resolve(d.pageKeys(map)).catch(() => undefined);
 }
 
+/**
+ * Allows a folder for the bots of the backend the desktop app runs itself (desktop/main.js 'folder-allow'): the app
+ * asks the user in a dialog of its own, adds the folder to its list and restarts the backend, at once ('restarted')
+ * or once no bot is working ('waiting'). Null where the folders are changed at the machine: the browser, the mobile
+ * apps, a display-only window and a desktop app before this bridge.
+ * @type {((folder: string) => Promise<{ state?: 'restarted' | 'waiting' | 'saved', cancelled?: boolean, error?: string }>) | null}
+ */
+export const desktopAllowFolder = (() => {
+    const d = /** @type {any} */ (window).openfolkDesktop;
+    if (!desktopLocal || !d || typeof d.allowFolder !== 'function') return null;
+    return (folder) => Promise.resolve(d.allowFolder(folder)).then((r) => r || { error: '' }, (e) => ({ error: String(e?.message || e) }));
+})();
+
 /** An Apple keyboard: the shortcuts take Cmd instead of Ctrl, and the overview shows the keys' symbols. */
 export const appleKeys = /Mac|iPhone|iPad/.test(/** @type {any} */ (navigator).userAgentData?.platform || navigator.platform || '');
 /** The key of the shortcuts held alone: Cmd on a Mac, Ctrl elsewhere (AltGr reports Ctrl and Alt, and is no shortcut). */

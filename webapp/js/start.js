@@ -433,6 +433,7 @@ const PANE_CLICKS = {
     'chat-todos': (p) => toggleTodos(p.chatId || ''),
     'chat-model': (p, ev) => { ev.stopPropagation(); toggleHeaderSwitch(p, 'model'); },
     'chat-machine': (p, ev) => { ev.stopPropagation(); toggleHeaderSwitch(p, 'machine'); },
+    'context-ring': (p, ev) => { ev.stopPropagation(); toggleHeaderSwitch(p, 'context'); },
     // a second tap closes them again, as the other icons of the head do with theirs
     'chat-explain': (p, ev) => { ev.stopPropagation(); toggleExplain(p.chatId || ''); },
     'chat-git': (p, ev) => { ev.stopPropagation(); if (!el.changes.hidden && state.changesBot === bot(p.chatId)?.id) closeDialog(el.changes); else openBotChanges(p.chatId); },
@@ -444,6 +445,8 @@ const PANE_CLICKS = {
     'fx-unpin': (p) => unpinShown(p),
     'queue-head': (p) => { p.queueOpen = !p.queueOpen; renderQueue(p); },
     'btn-mic': (p) => {
+        // the tap that ended a long press only showed the voice conversation
+        if (micHeld) { micHeld = false; return; }
         const blocked = voiceBlocked(p.chatId);
         if (blocked) openVoiceSettings(blocked.machine);
         else void startRecording(p);
@@ -463,6 +466,30 @@ const PANE_CLICKS = {
     'to-bottom': (p) => scroll(p, true),
     'sleep-wake': (p) => wake(p.el.sleepWake.dataset.host),
 };
+
+/**
+ * A long press on the microphone (touch screens): the button of the voice conversation appears beside it, the tap that
+ * ends the press records nothing (wish of the user, 2026-12-02). It goes again once the box changes (text, recording).
+ */
+let micHeld = false;
+let micTimer = null;
+el.panes.addEventListener('pointerdown', (ev) => {
+    const mic = /** @type {HTMLButtonElement | null} */ (closest(ev, '[data-el="btn-mic"]'));
+    const p = mic && paneOf(ev);
+    micHeld = false;
+    clearTimeout(micTimer);
+    if (!p || ev.pointerType === 'mouse' || mic.disabled) return;
+    micTimer = setTimeout(() => {
+        micHeld = true;
+        p.talkOffered = true;
+        composerButtons(p);
+        if (p.el.btnTalk.hidden) micHeld = false;
+        else navigator.vibrate?.(15);
+    }, 450);
+});
+for (const type of ['pointerup', 'pointercancel', 'pointerleave']) el.panes.addEventListener(type, () => clearTimeout(micTimer));
+// the long press must not open the phone's own menu over the button
+el.panes.addEventListener('contextmenu', (ev) => { if (closest(ev, '[data-el="btn-mic"]')) ev.preventDefault(); });
 
 const SIDE_CLICKS = ['chat-settings', 'chat-files', 'chat-todos', 'chat-git', 'chat-explain'];
 

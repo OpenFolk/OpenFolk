@@ -1,4 +1,4 @@
-// VS Code sessions: list from the bot's page, watching the history (partial updates from an index), "Continue here"
+// VS Code sessions (the page the list's chat menu "Machine sessions" opens; the panel "Chats" no longer links it, 2026-12-03), watching the history (partial updates from an index), "Continue here"
 // creates a conversation and opens it; if the session is on another machine than the bot, that does not work.
 import { bot } from './harness.mjs';
 
@@ -30,7 +30,7 @@ export default async function ({ start, check }) {
     await p.evaluate(() => openTitlePage());
     await h.wait(150);
     check('no entry on the page of the bot: the panel "Chats" has the sessions', !(await p.locator('#info-actions button').allTextContents()).includes('Machine sessions'));
-    await p.evaluate(() => { document.querySelector('#side-tabs [data-side=chats]').click(); document.querySelector('#chats .chats-sessions-head .link-button').click(); });
+    await p.evaluate(() => { openVscode(bot(activePane().chatId).id, activePane().chatId); });
     await h.wait(200);
     check('view open, the bot\'s page left', await p.isVisible('#vscode') && await p.isHidden("#chats"));
     check('list requested from the machine', h.sent.some((f) => f.type === 'vscode_sessions' && f.botId === 'skool' && f.machine === 'desk'));
@@ -83,7 +83,7 @@ export default async function ({ start, check }) {
     await h2.openChat('Skool Sven');
     await p2.evaluate(() => openTitlePage());
     await h2.wait(150);
-    await p2.evaluate(() => { document.querySelector('#side-tabs [data-side=chats]').click(); document.querySelector('#chats .chats-sessions-head .link-button').click(); });
+    await p2.evaluate(() => { openVscode(bot(activePane().chatId).id, activePane().chatId); });
     await h2.wait(200);
     check('both machines asked', ['desk', 'workstation'].every((r) => h2.sent.some((f) => f.type === 'vscode_sessions' && f.machine === r)));
     const machines = await p2.locator('#vs-list .vs-machine').allTextContents();

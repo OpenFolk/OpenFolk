@@ -36,10 +36,10 @@ check('not set: the default of 50', demoDailyLimit(undefined) === DEMO_DAILY_DEF
 check('a whole number is taken, 0 = no limit', demoDailyLimit('20') === 20 && demoDailyLimit(' 0 ') === 0);
 check('anything else keeps the default', demoDailyLimit('') === 50 && demoDailyLimit('-3') === 50 && demoDailyLimit('2.5') === 50 && demoDailyLimit('many') === 50);
 
-// ---- counting per account and day (UTC)
+// ---- counting per account and day (UTC); days long past, so the real today further down starts at 0
 process.env.DEMO_DAILY_MESSAGES = '3';
-const day1 = new Date('2026-12-02T10:00:00Z');
-const day2 = new Date('2026-12-03T00:00:01Z');
+const day1 = new Date('2000-01-01T10:00:00Z');
+const day2 = new Date('2000-01-02T00:00:01Z');
 const allowed = (account: string, now: Date) => inAccount(account, () => demoMessageAllowed(now));
 const first = [1, 2, 3].map(() => allowed('apple-review', day1));
 check('a demo account: up to the limit', first.every(Boolean));

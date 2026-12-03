@@ -99,4 +99,64 @@ D:\Work\my-site`, e);
             menu ? menuAt >= 0 && envAt > menuAt && hint.includes('WORK_DIR') : menuAt === -1 && envAt >= 0 && hint.includes('WORK_DIR'), hint);
         await d.close();
     }
+
+    // The desktop app with the bridge allows the folder itself: a button instead of the words about .env, and once the
+    // machine names the folder among its allowed ones (the backend restarted), the editor saves by itself
+    let allowedNow = false;
+    const a = await start({
+        online: ['desk'],
+        bots: [bot('web', 'Web Wanda')],
+        before: `Object.defineProperty(navigator, 'userAgent', { get: () => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) OpenFolk/0.9.0 Chrome/140.0.0.0 Electron/44.7.0 Safari/537.36 OpenFolkLocal' });
+            window.asked = []; window.allowAnswer = null;
+            window.openfolkDesktop = { allowFolder: async (folder) => { window.asked.push(folder); return window.allowAnswer; } };`,
+        async onSend(f, push) {
+            if (f.type !== 'folder_check' || f.folder !== 'D:/Work/site') return;
+            if (allowedNow) await push({ type: 'folder_checked', asked: f.folder, ok: true, folder: 'D:/Work/site' });
+            else await push({ type: 'folder_checked', asked: f.folder, ok: false, message: 'Folder is not under C:/Users/sven/OpenFolk: D:/Work/site', refused: { folder: 'D:/Work/site', roots: ['C:/Users/sven/OpenFolk'] } });
+        },
+    });
+    const ap = a.page;
+    const machineSettings = (roots) => a.push({ type: 'machine_settings', machine: 'desk', anthropicKey: false, gitPushToken: false, shutdownMethod: 'none', roots,
+        offers: { shutdown: false, ide: false, terminal: false, voice: false },
+        settings: { claudeAuth: 'subscription', shutdownDelaySeconds: 60, shutdownAfterWake: 'off', afterWakeWaitMinutes: 60, idleMinutes: 15, handoverIde: true, handoverTerminal: true, voiceModel: '', voiceDevice: 'auto', voicePreload: true, gitPushUser: '', gitPushHost: '', claudeAiConnectors: false, botFolder: '' } });
+    await machineSettings(['C:/Users/sven/OpenFolk']);
+    await ap.evaluate(() => openEditor(null));
+    await ap.fill('#editor-name', 'Site');
+    await ap.fill('#editor-folder', 'D:/Work/site');
+    await a.wait(100);
+    await ap.evaluate(() => document.getElementById('editor-form').requestSubmit());
+    await a.wait(300);
+    const shown = () => ap.evaluate(() => {
+        const e = document.getElementById('editor-error');
+        const b = e.querySelector('.error-allow button');
+        return { visible: !e.hidden, text: e.textContent, button: b?.textContent || '', disabled: b?.disabled, status: [...e.querySelectorAll('.error-allow .error-hint')].filter((n) => !n.hidden).map((n) => n.textContent).join('') };
+    });
+    let s = await shown();
+    check('desktop app with the bridge: a button allows the folder, no word about ALLOWED_ROOTS', s.visible && s.button === 'Allow this folder' && !s.text.includes('ALLOWED_ROOTS') && s.text.includes('C:/Users/sven/OpenFolk'), s);
+    const saves = () => a.sent.filter((f) => f.type === 'bot_save').length;
+    const savesBefore = saves();
+
+    await ap.evaluate(() => { window.allowAnswer = { cancelled: true }; });
+    await ap.click('#editor-error .error-allow button');
+    await a.wait(200);
+    s = await shown();
+    check('the user says no in the app: the button is there again, nothing else', (await ap.evaluate(() => window.asked.join())) === 'D:/Work/site' && s.disabled === false && s.status === '', s);
+
+    await ap.evaluate(() => { window.allowAnswer = { error: 'ALLOWED_ROOTS is set on this computer' }; });
+    await ap.click('#editor-error .error-allow button');
+    await a.wait(200);
+    s = await shown();
+    check('the app cannot allow it: its reason below the button', s.status === 'ALLOWED_ROOTS is set on this computer' && s.disabled === false, s);
+
+    await ap.evaluate(() => { window.allowAnswer = { state: 'restarted' }; });
+    await ap.click('#editor-error .error-allow button');
+    await a.wait(900);
+    s = await shown();
+    check('allowed: the editor says it waits for the backend and does not save yet', s.visible && s.status.includes('restarts') && s.disabled === true && saves() === savesBefore, s);
+    allowedNow = true;
+    await machineSettings(['C:/Users/sven/OpenFolk', 'D:/Work/site']);
+    await a.wait(1200);
+    const saved = a.sent.findLast((f) => f.type === 'bot_save');
+    check('the machine names the folder as allowed: the bot is saved by itself, once', saved?.bot?.folder === 'D:/Work/site' && saved.bot.name === 'Site' && saves() === savesBefore + 1, saved);
+    await a.close();
 }

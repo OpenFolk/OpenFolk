@@ -5,7 +5,16 @@ dieselben.
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-03
+
 ### Neu
+- Desktop-App: Ein Bot-Ordner außerhalb der freigegebenen Ordner bekommt im Bot-Editor einen Button „Diesen Ordner
+  freigeben“ statt des Textes über `ALLOWED_ROOTS` und die `.env`. Die App fragt in einem eigenen Dialog nach, legt
+  den Ordner an, falls er fehlt, trägt ihn in ihre Liste ein und startet das Backend neu (sobald kein Bot mehr
+  arbeitet); danach speichert der Editor von selbst.
+- Aus dem Quellcode: Eine neue Installation ohne `ALLOWED_ROOTS` setzt den Standardordner für neue Bots auf `OpenFolk`
+  im Benutzerordner, wie die Desktop-App, damit ein Bot ohne eigenen Ordner nicht mehr direkt im Benutzerordner landet.
+  Bestehende Installationen behalten ihren.
 - Vorschlag für die nächste Nachricht, wie in den Claude-Code-Plugins: Nach einer Runde, die du angestoßen hast, sagt
   ein Bot mit Claude deine nächste Nachricht voraus, und das leere Eingabefeld zeigt sie grau; Tab oder der Pfeil im
   Feld übernimmt sie, zum Ändern oder Senden. Nicht für Routinen, Aufträge anderer Bots, Teamchats und die anderen
@@ -18,7 +27,7 @@ dieselben.
 - Katalog geprüfter Agenten, Teil im Backend: `CATALOG_URL` nennt eine `catalog.json` (Schema 1: Id, Repository, Tag
   und Commit, Name, Rolle, Kurztext, Herausgeber, Lizenz, Engines); der Frame `catalog` listet ihre Agenten, und
   `package_preview` mit `catalogId` installiert genau den geprüften Commit und lehnt einen Tag ab, der inzwischen woanders
-  hinzeigt. Die Vorschau eines solchen Pakets trägt `curated`. Der Teil in der App folgt.
+  hinzeigt. Die Vorschau eines solchen Pakets trägt `curated`.
 - Tastenkürzel frei belegbar: Einstellungen › Tastenkürzel listet jeden Befehl, ein Tipp auf die Taste nimmt eine neue
   Kombination auf (Esc bricht ab, Rücktaste entfernt sie), eine schon vergebene wandert mit Hinweis um, Strg+C/V/Z,
   Zoom und Schließen bleiben dem System. Gilt pro Gerät; die bisherigen Kürzel bleiben vorbelegt. Neu und zunächst
@@ -26,7 +35,6 @@ dieselben.
   anhängen, Später senden, Bot anhalten, letzte Antwort vorlesen, automatisch vorlesen, neuer Chat, Chat schließen,
   ungelesen, ans Ende, Status, Meldungen und die Tabs des Chat-Menüs. Die Übersicht (Strg+/) zeigt die eigene
   Belegung und führt mit „Ändern“ in die Einstellungen, das Menü „Gehe zu“ der Desktop-App ebenso.
-
 - Die Version des Relays auf der Status-Seite neben seiner Adresse und in Einstellungen › Über. Ist das Relay älter als
   die App oder ein verbundenes Backend (nur Major.Minor), sagt es eine Zeile auf der Status-Seite, und der Status-Tab
   bekommt ein „!“. Das Relay nennt sie in `relay_hello` (neues optionales Feld `version`), die Backends reichen sie als
@@ -75,6 +83,8 @@ dieselben.
 - Missionen: Ein Projektordner, der nur als Name ohne Pfad angegeben ist, entsteht im Ordner für neue Bots (sonst im
   ersten erlaubten Ordner), wie es der Hinweis sagt, statt im Arbeitsverzeichnis des Backends; im Container lehnte
   „Als Entwurf speichern“ deshalb mit „Ordner existiert nicht: /app/…“ ab (#80).
+- Ein „Gefällt mir“ auf eine Bot-Antwort, das sofort zurückgenommen wird, bleibt nicht mehr stehen: Kamen beide in
+  derselben Millisekunde an, ging das Zurücknehmen verloren, und der Bot erfuhr trotzdem davon.
 
 ## [1.0.0] - 2026-11-30
 
@@ -1341,7 +1351,8 @@ Node 22 oder Docker läuft.
 - Dateien im Datenordner des Backends werden mit Modus 0600 geschrieben (Linux und macOS). Rekursives Löschen läuft
   über `removeTree`, weil `fs.rmSync` unter Windows mit Node 24 Verzeichnis-Junctions folgt.
 
-[Unreleased]: https://github.com/OpenFolk/OpenFolk/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/OpenFolk/OpenFolk/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/OpenFolk/OpenFolk/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/OpenFolk/OpenFolk/compare/v0.8.0...v1.0.0
 [0.8.0]: https://github.com/OpenFolk/OpenFolk/compare/v0.7.1...v0.8.0
 [0.7.1]: https://github.com/OpenFolk/OpenFolk/compare/v0.7.0...v0.7.1

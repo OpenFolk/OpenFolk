@@ -80,6 +80,16 @@ export async function onDialog(page, handler, once = false) {
 /** Like `page.once('dialog', …)`: answers only the next dialog, later ones are dismissed. */
 export const onceDialog = (page, handler) => onDialog(page, handler, true);
 
+/** A long press on the open chat's microphone: on a touch screen it shows the voice conversation's button. */
+export async function holdMic(page) {
+    await page.evaluate(async () => {
+        const mic = document.querySelector('.pane:not([hidden]) [data-el=btn-mic]');
+        mic.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch' }));
+        await new Promise((r) => setTimeout(r, 550));
+        mic.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerType: 'touch' }));
+    });
+}
+
 /**
  * The option `recordDialogs` of start(): records the text of every dialog of the app in `window.__dialogs` and confirms it, or
  * declines a question while `window.__dialogAnswer` is false.

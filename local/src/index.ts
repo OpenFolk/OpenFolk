@@ -48,6 +48,10 @@ if (newDataDir) {
         new Promise<boolean>((resolve) => setTimeout(resolve, 20_000, false).unref()),
     ]);
     if (await startWithoutEngines(claudeReady)) console.log('setup: Claude Code is signed in on this computer, Claude switched on');
+    // After the engines: startWithoutEngines takes a machine-settings.json that exists for an installation of before
+    const { startWithOwnBotFolder } = await import('./folders.ts');
+    const own = startWithOwnBotFolder();
+    if (own) console.log(`setup: bots without a folder of their own get one in ${own} (Settings, machine, "Default folder for new bots")`);
 }
 // The git token of the machine settings, before the first session starts
 applyGitPush();

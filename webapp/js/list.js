@@ -384,6 +384,13 @@ function unreadBadge(n) {
     el.tabBotsBadge.textContent = String(n);
     el.tabBotsBadge.hidden = n === 0;
     el.tabBots.title = n ? tn('list.unreadChats', n) : t('tabs.bots');
+    // and next to the back arrow of an open chat on the phone, as WhatsApp does (wish of the user, 2026-12-02)
+    for (const p of panes) {
+        const c = p.el.backCount;
+        c.textContent = n > 99 ? '99+' : String(n);
+        c.hidden = n === 0;
+        p.el.btnBack.title = n ? tn('list.unreadChats', n) : '';
+    }
 }
 
 /**

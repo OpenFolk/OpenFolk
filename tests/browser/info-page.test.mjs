@@ -68,13 +68,20 @@ export default async function ({ start, check }) {
     const mute = h.sent.findLast((f) => f.type === 'mute');
     check('mute: sent for the bot, the page stays and shows the new state', mute && mute.chatId === 'skool' && mute.on === true && await p.isVisible('#info')
         && (await p.textContent('#info-actions button[data-action="mute"]')) === 'Notify again', mute);
-    // "Clear context" stands in the line of the figure
+    // the context and "Clear context" live in the composer's ring now (wish of the user, 2026-12-02), not on the page
     await h.push({ type: 'context', machine: 'desk', botId: 'skool', tokens: 5000 });
     await h.wait(100);
-    accept = false;
-    await p.click('#info-switches button[data-action="restart"]');
+    check('the page shows no context', !((await p.textContent('#info-switches')) || '').includes('Context'));
+    await p.click('#info [data-page-back]');
     await h.wait(100);
-    check('restart declined: nothing sent, the page stays', !h.sent.some((f) => f.type === 'restart') && await p.isVisible('#info'));
+    accept = false;
+    await p.click('.pane:not([hidden]) [data-el=context-ring]');
+    await h.wait(100);
+    await p.click('.pane:not([hidden]) [data-el=header-menu] [data-action="restart"]');
+    await h.wait(100);
+    check('restart declined: nothing sent', !h.sent.some((f) => f.type === 'restart'));
+    await p.evaluate(() => openTitlePage());
+    await h.wait(100);
 
     // the main chat into a conversation: the first entry, asked first, then to the bot's machine; no "New chat" on the
     // page (the "+" of the tabs does that)

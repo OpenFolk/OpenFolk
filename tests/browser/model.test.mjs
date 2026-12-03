@@ -24,11 +24,12 @@ export default async function ({ start, check }) {
     // the model is switched at the composer's chip (the bot's page has no model since 2026-11-29)
     const page = async () => { if (await p.isHidden('.pane:not([hidden]) [data-el=header-menu]')) await p.click('.pane:not([hidden]) [data-el=chat-model]'); await h.wait(150); };
     const leave = async () => { if (await p.isVisible('.pane:not([hidden]) [data-el=header-menu]')) await p.click('.pane:not([hidden]) [data-el=chat-model]'); await h.wait(150); };
-    const badge = () => p.textContent('[data-el=chat-model]');
+    // the chip without the version, its tooltip with it (wish of the user, 2026-12-02)
+    const badge = () => p.evaluate(() => { const k = document.querySelector('.pane:not([hidden]) [data-el=chat-model]'); return k.textContent + ' / ' + k.title.split(' · ')[0]; });
     const switches = () => h.sent.filter((x) => x.type === 'model');
 
     await h.openChat('Skool Sven');
-    check('composer shows the real model behind default, with its version', (await badge()) === 'Opus 5.5', await badge());
+    check('composer shows the real model behind default, with its version', (await badge()) === 'Opus / Opus 5.5', await badge());
     await page();
     check('switch without "Default", families with version, strongest on the left in any order from the machine', (await chips()).join('|') === 'Fable 5.1|Opus 5.5|Sonnet 5.5|Haiku 4.5', await chips());
     check('Opus active because the default is Opus', (await active()).join() === 'Opus 5.5');
@@ -45,14 +46,14 @@ export default async function ({ start, check }) {
     await page();
     check('the switch shows Fable active', (await active()).join() === 'Fable 5.1', await active());
     await leave();
-    check('composer shows Fable', (await badge()) === 'Fable 5.1', await badge());
+    check('composer shows Fable', (await badge()) === 'Fable / Fable 5.1', await badge());
 
     // the conversation inherits Fable from the bot and then gets a model of its own
     await p.click('[data-el=btn-back]');
     await h.wait(300);
     await p.locator('#chat-list li.sub').first().click();
     await h.wait(300);
-    check('the conversation inherits the bot\'s model', (await badge()) === 'Fable 5.1', await badge());
+    check('the conversation inherits the bot\'s model', (await badge()) === 'Fable / Fable 5.1', await badge());
     await page();
     await page();
     await p.locator('[data-el=header-menu] .model-switch .chip', { hasText: 'Haiku' }).click();
@@ -69,7 +70,7 @@ export default async function ({ start, check }) {
     await p.click('[data-el=btn-back]');
     await h.wait(300);
     await h.openChat('Cloud Carlo');
-    check('composer shows the pinned model with its version', (await badge()) === 'Opus 4.8', await badge());
+    check('composer shows the pinned model with its version', (await badge()) === 'Opus / Opus 4.8', await badge());
     await page();
     check('custom id as the active chip, pinned', (await active()).join() === 'Opus 4.8' && (await chips()).join('|') === 'Fable 5.1|Opus 5.5|Sonnet 5.5|Haiku 4.5|Opus 4.8', await chips());
     await leave();

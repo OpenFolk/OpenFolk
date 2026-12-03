@@ -218,6 +218,8 @@
                 <header class="bar">
                     <button class="round back" data-el="btn-back" data-i18n-aria-label="common.back">
                         <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
+                        <!-- The chats with something unread, as WhatsApp shows them next to its back arrow (list.js unreadBadge) -->
+                        <span class="back-count" data-el="back-count" hidden></span>
                     </button>
                     <div class="avatar" data-el="chat-avatar"></div>
                     <button class="title title-button" data-el="chat-title">
@@ -324,6 +326,9 @@
                         <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
                     </button>
                     <input type="file" data-el="file-input" multiple hidden>
+                    <!-- How full the bot's context is: a ring filled by the share, the percentage inside (menus.js fillContextRing);
+                         a tap opens compacting and clearing above the box like the model's switch -->
+                    <button type="button" class="context-ring" data-el="context-ring" hidden></button>
                     <!-- The bot's model; the machine is switched on the bot's page -->
                     <button type="button" class="model-chip" data-el="chat-model" data-i18n-title="header.switchModel" hidden></button>
                     <!-- The bot's machine, where there are several: moves the bot (menus.js machineSwitch) -->

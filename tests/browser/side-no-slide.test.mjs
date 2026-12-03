@@ -1,5 +1,6 @@
 // The chat menu on the phone: it slides in when it opens; from one tab to the next the panel only changes, without
-// sliding in again (wish of the user, 2026-12-01).
+// sliding in again (wish of the user, 2026-12-01). Its tabs keep a finger's width and the row scrolls sideways, so the
+// bot's settings at its end stay reachable; "Explain" is left out on the phone (wishes of the user, 2026-12-02).
 import { bot } from './harness.mjs';
 export default async function ({ start, check }) {
     const h = await start({ bots: [bot('anna', 'Anna')] });
@@ -10,6 +11,12 @@ export default async function ({ start, check }) {
     await p.click('.pane:not([hidden]) [data-el=chat-menu]');
     await h.wait(50);
     const first = await anim('info');
+    const row = await p.$eval('#side-tabs .side-tab-row', (r) => ({
+        scroll: getComputedStyle(r).overflowX,
+        narrowest: Math.min(...[...r.querySelectorAll('.tab')].filter((t) => t.getBoundingClientRect().width > 0).map((t) => t.getBoundingClientRect().width)),
+    }));
+    check('the tab row scrolls sideways, no tab squeezed', row.scroll === 'auto' && row.narrowest >= 63.5, row);
+    check('the bot\'s settings tab there, no "Explain"', (await p.locator('#side-tabs [data-side=info]').isVisible()) && (await p.locator('#side-tabs [data-side=explain]').isHidden()));
     await h.wait(400);
     await p.click('#side-tabs [data-side=files]');
     await h.wait(50);

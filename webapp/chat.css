@@ -158,6 +158,13 @@ pre { white-space: pre-wrap; word-break: break-word; }
 .side-tab-row .tab { position: relative; }
 .side-tab-row .tab .badge { position: absolute; top: 1px; left: calc(50% + 3px); max-width: none; height: 16px; min-width: 16px; padding: 0 4px; font-size: 10.5px; font-weight: 700; box-shadow: 0 0 0 2px var(--surface); pointer-events: none; }
 .side-tab-row .tab .badge[hidden] { display: none; }
+/* The phone: the tabs keep a size a finger hits and the row scrolls sideways, so the last one (the bot's settings) is
+   always reachable (wish of the user, 2026-12-02) */
+@media (max-width: 760px) {
+    .side-tab-row { overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+    .side-tab-row::-webkit-scrollbar { display: none; }
+    .side-tab-row .tab { flex: 0 0 auto; min-width: 64px; padding-left: 6px; padding-right: 6px; }
+}
 /* in the column the head's line is the only one at the top: none below the tabs or the path (wish of the user, 2026-11-29) */
 .panel-top:has(> .side-tabs:not([hidden])) { border-bottom: 0; }
 /* a head that stays below the tabs (the bot's picture and name, the folder's path) keeps the same distance to them as
@@ -306,6 +313,13 @@ pre { white-space: pre-wrap; word-break: break-word; }
 .round:hover { background: var(--hover); color: var(--text); }
 /* Back arrows only on the phone, where a page covers the list; next to it (tablet, PC) the list and the tabs are there */
 .back, #git-back { display: none; }
+/* With unread chats the back button grows by a circle with their number, like WhatsApp's */
+.round.back:has(.back-count:not([hidden])) { width: auto; min-width: 40px; padding: 0 6px 0 2px; border-radius: 20px; gap: 0; }
+.back-count {
+    min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: var(--warning); color: #fff;
+    font-size: 11.5px; font-weight: 700; line-height: 20px; text-align: center; font-variant-numeric: tabular-nums;
+}
+.back-count[hidden] { display: none; }
 
 .avatar {
     width: 44px; height: 44px; border-radius: 50%; flex: 0 0 auto;
@@ -549,17 +563,22 @@ pre { white-space: pre-wrap; word-break: break-word; }
 .usage-bar.warning .fill { background: var(--warning); }
 .usage-bar.critical .fill { background: var(--danger); }
 .usage-bar .value { text-align: right; font-variant-numeric: tabular-nums; }
-/* How full the context is, in the chat header and the list (menus.js contextGauge, list.js contextBadge) */
-.bar .title .with-gauge { display: flex; align-items: center; gap: 6px; }
-.bar .title .with-gauge .sub-text { min-width: 0; }
-.bar .title .context-gauge { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 4px; overflow: visible; }
-/* in the name's line, after the role: small and quiet like the role */
-.bar .title strong .context-gauge, .bar .title strong .context-figure { margin-left: 8px; font-size: 11.5px; font-weight: 400; color: var(--muted); vertical-align: 1px; }
-.bar .title .context-gauge .track { display: block; width: 40px; height: 4px; background: var(--hover); border-radius: 2px; overflow: hidden; }
-.bar .title .context-gauge .fill { display: block; height: 100%; background: var(--ok); border-radius: 2px; }
-.bar .title .context-gauge.warning .fill { background: var(--caution); }
-.bar .title .context-gauge.critical .fill { background: var(--danger); }
-.bar .title .context-gauge .value { font-variant-numeric: tabular-nums; overflow: visible; }
+/* How full the context is: a ring next to the composer's plus (menus.js fillContextRing; the list: list.js contextBadge) */
+.context-ring {
+    position: relative; flex: 0 0 auto; width: 32px; height: 32px; margin: 0 2px; padding: 0; border: 0; border-radius: 50%;
+    background: transparent; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); cursor: pointer;
+}
+.context-ring:hover { color: var(--text); }
+/* its menu above the box: the figures, then "Compact" and "Clear context" as chips */
+.context-switch { display: flex; flex-direction: column; gap: 8px; padding: 4px 2px; }
+.context-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.context-ring[hidden] { display: none; }
+.context-ring svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); fill: none; stroke-width: 3; }
+.context-ring .track { stroke: var(--hover); }
+.context-ring .fill { stroke: var(--ok); stroke-linecap: round; }
+.context-ring.warning .fill { stroke: var(--caution); }
+.context-ring.critical .fill { stroke: var(--danger); }
+.context-ring .value { position: relative; font-size: 9px; font-weight: 600; letter-spacing: -0.3px; font-variant-numeric: tabular-nums; }
 .context-full { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--danger); flex: 0 0 auto; }
 .limit { color: var(--danger); font-weight: 600; }
 
@@ -661,9 +680,8 @@ pre { white-space: pre-wrap; word-break: break-word; }
 .menu-info { display: flex; flex-direction: column; gap: 3px; padding: 8px 12px 10px; margin-bottom: 4px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--muted); }
 .menu-info strong { color: var(--text); font-weight: 600; }
 .menu-info.large strong { color: var(--warning); }
-/* The context figure with "Clear context" at the right end of its line */
-.context-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.context-line button.chip.context-clear, .menu .context-line button.chip.context-clear {
+/* "Compact" and "Clear context" in the menu of the context ring */
+.context-actions button.chip, .menu .context-actions button.chip {
     flex: 0 0 auto; width: auto; display: inline-block; margin: 0; padding: 5px 11px; border: 1px solid var(--line); border-radius: 14px;
     background: var(--surface); color: var(--text); font-size: 13px; font-weight: 400;
 }
@@ -1137,29 +1155,30 @@ mark.search-mark.current { background: #ff9f1a; box-shadow: 0 0 0 2px #ff9f1a; }
 .chats-empty { margin: 8px 0; color: var(--muted); font-size: 14px; }
 .chats-body { flex: 1; overflow-y: auto; min-height: 0; padding: 0 0 12px; }
 .chats-list { display: flex; flex-direction: column; gap: 2px; }
-.chats-row { display: flex; align-items: center; gap: 4px; border-radius: 8px; }
+.chats-row { position: relative; display: flex; align-items: center; gap: 4px; border-radius: 8px; }
 .chats-row.on { background: var(--bar-bg); }
 .chats-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 10px 8px; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; border-radius: 8px; }
 .chats-open:hover { background: var(--bar-bg); }
-.chats-row.on .chats-open { font-weight: 600; }
+/* every row's title alike, none bold or grey (wish of the user, 2026-12-03); the open chat shows by its background */
 .chats-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chats-open.closed { color: var(--muted); }
-.chats-date { flex: none; font-size: 12px; color: var(--muted); }
+/* the date at the row's right edge (wish of the user, 2026-12-03) */
+.chats-date { flex: none; margin-left: auto; font-size: 12px; color: var(--muted); }
+/* "Take over" and the bin of a closed chat or a machine session: icons that cover the date's end of the row, shown
+   on hover or while the row is unfolded (a finger unfolds it first; wish of the user, 2026-12-03) */
+.chats-actions {
+    position: absolute; top: 0; right: 0; bottom: 0; display: flex; align-items: center; gap: 2px; padding: 0 4px 0 16px;
+    border-radius: 0 8px 8px 0; background: linear-gradient(to right, transparent, var(--row-bg, var(--surface)) 14px); visibility: hidden;
+}
+.chats-row:hover, .chats-row.on { --row-bg: var(--bar-bg); }
+.chats-row:hover > .chats-actions, .chats-actions:focus-within, .chats-row:has(> .chats-open[aria-expanded="true"]) > .chats-actions { visibility: visible; }
+.chats-take:hover { color: var(--text); }
 /* the last message of a closed chat or a session, unfolded below its row (chats.js, vscode.js previewToggle) */
 .chats-preview { margin: -2px 8px 6px; padding: 6px 10px; border-left: 2px solid var(--line); font-size: 13px; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
-.chats-more svg { transition: transform .15s; }
-.chats-more[aria-expanded="true"] svg { transform: rotate(180deg); }
 .chats-close { flex: none; width: 30px; height: 30px; color: var(--muted); }
 .chats-close svg { width: 16px; height: 16px; }
-@media (hover: hover) {
-    .chats-delete { visibility: hidden; }
-    .chats-row:hover .chats-delete, .chats-delete:focus-visible { visibility: visible; }
-}
 .chats-delete:hover { color: var(--danger, #d64545); }
 .chats-section { margin: 16px 8px 4px; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
 .chats-section:first-child { margin-top: 4px; }
-.chats-sessions-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-.chats-sessions-head .link-button { border: 0; background: none; padding: 0; color: var(--link); font: inherit; font-size: 12.5px; font-weight: 500; text-transform: none; letter-spacing: normal; cursor: pointer; }
 /* The explain mode's note in the chat: a small line, the note itself in its panel (explain.js) */
 .event.explain-line { cursor: pointer; border: 0; font: inherit; font-size: 12px; color: var(--accent); }
 /* The notes in the panel: before and after, each with who and when */
@@ -1233,6 +1252,8 @@ mark.search-mark.current { background: #ff9f1a; box-shadow: 0 0 0 2px #ff9f1a; }
 /* The model switch opens above the box, not below it */
 .composer-menu { top: auto; bottom: calc(100% + 6px); left: 0; right: auto; max-width: calc(100vw - 24px); max-height: 60dvh; overflow-y: auto; }
 .composer .send { background: var(--accent); color: var(--accent-text); }
+/* a long press on the microphone shows the voice conversation (start.js): no selection or callout of the phone */
+.composer [data-el="btn-mic"] { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 .hosting-orders li.ended { opacity: 0.6; }
 /* "For you to do" (todos.js): the list icon with the number of open points in the head of the chat list and in every
    chat header, the cards above a chat and in the panel */
@@ -1698,6 +1719,7 @@ dl.facts.info-card { display: grid; }
 .dialog label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
 .error-roots { display: block; margin-top: 6px; white-space: pre-line; }
 .error-hint { display: block; margin-top: 8px; white-space: pre-line; color: var(--muted); font-size: 12.5px; }
+.error-allow { display: block; margin-top: 10px; }
 /* Required fields: a star after the label; folder and repository both carry it because one of the two is needed */
 .dialog label.required > span[data-i18n]::after { content: " *"; color: var(--accent); font-weight: 600; }
 .dialog .swatch-field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
@@ -1877,6 +1899,9 @@ dl.facts.info-card { display: grid; }
 .model-hint p { margin: 0 0 6px; font-size: 13px; }
 .r-run .r-cost { flex-basis: 100%; color: var(--muted); font-size: 12.5px; }
 .r-run .r-error { flex-basis: 100%; color: var(--danger); font-size: 12.5px; overflow-wrap: anywhere; }
+/* Every plain checkbox of the app larger than the browser's 13 px, easy to hit on the phone (wish of the user, 2026-12-02);
+   the switches below are checkboxes too and keep their own shape */
+input[type=checkbox]:not(.switch) { flex: 0 0 auto; width: 20px; height: 20px; min-width: 20px; accent-color: var(--accent); cursor: pointer; vertical-align: middle; }
 /* On/off switch from a checkbox */
 input.switch { appearance: none; flex: 0 0 auto; width: 38px; height: 22px; margin: 0; border-radius: 11px; background: var(--line); position: relative; cursor: pointer; transition: background .15s; }
 input.switch::after { content: ''; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .3); transition: left .15s; }
@@ -2221,7 +2246,6 @@ kbd { font: 12px var(--mono); padding: 2px 6px; border: 1px solid var(--line); b
 .mission-profile { display: flex; flex-direction: column; gap: 8px; }
 .mission-profile[hidden] { display: none; }
 .mission-vault label.check { flex-direction: row; align-items: center; gap: 8px; color: var(--text); }
-.mission-vault input[type=checkbox] { width: auto; }
 .mission-rule { display: grid; grid-template-columns: 1fr 2fr auto auto; gap: 6px; align-items: center; }
 .missions-page .round.small { width: 30px; height: 30px; font-size: 16px; }
 @media (max-width: 760px) {

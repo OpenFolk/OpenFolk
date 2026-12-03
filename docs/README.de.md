@@ -486,7 +486,10 @@ Quellcode in der `.env` des Checkouts, Desktop-App in der `.env` ihres Profilord
 neben der Compose-Datei; dort ist `/work` der freigegebene Ordner und `WORK_DIR` der Ordner des Servers dahinter. Das
 Backend nennt die Ordner beim Start in seinem Log. Nach einer Änderung das Backend neu starten. Der **Standardordner für neue Bots**
 in den Einstellungen des Rechners (dort stehen auch die freigegebenen Ordner) muss in einem freigegebenen Ordner liegen; dorthin ziehen umziehende Bots, und dorthin
-klont der Bot-Editor Repositorys. Leer gelassen ist es der erste freigegebene Ordner.
+klont der Bot-Editor Repositorys. Leer gelassen ist es der erste freigegebene Ordner. Eine neue Installation ohne
+`ALLOWED_ROOTS` setzt ihn beim ersten Start auf `OpenFolk` im Benutzerordner. In der Desktop-App, die das Backend selbst
+startet, hat die Ablehnung im Bot-Editor einen Button „Diesen Ordner freigeben“: Die App fragt nach, trägt den Ordner
+ein und startet das Backend neu, danach speichert der Editor von selbst.
 
 **Git-Zugang:** Das Backend läuft ohne Terminal, oft als Aufgabe ohne Anmeldung oder im Container, und kann deshalb nie
 nach einem Passwort fragen; git und SSH werden so gestartet, dass sie statt einer Nachfrage scheitern. Damit Bots

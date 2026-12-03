@@ -27,7 +27,8 @@ export default async function ({ start, check }) {
     // the model is switched at the composer's chip (the bot's page has no model since 2026-11-29)
     const page = async () => { if (await p.isHidden('.pane:not([hidden]) [data-el=header-menu]')) await p.click('.pane:not([hidden]) [data-el=chat-model]'); await h.wait(150); };
     const leave = async () => { if (await p.isVisible('.pane:not([hidden]) [data-el=header-menu]')) await p.click('.pane:not([hidden]) [data-el=chat-model]'); await h.wait(150); };
-    const badge = () => p.textContent('[data-el=chat-model]');
+    // the chip without the version, its tooltip with it (wish of the user, 2026-12-02)
+    const badge = () => p.evaluate(() => { const k = document.querySelector('.pane:not([hidden]) [data-el=chat-model]'); return k.textContent + ' / ' + k.title.split(' · ')[0]; });
 
     await h.openChat('Skool Sven');
     await page();
@@ -46,12 +47,12 @@ export default async function ({ start, check }) {
     await page();
     check('Sol active', (await active()).join() === 'Sol 6.1', await active());
     await leave();
-    check('composer shows family and version of the Codex model behind it', (await badge()) === 'Sol 6.1', await badge());
+    check('composer shows family and version of the Codex model behind it', (await badge()) === 'Sol / Sol 6.1', await badge());
 
     await p.click('[data-el=btn-back]');
     await h.wait(300);
     await h.openChat('Cloud Carlo');
-    check('own Codex model in the composer', (await badge()) === 'Luna 6', await badge());
+    check('own Codex model in the composer', (await badge()) === 'Luna / Luna 6', await badge());
     await page();
     check('own Codex model as the active chip', (await active()).join() === 'Luna 6', await active());
     await leave();
@@ -96,7 +97,7 @@ export default async function ({ start, check }) {
     await h.wait(150);
     await leave();
     const c = h.sent.findLast((x) => x.type === 'model');
-    check('switch to Cursor', c && c.model === 'cursor:auto' && (await badge()) === 'Auto (Cursor)', { c, u: await badge() });
+    check('switch to Cursor', c && c.model === 'cursor:auto' && (await badge()) === 'Auto (Cursor) / Auto (Cursor)', { c, u: await badge() });
     check('with Cursor: option visible in the editor', (await cursorOption()) === true);
     await h.push({ type: 'account', subscription: null, model: 'Auto', version: '2026.10.01', apiKeySource: 'none', engine: 'cursor' });
     await h.wait(100);
@@ -111,7 +112,7 @@ export default async function ({ start, check }) {
     const models = (await chips()).filter((c) => !['DESK', 'LAPTOP'].includes(c));
     check('the bot on desk keeps the engines of desk', models.join('|') === 'Opus 5.5|Sonnet 5.5|Astra 6|Sol 6.1|Terra 6.1|Luna 6|Other|Auto|Copilot|Antigravity|Big Pickle|DeepSeek V4.1 Flash', models);
     await leave();
-    check('the badge still names the model of desk', (await badge()) === 'Auto (Cursor)', await badge());
+    check('the badge still names the model of desk', (await badge()) === 'Auto (Cursor) / Auto (Cursor)', await badge());
     const onLaptop = () => p.evaluate(() => {
         openEditor(null);
         const machine = /** @type {HTMLSelectElement} */ (document.getElementById('editor-machine'));

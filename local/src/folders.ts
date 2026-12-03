@@ -3,12 +3,13 @@
 
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { checkFolder, FolderNotAllowed, isUnder, realPath, underAllowedRoot } from './bots.ts';
 import { config } from './config.ts';
 import { pushAccess, subRepos } from './git.ts';
 import { t } from './i18n.ts';
-import { machineSettings } from './machine-settings.ts';
+import { machineSettings, saveMachineSettings } from './machine-settings.ts';
 import type { BotPlace, MoveAction } from '../../shared/protocol.ts';
 
 const CLONE_TIMEOUT_MS = 10 * 60_000;
@@ -78,6 +79,24 @@ export function botRoot(): string {
     const chosen = machineSettings().botFolder;
     if (chosen && underAllowedRoot(path.resolve(chosen))) return path.resolve(chosen);
     return config.allowedRoots[0] ?? '';
+}
+
+/**
+ * For a new installation without ALLOWED_ROOTS, where bots may work in the whole home folder: `OpenFolk` there becomes
+ * the folder for bots, so a bot without a folder of its own does not land between the user's own folders (the desktop
+ * app does the same with its allowed folder). A setting like any other afterwards; '' when nothing was set.
+ */
+export function startWithOwnBotFolder(home = os.homedir()): string {
+    if (process.env.ALLOWED_ROOTS || machineSettings().botFolder) return '';
+    const folder = path.join(home, 'OpenFolk');
+    try {
+        fs.mkdirSync(folder, { recursive: true });
+    } catch {
+        return '';
+    }
+    if (!underAllowedRoot(folder)) return '';
+    saveMachineSettings({ botFolder: slashes(folder) });
+    return slashes(folder);
 }
 
 /**

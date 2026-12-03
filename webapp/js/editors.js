@@ -2,7 +2,7 @@
 import { tokensText, usageText } from './usage.js';
 import { botHintBlock, routineHintBlock } from './model-hint.js';
 import { locale, t, tn } from './i18n.js';
-import { desktopLocal } from './platform.js';
+import { desktopAllowFolder, desktopLocal } from './platform.js';
 import { AVATAR_EDGE, TEMPLATES, el, node, state, toast } from './core.js';
 import { initialOf, namesWith } from './names.js';
 import { layoutPanes, paneFor, panes } from './panes.js';
@@ -1184,9 +1184,68 @@ function showEditorErrorShown(text, refused) {
     const parts = refused?.folder && Array.isArray(refused.roots) ? refused : folderNotAllowed(text) ? splitFolderRefusal(text) : null;
     el.editorError.textContent = parts ? t('editor.folderNotAllowed', { folder: parts.folder }) : text;
     if (parts) el.editorError.append(node('span', 'error-roots', t('editor.allowedFolders') + '\n' + parts.roots.join('\n')));
-    // The desktop app that runs the backend has a menu for it; the .env and the variable stay as the second way
-    if (refused || folderNotAllowed(text)) el.editorError.append(node('span', 'error-hint', (desktopLocal ? t('editor.folderNotAllowedMenu') + '\n' : '') + t('editor.folderNotAllowedHint')));
+    // The desktop app that runs the backend allows the folder itself, after asking; the editor then saves again
+    if (parts && desktopAllowFolder) el.editorError.append(allowFolderButton(parts.folder));
+    // … or has at least a menu for it; the .env and the variable stay as the second way
+    else if (refused || folderNotAllowed(text)) el.editorError.append(node('span', 'error-hint', (desktopLocal ? t('editor.folderNotAllowedMenu') + '\n' : '') + t('editor.folderNotAllowedHint')));
     el.editorError.hidden = false;
+}
+
+/** The folder allowed a moment ago that the backend does not know yet, and the timer that waits for it. */
+let allowing = /** @type {{ folder: string, machine: string, timer: ReturnType<typeof setInterval> } | null} */ (null);
+
+function stopAllowing() {
+    if (allowing) clearInterval(allowing.timer);
+    allowing = null;
+}
+
+/** `folder` is one of `roots` or lies below one; Windows folders compare without case, as the backend does there. */
+function underRoots(folder, roots) {
+    const plain = (p) => String(p).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+    return roots.some((r) => plain(folder) === plain(r) || plain(folder).startsWith(plain(r) + '/'));
+}
+
+/**
+ * "Allow this folder" below a refusal, in the desktop app that runs the backend: the app asks, adds the folder to its
+ * list and restarts the backend (once no bot is working). The machine's settings name the allowed folders again after
+ * that; as soon as they hold this one, the editor saves once more, so nobody has to press "Create" twice.
+ * @param {string} folder the refused folder
+ */
+function allowFolderButton(folder) {
+    const box = node('span', 'error-allow');
+    const button = /** @type {HTMLButtonElement} */ (node('button', 'primary small', t('editor.allowFolder')));
+    const status = node('span', 'error-hint');
+    status.hidden = true;
+    button.type = 'button';
+    button.addEventListener('click', async () => {
+        if (!desktopAllowFolder) return;
+        button.disabled = true;
+        status.hidden = true;
+        const r = await desktopAllowFolder(folder);
+        if (r.cancelled) { button.disabled = false; return; }
+        status.hidden = false;
+        if (r.error !== undefined) {
+            button.disabled = false;
+            status.textContent = r.error || t('editor.noAnswer');
+            return;
+        }
+        status.textContent = t(r.state === 'waiting' ? 'editor.allowFolderWaiting' : 'editor.allowFolderRestarting');
+        stopAllowing();
+        const machine = el.editorMachine.value;
+        const until = Date.now() + 15 * 60_000;
+        allowing = {
+            folder, machine,
+            timer: setInterval(() => {
+                // Closed, another folder typed or another machine chosen: nothing to save again
+                if (el.editor.hidden || el.editorError.hidden || !box.isConnected || el.editorMachine.value !== machine || Date.now() > until) { stopAllowing(); return; }
+                if (!state.online.includes(machine) || !underRoots(folder, state.machineSettings[machine]?.roots || [])) return;
+                stopAllowing();
+                void submitEditor();
+            }, 500),
+        };
+    });
+    box.append(button, status);
+    return box;
 }
 
 // ================================================================ Group editor

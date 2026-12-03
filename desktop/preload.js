@@ -47,5 +47,7 @@ if (location.protocol === 'file:') {
         onUpdateState: (handler) => ipcRenderer.on('update-state', (e, state) => handler(state)),
         // The keys of the commands as set in the web app's settings, for the menu "Go"
         pageKeys: (map) => ipcRenderer.invoke('page-keys', map),
+        // "Allow this folder" below a refused bot folder; the app asks the user itself before it does
+        allowFolder: (folder) => ipcRenderer.invoke('folder-allow', folder),
     });
 }

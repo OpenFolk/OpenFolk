@@ -1,6 +1,6 @@
 // The voice conversation in the app runs in the bot's talk conversation: the pane moves there for the dialog, the
 // messages go there, and the end sends talk_end and shows the main chat again.
-import { bot } from './harness.mjs';
+import { bot, holdMic } from './harness.mjs';
 
 export default async function ({ start, check }) {
     const h = await start({
@@ -40,6 +40,7 @@ export default async function ({ start, check }) {
     };
     const shown = () => p.evaluate(() => window.panes.map((x) => x.chatId).join());
     await h.openChat('PDF');
+    await holdMic(p);
     await p.click('[data-el=btn-talk]');
     await h.wait(500);
     check('talk_start asked for the bot', h.sent.some((f) => f.type === 'talk_start' && f.botId === 'pdf'));

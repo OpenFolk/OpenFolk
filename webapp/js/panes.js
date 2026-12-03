@@ -22,11 +22,13 @@ import { $, PANES_KEY, el, storage } from './core.js';
  * @property {HTMLButtonElement} chatFiles
  * @property {HTMLButtonElement} chatTodos
  * @property {HTMLButtonElement} chatModel
+ * @property {HTMLButtonElement} contextRing
  * @property {HTMLButtonElement} chatMachine
  * @property {HTMLButtonElement} chatGit
  * @property {HTMLButtonElement} chatExplain
  * @property {HTMLElement} headerMenu
  * @property {HTMLButtonElement} btnBack
+ * @property {HTMLElement} backCount
  * @property {HTMLButtonElement} btnClose
  * @property {HTMLElement} chatSearch
  * @property {HTMLInputElement} csText
@@ -84,7 +86,8 @@ import { $, PANES_KEY, el, storage } from './core.js';
  * @property {HTMLElement} root
  * @property {PaneElements} el
  * @property {string | null} chatId
- * @property {boolean} [later]         the next message goes after the running job, not into it
+ * @property {boolean} [talkOffered]  a long press on the microphone showed the voice conversation (touch screens)
+ * @property {boolean} [later]       the next message goes after the running job, not into it
  * @property {boolean} follow          follows new content until the user scrolls up
  * @property {boolean} queueOpen
  * @property {any} queueSettle

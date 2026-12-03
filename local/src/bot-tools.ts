@@ -131,7 +131,7 @@ export interface ToolHost {
 export function botToolServer(s: BotSession, host: ToolHost): McpServerConfig {
     return createSdkMcpServer({
         name: 'openfolk',
-        version: '1.0.0',
+        version: '1.1.0',
         // available directly, without going through the tool search
         alwaysLoad: true,
         tools: botTools(s, host),

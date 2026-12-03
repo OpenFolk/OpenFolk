@@ -9,7 +9,7 @@ import { backgroundOf, backgroundText, chatStatus, closeChatSearch, latest, rend
 import { renderMembers } from './machines.js';
 import { closeMention, isUnread, markSeen, renderHistory, renderReadDots, renderPinned, setReply } from './chat-features.js';
 import { rec, renderUploads, stopRecording } from './voice.js';
-import { closeGitPage, contextGauge, gitPageFromChat, machineHosts, modelDisplay, renderInfoChat, tokensShort, gitCountOf, gitCountLabel } from './menus.js';
+import { closeGitPage, fillContextRing, gitPageFromChat, machineHosts, modelDisplay, renderInfoChat, gitCountOf, gitCountLabel } from './menus.js';
 import { allChats, conversationsOf, isBlocked } from './connection.js';
 import { composerButtons, draftOf, loadDraft, saveDraft } from './queue.js';
 import { hasPending } from './outbox.js';
@@ -552,10 +552,9 @@ export function renderChatHeader(p) {
     if (b && (b.area || b.role)) p.el.chatName.appendChild(node('small', '', ' · ' + (b.area || b.role)));
     const { state: st, activity } = chatStatus(id);
     const behind = backgroundOf(id);
-    // how full the context is: always right after the bot's role (wish of the user, 2026-11-30), so the line below is
-    // free for what the bot is doing; the bar with its share where the model's window is known, else the figure
-    const gauge = b ? contextGauge(id) || (state.context[id] ? node('span', 'context-figure', t('chat.context', { tokens: tokensShort(state.context[id]) })) : null) : null;
-    if (gauge) p.el.chatName.appendChild(gauge);
+    // how full the context is: a ring next to the composer's plus, no longer in the header (wish of the user, 2026-12-02)
+    if (b) fillContextRing(p.el.contextRing, id);
+    else p.el.contextRing.hidden = true;
     if (st === 'thinking' && activity) lastActivity.set(id, activity);
     p.el.chatSub.textContent = st === 'waiting' ? t('status.waitingForYou')
         : st === 'thinking' ? activity
@@ -569,7 +568,11 @@ export function renderChatHeader(p) {
     p.el.chatFiles.setAttribute('aria-pressed', String(Boolean(b) && filesOpenFor(id)));
     // the model sits in the composer, as in the chat apps
     p.el.chatModel.hidden = !b;
-    if (b) p.el.chatModel.textContent = modelDisplay(modelOf(id), modelsOfChat(id), true);
+    // the chip without the version, to save room; the open switch names it in full (wish of the user, 2026-12-02)
+    if (b) {
+        p.el.chatModel.textContent = modelDisplay(modelOf(id), modelsOfChat(id));
+        p.el.chatModel.title = `${modelDisplay(modelOf(id), modelsOfChat(id), true)} · ${t('header.switchModel')}`;
+    }
     // the machine next to it, only where there is more than one to choose
     p.el.chatMachine.hidden = !b || machineHosts(b).length < 2;
     if (!p.el.chatMachine.hidden) p.el.chatMachine.textContent = upper(b.machine || responsibleMachine(b) || '');
@@ -597,6 +600,7 @@ function renderPersonHeader(p) {
     p.el.chatName.textContent = who.name;
     p.el.chatSub.textContent = who.gone ? t('people.unreachableShort') : isBlocked(p.chatId) ? t('people.blocked') : t('people.badge');
     p.el.chatModel.hidden = true;
+    p.el.contextRing.hidden = true;
     p.el.chatGit.hidden = true;
     // a person has no settings page: their menu sits behind the name
     p.el.chatSettings.hidden = true;

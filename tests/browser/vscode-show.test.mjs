@@ -26,7 +26,7 @@ export default async function ({ start, check }) {
     await h.wait(150);
     const labels = await p.locator('#info-actions button[data-action]').allTextContents();
     check('no entry "Machine sessions" on the page', !labels.some((l) => l.includes('Machine sessions')), labels);
-    await p.evaluate(() => { document.querySelector('#side-tabs [data-side=chats]').click(); document.querySelector('#chats .chats-sessions-head .link-button').click(); });
+    await p.evaluate(() => { openVscode(bot(activePane().chatId).id, activePane().chatId); });
     await h.wait(100);
     check('a backend from before: only the IDE', (await p.isVisible('#vs-show')) && !(await p.isVisible('#vs-terminal')));
     await p.click('#vs-show');
@@ -51,7 +51,7 @@ export default async function ({ start, check }) {
     await h.push({ ...status, handover: ['ide', 'terminal'] });
     await p.evaluate(() => openTitlePage());
     await h.wait(150);
-    await p.evaluate(() => { document.querySelector('#side-tabs [data-side=chats]').click(); document.querySelector('#chats .chats-sessions-head .link-button').click(); });
+    await p.evaluate(() => { openVscode(bot(activePane().chatId).id, activePane().chatId); });
     await h.wait(100);
     check('both targets offered', (await p.isVisible('#vs-show')) && (await p.isVisible('#vs-terminal')));
     await p.click('#vs-terminal');
@@ -63,7 +63,7 @@ export default async function ({ start, check }) {
     await h.push({ ...status, handover: ['ide'], ide: 'Cursor' });
     await p.evaluate(() => openTitlePage());
     await h.wait(150);
-    await p.evaluate(() => { document.querySelector('#side-tabs [data-side=chats]').click(); document.querySelector('#chats .chats-sessions-head .link-button').click(); });
+    await p.evaluate(() => { openVscode(bot(activePane().chatId).id, activePane().chatId); });
     await h.wait(100);
     check('the button names the IDE of the machine', (await p.textContent('#vs-show')) === 'Open this chat in Cursor', await p.textContent('#vs-show'));
     await p.click('#vs-show');
@@ -73,7 +73,7 @@ export default async function ({ start, check }) {
     await h.push({ ...status, handover: [] });
     await p.evaluate(() => openTitlePage());
     await h.wait(150);
-    await p.evaluate(() => { document.querySelector('#side-tabs [data-side=chats]').click(); document.querySelector('#chats .chats-sessions-head .link-button').click(); });
+    await p.evaluate(() => { openVscode(bot(activePane().chatId).id, activePane().chatId); });
     await h.wait(100);
     check('no target: no buttons', !(await p.isVisible('#vs-show')) && !(await p.isVisible('#vs-terminal')));
     await p.keyboard.press('Escape');
@@ -82,7 +82,7 @@ export default async function ({ start, check }) {
     // session from a subfolder
     await p.evaluate(() => openTitlePage());
     await h.wait(150);
-    await p.evaluate(() => { document.querySelector('#side-tabs [data-side=chats]').click(); document.querySelector('#chats .chats-sessions-head .link-button').click(); });
+    await p.evaluate(() => { openVscode(bot(activePane().chatId).id, activePane().chatId); });
     await h.wait(200);
     const row = await p.locator('#vs-list .vs-session').first().textContent();
     check('subfolder in the row', row.includes('backend/') && row.includes('Terminal'), row);

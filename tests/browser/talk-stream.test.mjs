@@ -1,6 +1,6 @@
 // The voice conversation in the app reads the answer sentence by sentence while the bot still writes it: a finished
 // sentence at once, what arrives meanwhile in one go, a code block once closed, and the finished answer only the rest.
-import { bot } from './harness.mjs';
+import { bot, holdMic } from './harness.mjs';
 
 export default async function ({ start, check }) {
     const h = await start({
@@ -41,6 +41,7 @@ export default async function ({ start, check }) {
     const frame = (f) => h.push({ machine: 'desk', chatId: 'pdf', botId: 'pdf', ...f });
 
     await h.openChat('PDF');
+    await holdMic(p);
     await p.click('[data-el=btn-talk]');
     await h.wait(400);
     await say();

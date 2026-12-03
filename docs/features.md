@@ -313,7 +313,9 @@ of the settings, and actions such as "new bot" or waking a machine that is off. 
 files, and a hit opens the chat at that message.
 
 For everything you do often there is a key: new bot, search in the chat, jump to the n-th chat, back and forward
-through the chats you opened, send from anywhere. Ctrl+/ shows them all.
+through the chats you opened, send from anywhere. Ctrl+/ shows them all. In the settings you can give any command a key
+of your own, the microphone, stopping a bot or reading an answer aloud too; a key that is taken already moves over
+with a note.
 
 The search above the list does the same on every screen: one field finds agents, messages, files and routines at
 once, grouped by kind, the agents first.
@@ -382,7 +384,8 @@ you know before a long job whether there is room for it. A notification tells yo
 Where a routine or a bot keeps doing light work on a big model, the app suggests the next smaller one ("Sonnet
 would likely do"), with what it would spare. It never switches by itself: you choose, or tell it not to suggest
 again. When the backend runs outdated code, the status page offers a restart that waits until no bot is working;
-it names what it waits for, and "Restart now" goes ahead at once after asking.
+it names what it waits for, and "Restart now" goes ahead at once after asking. Next to the relay's address stands its
+version; when the relay is older than the app or a backend, the status page says so.
 
 ## 33. AI providers
 
@@ -494,7 +497,9 @@ The same app everywhere: in the browser, installable to the home screen; as a de
 Linux; and as an app for iOS and Android. What you see on the phone is what you see at the desk.
 
 The desktop app brings everything along. Install it, choose "Without setup" and it runs your bots on that computer,
-without a terminal, and updates itself. The mobile apps add native notifications and keep the key in the phone's
+without a terminal, and updates itself: you see the download's progress, and "Restart now" shows the installation
+instead of going quiet. "Later" means later, the update waits for the next start. A bot folder outside the folders
+the app may use gets a button to allow it. The mobile apps add native notifications and keep the key in the phone's
 secure storage.
 
 The interface is available in English and German.

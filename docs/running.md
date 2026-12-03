@@ -265,7 +265,8 @@ folders in its log on start; restart it after a change. The bot editor's folder 
 there or a repository address, which the backend clones into the machine's folder for bots.
 
 The **folder for bots** (the machine's settings in the app, "Default folder for new bots", which also lists the allowed folders) lies inside the allowed folders; empty
-means the first of them. A bot moving to this machine gets the same place below it as below the folder for bots of its
+means the first of them. A new installation without `ALLOWED_ROOTS` sets it to `OpenFolk` in the home folder on its
+first start, so bots without a folder of their own do not land between the user's own folders. A bot moving to this machine gets the same place below it as below the folder for bots of its
 previous machine (`C:/www/apps/shop` with `C:/www` there becomes `D:/OpenFolk/apps/shop` with `D:/OpenFolk` here), its
 repository cloned if it is missing. Machines with the same layout below their folder for bots move bots without a
 question about folders.

@@ -127,12 +127,10 @@ export function machineSessionRows(botId, lists) {
             if (s.working || s.open) k.append(node('i', 'dot ' + (s.working ? 'thinking' : 'read')));
             k.append(node('small', 'chats-date', clockTime(s.lastModified)));
             k.title = [s.origin === 'terminal' ? t('vscode.terminal') : 'VS Code', s.engine === 'codex' ? 'Codex' : '', upper(machine)].filter(Boolean).join(' · ');
-            k.addEventListener('click', () => {
-                openVscode(botId);
-                openVscodeSession(machine, s);
-            });
             const r = node('div', 'chats-row');
-            r.append(k, previewToggle(r, `s:${machine}:${s.id}`, () => s.last || s.firstPrompt || ''));
+            // a tap unfolds the last message, "Take over" continues the session here (wish of the user, 2026-12-03)
+            previewToggle(r, k, `s:${machine}:${s.id}`, () => s.last || s.firstPrompt || '');
+            r.append(k, rowActions(takeOverButton(() => adoptFromPanel(botId, machine, s))));
             rows.push(r);
         }
     }
@@ -140,16 +138,44 @@ export function machineSessionRows(botId, lists) {
 }
 
 /**
- * The chevron of a row in the panel "Chats" (wish of the user, 2026-12-02): unfolds the last message below the row, a
+ * The icon "Take over" of a row of the panel "Chats" (wish of the user, 2026-12-03): goes on with that chat or session
+ * here. @param {() => void} run
+ */
+export function takeOverButton(run) {
+    const k = node('button', 'round chats-close chats-take');
+    k.type = 'button';
+    k.title = k.ariaLabel = t('chats.takeOver');
+    k.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3"/></svg>';
+    k.addEventListener('click', run);
+    return k;
+}
+
+/** The icons at the end of a row, over its date until hovered or unfolded. @param {...HTMLElement} buttons */
+export function rowActions(...buttons) {
+    const box = node('div', 'chats-actions');
+    box.append(...buttons);
+    return box;
+}
+
+/** A session of the machine continued as a chat of the bot; the new chat opens once the machine made it. */
+function adoptFromPanel(botId, machine, s) {
+    const b = bot(botId);
+    if (!b) return;
+    const where = responsibleMachine(b);
+    if (where !== machine) {
+        void alertDialog(t('vscode.adoptOtherMachine', { machine: upper(machine), name: b.name, where: where ? upper(where) : t('vscode.noMachineAwake') }));
+        return;
+    }
+    send({ type: 'vscode_adopt', botId: b.id, ...engineOf(s), sessionId: s.id, folder: s.folder }, machine);
+}
+
+/**
+ * A tap on a row of the panel "Chats" (wish of the user, 2026-12-02/03): unfolds the last message below the row, a
  * second tap folds it. `text` is asked each time; it may come later (a closed chat's history).
  * The panel is drawn anew often (a status, a list): what is unfolded is kept by `key` and unfolds again.
- * @param {HTMLElement} row @param {string} key @param {() => string} text @param {() => void} [ask]
+ * @param {HTMLElement} row @param {HTMLElement} k the row's button @param {string} key @param {() => string} text @param {() => void} [ask]
  */
-export function previewToggle(row, key, text, ask) {
-    const k = node('button', 'round chats-close chats-more');
-    k.type = 'button';
-    k.title = k.ariaLabel = t('chats.preview');
-    k.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
+export function previewToggle(row, k, key, text, ask) {
     const show = () => {
         row.after(node('p', 'chats-preview', text() || t('common.loading')));
         k.setAttribute('aria-expanded', 'true');
@@ -321,6 +347,8 @@ export function adoptVscodeSession() {
 }
 
 export function vscodeError(f, message) {
+    // taken over from the panel "Chats": the reason in a dialog, there is no view to show it
+    if (el.vscode.hidden && f.request === 'vscode_adopt') { void alertDialog(message); return; }
     if (el.vscode.hidden) return;
     // List: an older backend does not know the request; count only this machine as "without sessions"
     if (f.request === 'vscode_sessions' && !vs.session) {

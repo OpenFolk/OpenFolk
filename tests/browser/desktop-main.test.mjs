@@ -135,6 +135,33 @@ export default async function ({ check }) {
         const info = await app.handlers['folders-info'](fromSetup);
         check('main: the folder pages learn the own folder', info.defaultRoot === path.join(home, 'OpenFolk'), info.defaultRoot);
 
+        // "Allow this folder" below a refused bot folder: the app's own page asks, the app's dialog decides
+        const webApp = { senderFrame: { url: 'openfolk://app/' } };
+        const envRoots = process.env.ALLOWED_ROOTS;
+        delete process.env.ALLOWED_ROOTS;
+        const project = path.join(home, 'Projects', 'site');
+        const rootsNow = () => fs.readFileSync(path.join(profile, '.env'), 'utf8');
+        const restartsAtAllow = app.restarts;
+        check('main: allowing a folder is only for the app\'s own page', (await app.handlers['folder-allow']({ senderFrame: { url: 'https://evil.example.test/' } }, project)).error === 'not allowed' && !fs.existsSync(project));
+        check('main: … and takes a full path only', Boolean((await app.handlers['folder-allow'](webApp, 'site')).error) && app.restarts === restartsAtAllow);
+        app.answer = 1;
+        const declined = await app.handlers['folder-allow'](webApp, project);
+        check('main: … the user says no in the app\'s dialog: nothing is created, written or restarted', declined.cancelled === true && !fs.existsSync(project) && !rootsNow().includes(project) && app.restarts === restartsAtAllow
+            && app.dialogs.at(-1).detail.includes(project) && app.dialogs.at(-1).detail.includes('created'), { declined, dialog: app.dialogs.at(-1) });
+        app.answer = 0;
+        const allowed = await app.handlers['folder-allow'](webApp, project);
+        check('main: … yes: the folder is created, added to the list and the backend restarts', allowed.state === 'restarted' && fs.statSync(project).isDirectory()
+            && rootsNow().includes(`ALLOWED_ROOTS=${path.join(home, 'OpenFolk')};${project}`) && app.restarts === restartsAtAllow + 1, { allowed, env: rootsNow() });
+        await app.handlers['folder-allow'](webApp, project);
+        check('main: … a folder on the list already is not written twice', rootsNow().split(project).length === 2, rootsNow());
+        await app.handlers['folder-allow'](webApp, home);
+        check('main: … the whole user folder gets the warning that it is wide', app.dialogs.at(-1).detail.includes('very wide'), app.dialogs.at(-1));
+        process.env.ALLOWED_ROOTS = 'D:/elsewhere';
+        check('main: … with ALLOWED_ROOTS in the environment the list would not count: said instead of saved', /takes precedence/.test((await app.handlers['folder-allow'](webApp, path.join(home, 'Other'))).error ?? '') && !fs.existsSync(path.join(home, 'Other')));
+        if (envRoots === undefined) delete process.env.ALLOWED_ROOTS;
+        else process.env.ALLOWED_ROOTS = envRoots;
+        await app.handlers['folders-save'](fromSetup, []);
+
         // Setup links: the app takes openfolk:// links, and a setup link only into an OpenFolk that is new
         check('main: the app registers for openfolk:// links', app.protocols.includes('openfolk'), app.protocols);
         const setupLink = 'https://relay.example.test/#setup=abc&e2e=key';

@@ -337,7 +337,9 @@ Abschnitte der Einstellungen und Aktionen wie „Neuer Bot“ oder das Wecken ei
 auch Nachrichten und angehängte Dateien, und ein Treffer öffnet den Chat an dieser Nachricht.
 
 Für alles, was du oft tust, gibt es eine Taste: neuer Bot, im Chat suchen, zum n-ten Chat springen, zurück und vor
-durch die geöffneten Chats, senden von überall. Strg+/ zeigt alle.
+durch die geöffneten Chats, senden von überall. Strg+/ zeigt alle. In den Einstellungen kannst du jedem Befehl eine
+eigene Taste geben, auch dem Mikrofon, dem Anhalten eines Bots oder dem Vorlesen einer Antwort; eine schon vergebene
+Taste wandert mit Hinweis um.
 
 Die Suche über der Liste leistet auf jedem Bildschirm dasselbe: ein Feld findet Agenten, Nachrichten, Dateien und
 Routinen auf einmal, nach Art gruppiert, die Agenten zuerst.
@@ -412,7 +414,8 @@ Arbeitet eine Routine oder ein Bot dauerhaft leicht auf einem großen Modell, sc
 („Sonnet würde wohl reichen“), mit dem, was es spart. Sie wechselt nie von selbst: Du entscheidest oder sagst, dass
 sie es nicht mehr vorschlagen soll. Läuft das Backend mit altem Code, bietet die Statusseite einen Neustart an, der
 wartet, bis kein Bot mehr arbeitet; sie nennt, worauf er wartet, und „Jetzt neu starten“ startet nach einer
-Rückfrage sofort.
+Rückfrage sofort. Neben der Adresse des Relays steht seine Version; ist das Relay älter als die App oder ein
+Backend, sagt es die Statusseite.
 
 ## 33. KI-Anbieter
 
@@ -530,7 +533,10 @@ erreicht jemanden, der handeln kann.
 Linux; und als App für iOS und Android. Was du auf dem Handy siehst, siehst du auch am Schreibtisch.
 
 Die Desktop-App bringt alles mit. Installieren, „Ohne Setup“ wählen, und sie lässt deine Bots auf diesem
-Computer laufen, ohne Terminal, und aktualisiert sich selbst. Die Mobile-Apps bringen native Benachrichtigungen mit
+Computer laufen, ohne Terminal, und aktualisiert sich selbst: Du siehst den Fortschritt des Downloads, und „Jetzt neu
+starten“ zeigt die Installation, statt still zu werden. „Später“ heißt später, das Update wartet auf den nächsten
+Start. Ein Bot-Ordner außerhalb der Ordner, die die App nutzen darf, bekommt einen Knopf, um ihn freizugeben. Die
+Mobile-Apps bringen native Benachrichtigungen mit
 und legen den Schlüssel im sicheren Speicher des Handys ab.
 
 Die Oberfläche gibt es auf Deutsch und Englisch.

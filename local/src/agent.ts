@@ -174,6 +174,16 @@ const LIKE_EXCERPT = 300;
 /** The tool name of the hosting gate's cards (hosting-gate.ts): always asks, never remembered. */
 const GATE_TOOL = 'openfolk_hosting';
 
+/**
+ * Time of a like given here: now, but always after the entry's last one, so taking a like back within the same
+ * millisecond still counts (markLiked keeps the newer of two and drops an equal one).
+ */
+function likeStamp(e: HistoryEntry): string {
+    const now = Date.now();
+    const last = e.like ? Date.parse(e.like.at) : NaN;
+    return new Date(Number.isNaN(last) || now > last ? now : last + 1).toISOString();
+}
+
 export class BotManager implements SessionHooks {
     private sessions = new Map<string, BotSession>();
     private approvals = new Map<string, OpenApproval>();
@@ -2295,7 +2305,7 @@ export class BotManager implements SessionHooks {
         if (!isPerson(chatId)) {
             // Groups not: the next message there may go to another member than the one liked
             if (!e || e.deletedAt || e.role !== 'assistant' || isGroup(chatId)) throw new Error(t('errors.cannotLike'));
-            if (this.liked(chatId, entryId, on, new Date().toISOString())) this.noteLike(chatId, e, on);
+            if (this.liked(chatId, entryId, on, likeStamp(e))) this.noteLike(chatId, e, on);
             return;
         }
         // A person chat: in this account's half and, by the same entry id, in theirs
@@ -2303,7 +2313,7 @@ export class BotManager implements SessionHooks {
         if (!e || e.deletedAt || e.role !== 'user' || e.from !== `person:${other}`) throw new Error(t('errors.cannotLike'));
         if (!canReach(this.accountId, other)) throw new Error(t('people.unreachable', { name: personName(other) }));
         if (isBlocked(other)) throw new Error(t('people.blockedSend', { name: personName(other) }));
-        const at = new Date().toISOString();
+        const at = likeStamp(e);
         this.liked(chatId, entryId, on, at);
         const me = this.accountId;
         if (!this.otherAccount(other, (m) => m.likeFromPerson(me, entryId, on, at))) this.toAccount(other, { kind: 'person_like', entryId, on, at });

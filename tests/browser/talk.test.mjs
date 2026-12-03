@@ -1,7 +1,7 @@
 // The voice conversation in the app: a page over the chat where listening, sending, the answer and reading it aloud
 // follow each other by themselves until the user ends it. The microphone is a tone whose volume the test turns up and
 // down; the recorder's level meter (voice.js) hears it.
-import { bot } from './harness.mjs';
+import { bot, holdMic } from './harness.mjs';
 
 export default async function ({ start, check }) {
     const h = await start({
@@ -45,6 +45,8 @@ export default async function ({ start, check }) {
     const answer = (id, text) => h.push({ type: 'done', machine: 'desk', chatId: 'pdf', botId: 'pdf', entry: { id, role: 'assistant', botId: 'pdf', text, ts: new Date().toISOString() } });
 
     await h.openChat('PDF');
+    check('a touch screen hides the conversation until a long press on the microphone', await p.evaluate(() => document.querySelector('[data-el=btn-talk]').hidden));
+    await holdMic(p);
     check('the composer offers the conversation', await p.evaluate(() => !document.querySelector('[data-el=btn-talk]').hidden));
     await p.click('[data-el=btn-talk]');
     await h.wait(400);

@@ -156,6 +156,12 @@ const TEXTS = {
         foldersNotFolder: '{folder} is not a folder that exists.',
         foldersBadChars: '{folder} cannot be used: a folder name must not contain “;”.',
         foldersSetupSummary: 'Folders the bots may work in (optional)',
+        folderAllowAsk: 'Let bots work in this folder?',
+        folderAllowDetail: '{folder}\n\nBots may then read and change files in this folder and below it. You can take it back under “Allowed folders …”.',
+        folderAllowNew: 'The folder does not exist yet and is created.',
+        folderAllowYes: 'Allow folder',
+        folderAllowNotAbsolute: '{folder} is not a full path. Enter the folder with its drive or from the root, or pick it with “Choose”.',
+        folderAllowFailed: 'The folder could not be created: {error}',
         pairAgain: 'Sign this window in again',
         setupRelayConfirmText: 'Connect to this relay server? This computer then works for the account there; what its bots did here so far stays in the profile.',
         setupRelayConfirmYes: 'Yes, connect',
@@ -331,6 +337,12 @@ const TEXTS = {
         foldersNotFolder: '{folder} ist kein vorhandener Ordner.',
         foldersBadChars: '{folder} geht nicht: Ein Ordnername darf kein „;“ enthalten.',
         foldersSetupSummary: 'Ordner, in denen Bots arbeiten dürfen (optional)',
+        folderAllowAsk: 'Bots in diesem Ordner arbeiten lassen?',
+        folderAllowDetail: '{folder}\n\nBots dürfen dann Dateien in diesem Ordner und darunter lesen und ändern. Zurücknehmen lässt sich das unter „Freigegebene Ordner …“.',
+        folderAllowNew: 'Den Ordner gibt es noch nicht; er wird angelegt.',
+        folderAllowYes: 'Ordner freigeben',
+        folderAllowNotAbsolute: '{folder} ist kein vollständiger Pfad. Gib den Ordner mit Laufwerk bzw. ab der Wurzel an oder wähle ihn mit „Auswählen“.',
+        folderAllowFailed: 'Der Ordner ließ sich nicht anlegen: {error}',
         pairAgain: 'Dieses Fenster neu anmelden',
         setupRelayConfirmText: 'Mit diesem Relay-Server verbinden? Dieser Rechner arbeitet dann für das Konto dort; was seine Bots hier bisher getan haben, bleibt im Profil.',
         setupRelayConfirmYes: 'Ja, verbinden',
@@ -1454,6 +1466,32 @@ if (!app.requestSingleInstanceLock() || quitRequest) {
     ipcMain.handle('update-auto', (e, on) => (fromApp(e) ? setAutoFromApp(on === true) : null));
     ipcMain.handle('update-count', (e, on) => (fromApp(e) ? setCountingFromApp(on === true) : null));
     ipcMain.handle('update-restart', (e) => { if (fromApp(e)) restartToUpdate(); });
+    // "Allow this folder" below a bot's folder the backend refused (webapp/js/editors.js): only the app's own page, only
+    // for the backend here, and only once the user said yes in a dialog of the app itself, so no page widens the
+    // folders on its own. The backend reads the list by a restart, which waits for the bots.
+    ipcMain.handle('folder-allow', async (e, raw) => {
+        if (!fromApp(e) || config.mode !== 'local') return { error: 'not allowed' };
+        const typed = String(raw || '').trim();
+        if (!path.isAbsolute(typed)) return { error: t('folderAllowNotAbsolute').replace('{folder}', typed) };
+        const folder = path.resolve(typed);
+        if (folder.includes(';')) return { error: t('foldersBadChars').replace('{folder}', folder) };
+        // The variable goes before the list: saying yes would change nothing
+        if (process.env.ALLOWED_ROOTS) return { error: t('foldersEnvWarn').replace('{value}', process.env.ALLOWED_ROOTS) };
+        let there = false;
+        try { there = fs.statSync(folder).isDirectory(); } catch { /* created below */ }
+        const plain = (p) => p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+        const wide = plain(folder) === plain(os.homedir()) || plain(folder) === '' || /^[a-z]:$/.test(plain(folder));
+        const detail = [t('folderAllowDetail').replace('{folder}', folder), ...(there ? [] : [t('folderAllowNew')]), ...(wide ? [t('foldersWide').replace('{folder}', folder)] : [])].join('\n\n');
+        const { response } = await dialog.showMessageBox(win, {
+            type: 'question', title: 'OpenFolk', message: t('folderAllowAsk'), detail,
+            buttons: [t('folderAllowYes'), t('setupLinkNo')], defaultId: 0, cancelId: 1,
+        });
+        if (response !== 0) return { cancelled: true };
+        try { fs.mkdirSync(folder, { recursive: true }); } catch (err) { return { error: t('folderAllowFailed').replace('{error}', err.message) }; }
+        const roots = profileRoots();
+        if (!roots.some((r) => plain(r) === plain(folder))) writeRoots([...roots, folder]);
+        return { state: backend ? await backend.restartWhenIdle() : 'saved' };
+    });
     // The keys the user gave the commands (webapp/js/palette.js): the menu "Go" shows them
     ipcMain.handle('page-keys', (e, map) => { if (fromApp(e)) setPageKeys(map); });
     /** The relay this window is signed in at as a mere window: the one a computer can be set up for. */
