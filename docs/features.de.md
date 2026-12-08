@@ -84,14 +84,33 @@ Benachrichtigung willst.
 
 Du bestimmst, wie viel eine Benachrichtigung der Mobile-Apps zeigt: den Namen des Bots oder nichts als „OpenFolk“.
 
-Das Listen-Icon im Kopf eines Chats öffnet die Tasks des Bots. Oben stehen die Punkte, die der Bot von dir braucht.
-Darunter steht die tasks.md seines Ordners, wenn es eine gibt, in den Blöcken der Datei: nach Priorität oder wie
+Alle Aufgaben stehen an einem Ort: in der tasks.md im Ordner des Bots. Was ein Bot von dir braucht, etwa einen
+Schlüssel oder eine Prüfung, ist dort ebenfalls eine Aufgabe, markiert mit „@du“ (auf Englisch „@you“). Du beantwortest
+sie auf ihrer Karte oder hakst sie einfach ab, und der Bot macht weiter.
+Eine abgehakte Aufgabe bekommt den Tag („✅ 2026-12-06“); nach 14 Tagen verschiebt OpenFolk sie in eine tasks-done.md
+daneben, nach Monaten, damit die tasks.md kurz bleibt und der Bot keine Geschichte mitliest. „Archiv einbeziehen“ auf
+dem Board zeigt diese Aufgaben unter Erledigt und in der Suche.
+
+Das Listen-Icon im Kopf eines Chats öffnet die Tasks des Bots: die tasks.md seines Ordners, wenn es eine gibt, in den Blöcken der Datei: nach Priorität oder wie
 die Datei sonst gegliedert ist. Ein Tipp öffnet eine Aufgabe, das Kästchen links hakt sie ab. Abhaken verschiebt die Aufgabe sofort oben in den Erledigt-Block, Zurücknehmen oben in ihren alten Block, ohne den Bot. Eine neue Aufgabe, das Löschen (nach Rückfrage) oder das Verschieben in
 einen anderen Block geht an den Bot, der es so in die Datei schreibt, wie sie es vorsieht, samt Nummern und
 Übersicht. Ohne Datei legt der Bot auf Wunsch eine an.
 Der Knopf hinter einer offenen Aufgabe übergibt sie dem Bot zur Umsetzung: in einem neuen Chat, mit dem
-vollen Text der Aufgabe, und ist sie umgesetzt und geprüft, verbucht der Bot sie in der Datei als erledigt. Solange
-dieser Chat besteht, führt der Knopf dorthin.
+vollen Text der Aufgabe. Endet dieser Chat ohne offene Punkte für dich, wird die Aufgabe von selbst abgehakt. Ist eine
+Prüfung wichtig, weil etwas nach außen geht oder der Bot es nicht selbst prüfen konnte, fragt er dich vorher, und die
+Aufgabe wartet auf deine Antwort. Solange dieser Chat besteht, führt der Knopf dorthin.
+
+Der Tab „Tasks“ zeigt die Aufgaben aller Bots auf einem Board: Offen, In Arbeit, Prüfen und Erledigt. Du schiebst keine
+Karten, um es aktuell zu halten; sie wandern mit der Arbeit von selbst. Eine Karte zeigt Nummer, Priorität und
+Fälligkeit der Aufgabe. Sortiere das Board nach Priorität oder Fälligkeit, oder eine Spalte für sich, und filtere es
+auf einen Bot. Eine Karte lässt sich einer Person zuordnen, dir selbst, einem Mitarbeiter oder einem Kunden, den du als Konto angelegt
+hast: Ihr Avatar steht auf der Karte, und der Filter zeigt die Karten einer Person über alle Bots. Was in Prüfen wartet,
+gehört dir, solange nichts anderes dasteht.
+Noch unsicher? „Evaluieren“ öffnet den Chat der Aufgabe, in dem der Bot erklärt, was sie bedeutet, wie er vorgehen würde
+und was sie kostet, ohne etwas zu ändern; dort kannst du alles nachfragen. „Umsetzen“ startet die Arbeit dann in diesem
+Chat. Ziehen einer Karte übergibt die Aufgabe, hakt sie ab oder holt sie zurück. Auf dem Handy sind die
+Spalten Reiter, und vorn steht die, in der etwas auf dich wartet. Dieselben Aufgaben gibt es auch als schlichte Liste.
+Was auf dich wartet, steht in Prüfen.
 
 ## 7. Nachrichten während der Arbeit
 
@@ -151,6 +170,19 @@ stehen. Für einen Bereich, bei dem du das nicht willst, gibt es „Bots bleiben
 Du kannst auch einfach einen Bot bitten aufzuräumen: Er sortiert Bots und Teamchats in Bereiche, legt neue an und sagt
 in seinem Chat, was er verschoben hat. Die Bereiche sind auf allen deinen Geräten gleich.
 
+Der Tab „Agenten“ unten zeigt unter „Team“ dieselben Bots als Organigramm: du oben, darunter der Bot, der alle Bots leitet
+(Einstellungen › Bots), und daneben jede laufende Mission mit ihrer eigenen Leitung und ihrem Team; die Bereiche hängen
+unter der Leitung aller Bots, jeder mit seiner Leitung über seinen Bots („Leitung …“ im Menü des Bereichs oder ein Tipp
+auf seinen Namen in der Karte). Ein Ring ums Bild zeigt, wer gerade arbeitet oder auf eine Freigabe wartet. Ein Tipp
+öffnet den Chat, langes Drücken das Menü des Bots, wo „Verschieben nach …“ ihn in einen anderen Bereich bringt (mit der
+Maus: auf den Bereich ziehen); zoomen mit zwei Fingern, Strg + Mausrad oder den Knöpfen. Der Kasten einer Mission ist als
+Mission beschriftet; ein Tipp auf ihren Namen öffnet sie in Mission Control.
+
+In der Karte baust du das Team auch: „Neuer Bot“ in einem Bereich legt dort einen Bot an, „Neuer Bereich“ einen
+Bereich, und der gestrichelte Platz oben in einem Bereich legt seine Leitung fest. Die Bots kennen ihren Platz: In ihren
+Anweisungen steht, wen sie leiten, wer sie leitet und wer alle Bots leitet, und das ändert sich, sobald du die Karte
+änderst.
+
 ## 12. Bot an Bot
 
 Ein Bot kann einem anderen Bot einen Auftrag geben, auf demselben Rechner oder auf einem anderen. Der Produkt-Bot
@@ -207,6 +239,15 @@ Engines bekommen keinen Vorschlag, ihre Modelllisten sagen nichts über die Grö
 Du kannst auch den Bot im Chat bitten: Er legt seine eigenen Routinen an und ändert sie, nie die eines anderen Bots.
 Eine Routine kann ihren Rechner für den Lauf wecken und danach wieder herunterfahren.
 
+Eine Routine kann auch von außen starten, wenn etwas passiert: ein neues Issue auf GitHub, ein Push auf Forgejo, ein
+Formular in n8n. Schalte im Editor „Webhook“ ein, dann bekommt sie eine Adresse zum Kopieren; was dorthin ein POST
+schickt, startet die Routine, zusätzlich zum Zeitplan oder statt seiner. Standardmäßig erfährt der Bot nur, dass die
+Adresse aufgerufen wurde, und sieht selbst nach, was los ist; so geht nichts vom Ereignis über das Relay. Mit „Inhalt
+weitergeben“ bekommt er das Ereignis selbst, etwa welches Issue eröffnet wurde; GitHub, Forgejo, Gitea und GitLab
+können ihre Aufrufe mit dem Schlüssel der Routine signieren, und „Nur signierte Aufrufe“ weist den Rest ab. Zehn
+Ereignisse hintereinander starten einen Lauf, nicht zehn. Der Bot kann das auch selbst einrichten: Bitte ihn,
+„neue Issues zu beantworten“, und er legt die Routine an und trägt, mit Zugang zum Repository, die Adresse bei GitHub ein.
+
 ## 15. Slash-Commands
 
 Wer Claude Code im Terminal nutzt, hat Commands und Skills, auf die er sich verlässt. In OpenFolk sind sie auch da:
@@ -242,8 +283,39 @@ herausgegeben, egal wer fragt.
 Bots merken sich Dinge. Ein Bot behält einzelne Fakten, etwa wie du Commits geschrieben haben willst oder welcher
 Server das Staging-System ist, und hat sie in jedem späteren Chat parat. Ein Fakt gehört einem Bot, einem
 Ordner, einer Gruppe oder allen. Was die Bots eines Ordners wissen, liegt im Ordner selbst, als einfache
-Markdown-Dateien in `.openfolk/knowledge/`: Claude, Codex, Cursor oder jedes andere Werkzeug liest sie, auch außerhalb
-von OpenFolk, und Git nimmt sie zu deinen anderen Rechnern mit.
+Markdown-Dateien in `knowledge/`, und die `AGENTS.md` des Ordners verweist darauf: Claude, Codex, Cursor oder jedes andere Werkzeug liest sie, auch außerhalb
+von OpenFolk, und Git nimmt sie zu deinen anderen Rechnern mit. Nennst du in den Einstellungen eines Rechners
+einen Ordner für das Wissen aller Bots, etwa den Ordner über all deinen Projekten, liegt auch das, was alle wissen,
+dort als Markdown; deine Rechner gleichen es weiter ab, kein Bot verliert etwas.
+
+Der Reiter „Wissen“ im Chat-Menü zeigt alles, was ein Bot weiß, durchsuchbar über alle Bereiche und sortiert danach,
+wann ein Fakt zuletzt geändert oder gebraucht wurde oder wie oft. Fakten verweisen mit `[[name]]` aufeinander, wie in
+Obsidian, und die Seite jedes Fakts zeigt, worauf er verweist, welche Fakten ihn erwähnen und welcher Bot ihn wann
+gelesen hat. So siehst du, was deine Bots wirklich nutzen und welche Fakten seit Wochen niemand gebraucht hat.
+
+Deine eigenen Regeln, etwa was als personenbezogen gilt, was das Haus nie verlässt und wofür es deine Freigabe
+braucht, stehen in einer Datei `RULES.md`. OpenFolk liest sie aus dem Ordner eines Bots und aus jedem Ordner darüber
+und gibt sie dem Bot vollständig mit, auf jeder Engine: Eine Datei ganz oben über deinen Projekten gilt für alle Bots
+darunter, ein Projekt ergänzt seine eigene. Die Seite des Bots zeigt, welche Dateien für ihn gelten. Ohne Datei gilt
+ein kurzer Satz Grundregeln. „Regeln anlegen“ auf der Seite des Bots schreibt eine erste `RULES.md` aus Vorlagen
+(Sicherheit, Datenschutz, Außenwirkung, KI-Kennzeichnung), in den Ordner des Bots oder, für Admins, in einen Ordner
+darüber; danach ist es deine Datei. Eine `RULES.md` ändert ein Bot nur mit deiner Freigabe, egal auf welcher
+Freigabestufe.
+
+Was nicht passieren darf, steht im Kopf der Datei, und OpenFolk setzt es durch, statt den Bot darum zu bitten:
+
+```markdown
+---
+deny_paths: [kunden/vertraulich, "**/*.sqlite"]
+always_ask: [git push, deploy, "mcp__gmail__send*"]
+allowed_hosts: [github.com, api.stripe.com]
+---
+```
+
+Einen gesperrten Pfad liest und schreibt ein Bot nie, ein Befehl oder Werkzeug auf der Liste fragt dich immer vorher,
+und ein Download oder Upload zu einem anderen Ziel fragt ebenfalls, auf jeder Freigabestufe. Ein Ordner weiter unten
+kann die Regeln darüber verschärfen, nie lockern. Codex führt harmlose Lesebefehle wie `cat` ohne Rückfrage aus;
+dort gilt ein gesperrter Pfad für die Datei-Werkzeuge und alle anderen Befehle, und die Seite des Bots sagt das.
 
 Bots durchsuchen außerdem die früheren Nachrichten aller Chats auf ihrem Rechner. „Was haben wir zum Deploy
 entschieden?“ wird aus dem Chat beantwortet, in dem es entschieden wurde, auch wenn das vor Wochen der Chat
@@ -277,8 +349,8 @@ Jede Antwort lässt sich vorlesen, über das Menü der Nachricht oder von selbst
 gefragt hast. So ist ein Bot auch beim Kochen, Autofahren oder Spazierengehen nutzbar.
 
 Du wählst, woher die Stimme kommt. Der Rechner des Bots liest kostenlos und offline vor, mit einer männlichen und
-einer weiblichen Stimme je Sprache. Mit einem OpenAI- oder Gemini-Schlüssel klingen die Stimmen natürlicher; der
-Text geht dann an diesen Anbieter. Jeder Bot kann eine eigene Stimme haben, mit „Anhören“ für eine Hörprobe.
+einer weiblichen Stimme je Sprache. Mit einem Schlüssel von OpenAI, Gemini, ElevenLabs oder Inworld klingen die
+Stimmen natürlicher; der Text geht dann an diesen Anbieter. Jeder Bot kann eine eigene Stimme haben, mit „Anhören“ für eine Hörprobe.
 
 ## 21. Sprachdialog
 
@@ -330,6 +402,17 @@ Der Reiter „Terminal“ gibt einem Admin eine Kommandozeile im Ordner des Bots
 ein `cd` gilt für den nächsten. Befehle, die du oft brauchst, speicherst du mit einem Tipp; sie stehen als Chips über
 dem Feld, auf jedem Gerät.
 
+Der Reiter „Browser“ zeigt den Browser des Bots, live von seinem Rechner. Hängt ein Bot an einer Anmeldung, einem
+Zwei-Faktor-Code oder einem Captcha, öffnest du den Reiter, tippst in die Seite und schreibst, auch am Handy: Ein Feld
+unter dem Bild nimmt die Handy-Tastatur, Enter schickt es ab. Adresszeile, Zurück und die offenen Tabs sind auch da.
+Jeder Bot hat einen eigenen Browser mit eigenem Profil, eine Anmeldung bleibt also, und das Playwright-Werkzeug eines
+Claude-Bots arbeitet im selben Browser: Du meldest dich an, der Bot macht weiter. Suchen musst du den Reiter nicht:
+Braucht dich ein Bot dort, schreibt er „Browser öffnen“ in seine Antwort, und ein Tipp bringt dich auf seine Seite;
+eine Freigabe-Karte seines Browser-Werkzeugs hat dazu „Browser ansehen“. Ein leerer Browser zeigt, was der Ordner
+des Bots baut: einen daraus gestarteten Dev-Server, sonst den Apache-vHost dazu, sonst eine gebaute Seite mit `index.html`, oder die Adresse, die
+du in den Einstellungen des Bots unter „Website im Browser“ einträgst; der Knopf „Website“ in der Adresszeile holt sie
+zurück. Du siehst also genau die Seite, an der der Bot arbeitet, und seine Tests laufen in diesem Browser.
+
 ## 25. Befehlspalette und Tastenkürzel
 
 Strg+K (Cmd+K am Mac) öffnet eine Palette über alles: Bots, Gruppen, Personen, Chats, Routinen, die
@@ -356,12 +439,15 @@ Schritt eines Auftrags wartet so nicht mehr, bis du wieder am Schreibtisch sitzt
 ## 27. Repos bleiben aktuell
 
 Nichts ist ärgerlicher als ein Bot, der auf dem Code von gestern aufbaut. OpenFolk holt die Repositorys seiner Bots
-beim Start, nach dem Aufwachen eines Rechners, jede Viertelstunde und wenn ein anderer deiner Rechner aus der App
-pusht. Repositorys ohne lokale Änderungen rücken auf den neuesten Stand vor.
+beim Start, nach dem Aufwachen eines Rechners, jede Viertelstunde, wenn ein anderer deiner Rechner aus der App
+pusht, und kurz bevor ein Bot einen Auftrag beginnt. Ein Repository rückt auch mit offenen Änderungen auf den neuesten
+Stand vor, solange die neuen Commits andere Dateien betreffen. Trägst du die Adresse unter „Webhook für Pushes“ aus den
+Einstellungen bei GitHub, Forgejo oder GitLab ein, ziehen deine Rechner sofort nach, wenn jemand pusht.
 
 Dabei ist es vorsichtig: Es macht nie einen Merge, Rebase oder Reset, und es lässt ein Repository in Ruhe, solange
-ein Bot darin arbeitet. Was es nicht übernehmen konnte, steht mit dem Grund unter „Offene Änderungen“. Ein Schalter
-in den Einstellungen schaltet es ab.
+ein Bot darin arbeitet. Was es nicht übernehmen konnte, steht mit dem Grund unter „Offene Änderungen“ und einmal als
+Meldung im Tab „Status“, mit einem Knopf, über den der Bot das Repository auf Stand bringt. Ein Schalter in den
+Einstellungen schaltet es ab.
 
 ## 28. VS Code und Terminal
 
@@ -420,7 +506,7 @@ Backend, sagt es die Statusseite.
 ## 33. KI-Anbieter
 
 Bots laufen standardmäßig mit Claude Code. Ein Bot, oder ein einzelner Chat, kann auch OpenAI Codex, Cursor,
-GitHub Copilot, Google Antigravity oder OpenCode nutzen. Das Modell wählst du je Bot, der Infrastruktur-Bot kann
+GitHub Copilot, Google Antigravity, OpenCode oder Hermes Agent nutzen, der beim Arbeiten eigene Skills anlegt. Das Modell wählst du je Bot, der Infrastruktur-Bot kann
 also auf etwas anderem laufen als der Entwickler.
 
 Jeder Anbieter meldet sich mit deinem eigenen Abo oder deinem eigenen Schlüssel an, auf deinem eigenen Rechner.
@@ -435,6 +521,10 @@ höchstens bis zu einem Tagesbetrag, den du festlegst.
 
 Der Auftrag, den das Limit gestoppt hat, läuft mit dem Schlüssel noch einmal. Eine lange Aufgabe stirbt so nicht um
 drei Uhr nachts, weil das Wochenfenster voll ist.
+
+Das Abo funktioniert auch auf einem Server ohne Bildschirm: „Bei Claude anmelden“ in den ersten Schritten zeigt die
+Anmeldeseite von Anthropic in der App, auch auf dem Handy. Du meldest dich dort an, und OpenFolk sieht nie einen Code
+oder ein Token.
 
 ## 35. Chats mit Personen
 
@@ -492,6 +582,9 @@ Jeder Bot-Ordner hat einen eigenen Tresor: seine `.env`. Die Einstellungen liste
 Variablen der Datei und schreibt jede Änderung direkt hinein, sodass die Skripte des Projekts und die Bots immer
 dasselbe sehen. Gibt es noch keine `.env`, legt die erste Variable sie an und hält sie aus Git heraus.
 
+Braucht ein Bot einen Zugang, den nur du hast, legt er den Eintrag selbst an, mit Name, Titel und Webseite. Der Tresor
+zeigt ihn als „Wert fehlt“, und dir bleibt nur, den Wert einzutragen. Ein Passwort fügst du nie in einen Chat ein.
+
 ## 40. Ende-zu-Ende-Verschlüsselung
 
 Alles zwischen deinen Geräten und deinen Rechnern ist Ende-zu-Ende-verschlüsselt, vom ersten Start an: Chats,
@@ -532,7 +625,7 @@ erreicht jemanden, der handeln kann.
 Überall dieselbe App: im Browser, installierbar auf dem Startbildschirm; als Desktop-App für Windows, macOS und
 Linux; und als App für iOS und Android. Was du auf dem Handy siehst, siehst du auch am Schreibtisch.
 
-Die Desktop-App bringt alles mit. Installieren, „Ohne Setup“ wählen, und sie lässt deine Bots auf diesem
+Die Desktop-App bringt alles mit. Installieren, eine Coding-Engine verbinden, „OpenFolk neu einrichten“ wählen, und sie lässt deine Bots auf diesem
 Computer laufen, ohne Terminal, und aktualisiert sich selbst: Du siehst den Fortschritt des Downloads, und „Jetzt neu
 starten“ zeigt die Installation, statt still zu werden. „Später“ heißt später, das Update wartet auf den nächsten
 Start. Ein Bot-Ordner außerhalb der Ordner, die die App nutzen darf, bekommt einen Knopf, um ihn freizugeben. Die
@@ -549,6 +642,10 @@ Rechner.
 Mit einem eigenen Relay auf einem kleinen Server: Dein Handy erreicht deine Bots von überall, Benachrichtigungen
 kommen an, und schlafende Rechner lassen sich wecken. Deine Rechner verbinden sich nach außen, am Router muss also
 nichts geöffnet werden.
+
+Kein eigener Server? „Relay buchen“ in der Desktop-App gibt dir für 9 € im Monat ein eigenes Relay bei openfolk.app.
+Du bezahlst im Browser, dein Rechner richtet es selbst ein und zieht um; danach scannst du den QR-Code mit dem Handy.
+Kündbar jederzeit, und zurück zum eingebauten Relay geht es, wann du willst.
 
 Ganz auf einem Server: Bots, die laufen, während alle deine Computer aus sind. Für alle drei Wege gilt dieselbe
 Regel: Das Relay reicht verschlüsselte Daten weiter, und Sessions, Verlauf und Anmeldungen bleiben auf den Rechnern,

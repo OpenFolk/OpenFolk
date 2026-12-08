@@ -5,17 +5,18 @@ import { responsibleMachine, send, upper } from './e2e.js';
 import { keyField } from './settings.js';
 import { isNative } from './platform.js';
 import { renderChatList } from './list.js';
+import { openSignInBrowser } from './browser-view.js';
 
 /** Engines the web app can sign in with a device code (DEVICE_LOGIN_ENGINES in shared/protocol.ts). */
 const DEVICE_LOGIN = ['codex', 'copilot'];
-const ENGINES = ['claude', 'codex', 'cursor', 'copilot', 'antigravity', 'opencode'];
-const ENGINE_NAMES = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor', copilot: 'Copilot', antigravity: 'Antigravity', opencode: 'OpenCode' };
+const ENGINES = ['claude', 'codex', 'cursor', 'copilot', 'antigravity', 'opencode', 'hermes'];
+const ENGINE_NAMES = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor', copilot: 'Copilot', antigravity: 'Antigravity', opencode: 'OpenCode', hermes: 'Hermes' };
 /** Where the Claude Console creates API keys. */
 const CONSOLE_KEYS = 'https://platform.claude.com/settings/keys';
 /** The engines ticked in the first steps, sent together with the button: one at a time would end the step at the first. */
 const picked = new Set();
 /** The Claude sign-in asked for on a machine: on its way, open in the browser or a terminal there, or why it failed. */
-let terminal = /** @type {{ machine: string, state: 'opening' | 'browser' | 'open' | 'failed', message?: string } | null} */ (null);
+let terminal = /** @type {{ machine: string, state: 'opening' | 'browser' | 'view' | 'open' | 'failed', message?: string } | null} */ (null);
 /** The API key being typed: the list renders anew with every state that arrives, the field must not lose it. */
 const keyDraft = { value: '', focused: false };
 
@@ -23,11 +24,12 @@ const keyDraft = { value: '', focused: false };
  * The backend's answer to "claude_sign_in": the browser or the terminal is open, or why not.
  * @param {string} machine
  * @param {string} [message]
- * @param {'browser'} [via]
+ * @param {'browser' | 'view'} [via] view: the machine has no desktop, its browser shows in the app
  */
 export function signInTerminalAnswer(machine, message = '', via = undefined) {
     if (!terminal || terminal.machine !== machine) return;
-    terminal = message ? { machine, state: 'failed', message } : { machine, state: via === 'browser' ? 'browser' : 'open' };
+    terminal = message ? { machine, state: 'failed', message } : { machine, state: via === 'browser' || via === 'view' ? via : 'open' };
+    if (via === 'view' && !message) openSignInBrowser(machine);
     renderChatList();
 }
 
@@ -125,7 +127,8 @@ function machineStep(machine) {
     /** @type {Step} */
     const step = {
         done: false,
-        text: t(!claude ? 'welcome.aiOther' : s.container ? 'welcome.aiContainer' : opens ? 'welcome.aiTerminal' : 'welcome.aiText', { machine: upper(machine) }),
+        // in a container the button opens the browser of the server in the app (local/src/claude-view-login.ts)
+        text: t(!claude ? 'welcome.aiOther' : opens ? (s.container ? 'welcome.aiView' : 'welcome.aiTerminal') : s.container ? 'welcome.aiContainer' : 'welcome.aiText', { machine: upper(machine) }),
         // Another account than the machine's owner signs in into a folder of its own; the backend knows which
         code: !claude || opens ? '' : s.claudeCommand || (s.container ? 'docker compose -f docker-compose.server.yml exec -u node local claude' : 'claude'),
         buttons: [
@@ -141,6 +144,11 @@ function machineStep(machine) {
                     renderChatList();
                 },
             }] : []),
+            // the view closed (another tab of the chat menu, the phone locked): the sign-in goes on there
+            ...(opens && terminal?.machine === machine && terminal.state === 'view' ? [{
+                label: t('welcome.aiViewShow'),
+                run: () => openSignInBrowser(machine),
+            }] : []),
             ...DEVICE_LOGIN.filter((e) => engines[e] === 'sign_in').map((e) => ({
                 label: t(claude ? 'welcome.aiDevice' : 'welcome.aiDeviceOnly', { engine: ENGINE_NAMES[e] }),
                 run: () => send({ type: 'engine_login', engine: e }, machine),
@@ -150,7 +158,7 @@ function machineStep(machine) {
     const extra = node('div', 'welcome-extra');
     if (opens && terminal?.machine === machine && terminal.state !== 'opening') {
         extra.append(terminal.state === 'failed' ? node('p', 'welcome-login error', t('welcome.aiSignInFailed', { error: terminal.message || '' }))
-            : node('p', 'welcome-login', t(terminal.state === 'browser' ? 'welcome.aiBrowserOpen' : 'welcome.aiTerminalOpen', { machine: upper(machine) })));
+            : node('p', 'welcome-login', t(terminal.state === 'browser' ? 'welcome.aiBrowserOpen' : terminal.state === 'view' ? 'welcome.aiViewOpen' : 'welcome.aiTerminalOpen', { machine: upper(machine) })));
     }
     // The machine's owner may use an API key instead; the key is the owner's only, another account cannot use it
     if (claude && state.machineSettings[machine]) {

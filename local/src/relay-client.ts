@@ -2,8 +2,8 @@
 // The backend signs in with its machine name (header X-Machine) and X-Accounts: 1, so the relay sends it every
 // account and not only 'main'. Inbound traffic goes to the handler of its account (accounts.ts).
 //
-// Relay -> backend:  AgentInbound (browser frames, client_open/close, machines awake, sync, woken, warnings)
-// Backend -> relay:  AgentOutbound ({ frame, cid? } to browsers, { peer, to? } to other backends, { wakeSchedule })
+// Relay -> backend:  AgentInbound (browser frames, client_open/close, machines awake, sync, woken, webhook calls, warnings)
+// Backend -> relay:  AgentOutbound ({ frame, cid? } to browsers, { peer, to? } to other backends, { wakeSchedule }, { hooks })
 // With E2E_KEY frames and sync are encrypted (e2e.ts); unencrypted browser frames are then not processed, the
 // browser gets 'e2e_required'. Encrypted frames the relay delivers a second time are dropped (ReplayError).
 
@@ -17,7 +17,7 @@ import { migratePeerData } from './migrate.ts';
 import { DEFAULT_ACCOUNT, inAccount } from './store.ts';
 import { cleanRelayVersion, relayInfo } from './relay-info.ts';
 import type {
-    AgentFrame, AgentInbound, AgentOutbound, ClientFrame, E2eFrame, NativePushChannel, NativePushMessage, NativePushSubscription, PairBox, PeerData, Person,
+    AgentFrame, AgentInbound, AgentOutbound, ClientFrame, E2eFrame, HookEntry, NativePushChannel, NativePushMessage, NativePushSubscription, PairBox, PeerData, Person,
     WakeEntry,
 } from '../../shared/protocol.ts';
 
@@ -31,6 +31,8 @@ export interface RelayHandler {
     updateAgents(online: string[], fromRelay?: boolean): void;
     peerInbound(from: string, data: PeerData): void;
     woken(routines?: { id: string; at: string }[]): void;
+    /** A routine's webhook was called (hooks.ts). */
+    hook(call: Extract<AgentInbound, { type: 'hook' }>): void;
     warning(code: WarningCode, params: Record<string, string>): void;
     /** The relay reports app device tokens the push services no longer know. */
     pushGone(gone: NativePushSubscription[]): void;
@@ -45,6 +47,7 @@ export function accountHandler(account: string, h: RelayHandler): RelayHandler {
         updateAgents: (online, fromRelay) => inAccount(account, () => h.updateAgents(online, fromRelay)),
         peerInbound: (from, data) => inAccount(account, () => h.peerInbound(from, data)),
         woken: (routines) => inAccount(account, () => h.woken(routines)),
+        hook: (call) => inAccount(account, () => h.hook(call)),
         warning: (code, params) => inAccount(account, () => h.warning(code, params)),
         pushGone: (gone) => inAccount(account, () => h.pushGone(gone)),
     };
@@ -73,6 +76,9 @@ export interface AccountRouter {
 /** This long an answer to a browser is kept across a connection gap. */
 const KEEP_MS = 3 * 60_000;
 const PING_MS = 25_000;
+/** Bulk peer data goes out only while less than this is waiting in the socket. */
+const BULK_BUFFERED = 512 * 1024;
+const BULK_POLL_MS = 100;
 
 
 /**
@@ -91,8 +97,13 @@ export class RelayClient {
     private router: AccountRouter | null = null;
     /** Last reported wake schedule per account; the relay gets them together and again after every reconnect. */
     private schedules = new Map<string, WakeEntry[]>();
+    /** The webhooks per account, sent again after every reconnect. */
+    private hookLists = new Map<string, HookEntry[]>();
     /** Answers to browsers that came up during a connection gap. */
     private waiting: { data: AgentOutbound; until: number }[] = [];
+    /** Bulk peer data waiting for the socket to drain (sendBulk); dropped with the connection, a new one sends anew. */
+    private bulk: (() => void)[] = [];
+    private bulkTimer: NodeJS.Timeout | null = null;
     /** Browsers whose frames without a replay guard or with a wrong clock were reported already (`cid:reason`). */
     private reported = new Set<string>();
     /** App push channels the relay delivers to for us (from its hello); empty until connected or for old relays. */
@@ -232,13 +243,53 @@ export class RelayClient {
         this.transmit({ wakeSchedule: this.allSchedules() });
     }
 
+    /** The webhooks of an account's routines (replacing the relay's list for that account). */
+    hooks(list: HookEntry[], account: string): void {
+        const old = this.hookLists.get(account);
+        this.hookLists.set(account, list);
+        if (JSON.stringify(old) !== JSON.stringify(list)) this.transmitHooks(account, list);
+    }
+
+    private transmitHooks(account: string, list: HookEntry[]): void {
+        this.transmit({ hooks: list, ...(account === DEFAULT_ACCOUNT ? {} : { account }) });
+    }
+
     private allSchedules(): WakeEntry[] {
         return [...this.schedules.values()].flat();
     }
 
-    peer(data: PeerData, to: string | undefined, account: string): void {
-        const d: PeerData = e2eEnabled ? { kind: 'e2e', ...encrypt(data, 'peer') } : data;
-        this.transmit({ peer: d, ...(to ? { to } : {}), ...(account === DEFAULT_ACCOUNT ? {} : { account }) });
+    peer(data: PeerData, to: string | undefined, account: string, bulk = false): void {
+        const send = () => {
+            const d: PeerData = e2eEnabled ? { kind: 'e2e', ...encrypt(data, 'peer') } : data;
+            this.transmit({ peer: d, ...(to ? { to } : {}), ...(account === DEFAULT_ACCOUNT ? {} : { account }) });
+        };
+        if (!bulk) {
+            send();
+            return;
+        }
+        if (this.ws?.readyState !== WebSocket.OPEN) return;
+        this.bulk.push(send);
+        this.sendBulk();
+    }
+
+    /**
+     * Bulk data only while the socket holds little: a pong (written by `ws` behind whatever is buffered) then waits for
+     * at most about one part instead of the whole history, and frames to browsers do not queue behind it either.
+     */
+    private sendBulk(): void {
+        if (this.bulkTimer) return;
+        const ws = this.ws;
+        if (ws?.readyState !== WebSocket.OPEN) {
+            this.bulk = [];
+            return;
+        }
+        while (this.bulk.length && ws.bufferedAmount < BULK_BUFFERED) this.bulk.shift()!();
+        if (this.bulk.length) {
+            this.bulkTimer = setTimeout(() => {
+                this.bulkTimer = null;
+                this.sendBulk();
+            }, BULK_POLL_MS);
+        }
     }
 
     /** Person route: to one awake machine of account `to` (person-route.ts); false while not connected. */
@@ -349,6 +400,7 @@ export class RelayClient {
             }, PING_MS);
             this.sendWaiting();
             if (this.schedules.size) this.transmit({ wakeSchedule: this.allSchedules() });
+            for (const [account, list] of this.hookLists) this.transmitHooks(account, list);
             this.unclaimedReported = false;
             this.onConnected();
         });
@@ -391,6 +443,7 @@ export class RelayClient {
                 }
                 // Routine ids are unique across accounts; each account takes its own
                 case 'woken': for (const h of r.all()) h.woken(e.routines); break;
+                case 'hook': if (typeof e.routineId === 'string' && typeof e.hash === 'string') of(e.account)?.hook(e); break;
                 case 'warning': of(e.account)?.warning(e.code, e.params ?? {}); break;
                 case 'relay_hello':
                     relayInfo.version = cleanRelayVersion(e.version);
@@ -460,6 +513,9 @@ export class RelayClient {
         ws.on('close', (code) => {
             if (this.pingTimer) clearInterval(this.pingTimer);
             this.pingTimer = null;
+            if (this.bulkTimer) clearTimeout(this.bulkTimer);
+            this.bulkTimer = null;
+            this.bulk = [];
             this.ws = null;
             // Without the relay this machine is alone; jobs to others would go nowhere
             for (const h of this.router?.all() ?? []) h.updateAgents([config.machine], false);

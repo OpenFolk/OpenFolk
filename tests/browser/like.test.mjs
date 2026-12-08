@@ -1,6 +1,7 @@
-// Likes in a person chat: the menu of the other person's message offers "Like", the heart appears once the backend
-// stored it (frame "liked"), "Unlike" takes it away; a like of the other person shows on one's own message; a history
-// that carries likes shows them; own messages offer no like; a bot's answer can be liked too.
+// Likes: the other person's message and a bot's answer carry a thumb-up button next to read aloud, always visible; a tap
+// sends the like, the thumb fills once the backend stored it (frame "liked"), a second tap takes it back; a like of the
+// other person shows as a mark on one's own message; a history that carries likes shows them; own messages have no
+// button; the message menu offers it too (wish of the user, 2026-12-05), and "Copy" sits in the time line as well.
 import { bot } from './harness.mjs';
 
 const people = [{ id: 'kunde', name: 'Kunde Müller', admin: false, reach: 'admins' }];
@@ -24,59 +25,60 @@ export default async function ({ start, check }) {
     const p = h.page;
     await h.openChat('Kunde Müller');
     await h.wait(200);
-    const heart = (id) => p.evaluate((i) => {
-        const b = document.querySelector(`.bubble[data-eid="${i}"]`);
-        const m = b && b.querySelector('.like-mark');
-        return m ? m.title : b ? '' : null;
+    /** The like button of a message: null without one, else whether it is on and its title. */
+    const button = (id) => p.evaluate((i) => {
+        const k = document.querySelector(`.bubble[data-eid="${i}"] .time .like-btn`);
+        if (!k) return null;
+        const r = k.getBoundingClientRect();
+        return { on: k.classList.contains('on'), title: k.title, visible: r.width > 0 && getComputedStyle(k).visibility !== 'hidden', nextToSpeak: k.previousElementSibling?.classList.contains('speak') };
+    }, id);
+    const mark = (id) => p.evaluate((i) => {
+        const m = document.querySelector(`.bubble[data-eid="${i}"] .like-mark`);
+        return m ? m.title : '';
     }, id);
     const menu = async (id) => {
         await p.click(`.bubble[data-eid="${id}"] .more`);
-        return p.locator('#message-menu button').allTextContents();
+        const items = await p.locator('#message-menu button').allTextContents();
+        await p.evaluate(() => { document.getElementById('message-menu').hidden = true; });
+        return items;
     };
-    const close = () => p.evaluate(() => { document.getElementById('message-menu').hidden = true; });
 
-    check('a like from the history shows as a heart', (await heart('k2')) === 'You like this', await heart('k2'));
-    check('no heart on a message nobody liked', (await heart('k1')) === '' && (await heart('m1')) === '');
+    const k2 = await button('k2');
+    check('a like from the history shows as a filled thumb', k2 && k2.on && k2.title === 'You like this', k2);
+    const k1 = await button('k1');
+    check('the other person\'s message has a visible thumb', k1 && !k1.on && k1.visible && k1.title === 'Like', k1);
+    check('the menu offers the like too', (await menu('k1')).includes('Like'), await menu('k1'));
+    check('a copy button in the time line', await p.isVisible('.bubble[data-eid="k1"] .time .copy-btn'));
+    check('my own message: no copy button in the time line, copying stays in its menu', !(await p.$('.bubble[data-eid="m1"] .time .copy-btn')) && await p.isVisible('.bubble[data-eid="m1"] .time .more-btn, .bubble[data-eid="m1"] .time button'));
 
-    const theirs = await menu('k1');
-    check('the other person\'s message offers "Like"', theirs.includes('Like') && !theirs.includes('Unlike'), theirs);
-    await p.locator('#message-menu button', { hasText: /^Like$/ }).click();
+    await p.click('.bubble[data-eid="k1"] .like-btn');
     await h.wait(200);
     const sent = h.sent.find((f) => f.type === 'like');
     check('the like goes to the backend', sent && sent.chatId === 'p:kunde' && sent.entryId === 'k1' && sent.on === true, sent);
-    check('the heart appears on the message', (await heart('k1')) === 'You like this', await heart('k1'));
-    const mark = await p.evaluate(() => {
-        const m = document.querySelector('.bubble[data-eid="k1"] .like-mark');
-        const b = m.parentElement.getBoundingClientRect(), r = m.getBoundingClientRect();
-        const next = document.querySelector('.bubble[data-eid="m1"]').getBoundingClientRect();
-        return { onEdge: r.top < b.bottom && r.bottom > b.bottom, clear: r.bottom <= next.top, size: r.width };
-    });
-    check('it sits on the bubble\'s lower edge without covering the next message', mark.onEdge && mark.clear && mark.size > 15, mark);
+    check('the thumb fills', (await button('k1'))?.on === true, await button('k1'));
+    check('no extra mark on the bubble', (await mark('k1')) === '');
 
-    const liked = await menu('k1');
-    check('a liked message offers "Unlike"', liked.includes('Unlike') && !liked.includes('Like'), liked);
-    await p.locator('#message-menu button', { hasText: 'Unlike' }).click();
+    await p.click('.bubble[data-eid="k1"] .like-btn');
     await h.wait(200);
-    check('taking it back goes to the backend and removes the heart', h.sent.findLast((f) => f.type === 'like').on === false && (await heart('k1')) === '');
+    check('a second tap takes it back', h.sent.findLast((f) => f.type === 'like').on === false && (await button('k1'))?.on === false);
 
-    const mine = await menu('m1');
-    check('one\'s own message offers no like', !mine.includes('Like'), mine);
-    await close();
+    check('one\'s own message has no like button', (await button('m1')) === null);
     await h.push({ type: 'liked', machine: 'desk', chatId: 'p:kunde', entryId: 'm1', on: true });
     await h.wait(200);
-    check('the other person\'s like shows on one\'s own message, with their name', (await heart('m1')) === 'Kunde Müller likes this', await heart('m1'));
+    check('the other person\'s like shows on one\'s own message, with their name', (await mark('m1')) === 'Kunde Müller likes this', await mark('m1'));
     await h.push({ type: 'liked', machine: 'desk', chatId: 'p:kunde', entryId: 'm1', on: false });
     await h.wait(200);
-    check('… and goes when they take it back', (await heart('m1')) === '');
+    check('… and goes when they take it back', (await mark('m1')) === '');
 
     await p.click('[data-el=btn-back]');
     await h.openChat('Anna');
     await h.wait(200);
-    const bots = await menu('a1');
-    check('a bot\'s answer offers "Like"', bots.includes('Like'), bots);
-    await p.locator('#message-menu button', { hasText: /^Like$/ }).click();
+    const a0 = await button('a1');
+    check('a bot\'s answer has a like button next to read aloud', a0 && a0.on === false && a0.visible && a0.nextToSpeak, a0);
+    await p.click('.bubble[data-eid="a1"] .like-btn');
     await h.wait(200);
     const toBot = h.sent.findLast((f) => f.type === 'like');
     check('the like goes to the backend for the bot\'s chat', toBot && toBot.chatId === 'anna' && toBot.entryId === 'a1' && toBot.on === true, toBot);
-    check('the heart says the bot hears of it with the next message', (await heart('a1')) === 'You like this. Anna hears of it with your next message.', await heart('a1'));
+    const a1 = await button('a1');
+    check('the thumb says the bot hears of it with the next message', a1?.on && a1.title === 'You like this. Anna hears of it with your next message.', a1);
 }

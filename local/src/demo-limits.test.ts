@@ -63,6 +63,9 @@ check('a bot of main keeps its model', inAccount('main', () => new BotSession(ma
     const { BotManager } = await import('./agent.ts');
     type Inner = { runHere: (bot: unknown, turn: unknown, onDone?: (e: { error?: string }) => void) => void; session: (bot: unknown, chatId: string) => unknown };
     const m = inAccount('apple-review', () => new BotManager(() => undefined)) as unknown as Inner;
+    // the bot works in this repository: no pull before its turn, which would also make the start wait for git
+    const { saveSettings } = await import('./settings.ts');
+    inAccount('apple-review', () => saveSettings({ gitAutoPull: false }));
     const started: string[] = [];
     m.session = (_bot, chatId) => ({ send: () => { started.push(chatId); } });
     const turn = { chatId: 'guide', from: 'me', text: 'Hi', content: 'Hi', chain: [], hop: 0 };

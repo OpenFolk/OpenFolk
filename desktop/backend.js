@@ -10,6 +10,7 @@ const { runningBackend } = require('./task.js');
 const { execFile, spawn } = require('node:child_process');
 const fs = require('node:fs');
 const net = require('node:net');
+const os = require('node:os');
 const path = require('node:path');
 
 /** local/, relay/, shared/, webapp/ and their node_modules: bundled in the installed app, the repository in development. */
@@ -56,6 +57,43 @@ function setProfileEnv(key, value) {
     else text += (text && !text.endsWith('\n') ? '\n' : '') + key + '=' + shown + '\n';
     fs.mkdirSync(path.dirname(envFile()), { recursive: true });
     fs.writeFileSync(envFile(), text);
+}
+
+/**
+ * The names this computer may have at a relay, normalized as local/src/machine-name.ts does: the one of the app's own
+ * backend (its .env), the one of a backend started outside the app (MACHINE_NAME in the user's environment, e.g. the
+ * scheduled task of a working copy) and the host name. The web app takes the first one its relay knows.
+ */
+function machineNames() {
+    const v = profileEnv();
+    const raw = [v.MACHINE_NAME, v.RECHNER, process.env.MACHINE_NAME, process.env.RECHNER, process.env.COMPUTERNAME, os.hostname()];
+    const norm = (s) => String(s).toLowerCase().replace(/[^a-z0-9-]/g, '-').slice(0, 32).replace(/-+$/, '');
+    return [...new Set(raw.filter((s) => s && String(s).trim()).map(norm).filter(Boolean))];
+}
+
+/**
+ * Whether a backend not started by this app runs on this computer already (Windows): the scheduled task of a working
+ * copy ("openfolk local", local/tools/install-task.ps1) running, or a node process of local/src/index.ts other than the
+ * app's own backend. Setting this computer up as well would put a second backend under the same name at the relay;
+ * the setup page then offers the window alone. False when unsure (other systems, PowerShell failing).
+ * @returns {Promise<boolean>}
+ */
+function otherBackendHere() {
+    if (process.platform !== 'win32') return Promise.resolve(false);
+    const own = runningBackend(dataDir());
+    const script = [
+        "$t = Get-ScheduledTask -TaskName 'openfolk local' -ErrorAction SilentlyContinue",
+        "if ($t -and $t.State -eq 'Running') { 'task'; exit }",
+        // PowerShell's -match: a regex; [\/] takes either slash, \. a dot
+        String.raw`Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -match 'local[\/]src[\/]index\.ts' } | ForEach-Object { $_.ProcessId }`,
+    ].join('; ');
+    return new Promise((resolve) => {
+        execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { timeout: 10_000, windowsHide: true }, (err, out) => {
+            if (err) return resolve(false);
+            const lines = String(out).split('\n').map((l) => l.trim()).filter(Boolean);
+            resolve(lines.includes('task') || lines.some((l) => /^\d+$/.test(l) && Number(l) !== own));
+        });
+    });
 }
 
 /** The folders of ALLOWED_ROOTS in the profile's .env (";" between them); empty when the backend's default applies. */
@@ -127,6 +165,43 @@ function aiSetup(command, { input = '', onLine = () => undefined } = {}) {
         else child.kill();
     };
     return { child, done, stop };
+}
+
+/** Folders skipped looking for repos: dependencies and build output, never a project of its own. */
+const SKIP_REPOS = new Set(['node_modules', 'vendor', 'dist', 'build', 'target', 'venv', '__pycache__']);
+/** The step 4 of the setup page lists at most this many. */
+const MAX_REPOS = 40;
+
+/**
+ * The Git repos in `folders` (step 4 of the setup page): a folder that is one itself, and its subfolders down to two
+ * levels that are one, without hidden folders and dependencies; sorted by name. `{ folder, name }` each.
+ */
+function findRepos(folders) {
+    const found = [];
+    const seen = new Set();
+    const add = (p) => {
+        const key = process.platform === 'linux' ? p : p.toLowerCase();
+        if (seen.has(key) || found.length >= MAX_REPOS) return;
+        seen.add(key);
+        found.push({ folder: p, name: path.basename(p) });
+    };
+    const walk = (dir, depth) => {
+        let entries = [];
+        try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+        for (const e of entries) {
+            if (found.length >= MAX_REPOS) return;
+            if (!e.isDirectory() || e.name.startsWith('.') || SKIP_REPOS.has(e.name)) continue;
+            const p = path.join(dir, e.name);
+            if (fs.existsSync(path.join(p, '.git'))) add(p);
+            else if (depth < 2) walk(p, depth + 1);
+        }
+    };
+    for (const f of folders) {
+        if (typeof f !== 'string' || !path.isAbsolute(f)) continue;
+        if (fs.existsSync(path.join(f, '.git'))) add(path.resolve(f));
+        else walk(path.resolve(f), 1);
+    }
+    return found.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }));
 }
 
 /** A free port on 127.0.0.1. Chosen once and kept: the web app's sign-in belongs to its origin. */
@@ -341,4 +416,4 @@ function guardQuit(getBackend, ask, cancelled = () => undefined) {
     });
 }
 
-module.exports = { Backend, aiSetup, freePort, guardQuit, dataDir, joinServer, profileRoots, remoteUrl, root, setProfileEnv };
+module.exports = { Backend, aiSetup, findRepos, freePort, guardQuit, dataDir, joinServer, machineNames, otherBackendHere, profileRoots, remoteUrl, root, setProfileEnv };

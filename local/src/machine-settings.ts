@@ -64,18 +64,34 @@ export function cleanMachineSettings(s: Partial<Record<keyof MachineSettings, un
         gitPushHost: typeof s.gitPushHost === 'string' && /^[a-z0-9.:-]*$/i.test(gitHostOf(s.gitPushHost)) ? gitHostOf(s.gitPushHost) : d.gitPushHost,
         claudeAiConnectors: bool('claudeAiConnectors'),
         botFolder: typeof s.botFolder === 'string' ? s.botFolder.trim().replace(/\\/g, '/') : d.botFolder,
+        botBrowser: bool('botBrowser'),
+        knowledgeFolder: typeof s.knowledgeFolder === 'string' ? s.knowledgeFolder.trim().replace(/\\/g, '/') : d.knowledgeFolder,
     };
 }
 
+/** The engines OpenFolk knew of before machine-settings.json noted them (`knownEngines`, since Hermes). */
+const ENGINES_BEFORE_NOTED: readonly Engine[] = ['claude', 'codex', 'cursor', 'copilot', 'antigravity', 'opencode'];
+
+/**
+ * An engine added after a machine stored its choice starts off there: the user switched on what there was, and a
+ * machine still waiting for the choice (all off) must keep waiting. The file notes the engines known at each save.
+ */
+export function withNewEnginesOff(raw: Partial<Record<keyof MachineSettings | 'knownEngines', unknown>>): Partial<Record<keyof MachineSettings, unknown>> {
+    if (!Array.isArray(raw.disabledEngines)) return raw;
+    const known = Array.isArray(raw.knownEngines) ? raw.knownEngines : ENGINES_BEFORE_NOTED;
+    const added = ENGINES.filter((e) => !known.includes(e));
+    return added.length ? { ...raw, disabledEngines: [...raw.disabledEngines, ...added] } : raw;
+}
+
 export function machineSettings(): MachineSettings {
-    cached ??= cleanMachineSettings(readMachineJson<Partial<MachineSettings>>(FILE, {}));
+    cached ??= cleanMachineSettings(withNewEnginesOff(readMachineJson<Partial<Record<keyof MachineSettings | 'knownEngines', unknown>>>(FILE, {})));
     return cached;
 }
 
 /** Takes over the fields given (checked by frames.ts). */
 export function saveMachineSettings(input: Partial<MachineSettings>): MachineSettings {
     const s = cleanMachineSettings({ ...machineSettings(), ...input });
-    writeMachineJson(FILE, s);
+    writeMachineJson(FILE, { ...s, knownEngines: ENGINES });
     cached = s;
     return s;
 }

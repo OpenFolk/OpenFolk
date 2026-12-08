@@ -14,17 +14,22 @@ import { config } from './config.ts';
 import { botFile } from './files.ts';
 import { AROUND_MAX, readHistoryText, searchHistoryText } from './history-tools.ts';
 import { deleteFact, factName, folderKey, knowledgeSections, locationText, readFact, saveFact, sees } from './knowledge.ts';
+import { linksIn, resolveLink } from './knowledge-links.ts';
+import { forgetUse, recordUse } from './knowledge-use.ts';
+import { knowledgeView } from './knowledge-view.ts';
 import { listMissionsTool, missionTools, vaultStoreTool } from './mission-tools.ts';
 import { routinesWithNextRun } from './routines.ts';
+import { hookUrl } from './hooks.ts';
+import { appUrl } from './pairing.ts';
 import { explainMode } from './settings.ts';
 import type { BotSession } from './session.ts';
-import { KNOWLEDGE_TYPES, REGISTRATION_FIELDS, type Bot, type KnowledgeLocation, type KnowledgeScope } from '../../shared/protocol.ts';
+import { KNOWLEDGE_TYPES, REGISTRATION_FIELDS, type Bot, type KnowledgeLocation, type KnowledgeScope, type RoutineHook } from '../../shared/protocol.ts';
 
 const SCOPES = ['bot', 'folder', 'group', 'all'] as const;
 
 export type ToolText = { content: { type: 'text'; text: string }[]; isError: boolean };
 /** What a bot may set of its own profile with set_profile. The approval level stays with the user. */
-export type BotProfile = Partial<Pick<Bot, 'name' | 'area' | 'role' | 'tone'>>;
+export type BotProfile = Partial<Pick<Bot, 'name' | 'area' | 'role' | 'tone' | 'website'>>;
 /** A new bot made with create_bot; the approval level is one of the asking ones, "never" stays the user's. */
 export interface NewBot {
     name: string;
@@ -44,6 +49,12 @@ export interface RoutineChange {
     enabled?: boolean;
     /** '' = the bot's own model again */
     model?: string;
+    /** true: started by a call to its webhook address too, false: no longer */
+    webhook?: boolean;
+    /** The call's content goes into the prompt (the relay sees it), otherwise only that it came */
+    webhook_content?: boolean;
+    /** Command run before each run without a model ('' = none); saved only after the user approved it on a card */
+    check?: string;
 }
 export const toolText = (text: string, isError = false): ToolText => ({ content: [{ type: 'text', text }], isError });
 
@@ -58,7 +69,7 @@ export function screenshotHint(platform: string = process.platform, env: NodeJS.
     return 'There is no browser on this machine for a screenshot: leave screenshot out, the links show the result.';
 }
 
-/** vault_add: the value from exactly one of from_env, from_file or value. */
+/** vault_add: the value from one of from_env, from_file or value; none of them prepares the entry for the user to fill in. */
 export interface VaultAdd {
     name: string;
     note?: string;
@@ -95,7 +106,7 @@ export interface ToolHost {
     /** set_settings: the few shared settings a bot may change (botSettingsInput), saved like settings_save and said in the chat. */
     setSettings(s: BotSession, args: Record<string, unknown>): ToolText;
     /** Creates or changes one of the bot's own routines and says so in the chat. */
-    setRoutine(s: BotSession, change: RoutineChange): ToolText;
+    setRoutine(s: BotSession, change: RoutineChange): ToolText | Promise<ToolText>;
     /** Makes a new bot on this machine, the way "New bot" in the app does, and starts its setup in its chat. */
     createBot(s: BotSession, bot: NewBot): ToolText;
     /** Lists the sections of the chat list with what is in them. */
@@ -131,7 +142,7 @@ export interface ToolHost {
 export function botToolServer(s: BotSession, host: ToolHost): McpServerConfig {
     return createSdkMcpServer({
         name: 'openfolk',
-        version: '1.1.0',
+        version: '1.2.0',
         // available directly, without going through the tool search
         alwaysLoad: true,
         tools: botTools(s, host),
@@ -197,9 +208,10 @@ export function botTools(s: BotSession, host: ToolHost) {
             { path: z.string().describe('Path, relative to the working folder or absolute') },
             async (args) => {
                 try {
-                    const a = botFile(s.bot.folder, args.path);
-                    s.addAttachment(a);
                     const turn = s.currentTurn;
+                    // copied into the uploads at once, so the bot may delete its temporary file afterwards
+                    const a = botFile(s.bot.folder, args.path, turn?.chatId ?? s.bot.id);
+                    s.addAttachment(a);
                     if (turn) host.send({ type: 'attachment', chatId: turn.chatId, botId: s.bot.id, attachment: a });
                     return toolText(`${a.name} will be shown to the user with the answer.`);
                 } catch (e) {
@@ -213,7 +225,7 @@ export function botTools(s: BotSession, host: ToolHost) {
             {
                 name: z.string().describe('Short slug of a-z, 0-9 and hyphens, e.g. "deploy-process"; use an existing name to update'),
                 description: z.string().describe('One line that appears in the index and shows when the fact matters'),
-                text: z.string().describe('The fact itself, concise; for ways of working with the reason. No secrets or credentials'),
+                text: z.string().describe('The fact itself, concise; for ways of working with the reason. Point to a related fact with [[its-name]]. No secrets or credentials'),
                 type: z.enum(KNOWLEDGE_TYPES).optional().describe('user | workstyle | project | reference | note (default)'),
                 scope: z.enum(SCOPES).optional()
                     .describe('bot (default, only you) | folder (all bots in your folder) | group (members of this group chat) | all'),
@@ -225,7 +237,9 @@ export function botTools(s: BotSession, host: ToolHost) {
                     const before = readFact(location, args.name);
                     const f = saveFact(location, { name: args.name, description: args.description, text: args.text, type: args.type ?? before?.type ?? 'note' });
                     host.knowledgeChanged([location], s);
-                    return toolText(`${before ? 'Updated' : 'Remembered'}: ${f.name} (${locationText(location)}).`);
+                    const missing = linksIn(f.text).filter((n) => n !== f.name && !resolveLink(knowledgeSections(s.bot), location, n));
+                    return toolText(`${before ? 'Updated' : 'Remembered'}: ${f.name} (${locationText(location)}).`
+                        + (missing.length ? ` No fact yet for ${missing.map((n) => `[[${n}]]`).join(', ')}.` : ''));
                 } catch (e) {
                     return toolText((e as Error).message, true);
                 }
@@ -239,7 +253,7 @@ export function botTools(s: BotSession, host: ToolHost) {
                 scope: z.enum(SCOPES).optional().describe('Only needed if the name occurs in several scopes'),
             },
             async (args) => {
-                const sections = knowledgeSections(s.bot).filter((a) => !args.scope || a.location.scope === args.scope);
+                const sections = knowledgeView(s.bot).filter((a) => !args.scope || a.location.scope === args.scope);
                 if (!args.name) {
                     const blocks = sections.filter((a) => a.facts.length)
                         .map((a) => `${a.title} (${locationText(a.location)}):\n${a.facts.map((f) => `- ${f.name} (${f.type}, ${f.updatedAt.slice(0, 10)}): ${f.description}`).join('\n')}`);
@@ -247,7 +261,9 @@ export function botTools(s: BotSession, host: ToolHost) {
                 }
                 const hits = sections.flatMap((a) => a.facts.filter((f) => f.name === args.name).map((f) => ({ a, f })));
                 if (!hits.length) return toolText(`No fact "${args.name}". read_knowledge without a name shows the index.`, true);
-                return toolText(hits.map(({ a, f }) => `# ${f.name} (${f.type}, ${a.title}, as of ${f.updatedAt.slice(0, 10)})\n${f.description}\n\n${f.text}`).join('\n\n'));
+                for (const { a, f } of hits) recordUse(a.location, f.name, s.bot.id, s.currentTurn?.chatId ?? s.bot.id);
+                return toolText(hits.map(({ a, f }) => `# ${f.name} (${f.type}, ${a.title}, as of ${f.updatedAt.slice(0, 10)})\n${f.description}\n\n${f.text}`
+                    + (f.backlinks?.length ? `\n\nMentioned in: ${f.backlinks.map((b) => b.name).join(', ')}` : '')).join('\n\n'));
             },
         ),
         tool(
@@ -260,6 +276,7 @@ export function botTools(s: BotSession, host: ToolHost) {
             async (args) => {
                 const a = knowledgeSections(s.bot).find((x) => (!args.scope || x.location.scope === args.scope) && x.facts.some((f) => f.name === args.name));
                 if (!a || !deleteFact(a.location, args.name)) return toolText(`No fact "${args.name}".`, true);
+                forgetUse(a.location, args.name);
                 host.knowledgeChanged([a.location], s);
                 return toolText(`Forgotten: ${args.name} (${locationText(a.location)}).`);
             },
@@ -339,14 +356,18 @@ export function botTools(s: BotSession, host: ToolHost) {
         ),
         tool(
             'set_profile',
-            'Sets your own profile: name, field of work, role and working instructions. Only when the user asks for it or '
-            + 'agrees, e.g. when you set yourself up on your first start. A field left out stays as it is. The chat shows '
+            'Sets your own profile: name, field of work, role and working instructions, and the website your browser shows '
+            + 'when empty. Only when the user asks for it or agrees, e.g. when you set yourself up on your first start; the '
+            + 'website also when you build or serve one for your folder. A field left out stays as it is. The chat shows '
             + 'that you changed it, the user can change everything in your settings; the new profile applies from the next message on.',
             {
                 name: z.string().max(60).optional().describe('Your name, e.g. "Rudolf"'),
                 area: z.string().max(60).optional().describe('Field of work shown with the name, e.g. "Research"'),
                 role: z.string().max(200).optional().describe('Short role for the list, e.g. "Web research and summaries"'),
                 tone: z.string().max(4000).optional().describe('Working instructions and tone, part of your system prompt: what you do, what you ask about, how you report'),
+                website: z.string().max(2000).optional().describe('The website of your folder, shown in your browser when it is empty: an http(s) address '
+                    + '(e.g. "http://shop.localhost/") or a folder or HTML file relative to your folder (e.g. "dist"); "" = found by itself '
+                    + '(a dev server started from your folder, else dist/, build/, public/ … with an index.html)'),
             },
             async (args) => host.setProfile(s, args),
         ),
@@ -378,24 +399,32 @@ export function botTools(s: BotSession, host: ToolHost) {
         ),
         tool(
             'list_routines',
-            'Lists your own routines (jobs the app gives you on a schedule): name, schedule, active or paused, next run, the last runs and the instruction.',
+            'Lists your own routines (jobs the app gives you on a schedule or when their webhook is called): name, schedule, '
+            + 'webhook address and signing key, active or paused, next run, the last runs and the instruction.',
             {},
             async () => toolText(routinesText(s.bot.id)),
         ),
         tool(
             'set_routine',
             'Creates or changes one of your own routines. Only when the user asks for it or agrees. The routine is found by '
-            + 'its name (see list_routines); a field left out stays as it is, a new routine needs cron and prompt. The chat '
+            + 'its name (see list_routines); a field left out stays as it is, a new routine needs a prompt and cron or webhook. '
+            + 'With webhook it gets an address that starts it when called from outside (GitHub, Forgejo, a script: POST); '
+            + 'the answer names the address and the signing key for the "Secret" of a GitHub or Forgejo webhook. The chat '
             + 'shows the change, the user sees the routine on your page and can change it there.',
             {
                 name: z.string().min(1).max(60).describe('Name of the routine to change, or of the new one'),
                 new_name: z.string().max(60).optional().describe('A new name for it'),
                 cron: z.string().max(100).optional()
-                    .describe('When it runs: cron with 5 fields (minute hour day month weekday), local time of the machine, e.g. "0 8 * * 1-5" weekdays at 8:00, "0 */2 * * *" every 2 hours'),
+                    .describe('When it runs: cron with 5 fields (minute hour day month weekday), local time of the machine, e.g. "0 8 * * 1-5" weekdays at 8:00, "0 */2 * * *" every 2 hours; "" = no schedule, only with webhook'),
                 prompt: z.string().max(20000).optional().describe('The instruction you get at every run, fully phrased'),
                 enabled: z.boolean().optional().describe('false pauses it, true resumes it'),
                 model: z.string().max(80).optional()
                     .describe('A model for this routine only, of your own engine (e.g. "sonnet" or "haiku" when you run on Claude), where a smaller one does the job; "" = your own model again'),
+                webhook: z.boolean().optional().describe('true: a call to its webhook address starts it too; false: no webhook'),
+                webhook_content: z.boolean().optional()
+                    .describe('true: you get what the call sent (e.g. the GitHub event), which the relay then sees; false: only that it came, you fetch details yourself'),
+                check: z.string().max(1000).optional()
+                    .describe('A command run in your folder before each run, without a model (no tokens): exit 0 = the run happens and the output of the command is added to your instruction, exit 1 = nothing to do, the run is skipped, else an error. For routines that mostly find nothing (a version check, new mails). The user approves the command on a card before it is saved, whatever your approval level; "" removes it'),
             },
             async (args) => host.setRoutine(s, args),
         ),
@@ -510,7 +539,8 @@ export function botTools(s: BotSession, host: ToolHost) {
             'Puts a point on the user\'s list "For you to do" when you need something only the person can do (load a browser extension, enter a token, '
             + 'click in a web page, decide outside the chat). It shows as a card in this chat and in the list, with a push; when the user ticks it off or drops it, '
             + 'you get the answer as a new message here. With blocks=true the job waits for it: end your answer now, say what you wait for, and go on when the '
-            + 'answer comes. Not for questions you can ask in the chat right away.',
+            + 'answer comes. Not for questions you can ask in the chat right away. The point is written as a task marked "@you"/"@du" into the tasks.md of '
+            + 'your folder (the app does it; do not write it yourself, do not tick it).',
             {
                 title: z.string().min(1).max(160).describe('What to do, short, e.g. "Load the hub extension in Chrome"'),
                 steps: z.string().max(4000).describe('The steps, as a short Markdown list'),
@@ -537,7 +567,7 @@ export function botTools(s: BotSession, host: ToolHost) {
             async (args) => {
                 if (args.screenshot) {
                     try {
-                        const a = botFile(s.bot.folder, args.screenshot);
+                        const a = botFile(s.bot.folder, args.screenshot, s.currentTurn?.chatId ?? s.bot.id);
                         if (!a.type.startsWith('image/')) return toolText(`${a.name} is no image.`, true);
                         s.addAttachment(a);
                     } catch (e) {
@@ -551,7 +581,9 @@ export function botTools(s: BotSession, host: ToolHost) {
             'vault_add',
             'Puts a credential into the vault of the account (Settings > Vault): an API token, a password of a service. It is yours from your next turn on as the '
             + 'environment variable of that name; the user decides in the app which other bots may use it. Take the value from a .env file or a file in your folder '
-            + '(from_env, from_file) instead of reading it yourself: then it never appears in the chat. Give value only if you have it anyway. Values of one login '
+            + '(from_env, from_file) instead of reading it yourself: then it never appears in the chat. Give value only if you have it anyway. When you need a credential '
+            + 'only the user has, call this without from_env, from_file and value: the entry is prepared with its name, title, label and website, and the user only types '
+            + 'the value into the vault (never ask for a value in the chat, never put a placeholder in). Values of one login '
             + '(user name and password of a service) get the same title, the website and a label each, so they make one entry. You replace only '
             + 'entries you added yourself. Names of the engines (ANTHROPIC_, OPENAI_, GH_TOKEN ...) are refused. With place "folder" the value goes '
             + 'into the .env of your folder instead, which is that folder\'s vault: for what the project\'s own scripts read from there.',
@@ -602,6 +634,11 @@ export function foldersText(): string {
     return `${lines.join('\n') || 'No sections yet.'}\nIn no section: ${loose.join(', ') || 'none'}`;
 }
 
+/** A routine's webhook for the bot: address, key, what the calls bring. */
+export function hookText(hook: RoutineHook): string {
+    return `webhook: POST ${hookUrl(appUrl(), hook.token)} · signing key: ${hook.secret} · ${hook.payload ? 'you get the content of the calls' : 'you get only that it was called'}${hook.signed ? ' · only signed calls' : ''}`;
+}
+
 function routinesText(botId: string): string {
     const list = routinesWithNextRun().filter((r) => r.botId === botId);
     if (!list.length) return 'You have no routines yet. set_routine creates one.';
@@ -609,7 +646,8 @@ function routinesText(botId: string): string {
         const runs = (r.runs ?? []).slice(0, 3).map((x) => `${x.start.slice(0, 16)} ${x.status}${x.usage?.costUsd ? ` US$ ${x.usage.costUsd.toFixed(2)}` : ''}${x.error ? ` (${x.error})` : ''}`);
         return [
             `# ${r.name}`,
-            `cron: ${r.cron} (local time of the machine) · ${r.enabled ? 'active' : 'paused'}${r.wake ? ' · wakes the machine' : ''} · model: ${r.model ?? 'yours'}`,
+            `cron: ${r.cron || 'none, only the webhook'}${r.cron ? ' (local time of the machine)' : ''} · ${r.enabled ? 'active' : 'paused'}${r.wake ? ' · wakes the machine' : ''} · model: ${r.model ?? 'yours'}`,
+            r.hook ? hookText(r.hook) : '',
             r.nextRun ? `next run: ${r.nextRun}` : '',
             runs.length ? `last runs: ${runs.join('; ')}` : '',
             `prompt: ${r.prompt}`,

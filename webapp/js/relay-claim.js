@@ -110,8 +110,16 @@ export function relayClaimed(machine, url) {
     claim = { machine, state: 'done' };
     draft.address = draft.code = '';
     rerender();
-    // A moment to read what happens; the backend moves over shortly after its answer. An app that brings the web app
-    // along takes the new relay in and loads its page for it; the browser's page is the relay's and opens the link.
+    followMove(target);
+}
+
+/**
+ * Opens the pairing link at the relay this backend moved to, marked as a move. A moment to read what happens first;
+ * the backend moves over shortly after its answer. An app that brings the web app along takes the new relay in and
+ * loads its page for it; the browser's page is the relay's and opens the link.
+ * @param {URL} target
+ */
+export function followMove(target) {
     target.hash = target.hash ? `${target.hash}&moved=1` : '#moved=1';
     const moved = target.href;
     setTimeout(() => { if (!bundled || !goToRelay(moved)) location.assign(moved); }, 1200);

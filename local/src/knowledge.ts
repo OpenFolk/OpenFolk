@@ -3,14 +3,17 @@
 // into the system prompt; the bot fetches the full text with read_knowledge.
 // Scopes: bot (only this bot), folder (all bots with the same working folder), group (members of a group chat),
 // all. Synced per fact; tombstones 'knowledge:<location>/<name>'.
-// The scope 'folder' lives in the working folder itself, <folder>/.openfolk/knowledge/<name>.md plus INDEX.md, so every
-// engine (also outside OpenFolk) can read it and git carries it between machines; it is not synced by the backends.
+// The scope 'folder' lives in the working folder itself, <folder>/knowledge/<name>.md plus INDEX.md, so every engine
+// (also outside OpenFolk) can read it and git carries it between machines; it is not synced by the backends. The
+// folder's AGENTS.md (else its CLAUDE.md) points to the index (wish of the user, 2026-12-06). Facts of the old place
+// .openfolk/knowledge/ move over by themselves; a knowledge/ folder of the project's own keeps them there.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadBots, loadGroups, underAllowedRoot } from './bots.ts';
 import { t } from './i18n.ts';
-import { accountPath, PRIVATE, setTombstone, slug } from './store.ts';
+import { machineSettings } from './machine-settings.ts';
+import { accountPath, currentAccount, DEFAULT_ACCOUNT, PRIVATE, setTombstone, slug } from './store.ts';
 import {
     KNOWLEDGE_TYPES, type Bot, type Group, type KnowledgeFact, type KnowledgeLocation, type KnowledgeScope, type KnowledgeSection, type KnowledgeType,
 } from '../../shared/protocol.ts';
@@ -58,9 +61,16 @@ export function splitFactKey(k: string): { location: KnowledgeLocation; name: st
     return isValidLocation(location) && NAME.test(name) ? { location, name } : null;
 }
 
-/** Where a folder's facts live inside it. */
-export const FOLDER_KNOWLEDGE = path.join('.openfolk', 'knowledge');
+/** Where a folder's facts live inside it; LEGACY_KNOWLEDGE until 2026-12-06 and where knowledge/ is the project's own. */
+export const FOLDER_KNOWLEDGE = 'knowledge';
+export const LEGACY_KNOWLEDGE = '.openfolk/knowledge';
 const INDEX_FILE = 'INDEX.md';
+/** First line of the index: marks knowledge/ as OpenFolk's. */
+const INDEX_MARK = '<!-- openfolk:knowledge-index -->';
+/** The block in AGENTS.md (or CLAUDE.md) that points to the index. */
+const POINTER_START = '<!-- openfolk:knowledge -->';
+const POINTER_END = '<!-- /openfolk:knowledge -->';
+const POINTER = /<!-- openfolk:knowledge -->[\s\S]*?<!-- \/openfolk:knowledge -->/;
 
 /**
  * The working folder of a folder key on this machine: the folder of a bot of the account with that key that exists
@@ -78,13 +88,115 @@ export function folderOf(key: string): string {
     return '';
 }
 
+/**
+ * knowledge/ is OpenFolk's when it is missing or empty, its index carries the mark, or every Markdown file in it is a
+ * fact; a folder of the project's own (docs, notes) is never written into.
+ */
+function ownsKnowledgeDir(dir: string): boolean {
+    let names: string[];
+    try {
+        names = fs.readdirSync(dir);
+    } catch {
+        return !fs.existsSync(dir);
+    }
+    if (!names.length) return true;
+    try {
+        if (fs.readFileSync(path.join(dir, INDEX_FILE), 'utf8').startsWith(INDEX_MARK)) return true;
+    } catch {
+        // no index
+    }
+    const md = names.filter((n) => n.endsWith('.md') && n !== INDEX_FILE);
+    return md.length > 0 && md.every((n) => {
+        try {
+            return NAME.test(n.slice(0, -3)) && parseFrontMatter((/^---\r?\n([\s\S]*?)\r?\n---/.exec(fs.readFileSync(path.join(dir, n), 'utf8')) ?? ['', ''])[1]).name === n.slice(0, -3);
+        } catch {
+            return false;
+        }
+    });
+}
+
+/**
+ * Where the facts of a working folder lie: knowledge/, or the old .openfolk/knowledge/ where knowledge/ is the
+ * project's own. Facts still at the old place move over first (the newer state wins). Returns the folder of the facts.
+ */
+export function knowledgeDir(project: string): string {
+    const dir = path.join(project, FOLDER_KNOWLEDGE);
+    const legacy = path.join(project, LEGACY_KNOWLEDGE);
+    if (!ownsKnowledgeDir(dir)) return legacy;
+    if (fs.existsSync(legacy)) moveLegacy(project, legacy, dir);
+    return dir;
+}
+
+/** Moves the facts of .openfolk/knowledge/ into knowledge/; returns how many came over. */
+function moveLegacy(project: string, legacy: string, dir: string): number {
+    let n = 0;
+    try {
+        for (const d of fs.readdirSync(legacy)) {
+            const file = path.join(legacy, d);
+            if (d.endsWith('.md') && NAME.test(d.slice(0, -3))) {
+                const old = parseFact(fs.readFileSync(file, 'utf8'), d.slice(0, -3));
+                const there = old && readFactsIn(dir).find((f) => f.name === old.name);
+                if (old && (!there || there.updatedAt < old.updatedAt)) {
+                    fs.mkdirSync(dir, { recursive: true });
+                    fs.copyFileSync(file, path.join(dir, d));
+                    n++;
+                }
+                fs.rmSync(file);
+            } else if (d === INDEX_FILE) fs.rmSync(file);
+        }
+        if (!fs.readdirSync(legacy).length) fs.rmdirSync(legacy);
+        const dot = path.dirname(legacy);
+        if (fs.existsSync(dot) && !fs.readdirSync(dot).length) fs.rmdirSync(dot);
+        writeIndex(dir, project);
+    } catch (e) {
+        console.log(`knowledge: ${legacy} not moved: ${(e as Error).message}`);
+    }
+    return n;
+}
+
+/**
+ * The folder whose knowledge/ holds the knowledge of all bots (MachineSettings.knowledgeFolder, decided by the user
+ * on 2026-12-08): a repo of the user's, so the facts lie there as Markdown and git carries them too; the backends
+ * still sync them like before, so bots outside it and machines without it keep them. Only for the main account, whose
+ * machine settings these are; '' = the data folder, as before, also when the folder is gone or not allowed.
+ */
+export function allKnowledgeFolder(wanted = machineSettings().knowledgeFolder): string {
+    if (!wanted || currentAccount() !== DEFAULT_ACCOUNT) return '';
+    const abs = path.resolve(wanted);
+    try {
+        return fs.statSync(abs).isDirectory() && underAllowedRoot(abs) ? abs : '';
+    } catch {
+        return '';
+    }
+}
+
+/**
+ * The folder scope of the knowledge folder is the scope 'all': one place on disk, one scope, so a deletion there
+ * leaves a tombstone for the sync and a bot working right in that folder does not see the same facts twice.
+ */
+function canonical(o: KnowledgeLocation): KnowledgeLocation {
+    if (o.scope !== 'folder') return o;
+    const root = allKnowledgeFolder();
+    return root && folderKey(root) === o.key ? { scope: 'all', key: '' } : o;
+}
+
 /** Storage folder of a scope; '' for a folder scope whose working folder is not on this machine. */
 function locationPath(o: KnowledgeLocation): string {
     if (o.scope === 'folder') {
         const folder = folderOf(o.key);
-        return folder ? path.join(folder, FOLDER_KNOWLEDGE) : '';
+        return folder ? knowledgeDir(folder) : '';
     }
-    return o.scope === 'all' ? accountPath('knowledge', 'all') : accountPath('knowledge', o.scope, o.key);
+    if (o.scope === 'all') {
+        const root = allKnowledgeFolder();
+        return root ? knowledgeDir(root) : accountPath('knowledge', 'all');
+    }
+    return accountPath('knowledge', o.scope, o.key);
+}
+
+/** After a change of the facts at `o`: the index beside them, where they lie in a working folder. */
+function indexAfterChange(o: KnowledgeLocation, folder: string): void {
+    if (o.scope === 'folder') writeIndex(folder, folderOf(o.key));
+    else if (o.scope === 'all' && allKnowledgeFolder()) writeIndex(folder, allKnowledgeFolder());
 }
 
 // ---- File format ----
@@ -117,8 +229,9 @@ export function parseFrontMatter(head: string): Record<string, string> {
 // ---- Reading and writing ----
 
 /** All facts of a scope, most recently changed first. */
-export function readFacts(o: KnowledgeLocation): KnowledgeFact[] {
-    if (!isValidLocation(o)) return [];
+export function readFacts(location: KnowledgeLocation): KnowledgeFact[] {
+    if (!isValidLocation(location)) return [];
+    const o = canonical(location);
     const folder = locationPath(o);
     return folder ? readFactsIn(folder) : [];
 }
@@ -142,9 +255,9 @@ function readFactsIn(folder: string): KnowledgeFact[] {
     return facts.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.name.localeCompare(b.name));
 }
 
-export function readFact(o: KnowledgeLocation, name: string): KnowledgeFact | null {
-    if (!isValidLocation(o) || !NAME.test(name)) return null;
-    const folder = locationPath(o);
+export function readFact(location: KnowledgeLocation, name: string): KnowledgeFact | null {
+    if (!isValidLocation(location) || !NAME.test(name)) return null;
+    const folder = locationPath(canonical(location));
     if (!folder) return null;
     try {
         return parseFact(fs.readFileSync(path.join(folder, `${name}.md`), 'utf8'), name);
@@ -161,8 +274,9 @@ export function factName(text: string): string {
 }
 
 /** Checks and saves a fact (create or replace); throws with an understandable message. */
-export function saveFact(o: KnowledgeLocation, input: Omit<KnowledgeFact, 'updatedAt'>, updatedAt = new Date().toISOString()): KnowledgeFact {
-    if (!isValidLocation(o)) throw new Error(t('knowledge.unknownScope'));
+export function saveFact(location: KnowledgeLocation, input: Omit<KnowledgeFact, 'updatedAt'>, updatedAt = new Date().toISOString()): KnowledgeFact {
+    if (!isValidLocation(location)) throw new Error(t('knowledge.unknownScope'));
+    const o = canonical(location);
     const name = String(input.name ?? '').trim();
     if (!NAME.test(name)) throw new Error(t('knowledge.invalidName'));
     const text = String(input.text ?? '').trim();
@@ -181,35 +295,66 @@ export function saveFact(o: KnowledgeLocation, input: Omit<KnowledgeFact, 'updat
     const tmp = file + '.tmp';
     fs.writeFileSync(tmp, serialize(fact), { mode: PRIVATE });
     fs.renameSync(tmp, file);
-    if (o.scope === 'folder') writeIndex(folder);
+    indexAfterChange(o, folder);
     return fact;
 }
 
 /**
  * The index of a folder's facts (INDEX.md beside them), rewritten on every change: what an engine outside OpenFolk
- * reads first. Not a fact itself (upper case does not pass NAME).
+ * reads first, pointed to from the project's AGENTS.md. Not a fact itself (upper case does not pass NAME).
  */
-function writeIndex(folder: string): void {
+function writeIndex(folder: string, project: string): void {
     const facts = readFactsIn(folder);
     const file = path.join(folder, INDEX_FILE);
+    if (project) setPointer(project, path.relative(project, file).replace(/\\/g, '/'), facts.length > 0);
     if (!facts.length) {
         fs.rmSync(file, { force: true });
         return;
     }
     const lines = facts.map((f) => `- [${f.name}](${f.name}.md) (${f.type}): ${f.description}`);
-    fs.writeFileSync(file, `# ${t('knowledge.indexTitle')}\n\n${t('knowledge.indexIntro')}\n\n${lines.join('\n')}\n`);
+    fs.writeFileSync(file, `${INDEX_MARK}\n# ${t('knowledge.indexTitle')}\n\n${t('knowledge.indexIntro')}\n\n${lines.join('\n')}\n`);
+}
+
+/**
+ * The pointer to the index in the project's AGENTS.md, which the coding agents read (else in its CLAUDE.md; with
+ * neither an AGENTS.md of its own): set while there are facts, taken out with the last. Only its own block changes.
+ */
+export function setPointer(project: string, index: string, on: boolean): void {
+    const agents = path.join(project, 'AGENTS.md');
+    const claude = path.join(project, 'CLAUDE.md');
+    const file = fs.existsSync(agents) ? agents : fs.existsSync(claude) ? claude : agents;
+    let text = '';
+    try {
+        text = fs.readFileSync(file, 'utf8');
+    } catch {
+        if (!on) return;
+    }
+    const eol = text.includes('\r\n') ? '\r\n' : '\n';
+    const block = [POINTER_START, t('knowledge.pointer', { index }), POINTER_END].join(eol);
+    let next: string;
+    if (POINTER.test(text)) next = on ? text.replace(POINTER, block) : text.replace(POINTER, '').replace(/(\r?\n)+$/, '') + (text.trim() ? eol : '');
+    else if (!on) return;
+    else next = (text.trim() ? text.replace(/\s+$/, '') + eol + eol : '') + block + eol;
+    if (next === text) return;
+    try {
+        if (!next.trim()) fs.rmSync(file);
+        else fs.writeFileSync(file, next);
+    } catch (e) {
+        console.log(`knowledge: pointer in ${file} not written: ${(e as Error).message}`);
+    }
 }
 
 /** Deletes a fact and sets a tombstone for syncing (not for a folder's, git carries those); false if it did not exist. */
-export function deleteFact(o: KnowledgeLocation, name: string): boolean {
-    if (!isValidLocation(o) || !NAME.test(name)) return false;
+export function deleteFact(location: KnowledgeLocation, name: string): boolean {
+    if (!isValidLocation(location) || !NAME.test(name)) return false;
+    const o = canonical(location);
     const folder = locationPath(o);
     if (!folder) return false;
     const file = path.join(folder, `${name}.md`);
     if (!fs.existsSync(file)) return false;
     fs.rmSync(file);
-    if (o.scope === 'folder') writeIndex(folder);
-    else setTombstone(`knowledge:${factKey(o, name)}`);
+    indexAfterChange(o, folder);
+    if (o.scope !== 'folder') setTombstone(`knowledge:${factKey(o, name)}`);
     return true;
 }
 
@@ -257,7 +402,9 @@ export function mergeKnowledge(other: Record<string, KnowledgeFact>, dead: Recor
         const tomb = dead[`knowledge:${k}`];
         const z = splitFactKey(k);
         if (z && tomb && tomb >= f.updatedAt) {
-            fs.rmSync(path.join(locationPath(z.location), `${z.name}.md`), { force: true });
+            const folder = locationPath(z.location);
+            fs.rmSync(path.join(folder, `${z.name}.md`), { force: true });
+            indexAfterChange(z.location, folder);
             note(z.location);
         }
     }
@@ -266,18 +413,49 @@ export function mergeKnowledge(other: Record<string, KnowledgeFact>, dead: Recor
 
 // ---- What a bot sees ----
 
-/** Scopes a bot sees: its own knowledge, its folder, its groups, all. */
+/** Scopes a bot sees: its own knowledge, its folder (unless it is the knowledge folder, then that is 'all'), its groups, all. */
 export function locationsFor(bot: Bot, groups: Group[] = loadGroups()): KnowledgeLocation[] {
+    const folder: KnowledgeLocation = { scope: 'folder', key: folderKey(bot.folder) };
     return [
         { scope: 'bot', key: bot.id },
-        { scope: 'folder', key: folderKey(bot.folder) },
+        ...(canonical(folder).scope === 'folder' ? [folder] : []),
         ...groups.filter((g) => g.members.includes(bot.id)).map((g): KnowledgeLocation => ({ scope: 'group', key: g.id })),
         { scope: 'all', key: '' },
     ];
 }
 
 export function sees(bot: Bot, o: KnowledgeLocation, groups: Group[] = loadGroups()): boolean {
-    return locationsFor(bot, groups).some((x) => sameLocation(x, o));
+    const c = canonical(o);
+    return locationsFor(bot, groups).some((x) => sameLocation(x, c));
+}
+
+/**
+ * Moves the knowledge of all bots between the data folder and a knowledge folder (MachineSettings.knowledgeFolder),
+ * when the setting changes and on every start. Into a folder: the facts of the data folder go over and leave it (the
+ * newer state wins where both have one); back into the data folder: copies, since the folder's knowledge/ stays the
+ * knowledge of the bots working there. Returns the number of facts that came over.
+ */
+export function moveAllKnowledge(from: string, to: string): number {
+    const data = accountPath('knowledge', 'all');
+    const fromDir = from ? knowledgeDir(from) : data;
+    const toDir = to ? knowledgeDir(to) : data;
+    if (path.resolve(fromDir) === path.resolve(toDir)) return 0;
+    let n = 0;
+    try {
+        const there = new Map(readFactsIn(toDir).map((f) => [f.name, f.updatedAt]));
+        for (const f of readFactsIn(fromDir)) {
+            if ((there.get(f.name) ?? '') < f.updatedAt) {
+                fs.mkdirSync(toDir, { recursive: true });
+                fs.copyFileSync(path.join(fromDir, `${f.name}.md`), path.join(toDir, `${f.name}.md`));
+                n++;
+            }
+            if (!from) fs.rmSync(path.join(fromDir, `${f.name}.md`));
+        }
+        if (to) writeIndex(toDir, to);
+    } catch (e) {
+        console.log(`knowledge: knowledge of all bots not moved from ${fromDir} to ${toDir}: ${(e as Error).message}`);
+    }
+    return n;
 }
 
 function groupName(o: KnowledgeLocation, groups: Group[]): string {
@@ -302,7 +480,10 @@ function heading(o: KnowledgeLocation, groups: Group[]): string {
         case 'bot': return t('knowledge.headingBot');
         case 'folder': return t('knowledge.headingFolder');
         case 'group': return t('knowledge.headingGroup', { name: groupName(o, groups), key: o.key });
-        default: return t('knowledge.headingAll');
+        default: {
+            const root = allKnowledgeFolder();
+            return root ? t('knowledge.headingAllIn', { folder: root.replace(/\\/g, '/') }) : t('knowledge.headingAll');
+        }
     }
 }
 
@@ -374,24 +555,34 @@ export function migrateNotes(): number {
 }
 
 /**
- * Moves the folder knowledge of the data folder (data/accounts/<id>/knowledge/folder/<key>/) into the working folders,
- * <folder>/.openfolk/knowledge/; the newer state wins where both have a fact. A key whose folder is not on this machine
- * or outside the allowed folders stays where it is. Returns the number of facts moved.
+ * Moves the folder knowledge of the data folder (data/accounts/<id>/knowledge/folder/<key>/) and of the old place
+ * <folder>/.openfolk/knowledge/ into the working folders' knowledge/; the newer state wins where both have a fact. A
+ * key whose folder is not on this machine or outside the allowed folders stays where it is. Returns the number of
+ * facts moved.
  */
 export function migrateFolderKnowledge(): number {
+    let n = 0;
+    const done = new Set<string>();
+    for (const b of loadBots()) {
+        const folder = b.folder ? folderOf(folderKey(b.folder)) : '';
+        if (!folder || done.has(folderKey(folder))) continue;
+        done.add(folderKey(folder));
+        const dir = path.join(folder, FOLDER_KNOWLEDGE);
+        const legacy = path.join(folder, LEGACY_KNOWLEDGE);
+        if (fs.existsSync(legacy) && ownsKnowledgeDir(dir)) n += moveLegacy(folder, legacy, dir);
+    }
     const root = accountPath('knowledge', 'folder');
     let keys: string[];
     try {
         keys = fs.readdirSync(root).filter((k) => KEY.test(k));
     } catch {
-        return 0;
+        return n;
     }
-    let n = 0;
     for (const key of keys) {
         const folder = folderOf(key);
         if (!folder) continue;
         const from = path.join(root, key);
-        const to = path.join(folder, FOLDER_KNOWLEDGE);
+        const to = knowledgeDir(folder);
         try {
             for (const d of fs.readdirSync(from).filter((x) => x.endsWith('.md') && NAME.test(x.slice(0, -3)))) {
                 const name = d.slice(0, -3);
@@ -405,7 +596,7 @@ export function migrateFolderKnowledge(): number {
                 }
                 fs.rmSync(path.join(from, d));
             }
-            writeIndex(to);
+            writeIndex(to, folder);
             if (!fs.readdirSync(from).length) fs.rmdirSync(from);
         } catch (e) {
             console.log(`knowledge: folder knowledge ${key} not moved: ${(e as Error).message}`);

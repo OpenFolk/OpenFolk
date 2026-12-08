@@ -70,7 +70,8 @@ connectors of the claude.ai account come with Claude Code's login even without a
 setting `claudeAiConnectors` keeps them out unless the user lets them in, because a bot that reads a prepared page
 should not find the user's mail among its tools.
 
-**Push** is the one place where contents leave this model, see [push.md](./push.md).
+**Push** is one place where contents leave this model, see [push.md](./push.md); the other is a routine's webhook
+that passes its call on, see [webhooks.md](./webhooks.md).
 
 ## Pairing
 
@@ -120,7 +121,7 @@ refuses to move from the app.
 The same backend runs on every machine; bots exist once. Configuration (bots, groups, routines, knowledge,
 settings, push subscriptions) is synced between backends through the relay as peer data, newest wins per record
 (`local/src/sync.ts`). Not the knowledge of the scope "folder": it lies in the working folder
-(`.openfolk/knowledge/`), where git carries it like the rest of the repository; two backends syncing it as well would
+(`knowledge/`, pointed to from its `AGENTS.md`), where git carries it like the rest of the repository; two backends syncing it as well would
 fight with every pull. History is per chat and travels when a bot switches machines. Sessions are per machine;
 switching moves them with their context (`session-transfer.ts`), from the bot's old folder into its folder on the
 new machine.
@@ -144,13 +145,18 @@ wake itself.
 
 Code goes through the git server, never through the sync: files would overwrite each other where git merges lines,
 and `.env`, `node_modules` and builds would travel along. Backends only fetch and fast-forward on their own
-(`fastForward()` in `git.ts`); they never commit or push by themselves, because a push can trigger a deploy webhook
+(`fastForward()` in `git.ts`), also over open changes on other files: which files the incoming commits touch is
+checked before the merge, because git's refusal comes in the language of the machine's git. The account's webhook
+for pushes is a relay hook like a routine's under the id `git-pull`, for any awake machine, which pulls and tells the
+others; it carries no content, so the relay's third exception does not apply. They never commit or push by themselves, because a push can trigger a deploy webhook
 and the user decides what reaches the server. A work-in-progress branch with automatic pushes was rejected for the
 same reason. The one gap, work not on the server when a bot moves, is closed like the sessions: on request the
 previous machine packs it (patch, new files without credentials, a bundle of the unpushed commits) once the move has
 reached it, so a save the new machine refused sends nothing, and sends it end-to-end encrypted as peer data
 (`work-transfer.ts`). The new machine applies only what fits without a decision and parks the rest in the repo's
-`.git`, where git ignores it and the bot can still reach it.
+`.git`, where git ignores it and the bot can still reach it. The previous machine then sets its uncommitted changes
+aside with `git stash`, except in a repo that a bot staying there works in: a stash takes every change of the repo,
+not only the moving bot's, so there the work is copied rather than moved.
 
 Jobs between bots (`message_bot`, `local/src/jobs.ts`) do not block the giving bot: a tool call that waits ties up its
 turn, and the old 20-minute limit lost every longer answer. The turn carries its origin (`TurnSpec.job`), so whichever
@@ -177,7 +183,7 @@ Each account signs in to the engines itself, so subscriptions, limits and usage 
 `main` keeps the machine's `~/.claude` and `~/.codex`; another account gets `CLAUDE_CONFIG_DIR` and `CODEX_HOME` in its
 data folder (`accounts/<id>/engines/`), which every setup keeps and which goes with the account when it is deleted.
 Its Claude transcripts, global `CLAUDE.md` and skills live there too, so nothing of the owner's setup carries over.
-Copilot, Cursor, Antigravity and OpenCode are not known to keep their login in a folder one can move (a keychain, a fixed
+Copilot, Cursor, Antigravity, OpenCode and Hermes are not known to keep their login in a folder one can move (a keychain, a fixed
 path); an account running on someone else's login without noticing is the failure this design exists to prevent, so
 they serve `main` only. For the same reason the keys in a machine's settings are the owner's: other accounts always run on a
 subscription login of their own. The one exception is a demo account of the app stores' reviewers (`DEMO_ACCOUNTS` on
@@ -200,7 +206,9 @@ the adapters remove the provider variables a CLI would read (`OPENAI_API_KEY`, `
 `GEMINI_API_KEY`, …) and set the stored key only in key mode, so a variable left in a shell never bills an API or
 replaces a login. The Codex app-server ignores keys in the environment and replaces the ChatGPT login by a key login in its
 `CODEX_HOME`, so in key mode it runs in a folder of its own (`<data>/codex-apikey`) and signs in there on every start;
-`~/.codex` keeps the subscription for switching back, and a thread does not survive the switch. OpenCode takes no key.
+`~/.codex` keeps the subscription for switching back, and a thread does not survive the switch. OpenCode and Hermes take no key: Hermes gets provider and key from its own `hermes setup`, and OpenFolk
+loads `local/tools/hermes/sitecustomize.py` into its Python (no inherited stdin for child processes, approvals always
+"manual").
 
 Only Claude has a third mode, 'both' (`local/src/key-fallback.ts`): the subscription until its rate limit event says
 `rejected` (or `allowed_warning`, as set), then the key until the reset time that event named. The event arrives
@@ -346,5 +354,5 @@ restarts. Nothing can assume a coordinated release:
 - The relay speaks to old backends too: it tolerates the German field names from before the English protocol
   (`relay/src/migrate.ts`, `wake-schedule.ts`) and a backend ignores relay messages it does not know.
 
-See [web-app.md](./web-app.md) for the web app's structure, [push.md](./push.md) for notifications and
-[missions.md](./missions.md) for Mission Control.
+See [web-app.md](./web-app.md) for the web app's structure, [push.md](./push.md) for notifications,
+[webhooks.md](./webhooks.md) for routines started from outside and [missions.md](./missions.md) for Mission Control.

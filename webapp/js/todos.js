@@ -1,29 +1,32 @@
-/* OpenFolk web app: alerts and the points "for you to do". The bell in the tab bar opens the page "Alerts" (#notices-page,
-   a page of the frame like the status): the unread alerts (local/src/notifications.ts), only what belongs to no chat (a
-   mission's approval, a machine awake, a plan's limit), their number as the bell's badge; what happens in a chat is its
-   unread mark and the number on the tab "Bots" (list.js). The list icon in a chat header counts only the open points
+/* OpenFolk web app: alerts and the points "for you to do". The alerts (local/src/notifications.ts) are the block on top
+   of the status page (#status-notices; until 2026-12-04 the bell's page of its own), only what belongs to no chat (a
+   mission's approval, a machine awake, a plan's limit), their number in the status tab's badge; what happens in a chat
+   is its unread mark and the number on the tab "Bots" (list.js). The open points of every bot are on top of the tab
+   "Tasks" (board.js). The list icon in a chat header counts only the open points
    (ask_user, local/src/todos.ts) of that chat's bot (a group: of its members) and opens them in a panel (#todos): a page on the phone, a side panel over the chat on a tablet, a column of
    its own on wide screens (.app.todos-docked), taking turns with the bot's page and the folder tree. An open point is also a card above the bot's
    chat; done with an optional short answer or dropped with a reason, the bot's machine wakes the bot with it.
    Opening a chat reads its notifications (markSeen in chat-features.js), opening the panel reads nothing.
    For a bot's chat the panel also shows the tasks.md of its folder (local/src/tasks-file.ts), read each time it opens,
-   in the file's blocks. A new task, done, back to open and a move go to the bot as a job (task_change), which writes
-   them in the file's own format; until then they show as being entered. */
+   in the file's blocks. Done, back to open (task_tick) and deleting (task_change "delete") the machine writes itself at
+   once; a new task and a move go to the bot as a job (task_change), which writes them in the file's own format; until
+   then they show as being entered. */
 import { el, md, node, state } from './core.js';
 import { locale, t, tn } from './i18n.js';
 import { bot, botIdOf, group, isGroup, isPerson, responsibleMachine, send, senderName } from './e2e.js';
 import { layoutPanes, panes, visibleChats } from './panes.js';
 import { openChat } from './chat.js';
 import { closeSideExcept, renderSideButton, setPanelFoot } from './side.js';
-import { closeGitPage, showPage } from './menus.js';
+import { closeGitPage, openMachinesPage } from './menus.js';
+import { openTaskCard, openTasksPage, refreshBoard, renderTasksBadge } from './board.js';
+import { renderStatusBadge } from './machines.js';
 import { openMissionApproval } from './missions.js';
-import { confirmDialog } from './dialogs.js';
 
 /** @typedef {{ id: string, botId: string, chatId: string, title: string, steps: string, link?: string, blocks?: boolean, state: string, answer?: string, createdAt: string }} Todo */
-/** @typedef {{ id: string, kind: string, title: string, body: string, url: string, chatId?: string, botId?: string, entryId?: string, ts: string, readAt?: string, updatedAt: string }} Notice */
+/** @typedef {{ id: string, kind: string, title: string, body: string, url: string, chatId?: string, botId?: string, entryId?: string, repo?: string, ts: string, readAt?: string, updatedAt: string }} Notice */
 
 /** @returns {Todo[]} */
-const open = () => (state.todos || []).filter((x) => x.state === 'open');
+export const open = () => (state.todos || []).filter((x) => x.state === 'open');
 
 /** What the panel shows: '' everything (the bell), otherwise a chat id: the open points of its bot or group members. */
 let scope = '';
@@ -37,6 +40,13 @@ function botsOf(chatId) {
 
 /** @param {string} chatId */
 const openOf = (chatId) => { const ids = botsOf(chatId); return open().filter((x) => ids.includes(x.botId)); };
+
+/**
+ * A point that a loaded tasks.md shows as its task "@you"/"@du" (since 2026-12-04 every point is one); the others (a
+ * file not loaded yet, a machine with an older backend) still show as a list of their own.
+ * @param {Todo} x
+ */
+export const inFile = (x) => [...taskFiles.values()].some((f) => f.blocks.some((b) => b.tasks.some((y) => y.todo === x.id)));
 
 /**
  * A machine's list (on connect and after every change). Every machine keeps a copy of the account's points and they
@@ -84,10 +94,11 @@ function notices() {
 
 /**
  * Alerts are what belongs to no chat (a mission's approval, the machine awake, the plan's limit); a chat shows its own
- * unread mark. Backends before that decision also stored the pushes of chats: those stay away here.
+ * unread mark. Backends before that decision also stored the pushes of chats: those stay away here. A stuck repo names
+ * the bot whose folder it is, but is about the folder, not a message in the chat: it stays.
  * @param {Notice} x
  */
-const withoutChat = (x) => !x.chatId || new URL(x.url || '/', location.href).searchParams.has('mission');
+const withoutChat = (x) => !x.chatId || x.kind === 'git' || new URL(x.url || '/', location.href).searchParams.has('mission');
 
 const unread = () => notices().filter((x) => !x.readAt);
 
@@ -147,28 +158,35 @@ export function readAllNotices() {
     readNotices(fresh().map((x) => x.id));
 }
 
-/** Everything that shows points: the bell, the icons, the page and the panel if open, the card of every open chat. */
+/** Everything that shows points: the badges, the icons, the pages and the panel if open. */
 export function renderTodos() {
     markButtons();
     for (const p of panes) renderTodoBar(p);
     if (!el.todos.hidden) renderTodoPage();
-    if (noticesShown()) renderNoticesPage();
+    if (pageShown('machines')) renderNoticeList();
+    if (pageShown('tasks')) {
+        renderNoticeTodos();
+        refreshBoard();
+    }
 }
 
-const noticesShown = () => !el.gitPage.hidden && el.gitPage.dataset.page === 'notices';
+/** @param {string} page */
+const pageShown = (page) => !el.gitPage.hidden && el.gitPage.dataset.page === page;
 
-/** The bell's tab: the notifications as a page of the frame, like the status (menus.js showPage). */
-export function openNoticesPage() {
+/** The status page draws its alerts (menus.js openMachinesPage). */
+export function renderStatusNotices() {
     if (!el.todos.hidden) closeTodos();
-    showPage('notices', false);
-    renderNoticesPage();
-}
-
-/** The page "Alerts": the unread notifications; the points "for you to do" live in the chats' panel, not here. */
-function renderNoticesPage() {
-    renderNoticeTodos();
     renderNoticeList();
 }
+
+/** "Alerts" (the palette, a shortcut): the status page, scrolled to them. */
+export function openNoticesPage() {
+    openMachinesPage();
+    el.statusNotices.scrollIntoView({ block: 'start' });
+}
+
+/** The number of unread alerts, for the status tab's badge (machines.js). */
+export const unreadNotices = () => fresh().length;
 
 /** Which lists of tasks are folded ('notices', 'panel') and which tasks are unfolded (for this page load). */
 const todosFolded = new Set();
@@ -198,15 +216,16 @@ function todoBlock(list, key, redraw) {
 }
 
 /**
- * The open tasks of every bot on top of the alerts (wish of the user, 2026-11-29), as a list like the tasks.md's: a head
- * with their number that folds it, a row per task with a checkbox (done), the bot and the title; a tap on the row shows
- * the steps, the link and the answer with "Done" and "Drop". None, no heading.
+ * The open points of every bot on top of the tab "Tasks" (wish of the user, 2026-11-29; on the alerts' page until
+ * 2026-12-04), as a list like the tasks.md's: a head with their number that folds it, a row per task with a checkbox
+ * (done), the bot and the title; a tap on the row shows the steps, the link and the answer with "Done" and "Drop".
+ * None, no heading.
  */
-function renderNoticeTodos() {
+export function renderNoticeTodos() {
     // a task being answered keeps what is typed in it while other things change
     const active = document.activeElement;
     if (active && active.tagName === 'TEXTAREA' && el.noticeTodoList.contains(active)) return;
-    const list = open();
+    const list = open().filter((x) => !inFile(x));
     el.noticeTodoHead.hidden = list.length === 0;
     el.noticeTodoList.hidden = list.length === 0;
     el.noticeTodoHead.replaceChildren();
@@ -263,17 +282,10 @@ function noticeTodoItem(x, redraw) {
     return li;
 }
 
-/**
- * The bell in the tab bar: the unread notifications and the open tasks, which its page lists on top (wish of the user,
- * 2026-12-02), as one badge; its label names both.
- */
+/** The badges of the tab bar: the unread alerts on "Status", what waits for the user on "Tasks". */
 function renderBell() {
-    const news = fresh().length;
-    const tasks = open().length;
-    const k = news + tasks;
-    el.tabNoticeBadge.textContent = String(k);
-    el.tabNoticeBadge.hidden = k === 0;
-    el.tabNotices.title = k ? [news ? tn('notify.newCount', news) : '', tasks ? tn('todo.count', tasks) : ''].filter(Boolean).join(' · ') : t('notify.title');
+    renderStatusBadge();
+    renderTasksBadge();
 }
 
 /**
@@ -338,11 +350,11 @@ export function toggleTodos(chatId) {
 }
 
 /**
- * A tap on a card or a notification leads to the chat: the bell's page goes (as a status page does), the panel too on
- * the phone and the tablet, a docked column stays.
+ * A tap on a card or a notification leads to the chat: the status or the tasks page goes, the panel too on the phone
+ * and the tablet, a docked column stays.
  */
-function leaveTodos() {
-    if (noticesShown()) closeGitPage();
+export function leaveTodos() {
+    if (pageShown('machines') || pageShown('tasks')) closeGitPage();
     if (!el.todos.hidden && !el.app.classList.contains('todos-docked')) closeTodos();
 }
 
@@ -353,8 +365,8 @@ function renderTodoPage() {
     const active = document.activeElement;
     if (active && /^(TEXTAREA|INPUT|SELECT)$/.test(active.tagName) && el.todoList.contains(active)) return;
     // the points for the user as a list to tick off, like the tasks.md below it (wish of the user, 2026-12-02)
-    const mine = openOf(scope);
     const file = isGroup(scope) || isPerson(scope) ? null : tasksSection(botIdOf(scope));
+    const mine = openOf(scope).filter((x) => !file || !inFile(x));
     el.todoList.replaceChildren(...(mine.length ? [todoBlock(mine, 'panel', renderTodoPage)] : []));
     if (!mine.length && !file) el.todoList.appendChild(node('p', 'empty-small', t('todo.none')));
     if (file) el.todoList.appendChild(file);
@@ -364,23 +376,22 @@ function renderTodoPage() {
 // ---------------------------------------------------------------- tasks.md
 
 /**
- * @typedef {{ key: string, line: number, checked: boolean, num?: number, tag?: string, marks?: string[], title: string }} TaskItem
- * @typedef {{ name: string, done: boolean, tasks: TaskItem[] }} TaskBlock
- * @typedef {{ id: string, action: string, key?: string, title?: string, block?: string, text?: string }} TaskChange
- * @typedef {{ botId: string, file?: string, blocks: TaskBlock[], pending: TaskChange[], chatId?: string, work: Record<string, string> }} TasksFile
+ * @typedef {{ key: string, line: number, checked: boolean, num?: number, tag?: string, marks?: string[], title: string, prio?: number, due?: string, you?: boolean, todo?: string, who?: string[], doneAt?: string }} TaskItem
+ * @typedef {{ name: string, done: boolean, prio?: number, tasks: TaskItem[] }} TaskBlock
+ * @typedef {{ id: string, action: string, key?: string, title?: string, block?: string, text?: string, due?: string, newTitle?: string, who?: string[] }} TaskChange
+ * @typedef {{ botId: string, file?: string, blocks: TaskBlock[], pending: TaskChange[], chatId?: string, work: Record<string, string>, evaluating?: string[] }} TasksFile
  */
 
-/** @type {Map<string, TasksFile>} the last answer per bot */
-const taskFiles = new Map();
+/** @type {Map<string, TasksFile>} the last answer per bot (also the board's, board.js) */
+export const taskFiles = new Map();
 /** @type {Map<string, string>} full texts by bot and key, as the backend sent them */
 const taskTexts = new Map();
-/** Open tasks (bot|key), blocks folded or unfolded against their default (bot|name), the bot whose form is open. */
-const taskOpen = new Set();
+/** Blocks folded or unfolded against their default (bot|name), the bot whose form is open. */
 const blockToggled = new Set();
 let taskForm = '';
 
 /** Asks the bot's machine for its tasks.md; the answer renders. */
-function loadTasks(botId) {
+export function loadTasks(botId) {
     const b = bot(botId);
     if (!b || !state.online.length) return;
     send({ type: 'tasks_get', botId }, responsibleMachine(b) || undefined);
@@ -388,58 +399,97 @@ function loadTasks(botId) {
 
 export function receiveTasks(f) {
     if (!f || typeof f.botId !== 'string') return;
-    taskFiles.set(f.botId, { botId: f.botId, file: f.file, blocks: Array.isArray(f.blocks) ? f.blocks : [], pending: Array.isArray(f.pending) ? f.pending : [], chatId: f.chatId, work: f.work && typeof f.work === 'object' ? f.work : {} });
+    taskFiles.set(f.botId, { botId: f.botId, file: f.file, blocks: Array.isArray(f.blocks) ? f.blocks : [], pending: Array.isArray(f.pending) ? f.pending : [], chatId: f.chatId, work: f.work && typeof f.work === 'object' ? f.work : {}, evaluating: Array.isArray(f.evaluating) ? f.evaluating : [] });
     for (const k of taskTexts.keys()) if (k.startsWith(f.botId + '|')) taskTexts.delete(k);
-    if (!el.todos.hidden && !isGroup(scope) && botIdOf(scope) === f.botId) {
-        renderTodoPage();
-        // texts of open tasks again, the file may have changed
-        for (const id of taskOpen) if (id.startsWith(f.botId + '|')) requestText(f.botId, id.slice(f.botId.length + 1));
-    }
+    if (!el.todos.hidden && !isGroup(scope) && botIdOf(scope) === f.botId) renderTodoPage();
+    refreshBoard();
 }
 
 export function receiveTaskDetail(f) {
     if (!f || typeof f.botId !== 'string') return;
     taskTexts.set(`${f.botId}|${f.key}`, String(f.text || ''));
-    const box = el.todoList.querySelector(`.task-text[data-key="${CSS.escape(`${f.botId}|${f.key}`)}"]`);
-    if (box) box.innerHTML = md(String(f.text || ''));
+    // the panel's and the board's open task
+    for (const box of document.querySelectorAll(`.task-text[data-key="${CSS.escape(`${f.botId}|${f.key}`)}"]`)) box.innerHTML = md(String(f.text || ''));
+    // the board's window of the task fills its description
+    refreshBoard();
 }
+
+/** @type {Map<string, { tasks: TaskItem[], texts: Record<string, string> }>} each bot's tasks-done.md, once asked for (board.js) */
+export const taskArchives = new Map();
+
+/** Asks the bot's machine for its tasks-done.md (the ticked tasks older than 14 days), for the board's search. @param {string} botId */
+export function loadArchive(botId) {
+    const b = bot(botId);
+    if (!b || !state.online.length) return;
+    send({ type: 'tasks_archive_get', botId }, responsibleMachine(b) || undefined);
+}
+
+export function receiveTasksArchive(f) {
+    if (!f || typeof f.botId !== 'string') return;
+    taskArchives.set(f.botId, { tasks: Array.isArray(f.tasks) ? f.tasks : [], texts: f.texts && typeof f.texts === 'object' ? f.texts : {} });
+    refreshBoard();
+}
+
+/** The full text of a task as far as it came (board.js). @param {string} botId @param {string} key */
+export const taskText = (botId, key) => taskTexts.get(`${botId}|${key}`);
+
+/** Tasks handed over from the board: their chat starts without leaving the board, the card moves on. */
+const stayOnBoard = new Set();
 
 /** The conversation a task_work started: the panel gives way (a docked column stays) and the chat opens. */
 export function receiveTaskWork(f) {
     if (!f || typeof f.chatId !== 'string') return;
     const file = taskFiles.get(f.botId);
     if (file) file.work = { ...file.work, [f.key]: f.chatId };
+    if (stayOnBoard.delete(`${f.botId}|${f.key}`)) {
+        refreshBoard();
+        return;
+    }
     leaveTodos();
     openChat(f.chatId);
 }
 
-/** "Implement": to the bot's machine, which starts a conversation for it; one already running is opened. */
-function workOn(botId, key) {
-    const running = taskFiles.get(botId)?.work[key];
-    if (running) {
+/**
+ * "Implement": to the bot's machine, which starts a conversation for it; one already running is opened. From the board
+ * (`stay`) the chat starts without leaving it.
+ */
+export function workOn(botId, key, stay = false, evaluate = false, note = '') {
+    const f = taskFiles.get(botId);
+    const running = f?.work[key];
+    // a chat that only evaluated the task: "Implement" starts the work there (the backend sends the job)
+    const evaluated = !!running && !evaluate && !!f?.evaluating?.includes(key);
+    if (running && !evaluated) {
         leaveTodos();
         openChat(running);
         return;
     }
     const b = bot(botId);
     if (!b || !state.online.length) return;
-    send({ type: 'task_work', botId, key }, responsibleMachine(b) || undefined);
+    if (stay) stayOnBoard.add(`${botId}|${key}`);
+    if (evaluated && f) f.evaluating = (f.evaluating || []).filter((k) => k !== key);
+    send({ type: 'task_work', botId, key, ...(evaluate ? { evaluate: true } : {}), ...(evaluate && note.trim() ? { note: note.trim() } : {}) }, responsibleMachine(b) || undefined);
 }
 
-function requestText(botId, key) {
+export function requestText(botId, key) {
     const b = bot(botId);
     if (b) send({ type: 'task_detail', botId, key }, responsibleMachine(b) || undefined);
 }
 
+/** The panel and the board after a change of the tasks here. */
+function redrawTasks() {
+    if (!el.todos.hidden) renderTodoPage();
+    refreshBoard();
+}
+
 /** A change for the bot to write; shown as pending at once. @param {string} botId @param {Omit<TaskChange, 'id'>} change */
-function askBot(botId, change) {
+export function askBot(botId, change) {
     const b = bot(botId);
     if (!b || !state.online.length) return false;
     const full = { id: `tc-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, ...change };
     send({ type: 'task_change', botId, change: full }, responsibleMachine(b) || undefined);
     const f = taskFiles.get(botId);
     if (f) f.pending = [...f.pending, /** @type {TaskChange} */ (full)];
-    renderTodoPage();
+    redrawTasks();
     return true;
 }
 
@@ -452,7 +502,7 @@ function button(label, cls, onClick) {
 }
 
 /** The section of the bot's tasks.md below its points; null before the first answer (an older backend never answers). */
-function tasksSection(botId) {
+export function tasksSection(botId) {
     const f = taskFiles.get(botId);
     if (!f) return null;
     const box = node('section', 'tasks-file');
@@ -482,14 +532,19 @@ function tasksFoot(botId) {
     if (!f || !f.file || taskForm === botId) return [];
     const b = button('', 'btn small tasks-new', () => {
         taskForm = botId;
-        renderTodoPage();
+        redrawTasks();
         /** @type {HTMLInputElement | null} */ (el.todoList.querySelector('.task-form input'))?.focus();
     });
     // an icon and a short label, as every button of the bar (wish of the user, 2026-11-29)
     b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
     b.appendChild(node('span', '', t('tasks.foot.new')));
     b.title = t('tasks.new');
-    return [b];
+    // the same tasks as a board (tab "Tasks"), filtered to this bot
+    const board = button('', 'btn small tasks-board', () => { closeTodos(); openTasksPage(botId); });
+    board.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/></svg>';
+    board.appendChild(node('span', '', t('board.title')));
+    board.title = t('board.open');
+    return [b, board];
 }
 
 /** The form of "New task": a title, a description and the block. @param {TaskBlock[]} blocks */
@@ -513,16 +568,16 @@ function taskFormOf(botId, blocks) {
             const change = { action: 'add', title: title.value.trim(), ...(text.value.trim() ? { text: text.value.trim() } : {}), block: block.value };
             taskForm = '';
             /** @type {HTMLElement} */ (document.activeElement)?.blur?.();
-            if (!askBot(botId, change)) renderTodoPage();
+            if (!askBot(botId, change)) redrawTasks();
         }),
-        button(t('common.cancel'), 'btn small', () => { taskForm = ''; renderTodoPage(); }),
+        button(t('common.cancel'), 'btn small', () => { taskForm = ''; redrawTasks(); }),
     );
     form.append(title, text, block, actions);
     return form;
 }
 
 /** One block of the file: its name with the number of open tasks, folded for the block of done ones. @param {TasksFile} f @param {TaskBlock} b */
-function blockOf(f, b) {
+export function blockOf(f, b) {
     const id = `${f.botId}|${b.name}`;
     const folded = b.done !== blockToggled.has(id);
     const box = node('div', 'task-block' + (b.done ? ' done' : ''));
@@ -530,7 +585,7 @@ function blockOf(f, b) {
     const head = button('', 'task-block-head', () => {
         if (blockToggled.has(id)) blockToggled.delete(id);
         else blockToggled.add(id);
-        renderTodoPage();
+        redrawTasks();
     });
     head.setAttribute('aria-expanded', String(!folded));
     head.append(node('span', 'task-block-name', b.name || t('tasks.noBlock')), node('span', 'task-block-count', String(b.done ? b.tasks.length : open)));
@@ -554,85 +609,58 @@ function pendingItem(c) {
     return li;
 }
 
-/** @param {TasksFile} f @param {TaskBlock} b @param {TaskItem} x */
-function itemOf(f, b, x) {
-    const id = `${f.botId}|${x.key}`;
+/**
+ * One task as a plain row: no box and no buttons, a tap opens the same window as its card on the board, where it goes
+ * on (wish of the user, 2026-12-07). `flat`: in a list sorted across the blocks (board.js), with the priority as a
+ * badge, which a block names otherwise.
+ * @param {TasksFile} f @param {TaskBlock} b @param {TaskItem} x @param {boolean} [flat]
+ */
+export function itemOf(f, b, x, flat = false) {
     const change = f.pending.find((c) => c.key === x.key);
-    const li = node('li', 'task-item' + (x.checked ? ' checked' : '') + (change ? ' pending' : ''));
+    const li = node('li', 'task-item' + (x.checked || b.done ? ' checked' : '') + (change ? ' pending' : ''));
     li.dataset.task = x.key;
-    const row = button('', 'task-row', () => {
-        if (taskOpen.has(id)) taskOpen.delete(id);
-        else {
-            taskOpen.add(id);
-            if (!taskTexts.has(id)) requestText(f.botId, x.key);
-        }
-        renderTodoPage();
-    });
-    row.setAttribute('aria-expanded', String(taskOpen.has(id)));
+    const row = button('', 'task-row', () => openTaskCard(f.botId, x.key));
+    row.disabled = !!change;
     if (x.num) row.appendChild(node('span', 'task-num', `#${x.num}`));
     if (x.marks?.length) row.appendChild(node('span', 'task-marks', x.marks.join(' ')));
     if (x.tag) row.appendChild(node('span', 'task-tag', x.tag));
     row.appendChild(node('span', 'task-title', x.title));
+    row.append(...taskBadges(x, b, flat));
     if (change) row.appendChild(node('span', 'task-state', t('tasks.pending')));
     const line = node('div', 'task-line');
-    // ticking it off: the backend moves it to the top of the done ones itself, unticking back up; no job for the bot
-    const tick = /** @type {HTMLInputElement} */ (document.createElement('input'));
-    tick.type = 'checkbox';
-    tick.className = 'task-check';
-    tick.checked = x.checked;
-    tick.disabled = !!change;
-    tick.setAttribute('aria-label', t(x.checked ? 'tasks.reopen' : 'tasks.done'));
-    tick.addEventListener('change', () => {
-        // a focused field inside the list holds the rendering back (renderTodoPage)
-        tick.blur();
-        const b = bot(f.botId);
-        if (!b || !state.online.length) { tick.checked = x.checked; return; }
-        send({ type: 'task_tick', botId: f.botId, key: x.key, done: !x.checked }, responsibleMachine(b) || undefined);
-    });
-    line.append(tick, row);
-    if (!x.checked && !change) {
-        const running = !!f.work[x.key];
-        const go = button('', 'task-work' + (running ? ' running' : ''), () => workOn(f.botId, x.key));
-        go.title = t(running ? 'tasks.workOpen' : 'tasks.work');
-        go.setAttribute('aria-label', go.title);
-        go.innerHTML = running
-            ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>'
-            : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4l13 8-13 8z"/></svg>';
-        line.appendChild(go);
-    }
-    if (!change) {
-        const del = button('', 'task-delete', async () => {
-            if (!(await confirmDialog(t('tasks.deleteConfirm', { title: x.title }), { ok: t('tasks.delete') }))) return;
-            askBot(f.botId, { action: 'delete', key: x.key, title: x.title });
-        });
-        del.title = t('tasks.delete');
-        del.setAttribute('aria-label', del.title);
-        del.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>';
-        line.appendChild(del);
-    }
+    line.appendChild(row);
     li.appendChild(line);
-    if (!taskOpen.has(id)) return li;
-    const text = node('div', 'task-text content');
-    text.dataset.key = id;
-    text.innerHTML = taskTexts.has(id) ? md(taskTexts.get(id) || '') : '';
-    li.appendChild(text);
-    const others = f.blocks.filter((o) => o !== b && !o.done);
-    if (change || !others.length || x.checked) return li;
-    const actions = node('div', 'todo-actions');
-    const move = /** @type {HTMLSelectElement} */ (document.createElement('select'));
-    move.className = 'task-move';
-    move.setAttribute('aria-label', t('tasks.move'));
-    move.appendChild(new Option(t('tasks.move'), ''));
-    for (const o of others) move.appendChild(new Option(o.name || t('tasks.noBlock'), o.name));
-    move.addEventListener('change', () => {
-        if (!move.value) return;
-        const to = move.value;
-        move.blur();
-        askBot(f.botId, { action: 'move', key: x.key, title: x.title, block: to });
-    });
-    actions.appendChild(move);
-    li.appendChild(actions);
     return li;
+}
+
+/**
+ * The badges of a task: its priority (or, without one, its block's name) where no block names it, and its due date,
+ * red when it is over, orange within three days.
+ * @param {TaskItem} x @param {TaskBlock | undefined} b @param {boolean} [prio]
+ */
+export function taskBadges(x, b, prio = true) {
+    const out = [];
+    if (prio && x.prio) out.push(node('span', `task-badge prio p${x.prio}`, t(`board.prio${x.prio}`)));
+    else if (prio && b && b.name && !b.done) out.push(node('span', 'task-badge block', b.name));
+    if (x.due && !x.checked) {
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        const d = new Date(`${x.due}T00:00:00`);
+        const days = Math.round((d.getTime() - today.getTime()) / 86_400_000);
+        const text = days === 0 ? t('board.today') : days === 1 ? t('board.tomorrow')
+            : d.toLocaleDateString(locale(), { day: 'numeric', month: 'numeric', ...(d.getFullYear() !== today.getFullYear() ? { year: 'numeric' } : {}) });
+        const badge = node('span', 'task-badge due' + (days < 0 ? ' over' : days <= 3 ? ' soon' : ''), text);
+        badge.title = t(days < 0 ? 'board.overdue' : 'board.due', { date: d.toLocaleDateString(locale()) });
+        out.push(badge);
+    }
+    // the day it was ticked off ("✅ 2026-12-06"); after 14 days it moves to the tasks-done.md
+    if (x.checked && x.doneAt) {
+        const d = new Date(`${x.doneAt}T00:00:00`);
+        const badge = node('span', 'task-badge done-at', d.toLocaleDateString(locale(), { day: 'numeric', month: 'numeric', ...(d.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) }));
+        badge.title = t('board.doneOn', { date: d.toLocaleDateString(locale()) });
+        out.push(badge);
+    }
+    return out;
 }
 
 /** The alerts: a tap leads to the chat and the message (a point's alert to the chat with its card), and reads it. */
@@ -671,6 +699,20 @@ function noticeRow(x) {
     if (x.body) b.appendChild(node('div', 'notice-body', x.body));
     b.addEventListener('click', () => goTo(x));
     li.appendChild(b);
+    // a repo the machine could not simply pull: the bot brings it up to date, from a job the user sees before sending
+    if (x.kind === 'git' && x.repo && x.chatId && bot(x.chatId)) {
+        const merge = node('button', 'btn small notice-action', t('notify.gitMerge'));
+        /** @type {HTMLButtonElement} */ (merge).type = 'button';
+        merge.addEventListener('click', () => {
+            goTo(x);
+            const p = panes.find((y) => y.chatId === x.chatId);
+            if (!p) return;
+            p.el.text.value = t('notify.gitMergeText', { repo: x.repo });
+            p.el.text.dispatchEvent(new Event('input', { bubbles: true }));
+            p.el.text.focus();
+        });
+        li.appendChild(merge);
+    }
     return li;
 }
 
@@ -699,7 +741,7 @@ function goTo(x) {
 }
 
 /** What a task says and the way to answer it: its steps, its link, a short answer with "Done" and "Drop". @param {Todo} x */
-function todoBody(x) {
+export function todoBody(x) {
     const out = [];
     if (x.steps) {
         const steps = node('div', 'todo-steps content');
@@ -746,7 +788,7 @@ function todoBody(x) {
 }
 
 /** To the bot's machine, which wakes it; shown as answered at once, the backend's list follows. */
-function resolve(x, how, answer, hint) {
+export function resolve(x, how, answer, hint) {
     const b = bot(x.botId);
     const where = b ? responsibleMachine(b) : undefined;
     if (!state.online.length) {

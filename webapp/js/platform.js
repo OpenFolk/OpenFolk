@@ -84,6 +84,17 @@ export const desktopUpdates = (() => {
     };
 })();
 
+/**
+ * The names the computer the desktop app runs on may have at a relay (desktop/backend.js machineNames), best first;
+ * [] in the browser, the mobile apps and a desktop app without the bridge.
+ * @type {Promise<string[]>}
+ */
+export const desktopMachineNames = (() => {
+    const d = /** @type {any} */ (window).openfolkDesktop;
+    if (platformKind !== 'desktop' || !d || typeof d.machineNames !== 'function') return Promise.resolve([]);
+    return Promise.resolve(d.machineNames()).then((r) => (Array.isArray(r) ? r.filter((s) => typeof s === 'string') : []), () => []);
+})();
+
 /** Tells the desktop app the keys of the commands, for its menu "Go" (desktop/preload.js); nothing elsewhere. */
 export function desktopPageKeys(/** @type {Record<string, string[]>} */ map) {
     const d = /** @type {any} */ (window).openfolkDesktop;
@@ -310,6 +321,25 @@ export function socketUrl(path, base = relayAddress()) {
     const url = new URL(path, base);
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
     return url.href;
+}
+
+/** A device that types on a screen keyboard: no hover, a finger as pointer (phone, tablet). */
+const touchOnly = window.matchMedia('(hover: none) and (pointer: coarse)');
+
+/**
+ * The first field of a form or page that just opened: focused where there is a hardware keyboard, left alone on a
+ * phone or tablet, where the focus would push the screen keyboard over the form before anything was read. Prompts
+ * that exist only to be typed into (search, rename) focus as before.
+ * @param {HTMLElement | null | undefined} field
+ */
+export function focusFirst(field) {
+    if (!field) return;
+    if (touchOnly.matches) {
+        // a field focused before (the chat's input) would keep its keyboard open over the form
+        /** @type {HTMLElement | null} */ (document.activeElement)?.blur();
+        return;
+    }
+    field.focus();
 }
 
 /** An iPhone or iPad (iPadOS reports a Mac with a touch screen). */

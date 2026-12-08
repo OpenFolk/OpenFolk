@@ -127,7 +127,8 @@ export function planExport(bot: Bot, facts?: string[]): ExportPlan {
         },
         approval: bot.approval === 'never' ? 'risky' : bot.approval,
         knowledge: chosen.map((f) => ({ name: f.name, description: f.description.slice(0, 200) || f.name, type: f.type, file: `knowledge/${f.name}.md` })),
-        routines: loadRoutines().filter((r) => r.botId === bot.id).map((r) => ({ name: r.name.slice(0, 60), cron: r.cron, prompt: r.prompt, ...(r.model ? { model: r.model } : {}) })),
+        // a routine only a webhook starts has no schedule the package format could carry; its address is the user's
+        routines: loadRoutines().filter((r) => r.botId === bot.id && r.cron.trim()).map((r) => ({ name: r.name.slice(0, 60), cron: r.cron, prompt: r.prompt, ...(r.model ? { model: r.model } : {}) })),
         secrets: secretsOf(bot),
         skills: skillsIn(folder),
         mcp: mcpOf(folder),

@@ -61,9 +61,16 @@ export default async function ({ start, check }) {
     await h.wait(100);
     check('the tab shows the open decision', (await p.textContent('#tab-missions-badge')) === '1' && await p.isVisible('#tab-missions-badge'));
 
-    await p.click('[data-tab=missions]');
+    await p.click('[data-tab=settings]'); await p.click('#settings-missions-open');
     await h.wait(200);
     check('the tab opens the overview', await p.isVisible('#missions-page') && (await p.textContent('#git-title')) === 'Missions');
+    check('Mission Control lives in the settings: the entry counts the decision, the tab "Settings" stays marked', (await p.textContent('#settings-missions-badge')) === '1'
+        && await p.evaluate(() => document.querySelector('#tab-bar .tab.on')?.dataset.tab) === 'settings' && !(await p.$('#tab-bar [data-tab=missions]')));
+    await p.click('#git-back');
+    await h.wait(200);
+    check('back from the overview: the settings again', await p.evaluate(() => !document.getElementById('settings').hidden && document.getElementById('git-page').hidden));
+    await p.click('#settings-missions-open');
+    await h.wait(200);
     check('tiles: one active mission, one decision open', (await p.locator('.mission-tile').first().textContent()).startsWith('1') && (await p.locator('.mission-tile', { hasText: 'decisions open' }).textContent()).startsWith('1'));
     const card = p.locator('.mission-card[data-mission=m1]');
     check('the mission card: name, status, progress, open decision', (await card.textContent()).includes('Shop launch') && (await card.textContent()).includes('Waiting for approval')
@@ -146,9 +153,9 @@ export default async function ({ start, check }) {
     check('… leaving right after typing saves it', saves().at(-1).mission.description === 'Changed and left at once' && saves().length === before + 2);
     await p.click('.mission-card[data-mission=m1]');
     await h.wait(200);
-    await p.click('[data-tab=missions]');
+    await back();
     await h.wait(200);
-    check('the tab from the page of a mission: the overview, its tabs gone', await p.isVisible('.mission-card') && (await p.textContent('#git-title')) === 'Missions' && await p.isHidden('#missions-tabs'));
+    check('back from the page of a mission: the overview, its tabs gone', await p.isVisible('.mission-card') && (await p.textContent('#git-title')) === 'Missions' && await p.isHidden('#missions-tabs'));
     await p.click('.mission-card[data-mission=m1]');
     await h.wait(200);
     await back();
@@ -168,7 +175,7 @@ export default async function ({ start, check }) {
     await p.fill('.mission-form > label [data-field=name]', 'Trading paper');
     await p.click('[data-tab=bots]');
     await h.wait(200);
-    await p.click('[data-tab=missions]');
+    await p.click('[data-tab=settings]'); await p.click('#settings-missions-open');
     await h.wait(200);
     check('back on the tab: the builder with the proposal and the edit', (await p.textContent('#git-title')) === 'New mission'
         && (await p.inputValue('.mission-form > label [data-field=name]')) === 'Trading paper');
@@ -185,7 +192,7 @@ export default async function ({ start, check }) {
     await h.push({ type: 'settings', machine: 'desk', settings: { language: 'en', registrationProfile: { company: 'Flowdesk GmbH', city: 'Berlin' }, updatedAt: now } });
     await h.push({ type: 'missions', machine: 'desk', missions });
     await h.push({ type: 'vault', machine: 'desk', entries: [{ id: 'v1', name: 'ALPACA_KEY', note: 'paper', bots: [], missions: ['m1'], createdAt: now, updatedAt: now }, { id: 'v2', name: 'MAIL_PASSWORD', note: '', bots: [], createdAt: now, updatedAt: now }] });
-    await p.click('[data-tab=missions]');
+    await p.click('[data-tab=settings]'); await p.click('#settings-missions-open');
     await h.wait(300);
     check('after a reload: the begun mission waits in the overview', await p.isVisible('.mission-actions button:has-text("Continue the new mission")'));
     await p.click('.mission-actions button:has-text("Continue the new mission")');

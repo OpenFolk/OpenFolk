@@ -131,6 +131,8 @@ let desktop: Promise<boolean> | null = null;
 export function hasDesktop(): Promise<boolean> {
     desktop ??= new Promise((resolve) => {
         if (process.platform === 'darwin') return resolve(true);
+        // a virtual display (Xvfb in the server image) takes windows nobody sees
+        if (process.env.OPENFOLK_VIRTUAL_DISPLAY === '1') return resolve(false);
         if (process.platform !== 'win32') return resolve(Boolean(process.env.DISPLAY || process.env.WAYLAND_DISPLAY));
         // Session 0 has no desktop; tasklist names the session of a process ("Image","PID","Session","Session#",…)
         execFile('tasklist.exe', ['/FI', `PID eq ${process.pid}`, '/FO', 'CSV', '/NH'], { timeout: 10_000, windowsHide: true }, (_e, stdout) => {
@@ -176,6 +178,52 @@ export function runHandover(command: string, cwd: string, settle = SETTLE_MS): P
 
 export function handoverJobs(): string {
     return path.join(os.homedir(), '.openfolk', 'handover');
+}
+
+/** The desktop app touches this file while it watches the jobs (desktop/handover.js); older versions do not. */
+const ALIVE_FILE = 'desktop-app.alive';
+const ALIVE_MS = 30_000;
+
+/** Whether a desktop app in the user's session runs the jobs right now. */
+export function desktopAppAlive(dir = handoverJobs()): boolean {
+    try {
+        return Date.now() - fs.statSync(path.join(dir, ALIVE_FILE)).mtimeMs < ALIVE_MS;
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * Whether a desktop app runs the jobs: its sign of life, or (a version from before it, which runs them all the same)
+ * its process in a session with a desktop.
+ */
+export async function desktopAppRunning(): Promise<boolean> {
+    if (desktopAppAlive()) return true;
+    if (process.platform !== 'win32') return false;
+    return new Promise((resolve) => {
+        execFile('tasklist.exe', ['/FI', 'IMAGENAME eq OpenFolk.exe', '/FO', 'CSV', '/NH'], { timeout: 10_000, windowsHide: true }, (_e, stdout) => {
+            // "Image","PID","Session","Session#","Memory"
+            resolve([...String(stdout ?? '').matchAll(/^"[^"]*","\d+","[^"]*","(\d+)"/gm)].some((m) => m[1] !== '0'));
+        });
+    });
+}
+
+/**
+ * A bot's browser as a window in the user's session (bot-browser.ts `launch`): only for a Windows backend without a
+ * desktop while the desktop app runs; elsewhere the backend starts it itself. True once the desktop app started it.
+ */
+export async function launchOnDesktop(exe: string, args: string[]): Promise<boolean> {
+    if (process.platform !== 'win32' || await hasDesktop() || !(await desktopAppRunning())) return false;
+    const parts = [exe, ...args];
+    // cmd.exe reads these itself; paths of the data folder never hold them, else the backend starts the browser
+    if (parts.some((a) => /["%^&|<>!\r\n]/.test(a))) return false;
+    const command = `start "" ${parts.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(' ')}`;
+    try {
+        await handOverByJob(command, os.homedir(), 10_000);
+        return true;
+    } catch {
+        return false;
+    }
 }
 
 /** Leaves the command for the desktop app and waits for its answer. */

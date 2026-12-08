@@ -20,7 +20,7 @@ und die dir einen Chat auf Wunsch wieder an die IDE übergibt.
 
 Standardmäßig laufen die Bots über das **Claude Agent SDK** (Claude Code). Ein Bot oder ein einzelner
 Chat kann auch **OpenAI Codex** nutzen oder über das Agent Client Protocol (ACP) **Cursor**,
-**GitHub Copilot**, **Google Antigravity** oder **OpenCode**. Die Oberfläche gibt es auf **Englisch und Deutsch**; deutsche
+**GitHub Copilot**, **Google Antigravity**, **OpenCode** oder **Hermes Agent**. Die Oberfläche gibt es auf **Englisch und Deutsch**; deutsche
 Browser bekommen automatisch Deutsch, umstellen lässt es sich in den Einstellungen.
 
 Neben dem Browser (als PWA installierbar) gibt es Desktop-Apps für Windows, Linux und macOS (Electron,
@@ -42,7 +42,7 @@ Optional schränkt Tailscale die Verbindung des Backends weiter ein (`docs/tails
 > ein Mac braucht eine Anmeldung, und die automatische Anmeldung der Desktop-Sitzung gibt es nur unter Windows. Das
 > Relay läuft überall, wo Node 22 oder Docker läuft.
 
-**In zwei Minuten ausprobieren:** die Desktop-App installieren, auf der Startseite die Setupmethode „Ohne Setup“ wählen und „Rechner einrichten“:
+**In zwei Minuten ausprobieren:** die Desktop-App installieren, auf der Startseite eine Coding-Engine verbinden (zum Beispiel das Claude-Abo), „OpenFolk neu einrichten“ wählen und „Rechner einrichten“:
 
 | System | Download | Hinweis |
 | --- | --- | --- |
@@ -73,7 +73,8 @@ per QR-Code. Alles Weitere steht unter [Loslegen](#loslegen).
   gesetzt ist, und bietet zuletzt ein Profilbild an. Alles Weitere steht in seinen Einstellungen (der Stift auf seiner
   Seite): Bild, Fachgebiet, Modell, Freigabe-Stufe, Ton, Bereich der Liste, wem er Aufträge geben darf, und die Stimme,
   die seine Antworten vorliest (ohne Wahl passend zum Namen): männlich oder weiblich und eine eigene Stimme des gerade
-  lesenden Anbieters (13 von OpenAI, 30 von Gemini, Piper je Sprache) mit „Anhören“. „KI-Avatar“ öffnet dort ein Set
+  lesenden Anbieters (13 von OpenAI, 30 von Gemini, 19 von ElevenLabs, Inworld und Piper je
+  Sprache) mit „Anhören“. „KI-Avatar“ öffnet dort ein Set
   fertiger Porträts (gezeichnet, in `webapp/avatars/`), das Bildmodell steht darin als letzter Eintrag; „Vorschlag“
   schlägt Namen (Vorname mit Aufgabenfeld in einem eigenen Feld), Rolle oder ein Profilbild vor; mit einem Gemini- oder
   OpenAI-Schlüssel in den Einstellungen ist der Avatar ein generiertes Foto, sonst ein Porträt aus den Teilen eines Baukastens (`local/src/avatar-kit.ts`; das Modell wählt nur die Teile, nichts wird frei gezeichnet).
@@ -106,13 +107,20 @@ per QR-Code. Alles Weitere steht unter [Loslegen](#loslegen).
   zwei Minuten), bleibt das Handy still: keine Antworten, Routine-Ergebnisse oder Nachrichten, und Freigaben, Rückfragen
   und Übergaben erst nach drei Minuten, wenn bis dahin niemand den Chat geöffnet oder geantwortet hat; „Rechner wach“
   und Limits kommen wie immer. „Auf diesem Gerät immer benachrichtigen“ in den Benachrichtigungen des Handys schaltet
-  das für dieses Handy ab. Jede Benachrichtigung landet außerdem auf der Seite „Meldungen“ hinter der Glocke in der
-  Tab-Leiste, ob ein Gerät sie bekam oder nicht: die ungelesenen der letzten Woche, ihre Zahl als Badge der Glocke;
-  der Push eines Tasks ist eine davon und führt zu seinem Chat. Das
-  Listen-Icon im Chat-Kopf zeigt nur die offenen Punkte des Bots dieses Chats und darunter die `tasks.md` seines
-  Ordners in ihren Blöcken; eine neue Aufgabe, „Erledigt“ oder Verschieben geht als Auftrag an den Bot (Chat
+  das für dieses Handy ab. Jede Benachrichtigung, die zu keinem Chat gehört (Freigabe einer Mission, Rechner wach, Limit),
+  landet außerdem im Block „Meldungen“ oben im Tab „Status“, ob ein Gerät sie bekam oder nicht: die ungelesenen der
+  letzten Woche, ihre Zahl im Badge des Tabs. Was ein
+  Bot von dir braucht (ask_user), ist eine Aufgabe mit `@du` (auf Englisch `@you`) in der `tasks.md` seines Ordners,
+  vom Backend mit einem versteckten Kommentar `<!-- todo:… -->` eingetragen; Abhaken oder Antworten auf ihrer Karte
+  weckt den Bot mit der Antwort, die alte Liste `todos.json` zieht einmalig in die Dateien um. Das Listen-Icon im
+  Chat-Kopf zeigt die `tasks.md` des Bots dieses Chats in ihren Blöcken; eine neue Aufgabe, eine Fälligkeit oder Verschieben geht als Auftrag an den Bot (Chat
   „Aufgaben“), der es im Format der Datei einträgt; der Knopf hinter einer Aufgabe übergibt sie dem Bot zur Umsetzung
-  in einem neuen Chat.
+  in einem neuen Chat, und die Aufgabe wird abgehakt, wenn dieser Chat ohne offene Punkte für dich endet
+  (Einstellungen → „Aufgabe abhaken …“). Der Tab „Tasks“ zeigt die `tasks.md` aller Bots als Board (Offen, In Arbeit,
+  Prüfen, Erledigt) oder als Liste, mit Nummer, Priorität und Fälligkeit (`📅 2026-12-20`) jeder Aufgabe, sortiert
+  nach Priorität, Fälligkeit oder wie die Datei; was auf dich wartet, steht in Prüfen. Eine angefangene, nicht fertige
+  Aufgabe steht als `- [/]` in der Datei (gelesen wird auch `- [~]`) und im Board unter In Arbeit, ohne eigenen Chat;
+  eine Karte dorthin ziehen markiert sie so.
   Einen Chat öffnen liest seine Mitteilungen; eine Art auf „aus“ erzeugt keine. Browser
   bekommen Web Push (Ende-zu-Ende-verschlüsselt), die Mobile-Apps APNs bzw. FCM; dort sehen Apple und Google den
   Inhalt, deshalb zeigt eine App-Benachrichtigung standardmäßig nur den Titel (einstellbar in den Einstellungen).
@@ -126,6 +134,13 @@ per QR-Code. Alles Weitere steht unter [Loslegen](#loslegen).
   Läufe mit Beginn, Dauer, Status und Fehlergrund, „Im Chat zeigen“ springt zur Antwort. Der Verlauf reist mit auf die
   anderen Rechner. „Im Chat ändern“ beginnt eine Bitte im Eingabefeld; der Bot ändert oder legt seine eigenen Routinen
   selbst an (`set_routine`, mit einer Zeile im Chat), nie die eines anderen Bots.
+- **Webhooks:** Eine Routine kann auch von außen starten: Im Editor eingeschaltet, bekommt sie eine Adresse
+  `<relay>/hook/<token>` zum Kopieren, und ein POST dorthin (GitHub, Forgejo, n8n, ein Skript) startet sie, mit oder
+  ohne Zeitplan. Standardmäßig erfährt der Bot nur, dass der Webhook aufgerufen wurde, und holt sich die Einzelheiten
+  selbst; mit „Inhalt weitergeben“ bekommt er den Aufruf (Ereignis, Inhalt), den das Relay dann beim Durchreichen
+  sieht. Aufrufe lassen sich nur signiert annehmen (GitHub, Forgejo, Gitea, GitLab, mit dem Schlüssel der Routine);
+  Aufrufe während eines Laufs oder innerhalb einer Minute nach dem letzten starten zusammen einen Lauf. Von außen
+  erreichbar ist die Adresse nur mit einem Relay auf einem Server.
 - **Slash-Commands:** Im Chat eines Bots mit Claude listet „/“ am Anfang der Nachricht die Commands von Claude Code für
   den Ordner des Bots: eigene (`~/.claude/commands`, Skills), die des Projekts (`.claude/commands`), von Plugins und
   einige eingebaute wie `/compact` und `/context`. Claude Code führt sie aus wie im Terminal. Eine Nachricht, die mit
@@ -153,7 +168,7 @@ per QR-Code. Alles Weitere steht unter [Loslegen](#loslegen).
   auf wen der Chat seit wann wartet, mit „Nicht mehr warten“ und „Auftrag abbrechen“. Offene Aufträge überstehen einen
   Neustart, Schleifen werden abgelehnt. Welche Bots einer erreicht, steht in seinen Einstellungen unter „Kann Aufträge
   geben an“ (alle, ausgewählte oder keinen, jeweils mit allen ihren Chats).
-- **Missionen:** Der Tab „Missionen“ (Mission Control) gibt einem Team aus Bots ein langfristiges Ziel, das es
+- **Missionen:** Mission Control (Einstellungen › Missionen) gibt einem Team aus Bots ein langfristiges Ziel, das es
   selbstständig verfolgt. Der Builder macht aus einem Ziel in eigenen Worten einen Vorschlag (Erfolgs- und
   Abbruchkriterien, Team mit Porträts und einem Supervisor, Meilensteine, Risiken, Autonomie, Freigaberegeln, Budget,
   Leitplanken, Zeitplan), den du bearbeitest, bevor etwas angelegt wird. Der Supervisor führt die Mission in Zyklen, je
@@ -209,9 +224,12 @@ per QR-Code. Alles Weitere steht unter [Loslegen](#loslegen).
   erzeugt eines mit `make_avatar` wie „KI-Avatar“ im Editor (Foto mit dem Schlüssel des Bildmodells, sonst gezeichnet);
   sein Chat sagt es, der Editor setzt ein anderes zurück.
 - **Wissen:** Bots sammeln Fakten mit `remember_fact` und verwandten Werkzeugen, je Bot, Ordner, Gruppe oder für alle.
-  Die Fakten eines Ordners liegen im Ordner selbst, je eine Markdown-Datei unter `.openfolk/knowledge/` mit einer
-  `INDEX.md`: Jede Engine und jedes Werkzeug kann sie lesen, und Git trägt sie zwischen Rechnern; ob sie committet
-  werden, entscheidest du.
+  Die Fakten eines Ordners liegen im Ordner selbst, je eine Markdown-Datei unter `knowledge/` mit einer
+  `INDEX.md`, auf die die `AGENTS.md` des Ordners verweist: Jede Engine und jedes Werkzeug kann sie lesen, und Git trägt sie zwischen Rechnern; ob sie committet
+  werden, entscheidest du. Das Wissen für alle kann ebenso liegen: Mit einem „Ordner für das Wissen aller Bots“ in
+  den Einstellungen des Rechners (Hauptkonto) steht es im `knowledge/` dieses Ordners, geteilt mit den Bots, die direkt
+  dort arbeiten, und die Rechner gleichen es weiter ab, Bots anderswo behalten es. Fakten verweisen mit `[[name]]` aufeinander; der Reiter „Wissen“ im Chat-Menü durchsucht
+  sie, zeigt die Verweise in beide Richtungen und wie oft und wann jeder Fakt gelesen wurde.
   Mit `search_history` und `read_history` durchsuchen sie außerdem den Verlauf aller Chats auf ihrem Rechner (ohne
   Werkzeugausgaben) und beantworten so Fragen nach früheren Entscheidungen. Weiteres Wissen (Wiki, Notion,
   Confluence) kommt über die MCP-Server, die du anbindest.
@@ -255,6 +273,14 @@ per QR-Code. Alles Weitere steht unter [Loslegen](#loslegen).
   Rechner aus: PowerShell unter Windows, sonst die Shell, ein Befehl nach dem anderen ohne Eingabe dorthin, die Ausgabe
   läuft mit, Tresorwerte geschwärzt; ein `cd` gilt für den nächsten Befehl. Gespeicherte Befehle stehen als Chips über
   dem Feld, auf allen Geräten des Kontos.
+  Sein Reiter „Browser“ (nur Admins) zeigt den eigenen Browser des Bots live von seinem Rechner, zum Klicken und
+  Tippen: eine Anmeldung, die der Bot nicht kann (Passwort, Code aus einer App, Captcha), auch vom Handy, mit einem
+  Feld unter dem Bild für die Handy-Tastatur. Jeder Bot hat dort einen eigenen Browser (Chrome, Edge oder Chromium) mit
+  eigenem Profil, seine Anmeldungen bleiben also; das Playwright-Werkzeug eines Claude-Bots arbeitet im selben
+  Browser. Ein Schalter in den Einstellungen des Rechners schaltet es ab. Braucht ein Claude-Bot dich dort, schreibt er
+  den Link „Browser öffnen“, und eine Freigabe-Karte seines Browser-Werkzeugs hat „Browser ansehen“: Beides öffnet den
+  Reiter auf seinem Browser. Ein leerer Browser zeigt die Website des Bot-Ordners (einen daraus gestarteten
+  Dev-Server, eine gebaute Seite oder die Adresse unter „Website im Browser“); der Knopf „Website“ holt sie zurück.
 - **Befehlspalette und Tastenkürzel:** Strg+K (Cmd+K am Mac) öffnet eine Palette über alles: Bots, Gruppen, Personen,
   Chats, Routinen, die Abschnitte der Einstellungen und Aktionen (neuer Bot, neue Gruppe, Einstellungen,
   Status, ausgeschalteten Rechner wecken), dazu die Nachrichten der letzten vier Wochen („Ältere durchsuchen“ geht
@@ -274,10 +300,14 @@ per QR-Code. Alles Weitere steht unter [Loslegen](#loslegen).
   braucht Zugangsdaten, die das Backend ohne Terminal erreicht (siehe „Git-Zugang“ unter Dauerbetrieb). Läuft das
   Backend mit altem Code, bietet es einen Neustart an, der wartet, bis kein Bot mehr arbeitet; solange er wartet, nennt
   der Hinweis, worauf, und „Jetzt neu starten“ startet nach einer Rückfrage sofort neu und bricht laufende Aufträge ab.
-- **Repos bleiben aktuell:** Beim Start, nach dem Aufwachen, alle 15 Minuten und nach einem Push aus der App auf
-  einem anderen Rechner holt das Backend die Repos seiner Bots und spult saubere vor (nie Merge, Rebase oder Reset,
-  nicht während ein Bot darin arbeitet). Was nicht geht, steht mit Grund unter „Offene Änderungen“. Ein Schalter in den
-  Einstellungen schaltet es ab.
+- **Repos bleiben aktuell:** Beim Start, nach dem Aufwachen, alle 15 Minuten, nach einem Push aus der App auf
+  einem anderen Rechner und vor einem Auftrag eines Bots (höchstens alle drei Minuten) holt das Backend die Repos
+  seiner Bots und spult sie vor. Offene Änderungen stören nicht, solange die neuen Commits andere Dateien betreffen;
+  eigene Commits oder Änderungen an denselben Dateien schon. Nie Merge, Rebase oder Reset, nicht während ein Bot darin
+  arbeitet. Was nicht geht, steht mit Grund unter „Offene Änderungen“ und einmal als Meldung im Tab „Status“ mit „Bot
+  soll es zusammenführen“: Das legt den Auftrag in den Chat des Bots, abschicken tust du ihn. Mit „Webhook für Pushes“
+  in den Einstellungen melden GitHub, Forgejo oder GitLab einen Push sofort. Ein Schalter in den Einstellungen schaltet
+  alles ab.
 - **Arbeitsstand beim Rechnerwechsel:** Liegt Arbeit noch nicht auf dem Git-Server (nicht committete Änderungen, neue
   Dateien, nicht gepushte Commits), nimmt der Umzug sie mit. Sie geht verschlüsselt über das Relay,
   ohne Push; der neue Rechner spielt ein, was sauber passt, und legt den Rest unter `.git/openfolk-work/` im Repo ab.
@@ -285,7 +315,7 @@ per QR-Code. Alles Weitere steht unter [Loslegen](#loslegen).
   Chat-Menü im Panel „Chats“ ganz unten die seines Ordners (mit „Alle und Übergabe“ zu ihrer Seite), über „Sessions am Rechner“ im „+“-Menü die aller Ordner jedes wachen Rechners,
   neueste zuerst („Hier weitermachen“ nimmt dort den Bot, in dessen Ordner die Session liegt). Codex-Threads aus der
   VS-Code-Erweiterung und der CLI stehen mit darin; weitergemacht wird mit Codex, und das braucht die ChatGPT-Anmeldung.
-  Für Cursor, Copilot, Antigravity und OpenCode gibt es keine lesbare Liste ihrer Sessions.
+  Für Cursor, Copilot, Antigravity, OpenCode und Hermes gibt es keine lesbare Liste ihrer Sessions.
   „Diesen Chat in der IDE öffnen“ und „… im Terminal öffnen“ über der Liste übergeben die Session eines Chats an seinen
   Rechner: an eine IDE mit der Claude-Code-Erweiterung (standardmäßig VS Code; Cursor, Windsurf, VS Code Insiders oder
   VSCodium in den Einstellungen des Rechners gewählt, der Knopf nennt sie dann) oder an ein Terminal mit `claude --resume`;
@@ -304,9 +334,9 @@ per QR-Code. Alles Weitere steht unter [Loslegen](#loslegen).
   der Ordner außerhalb der freigegebenen Ordner liegt, fragt die App nach Ordner und Repository.
 - **Einstellungen:** Sprache, Darstellung, Benachrichtigungen, Geräte und Sicherheit; je Gerät, ob das Mikrofon Sprachnachrichten
   sendet (Standard) oder ins Eingabefeld diktiert und ob die Antwort auf eine Sprachnachricht von selbst vorgelesen wird, sobald sie fertig ist (Standard: an). Für alle Rechner: die
-  KI-Dienste (API-Schlüssel von OpenAI und Google Gemini als Liste), der Tresor (Zugangsdaten für die Arbeit der Bots, siehe „Sicherheit“), das Bildmodell für Profilbilder, wie der Sprachdialog läuft (in der App oder über OpenAI Realtime), die Stimme zum
+  KI-Dienste (API-Schlüssel von OpenAI, Google Gemini, ElevenLabs und Inworld als Liste; die letzten beiden nur zum Vorlesen), der Tresor (Zugangsdaten für die Arbeit der Bots, siehe „Sicherheit“), das Bildmodell für Profilbilder, wie der Sprachdialog läuft (in der App oder über OpenAI Realtime), die Stimme zum
   Vorlesen von Antworten (mit einem dieser Schlüssel eine Stimme
-  von OpenAI oder Gemini, sonst der Rechner des Bots, wenn dort Sprachnachrichten eingerichtet sind, sonst die des
+  von OpenAI, Gemini, ElevenLabs oder Inworld in dieser Reihenfolge, sonst der Rechner des Bots, wenn dort Sprachnachrichten eingerichtet sind, sonst die des
   Geräts; bei einer Cloud-Stimme geht der Text an diesen Anbieter), Sprache der Sprachnachrichten,
   was App-Benachrichtigungen zeigen, Repos aktuell halten und der Erklärmodus (Standard aus: eingeschaltet sagt jeder
   Bot vor einer Änderung in zwei, drei Sätzen in Alltagssprache, was er vorhat und warum, danach, was anders ist und
@@ -327,7 +357,9 @@ per QR-Code. Alles Weitere steht unter [Loslegen](#loslegen).
   der API-Key-Modus die sichere Wahl.
 - Optional: Codex, Cursor, Copilot oder Antigravity mit eigenem Login (siehe englisches README). OpenCode läuft ohne
   Login mit Gratis-Modellen; deren Anbieter dürfen die Daten fürs Training nutzen. API-Keys aus der Umgebung bekommt
-  OpenCode nie.
+  OpenCode nie. Hermes Agent ist ein Python-Programm (`uv tool install "hermes-agent[acp,mcp]"`, danach `hermes setup`
+  für Anbieter, Modell und Schlüssel); OpenFolk gibt ihm keine Schlüssel, stellt seine Freigaben fest auf „manuell“ und
+  lässt sein Gedächtnis und die Skills, die er selbst anlegt, in `~/.hermes`.
 - Jeder Anbieter meldet sich entweder über sein Abo oder mit einem Schlüssel an, der in den Einstellungen des Rechners
   unter „KI-Anbieter“ hinterlegt ist (OpenAI-API-Schlüssel für Codex, Cursor-API-Schlüssel, GitHub-Token mit
   Copilot-Zugriff, Gemini-API-Schlüssel für Antigravity). Schlüssel aus der Umgebung bekommt keine Engine. Dort
@@ -379,9 +411,18 @@ Terminal, nie in einer Logdatei; als Dienst oder Container gestartet nennt es st
 
 | Du willst | Weg |
 | --- | --- |
-| ausprobieren oder nur an diesem Rechner arbeiten | die Desktop-App („Ohne Setup“) oder `npm start` |
+| ausprobieren oder nur an diesem Rechner arbeiten | die Desktop-App („OpenFolk neu einrichten“) oder `npm start` |
 | Handy von überall, Push, schlafende Rechner wecken | eigenes Relay auf einem Server, Backend auf dem PC |
+| dasselbe ohne eigenen Server | „Relay buchen“ in der Desktop-App: ein eigenes Relay bei openfolk.app, 9 € im Monat |
 | Bots, die laufen, während die PCs aus sind | Relay und Backend zusammen auf einem Server (`docker-compose.server.yml`) |
+
+**Relay buchen** ist der einzige bezahlte Teil, ein Angebot der Flowdesk GmbH (nur mit Rechnungsanschrift in der EU):
+in der Desktop-App unter Einstellungen › Geräte und Sicherheit › „Relay buchen“. Die Bezahlseite öffnet sich im
+Browser; nach der Zahlung übernimmt das Backend ein eigenes Relay unter `<name>.relay.openfolk.app` und zieht selbst
+um, die App zeigt den QR-Code fürs Handy. Das Relay läuft mit demselben Open-Source-Image wie jedes andere und sieht
+nur das Routing. „Abo verwalten“ und „Kündigen“ stehen an derselben Stelle, „Zurück zum eingebauten Relay“ geht
+jederzeit. Wer OpenFolk selbst baut oder weitergibt, schaltet das Angebot mit `RELAY_SHOP_URL=off` ab oder richtet es
+auf einen eigenen Shop.
 
 Weitere Rechner brauchen ein gemeinsames Relay. Am einfachsten in der App: Einstellungen, Rechner, „Rechner
 hinzufügen“, dann auf dem neuen Rechner den Link in der Desktop-App einfügen („Diesen Rechner an meinen Server
@@ -426,7 +467,7 @@ mit einem Volume; es speichert keine Nachrichten und sieht keine Zugangsdaten.
 3. **Relay übernehmen** von dem Rechner, auf dem dein Backend schon läuft. Desktop-App: Einstellungen → „Geräte und
    Sicherheit“ → „Auf ein Relay auf einem Server umziehen“, Adresse und Code eingeben; das Backend zieht ohne Neustart
    um, die Seite folgt und ist dort angemeldet. Quellcode: `npm run claim -- https://relay.example.com <Code>` und dann
-   `npm run restart`. Nicht die Setupmethode „URL und Passwort“ auf der Startseite der
+   `npm run restart`. Nicht den Weg „Eigener Relay-Server“ auf der Startseite der
    Desktop-App wählen: Das startet auf diesem Rechner kein Backend mehr, die Bots gehen offline.
 4. **Handy koppeln:** Einstellungen → „Geräte und Sicherheit“ → „Weiteres Gerät koppeln“, den QR-Code mit dem Handy
    scannen (Link einmalig, 15 Minuten). Im Browser die Adresse des Relays öffnen und als App zum Home-Bildschirm
@@ -455,11 +496,15 @@ Repo mit Build-Pack *Docker Compose* einbinden. Details in `docs/running.md` (en
 `APP_URL` (die öffentliche HTTPS-Adresse des Relays) und `RELAY_SETUP_CODE` (beliebige 10 oder mehr Buchstaben und
 Ziffern, etwa `openssl rand -hex 8`) setzen; das Backend beansprucht das Relay damit beim ersten Verbinden selbst.
 Das erste Gerät braucht kein Terminal: Das Backend schreibt bei jedem Start einen Code in sein Log
-(`docker compose -f docker-compose.server.yml logs local`), und die Anmeldeseite bietet die Setupmethode „Geräte-Anmeldecode aus dem Backend-Log“ an,
+(`docker compose -f docker-compose.server.yml logs local`), und die Anmeldeseite bietet den Weg „Geräte-Anmeldecode aus dem Backend-Log“ an,
 solange der Hauptzugang kein Gerät hat. Das Relay sieht den Code nie. Wer den Code vorher weitergeben will (etwa an
 jemanden, der nur ein Handy hat), setzt ihn selbst als `FIRST_DEVICE_CODE` (mindestens 16 Buchstaben und Ziffern);
 dann bleibt er aus dem Log. Jeder Code gilt nur für das erste Gerät. Claude meldet sich mit einem
-Anthropic-API-Schlüssel direkt in der Anmeldung der Startansicht an, oder mit Abo über
+Anthropic-API-Schlüssel direkt in der Anmeldung der Startansicht an, oder mit Abo vom Handy aus: „Bei Claude anmelden“
+in den ersten Schritten öffnet die Anmeldung von Anthropic in einem Browser auf dem Server (Chromium auf einem
+virtuellen Bildschirm, im Image enthalten; `--build-arg BROWSER=0` lässt ihn weg), den die App als Browser-Ansicht
+zeigt. Die CLI nimmt die Antwort selbst entgegen, OpenFolk sieht weder Code noch Token, und das Profil des Browsers wird
+danach verworfen. Im Terminal geht es weiter mit
 `docker compose -f docker-compose.server.yml exec -u node local claude`; `… exec -u node local npm run pair` liefert
 weiterhin einen Pairing-Link. In Coolify stattdessen `docker-compose.coolify.yml` nehmen (fertige Images, kein
 Host-Port, den Setup-Code erzeugt Coolify): dem Dienst `relay` die Domain mit Port 8787 geben und `APP_URL` auf
@@ -487,7 +532,7 @@ neben der Compose-Datei; dort ist `/work` der freigegebene Ordner und `WORK_DIR`
 Backend nennt die Ordner beim Start in seinem Log. Nach einer Änderung das Backend neu starten. Der **Standardordner für neue Bots**
 in den Einstellungen des Rechners (dort stehen auch die freigegebenen Ordner) muss in einem freigegebenen Ordner liegen; dorthin ziehen umziehende Bots, und dorthin
 klont der Bot-Editor Repositorys. Leer gelassen ist es der erste freigegebene Ordner. Eine neue Installation ohne
-`ALLOWED_ROOTS` setzt ihn beim ersten Start auf `OpenFolk` im Benutzerordner. In der Desktop-App, die das Backend selbst
+`ALLOWED_ROOTS` setzt ihn beim ersten Start auf `openfolk` im Benutzerordner (ein schon vorhandenes `OpenFolk` bleibt). In der Desktop-App, die das Backend selbst
 startet, hat die Ablehnung im Bot-Editor einen Button „Diesen Ordner freigeben“: Die App fragt nach, trägt den Ordner
 ein und startet das Backend neu, danach speichert der Editor von selbst.
 
@@ -589,7 +634,7 @@ eingerichtet hat, besitzt das Hauptkonto; solange es kein zweites gibt, ändert 
   Relay; weitere Relays merkt er sich dort als Links.
 - **KI-Anmeldungen je Konto:** Das Hauptkonto nutzt `~/.claude` und `~/.codex` des Rechners. Jedes andere Konto meldet
   sich je Rechner einmal in einem eigenen Ordner an: Codex mit einem Code aus der Einrichtungs-Checkliste, Claude mit
-  dem Befehl, den die Checkliste zeigt (`CLAUDE_CONFIG_DIR=… claude`). Copilot, Cursor, Antigravity und OpenCode laufen nur für
+  dem Befehl, den die Checkliste zeigt (`CLAUDE_CONFIG_DIR=… claude`). Copilot, Cursor, Antigravity, OpenCode und Hermes laufen nur für
   das Hauptkonto, weil sie eine zweite Anmeldung nicht getrennt halten, und der API-Schlüssel eines Rechners gilt
   nur für das Hauptkonto.
 - **Was beim Besitzer bleibt:** die Einstellungen eines Rechners, Rechner herunterfahren und neu starten, die automatische Anmeldung und die
@@ -669,7 +714,8 @@ Was der Betreiber des Relays kann und was nicht, mit Ende-zu-Ende-Verschlüsselu
   Jeder Eintrag hat einen Namen wie eine Umgebungsvariable, eine Notiz, einen Wert und die Bots, die ihn nutzen dürfen
   (alle oder angehakte). Ein Bot bekommt seine Einträge als Umgebungsvariablen seines Engine-Prozesses und jedes
   Befehls, den er ausführt, und sein Systemprompt nennt sie; er schreibt also `curl -H "Authorization: Bearer
-  $HETZNER_API_TOKEN"`, ohne den Wert je zu sehen. Ein Wert ist in der App write-only (ersetzen oder löschen, nie
+  $HETZNER_API_TOKEN"`, ohne den Wert je zu sehen. Fehlt einem Bot ein Zugang, bereitet er den Eintrag selbst ohne Wert
+  vor (`vault_add`): Der Tresor zeigt ihn mit „Wert fehlt“, du trägst nur noch den Wert ein. Ein Wert ist in der App write-only (ersetzen oder löschen, nie
   anzeigen) und wird als `[vault:NAME]` aus allem geschwärzt, was ein Bot sagt, aus seinen Werkzeugaufrufen und
   -ergebnissen, Freigabekarten und dem Verlauf. Auf der Platte ist der Tresor mit einem Schlüssel des Rechners
   verschlüsselt (`local/data/vault-key`); zu den anderen Rechnern reist er nur in der verschlüsselten Synchronisation,

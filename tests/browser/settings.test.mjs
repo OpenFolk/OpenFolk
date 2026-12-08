@@ -99,20 +99,37 @@ export default async function ({ start, check }) {
     await p.click('#settings-ai-add');
     check('add: the form opens in the settings dialog, with its own buttons', await p.isVisible('#settings-dialog') && await p.isHidden('#settings-dialog-actions')
         && await p.evaluate(() => document.getElementById('settings-ai-form').parentElement.id === 'settings-dialog-body'));
-    check('add: the form offers only the provider without a key', (await p.inputValue('#settings-ai-provider')) === 'openai'
-        && await p.evaluate(() => [...document.querySelectorAll('#settings-ai-provider option')].filter((o) => !o.hidden).map((o) => o.value).join() === 'openai'));
+    check('add: the form offers only the providers without a key, the first preselected', (await p.inputValue('#settings-ai-provider')) === 'openai'
+        && await p.evaluate(() => [...document.querySelectorAll('#settings-ai-provider option')].filter((o) => !o.hidden).map((o) => o.value).join() === 'openai,elevenlabs,inworld'));
     await p.fill('#settings-ai-key', 'sk-new');
     await p.click('#settings-ai-save');
     await h.wait(100);
     const key = h.sent.find((f) => f.type === 'settings_save' && f.apiKeys);
     check('a new key is sent, the form closes', key && key.apiKeys.openai === 'sk-new' && await p.evaluate(() => document.getElementById('settings-ai-form').hidden), key);
-    await h.push({ type: 'settings', machine: 'desk', settings: { language: 'en', avatarModel: 'gpt-image-1', gitAutoPull: false, apiKeys: { gemini: true, openai: true }, updatedAt: '2026-10-18T10:01:00Z' } });
+    await h.push({ type: 'settings', machine: 'desk', settings: { language: 'en', avatarModel: 'gpt-image-1', gitAutoPull: false, apiKeys: { gemini: true, openai: true, elevenlabs: true, inworld: true }, updatedAt: '2026-10-18T10:01:00Z' } });
     await h.wait(100);
     const both = await p.evaluate(() => ({
         services: [...document.querySelectorAll('#settings-ai-list li[data-provider]')].map((li) => li.dataset.provider + ': ' + li.querySelector('span').textContent),
         addable: !document.getElementById('settings-ai-add-row').hidden,
     }));
-    check('both stored: listed with their uses, nothing left to add', both.services.join('|') === 'openai: Key stored · profile pictures, reading aloud|gemini: Key stored · not used right now' && !both.addable, both);
+    check('all stored: listed with their uses, nothing left to add', both.services.join('|') === 'openai: Key stored · profile pictures, reading aloud|gemini: Key stored · not used right now'
+        + '|elevenlabs: Key stored · not used right now|inworld: Key stored · not used right now' && !both.addable, both);
+
+    // the webhook for pushes (wish of the user, 2026-12-07): only while the repos are kept up to date, made by one machine
+    check('webhook for pushes: none while the repos are not kept up to date', !(await p.isVisible('#settings-git-hook')));
+    await h.push({ type: 'settings', machine: 'desk', settings: { language: 'en', gitAutoPull: true, apiKeys: {}, updatedAt: '2026-10-18T10:02:00Z' } });
+    await h.wait(100);
+    await p.click('#settings-git-hook button');
+    await h.wait(100);
+    const made = h.sent.filter((f) => f.type === 'git_hook');
+    check('… "Create an address" asks one machine for it', made.length === 1 && made.at(0)?.action === 'create', made);
+    const url = 'https://bot.example.org/hook/abcdefghijklmnopqrstuvwxyz';
+    await h.push({ type: 'settings', machine: 'desk', settings: { language: 'en', gitAutoPull: true, gitHook: 'abcdefghijklmnopqrstuvwxyz', gitHookUrl: url, apiKeys: {}, updatedAt: '2026-10-18T10:02:30Z' } });
+    await h.wait(100);
+    check('… its address to copy, with the hint', (await p.inputValue('#settings-git-hook .pair-url input')) === url && ((await p.textContent('#settings-git-hook .hint')) || '').includes('push events'));
+    await p.click('#settings-git-hook button.danger');
+    await h.wait(100);
+    check('… "Remove" asks for none', h.sent.findLast((f) => f.type === 'git_hook')?.action === 'remove');
 
     // settings of one machine: only once its backend reported them, changes only to that machine
     const form = () => p.evaluate(() => [...document.querySelectorAll('#settings-machines li')].map((li) => [li.querySelector('strong').textContent.toLowerCase(), Boolean(li.querySelector('details'))]));
@@ -254,6 +271,21 @@ export default async function ({ start, check }) {
     const picked = h.sent.findLast((f) => f.type === 'machine_settings_save' && f.settings && 'botFolder' in f.settings);
     check('the chosen folder is the new default folder', picked?.machine === 'desk' && picked.settings.botFolder === 'E:/more' && await p.isHidden('#folder-picker'), picked);
 
+    // The folder for the knowledge of all bots: none from that older backend; empty = the data folder; a change goes to that machine
+    check('older backend: no knowledge folder', (await p.locator('#settings-machines .settings-knowledge-folder').count()) === 0);
+    await h.push({ type: 'machine_settings', machine: 'desk', anthropicKey: false, gitPushToken: true, shutdownMethod: 'script', roots: ['D:/work'],
+        offers: { shutdown: true, ide: true, terminal: false, voice: true },
+        settings: { claudeAuth: 'subscription', shutdown: false, shutdownDelaySeconds: 60, afterWake: 'ifIdle', afterWakeSeconds: 300, afterWakeWaitMinutes: 60, idleMinutes: 15,
+            handoverIde: true, handoverTerminal: true, voiceModel: '', voiceDevice: 'auto', voicePreload: true, gitPushUser: '', gitPushHost: '', botFolder: '', knowledgeFolder: '' } });
+    await h.wait(100);
+    const kInput = p.locator('#settings-machines .settings-knowledge-folder input');
+    check('knowledge folder: empty, the data folder named as placeholder', (await kInput.inputValue()) === '' && (await kInput.getAttribute('placeholder')) === 'Data folder of OpenFolk');
+    await kInput.fill('D:/work');
+    await kInput.dispatchEvent('change');
+    await h.wait(50);
+    const kSaved = h.sent.findLast((f) => f.type === 'machine_settings_save' && f.settings && 'knowledgeFolder' in f.settings);
+    check('knowledge folder goes to that machine', kSaved?.machine === 'desk' && kSaved.settings.knowledgeFolder === 'D:/work', kSaved);
+
     // The setup loads the speech model as a step of its own, with its size
     await h.push({ type: 'machine_settings', machine: 'desk', anthropicKey: false, gitPushToken: true, shutdownMethod: 'script', voice: { state: 'installing', detail: 'model:large-v3-turbo' },
         offers: { shutdown: true, ide: true, terminal: false, voice: true },
@@ -263,6 +295,37 @@ export default async function ({ start, check }) {
     const loading = await p.textContent('#settings-machines .settings-voice-setup');
     check('voice setup: the speech model is loading, with its size, no button meanwhile', loading.includes('large-turbo') && !loading.includes('v3') && loading.includes('1.6 GB')
         && !(await p.locator('#settings-machines .settings-voice-setup button').count()), loading);
+
+    // browser automation under "Browser" (wish of the user, 2026-12-06): set up like the voice messages, for that machine
+    const withBrowser = (browserAutomation, botBrowser) => h.push({ type: 'machine_settings', machine: 'desk', anthropicKey: false, gitPushToken: true, shutdownMethod: 'script',
+        voice: { state: 'ready', speech: true }, browserAutomation, offers: { shutdown: true, ide: true, terminal: false, voice: true, browser: true },
+        settings: { claudeAuth: 'subscription', shutdown: false, shutdownDelaySeconds: 60, afterWake: 'ifIdle', afterWakeSeconds: 300, afterWakeWaitMinutes: 60, idleMinutes: 15,
+            handoverIde: true, handoverTerminal: true, voiceModel: '', voiceDevice: 'auto', voicePreload: true, gitPushUser: 'bot', gitPushHost: 'git.example.com', botBrowser } });
+    const automation = () => p.evaluate(() => {
+        const box = document.querySelector('#settings-machines .settings-automation');
+        return box ? { text: box.textContent, buttons: [...box.querySelectorAll('button')].map((b) => b.textContent) } : null;
+    });
+    await withBrowser({ state: 'missing' }, true);
+    await h.wait(100);
+    const missing = await automation();
+    check('browser automation not set up: says what it brings, the button', missing?.text.includes('Browser automation') && missing.text.includes('Chrome DevTools')
+        && JSON.stringify(missing.buttons) === '["Set up browser automation"]', missing);
+    await p.click('#settings-machines .settings-automation button');
+    await h.wait(100);
+    const autoSetup = h.sent.filter((f) => f.type === 'browser_automation_setup');
+    check('… the setup goes to that machine', autoSetup.length === 1 && autoSetup[0].machine === 'desk', autoSetup);
+    await withBrowser({ state: 'installing' }, true);
+    await h.wait(100);
+    check('… while it installs: no button', (await automation())?.buttons.length === 0, await automation());
+    await withBrowser({ state: 'ready', versions: { playwright: '0.0.86', devtools: '1.15.0' } }, false);
+    await h.wait(100);
+    const ready = await automation();
+    check('set up: the versions, "Update", and a note while the bots’ browser is off', ready?.text.includes('Playwright 0.0.86') && ready.text.includes('Chrome DevTools 1.15.0')
+        && JSON.stringify(ready.buttons) === '["Update"]' && ready.text.includes('Takes effect once'), ready);
+    await withBrowser({ state: 'failed', detail: 'no_npm' }, true);
+    await h.wait(100);
+    const noNpm = await automation();
+    check('without npm: says what is missing, offers to try again', noNpm?.text.includes('Node.js with npm') && noNpm.buttons.includes('Try again'), noNpm);
 
     // machines joined by invitation (main account): the relay is asked when the page opens
     check('the relay is asked for the joined machines', h.sent.some((f) => f.type === 'machine_tokens'));

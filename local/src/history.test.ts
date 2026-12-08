@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-history-'));
-const { readHistory, markRead, appendEntry } = await import('./history.ts');
+const { readHistory, markRead, appendEntry, mergeHistory } = await import('./history.ts');
 
 let failures = 0;
 const check = (name: string, ok: boolean) => { console.log(`${ok ? 'ok    ' : 'FAILED'} ${name}`); if (!ok) failures++; };
@@ -18,6 +18,22 @@ check('readAt stored', v[0].readAt === '2026-10-07T10:02:00Z');
 check('other entry unchanged', v[1].id === b.id && !v[1].readAt);
 check('order and texts stay', v.map((e) => e.text).join(',') === 'one,two');
 check('marking again changes nothing', !markRead('test', a.id!, '2026-10-07T11:00:00Z') && readHistory('test')[0].readAt === '2026-10-07T10:02:00Z');
+
+// A copy on another machine: the marks set on the bot's machine come over with the sync
+const m1 = appendEntry('copy', { role: 'user', text: 'done long ago', ts: '2026-12-06T09:00:00Z', from: 'me' });
+const m2 = appendEntry('copy', { role: 'user', text: 'read here', ts: '2026-12-06T09:01:00Z', from: 'me', readAt: '2026-12-06T09:01:05Z' });
+const m3 = appendEntry('copy', { role: 'user', text: 'thrown away', ts: '2026-12-06T09:02:00Z', from: 'me' });
+const merged = mergeHistory('copy', [
+    { ...m1, readAt: '2026-12-06T09:00:10Z' },
+    { ...m2, readAt: '2026-12-06T09:30:00Z' },
+    { ...m3, discardedAt: '2026-12-06T09:03:00Z', movedTo: 42 as never },
+]);
+const copy = readHistory('copy');
+check('merge: a read mark from the other machine is taken over', copy[0].readAt === '2026-12-06T09:00:10Z');
+check('merge: a mark already set stays', copy[1].readAt === '2026-12-06T09:01:05Z');
+check('merge: discarded taken over, a mark that is no string not', copy[2].discardedAt === '2026-12-06T09:03:00Z' && !copy[2].movedTo);
+check('merge: counts the changed entries', merged === 2);
+check('merge: the same again changes nothing', mergeHistory('copy', [{ ...m1, readAt: '2026-12-06T09:00:10Z' }]) === 0);
 check('unknown id', !markRead('test', 'doesnotexist', '2026-10-07T10:02:00Z'));
 check('unknown chat', !markRead('missing', a.id!, '2026-10-07T10:02:00Z'));
 appendEntry('test', { role: 'user', text: 'three', ts: '2026-10-07T10:03:00Z', from: 'me' });

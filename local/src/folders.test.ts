@@ -7,7 +7,7 @@ import path from 'node:path';
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-folders-'));
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-folders-data-'));
 process.env.ALLOWED_ROOTS = root;
-const { botRoot, cloneName, cloneRepository, createFolder, inspectFolder, listFolder, needsCredentials, placeOf, planMove, prepareMove, proposeFolder, reposIn, startWithOwnBotFolder } = await import('./folders.ts');
+const { botRoot, cloneName, cloneRepository, createFolder, inspectFolder, listFolder, needsCredentials, placeOf, planMove, prepareMove, proposeFolder, ownFolderIn, reposIn, startWithOwnBotFolder } = await import('./folders.ts');
 const { saveMachineSettings } = await import('./machine-settings.ts');
 
 let failures = 0;
@@ -158,17 +158,20 @@ check('repos: up to three levels, sorted, without hidden folders and node_module
 check('repos: a folder without repos has none', reposIn(path.join(work, 'plain')).length === 0);
 check('repos: outside the allowed folders refused', (await refused(() => reposIn(os.homedir()))) !== '');
 
-// A new installation without ALLOWED_ROOTS: bots without a folder of their own collect in OpenFolk in the home folder
+// A new installation without ALLOWED_ROOTS: bots without a folder of their own collect in openfolk in the home folder
 const newHome = path.join(root, 'home');
 fs.mkdirSync(newHome);
-check('own folder: not with ALLOWED_ROOTS set', startWithOwnBotFolder(newHome) === '' && !fs.existsSync(path.join(newHome, 'OpenFolk')));
+check('own folder: not with ALLOWED_ROOTS set', startWithOwnBotFolder(newHome) === '' && !fs.existsSync(path.join(newHome, 'openfolk')));
 delete process.env.ALLOWED_ROOTS;
 check('own folder: not over a folder chosen already', startWithOwnBotFolder(newHome) === '' && botRoot() === path.resolve(bots), botRoot());
 saveMachineSettings({ botFolder: '' });
 check('own folder: not outside the allowed folders', startWithOwnBotFolder(source) === '' && botRoot() === path.resolve(root), botRoot());
 const ownRoot = startWithOwnBotFolder(newHome);
-check('own folder: OpenFolk in the home folder becomes the folder for bots', ownRoot === slash(path.join(newHome, 'OpenFolk')) && fs.statSync(ownRoot).isDirectory() && botRoot() === path.resolve(ownRoot), ownRoot);
-check('own folder: a new bot without a folder lands there', createFolder('Rudolf') === slash(path.join(newHome, 'OpenFolk', 'Rudolf')));
+check('own folder: openfolk in the home folder becomes the folder for bots', ownRoot === slash(path.join(newHome, 'openfolk')) && fs.statSync(ownRoot).isDirectory() && botRoot() === path.resolve(ownRoot), ownRoot);
+check('own folder: a new bot without a folder lands there', createFolder('Rudolf') === slash(path.join(newHome, 'openfolk', 'Rudolf')));
+const oldHome = path.join(root, 'old-home');
+fs.mkdirSync(path.join(oldHome, 'OpenFolk'), { recursive: true });
+check('own folder: an OpenFolk of before keeps its name', path.basename(ownFolderIn(oldHome)) === 'OpenFolk', ownFolderIn(oldHome));
 process.env.ALLOWED_ROOTS = root;
 
 for (const d of [root, source, process.env.DATA_DIR!]) fs.rmSync(d, { recursive: true, force: true });

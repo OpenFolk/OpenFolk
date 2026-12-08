@@ -1,0 +1,1130 @@
+/* OpenFolk web app: the tab "Tasks" (#tasks-page, a page of the frame like the status). The tasks.md of the bots' folders
+   (local/src/tasks-file.ts) as a board with the columns Open, In progress, Review and Done, or as the list of the panel
+   "For you to do" (todos.js); the points the bots ask of the user (ask_user) above either. The board keeps nothing of
+   its own: a card's column follows from the chat "Implement" started for it (Conversation.task) and from what that chat
+   does, and moving a card always does something (implement, tick off, back to open). The backend ticks a task off when
+   its chat ends with nothing open for the user (agent.ts autoTick), so "Review" holds only what needs the user: an
+   approval, a point of ask_user (a review the bot asks for), an error, or a chat that stopped short.
+   Decisions of the user, 2026-12-04: .claude/plans/2026-12-04-board-ueber-tasks-md.md */
+import { el, node, state, storage } from './core.js';
+import { t, tn } from './i18n.js';
+import { bot, fillAvatar, openApprovals, responsibleMachine, send } from './e2e.js';
+import { chatStatus } from './list.js';
+import { categoryOf, sortedCategories } from './connection.js';
+import { openChat, swipeBack } from './chat.js';
+import { archiveConversation, closeGitPage, showPage } from './menus.js';
+import { confirmDialog } from './dialogs.js';
+import {
+    askBot, blockOf, closeTodos, itemOf, loadArchive, loadTasks, open as openPoints, renderNoticeTodos, requestText, taskArchives, taskBadges, taskFiles, taskText,
+    tasksSection, todoBody, workOn,
+} from './todos.js';
+
+/** @typedef {import('./todos.js').TasksFile} TasksFile */
+/** @typedef {{ key: string, line: number, checked: boolean, doing?: boolean, num?: number, tag?: string, marks?: string[], title: string, prio?: number, due?: string, you?: boolean, todo?: string, who?: string[], doneAt?: string }} TaskItem */
+/** @typedef {{ name: string, done: boolean, prio?: number, tasks: TaskItem[] }} TaskBlock */
+/**
+ * One card: the task, the bot whose file it is (or the one working on it), the bots of its folder, its place in the
+ * file across all files, its column and the line under its title.
+ * @typedef {{ botId: string, bots: string[], key: string, item: TaskItem, block: TaskBlock, index: number, col: string, note: string, chatId: string, todo?: import('./todos.js').Todo, pending: boolean, evaluating?: boolean, archived?: boolean }} Card
+ */
+
+const COLS = ['open', 'work', 'review', 'done'];
+const SORTS = ['prio', 'due', 'file'];
+const VIEW_KEY = 'openfolk.tasksView';
+const SORT_KEY = 'openfolk.tasksSort';
+/** Cards a column shows before "More": done ones and, across all bots, open ones. */
+const DONE_SHOWN = 20;
+const OPEN_SHOWN = 30;
+
+/** '' all bots, else the bot whose tasks the page shows (for this page load). */
+let filter = '';
+/** The column on a phone, '' = the one that matters most right now. */
+let phoneCol = '';
+/** Columns showing all their cards, whether the form "New task" is open. */
+const expanded = new Set();
+let formOpen = false;
+/** Bots whose tasks were asked for, with the machine asked (a machine waking up is asked again). */
+const asked = new Map();
+/** A card being dragged (wide screens). @type {Card | null} */
+let dragging = null;
+let frame = 0;
+
+const shown = () => !el.gitPage.hidden && el.gitPage.dataset.page === 'tasks';
+const view = () => (storage.get(VIEW_KEY) === 'list' ? 'list' : 'board');
+const boardSort = () => (SORTS.includes(storage.get(SORT_KEY)) ? storage.get(SORT_KEY) : 'prio');
+
+/** The board's order for every column (one order for all, wish of the user 2026-12-05); the done ones keep the file's (newest on top). */
+const sortOf = (/** @type {string} */ col) => (col === 'done' ? 'file' : boardSort());
+
+/** '' all, else the name of the person whose cards the board shows (for this page load; case does not matter). */
+let person = '';
+
+/** The signed-in person's name ("me"): a card in Review without an assignment is theirs. */
+const myName = () => state.account?.name || t('board.me');
+
+/** The people a card can be assigned to: me first, then the people of this account (Settings › Accounts). */
+function peopleNames() {
+    const out = [myName()];
+    for (const p of state.people) if (p?.name && !out.some((n) => n.toLowerCase() === p.name.toLowerCase())) out.push(p.name);
+    return out;
+}
+
+/** Whom a card is for: its "👤 …", else, in Review, me (shown, not written; wish of the user 2026-12-05). @param {Card} c */
+function whoOf(c) {
+    if (c.item.who?.length) return { names: c.item.who, assumed: false };
+    return { names: c.col === 'review' ? [myName()] : [], assumed: c.col === 'review' };
+}
+
+/** A person's avatar by name: their picture where an account of that name has one, else initials. @param {string} name @param {string} [cls] */
+function personAvatar(name, cls = 'avatar mini') {
+    const av = node('span', cls);
+    const low = name.toLowerCase();
+    const acc = state.account && state.account.name?.toLowerCase() === low ? state.account : null;
+    const p = state.people.find((x) => x?.name?.toLowerCase() === low);
+    fillAvatar(av, { name, avatar: p?.avatar || acc?.avatar }, p?.id || acc?.id || name);
+    av.title = name;
+    return av;
+}
+
+/** The search over all tasks (for this page load): words that all have to occur. */
+let query = '';
+/** "Include archive": the tasks of the tasks-done.md (ticked off 14 days ago or longer) join "Done", for this page load. */
+let withArchive = false;
+/** @type {HTMLInputElement | null} */
+let searchField = null;
+
+/** Whether a task matches the search: number, title, tag, block, bot, due date. @param {TaskItem} x @param {TaskBlock} b @param {string[]} bots */
+function matches(x, b, bots) {
+    const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+    if (!words.length) return true;
+    const hay = [x.num ? `#${x.num}` : '', x.title, x.tag || '', b.name, x.due || '', ...(x.who || []), ...bots.map((id) => bot(id)?.name || id)].join(' ').toLowerCase();
+    return words.every((w) => hay.includes(w));
+}
+
+/** The search field on top of the page: made once, so typing keeps its focus while the page below is drawn anew. */
+function searchOf() {
+    if (searchField) return searchField;
+    const f = /** @type {HTMLInputElement} */ (document.createElement('input'));
+    f.type = 'search';
+    f.className = 'tasks-search';
+    f.placeholder = t('board.search');
+    f.setAttribute('aria-label', t('board.search'));
+    f.addEventListener('input', () => {
+        query = f.value;
+        expanded.clear();
+        renderTasksPage();
+    });
+    f.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Escape' && f.value) {
+            ev.stopPropagation();
+            f.value = '';
+            query = '';
+            renderTasksPage();
+        }
+    });
+    searchField = f;
+    return f;
+}
+
+/**
+ * Where the page was scrolled to while shown. A page hidden in between (a chat opened from a card) starts at the top
+ * again in the browser; coming back puts it where it was (wish of the user, 2026-12-06).
+ */
+let pageScroll = 0;
+el.tasksPage.addEventListener('scroll', () => { if (shown() && el.tasksPage.clientHeight) pageScroll = el.tasksPage.scrollTop; }, { passive: true });
+/** The same for the body (the board's scroller wider than a phone) and each column's list, which scrolls on its own there. */
+let bodyScroll = 0;
+/** @type {Record<string, number>} */
+let colScroll = {};
+el.tasksBody.addEventListener('scroll', (ev) => {
+    const x = ev.target;
+    if (!shown() || !(x instanceof HTMLElement) || !x.clientHeight) return;
+    if (x === el.tasksBody) bodyScroll = x.scrollTop;
+    else if (x.classList.contains('board-list')) colScroll[/** @type {HTMLElement} */ (x.closest('.board-col'))?.dataset.col || ''] = x.scrollTop;
+}, { capture: true, passive: true });
+
+/** Puts the page, its body and the columns where they were: a redraw (every change of a file) makes them anew. */
+function keepScroll() {
+    el.tasksPage.scrollTop = pageScroll;
+    el.tasksBody.scrollTop = bodyScroll;
+    for (const list of el.tasksBody.querySelectorAll('.board-col > .board-list')) {
+        const top = colScroll[/** @type {HTMLElement} */ (list.parentElement).dataset.col || ''];
+        if (top) list.scrollTop = top;
+    }
+}
+
+/** The tab "Tasks", optionally for one bot (the panel's button "Board"). @param {string} [botId] */
+export function openTasksPage(botId) {
+    closeDetail();
+    if (pickOpen) setPick(false);
+    if (!el.todos.hidden) closeTodos();
+    // back to the same board: the same column (phone) and the same place; another bot's board starts on top
+    const other = typeof botId === 'string' && botId !== filter;
+    if (typeof botId === 'string') filter = botId;
+    if (filter && !bot(filter)) filter = '';
+    if (other) [phoneCol, pageScroll, bodyScroll, colScroll] = ['', 0, 0, {}];
+    showPage('tasks', false);
+    loadAll(true);
+    renderTasksPage();
+    keepScroll();
+}
+
+/** Asks every bot's machine for its tasks.md once (and again on opening the page), so the badge knows the reviews too. */
+function loadAll(again = false) {
+    for (const b of state.bots) {
+        const m = responsibleMachine(b);
+        if (!m || (!again && asked.get(b.id) === m)) continue;
+        asked.set(b.id, m);
+        loadTasks(b.id);
+        if (withArchive) loadArchive(b.id);
+    }
+}
+
+/** Something changed (a file, a chat's state, a point, an approval): drawn once in the next frame, if shown. */
+export function refreshBoard() {
+    if (frame) return;
+    frame = requestAnimationFrame(() => {
+        frame = 0;
+        if (state.online.length) loadAll();
+        renderTasksBadge();
+        if (shown()) renderTasksPage();
+        // the window opened from the panel, over another page
+        else if (detailId) renderDetail();
+    });
+}
+
+/** The bots of one folder share its tasks.md: one group per machine and folder, in the order of the bots. */
+function groups() {
+    /** @type {Map<string, string[]>} */
+    const by = new Map();
+    for (const b of state.bots) {
+        if (filter && b.id !== filter) continue;
+        const k = `${b.machine || ''}|${String(b.folder || '').toLowerCase().replace(/[\\/]+$/, '')}`;
+        by.set(k, [...(by.get(k) || []), b.id]);
+    }
+    return [...by.values()];
+}
+
+/** Every card of the shown bots, the open points of ask_user and the approvals decide the column. @returns {Card[]} */
+function cards() {
+    const todos = openPoints();
+    /** @type {Card[]} */
+    const out = [];
+    let base = 0;
+    for (const ids of groups()) {
+        const owner = ids.find((id) => taskFiles.get(id)?.file);
+        const f = owner ? taskFiles.get(owner) : undefined;
+        if (!f || !owner) continue;
+        let i = 0;
+        const fits = (/** @type {Card} */ c) => matches(c.item, c.block, ids) && (!person || whoOf(c).names.some((n) => n.toLowerCase() === person));
+        for (const b of f.blocks) for (const x of b.tasks) {
+            const c = cardOf(ids, owner, f, b, x, base + i++, todos);
+            if (c && fits(c)) out.push(c);
+        }
+        // the tasks-done.md after them, in "Done" only, nothing to do with them but to read
+        const archive = withArchive ? taskArchives.get(owner) : undefined;
+        for (const x of archive?.tasks || []) {
+            const block = { name: (x.doneAt || '').slice(0, 7), done: true, tasks: [] };
+            /** @type {Card} */
+            const c = { botId: owner, bots: ids, key: x.key, item: x, block, index: base + 50_000 + i++, col: 'done', note: '', chatId: '', pending: false, archived: true };
+            if (fits(c)) out.push(c);
+        }
+        base += 100_000;
+    }
+    return out;
+}
+
+/**
+ * A task's card; null for a point of ask_user asked in the chat of another task: that task's card shows it already.
+ * @param {string[]} ids @param {string} owner @param {TasksFile} f @param {TaskBlock} b @param {TaskItem} x @param {number} index @param {import('./todos.js').Todo[]} todos @returns {Card | null}
+ */
+function cardOf(ids, owner, f, b, x, index, todos) {
+    /** @type {Card} */
+    const c = { botId: owner, bots: ids, key: x.key, item: x, block: b, index, col: 'open', note: '', chatId: '', pending: f.pending.some((p) => p.key === x.key) };
+    for (const id of ids) {
+        const chat = taskFiles.get(id)?.work[x.key];
+        if (chat) {
+            c.chatId = chat;
+            c.botId = id;
+            break;
+        }
+    }
+    if (x.checked || b.done) {
+        c.col = 'done';
+        return c;
+    }
+    // "@you"/"@du": waits for the person, in "Review"; a point of ask_user with its steps and the answer
+    if (x.todo || x.you) {
+        const point = x.todo ? todos.find((p) => p.id === x.todo) : undefined;
+        if (point && ids.some((id) => Object.entries(taskFiles.get(id)?.work || {}).some(([k, chat]) => chat === point.chatId && k !== x.key))) return null;
+        Object.assign(c, { col: 'review', note: '', ...(point ? { todo: point, chatId: point.chatId, botId: point.botId } : {}) });
+        return c;
+    }
+    // begun by hand ("- [/]" in the file, wish of the user 2026-12-06): in progress without a chat of its own
+    if (!c.chatId) {
+        if (x.doing) [c.col, c.note] = ['work', t('board.doingByHand')];
+        return c;
+    }
+    const todo = todos.find((p) => p.chatId === c.chatId);
+    const status = chatStatus(c.chatId);
+    // only evaluated so far ("Evaluate"): still open, with what its chat does; a point it asks still goes to Review
+    if (ids.some((id) => taskFiles.get(id)?.evaluating?.includes(x.key)) && !todo && !openApprovals(c.chatId).length) {
+        c.evaluating = true;
+        c.note = status.state === 'thinking' ? t('board.evaluating') : t('board.evaluated');
+        return c;
+    }
+    if (openApprovals(c.chatId).length) [c.col, c.note] = ['review', t('board.approval')];
+    else if (todo) [c.col, c.note, c.todo] = ['review', todo.title, todo];
+    else if (status.state === 'thinking') [c.col, c.note] = ['work', status.activity];
+    else [c.col, c.note] = ['review', t(status.state === 'error' ? 'board.failed' : 'board.stopped')];
+    return c;
+}
+
+/** @param {Card[]} list @param {string} how */
+function sorted(list, how) {
+    const due = (/** @type {Card} */ a, /** @type {Card} */ b) => (a.item.due || '9999').localeCompare(b.item.due || '9999');
+    const prio = (/** @type {Card} */ a, /** @type {Card} */ b) => (a.item.prio || 9) - (b.item.prio || 9);
+    return [...list].sort((a, b) => how === 'prio' ? prio(a, b) || due(a, b) || a.index - b.index
+        : how === 'due' ? due(a, b) || prio(a, b) || a.index - b.index : a.index - b.index);
+}
+
+/**
+ * The tab's badge: what waits for the user there, the open points of every bot and the cards in "Review" that no such
+ * point stands for (an approval, an error, a stop).
+ */
+export function renderTasksBadge() {
+    const [keep, words, who] = [filter, query, person];
+    filter = '';
+    query = '';
+    person = '';
+    const extra = cards().filter((c) => c.col === 'review' && !c.todo).length;
+    [filter, query, person] = [keep, words, who];
+    const n = openPoints().length + extra;
+    el.tabTasksBadge.textContent = String(n);
+    el.tabTasksBadge.hidden = n === 0;
+    el.tabTasks.title = n ? tn('board.waiting', n) : t('tabs.tasks');
+}
+
+// the own picture changed: the cards for "me" show it
+document.addEventListener('own-picture', () => renderTasksPage());
+
+/** The page: tools, the points of ask_user, the board or the list. A field being typed in holds it back. */
+export function renderTasksPage() {
+    if (!shown()) return;
+    const active = document.activeElement;
+    const search = searchOf();
+    if (search.parentElement !== el.tasksPage) el.tasksPage.insertBefore(search, el.tasksPage.firstChild);
+    if (active && active !== search && el.tasksPage.contains(active) && /^(TEXTAREA|INPUT)$/.test(active.tagName)) {
+        active.addEventListener('blur', () => refreshBoard(), { once: true });
+        return;
+    }
+    renderNoticeTodos();
+    el.tasksPage.classList.toggle('board-view', view() === 'board');
+    el.tasksTools.replaceChildren(...tools());
+    const body = view() === 'board' ? boardOf() : listOf();
+    if (formOpen) body.unshift(formOf());
+    el.tasksBody.replaceChildren(...body);
+    keepScroll();
+    if (detailId) renderDetail();
+}
+
+/** @param {string} label @param {string} cls @param {() => void} onClick */
+function button(label, cls, onClick) {
+    const b = /** @type {HTMLButtonElement} */ (node('button', cls, label));
+    b.type = 'button';
+    b.addEventListener('click', onClick);
+    return b;
+}
+
+/** @param {string} label @param {[string, string][]} options @param {string} value @param {(v: string) => void} onChange */
+function select(label, options, value, onChange) {
+    const s = /** @type {HTMLSelectElement} */ (document.createElement('select'));
+    s.setAttribute('aria-label', label);
+    s.title = label;
+    for (const [v, text] of options) s.appendChild(new Option(text, v, false, v === value));
+    s.addEventListener('change', () => {
+        s.blur();
+        onChange(s.value);
+    });
+    return s;
+}
+
+const sortOptions = () => /** @type {[string, string][]} */ (SORTS.map((s) => [s, t(`board.sort.${s}`)]));
+
+/** Whether the list of the agent picker is open (for this page load). */
+let pickOpen = false;
+
+/** Closes the agent picker on a click beside it or Escape. @param {Event} ev */
+function pickAway(ev) {
+    if (ev instanceof KeyboardEvent ? ev.key !== 'Escape' : el.tasksTools.querySelector('.agent-pick')?.contains(/** @type {Node} */ (ev.target))) return;
+    if (ev instanceof KeyboardEvent) ev.stopPropagation();
+    setPick(false);
+}
+
+/** @param {boolean} on */
+function setPick(on) {
+    pickOpen = on;
+    document.removeEventListener('pointerdown', pickAway, true);
+    document.removeEventListener('keydown', pickAway, true);
+    if (on) {
+        document.addEventListener('pointerdown', pickAway, true);
+        document.addEventListener('keydown', pickAway, true);
+    }
+    renderTasksPage();
+    if (on) (/** @type {HTMLElement | null} */ (el.tasksTools.querySelector('.agent-option.on') || el.tasksTools.querySelector('.agent-option')))?.focus();
+}
+
+/** One row of the picker: avatar (or the sign for all), name and role. @param {any} b a bot of state.bots, null for all */
+function agentRow(b) {
+    const row = node('span', 'agent-row');
+    const av = node('span', 'avatar agent-avatar' + (b ? '' : ' all'));
+    if (b) fillAvatar(av, b, b.id);
+    else av.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><circle cx="16.5" cy="9.5" r="2.6"/><path d="M3.5 19c.6-3.2 2.9-5 5.5-5s4.9 1.8 5.5 5M14.5 14.6c2.6-.4 5 1 5.8 4.4"/></svg>';
+    const text = node('span', 'agent-text');
+    text.appendChild(node('span', 'agent-name', b ? b.name : t('board.allBots')));
+    const role = b ? (b.role || b.area || '') : `${tn('board.agentCount', state.bots.length)} · ${tn('board.peopleCount', peopleNames().length)}`;
+    if (role) text.appendChild(node('span', 'agent-role', role));
+    row.append(av, text);
+    return row;
+}
+
+/** A row of the picker for a person: avatar, name, "Me" or "Person". @param {string} name */
+function personRow(name) {
+    const row = node('span', 'agent-row');
+    const text = node('span', 'agent-text');
+    text.append(node('span', 'agent-name', name), node('span', 'agent-role', t(name === myName() ? 'board.meRole' : 'board.person')));
+    row.append(personAvatar(name, 'avatar agent-avatar'), text);
+    return row;
+}
+
+/**
+ * The agent filter (wish of the user, 2026-12-05): a button with avatar, name and role of the chosen agent, its list
+ * below it with every agent the same way; on a phone the list opens in the page, not over it.
+ */
+function agentPicker() {
+    const box = node('div', 'agent-pick' + (pickOpen ? ' open' : ''));
+    const chosen = filter ? bot(filter) || null : null;
+    const head = button('', 'agent-pick-btn tasks-filter', () => setPick(!pickOpen));
+    head.setAttribute('aria-haspopup', 'listbox');
+    head.setAttribute('aria-expanded', String(pickOpen));
+    head.setAttribute('aria-label', t('board.filter'));
+    const chosenPerson = person ? peopleNames().find((n) => n.toLowerCase() === person) || person : '';
+    head.appendChild(chosenPerson ? personRow(chosenPerson) : agentRow(chosen));
+    head.insertAdjacentHTML('beforeend', '<svg class="agent-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>');
+    box.appendChild(head);
+    if (!pickOpen) return box;
+    const list = node('ul', 'agent-menu');
+    list.setAttribute('role', 'listbox');
+    list.setAttribute('aria-label', t('board.filter'));
+    /** A row for an agent ('' = all agents and people). @param {any} b */
+    const botOption = (b) => {
+        const id = b ? b.id : '';
+        const li = node('li', '');
+        const opt = button('', 'agent-option' + (id === filter && !person ? ' on' : ''), () => {
+            filter = id;
+            person = '';
+            phoneCol = '';
+            expanded.clear();
+            if (id) loadTasks(id);
+            setPick(false);
+            (/** @type {HTMLElement | null} */ (el.tasksTools.querySelector('.agent-pick-btn')))?.focus();
+        });
+        opt.setAttribute('role', 'option');
+        opt.setAttribute('aria-selected', String(id === filter && !person));
+        opt.dataset.bot = id;
+        opt.appendChild(agentRow(b));
+        li.appendChild(opt);
+        return li;
+    };
+    /** A row for a person: their cards across all agents (a card in Review without "👤" is mine). @param {string} name */
+    const personOption = (name) => {
+        const li = node('li', '');
+        const on = person === name.toLowerCase();
+        const opt = button('', 'agent-option' + (on ? ' on' : ''), () => {
+            filter = '';
+            person = name.toLowerCase();
+            phoneCol = '';
+            expanded.clear();
+            setPick(false);
+            (/** @type {HTMLElement | null} */ (el.tasksTools.querySelector('.agent-pick-btn')))?.focus();
+        });
+        opt.setAttribute('role', 'option');
+        opt.setAttribute('aria-selected', String(on));
+        opt.dataset.person = name;
+        opt.appendChild(personRow(name));
+        li.appendChild(opt);
+        return li;
+    };
+    list.appendChild(botOption(null));
+    // grouped like the chat list (wish of the user, 2026-12-07): each section with its agents and people, in the
+    // list's order, then the agents without one, then me and the people without one
+    const cats = sortedCategories();
+    const names = peopleNames();
+    const catOfName = (/** @type {string} */ n) => categoryOf(`p:${state.people.find((x) => x?.name === n)?.id || ''}`);
+    const section = (/** @type {string} */ title) => list.appendChild(node('li', 'agent-menu-head', title));
+    for (const c of cats) {
+        const bots = state.bots.filter((b) => categoryOf(b.id) === c.id);
+        const people = names.filter((n) => n !== myName() && catOfName(n) === c.id);
+        if (!bots.length && !people.length) continue;
+        section(c.name);
+        for (const b of bots) list.appendChild(botOption(b));
+        for (const n of people) list.appendChild(personOption(n));
+    }
+    const restBots = state.bots.filter((b) => !categoryOf(b.id));
+    if (restBots.length && cats.length) section(t('list.unfiled'));
+    for (const b of restBots) list.appendChild(botOption(b));
+    section(t('board.people'));
+    for (const n of names.filter((n) => n === myName() || !catOfName(n))) list.appendChild(personOption(n));
+    // arrows move through the list
+    list.addEventListener('keydown', (ev) => {
+        if (ev.key !== 'ArrowDown' && ev.key !== 'ArrowUp') return;
+        ev.preventDefault();
+        const all = [...list.querySelectorAll('.agent-option')];
+        const i = all.indexOf(/** @type {Element} */ (document.activeElement));
+        /** @type {HTMLElement} */ (all[(i + (ev.key === 'ArrowDown' ? 1 : all.length - 1)) % all.length]).focus();
+    });
+    box.appendChild(list);
+    return box;
+}
+
+/** The agent filter, Board / List, the order and "New task". */
+function tools() {
+    const who = agentPicker();
+    const views = node('div', 'segmented tasks-view');
+    for (const v of ['board', 'list']) {
+        const b = button(t(`board.view.${v}`), 'seg' + (view() === v ? ' on' : ''), () => {
+            storage.set(VIEW_KEY, v);
+            renderTasksPage();
+        });
+        b.setAttribute('aria-pressed', String(view() === v));
+        views.appendChild(b);
+    }
+    const order = select(t('board.sortBy'), sortOptions(), boardSort(), (v) => {
+        storage.set(SORT_KEY, v);
+        renderTasksPage();
+    });
+    order.className = 'tasks-sort';
+    const archive = button(t('board.archive'), 'btn small tasks-archive' + (withArchive ? ' on' : ''), () => {
+        withArchive = !withArchive;
+        if (withArchive) for (const b of state.bots) loadArchive(b.id);
+        expanded.delete('done');
+        renderTasksPage();
+    });
+    archive.setAttribute('aria-pressed', String(withArchive));
+    archive.title = t('board.archiveHint');
+    const add = button('', 'btn small tasks-new', () => {
+        formOpen = !formOpen;
+        renderTasksPage();
+        /** @type {HTMLInputElement | null} */ (el.tasksBody.querySelector('.task-form input[type=text]'))?.focus();
+    });
+    add.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
+    add.appendChild(node('span', '', t('tasks.foot.new')));
+    add.title = t('tasks.new');
+    add.setAttribute('aria-expanded', String(formOpen));
+    return [who, views, order, archive, add];
+}
+
+/** "New task" for the bot of the filter, or one chosen here: title, description, block, due date. */
+function formOf() {
+    const form = node('div', 'task-form board-form');
+    const withFile = state.bots.filter((b) => taskFiles.get(b.id)?.file);
+    let botId = filter && taskFiles.get(filter)?.file ? filter : withFile[0]?.id || '';
+    if (!botId) {
+        form.append(node('p', 'empty-small', t('board.noFiles')), button(t('common.cancel'), 'btn small', () => { formOpen = false; renderTasksPage(); }));
+        return form;
+    }
+    const title = /** @type {HTMLInputElement} */ (document.createElement('input'));
+    title.type = 'text';
+    title.maxLength = 200;
+    title.placeholder = t('tasks.titlePlaceholder');
+    const text = /** @type {HTMLTextAreaElement} */ (document.createElement('textarea'));
+    text.rows = 2;
+    text.maxLength = 4000;
+    text.placeholder = t('tasks.textPlaceholder');
+    const block = /** @type {HTMLSelectElement} */ (document.createElement('select'));
+    block.setAttribute('aria-label', t('tasks.block'));
+    const fillBlocks = () => {
+        const f = taskFiles.get(botId);
+        const open = (f?.blocks || []).filter((b) => !b.done);
+        block.replaceChildren(...(open.length ? open : f?.blocks || []).map((b) => new Option(b.name || t('tasks.noBlock'), b.name)));
+    };
+    fillBlocks();
+    const due = /** @type {HTMLInputElement} */ (document.createElement('input'));
+    due.type = 'date';
+    due.setAttribute('aria-label', t('board.dueLabel'));
+    const row = node('div', 'board-form-row');
+    if (!filter) {
+        const who = select(t('board.bot'), withFile.map((b) => /** @type {[string, string]} */ ([b.id, b.name])), botId, (v) => { botId = v; fillBlocks(); });
+        row.appendChild(who);
+    }
+    row.append(block, due);
+    const actions = node('div', 'todo-actions');
+    actions.append(
+        button(t('tasks.submit'), 'primary small', () => {
+            if (!title.value.trim()) { title.focus(); return; }
+            formOpen = false;
+            /** @type {HTMLElement} */ (document.activeElement)?.blur?.();
+            askBot(botId, { action: 'add', title: title.value.trim(), ...(text.value.trim() ? { text: text.value.trim() } : {}), block: block.value, ...(due.value ? { due: due.value } : {}) });
+            renderTasksPage();
+        }),
+        button(t('common.cancel'), 'btn small', () => { formOpen = false; renderTasksPage(); }),
+    );
+    form.append(title, text, row, actions);
+    return form;
+}
+
+/** Bots whose machine sleeps and, for one bot, a folder without tasks.md: a line each instead of cards. */
+function notes() {
+    const out = [];
+    for (const ids of groups()) {
+        const b = bot(ids[0]);
+        if (!b) continue;
+        if (!responsibleMachine(b)) {
+            if (filter) out.push(node('p', 'empty-small', t('board.asleep', { bot: b.name })));
+            continue;
+        }
+        const f = ids.map((id) => taskFiles.get(id)).find((x) => x?.file);
+        if (!f && filter) {
+            const section = tasksSection(b.id);
+            if (section) out.push(section);
+        }
+    }
+    return out;
+}
+
+/** The four columns; on a phone tabs over them and one column at a time. */
+function boardOf() {
+    const all = cards();
+    /** @type {Record<string, Card[]>} */
+    const by = { open: [], work: [], review: [], done: [] };
+    for (const c of all) by[c.col].push(c);
+    const pendingNew = pendingAdds();
+    const current = phoneCol || (by.review.length ? 'review' : by.work.length ? 'work' : 'open');
+    const tabs = node('nav', 'conv-tabs board-tabs');
+    tabs.setAttribute('aria-label', t('board.columns'));
+    for (const col of COLS) {
+        const b = button('', 'conv-tab' + (col === current ? ' on' : ''), () => {
+            phoneCol = col;
+            renderTasksPage();
+        });
+        b.append(node('span', '', t(`board.col.${col}`)), node('span', 'board-tab-count', String(by[col].length + (col === 'open' ? pendingNew.length : 0))));
+        b.dataset.col = col;
+        b.setAttribute('aria-pressed', String(col === current));
+        tabs.appendChild(b);
+    }
+    const board = node('div', 'board');
+    board.dataset.col = current;
+    for (const col of COLS) board.appendChild(columnOf(col, by[col], col === current, col === 'open' ? pendingNew : []));
+    swipe(board, current);
+    const empty = !all.length && !pendingNew.length;
+    const none = query.trim() ? (empty ? [node('p', 'empty-small', t('board.searchNone'))] : [])
+        : empty && !filter ? [node('p', 'empty-small', t(state.online.length ? 'board.empty' : 'board.offline'))] : [];
+    return [tabs, ...notes(), ...none, board];
+}
+
+/** New tasks the bot is still entering, from every shown file. */
+function pendingAdds() {
+    const out = [];
+    for (const ids of groups()) {
+        for (const id of ids) {
+            for (const c of taskFiles.get(id)?.pending || []) if (c.action === 'add') out.push(c);
+        }
+    }
+    return out;
+}
+
+/** On a phone a swipe sideways goes to the next or the previous column. @param {HTMLElement} board @param {string} current */
+function swipe(board, current) {
+    let x0 = 0, y0 = 0;
+    board.addEventListener('touchstart', (ev) => { x0 = ev.touches[0].clientX; y0 = ev.touches[0].clientY; }, { passive: true });
+    board.addEventListener('touchend', (ev) => {
+        const dx = ev.changedTouches[0].clientX - x0, dy = ev.changedTouches[0].clientY - y0;
+        if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+        const i = COLS.indexOf(current) + (dx < 0 ? 1 : -1);
+        if (i < 0 || i >= COLS.length) return;
+        phoneCol = COLS[i];
+        renderTasksPage();
+    }, { passive: true });
+}
+
+/** @param {string} col @param {Card[]} list @param {boolean} current @param {import('./todos.js').TaskChange[]} adds */
+function columnOf(col, list, current, adds) {
+    const box = node('section', `board-col col-${col}` + (current ? ' on' : ''));
+    box.dataset.col = col;
+    const head = node('div', 'board-col-head');
+    head.append(node('h3', '', t(`board.col.${col}`)), node('span', 'board-col-count', String(list.length + adds.length)));
+    box.appendChild(head);
+    const ul = node('ul', 'board-list');
+    for (const c of adds) {
+        const li = node('li', 'board-card pending');
+        li.append(node('div', 'board-card-title', c.title || ''), node('div', 'board-card-note', t('tasks.pending')));
+        ul.appendChild(li);
+    }
+    const all = sorted(list, sortOf(col));
+    const limit = col === 'done' ? DONE_SHOWN : col === 'open' && !filter ? OPEN_SHOWN : Infinity;
+    const cut = expanded.has(col) ? all : all.slice(0, limit);
+    for (const c of cut) ul.appendChild(cardEl(c));
+    if (!all.length && !adds.length) ul.appendChild(node('li', 'board-empty', t(`board.none.${col}`)));
+    box.appendChild(ul);
+    if (all.length > cut.length) box.appendChild(button(t('board.more', { n: all.length - cut.length }), 'link board-more', () => { expanded.add(col); renderTasksPage(); }));
+    // dropping a card does what the column stands for; "Review" is no target, it waits for the user
+    if (col !== 'review') {
+        box.addEventListener('dragover', (ev) => {
+            if (!dragging || !dropAllowed(dragging, col)) return;
+            ev.preventDefault();
+            box.classList.add('drop');
+        });
+        box.addEventListener('dragleave', (ev) => { if (!box.contains(/** @type {Node} */ (ev.relatedTarget))) box.classList.remove('drop'); });
+        box.addEventListener('drop', (ev) => {
+            ev.preventDefault();
+            box.classList.remove('drop');
+            const c = dragging;
+            dragging = null;
+            if (c && dropAllowed(c, col)) void moveTo(c, col);
+        });
+    }
+    return box;
+}
+
+/** @param {Card} c @param {string} col */
+function dropAllowed(c, col) {
+    if (c.col === col || c.pending) return false;
+    // a task for the person ("@you"/"@du") only goes to Done: answered (a point) or ticked
+    if (forYou(c)) return col === 'done';
+    if (col === 'work') return c.col === 'open';
+    return col === 'done' || col === 'open';
+}
+
+/** A task for the person: a point of ask_user or a task marked "@you"/"@du" by hand. @param {Card} c */
+const forYou = (c) => !!(c.item.todo || c.item.you) && c.col !== 'done';
+
+/** What moving a card into a column means. @param {Card} c @param {string} col */
+async function moveTo(c, col) {
+    // dragged to "In progress": marked as begun in the file ("- [/]"), no chat starts (wish of the user, 2026-12-06)
+    if (col === 'work') markDoing(c, true);
+    else if (col === 'done') tick(c, true);
+    else if (c.col === 'done') tick(c, false);
+    else await backToOpen(c);
+}
+
+/** Marks the task as begun ("- [/]") or open again ("- [ ]") in its file. @param {Card} c @param {boolean} doing */
+function markDoing(c, doing) {
+    const b = bot(c.botId);
+    if (!b || !state.online.length) return;
+    send({ type: 'task_doing', botId: c.botId, key: c.key, doing }, responsibleMachine(b) || undefined);
+}
+
+/** @param {Card} c @param {boolean} done */
+function tick(c, done) {
+    const b = bot(c.botId);
+    if (!b || !state.online.length) return;
+    send({ type: 'task_tick', botId: c.botId, key: c.key, done }, responsibleMachine(b) || undefined);
+}
+
+/**
+ * "Back to open": the task's chat goes to the archive, so the task no longer counts as being worked on; a running one
+ * stops first, after asking.
+ * @param {Card} c
+ */
+async function backToOpen(c) {
+    // marked as begun in the file: open again there too
+    if (c.item.doing) markDoing(c, false);
+    if (!c.chatId) return;
+    const b = bot(c.botId);
+    if (chatStatus(c.chatId).state === 'thinking') {
+        if (!(await confirmDialog(t('board.stopConfirm', { title: c.item.title }), { ok: t('board.backToOpen') }))) return;
+        send({ type: 'interrupt', chatId: c.chatId }, (b && responsibleMachine(b)) || undefined);
+    }
+    archiveConversation(c.chatId, true);
+    const f = taskFiles.get(c.botId);
+    if (f) {
+        const work = { ...f.work };
+        delete work[c.key];
+        f.work = work;
+    }
+    refreshBoard();
+}
+
+/** To the task's chat: the page goes, as from the status page. @param {string} chatId */
+function goToChat(chatId) {
+    // the task's window lies over everything (body): left open it covered the chat and took every tap
+    closeDetail();
+    closeGitPage();
+    openChat(chatId);
+}
+
+/** @param {Card} c */
+function cardEl(c) {
+    const id = `${c.botId}|${c.key}`;
+    const li = node('li', `board-card col-${c.col}` + (c.item.prio ? ` p${c.item.prio}` : '') + (c.pending ? ' pending' : ''));
+    li.dataset.task = c.key;
+    li.dataset.bot = c.botId;
+    if (c.archived) li.classList.add('archived');
+    if (!c.pending && !c.archived) {
+        li.draggable = true;
+        li.addEventListener('dragstart', (ev) => {
+            dragging = c;
+            ev.dataTransfer?.setData('text/plain', id);
+            li.classList.add('dragging');
+        });
+        li.addEventListener('dragend', () => {
+            dragging = null;
+            li.classList.remove('dragging');
+            for (const x of el.tasksBody.querySelectorAll('.board-col.drop')) x.classList.remove('drop');
+        });
+    }
+    // a tap opens the task's details as a window (on a phone a page of its own), the card itself stays as it is
+    const head = button('', 'board-card-head', () => openDetail(c));
+    head.setAttribute('aria-haspopup', 'dialog');
+    const top = node('div', 'board-card-top');
+    if (c.item.num) top.appendChild(node('span', 'task-num', `#${c.item.num}`));
+    if (c.item.marks?.length) top.appendChild(node('span', 'task-marks', c.item.marks.join(' ')));
+    if (c.item.tag) top.appendChild(node('span', 'task-tag', c.item.tag));
+    if (c.archived) top.appendChild(node('span', 'task-archived', t('board.archived')));
+    const who = whoOf(c);
+    if (who.names.length) {
+        const box = node('span', 'board-card-who' + (who.assumed ? ' assumed' : ''));
+        for (const n of who.names.slice(0, 3)) box.appendChild(personAvatar(n));
+        box.title = `${t('board.assignee')}: ${who.names.join(', ')}`;
+        top.appendChild(box);
+    }
+    head.appendChild(top);
+    head.appendChild(node('div', 'board-card-title', c.item.title));
+    const badges = taskBadges(c.item, c.block);
+    if (badges.length) {
+        const row = node('div', 'board-card-badges');
+        row.append(...badges);
+        head.appendChild(row);
+    }
+    if (c.pending) head.appendChild(node('div', 'board-card-note', t('tasks.pending')));
+    else if (c.note) {
+        const note = node('div', 'board-card-note', c.note);
+        if (c.col === 'work') note.prepend(node('i', 'board-pulse'));
+        head.appendChild(note);
+    }
+    // the bot at the foot of the card, as in the picker: avatar, name and role (not when the board shows one bot only)
+    if (!filter || c.bots.length > 1) {
+        const foot = agentRow(bot(c.botId) || { id: c.botId, name: c.botId });
+        foot.classList.add('board-card-agent');
+        head.appendChild(foot);
+    }
+    li.appendChild(head);
+    return li;
+}
+
+// ---------------------------------------------------------------- The details of a task
+
+/** The task whose details are open (bot|key), the window and what was typed in its fields. */
+let detailId = '';
+/** @type {HTMLElement | null} */
+let detailBox = null;
+/** @type {Element | null} */
+let detailBefore = null;
+/** Where the tasks page was scrolled to when the window opened: closing it goes back there (wish of the user, 2026-12-06). */
+let detailScroll = 0;
+
+/** The description of a task: the lines below its first one, without their indent. @param {string} text */
+function descriptionOf(text) {
+    const lines = text.split(/\r?\n/).slice(1);
+    const indent = Math.min(...lines.filter((l) => l.trim()).map((l) => (l.match(/^ */) || [''])[0].length), 8);
+    return lines.map((l) => l.slice(Number.isFinite(indent) ? indent : 0)).join('\n').trim();
+}
+
+/**
+ * The window of a task from outside the board (the panel's list, wish of the user 2026-12-07): the same as a tap on
+ * its card, whatever the board filters. @param {string} botId @param {string} key
+ */
+export function openTaskCard(botId, key) {
+    const [keep, words, who] = [filter, query, person];
+    filter = '';
+    query = '';
+    person = '';
+    const c = cards().find((x) => !x.archived && x.key === key && x.bots.includes(botId));
+    [filter, query, person] = [keep, words, who];
+    if (c) openDetail(c);
+}
+
+/** Opens the details of a card. @param {Card} c */
+function openDetail(c) {
+    if (c.pending) return;
+    detailId = `${c.archived ? 'archive:' : ''}${c.botId}|${c.key}`;
+    detailBefore = document.activeElement;
+    detailScroll = el.tasksPage.scrollTop;
+    if (!c.todo && !c.archived && taskText(c.botId, c.key) === undefined) requestText(c.botId, c.key);
+    if (!detailBox) {
+        const overlay = node('div', 'overlay page board-detail-overlay');
+        overlay.setAttribute('role', 'dialog');
+        overlay.setAttribute('aria-modal', 'true');
+        let pressed = false;
+        overlay.addEventListener('pointerdown', (ev) => { pressed = ev.target === overlay; });
+        overlay.addEventListener('click', (ev) => { if (ev.target === overlay && pressed) closeDetail(); pressed = false; });
+        // on a phone the window is a page: a swipe to the right goes back, as on the other pages
+        swipeBack(overlay, {
+            allowed: (ev) => !(ev.target instanceof Element && ev.target.closest('textarea, input, select')),
+            moved: () => /** @type {HTMLElement} */ (overlay.querySelector('.board-detail') || overlay),
+            close: closeDetail,
+        });
+        detailBox = overlay;
+    }
+    detailBox.replaceChildren();
+    document.body.appendChild(detailBox);
+    document.addEventListener('keydown', detailKey, true);
+    renderDetail(true);
+}
+
+/** Escape closes the window, wherever the focus is (a button it had may be drawn anew); not while a dialog asks above it. @param {KeyboardEvent} ev */
+function detailKey(ev) {
+    if (ev.key !== 'Escape' || document.querySelector('.overlay.ask')) return;
+    ev.stopPropagation();
+    ev.preventDefault();
+    closeDetail();
+}
+
+export function closeDetail() {
+    document.removeEventListener('keydown', detailKey, true);
+    if (!detailBox) return;
+    detailBox.remove();
+    const [botId, key] = detailId.replace(/^archive:/, '').split(/\|(.*)/s);
+    detailId = '';
+    // the card's button the focus came from may be drawn anew meanwhile: then the new one, without scrolling to it
+    const back = detailBefore instanceof HTMLElement && detailBefore.isConnected ? detailBefore
+        : /** @type {HTMLElement | null} */ (el.tasksBody.querySelector(`.board-card[data-bot="${CSS.escape(botId || '')}"][data-task="${CSS.escape(key || '')}"] .board-card-head`));
+    back?.focus({ preventScroll: true });
+    el.tasksPage.scrollTop = detailScroll;
+}
+
+/** The card of the open details as it is now; null when it is gone (deleted, filtered away). */
+function detailCard() {
+    if (!detailId) return null;
+    const [keep, words, who] = [filter, query, person];
+    filter = '';
+    query = '';
+    person = '';
+    const c = cards().find((x) => `${x.archived ? 'archive:' : ''}${x.botId}|${x.key}` === detailId || (!x.archived && x.bots.some((id) => `${id}|${x.key}` === detailId))) || null;
+    [filter, query, person] = [keep, words, who];
+    return c;
+}
+
+/**
+ * The window: number, bot and column on top; title and description to change (each change goes to the bot when the
+ * field is left, no save button), the badges, priority and due date, the steps and answer of a point, and the
+ * buttons of its column. Drawn anew when something changes, unless a field in it is being typed in.
+ * @param {boolean} [first]
+ */
+function renderDetail(first = false) {
+    if (!detailBox || !detailBox.isConnected) return;
+    const active = document.activeElement;
+    if (!first && active && detailBox.contains(active) && /^(TEXTAREA|INPUT|SELECT)$/.test(active.tagName)) {
+        // a moment later, so a click that took the focus away (a button of the window) still lands on its button
+        active.addEventListener('blur', () => setTimeout(renderDetail, 250), { once: true });
+        return;
+    }
+    const c = detailCard();
+    if (!c) {
+        closeDetail();
+        return;
+    }
+    // the head with the close button stays while the window is open, only its line of meta and the rest are drawn anew
+    const old = /** @type {HTMLElement | null} */ (detailBox.querySelector('.board-detail'));
+    const box = old || node('div', 'dialog board-detail');
+    const keepHead = old?.querySelector('.board-detail-head');
+    const head = node('div', 'board-detail-head');
+    const close = button('', 'icon-btn board-detail-close', closeDetail);
+    close.setAttribute('aria-label', t('common.close'));
+    close.title = t('common.close');
+    // a cross in the window, the back arrow where it is a page (phone)
+    close.innerHTML = '<svg class="x" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg><svg class="back" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>';
+    const meta = node('div', 'board-detail-meta');
+    if (c.item.num) meta.appendChild(node('span', 'task-num', `#${c.item.num}`));
+    meta.append(node('span', `board-detail-col col-${c.col}`, c.archived ? t('board.archived') : t(`board.col.${c.col}`)), node('span', 'board-card-bot', bot(c.botId)?.name || c.botId));
+    head.append(meta, close);
+    if (keepHead) {
+        keepHead.querySelector('.board-detail-meta')?.replaceWith(meta);
+        box.replaceChildren(keepHead);
+    } else box.replaceChildren(head);
+    const badges = taskBadges(c.item, c.block);
+    if (c.todo) {
+        // a point of ask_user: what the bot asks and the answer, nothing to rewrite
+        box.appendChild(node('h3', 'board-detail-title', c.item.title));
+        const body = node('div', 'board-todo');
+        body.append(...todoBody(c.todo));
+        box.appendChild(body);
+    } else {
+        const editable = c.col !== 'done' && !!state.online.length;
+        const title = /** @type {HTMLInputElement} */ (document.createElement('input'));
+        title.type = 'text';
+        title.className = 'board-detail-title-field';
+        title.maxLength = 200;
+        title.value = c.item.title;
+        title.readOnly = !editable;
+        title.setAttribute('aria-label', t('board.detailTitle'));
+        const text = /** @type {HTMLTextAreaElement} */ (document.createElement('textarea'));
+        text.className = 'board-detail-text';
+        text.rows = 6;
+        text.maxLength = 4000;
+        const full = c.archived ? (taskArchives.get(c.botId)?.texts[c.key] ?? '') : taskText(c.botId, c.key);
+        text.value = full === undefined ? '' : descriptionOf(full);
+        text.placeholder = full === undefined ? t('board.loading') : t('tasks.textPlaceholder');
+        text.readOnly = !editable || full === undefined;
+        text.setAttribute('aria-label', t('board.detailText'));
+        const was = { title: title.value, text: text.value };
+        const save = () => {
+            const newTitle = title.value.trim();
+            const changedTitle = !!newTitle && newTitle !== was.title;
+            const changedText = !text.readOnly && text.value.trim() !== was.text;
+            if (!changedTitle && !changedText) return;
+            askBot(c.botId, { action: 'edit', key: c.key, title: c.item.title, ...(changedTitle ? { newTitle } : {}), ...(changedText ? { text: text.value.trim() } : {}) });
+            if (changedTitle) was.title = newTitle;
+            if (changedText) was.text = text.value.trim();
+        };
+        title.addEventListener('change', save);
+        title.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') title.blur(); });
+        text.addEventListener('change', save);
+        box.append(title, text);
+        if (editable) box.appendChild(node('p', 'board-detail-hint', t('board.detailHint')));
+    }
+    if (badges.length) {
+        const row = node('div', 'board-card-badges');
+        row.append(...badges);
+        box.appendChild(row);
+    }
+    if (c.pending) box.appendChild(node('p', 'board-card-note', t('tasks.pending')));
+    else if (c.note && !c.todo) box.appendChild(node('p', 'board-card-note', c.note));
+    const actions = actionsOf(c);
+    if (!c.todo && !c.pending && c.col !== 'done') {
+        const row = node('div', 'board-detail-assign');
+        row.append(node('span', 'board-detail-label', t('board.assignee')), assignOf(c));
+        box.insertBefore(row, null);
+    }
+    if (!c.todo && !c.pending && !c.archived) {
+        actions.appendChild(button(t('tasks.delete'), 'btn small danger board-delete', async () => {
+            if (!(await confirmDialog(t('tasks.deleteConfirm', { title: c.item.title }), { ok: t('tasks.delete') }))) return;
+            askBot(c.botId, { action: 'delete', key: c.key, title: c.item.title });
+            closeDetail();
+        }));
+    }
+    box.appendChild(actions);
+    if (!old) detailBox.replaceChildren(box);
+    if (first) (/** @type {HTMLElement | null} */ (box.querySelector('.board-detail-close')))?.focus();
+}
+
+/** The buttons of an unfolded card, by its column. @param {Card} c */
+function actionsOf(c) {
+    const box = node('div', 'todo-actions board-actions');
+    if (c.col === 'open') {
+        // "Evaluate" (wish of the user, 2026-12-05): the task's chat opens, the bot explains and weighs it, nothing is done
+        // an optional note makes the evaluation concrete (wish of the user, 2026-12-07); Enter evaluates
+        const note = /** @type {HTMLTextAreaElement} */ (document.createElement('textarea'));
+        note.className = 'board-evaluate-note';
+        note.rows = 2;
+        note.maxLength = 2000;
+        note.placeholder = t('board.evaluateNote');
+        note.setAttribute('aria-label', t('board.evaluateNote'));
+        const run = () => { closeDetail(); workOn(c.botId, c.key, false, true, note.value); };
+        note.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); run(); } });
+        const evaluate = c.evaluating
+            ? button(t('todo.openChat'), 'btn small', () => goToChat(c.chatId))
+            : button(t('board.evaluate'), 'btn small board-evaluate', run);
+        if (!c.evaluating) {
+            evaluate.title = t('board.evaluateHint');
+            box.appendChild(note);
+        }
+        // "Implement" goes straight into the task's new chat, like "Evaluate" (wish of the user, 2026-12-07)
+        box.append(button(t('board.work'), 'primary small', () => { closeDetail(); workOn(c.botId, c.key); }), evaluate,
+            button(t('board.markDoing'), 'btn small', () => markDoing(c, true)), button(t('tasks.done'), 'btn small', () => tick(c, true)));
+        box.append(...prioAndDue(c));
+    } else if (c.col === 'done') {
+        if (!c.archived) box.append(button(t('tasks.reopen'), 'btn small', () => tick(c, false)));
+    } else if (forYou(c)) {
+        // a point is answered with its own buttons (todoBody); the chat it came from, if any
+        if (c.chatId) box.append(button(t('todo.openChat'), c.todo ? 'btn small' : 'primary small', () => goToChat(c.chatId)));
+        if (!c.todo) box.append(button(t('tasks.done'), 'btn small', () => tick(c, true)));
+    } else if (!c.chatId) {
+        // begun by hand, without a chat: implement it now, tick it off or back to open
+        box.append(
+            button(t('board.work'), 'primary small', () => { closeDetail(); workOn(c.botId, c.key); }),
+            button(t('tasks.done'), 'btn small', () => tick(c, true)),
+            button(t('board.backToOpen'), 'btn small', () => void backToOpen(c)),
+        );
+    } else {
+        box.append(
+            button(t('todo.openChat'), 'primary small', () => goToChat(c.chatId)),
+            button(t('tasks.done'), 'btn small', () => tick(c, true)),
+            button(t('board.backToOpen'), 'btn small', () => void backToOpen(c)),
+        );
+    }
+    return box;
+}
+
+/** "Assigned to": none or one of the people, written by the bot as "👤 …"; on every card not done. @param {Card} c */
+function assignOf(c) {
+    const now = c.item.who?.[0] || '';
+    const names = peopleNames();
+    if (now && !names.some((n) => n.toLowerCase() === now.toLowerCase())) names.push(now);
+    const options = /** @type {[string, string][]} */ ([['', t(c.col === 'review' && !c.item.who?.length ? 'board.assignDefault' : 'board.assignNone')], ...names.map((n) => [n, n === myName() ? `${n} (${t('board.meRole')})` : n])]);
+    const sel = select(t('board.assignee'), options, now, (v) => {
+        askBot(c.botId, { action: 'assign', key: c.key, title: c.item.title, who: v ? [v] : [] });
+    });
+    sel.classList.add('board-assign');
+    return sel;
+}
+
+/** Priority (a move into the block of that priority) and due date, both written by the bot. @param {Card} c */
+function prioAndDue(c) {
+    const f = taskFiles.get(c.botId);
+    const out = [];
+    const levels = (f?.blocks || []).filter((b) => b.prio && !b.done && b !== c.block);
+    if (levels.length) {
+        const options = /** @type {[string, string][]} */ ([['', t('board.prioChange')], ...levels.map((b) => [b.name, `${t(`board.prio${b.prio}`)} · ${b.name}`])]);
+        out.push(select(t('board.prioChange'), options, '', (v) => {
+            if (v) askBot(c.botId, { action: 'move', key: c.key, title: c.item.title, block: v });
+        }));
+    }
+    const due = /** @type {HTMLInputElement} */ (document.createElement('input'));
+    due.type = 'date';
+    due.className = 'board-due';
+    due.value = c.item.due || '';
+    due.setAttribute('aria-label', t('board.dueLabel'));
+    due.title = t('board.dueLabel');
+    due.addEventListener('change', () => {
+        if (!due.value || due.value === c.item.due) return;
+        due.blur();
+        askBot(c.botId, { action: 'due', key: c.key, title: c.item.title, due: due.value });
+    });
+    out.push(due);
+    if (c.item.due) out.push(button(t('board.dueClear'), 'btn small', () => askBot(c.botId, { action: 'due', key: c.key, title: c.item.title, due: '' })));
+    return out;
+}
+
+/**
+ * The list: per bot its tasks.md like the panel; sorted by priority or due date the open ones as one list, the done
+ * ones folded below.
+ */
+function listOf() {
+    const out = [...notes()];
+    const how = boardSort();
+    for (const ids of groups()) {
+        const owner = ids.find((id) => taskFiles.get(id)?.file);
+        const f = owner ? taskFiles.get(owner) : undefined;
+        if (!f || !owner) continue;
+        const section = node('section', 'tasks-list-bot');
+        if (!filter) section.appendChild(node('h3', '', ids.map((id) => bot(id)?.name || id).join(', ')));
+        if (how === 'file' && !query.trim()) {
+            const s = tasksSection(owner);
+            if (s) section.appendChild(s);
+        } else {
+            const items = node('ul', 'task-items');
+            const open = f.blocks.flatMap((b, bi) => b.done ? [] : b.tasks.filter((x) => !x.checked && matches(x, b, ids)).map((x, i) => ({ b, x, index: bi * 10_000 + i })));
+            const list = sorted(open.map((o) => /** @type {Card} */ ({ item: o.x, block: o.b, index: o.index })), how);
+            for (const c of list) items.appendChild(itemOf(f, c.block, c.item, true));
+            const box = node('div', 'tasks-file');
+            box.appendChild(items);
+            if (query.trim() && !list.length) continue;
+            if (!query.trim()) for (const b of f.blocks) if (b.done) box.appendChild(blockOf(f, b));
+            section.appendChild(box);
+        }
+        out.push(section);
+    }
+    if (!out.length) out.push(node('p', 'empty-small', t(query.trim() ? 'board.searchNone' : state.online.length ? 'board.empty' : 'board.offline')));
+    return out;
+}

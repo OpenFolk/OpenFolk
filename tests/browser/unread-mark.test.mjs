@@ -47,7 +47,11 @@ export default async function ({ start, check }) {
     check('… and read again', !(await order()).includes('anna•') && await p.evaluate(() => activePane().chatId === 'pdf'), await order());
 
     // a read chat shows a light dot in the list; a tap marks it unread without opening it
-    check('read: a light dot in the row', await p.isVisible('#chat-list li[data-chat="anna"] .dot.read'));
+    // with a mouse only while the row is hovered (wish of the user, 2026-12-08)
+    await p.mouse.move(1400, 790);
+    check('read: no light dot before hovering', !(await p.isVisible('#chat-list li[data-chat="anna"] .dot.read')));
+    await p.hover('#chat-list li[data-chat="anna"]');
+    check('read: a light dot in the row on hover', await p.isVisible('#chat-list li[data-chat="anna"] .dot.read'));
     await p.click('#chat-list li[data-chat="anna"] .dot.read');
     await h.wait(300);
     check('a tap on the light dot marks it unread, the open chat stays', (await order()).includes('anna•') && await p.evaluate(() => activePane().chatId === 'pdf'), await order());
@@ -55,4 +59,15 @@ export default async function ({ start, check }) {
     check('no dot in the head of the open chat', await p.isHidden('.pane:not([hidden]) [data-el=chat-read]'));
     check('no errors', h.errors.length === 0, h.errors);
     await h.close();
+
+    // a phone: no light dot at all, its place does not react to a tap (wish of the user, 2026-12-08)
+    const t2 = await start({ bots: [bot('anna', 'Anna')], history: { anna: [{ id: 'a1', role: 'assistant', botId: 'anna', text: 'Answer', ts: ts(5) }] }, context: { isMobile: true, hasTouch: true } });
+    await t2.page.evaluate(() => { for (const li of document.querySelectorAll('#chat-list li[data-chat]')) li.dispatchEvent(new Event('noop')); });
+    await t2.wait(300);
+    const phone = await t2.page.evaluate(() => {
+        const d = document.querySelector('#chat-list li[data-chat="anna"] .dot.read');
+        return d ? { visibility: getComputedStyle(d).visibility, events: getComputedStyle(d).pointerEvents } : null;
+    });
+    check('phone: the light dot of a read chat is not shown and takes no tap', !phone || (phone.visibility === 'hidden' && phone.events === 'none'), phone);
+    await t2.close();
 }

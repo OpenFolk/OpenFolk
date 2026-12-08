@@ -3,6 +3,7 @@
 // field's value is write-only, as the API keys are: typed in, sent to a backend that is awake, never shown again. A
 // user name stays readable. A backend answers every change with the list again; the form closes when it arrives.
 import { el, node, state, toast } from './core.js';
+import { focusFirst } from './platform.js';
 import { locale, t } from './i18n.js';
 import { bot, responsibleMachine, send } from './e2e.js';
 import { layoutPanes } from './panes.js';
@@ -99,8 +100,11 @@ export function renderVault() {
         const user = fields.find((x) => !x.secret && x.value);
         // an entry from before is shown by its one name already
         const what = fields.length > 1 || e.title ? fields.map((x) => x.label || x.name).join(', ') : '';
+        // prepared by a bot (vault_add without a value): which values the user still has to type in
+        const missing = fields.filter((x) => x.missing);
         text.append(node('strong', '', e.title || e.name),
             node('span', '', [hostOf(e.url || ''), user ? user.value : '', what].filter(Boolean).join(' · ')),
+            ...(missing.length ? [node('span', 'vault-missing', t('vault.valueMissing', { fields: missing.map((x) => x.label || x.name).join(', ') }))] : []),
             node('span', '', [e.note, botsText(e.bots, e), by, when].filter(Boolean).join(' · ')));
         const actions = node('div', 'account-actions');
         const edit = node('button', 'btn small', t('vault.edit'));
@@ -443,7 +447,8 @@ export function addVaultField(field = null, focus = true) {
     const secret = input('vf-secret', 'checkbox', { checked: field ? field.secret : true });
     // a stored secret is never shown: left empty it stays as it is
     const value = input('vf-value', secret.checked ? 'password' : 'text', { value: field && !field.secret ? field.value || '' : '' });
-    if (field && field.secret) value.placeholder = t('vault.valueKeep');
+    if (field && field.missing) value.placeholder = t('vault.valueEnter');
+    else if (field && field.secret) value.placeholder = t('vault.valueKeep');
     const name = input('vf-name', 'text', { maxLength: 64, spellcheck: false, value: field ? field.name : '' });
     name.autocapitalize = 'characters';
     // the variable follows title and label until one is typed in
@@ -453,17 +458,17 @@ export function addVaultField(field = null, focus = true) {
     name.addEventListener('input', () => { typed = true; });
     followers.set(row, follow);
     secret.addEventListener('change', () => { value.type = secret.checked ? 'password' : 'text'; });
-    const remove = node('button', 'round', '');
-    remove.type = 'button';
+    // the trash can, like deleting an entry: a cross read as "clear the value" and took fields away (2026-12-07)
+    const remove = trashButton('');
     remove.title = t('vault.fieldRemove');
     remove.setAttribute('aria-label', remove.title);
-    remove.innerHTML = '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>';
     remove.addEventListener('click', () => row.remove());
     const check = node('label', 'check');
     check.append(secret, document.createTextNode(` ${t('vault.fieldSecret')}`));
     row.append(labelled('vault.fieldLabel', label), labelled('vault.fieldValue', value, 'vault-field-value'), remove, labelled('vault.fieldName', name, 'vault-field-name'), check);
     el.vaultFields.appendChild(row);
     if (focus && !field) label.focus();
+    if (field && field.missing) row.classList.add('missing');
     return row;
 }
 
@@ -491,7 +496,8 @@ export function openVaultForm(entry = null) {
     vaultError('');
     openSettingsDialog(t(entry ? 'vault.editTitle' : 'vault.addTitle'), el.vaultForm, true);
     autosaved.vault?.reset();
-    el.vaultTitle.focus();
+    // a prepared entry is opened to type its value in
+    focusFirst(/** @type {HTMLElement | null} */ (el.vaultFields.querySelector('.vault-field.missing .vf-value')) ?? el.vaultTitle);
 }
 
 export function closeVaultForm() {
@@ -522,8 +528,8 @@ export function saveVaultEntry(auto = false) {
         get('.vf-name').value = name;
         const id = /** @type {HTMLElement} */ (row).dataset.id || '';
         const had = stored.find((f) => f.id === id);
-        // a row left empty is dropped; a stored secret left empty keeps its value
-        if (!value && !(had && had.secret && secret)) {
+        // a row left empty is dropped; a stored secret left empty keeps its value, a prepared field stays prepared
+        if (!value && !(had && (had.missing || (had.secret && secret)))) {
             if (!name && !label) continue;
             if (!had) return fail('vault.fieldsMissing', get('.vf-value'));
         }

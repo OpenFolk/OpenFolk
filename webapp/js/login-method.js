@@ -1,4 +1,4 @@
-/* OpenFolk web app: the sign-in as a small wizard. First the setup method, then only the fields of that method: the
+/* OpenFolk web app: the sign-in as a small wizard. First the way in, then only the fields of that way: the
    elements of the start card name their methods in `data-for` ("url" stands for the relay's address, which the password
    needs, and the QR code in the apps while they know no relay). */
 import { t } from './i18n.js';
@@ -74,7 +74,7 @@ export function focusMethod() {
 /** Asked once per page: the desktop app hands over the password typed on its setup page. */
 let passwordAsked = false;
 
-/** The desktop app: the password from its setup page ("URL and password") signs in at once, without asking again. */
+/** The desktop app: the password from its setup page ("Own relay server") signs in at once, without asking again. */
 export async function takeDesktopPassword() {
     const desktop = /** @type {any} */ (window).openfolkDesktop;
     if (passwordAsked || !bundled || !desktop || typeof desktop.takePassword !== 'function') return;

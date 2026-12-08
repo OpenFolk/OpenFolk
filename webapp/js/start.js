@@ -1,19 +1,23 @@
 /* OpenFolk web app: wire up events, devices and keys, light/dark, language, start. */
-import { openNoticesPage, readAllNotices, toggleReadNotices,toggleTodos } from './todos.js';
+import { readAllNotices, toggleReadNotices, toggleTodos } from './todos.js';
+import { openTasksPage } from './board.js';
 import { toggleExplain } from './explain.js';
 import { applyI18n, t } from './i18n.js';
-import { AVATAR_EDGE, deviceAccounts, deviceRelays, loadedAccount, relayEntry, relayScope, SIDE_WIDTH_KEY, SIDEBAR_WIDTH_KEY, THEME_KEY, el, node, state, storage, closest, control, toast } from './core.js';
-import { adoptKey, adoptPairingLink, askForKey, bot, e2eStart, fillAvatar, forgetKey, group, isConversation, isGroup, isPerson, responsibleMachine, send } from './e2e.js';
+import { $, AVATAR_EDGE, deviceAccounts, deviceRelays, loadedAccount, relayEntry, relayScope, SIDE_WIDTH_KEY, SIDEBAR_WIDTH_KEY, THEME_KEY, el, node, state, storage, closest, control, toast } from './core.js';
+import { adoptKey, adoptPairingLink, askForKey, bot, e2eStart, fillAvatar, forgetKey, group, isConversation, isGroup, isPerson, pageImage, responsibleMachine, send } from './e2e.js';
 import { allChats, checkConnection, checkTotp, connect, credentials, renderAccount, setAgentStatus, showLogin } from './connection.js';
-import { bundled, fitToKeyboard, platformKind, onNotificationOpen, parsePairingLink, relayAddress, requestPushPermission, setRelayAddress } from './platform.js';
+import { bundled, desktopMachineNames, fitToKeyboard, platformKind, onNotificationOpen, parsePairingLink, relayAddress, requestPushPermission, setRelayAddress } from './platform.js';
 import { INFO_PX, SIDEBAR_PX, activePane, closeSettings, createPane, layoutPanes, paneOf, panes, setActivePane, setSideWidth, setSidebarWidth, visibleChats } from './panes.js';
-import { closeChatSearch, listTap, openChatSearch, onChatSearchInput, onSearchInput, openRowMenu, renderChatList, rowHead, showRowMenu, renderUsage, savePlanMeterChoice, setupFolderDrop, setupListLongPress, setupListSwipe, setupSearchBox, stepChatSearch } from './list.js';
+import { setupSideSearch } from './side-search.js';
+import { closeChatSearch, listTap, openChatSearch, onChatSearchInput, onSearchInput, openRowMenu, renderChatList, rowHead, showRowMenu, renderUsage, refreshUsage, savePlanMeterChoice, setupFolderDrop, setupListLongPress, setupListSwipe, setupSearchBox, stepChatSearch } from './list.js';
 import { loadListCache } from './list-cache.js';
 import { noteSide, openSideFor, setupSide } from './side.js';
 import { setupTerminal } from './terminal.js';
+import { knowledgeBot, renderKnowledge, searchKnowledge, sortKnowledge } from './knowledge.js';
+import { setupBrowser } from './browser-view.js';
 import { setupTooltips } from './tooltip.js';
 import { setupSettingsSide } from './settings-side.js';
-import { closeChat, openChat, renderConversationTabs, setupTabDrag, startConversation, paneActivated, renderChatHeader, setupSwipeBack, stopBackground, swipeBack } from './chat.js';
+import { closeChat, hereMove, hereOff, openChat, renderConversationTabs, renderHeaders, setHereNames, setupTabDrag, startTouchDrag, moveTouchDrag, endTouchDrag, startConversation, paneActivated, renderChatHeader, setupSwipeBack, stopBackground, swipeBack } from './chat.js';
 import { renderMachines, wake } from './machines.js';
 import { checkMention, closeMention, markSeen, renderReadDots, toggleUnread, mentionKey, renderForwardList, renderHistory, renderPinned, scroll, setReply, setupMessageMenu, setupReport, tapPinned, unpinShown } from './chat-features.js';
 import { acceptSuggestion, composerButtons, renderQueue, saveDraft, sendMessage, setupQueueSwipe, textHeight } from './queue.js';
@@ -26,9 +30,9 @@ import {
 } from './menus.js';
 import { adoptVscodeSession, openVscode, renderVscodeAdoptButton, renderVscodeSub, showInVscode, showVscodeList, vs } from './vscode.js';
 import {
-    canMessageChanged, chooseFolder, createPickerFolder, folderChanged, folderTyped, knowledgeSection, machineChanged, newGroup, openEditor, openFolderPicker, openGroupEditor,
-    openAvatarPicker, openBotChanges, openInfo, editorChanged, openKnowledgeEditor, openRoutineEditor, renderEditorAvatar, renderKnowledge, renderRoutines,
-    editorInline, repoBotsToggled, repoChanged, repoTyped, requestSuggestion, roleChanged, routineCron, routineFields, submitEditor, renderVoiceChoice, chooseVoiceName, listenToVoice,
+    canMessageChanged, chooseFolder, createPickerFolder, folderChanged, folderTyped, machineChanged, newGroup, openEditor, openFolderPicker, openGroupEditor,
+    openAvatarPicker, openBotChanges, openInfo, editorChanged, openRoutineEditor, renderEditorAvatar, renderRoutines,
+    editorInline, repoBotsToggled, repoChanged, repoTyped, requestSuggestion, roleChanged, routineCron, routineFields, routineFromForm, submitEditor, renderVoiceChoice, chooseVoiceName, listenToVoice,
 } from './editors.js';
 import { checkPush, renderPushSettings, setPushAlways, subscribePush } from './push.js';
 import { noteInput, reportPresence } from './activity.js';
@@ -48,11 +52,16 @@ import { editShortcuts, onShortcutKey, runCommand, setupPalette } from './palett
 import { setupKeySettings } from './shortcuts.js';
 import { closeVideo } from './media.js';
 import { missionsBack, openMissionApproval, watchMissionTabs } from './missions.js';
+import { marketBack, openMarketPage } from './market.js';
+import { openTeamPage, setupTeamMap } from './team-map.js';
+import { watchStatusTabs } from './status-tabs.js';
 import { downloadOpenFile, filesBack, newEntry, pickUploads, refreshTree, setupFilesPage, setupTreeGestures, showTreeFromPage, toggleFileMode, toggleFiles, treeClick, uploadChosen } from './files.js';
 import { setupPackagePage } from './packages.js';
 import { autosave, autosaved } from './autosave.js';
 // iOS: the app above the keyboard instead of a window that jumps
 fitToKeyboard();
+// The desktop app's computer: the composer hints when a bot works on another machine
+void desktopMachineNames.then((names) => { setHereNames(names); if (names.length) renderHeaders(); });
 
 // The first pane exists from the start; on phones and laptops it stays the only one
 createPane();
@@ -128,6 +137,7 @@ el.loginScan.addEventListener('click', () => void scanToSignIn());
 el.loginQrRenew.addEventListener('click', renewQrLogin);
 el.loginInviteGo.addEventListener('click', () => void signInWithLink(el.loginInvite.value));
 el.devicesScan.addEventListener('click', () => void scanToApprove());
+el.usageRefreshBtn.addEventListener('click', refreshUsage);
 el.loginRelay.addEventListener('change', () => {
     if (!bundled) return;
     void checkTotp(true);
@@ -343,14 +353,17 @@ document.addEventListener('click', (ev) => {
 });
 setupListSwipe();
 setupListLongPress();
+setupTeamMap();
 setupFolderDrop();
 setupQueueSwipe();
 setupSearchBox();
+setupSideSearch();
 setupMessageMenu();
 setupReport();
 setupSpeechBar();
 setupSide();
 setupTerminal();
+setupBrowser();
 setupTooltips();
 setupTabDrag();
 const releaseList = (ms) => {
@@ -376,10 +389,10 @@ el.tabBar.addEventListener('click', (ev) => {
     if (!tab) return;
     ev.stopPropagation();
     closeAllMenus();
-    // the bell: the notifications as a page of the frame, like the status
-    if (tab === 'notices') return openNoticesPage();
+    // the tasks of the bots' tasks.md as a board, a page of the frame like the status, which shows the alerts on top
+    if (tab === 'tasks') return openTasksPage();
     if (tab === 'machines') return openMachinesPage();
-    if (tab === 'missions') return openMissionsPage();
+    if (tab === 'team') return openTeamPage();
     // On wide screens the settings are a pane, and the panes hide behind the page
     if (!el.gitPage.hidden) closeGitPage();
     if (tab === 'settings') openSettings();
@@ -387,7 +400,7 @@ el.tabBar.addEventListener('click', (ev) => {
 });
 // In Mission Control "back" goes from a mission or the builder to the overview first
 // the file page leads back to the tree on the phone (files.js)
-el.gitBack.addEventListener('click', () => { if (!filesBack() && !missionsBack()) closeGitPage(); });
+el.gitBack.addEventListener('click', () => { if (!filesBack() && !missionsBack() && !marketBack()) closeGitPage(); });
 setupSwipeBack();
 document.addEventListener('click', closeAllMenus);
 // No zooming with a two-finger gesture: Safari on iPhone/iPad ignores user-scalable=no in the viewport
@@ -465,6 +478,8 @@ const PANE_CLICKS = {
     'btn-attach': (p) => p.el.fileInput.click(),
     'to-bottom': (p) => scroll(p, true),
     'sleep-wake': (p) => wake(p.el.sleepWake.dataset.host),
+    'here-move': (p) => hereMove(p),
+    'here-off': (p) => hereOff(p),
 };
 
 /**
@@ -602,7 +617,7 @@ function openTabMenu(p, chatId, x, y) {
         else if (action === 'rename') editTabTitle(p, chatId);
         else if (action === 'close') archiveConversation(chatId, true);
         else for (const c of action === 'close-right' ? right : all) archiveConversation(c, true);
-    });
+    }, true);
 }
 
 // A long press on a tab opens its menu as the finger lifts; the tap that ends it opens nothing
@@ -620,13 +635,28 @@ el.panes.addEventListener('touchstart', (ev) => {
     const touch = ev.touches[0];
     tabPress = { x: touch.clientX, y: touch.clientY, chat: /** @type {string} */ (k.dataset.chat), p, timer: setTimeout(() => { tabHeld = true; if (navigator.vibrate) navigator.vibrate(15); }, 500) };
 }, { passive: true });
+// held and then moved: the tab is dragged (chat.js), the strip does not scroll under the finger meanwhile
+let tabDragging = false;
 el.panes.addEventListener('touchmove', (ev) => {
     const touch = ev.touches[0];
-    if (tabPress && (Math.abs(touch.clientX - tabPress.x) > 10 || Math.abs(touch.clientY - tabPress.y) > 10)) { clearTimeout(tabPress.timer); tabPress = null; }
-}, { passive: true });
+    if (!tabPress) return;
+    const moved = Math.abs(touch.clientX - tabPress.x) > 10 || Math.abs(touch.clientY - tabPress.y) > 10;
+    if (tabHeld && !tabDragging && moved) tabDragging = startTouchDrag(tabPress.p, tabPress.chat);
+    if (tabDragging) {
+        if (ev.cancelable) ev.preventDefault();
+        moveTouchDrag(touch.clientX);
+        return;
+    }
+    if (moved) { clearTimeout(tabPress.timer); tabPress = null; }
+}, { passive: false });
 el.panes.addEventListener('touchend', (ev) => {
     clearTimeout(tabPress?.timer);
-    if (tabPress && tabHeld) {
+    if (tabDragging) {
+        tabDragging = false;
+        tabHeld = false;
+        if (ev.cancelable) ev.preventDefault();
+        endTouchDrag();
+    } else if (tabPress && tabHeld) {
         // no click follows (prevented), so the mark goes here
         if (ev.cancelable) { ev.preventDefault(); tabHeld = false; }
         openTabMenu(tabPress.p, tabPress.chat, tabPress.x, tabPress.y);
@@ -636,7 +666,8 @@ el.panes.addEventListener('touchend', (ev) => {
 // iOS may still cancel the touch of a long press: the menu opens all the same
 el.panes.addEventListener('touchcancel', () => {
     clearTimeout(tabPress?.timer);
-    if (tabPress && tabHeld) openTabMenu(tabPress.p, tabPress.chat, tabPress.x, tabPress.y);
+    if (tabDragging) { tabDragging = false; endTouchDrag(); }
+    else if (tabPress && tabHeld) openTabMenu(tabPress.p, tabPress.chat, tabPress.x, tabPress.y);
     tabPress = null;
     tabHeld = false;
 });
@@ -802,7 +833,7 @@ el.sidebarResize.addEventListener('keydown', (ev) => {
 
 // Dialogs: "Cancel"/"×", Escape and a click on the backdrop close them. The backdrop only counts if the pointer
 // was also pressed there – otherwise selecting text that ends outside would close it.
-for (const o of [el.editor, el.folderPicker, el.avatarPicker, el.gEditor, el.info, el.files, el.changes, el.terminal, el.vaultSide, el.explain, el.chats, el.rEditor, el.kEditor, el.keyDialog, el.vscode, el.forward, el.secondOpinion, el.todos, el.report, el.textDialog, el.settingsDialog, el.settings, el.palette, el.shortcuts, el.docView]) {
+for (const o of [el.editor, el.folderPicker, el.avatarPicker, el.gEditor, el.info, el.files, el.changes, el.terminal, el.browser, el.vaultSide, el.knowledge, el.explain, el.chats, el.rEditor, el.kEditor, el.keyDialog, el.vscode, el.forward, el.secondOpinion, el.todos, el.report, el.textDialog, el.settingsDialog, el.settings, el.palette, el.shortcuts, el.docView]) {
     let pressedOnBackdrop = false;
     o.addEventListener('pointerdown', (ev) => { pressedOnBackdrop = ev.target === o; });
     o.addEventListener('click', (ev) => {
@@ -813,6 +844,8 @@ for (const o of [el.editor, el.folderPicker, el.avatarPicker, el.gEditor, el.inf
     });
 }
 document.addEventListener('keydown', (ev) => {
+    // the large view of several pictures of a message: the arrow keys page through them
+    if ((ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') && pageImage(ev.key === 'ArrowLeft' ? -1 : 1)) { ev.preventDefault(); return; }
     if (ev.key !== 'Escape') return;
     if (!el.talk.hidden) { endTalk(); return; }
     const large = document.getElementById('image-view');
@@ -825,10 +858,12 @@ document.addEventListener('keydown', (ev) => {
     const changesDocked = el.app.classList.contains('changes-docked');
     const explainDocked = el.app.classList.contains('explain-docked');
     const terminalDocked = el.app.classList.contains('terminal-docked');
+    const browserDocked = el.app.classList.contains('browser-docked');
     const chatsDocked = el.app.classList.contains('chats-docked');
     const vaultDocked = el.app.classList.contains('vault-docked');
-    for (const o of [el.docView, el.palette, el.shortcuts, el.textDialog, el.keyDialog, el.settingsDialog, el.settings, el.rEditor, el.kEditor, el.folderPicker, el.avatarPicker, el.editor, el.gEditor, el.info, el.files, el.changes, el.terminal, el.vaultSide, el.explain, el.chats, el.vscode, el.forward, el.secondOpinion, el.todos, el.report]) {
-        if ((o === el.todos && todosDocked) || (o === el.changes && changesDocked) || (o === el.explain && explainDocked) || (o === el.terminal && terminalDocked) || (o === el.chats && chatsDocked) || (o === el.vaultSide && vaultDocked)) continue;
+    const knowledgeDocked = el.app.classList.contains('knowledge-docked');
+    for (const o of [el.docView, el.palette, el.shortcuts, el.textDialog, el.keyDialog, el.settingsDialog, el.settings, el.rEditor, el.kEditor, el.folderPicker, el.avatarPicker, el.editor, el.gEditor, el.info, el.files, el.changes, el.terminal, el.browser, el.vaultSide, el.knowledge, el.explain, el.chats, el.vscode, el.forward, el.secondOpinion, el.todos, el.report]) {
+        if ((o === el.todos && todosDocked) || (o === el.changes && changesDocked) || (o === el.explain && explainDocked) || (o === el.terminal && terminalDocked) || (o === el.browser && browserDocked) || (o === el.chats && chatsDocked) || (o === el.vaultSide && vaultDocked) || (o === el.knowledge && knowledgeDocked)) continue;
         // the bot's settings on its page go with the page
         if (o.hidden || (o === el.info && docked) || (o === el.files && filesDocked) || (o === el.editor && editorInline())) continue;
         closeDialog(o);
@@ -962,8 +997,9 @@ autosaved.group = autosave(el.gForm, {
 });
 
 // Info panel
-el.infoKnowledgeNew.addEventListener('click', () => openKnowledgeEditor(knowledgeSection(), null));
 el.infoRoutineNew.addEventListener('click', () => openRoutineEditor(null));
+// the same editor, already set to "only by webhook": a webhook is a routine that starts from outside
+el.infoHookNew.addEventListener('click', () => openRoutineEditor(null, true));
 
 // The version next to the name in the sidebar: what is new in it
 el.brandVersion.textContent = VERSION;
@@ -971,16 +1007,17 @@ el.brandVersion.addEventListener('click', openReleaseNotes);
 
 // Routine editor
 el.rKind.addEventListener('change', routineFields);
+el.rHook.addEventListener('change', routineFields);
+el.rHookPayload.addEventListener('change', routineFields);
 /** Sends the routine as the editor holds it; false when it is not complete or its schedule not valid. */
 function saveRoutineForm() {
-    const cron = routineCron();
-    if (cron.split(/\s+/).length !== 5) { el.rError.textContent = t('routine.cronFields'); el.rError.hidden = false; return false; }
-    if (!el.rName.value.trim() || !el.rPrompt.value.trim()) return false;
+    const routine = routineFromForm();
+    if (typeof routine === 'string') {
+        if (routine) { el.rError.textContent = routine; el.rError.hidden = false; }
+        return false;
+    }
     el.rError.hidden = true;
-    send({
-        type: 'routine_save',
-        routine: { id: state.routineEdit ? state.routineEdit.id : '', botId: state.infoBot, name: el.rName.value.trim(), cron, prompt: el.rPrompt.value.trim(), enabled: el.rEnabled.checked, wake: el.rWake.checked, model: el.rModel.value },
-    });
+    send({ type: 'routine_save', routine });
     return true;
 }
 el.rForm.addEventListener('submit', (ev) => {
@@ -989,7 +1026,7 @@ el.rForm.addEventListener('submit', (ev) => {
 });
 autosaved.routine = autosave(el.rForm, {
     closer: el.rEditor, enabled: () => !!state.routineEdit, save: saveRoutineForm,
-    snapshot: () => JSON.stringify([el.rName.value.trim(), routineCron(), el.rPrompt.value.trim(), el.rEnabled.checked, el.rWake.checked, el.rModel.value]),
+    snapshot: () => JSON.stringify([el.rName.value.trim(), routineCron(), el.rPrompt.value.trim(), el.rEnabled.checked, el.rWake.checked, el.rModel.value, el.rCheck.value.trim(), el.rHook.checked, el.rHookPayload.checked, el.rHookSigned.checked]),
 });
 el.rDelete.addEventListener('click', async () => {
     if (state.routineEdit && await confirmDialog(t('routine.deleteConfirm', { name: state.routineEdit.name }))) {
@@ -1000,7 +1037,7 @@ el.rDelete.addEventListener('click', async () => {
 
 // Knowledge: the dialog only closes when the backend answers with the new state; it shows errors itself
 function sendKnowledge(frame) {
-    const b = bot(state.infoBot);
+    const b = knowledgeBot();
     if (!b || !state.knowledgeSection) return;
     el.kError.hidden = true;
     state.knowledgeWaiting = true;
@@ -1022,7 +1059,7 @@ autosaved.knowledge = autosave(el.kForm, {
     snapshot: () => JSON.stringify(knowledgeFact()),
     save: () => {
         const fact = knowledgeFact();
-        const b = bot(state.infoBot);
+        const b = knowledgeBot();
         if (!fact.name || !fact.text || !b || !state.knowledgeSection) return false;
         el.kError.hidden = true;
         send({ type: 'knowledge_save', fact, oldName: state.knowledgeFact.name, botId: b.id, location: state.knowledgeSection.location }, responsibleMachine(b) || undefined);
@@ -1035,12 +1072,17 @@ el.kDelete.addEventListener('click', async () => {
     if (state.knowledgeFact && await confirmDialog(t('knowledge.forgetConfirm', { name: state.knowledgeFact.name }))) sendKnowledge({ type: 'knowledge_delete', name: state.knowledgeFact.name });
 });
 
+// The tab "Knowledge": the search follows every key, the order is kept on this device
+el.knowledgeSearch.addEventListener('input', () => searchKnowledge(el.knowledgeSearch.value));
+el.knowledgeSort.addEventListener('change', () => sortKnowledge(el.knowledgeSort.value));
+
 // Settings, with the blocks for notifications, devices and accounts
 el.machineAdd.addEventListener('click', askMachineJoin);
 el.settingsPlanMeter.addEventListener('change', savePlanMeterChoice);
 watchSettingsTabs();
 setupSettingsSide();
 watchMissionTabs();
+watchStatusTabs();
 el.settingsAutoRead.addEventListener('change', () => setAutoRead(el.settingsAutoRead.checked));
 el.settingsDictation.addEventListener('change', () => setDictation(el.settingsDictation.checked));
 el.speechBarAuto.addEventListener('click', () => setAutoRead(!autoReadOn()));
@@ -1087,10 +1129,19 @@ el.vaultFolderSearch.addEventListener('input', searchFolderVars);
 el.settingsVoiceLanguage.addEventListener('change', () => chooseShared('voiceLanguage', el.settingsVoiceLanguage.value));
 el.settingsSpeechTerms.addEventListener('change', saveSpeechTerms);
 el.settingsBotApproval.addEventListener('change', () => chooseShared('botApproval', el.settingsBotApproval.value));
+el.settingsMissionsOpen.addEventListener('click', openMissionsPage);
+// The tabs of "Agents": the team map and the marketplace
+$('agents-tabs').addEventListener('click', (ev) => {
+    const to = closest(ev, '[data-agents]')?.dataset.agents;
+    if (to === 'team') openTeamPage();
+    else if (to === 'market') openMarketPage();
+});
+el.settingsLead.addEventListener('change', () => chooseShared('lead', el.settingsLead.value));
 el.settingsExplain.addEventListener('change', () => chooseShared('explain', el.settingsExplain.checked));
 el.settingsCatalog.addEventListener('change', () => chooseShared('catalog', el.settingsCatalog.checked));
 el.settingsPushPreview.addEventListener('change', () => chooseShared('pushPreview', el.settingsPushPreview.value));
 el.settingsGitPull.addEventListener('change', () => chooseShared('gitAutoPull', el.settingsGitPull.checked));
+el.settingsTasksAutoTick.addEventListener('change', () => chooseShared('tasksAutoTick', el.settingsTasksAutoTick.checked));
 
 // Push
 el.pushEnable.addEventListener('click', async () => {
@@ -1174,7 +1225,8 @@ function rerenderLanguage() {
         showE2eStatus();
     }
     showScanButtons();
-    if (!el.info.hidden && state.infoBot) { renderRoutines(); renderKnowledge(); }
+    if (!el.info.hidden && state.infoBot) renderRoutines();
+    if (!el.knowledge.hidden) renderKnowledge();
     if (!el.vscode.hidden) { if (vs.session) { renderVscodeSub(); renderVscodeAdoptButton(); } else showVscodeList(); }
 }
 document.addEventListener('openfolk:language', rerenderLanguage);

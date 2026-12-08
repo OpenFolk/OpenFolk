@@ -41,6 +41,14 @@ check('file next to the bot folder rejected', error(() => readFile(path.join(rep
 check('outside ALLOWED_ROOTS rejected', error(() => readFile(process.platform === 'win32' ? 'C:/Windows/win.ini' : '/etc/hostname')).includes('outside'));
 check('send_file: relative path in the bot folder', botFile(path.join(repo, 'docs'), 'README.de.md').name === 'README.de.md');
 check('send_file: ../ out of the bot folder rejected', error(() => botFile(path.join(repo, 'docs'), '../README.md')).includes('outside'));
+// send_file copies into the chat's uploads: the bot may delete its temporary file, the attachment stays readable
+const temp = path.join(repo, 'docs', '.send-file-test.txt');
+fs.writeFileSync(temp, 'shot');
+const sent = botFile(path.join(repo, 'docs'), '.send-file-test.txt', 'c-1');
+fs.rmSync(temp);
+check('send_file: copy in the uploads', sent.path.includes('/uploads/c-1/') && sent.name === '.send-file-test.txt');
+check('send_file: readable after the original is gone', readFile(sent.path).data === Buffer.from('shot').toString('base64'));
+check('download of a deleted file: said in words', error(() => readFile(temp)).length > 0 && !error(() => readFile(temp)).includes('ENOENT'));
 const upload = path.join(config.dataDir, 'accounts', 'main', 'uploads', 'chat', 'a.txt');
 fs.mkdirSync(path.dirname(upload), { recursive: true });
 fs.writeFileSync(upload, 'x');

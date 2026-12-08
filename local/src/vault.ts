@@ -170,10 +170,12 @@ export function vaultEntries(): VaultEntry[] {
 
 /** What a browser gets: everything but the secret values. */
 export function vaultViews(): VaultEntryView[] {
-    return vaultEntries().map(({ value: _v, fields, ...view }) => ({
-        ...view,
-        ...(fields?.length ? { fields: fields.map(({ value, ...f }) => (f.secret ? f : { ...f, value })) } : {}),
-    }));
+    return vaultEntries().map((e) => {
+        const { value: _v, fields, ...view } = e;
+        if (!fields?.length) return view;
+        // `missing`: prepared by a bot (vault_add without a value), the user still has to type the value in
+        return { ...view, fields: fieldsOf(e).map(({ value, ...f }) => ({ ...f, ...(f.secret ? {} : { value }), ...(value ? {} : { missing: true as const }) })) };
+    });
 }
 
 export class VaultError extends Error {
@@ -202,13 +204,17 @@ function cleanUrl(url: string | undefined): string {
     }
 }
 
-/** A field checked: its name a free variable, a secret long enough to be blacked out, any value within bounds. */
-function checkField(f: VaultField): VaultField {
+/**
+ * A field checked: its name a free variable, a secret long enough to be blacked out, any value within bounds. An empty
+ * value (`prepared`) is a field a bot prepared for the user to fill in (vault_add without a value): no bot gets it
+ * until it has one. Only a bot prepares; the app's form still asks for a value in a new field.
+ */
+function checkField(f: VaultField, prepared = false): VaultField {
     const name = f.name.trim().toUpperCase();
     const problem = nameProblem(name);
     if (problem) throw new VaultError(problem === 'shape' ? 'name' : 'reserved');
     const min = f.secret ? VAULT_VALUE_MIN : 1;
-    if (typeof f.value !== 'string' || f.value.length < min || f.value.length > VAULT_VALUE_MAX) throw new VaultError('value');
+    if (typeof f.value !== 'string' || (!(prepared && f.value === '') && f.value.length < min) || f.value.length > VAULT_VALUE_MAX) throw new VaultError('value');
     return { id: f.id || randomUUID().slice(0, 8), label: f.label.trim().slice(0, VAULT_LABEL_MAX), name, value: f.value, secret: f.secret };
 }
 
@@ -230,13 +236,13 @@ export function saveVaultEntry(input: VaultEntryInput, origin?: { by: string; so
         fields = input.fields.map((f: VaultFieldInput) => checkField({
             id: f.id, label: f.label, name: f.name, secret: f.secret,
             value: f.value ?? before.find((b) => b.id === f.id)?.value ?? '',
-        }));
+        }, Boolean(origin) || before.some((b) => b.id === f.id && b.value === '')));
     } else {
         // one field: the one of that name, else the main one (an older app, vault_add)
         const name = input.name.trim().toUpperCase();
         const main = before.find((f) => f.name === name) ?? before.find((f) => f.secret) ?? before[0];
         const value = input.value ?? main?.value;
-        const changed = checkField({ id: main?.id ?? 'main', label: main?.label ?? '', name, secret: main?.secret ?? true, value: value ?? '' });
+        const changed = checkField({ id: main?.id ?? 'main', label: main?.label ?? '', name, secret: main?.secret ?? true, value: value ?? '' }, Boolean(origin) || main?.value === '');
         fields = main ? before.map((f) => (f === main ? changed : f)) : [changed];
     }
     if (!fields.length || fields.length > VAULT_FIELDS_MAX) throw new VaultError('fields');
@@ -253,7 +259,8 @@ export function saveVaultEntry(input: VaultEntryInput, origin?: { by: string; so
     const bots = input.bots === null ? null : [...new Set(input.bots.filter((b) => typeof b === 'string' && b))];
     const missions = input.missions === undefined ? old?.missions ?? [] : [...new Set(input.missions.filter((m) => typeof m === 'string' && m))];
     // An entry of one plain secret stays in the shape from before, which every backend and app reads
-    const plain = fields.length === 1 && fields[0].secret && !fields[0].label && !title && !url;
+    // (a prepared one without a value is not: the app learns from its field that the value is missing)
+    const plain = fields.length === 1 && fields[0].secret && !fields[0].label && !title && !url && fields[0].value !== '';
     const entry: VaultEntry = {
         id: old?.id ?? randomUUID().slice(0, 12), name: main.name, note, bots, ...(missions.length ? { missions } : {}),
         ...(title ? { title } : {}), ...(url ? { url } : {}), ...(icon ? { icon } : {}),
@@ -338,12 +345,12 @@ export function vaultFor(botId: string): VaultEntry[] {
  * variables of the folder's .env, which win over an entry of the same name (they belong to the project).
  */
 export function vaultEnv(botId: string, folder = ''): Record<string, string> {
-    return { ...Object.fromEntries(vaultFor(botId).flatMap((e) => fieldsOf(e).map((f) => [f.name, f.value]))), ...folderEnv(folder) };
+    return { ...Object.fromEntries(vaultFor(botId).flatMap((e) => fieldsOf(e).filter((f) => f.value !== '').map((f) => [f.name, f.value]))), ...folderEnv(folder) };
 }
 
-/** The names for the system prompt, sorted, those of the folder's .env included. */
+/** The names for the system prompt, sorted, those of the folder's .env included; a field still without a value is none. */
 export function vaultNames(botId: string, folder = ''): string[] {
-    return [...new Set([...vaultFor(botId).flatMap(entryNames), ...Object.keys(folderEnv(folder))])].sort();
+    return [...new Set([...vaultFor(botId).flatMap((e) => fieldsOf(e).filter((f) => f.value !== '').map((f) => f.name)), ...Object.keys(folderEnv(folder))])].sort();
 }
 
 type Redactor = (text: string) => string;

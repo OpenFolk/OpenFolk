@@ -1,0 +1,118 @@
+// The browser of a bot in the column next to the chat (browser-view.js): its tab after the terminal, the view opens on
+// the bot's machine, pictures show and are acknowledged, clicks and text go back, tabs, the address, the end.
+import { bot } from './harness.mjs';
+
+// a JPEG is not needed: the test looks at the frames, the <img> may stay broken
+const PIC = 'AAAA';
+
+export default async function ({ start, check }) {
+    const h = await start({ online: ['desk'], bots: [bot('skool', 'Skool Sven', { machine: 'desk' })] });
+    const p = h.page;
+    await p.setViewportSize({ width: 1440, height: 900 });
+    await h.openChat('Skool');
+    await h.wait(200);
+    await p.$eval('.pane:not([hidden]) [data-el=chat-settings]', (b) => b.click());
+    await h.wait(200);
+    const tabs = await p.$$eval('#side-tabs [data-side]:not([hidden])', (n) => n.map((b) => b.dataset.side));
+    check('the tab "Browser" stands after the terminal', tabs.join().includes('terminal,browser'), tabs);
+
+    await p.click('#side-tabs [data-side=browser]');
+    await h.wait(200);
+    const open = h.sent.find((f) => f.type === 'browser_view_open');
+    check('the view opens on the bot\'s machine, with the size of the panel', open && open.botId === 'skool' && open.machine === 'desk' && open.width > 200 && open.height > 200, open);
+    check('until the machine answers: a note, no picture', await p.isVisible('#browser-note') && !(await p.isVisible('#browser-pic')));
+
+    await h.push({ type: 'browser_view_state', machine: 'desk', botId: 'skool', id: open.id, shared: true, active: 'T2', tabs: [{ id: 'T1', title: 'Old', url: 'https://old.example/' }, { id: 'T2', title: 'Login', url: 'https://login.example/in' }] });
+    await h.push({ type: 'browser_view_frame', machine: 'desk', botId: 'skool', id: open.id, seq: 1, data: PIC });
+    await h.wait(200);
+    check('the picture shows', !(await p.$eval('#browser-pic', (n) => n.hidden)) && (await p.getAttribute('#browser-pic', 'src')) === 'data:image/jpeg;base64,' + PIC && !(await p.isVisible('#browser-note')));
+    check('every picture is acknowledged', h.sent.some((f) => f.type === 'browser_view_ack' && f.id === open.id && f.seq === 1));
+    check('the address of the tab that shows', (await p.inputValue('#browser-url')) === 'https://login.example/in');
+    check('two tabs as chips, the one that shows marked', (await p.$$eval('#browser-tabs .browser-tab', (n) => n.map((x) => x.textContent + (x.classList.contains('active') ? '*' : '')))).join() === 'Old,Login*');
+
+    // a click into the picture, a quarter down from the top
+    await p.$eval('#browser-pic', (img) => { img.style.width = '400px'; img.style.height = '300px'; img.style.maxWidth = 'none'; img.style.maxHeight = 'none'; });
+    const box = await p.$eval('#browser-pic', (n) => { const r = n.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; });
+    await p.mouse.click(box.x + box.w / 2, box.y + box.h / 4);
+    await h.wait(100);
+    const mouse = h.sent.filter((f) => f.type === 'browser_view_input' && f.input.kind === 'mouse' && f.input.action !== 'move').map((f) => f.input);
+    check('a click goes as down and up, as a share of the picture', mouse.length === 2 && mouse[0].action === 'down' && mouse[1].action === 'up' && Math.abs(mouse[0].x - 0.5) < 0.02 && Math.abs(mouse[0].y - 0.25) < 0.02, mouse);
+
+    // keys while the picture has the focus go to the page, Escape stays the app's
+    await p.keyboard.press('a');
+    await h.wait(50);
+    const keys = h.sent.filter((f) => f.type === 'browser_view_input' && f.input.kind === 'key').map((f) => f.input);
+    check('a key on the picture goes down and up', keys.length === 2 && keys[0].key === 'a' && keys[0].code === 'KeyA' && keys[1].action === 'up', keys);
+
+    await p.fill('#browser-text', 'mein passwort');
+    await p.press('#browser-text', 'Enter');
+    await h.wait(100);
+    const inputs = h.sent.filter((f) => f.type === 'browser_view_input').map((f) => f.input);
+    check('text goes as a whole, then Enter as a key', inputs.at(-3)?.kind === 'text' && inputs.at(-3).text === 'mein passwort' && inputs.at(-2).key === 'Enter' && inputs.at(-2).action === 'down' && inputs.at(-1).action === 'up', inputs.slice(-3));
+    check('the field is empty again', (await p.inputValue('#browser-text')) === '');
+    await p.click('#browser-type [data-key=Tab]');
+    await h.wait(50);
+    check('the Tab button sends Tab', h.sent.at(-2)?.input?.key === 'Tab', h.sent.at(-2));
+
+    await p.click('#browser-tabs .browser-tab:first-child');
+    await h.wait(50);
+    check('a tap on a tab asks for it', h.sent.at(-1).input?.kind === 'tab' && h.sent.at(-1).input.tabId === 'T1', h.sent.at(-1));
+    await p.fill('#browser-url', 'example.com');
+    await p.press('#browser-url', 'Enter');
+    await h.wait(50);
+    check('the address field opens a page', h.sent.at(-1).input?.kind === 'goto' && h.sent.at(-1).input.url === 'example.com', h.sent.at(-1));
+    await p.click('#browser-back');
+    await h.wait(50);
+    check('back', h.sent.at(-1).input?.kind === 'nav' && h.sent.at(-1).input.action === 'back');
+    check('no website of the folder: no button "Website"', !(await p.isVisible('#browser-home')));
+    await h.push({ type: 'browser_view_state', machine: 'desk', botId: 'skool', id: open.id, shared: true, active: 'T1', tabs: [{ id: 'T1', title: '', url: 'about:blank' }] });
+    await h.wait(50);
+    check('a white page and no website: a hint where to set one', (await p.textContent('#browser-note')).includes('No website found') && !(await p.$eval('#browser-pic', (n) => n.hidden)));
+    await h.push({ type: 'browser_view_state', machine: 'desk', botId: 'skool', id: open.id, shared: true, active: 'T1', tabs: [{ id: 'T1', title: 'Shop', url: 'https://shop.example/' }] });
+    await h.wait(50);
+    check('a page opened: the hint goes', !(await p.isVisible('#browser-note')));
+
+    // fit and original size, in the bar at the bottom
+    check('fit and disconnect in the bar at the bottom', (await p.$$eval('#browser .panel-foot .btn', (n) => n.map((x) => x.id))).join() === 'browser-fit,browser-disconnect');
+    await p.click('#browser-fit');
+    check('original size: the panel scrolls', !(await p.$eval('#browser-stage', (n) => n.classList.contains('fit'))));
+
+    // leaving the tab ends the view on the machine; coming back opens a new one
+    await p.click('#side-tabs [data-side=terminal]');
+    await h.wait(150);
+    check('another tab of the column closes the view', h.sent.some((f) => f.type === 'browser_view_close' && f.id === open.id));
+    await p.click('#side-tabs [data-side=browser]');
+    await h.wait(150);
+    const second = h.sent.findLast((f) => f.type === 'browser_view_open');
+    check('coming back opens a new view', second.id !== open.id);
+    await h.push({ type: 'browser_view_closed', machine: 'desk', botId: 'skool', id: second.id, reason: 'idle' });
+    await h.wait(100);
+    check('ended on the machine: said so, with a way back', (await p.textContent('#browser-note')).includes('paused') && await p.isVisible('#browser-reconnect'));
+
+    await p.click('#browser-reconnect');
+    await h.wait(100);
+    const third = h.sent.findLast((f) => f.type === 'browser_view_open');
+    await h.push({ type: 'error', machine: 'desk', request: 'browser_view_open', message: 'No browser on this machine: install Chrome, Edge or Chromium, or set BROWSER_PATH.' });
+    await h.wait(100);
+    check('a refusal of the machine shows in the panel', third.id !== second.id && (await p.textContent('#browser-note')).includes('No browser on this machine') && await p.isVisible('#browser-reconnect'));
+
+    // another engine: the picture shows, with a hint that fades
+    await p.click('#browser-reconnect');
+    await h.wait(100);
+    const fourth = h.sent.findLast((f) => f.type === 'browser_view_open');
+    await h.push({ type: 'browser_view_state', machine: 'desk', botId: 'skool', id: fourth.id, shared: false, active: 'T1', tabs: [{ id: 'T1', title: '', url: 'about:blank' }], home: 'http://localhost:5173/' });
+    await h.push({ type: 'browser_view_frame', machine: 'desk', botId: 'skool', id: fourth.id, seq: 1, data: PIC });
+    await h.wait(150);
+    check('not shared with the engine: a hint over the picture', (await p.textContent('#browser-note')).includes('only yours') && !(await p.$eval('#browser-pic', (n) => n.hidden)));
+    check('a blank page leaves the address empty, one tab shows no chips', (await p.inputValue('#browser-url')) === '' && !(await p.isVisible('#browser-tabs')));
+    check('a website of the folder: the button "Website" with its address', await p.isVisible('#browser-home') && (await p.getAttribute('#browser-home', 'title')).includes('localhost:5173'));
+    await p.click('#browser-home');
+    await h.wait(50);
+    check('the button asks the machine for the website', h.sent.at(-1).input?.kind === 'nav' && h.sent.at(-1).input.action === 'home', h.sent.at(-1));
+
+    // the phone: the panel is a page, the field to type stays in view
+    await p.setViewportSize({ width: 390, height: 800 });
+    await h.wait(200);
+    const typeBox = await p.$eval('#browser-type', (n) => n.getBoundingClientRect().bottom);
+    check('on the phone the field to type is in view', typeBox > 0 && typeBox <= 800, typeBox);
+}

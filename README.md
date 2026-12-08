@@ -21,7 +21,7 @@ back to the IDE when you ask.
 
 Bots run on the **Claude Agent SDK** (Claude Code) by default. A bot or a single chat can also use
 **OpenAI Codex** or, through the Agent Client Protocol (ACP), **Cursor**, **GitHub Copilot**,
-**Google Antigravity** or **OpenCode**. The UI is available in **English and German**.
+**Google Antigravity**, **OpenCode** or **Hermes Agent**. The UI is available in **English and German**.
 
 Besides the browser (installable as PWA) there are desktop apps for Windows, Linux and macOS (Electron,
 `desktop/`) and apps for iOS and Android (Capacitor, `mobile/`), all around the same web app.
@@ -42,7 +42,7 @@ Tailscale restricts the backend connection further (`docs/tailscale.md`).
 > runs its bots without anyone signing in on Windows and Linux; a Mac needs a sign-in, and the automatic sign-in
 > of the desktop session is Windows-only. The relay runs anywhere Node 22 or Docker runs.
 
-**Try it in two minutes:** install the desktop app, choose the setup method "Without setup" and "Set up this computer":
+**Try it in two minutes:** install the desktop app, connect a coding engine on its start page (your Claude subscription, for example), choose "Set up OpenFolk anew" and "Set up this computer":
 
 | System | Download | Note |
 | --- | --- | --- |
@@ -71,10 +71,10 @@ phone with a QR code. Everything else is in [Getting started](#getting-started).
   choice. After "Create" the bot's chat opens: the bot looks at its folder, asks a few questions with options and fills
   in field of work, role and working instructions itself (`set_profile`), skipping what is already set, and offers a
   profile picture last. Everything else is in its settings (the pencil on its page): picture, field of work, model
-  (default, Opus, Sonnet, Haiku, Codex, Cursor, Copilot, Antigravity, OpenCode or a custom id), approval level, tone,
+  (default, Opus, Sonnet, Haiku, Codex, Cursor, Copilot, Antigravity, OpenCode, Hermes or a custom id), approval level, tone,
   section of the list, whom it may message, and the voice that reads its answers aloud (guessed from the name unless
-  chosen): male or female, and a voice of its own of the provider reading right now (OpenAI's 13, Gemini's 30, Piper's
-  per language) with "Listen" for a sample. "AI avatar" there opens a set of ready-made portraits (drawn, in
+  chosen): male or female, and a voice of its own of the provider reading right now (OpenAI's 13, Gemini's 30, ElevenLabs' 19,
+  Inworld's and Piper's per language) with "Listen" for a sample. "AI avatar" there opens a set of ready-made portraits (drawn, in
   `webapp/avatars/`; `npm run avatar-set` redraws them) with the image model as the last entry, and "Suggest" proposes
   names (a first name with a field of work, kept in a field of its own), a role or a profile picture from the folder's
   README/CLAUDE.md; with a Gemini or OpenAI key in the settings the avatar is a generated photo, otherwise a portrait put
@@ -107,11 +107,18 @@ phone with a QR code. Everything else is in [Getting started](#getting-started).
   only after three minutes, if nobody opened the chat or answered by then. Machine awake and usage limits arrive as
   always. "Always notify on this device" in the phone's notification settings turns this off for that phone. A
   waiting notification lives in the backend's memory; a restart in those three minutes drops it. Every notification
-  also lands on the page "Alerts" behind the bell in the tab bar, whether a device got it or not: the unread alerts
-  of the last week, their number as the bell's badge; a task's push is one of them and leads to its chat. The list icon in a chat header shows only the open points of that chat's bot, and below them the
-  `tasks.md` of its folder in the file's blocks; a new task, done or a move goes to the bot as a job in its
+  that belongs to no chat (a mission's approval, a machine awake, a limit) also lands in the block "Alerts" on top of
+  the tab "Status", whether a device got it or not: the unread ones of the last week, their number in the tab's badge.
+  What a bot needs from you (ask_user) is a task marked `@you` (`@du` in German) in the `tasks.md` of its folder,
+  made by the backend with a hidden `<!-- todo:… -->` comment; ticking it or answering it on its card wakes the bot
+  with the answer, the old list `todos.json` moves into the files once. The list icon in a chat header shows the
+  `tasks.md` of that chat's bot in the file's blocks; a new task, a due date or a move goes to the bot as a job in its
   chat "Tasks", which writes it in the file's format; the button behind a task hands it to the bot to implement
-  in a new chat. Opening a chat reads its notifications; a kind set
+  in a new chat, and the task is ticked off when that chat ends with nothing open for you (Settings → "Tick a task
+  off …"). The tab "Tasks" shows the `tasks.md` of every bot as a board (Open, In progress, Review, Done) or as a
+  list, with each task's number, priority and due date (`📅 2026-12-20`), sorted by priority, due date or as in the
+  file; what waits for you stands in Review. A task begun and not finished is written `- [/]` (also read: `- [~]`)
+  and stands in In progress without a chat of its own; dragging a card there marks it so. Opening a chat reads its notifications; a kind set
   to off makes none. Sent directly from your machine:
   Web Push/VAPID to browsers (on iPhone only from the installed PWA), APNs and FCM to the mobile apps
   (`mobile/README.md`).
@@ -127,6 +134,13 @@ phone with a QR code. Everything else is in [Getting started](#getting-started).
   a request to the bot in the composer; the bot changes or creates its own routines itself (`set_routine`, with a
   line in the chat), never another bot's. A routine can wake its machine (`docs/running.md`, "Machine settings") and
   shut it down afterwards; that stays the user's choice.
+- **Webhooks.** A routine can also start from outside: switched on in its editor, it gets an address
+  `<relay>/hook/<token>` to copy, and a POST there (GitHub, Forgejo, n8n, a script) starts it, with a schedule or
+  without one. By default the bot only learns that the hook was called and fetches details itself; with "pass the
+  content on" it gets the call (event, body), which the relay then sees as it passes through. Calls can be required to
+  be signed (GitHub, Forgejo, Gitea, GitLab) with the routine's key; calls during a run, or within a minute of the
+  last, start one run together. The relay answers 202 when the run starts or its machine is being woken, 503 when the
+  machine is off. The address only works from outside with a relay on a server (`docs/internals/webhooks.md`).
 - **Slash commands.** In a bot's chat on Claude, "/" at the start of a message lists Claude Code's commands for the
   bot's folder: your own (`~/.claude/commands`, skills), the project's (`.claude/commands`), plugins' and a few
   built-in ones such as `/compact` and `/context`. Claude Code runs them as in the terminal. A message that starts
@@ -154,7 +168,7 @@ phone with a QR code. Everything else is in [Getting started](#getting-started).
   restart, a job to a sleeping machine goes out once it wakes, and a result for a sleeping machine waits on the
   target's machine. Loops are refused. Which bots a bot can reach is set in its settings under "Can give jobs to"
   (all, selected or none, each with all its chats); group chats are not limited by it.
-- **Missions.** The tab "Missions" (Mission Control) gives a team of bots a long-term goal it pursues on its own. The
+- **Missions.** Mission Control (Settings › Missions) gives a team of bots a long-term goal it pursues on its own. The
   builder turns a goal in plain words into a proposal (success and abort criteria, a team with portraits and one
   supervisor, milestones, risks, autonomy, approval rules, budget, guardrails, a schedule) that you edit before anything
   is made; new bots get the mission's folder and a section of the list of their own. The supervisor runs the mission in cycles,
@@ -211,8 +225,12 @@ phone with a QR code. Everything else is in [Getting started](#getting-started).
   so, and the editor puts another one back.
 - **Knowledge.** Bots build a memory of single facts with `remember_fact` and related tools, scoped to the bot,
   its folder, a group or everyone. Only an index goes into the system prompt; the bot reads the full text on demand.
-  A folder's facts lie in the folder itself, one Markdown file each under `.openfolk/knowledge/` with an `INDEX.md`,
+  A folder's facts lie in the folder itself, one Markdown file each under `knowledge/` with an `INDEX.md` that the folder's `AGENTS.md` points to,
   so any engine or tool can read them and git carries them between machines; whether they are committed is up to you.
+  The knowledge of everyone can live the same way: with a "Folder for the knowledge of all bots" in the machine's
+  settings (main account), it lies in that folder's `knowledge/`, shared with the bots working right there, and the
+  machines still sync it, so bots elsewhere keep it. Facts link to each other with `[[name]]`; the tab "Knowledge" of the chat menu searches them, shows the links both
+  ways and how often and when each fact was read.
   With `search_history` and `read_history` bots also search the earlier messages of all chats on their machine
   (never the tools' output), so "what did we decide about the deploy?" gets answered from the chat where
   it was decided. Other knowledge (wiki, Notion, Confluence) comes in through the MCP servers you connect.
@@ -253,6 +271,14 @@ phone with a QR code. Everything else is in [Getting started](#getting-started).
   Its tab "Terminal" (admins only) runs shell commands in the bot's folder on its machine: PowerShell on Windows, the
   shell elsewhere, one command at a time without input to it, the output streamed and vault values blacked out; a `cd`
   carries over to the next command. Saved commands stand as chips above the field on every device of the account.
+  Its tab "Browser" (admins only) shows the bot's own browser live from its machine, to click and type in: a sign-in
+  the bot cannot do (a password, a code from an app, a captcha), also from the phone, with a field below the picture
+  for the phone's keyboard. Each bot has a browser of its own there (Chrome, Edge or Chromium) with a profile of its
+  own, so its sign-ins stay; a Claude bot's Playwright tool works in the same browser. A switch in the machine's
+  settings turns it off; `docs/running.md`, "The bots' browser". A Claude bot that needs you there writes the link
+  "Open the browser", and an approval card of its browser tool has "Show the browser": both open the tab on its browser.
+  An empty browser shows the website of the bot's folder (a dev server running from it, a built site, or the address
+  under "Website in the browser"); the button "Website" brings it back.
 - **Command palette and shortcuts.** Ctrl+K (Cmd+K on a Mac) opens a palette over everything: bots, groups, people,
   chats, routines, the settings' sections and actions (new bot, new group, settings, status, waking a machine
   that is off), plus the messages of the last four weeks ("Search older messages" goes further back) and attached
@@ -272,17 +298,20 @@ phone with a QR code. Everything else is in [Getting started](#getting-started).
   which waits until no bot is working; while it waits, the hint names what holds it up and "Restart now" restarts at
   once, aborting the running jobs after a question.
   Pushing needs credentials the backend reaches without a terminal (`docs/running.md`, "Git access").
-- **Repos stay current.** On start, after waking, every quarter hour and when another machine pushes from the app,
-  the backend fetches the repos of its bots and fast-forwards those without local changes or commits of their own.
-  It never merges, rebases or resets, and leaves a repo alone while a bot works in it; what it cannot take over shows
-  in "Open changes" with the reason. A switch in the settings turns it off.
+- **Repos stay current.** On start, after waking, every quarter hour, when another machine pushes from the app and
+  before a bot's job (at most every three minutes), the backend fetches the repos of its bots and fast-forwards them.
+  Open changes are no obstacle as long as the new commits touch other files; commits of its own or changes to the same
+  files are. It never merges, rebases or resets, and leaves a repo alone while a bot works in it; what it cannot take
+  over shows in "Open changes" with the reason, and once as an alert in the status tab with "Have the bot bring it up
+  to date", which puts that job into the bot's chat for you to send. With "Webhook for pushes" in the settings, GitHub,
+  Forgejo or GitLab tell the machines about a push at once. A switch in the settings turns all of it off.
 - **VS Code and terminal.** Lists sessions you ran in VS Code or with `claude` in the terminal in the bot's
   folder (the last section of the panel "Chats" in the chat menu, with "All and handover" to their page), follows them
   live and branches them into a chat. "Machine sessions" in the "+" menu lists them
   for every folder of each awake machine, newest first; "Continue here" there takes the bot whose folder holds the
   session. Codex threads from its VS Code extension and CLI are listed too; continuing one runs the chat on
   Codex and needs the ChatGPT sign-in (with an API key the bots keep their threads apart). Cursor, Copilot,
-  Antigravity and OpenCode have no list of their sessions to read. The other way round, "Open this chat in the IDE"
+  Antigravity, OpenCode and Hermes have no list of their sessions to read. The other way round, "Open this chat in the IDE"
   and "… in a terminal" above that list hand a chat's session to its machine: an IDE with Claude Code's extension (VS
   Code by default; Cursor, Windsurf, VS Code Insiders or VSCodium chosen in the settings of the machine, the button then
   names it), or a terminal with `claude --resume`; `HANDOVER_IDE` and `HANDOVER_TERMINAL` in the `.env` set other
@@ -302,8 +331,8 @@ phone with a QR code. Everything else is in [Getting started](#getting-started).
 - **Settings.** Language, theme, notifications, devices and security; per device whether the microphone sends voice
   messages (the default) or dictates into the input field, and whether the answer to a voice message is read aloud
   by itself once it is done (on by default). Shared by all machines: the AI services (the API
-  keys of OpenAI and Google Gemini as a list), the vault (credentials for the bots' work, see "Security"), the image model for profile pictures, how the voice conversation runs (in the app or over OpenAI Realtime), the voice for reading answers aloud (with one of those keys an OpenAI or Gemini
-  voice, else the bot's machine where voice messages are set up, otherwise the device's own; with a cloud voice the text goes to that provider), the language of voice messages, what app
+  keys of OpenAI, Google Gemini, ElevenLabs and Inworld as a list; the last two only read aloud), the vault (credentials for the bots' work, see "Security"), the image model for profile pictures, how the voice conversation runs (in the app or over OpenAI Realtime), the voice for reading answers aloud (with one of those keys a voice of OpenAI, Gemini,
+  ElevenLabs or Inworld, in that order, else the bot's machine where voice messages are set up, otherwise the device's own; with a cloud voice the text goes to that provider), the language of voice messages, what app
   notifications show, keeping the repos current, and the explain mode (off by default: switched on, every bot says
   before a change in two or three plain sentences what it is about to do and why, afterwards what is different and how
   to check it, and explains technical terms the first time; it still works on its own; the notes stand apart from the chat, behind a
@@ -327,7 +356,7 @@ openfolk/
 │   ├── src/frames.ts    checks every frame of a web app or app before the backend acts on it
 │   ├── src/push*.ts     Web Push, APNs (iOS) and FCM (Android)
 │   ├── src/session.ts   one session per bot: queue, approval hook, tool results
-│   ├── src/codex.ts     OpenAI Codex engine; src/acp.ts ACP engines (Cursor, Copilot, Antigravity, OpenCode)
+│   ├── src/codex.ts     OpenAI Codex engine; src/acp.ts ACP engines (Cursor, Copilot, Antigravity, OpenCode, Hermes)
 │   ├── src/i18n.ts      backend texts in English and German
 │   ├── src/migrate.ts   upgrades stored data on start
 │   ├── tools/           commands for users: pairing, claim, engine sign-in, voice, the Windows task
@@ -377,7 +406,9 @@ check incoming frames with Zod (`local/src/frames.ts`) and answer malformed ones
 - Optional: Codex (`npx codex login`, ChatGPT subscription), Cursor CLI (`agent login`), Copilot
   (`npx copilot login`), Antigravity (`node local/tools/acp-install.mjs antigravity-acp`), OpenCode (free models
   without login, the providers may train on the data; other providers via `npx opencode auth login`; API keys in the
-  environment are never passed to it). An engine appears in the model list once its login is present; restart the
+  environment are never passed to it), Hermes Agent (a Python program: `uv tool install "hermes-agent[acp,mcp]"`, then
+  `hermes setup` for provider, model and key; `HERMES_BIN` if it is not on the PATH; OpenFolk never hands it keys,
+  forces its approvals to "manual" and leaves its memory and the skills it writes in `~/.hermes`). An engine appears in the model list once its login is present; restart the
   backend afterwards. The Codex, Copilot and OpenCode CLIs come as optional npm dependencies (about 750 MB); `npm install --omit=optional` leaves them out for Claude-only use.
 - Optional: a host for the relay with HTTPS (any Docker host, e.g. Coolify, Fly, a VPS behind a reverse proxy),
   for your phone from anywhere and for several machines. Without one the relay runs inside the backend. The relay
@@ -388,7 +419,7 @@ check incoming frames with Zod (`local/src/frames.ts`) and answer malformed ones
 
 ## Getting started
 
-The desktop apps for Windows, Linux (AppImage, .deb) and macOS bring the backend along: choose "Without setup" and "Set up this computer" on
+The desktop apps for Windows, Linux (AppImage, .deb) and macOS bring the backend along: choose "This computer only" and "Set up this computer" on
 their first start, sign in to Claude Code when the app asks, and that is all (`desktop/README.md`). They come from
 the [releases](https://github.com/OpenFolk/OpenFolk/releases) (direct links [above](#openfolk)) and update themselves
 from there. Their first update check
@@ -430,12 +461,20 @@ log file; started as a service or container it prints how to get one instead.
 
 | You want | Setup | Section |
 | --- | --- | --- |
-| to try it, or work at this computer only | the desktop app ("Without setup") or `npm start` | above |
+| to try it, or work at this computer only | the desktop app ("This computer only") or `npm start` | above |
 | your phone from anywhere, push, waking sleeping machines | a relay of your own on a server, the backend on your PC | `docs/running.md` |
+| the same without a server of your own | "Book a relay" in the desktop app: a relay of your own at openfolk.app, €9 a month | below |
 | bots that run while your PCs are off | relay and backend together on a server (`docker-compose.server.yml`) | `docs/running.md` |
 
 Every setup keeps the same rule: the relay only passes encrypted frames through. Sessions, history and the logins
 of the AI providers stay on the machines that run the backend.
+
+**Booking a relay** is the one paid part, an offer of Flowdesk GmbH (billing address in the EU only): in the desktop
+app, Settings › Devices and security › "Book a relay". The payment page opens in the browser; once paid, the backend
+takes over a relay of its own at `<name>.relay.openfolk.app` and moves there by itself, and the app shows the QR code
+for the phone. The relay runs the same open-source image as any other and sees only routing. "Manage subscription"
+and "Cancel" sit at the same place; "Back to the built-in relay" returns at any time. Anyone who builds or ships
+OpenFolk can switch the offer off (`RELAY_SHOP_URL=off`) or point it at a shop of their own.
 
 ## Running it permanently
 
@@ -506,7 +545,7 @@ main account; nothing changes until a second one exists.
   kept as links there.
 - **AI sign-ins per account:** the main account uses the machine's own `~/.claude` and `~/.codex`. Any other account
   signs in once per machine into its own folder: Codex with a code from the setup checklist, Claude with the command
-  the checklist shows (`CLAUDE_CONFIG_DIR=… claude`). Copilot, Cursor, Antigravity and OpenCode serve the main account only, as
+  the checklist shows (`CLAUDE_CONFIG_DIR=… claude`). Copilot, Cursor, Antigravity, OpenCode and Hermes serve the main account only, as
   they cannot keep a second sign-in apart, and a machine's API key is the main account's key only.
 - **What stays with the owner:** the settings of a machine, shutting machines down or restarting them, automatic sign-in and the VS Code
   sessions belong to the main account. Bots of every account work in the folders under `ALLOWED_ROOTS` of the
@@ -603,7 +642,8 @@ What the host of the relay can and cannot do, with end-to-end encryption on (the
   field is secret or, like a user name, readable) and the bots that may use it (all or ticked ones). A bot gets every
   field of its entries as environment variables of its engine process and of every command it runs, and its
   system prompt names them; so it writes `curl -H "Authorization: Bearer $HETZNER_API_TOKEN"` without ever seeing the
-  value. A secret value is write-only in the app (replace or delete, never shown) and is blacked out as `[vault:NAME]` from
+  value. A bot that lacks a credential prepares the entry itself, without a value (`vault_add`): the vault shows it
+  with "Value missing", you type only the value in, and the bot has the variable from then on. A secret value is write-only in the app (replace or delete, never shown) and is blacked out as `[vault:NAME]` from
   everything a bot says, its tool calls and results, approval cards and the history. On disk the vault is encrypted
   with a key of the machine (`local/data/vault-key`); it travels to the other machines only in the encrypted sync,
   like the API keys. Names the engines sign in with (`ANTHROPIC_*`, `OPENAI_API_KEY`, `GH_TOKEN`, …) are refused, so an
@@ -633,8 +673,9 @@ What the host of the relay can and cannot do, with end-to-end encryption on (the
   credentials delivers for backends that have none; it then sees that preview too and nothing else. For a backend on
   any other relay the push service of openfolk.app delivers (`PUSH_SERVICE_URL`, `off` switches it off): it sees the
   device token and the same preview, stores nothing and limits each device. Those are the only cases in which a relay
-  sees any content (`docs/internals/push.md`), apart from a report you send yourself: on a relay without another
-  admin, "Report" sends the message to the OpenFolk team through the same service.
+  sees any content (`docs/internals/push.md`), apart from a report you send yourself (on a relay without another
+  admin, "Report" sends the message to the OpenFolk team through the same service) and the calls of a routine's
+  webhook you set to pass the content on (`docs/internals/webhooks.md`).
 - Report vulnerabilities privately, not in public issues.
 
 ## Development

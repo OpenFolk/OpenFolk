@@ -185,29 +185,38 @@ export function toolOutput(chatId: string, entryId: string, toolId: string): str
     return readAll(chatId).find((e) => e.id === entryId)?.tools?.find((t) => t.id === toolId)?.result;
 }
 
+/** Marks set once on a message (read, moved, deleted, discarded): a machine that missed them takes them over. */
+const MARKS = ['readAt', 'movedTo', 'deletedAt', 'discardedAt'] as const;
+
 /**
- * Inserts entries of another machine: adds missing ones by id, sorted by time, and takes over a newer like of the
- * ones known. Returns the number of new or changed entries.
+ * Inserts entries of another machine: adds missing ones by id, sorted by time, and takes over a newer like and the
+ * marks (MARKS) of the ones known. Without the marks a copy kept a bot's messages unread for good after it moved, and
+ * the app showed long done ones as waiting (2026-12-06). Returns the number of new or changed entries.
  */
 export function mergeHistory(chatId: string, others: HistoryEntry[]): number {
     const own = readAll(chatId);
     const known = new Map(own.map((e) => [e.id, e]));
     const fresh: HistoryEntry[] = [];
-    let liked = 0;
+    let changed = 0;
     for (const o of others.map(withId)) {
         const e = known.get(o.id);
-        if (!e) fresh.push(o);
-        else if (o.like && typeof o.like.at === 'string' && (!e.like || o.like.at > e.like.at)) {
+        if (!e) { fresh.push(o); continue; }
+        if (o.like && typeof o.like.at === 'string' && (!e.like || o.like.at > e.like.at)) {
             e.like = { on: o.like.on === true, at: o.like.at };
-            liked++;
+            changed++;
+        }
+        for (const k of MARKS) {
+            if (e[k] || typeof o[k] !== 'string' || !o[k]) continue;
+            e[k] = o[k];
+            changed++;
         }
     }
-    if (fresh.length + liked === 0) return 0;
+    if (fresh.length + changed === 0) return 0;
     const all = [...own, ...fresh].sort((a, b) => a.ts.localeCompare(b.ts));
     const p = file(chatId);
     fs.mkdirSync(path.dirname(p), { recursive: true });
     const tmp = p + '.tmp';
     fs.writeFileSync(tmp, all.map((e) => JSON.stringify(e)).join('\n') + '\n', { mode: PRIVATE });
     fs.renameSync(tmp, p);
-    return fresh.length + liked;
+    return fresh.length + changed;
 }

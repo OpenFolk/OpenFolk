@@ -1,6 +1,6 @@
 /* OpenFolk web app: machines and waking. */
 import { t, tn } from './i18n.js';
-import { el, node, state } from './core.js';
+import { el, node, sortMachines, state } from './core.js';
 import { clockTime, colorOf, group, responsibleMachine, send, upper } from './e2e.js';
 import { renderHeaders } from './chat.js';
 import { textHeight } from './queue.js';
@@ -12,6 +12,7 @@ import { renderSettings } from './settings.js';
 import { confirmDialog } from './dialogs.js';
 import { setupCard, signInLost } from './welcome.js';
 import { reposBadge } from './menus.js';
+import { unreadNotices } from './todos.js';
 
 // ---------------------------------------------------------------- Machines and waking
 
@@ -36,7 +37,7 @@ function runsWithoutBackend(host) {
  * start and setup, its open repos. Only what the web app already knows; a machine that is off has only its bots.
  */
 /** Display names like ENGINE_NAMES in shared/protocol.ts (the web app has no build and does not load it). */
-const ENGINE_NAMES = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor', copilot: 'Copilot', antigravity: 'Antigravity', opencode: 'OpenCode' };
+const ENGINE_NAMES = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor', copilot: 'Copilot', antigravity: 'Antigravity', opencode: 'OpenCode', hermes: 'Hermes' };
 
 function machineDetails(host, connected) {
     const parts = [];
@@ -67,8 +68,18 @@ function machineDetails(host, connected) {
     }
     const repos = Object.values(state.gitPerMachine[host] || {}).flat().filter((r) => r.files.length || r.more || r.ahead || r.behind || r.error).length;
     if (repos) parts.push(tn('status.openRepos', repos));
+    const voice = voiceOf(host);
+    if (voice && VOICE_PARTS[voice.state]) parts.push(t(VOICE_PARTS[voice.state]));
     return parts;
 }
+
+/** The voice setup of a machine (machine_settings, admins only); null when unknown. */
+function voiceOf(host) {
+    return state.machineSettings[host]?.voice || null;
+}
+
+/** What the line under a machine says about its voice messages, per state of the setup. */
+const VOICE_PARTS = { ready: 'status.voiceReady', installing: 'status.voiceInstalling', failed: 'status.voiceFailed' };
 
 /** The details under the machines change with many frames; while the status page is open they are redrawn. */
 export function refreshMachinesPage() {
@@ -132,16 +143,19 @@ function relayOutdatedText(r) {
 }
 
 /**
- * The badge of the status tab: the number of repos with open changes (menus.js renderGitTotal), "!" for a hint, while
- * a machine that runs bots lost its sign-in or while the relay is older than the app or a backend; the page says which and how.
+ * The badge of the status tab: the unread alerts (todos.js, on this page since 2026-12-04) and the repos with open
+ * changes (menus.js renderGitTotal) as one number, "!" for a hint, while a machine that runs bots lost its sign-in or
+ * while the relay is older than the app or a backend; the page says which and how.
  */
 export function renderStatusBadge() {
     const lost = signInLost();
     const relay = relayStatus();
     const old = Boolean(relay && relay.older);
-    el.tabStatusBadge.hidden = !lost && !old && !reposBadge.count && !reposBadge.hint;
-    el.tabStatusBadge.textContent = reposBadge.count && !lost && !old ? String(reposBadge.count) : '!';
-    el.tabStatus.title = [lost ? t('status.signInLost') : '', old ? relayOutdatedText(relay) : '', reposBadge.title].filter(Boolean).join(' · ');
+    const news = unreadNotices();
+    const count = news + reposBadge.count;
+    el.tabStatusBadge.hidden = !lost && !old && !count && !reposBadge.hint;
+    el.tabStatusBadge.textContent = count && !lost && !old ? String(count) : '!';
+    el.tabStatus.title = [lost ? t('status.signInLost') : '', old ? relayOutdatedText(relay) : '', news ? tn('notify.newCount', news) : '', reposBadge.title].filter(Boolean).join(' · ');
 }
 
 export function renderMachines() {
@@ -155,7 +169,7 @@ export function renderMachines() {
     el.machines.innerHTML = '';
     el.machines.hidden = hosts.size === 0;
     el.machinesNone.hidden = hosts.size > 0;
-    for (const h of [...hosts].sort()) {
+    for (const h of sortMachines(hosts)) {
         const info = (st && st.hosts && st.hosts[h]) || {};
         const connected = state.online.includes(h);
         const waking = state.waking[h];
@@ -180,6 +194,16 @@ export function renderMachines() {
             if (machineCan(h, 'shutdown')) button(t('machine.shutDown'), () => askShutdown(h));
         }
         else if (canWake(h)) button(t('machine.wake'), () => wake(h));
+        // voice messages are set up per machine: the button sits with it (wish of the user, 2026-12-06)
+        const voice = connected && !off ? voiceOf(h) : null;
+        if (voice && (voice.state === 'missing' || voice.state === 'failed')) {
+            button(t(voice.state === 'failed' ? 'status.voiceRetry' : 'settings.voiceSetup'), () => {
+                send({ type: 'voice_setup' }, h);
+                voice.state = 'installing';
+                voice.detail = '';
+                renderMachines();
+            });
+        }
         el.machines.appendChild(row);
         const details = machineDetails(h, connected);
         if (details.length) el.machines.appendChild(node('div', 'machine-details', details.join(' · ')));
@@ -214,7 +238,7 @@ export function canWake(host) {
 /** Machines the wake service knows that can be woken now. */
 export function wakeableMachines() {
     const st = state.machineStatus;
-    return Object.keys((st && st.hosts) || {}).filter(canWake).sort();
+    return sortMachines(Object.keys((st && st.hosts) || {}).filter(canWake));
 }
 
 export function wake(host) {

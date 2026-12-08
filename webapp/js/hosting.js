@@ -2,6 +2,7 @@
    the token goes into the vault for the gate only, never to a bot. A new target is created with its button, an existing
    one saves every change by itself. Admins only, like the vault. */
 import { node, state } from './core.js';
+import { focusFirst } from './platform.js';
 import { t, tn } from './i18n.js';
 import { responsibleMachine, send } from './e2e.js';
 import { openChat } from './chat.js';
@@ -123,7 +124,7 @@ export function openHosting(id = '') {
     showTarget();
     openSettingsDialog(t(x ? 'hosting.editTitle' : 'hosting.addTitle'), f.form, true);
     lastSaved = snapshot();
-    (x ? f.label : f.provider).focus();
+    focusFirst(x ? f.label : f.provider);
 }
 
 /** What only an existing target shows: token state, check, orders, delete. */

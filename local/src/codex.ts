@@ -9,6 +9,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import type { PermissionResult, PermissionUpdate } from '@anthropic-ai/claude-agent-sdk';
+import type { StdioMcp } from './browser-automation.ts';
 import { claudeConfigDir, engineEnv, engineKeyFor } from './engine-home.ts';
 import { t } from './i18n.ts';
 import { dataPath } from './store.ts';
@@ -61,6 +62,18 @@ export function codexEnv(base: NodeJS.ProcessEnv = process.env, keyHome = true):
     return env;
 }
 
+/**
+ * Tool servers for Codex as `-c` overrides of its config.toml (mcp_servers.<name>): the values are TOML, and a JSON
+ * string or array of strings is valid TOML too.
+ */
+export function codexMcpConfig(mcp: StdioMcp[]): string[] {
+    return mcp.flatMap((m) => {
+        const key = `mcp_servers.${m.name.replace(/[^\w-]/g, '_')}`;
+        const env = Object.entries(m.env).map(([k, v]) => `${k} = ${JSON.stringify(v)}`).join(', ');
+        return ['-c', `${key}.command=${JSON.stringify(m.command)}`, '-c', `${key}.args=${JSON.stringify(m.args)}`, ...(env ? ['-c', `${key}.env={ ${env} }`] : [])];
+    });
+}
+
 // ------------------------------------------------------------------ JSON-RPC
 
 /** A `codex app-server` process with requests in both directions. */
@@ -70,8 +83,8 @@ export class CodexConnection extends RpcProcess {
     /** The OpenAI API key this connection signs in with, '' = the ChatGPT subscription. */
     readonly key: string;
 
-    constructor(env: NodeJS.ProcessEnv = codexEnv(), key = engineKeyFor('codex')) {
-        super('Codex', codexBinary(), ['app-server'], env);
+    constructor(env: NodeJS.ProcessEnv = codexEnv(), key = engineKeyFor('codex'), mcp: StdioMcp[] = []) {
+        super('Codex', codexBinary(), ['app-server', ...codexMcpConfig(mcp)], env);
         this.key = key;
     }
 
@@ -82,7 +95,7 @@ export class CodexConnection extends RpcProcess {
 
     async start(): Promise<void> {
         const r = await this.call<{ userAgent: string }>('initialize', {
-            clientInfo: { name: 'openfolk', title: 'OpenFolk', version: '1.1.0' },
+            clientInfo: { name: 'openfolk', title: 'OpenFolk', version: '1.2.0' },
             // dynamic tools (thread/start.dynamicTools) are still experimental
             capabilities: { experimentalApi: true },
         });
@@ -297,6 +310,8 @@ export interface EngineStart {
     threadId?: string;
     instructions: string;
     tools: EngineTool[];
+    /** Tool servers the engine starts itself (the browser automation, browser-automation.ts); missing = none. */
+    mcp?: StdioMcp[];
     /** The bot's vault entries (vault.ts), on top of the engine's own environment, after its filters. */
     env?: Record<string, string>;
 }
@@ -388,7 +403,7 @@ export class CodexRun {
     private ready(s: EngineStart): Promise<void> {
         if (this.v?.running && this.starting) return this.starting;
         this.close();
-        const v = new CodexConnection(codexEnv({ ...process.env, ...s.env }));
+        const v = new CodexConnection(codexEnv({ ...process.env, ...s.env }), engineKeyFor('codex'), s.mcp);
         this.v = v;
         v.onNotification = (m, p) => this.notification(m, p);
         v.onRequest = (m, p, id) => this.request(m, p, id);
@@ -562,7 +577,7 @@ export class CodexRun {
                 case 'item/tool/requestUserInput':
                     return await this.userInput(p.questions as InputQuestion[], abort.signal);
                 case 'mcpServer/elicitation/request':
-                    return { action: 'decline', content: null, _meta: null };
+                    return await this.elicitation(p, abort.signal);
                 default:
                     throw new Error(`${method} is not supported by OpenFolk`);
             }
@@ -587,6 +602,29 @@ export class CodexRun {
         } catch (e) {
             return answer((e as Error).message, false);
         }
+    }
+
+    /**
+     * An MCP server asks the user through Codex (mcpServer/elicitation/request): Codex's approval of an MCP tool call
+     * comes this way too. Until 1.1.0 it was declined unseen, so such a call always failed with "user rejected MCP tool
+     * call" (report of a user, 2026-12-08). Now it is an approval card of the bot, under the bot's approval rules like
+     * any tool: allowed, a form without fields is accepted empty, fields get their defaults; a form whose required
+     * fields have no default, or a link to open, cannot be answered from a card and is declined with the card's answer.
+     */
+    private async elicitation(p: Params, signal: AbortSignal): Promise<unknown> {
+        const server = String(p.serverName ?? 'mcp');
+        const message = String(p.message ?? '');
+        const schema = (p.requestedSchema && typeof p.requestedSchema === 'object' ? p.requestedSchema : {}) as { properties?: Record<string, { default?: unknown }>; required?: string[] | null };
+        const props = schema.properties && typeof schema.properties === 'object' ? schema.properties : {};
+        const content: Record<string, unknown> = {};
+        for (const [k, v] of Object.entries(props)) if (v && v.default !== undefined && v.default !== null) content[k] = v.default;
+        const answerable = p.mode !== 'url' && (schema.required ?? []).every((k) => k in content);
+        const r = await this.z.approval(`mcp__${server.replace(/[^\w-]/g, '_')}`, {
+            description: message, server, ...(p.mode === 'url' && p.url ? { url: String(p.url) } : {}),
+        }, signal);
+        if (r.behavior !== 'allow') return { action: 'decline', content: null, _meta: null };
+        if (!answerable) return { action: 'decline', content: null, _meta: null };
+        return { action: 'accept', content, _meta: null };
     }
 
     /** request_user_input of Codex (e.g. in plan mode) via the same question card as AskUserQuestion. */

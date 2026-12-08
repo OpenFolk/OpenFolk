@@ -16,7 +16,7 @@ export default async function ({ start, check }) {
     check('the version keeps its own tap: no account menu', await p.isHidden('#account-menu'));
     await p.keyboard.press('Escape');
 
-    await h.push({ type: 'usage', usage: { status: 'allowed', fiveHour: { utilization: 0.42, resetsAt: 1791648803 }, sevenDay: { utilization: 0.93 }, updatedAt: '' } });
+    await h.push({ type: 'usage', usage: { status: 'allowed', fiveHour: { utilization: 0.42, resetsAt: 4102444800 }, sevenDay: { utilization: 0.93 }, updatedAt: '' } });
     await h.wait(150);
     // the cells row by row: the short name, the bar (its width, "!" when nearly full) and the number
     const meter = () => p.evaluate(() => [...document.querySelectorAll('#plan-meter > *')]

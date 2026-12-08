@@ -5,6 +5,7 @@
 // - `outbox`: results of jobs that ran here for a source elsewhere, until that machine confirms them (job_ack);
 // - `running`: jobs running here for a source elsewhere, so a restart reports them as interrupted.
 
+import { countJob } from './job-stats.ts';
 import { readJson, writeJson } from './store.ts';
 import type { Job, JobOrigin, TurnResultData } from '../../shared/protocol.ts';
 
@@ -43,7 +44,13 @@ export const openJobs = (): StoredJob[] => load().open;
 export const findJob = (id: string): StoredJob | undefined => load().open.find((j) => j.id === id);
 
 export function addJob(job: StoredJob): void {
-    change((s) => { s.open = [...s.open.filter((j) => j.id !== job.id), job]; });
+    let fresh = true;
+    change((s) => {
+        fresh = !s.open.some((j) => j.id === job.id);
+        s.open = [...s.open.filter((j) => j.id !== job.id), job];
+    });
+    // the team map's lines: once per job, not again when the same job is stored anew
+    if (fresh) countJob(job.from.botId, job.to.botId);
 }
 
 export function updateJob(id: string, patch: Partial<Job>): StoredJob | undefined {

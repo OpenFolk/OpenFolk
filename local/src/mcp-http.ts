@@ -29,6 +29,17 @@ export async function toolAccess(tools: EngineTool[]): Promise<ToolAccess> {
     return { url: `http://127.0.0.1:${port}/mcp/${secret}`, close: () => accesses.delete(secret) };
 }
 
+/** The port of the local server (started on the first call); the bots' browser address lives there too. */
+export const localPort = (): Promise<number> => startServer();
+
+type BrowserVersion = (secret: string) => Promise<{ webSocketDebuggerUrl: string } | null>;
+let browserVersion: BrowserVersion = async () => null;
+/**
+ * agent.ts: answers GET /browser/<secret>/json/version/, what Playwright's connectOverCDP reads from an http
+ * endpoint; the bot's browser starts on that question (bot-browser.ts).
+ */
+export const setBrowserVersion = (fn: BrowserVersion) => { browserVersion = fn; };
+
 function startServer(): Promise<number> {
     start ??= new Promise<number>((ok, fail) => {
         const server = http.createServer((req, res) => void request(req, res));
@@ -51,6 +62,13 @@ interface RpcRequest {
 }
 
 async function request(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+    const browser = /^\/browser\/([0-9a-f]+)\/json\/version\/?$/.exec(req.url ?? '')?.[1];
+    if (browser) {
+        // as below: no web page may ask, only the bot's browser tool
+        if (req.method !== 'GET' || req.headers.origin) return respond(res, 404);
+        const answer = await browserVersion(browser).catch(() => null);
+        return answer ? respond(res, 200, answer) : respond(res, 404);
+    }
     const secret = /^\/mcp\/([0-9a-f]+)$/.exec(req.url ?? '')?.[1];
     const tools = secret ? accesses.get(secret) : undefined;
     // Browsers send an Origin; the agent does not. So no web page can talk to the server.
@@ -81,7 +99,7 @@ export async function handle(n: RpcRequest, tools: EngineTool[]): Promise<Record
             return result({
                 protocolVersion: VERSIONS.includes(wanted) ? wanted : VERSIONS[0],
                 capabilities: { tools: { listChanged: false } },
-                serverInfo: { name: 'openfolk', version: '1.1.0' },
+                serverInfo: { name: 'openfolk', version: '1.2.0' },
             });
         }
         case 'ping':

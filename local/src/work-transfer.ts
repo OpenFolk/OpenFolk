@@ -2,7 +2,8 @@
 // unpushed commits) goes along, end-to-end encrypted through the relay like the session transcripts, so the bot
 // continues where it left off. Nothing is pushed, so no webhook and no deployment runs.
 // The previous machine packs the repos of the bot's folder once the bot rests and the move has reached it, sends the
-// pack in chunks and then sets its uncommitted changes aside with `git stash`. The new machine first fast-forwards to
+// pack in chunks and then sets its uncommitted changes aside with `git stash`, unless a bot staying there works in
+// the same repo (then the work is copied, not moved). The new machine first fast-forwards to
 // the remote, then takes over the unpushed commits (only as a fast-forward) and applies the changes (only if they
 // apply cleanly). Whatever does not fit is not forced in: it is parked in the repo's .git folder and named in the chat.
 
@@ -10,7 +11,7 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fastForward, findRepos, git, isSecret, parseStatus } from './git.ts';
+import { fastForward, findRepos, git, isSecret, overlaps, parseStatus } from './git.ts';
 import { t } from './i18n.ts';
 import { readJson, writeJson } from './store.ts';
 import type { PeerData } from '../../shared/protocol.ts';
@@ -105,13 +106,25 @@ export async function packWork(folder: string): Promise<RepoWork[]> {
     return result;
 }
 
-/** Set the uncommitted changes of tracked files aside after sending (`git stash`); new files stay where they are. */
-export async function stashWork(folder: string, repos: RepoWork[], machine: string): Promise<void> {
+/**
+ * Set the uncommitted changes of tracked files aside after sending (`git stash`); new files stay where they are.
+ * A repo that overlaps the folder of a bot staying here (`others`) is left alone: a stash takes every change of the
+ * repo, also the other bot's (2026-12-06 it took the work of other chats along). Its work was copied, not moved.
+ * Returns the repos left alone.
+ */
+export async function stashWork(folder: string, repos: RepoWork[], machine: string, others: string[] = []): Promise<{ name: string; root: string }[]> {
     const roots = await findRepos(folder).catch(() => []);
+    const kept: { name: string; root: string }[] = [];
     for (const r of repos) {
         const root = roots.find((x) => x.path === r.path)?.root;
-        if (root && r.patch) await git(root, ['stash', 'push', '-q', '-m', `OpenFolk: work moved to ${machine.toUpperCase()}`]).catch((e: Error) => console.log(`work: stash in ${r.name}: ${e.message}`));
+        if (!root || !r.patch) continue;
+        if (others.some((o) => overlaps(o, root))) {
+            kept.push({ name: r.name, root });
+            continue;
+        }
+        await git(root, ['stash', 'push', '-q', '-m', `OpenFolk: work moved to ${machine.toUpperCase()}`]).catch((e: Error) => console.log(`work: stash in ${r.name}: ${e.message}`));
     }
+    return kept;
 }
 
 export function workParts(botId: string, id: string, repos: RepoWork[]): WorkPart[] {

@@ -93,7 +93,7 @@ export default async function ({ check }) {
         const used = ['folders.html', 'setup.html'].flatMap((n) => [...fs.readFileSync(path.join(ROOT, 'desktop', n), 'utf8').matchAll(/data-i18n="(folders\w+)"/g)].map((m) => m[1]));
         const own = ['foldersMenu', 'foldersDefault', 'foldersDefaultTag', 'foldersLastRemoved', 'foldersWide', 'foldersAdd', 'foldersRemove', 'foldersEnvWarn', 'foldersSaved', 'foldersWaiting', 'foldersNotFolder', 'foldersBadChars', 'foldersPickTitle'];
         const missing = [...used, ...own].filter((k) => !inEn.has(k) || !inDe.has(k));
-        check('folders: every text exists in English and in German', used.length >= 6 && missing.length === 0, missing);
+        check('folders: every text exists in English and in German', used.length >= 5 && missing.length === 0, missing);
         const files = fs.readFileSync(path.join(ROOT, 'desktop', 'package.json'), 'utf8');
         check('folders: the new files are part of the package', ['folders.html', 'folders.js', 'folders-ui.js', 'folders-ui.css'].every((n) => files.includes(`"${n}"`)));
 
@@ -102,7 +102,7 @@ export default async function ({ check }) {
             const texts = {
                 foldersTitle: 'Allowed folders', foldersIntro: 'Intro', foldersDefault: 'No folder chosen: the own folder {default}, not your whole user folder.', foldersDefaultTag: 'default',
                 foldersLastRemoved: 'The last folder stays: {default} applies.', foldersWide: '{folder} is very wide.', foldersAdd: 'Add folder …', foldersRemove: 'Remove',
-                foldersSave: 'Save', foldersClose: 'Close', foldersSaved: 'Saved.', foldersWaiting: 'Saved, waiting for the bot.', foldersEnvWarn: 'ALLOWED_ROOTS is set ({value}) and wins.',
+                foldersClose: 'Close', foldersSaved: 'Saved.', foldersWaiting: 'Saved, waiting for the bot.', foldersEnvWarn: 'ALLOWED_ROOTS is set ({value}) and wins.',
                 foldersSetupSummary: 'Folders (optional)', setupHint: 'OpenFolk {version}',
             };
             const open = async (file, info, answers = {}) => {
@@ -121,7 +121,7 @@ export default async function ({ check }) {
                         // Step 3 (the AI sign-in) opens after "on this computer": an engine is known, nothing signs in
                         aiStatus: async () => { window.__calls.push(['aiStatus']); return { ok: true, known: true, ready: false }; },
                         aiLogin: async () => ({}), onAiState: () => {}, aiKey: async () => ({}), aiTry: async () => ({}),
-                        aiSkip: async () => undefined, aiCancel: async () => undefined,
+                        aiCancel: async () => undefined,
                     };`);
                 const p = await context.newPage();
                 const errors = [];
@@ -142,12 +142,11 @@ export default async function ({ check }) {
             check('folders window: the same folder is not listed twice', (await rows(p)).length === 2);
             await p.click('.folder-list li:first-child .folder-remove');
             check('folders window: "Remove" takes it out', (await rows(p)).join() === 'D:/Projects');
-            await p.click('#save');
+            check('folders window: no save button, it saves by itself (2026-12-06)', (await p.$$('#save')).length === 0);
             await p.waitForFunction(() => document.getElementById('status').textContent !== '');
-            check('folders window: "Save" hands over the list, says the backend restarts', JSON.stringify((await s.calls()).filter((c) => c[0] === 'save')) === '[["save",["D:/Projects"]]]' && (await p.textContent('#status')) === 'Saved.', await s.calls());
+            check('folders window: the changes in quick succession saved once, with the list, and it says the backend restarts', JSON.stringify((await s.calls()).filter((c) => c[0] === 'save')) === '[["save",["D:/Projects"]]]' && (await p.textContent('#status')) === 'Saved.', await s.calls());
             await p.click('.folder-list li .folder-remove');
             check('folders window: the last folder is not just deleted: the own folder takes its row, with a note', (await rows(p)).join() === 'C:/Users/sven/OpenFolk' && (await p.isVisible('.folder-standard')) && (await p.textContent('.folder-notes .note')).includes('C:/Users/sven/OpenFolk') && (await p.textContent('.folder-default')).includes('not your whole user folder'), await rows(p));
-            await p.click('#save');
             await p.waitForFunction(() => window.__calls.filter((c) => c[0] === 'save').length === 2);
             check('folders window: that row has no "Remove", saving hands over an empty list (the app writes the own folder)', (await p.$$('.folder-standard .folder-remove')).length === 0 && JSON.stringify((await s.calls()).filter((c) => c[0] === 'save')[1]) === '["save",[]]', await s.calls());
             check('folders window: no script errors', s.errors.length === 0, s.errors);
@@ -166,31 +165,31 @@ export default async function ({ check }) {
             check('folders window: a folder below the user folder is fine, no warning', (await p.$$('.folder-wide')).length === 0 && (await rows(p)).join() === 'C:/Users/sven/Work', await rows(p));
             await s.context.close();
 
-            s = await open('folders.html', { roots: [], home: 'C:/Users/sven', defaultRoot: 'C:/Users/sven/OpenFolk', env: 'C:/Everything' }, { save: { state: 'waiting' } });
+            s = await open('folders.html', { roots: [], home: 'C:/Users/sven', defaultRoot: 'C:/Users/sven/OpenFolk', env: 'C:/Everything' }, { pick: 'D:/Projects', save: { state: 'waiting' } });
             p = s.p;
             check('folders window: a ALLOWED_ROOTS environment variable is pointed out, with its value', (await p.isVisible('.warn')) && (await p.textContent('.warn')).includes('C:/Everything'));
-            await p.click('#save');
+            await p.click('.folder-add');
             await p.waitForFunction(() => document.getElementById('status').textContent !== '');
             check('folders window: a bot still works: the note says the restart waits', (await p.textContent('#status')) === 'Saved, waiting for the bot.');
             await s.context.close();
 
-            s = await open('folders.html', { roots: [], home: 'C:/Users/sven', defaultRoot: 'C:/Users/sven/OpenFolk', env: '' }, { save: { error: 'C:/x is not a folder that exists.' } });
-            await s.p.click('#save');
+            s = await open('folders.html', { roots: [], home: 'C:/Users/sven', defaultRoot: 'C:/Users/sven/OpenFolk', env: '' }, { pick: 'C:/x', save: { error: 'C:/x is not a folder that exists.' } });
+            await s.p.click('.folder-add');
             await s.p.waitForFunction(() => document.querySelector('#folders .error').textContent !== '');
             check('folders window: a refused list shows the reason and no success', (await s.p.textContent('#folders .error')) === 'C:/x is not a folder that exists.' && (await s.p.textContent('#status')) === '');
             await s.context.close();
 
             // The setup page
-            s = await open('setup.html', { roots: [], home: 'C:/Users/sven', defaultRoot: 'C:/Users/sven/OpenFolk', envRoots: '' }, { pick: 'E:/Code' });
+            s = await open('setup.html', { roots: [], home: 'C:/Users/sven', defaultRoot: 'C:/Users/sven/OpenFolk', envRoots: '', engine: 'claude' }, { pick: 'E:/Code' });
             p = s.p;
-            await p.selectOption('#method', 'local');
+            await p.click('#fork-new');
             check('setup page: the way "on this computer" shows the folders unfolded, the default in the list, no explaining text', (await p.isVisible('.folders-setup h2')) && !(await p.$('details.folders-setup')) && (await p.isVisible('#setup-folders .folder-add')) && (await p.textContent('#setup-folders .folder-standard')).includes('C:/Users/sven/OpenFolk') && !(await p.isVisible('#setup-folders .folder-default')) && !(await p.$('[data-i18n="foldersSetupHint"]')));
             await p.click('#setup-folders .folder-add');
             await p.click('#local');
             await p.waitForFunction(() => window.__calls.some((c) => c[0] === 'local'));
             check('setup page: starting on this computer hands over the chosen folders', JSON.stringify((await s.calls()).find((c) => c[0] === 'local')) === '["local",["E:/Code"]]', await s.calls());
-            // Step 3 asks the bridge right away; only after that are the errors complete (without the wait the check
-            // raced the call: on Windows it usually came first, on Linux CI after)
+            // Step 1 asks the bridge for the engines right away; only after that are the errors complete (without the
+            // wait the check raced the call: on Windows it usually came first, on Linux CI after)
             await p.waitForFunction(() => window.__calls.some((c) => c[0] === 'aiStatus'));
             check('setup page: no script errors', s.errors.length === 0, s.errors);
             await s.context.close();

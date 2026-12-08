@@ -1,8 +1,9 @@
 // Connection to agents via the Agent Client Protocol (ACP, JSON-RPC over stdio): Cursor (`agent acp`), GitHub
-// Copilot (`copilot --acp`), Google Antigravity and OpenCode (`opencode acp`). A bot runs with one of them if its
-// model is 'cursor', 'copilot', 'antigravity', 'opencode' or '<engine>:<model>'. Sign-in via the respective CLI's login
-// (subscription; OpenCode's free models need none) or, where the machine settings say so, the key stored there
-// (Cursor, Copilot, Antigravity). Keys from the environment and own providers (BYOK) are never passed on.
+// Copilot (`copilot --acp`), Google Antigravity, OpenCode (`opencode acp`) and Hermes Agent (`hermes acp`). A bot runs
+// with one of them if its model is 'cursor', 'copilot', 'antigravity', 'opencode', 'hermes' or '<engine>:<model>'.
+// Sign-in via the respective CLI's login (subscription; OpenCode's free models need none; Hermes its own setup) or,
+// where the machine settings say so, the key stored there (Cursor, Copilot, Antigravity). Keys from the environment
+// and own providers (BYOK) are never passed on.
 //
 // ACP has no system prompt: persona and CLAUDE.md rules go along with the first message of a new session.
 // The agent gets the app's tools as an MCP server over HTTP (mcp-http.ts).
@@ -15,6 +16,7 @@ import path from 'node:path';
 import type { PermissionResult, PermissionUpdate } from '@anthropic-ai/claude-agent-sdk';
 import type { ModelInfo, ToolCall } from '../../shared/protocol.ts';
 import { shellName, withoutShell, type EngineStart, type EngineTarget } from './codex.ts';
+import { projectRoot } from './config.ts';
 import { engineKeyFor } from './engine-home.ts';
 import { t } from './i18n.ts';
 import { toolAccess, type ToolAccess } from './mcp-http.ts';
@@ -26,7 +28,7 @@ const MAX_RESULT = 4000;
 
 /** What differs per ACP agent. */
 export interface AcpAgent {
-    engine: 'cursor' | 'copilot' | 'antigravity' | 'opencode';
+    engine: 'cursor' | 'copilot' | 'antigravity' | 'opencode' | 'hermes';
     name: string;
     /** Program, arguments and environment for ACP mode */
     command(): { command: string; args: string[]; env: NodeJS.ProcessEnv };
@@ -38,6 +40,10 @@ export interface AcpAgent {
     signedIn?(): Promise<boolean>;
     /** Display name of a model in the list (default: "<name> (<agent>)"). */
     modelLabel?(name: string, value: string): string;
+    /** Takes MCP servers over HTTP without saying so in `mcpCapabilities` (Hermes 0.19). */
+    httpMcp?: boolean;
+    /** Its commands always run in this shell, whatever the machine (Hermes: Git Bash on Windows too). */
+    shell?: 'Bash' | 'PowerShell';
 }
 
 /** This long `authenticate` may take when the login is there. */
@@ -141,9 +147,12 @@ export const COPILOT: AcpAgent = {
     },
 };
 
-/** Missing login as a clear message (Copilot: "Authentication required" on session/new). */
+/**
+ * Missing login as a clear message (Copilot: "Authentication required" on session/new; Hermes: "No LLM provider
+ * configured" when its config names a provider whose key is missing).
+ */
 function signInError(agent: AcpAgent, e: Error): Error {
-    return /auth/i.test(e.message) ? new Error(`${agent.notSignedIn()} (${e.message})`) : e;
+    return /auth|no llm provider/i.test(e.message) ? new Error(`${agent.notSignedIn()} (${e.message})`) : e;
 }
 
 /**
@@ -266,8 +275,76 @@ export const OPENCODE: AcpAgent = {
     modelLabel: (name) => name.replace(/^OpenCode\//, ''),
 };
 
+/**
+ * Hermes Agent (Nous Research): a Python program the user installs (`uv tool install "hermes-agent[acp,mcp]"`, not
+ * npm, so not bundled). HERMES_BIN names it, otherwise `hermes` on the PATH or in ~/.local/bin (uv's and Hermes'
+ * installer's place). Provider, model and key come from its own setup (`hermes setup` → ~/.hermes/config.yaml and
+ * .env, or its sign-in to the ChatGPT subscription or the Nous Portal), never from keys in OpenFolk's environment.
+ * It runs with the machine's ~/.hermes (HERMES_HOME), so its own memory and the skills it writes stay on the machine.
+ */
+export function hermesBinary(): string {
+    if (process.env.HERMES_BIN?.trim()) return process.env.HERMES_BIN.trim();
+    const names = process.platform === 'win32' ? ['hermes.exe', 'hermes.cmd'] : ['hermes'];
+    const dirs = [...(process.env.PATH ?? '').split(path.delimiter).filter(Boolean), path.join(os.homedir(), '.local', 'bin')];
+    for (const dir of dirs) {
+        for (const name of names) {
+            const file = path.join(dir, name);
+            if (fs.existsSync(file)) return file;
+        }
+    }
+    throw new Error(t('acp.hermesMissing'));
+}
+
+/** Hermes' folder: config, keys, sessions, memory and skills. */
+export function hermesHome(): string {
+    return process.env.HERMES_HOME?.trim() || path.join(os.homedir(), '.hermes');
+}
+
+/**
+ * Variables through which Hermes would pick a provider or a key on its own (it reads every provider's key from the
+ * environment, OpenRouter, OpenAI, Anthropic, Gemini, …) or run without asking (HERMES_YOLO_MODE). Its own .env in
+ * HERMES_HOME, which `hermes setup` writes, it reads itself. The backend's own secrets go with them, as for OpenCode.
+ */
+const HERMES_FOREIGN = /(_API_KEY|_KEY|_TOKEN|_SECRET|_PASSWORD)$|^(AWS_|AZURE_|GOOGLE_|VERTEX|OPENROUTER_|HERMES_(YOLO_MODE|ACCEPT_HOOKS|INFERENCE_|MODEL$))/i;
+
+/** sitecustomize.py for Hermes' Python: no inherited stdin for child processes, approvals always "manual". */
+export const HERMES_PATCH = path.join(projectRoot, 'local', 'tools', 'hermes');
+
+export const HERMES: AcpAgent = {
+    engine: 'hermes',
+    name: 'Hermes',
+    notSignedIn: () => t('acp.hermesNotSignedIn'),
+    httpMcp: true,
+    shell: 'Bash',
+    command() {
+        const env: NodeJS.ProcessEnv = {};
+        for (const [k, v] of Object.entries(process.env)) if (!HERMES_FOREIGN.test(k)) env[k] = v;
+        env.PYTHONPATH = [HERMES_PATCH, process.env.PYTHONPATH].filter(Boolean).join(path.delimiter);
+        env.OPENFOLK_HERMES = '1';
+        return { command: hermesBinary(), args: ['acp'], env };
+    },
+    async signedIn() {
+        return hermesConfigured(hermesHome());
+    },
+};
+
+/** Whether `hermes setup` chose a model: config.yaml names one under `model` (as `default`, or as a plain string). */
+export function hermesConfigured(home: string): boolean {
+    let yaml: string;
+    try {
+        // Hermes writes CRLF on Windows
+        yaml = fs.readFileSync(path.join(home, 'config.yaml'), 'utf8').replace(/\r\n?/g, '\n');
+    } catch {
+        return false;
+    }
+    const plain = /^model:[ \t]*["']?([^"'\s#{[][^"'#\n]*)/m.exec(yaml);
+    if (plain) return true;
+    const block = /^model:[ \t]*(?:#.*)?\n((?:[ \t]+.*\n?|[ \t]*\n)*)/m.exec(yaml)?.[1] ?? '';
+    return /^[ \t]+default:[ \t]*["']?[^"'\s#]/m.test(block);
+}
+
 /** ACP agents per engine. */
-export const ACP_AGENTS: Record<AcpAgent['engine'], AcpAgent> = { cursor: CURSOR, copilot: COPILOT, antigravity: ANTIGRAVITY, opencode: OPENCODE };
+export const ACP_AGENTS: Record<AcpAgent['engine'], AcpAgent> = { cursor: CURSOR, copilot: COPILOT, antigravity: ANTIGRAVITY, opencode: OPENCODE, hermes: HERMES };
 
 // ------------------------------------------------------------------ Connection
 
@@ -296,7 +373,7 @@ export class AcpConnection extends RpcProcess {
                 protocolVersion: 1,
                 // The agent handles files and terminals itself
                 clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
-                clientInfo: { name: 'openfolk', title: 'OpenFolk', version: '1.1.0' },
+                clientInfo: { name: 'openfolk', title: 'OpenFolk', version: '1.2.0' },
             }),
             new Promise<never>((_, fail) => setTimeout(() => fail(new Error(t('acp.noAnswer', { name: this.agent.name, seconds: START_MS / 1000 }))), START_MS).unref()),
         ]);
@@ -326,8 +403,35 @@ interface ConfigOption {
     options?: ({ value: string; name: string } | { group: string; name: string; options: { value: string; name: string }[] })[];
 }
 
-function modelOption(options: ConfigOption[] | null | undefined): ConfigOption | undefined {
-    return options?.find((o) => o.category === 'model' && o.type === 'select');
+/** ACP's older model selector (Hermes): the session's models and the current one, switched by session/set_model. */
+interface ModelState {
+    availableModels?: { modelId: string; name?: string | null }[];
+    currentModelId?: string | null;
+}
+
+/** Answer of session/new and session/load: the model as a config option or, from agents without one, as a model state. */
+interface SessionAnswer {
+    configOptions?: ConfigOption[] | null;
+    models?: ModelState | null;
+}
+
+/** Id of the model option made from a model state: switching goes through session/set_model then. */
+const MODEL_STATE = 'acp:models';
+
+/** The session's model choice: the config option of category "model", otherwise the model state as such an option. */
+export function modelOption(r: SessionAnswer | null | undefined): ConfigOption | undefined {
+    const option = r?.configOptions?.find((o) => o.category === 'model' && o.type === 'select');
+    if (option) return option;
+    const list = r?.models?.availableModels;
+    if (!list?.length) return undefined;
+    return {
+        id: MODEL_STATE,
+        name: 'Model',
+        category: 'model',
+        type: 'select',
+        currentValue: r!.models!.currentModelId ?? list[0].modelId,
+        options: list.map((m) => ({ value: m.modelId, name: m.name || m.modelId })),
+    };
 }
 
 function choices(o: ConfigOption): { value: string; name: string }[] {
@@ -350,8 +454,8 @@ export async function acpModels(agent: AcpAgent): Promise<ModelInfo[]> {
     const v = new AcpConnection(agent);
     try {
         await v.start();
-        const r = await v.call<{ configOptions?: ConfigOption[] }>('session/new', { cwd: folder, mcpServers: [] }).catch((e: Error) => { throw signInError(agent, e); });
-        const o = modelOption(r.configOptions);
+        const r = await v.call<SessionAnswer>('session/new', { cwd: folder, mcpServers: [] }).catch((e: Error) => { throw signInError(agent, e); });
+        const o = modelOption(r);
         const m = agent.engine;
         if (!o) return [{ value: m, resolvedModel: m, displayName: agent.name }];
         const list: ModelInfo[] = choices(o).map((x) => ({ value: `${m}:${x.value}`, resolvedModel: `${m}:${x.value}`, displayName: `${agent.modelLabel?.(x.name, x.value) ?? x.name} (${agent.name})` }));
@@ -503,14 +607,16 @@ export class AcpRun {
         await v.start();
         this.ownTools = s.tools.map((w) => w.name);
         this.access = await toolAccess(s.tools);
-        const mcpServers = v.capable.mcpCapabilities?.http ? [{ type: 'http', name: 'openfolk', url: this.access.url, headers: [] }] : [];
-        if (!mcpServers.length) this.z.notice(t('acp.noHttpMcp', { name: this.agent.name }));
+        const own: object[] = v.capable.mcpCapabilities?.http || this.agent.httpMcp ? [{ type: 'http', name: 'openfolk', url: this.access.url, headers: [] }] : [];
+        if (!own.length) this.z.notice(t('acp.noHttpMcp', { name: this.agent.name }));
+        // stdio servers every ACP agent must take: the browser automation (browser-automation.ts)
+        const mcpServers = [...own, ...(s.mcp ?? []).map((m) => ({ name: m.name, command: m.command, args: m.args, env: Object.entries(m.env).map(([name, value]) => ({ name, value })) }))];
 
-        let options: ConfigOption[] | null | undefined;
+        let options: SessionAnswer | undefined;
         if (s.threadId && v.capable.loadSession) {
             this.loading = true;
             try {
-                options = (await v.call<{ configOptions?: ConfigOption[] }>('session/load', { sessionId: s.threadId, cwd: s.folder, mcpServers })).configOptions;
+                options = await v.call<SessionAnswer>('session/load', { sessionId: s.threadId, cwd: s.folder, mcpServers });
                 this.session = s.threadId;
             } catch (e) {
                 console.log(`${this.agent.engine}: session ${s.threadId} cannot be resumed: ${(e as Error).message}`);
@@ -520,9 +626,9 @@ export class AcpRun {
             }
         }
         if (!this.session) {
-            const r = await v.call<{ sessionId: string; configOptions?: ConfigOption[] }>('session/new', { cwd: s.folder, mcpServers }).catch((e: Error) => { throw signInError(this.agent, e); });
+            const r = await v.call<SessionAnswer & { sessionId: string }>('session/new', { cwd: s.folder, mcpServers }).catch((e: Error) => { throw signInError(this.agent, e); });
             this.session = r.sessionId;
-            options = r.configOptions;
+            options = r;
             this.pendingInstructions = s.instructions;
         }
         this.models = modelOption(options);
@@ -549,8 +655,13 @@ export class AcpRun {
         }
         if (this.models.currentValue === model) return;
         try {
-            const r = await this.v.call<{ configOptions?: ConfigOption[] }>('session/set_config_option', { sessionId: this.session, configId: this.models.id, value: model });
-            this.models = modelOption(r.configOptions) ?? { ...this.models, currentValue: model };
+            if (this.models.id === MODEL_STATE) {
+                await this.v.call('session/set_model', { sessionId: this.session, modelId: model });
+                this.models = { ...this.models, currentValue: model };
+            } else {
+                const r = await this.v.call<SessionAnswer>('session/set_config_option', { sessionId: this.session, configId: this.models.id, value: model });
+                this.models = modelOption(r) ?? { ...this.models, currentValue: model };
+            }
             this.reportAccount();
         } catch (e) {
             this.z.notice(t('acp.modelUnavailable', { model, error: (e as Error).message, current: String(this.models.currentValue) }));
@@ -596,7 +707,7 @@ export class AcpRun {
 
     private toolStarts(x: AcpToolCall): void {
         this.calls.set(x.toolCallId, x);
-        const a = acpTool(x, this.ownTools);
+        const a = acpTool(x, this.ownTools, this.agent.shell);
         if (!a) return;
         this.lastKind = 'tool';
         this.toolStart.set(x.toolCallId, Date.now());
@@ -640,7 +751,7 @@ export class AcpRun {
 
     private async permission(p: { toolCall: AcpToolCall; options: { optionId: string; kind: string }[] }, signal: AbortSignal): Promise<unknown> {
         const x = { ...this.calls.get(p.toolCall.toolCallId), ...withoutEmpty(p.toolCall) } as AcpToolCall;
-        const a = acpTool(x, this.ownTools) ?? { name: 'mcp__acp__tool', input: { title: x.title ?? '' } };
+        const a = acpTool(x, this.ownTools, this.agent.shell) ?? { name: 'mcp__acp__tool', input: { title: x.title ?? '' } };
         const r = await this.z.approval(a.name, a.input, signal, SESSION_ALWAYS);
         if (signal.aborted) return { outcome: { outcome: 'cancelled' } };
         const option = choose(p.options, r);
@@ -703,7 +814,7 @@ function text(x: unknown): string {
  * Tool call of the agent as name and input as in Claude Code, so display and approval rules (policy.ts) apply
  * the same way. null for pure thinking steps.
  */
-export function acpTool(x: AcpToolCall, own: string[] = []): { call: ToolCall; name: string; input: Record<string, unknown> } | null {
+export function acpTool(x: AcpToolCall, own: string[] = [], shell?: 'Bash' | 'PowerShell'): { call: ToolCall; name: string; input: Record<string, unknown> } | null {
     const raw = (x.rawInput && typeof x.rawInput === 'object' ? x.rawInput : {}) as Record<string, unknown>;
     const title = x.title ?? '';
     const paths = [...new Set([
@@ -717,12 +828,15 @@ export function acpTool(x: AcpToolCall, own: string[] = []): { call: ToolCall; n
     // its exact name or a title like "openfolk: send_file" (OpenCode: "openfolk_send_file"): a shell command or an edit
     // whose title merely mentions send_file must stay what it is
     const concrete = ['execute', 'edit', 'delete', 'move', 'read', 'search', 'fetch'].includes(x.kind ?? '');
-    const ownTool = concrete ? undefined : own.find((w) => x.name === w || title === w || new RegExp(`^(mcp__)?openfolk(\\W+|_)${w}$`, 'i').test(title.trim()));
+    // (Hermes: "mcp__openfolk__send_file")
+    const ownTool = concrete ? undefined : own.find((w) => x.name === w || title === w || new RegExp(`^(mcp__)?openfolk(\\W+|_+)${w}$`, 'i').test(title.trim()));
     if (ownTool) return make(`mcp__openfolk__${ownTool}`, raw);
     switch (x.kind) {
         case 'execute': {
-            const command = Array.isArray(raw.command) ? raw.command.map(String).join(' ') : text(raw.command) || text(raw.cmd) || title;
-            return make(shellName(command), { command: withoutShell(command), description: title !== command ? title : '' });
+            // Hermes titles a command "terminal: <command>" and sends it as rawInput only with the approval
+            const label = title.replace(/^terminal:\s+/, '');
+            const command = Array.isArray(raw.command) ? raw.command.map(String).join(' ') : text(raw.command) || text(raw.cmd) || label;
+            return make(shell ?? shellName(command), { command: withoutShell(command), description: label !== command ? text(raw.description) || title : '' });
         }
         case 'edit':
         case 'delete':
@@ -734,7 +848,7 @@ export function acpTool(x: AcpToolCall, own: string[] = []): { call: ToolCall; n
         case 'read':
             return make('Read', { file_path: paths[0] ?? title });
         case 'search':
-            return make('Grep', { pattern: text(raw.pattern) || text(raw.query) || title });
+            return make('Grep', { pattern: text(raw.pattern) || text(raw.query) || title.replace(/^search:\s+/, '') });
         case 'fetch':
             return make('WebFetch', { url: text(raw.url) || text(raw.query) || title });
         case 'think':

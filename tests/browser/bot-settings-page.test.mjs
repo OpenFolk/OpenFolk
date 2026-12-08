@@ -27,6 +27,9 @@ export default async function ({ start, check }) {
     check('the page holds the settings, no button to edit', (await inPage()) && (await p.isHidden('#info-edit-top')) && (await p.inputValue('#editor-name')) === 'PDF-Reader');
     check('no field takes the focus, no title, X or Save of a dialog', await p.evaluate(() => !document.getElementById('editor').contains(document.activeElement))
         && (await p.isHidden('#editor-title')) && (await p.isHidden('#editor .editor-close')) && (await p.isHidden('#editor-form .actions')));
+    // routines first (the knowledge is a tab of the chat menu since 2026-12-08), the settings below, the profile last (order of the user, 2026-12-05)
+    const heads = (await p.locator('#info-panel .info-block > h3').allTextContents()).map((x) => x.trim().split(' ')[0]);
+    check('order of the blocks: routines up, profile at the end of the settings', heads.join('|') === 'Overview|Routines|Skills|Rules|Way|Working|Voice|Profile|Actions', heads);
     const menu = await p.locator('#info-actions button').allTextContents();
     check('the page\'s menu has no "Edit bot"', !menu.some((x) => x.includes('Edit bot')), menu);
     await p.fill('[data-el=text]', 'Still here');

@@ -1,6 +1,6 @@
 /* OpenFolk web app: VS Code sessions. */
 import { t } from './i18n.js';
-import { el, md, node, state } from './core.js';
+import { el, md, node, sortMachines, state } from './core.js';
 import { codeBlocks } from './code-blocks.js';
 import { paneFor } from './panes.js';
 import { bot, clockTime, fileSize, responsibleMachine, send, shortFolder, upper } from './e2e.js';
@@ -73,7 +73,7 @@ function renderVscodeList() {
     }
     const several = state.online.length > 1;
     let any = false;
-    for (const r of [...state.online].sort()) {
+    for (const r of sortMachines(state.online)) {
         const list = vs.lists[r];
         if (several) el.vsList.appendChild(node('li', 'vs-machine', upper(r)));
         if (!list) {

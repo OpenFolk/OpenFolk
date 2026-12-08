@@ -11,7 +11,7 @@ export default async function ({ start, check }) {
     });
     const p = h.page;
     await p.setViewportSize({ width: 1200, height: 800 });
-    const rows = () => p.evaluate(() => [...document.querySelectorAll('#chat-list > li:not(.fav-strip):not(.list-new)')].map((l) => l.classList.contains('section') ? `[${l.querySelector('.cat-name')?.textContent ?? l.textContent}]` : l.querySelector('.name').firstChild.textContent.trim()).join(' '));
+    const rows = () => p.evaluate(() => [...document.querySelectorAll('#chat-list > li:not(.fav-strip):not(.list-new):not(.list-read-all)')].map((l) => l.classList.contains('section') ? `[${l.querySelector('.cat-name')?.textContent ?? l.textContent}]` : l.querySelector('.name').firstChild.textContent.trim()).join(' '));
     const say = (id, min) => h.push({ type: 'done', machine: 'desk', chatId: id, botId: id, entry: { id: id + min, role: 'assistant', botId: id, text: 'Hi', ts: new Date(Date.now() - min * 60_000).toISOString() } });
     await say('cleo', 30);
     await say('bert', 20);

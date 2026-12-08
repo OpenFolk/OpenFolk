@@ -56,7 +56,7 @@ export default async function ({ start, check }) {
     await h.push({ type: 'git_commit', machine: 'desk', botId: 'skool', path: 'zeta', ok: true, message: 'zeta: pushed' });
     await h.wait(100);
 
-    // entries that keep the page: favorite redraws it, a declined restart sends nothing
+    // entries that keep the page: favorite redraws it; "Clear context" clears without a question and can be undone
     await p.click('#changes [data-page-back]');
     await p.evaluate(() => openTitlePage());
     await h.wait(200);
@@ -79,7 +79,24 @@ export default async function ({ start, check }) {
     await h.wait(100);
     await p.click('.pane:not([hidden]) [data-el=header-menu] [data-action="restart"]');
     await h.wait(100);
-    check('restart declined: nothing sent', !h.sent.some((f) => f.type === 'restart'));
+    // no question (wish of the user, 2026-12-04): cleared at once, to the bot's machine, with "Undo" in the message
+    const cleared = h.sent.find((f) => f.type === 'restart');
+    check('"Clear context" asks nothing and goes to the machine', cleared && cleared.chatId === 'skool' && cleared.machine === 'desk', cleared);
+    // the machine writes "Context cleared" into the chat; "Undo" stands right there, no toast over the composer
+    // (wish of the user, 2026-12-05)
+    check('… no toast over the composer', await p.isHidden('#toast'));
+    await h.push({ type: 'user', machine: 'desk', chatId: 'skool', entry: { id: 'ev-clear', role: 'event', text: 'Context cleared, new session started', undo: 'restart', ts: new Date().toISOString() } });
+    await h.wait(150);
+    const undoButton = '.pane:not([hidden]) .event .event-undo';
+    check('… the chat shows the event with "Undo"', await p.isVisible(undoButton) && (await p.textContent(undoButton)) === 'Undo');
+    await p.click(undoButton);
+    await h.wait(100);
+    const undo = h.sent.find((f) => f.type === 'restart_undo');
+    check('"Undo" asks the same machine for the old session, the button goes', undo && undo.chatId === 'skool' && undo.machine === 'desk' && await p.isHidden(undoButton), undo);
+    await h.push({ type: 'user', machine: 'desk', chatId: 'skool', entry: { id: 'ev-clear2', role: 'event', text: 'Context cleared, new session started', undo: 'restart', ts: new Date().toISOString() } });
+    await h.push({ type: 'user', machine: 'desk', chatId: 'skool', entry: { id: 'u-after', role: 'user', text: 'Next question', ts: new Date().toISOString() } });
+    await h.wait(150);
+    check('anything after it in the chat: no "Undo" any more', await p.isHidden(undoButton));
     await p.evaluate(() => openTitlePage());
     await h.wait(100);
 

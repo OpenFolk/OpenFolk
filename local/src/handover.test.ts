@@ -9,7 +9,7 @@ const home = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-handover-'));
 process.env.USERPROFILE = home;
 process.env.HOME = home;
 process.env.DATA_DIR = path.join(home, 'data');
-const { handoverCommand, handoverIdeName, handoverTargets, handoverJobs, handOverByJob, ideFromEnv, runHandover, signInCommand } = await import('./handover.ts');
+const { desktopAppAlive, handoverCommand, handoverIdeName, handoverTargets, handoverJobs, handOverByJob, ideFromEnv, runHandover, signInCommand } = await import('./handover.ts');
 const { saveMachineSettings } = await import('./machine-settings.ts');
 
 let failures = 0;
@@ -103,6 +103,16 @@ fs.writeFileSync(path.join(jobs, job!.replace('.json', '.failed')), JSON.stringi
 check('job: the desktop app\'s error', await running.then(() => false, (e: Error) => e.message === 'code not found'));
 const nobody = await handOverByJob('code "x"', folder, 600).then(() => '', (e: Error) => e.message);
 check('job: without a desktop app an error and the job is gone', nobody.includes('No desktop app') && fs.readdirSync(jobs).length === 0, nobody);
+
+// The desktop app's sign of life: it starts the bots' browsers as windows only while it is fresh
+check('no sign of the desktop app: not running', !desktopAppAlive(jobs));
+const aliveFile = path.join(jobs, 'desktop-app.alive');
+fs.writeFileSync(aliveFile, '1');
+check('a fresh sign: running', desktopAppAlive(jobs));
+const old = new Date(Date.now() - 60_000);
+fs.utimesSync(aliveFile, old, old);
+check('a sign older than 30 s: not running', !desktopAppAlive(jobs));
+fs.rmSync(aliveFile);
 
 removeTree(folder);
 removeTree(home);

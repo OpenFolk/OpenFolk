@@ -76,4 +76,17 @@ export default async function ({ start, check }) {
     const gemini = await shown();
     const value = await p.evaluate(() => document.getElementById('editor-voice-name').value);
     check('Gemini reads: its 30 voices, nothing chosen there yet', gemini.where === 'Voice with Gemini' && gemini.options.length === 31 && gemini.options.includes('Puck') && value === '', { gemini, value });
+    await p.click('#editor .page-back, #editor [data-close]').catch(() => p.evaluate(() => window.closeDialog(document.getElementById('editor'))));
+
+    // ElevenLabs: its voices by name, not by id; Inworld in German: only its German voices
+    await h.push({ type: 'settings', machine: 'desk', settings: { language: 'en', readAloud: 'elevenlabs', apiKeys: { elevenlabs: true }, updatedAt: '2026-11-10T13:00:00Z' } });
+    await openEditor();
+    const eleven = await shown();
+    const jade = await p.evaluate(() => document.querySelector('#editor-voice-name option[value="g7LVvkPWALzPxOQbF6OE"]')?.textContent);
+    check('ElevenLabs reads: its 19 voices, shown by name', eleven.where === 'Voice with ElevenLabs' && eleven.options.length === 20 && jade === 'Jade · female', { eleven, jade });
+    await p.click('#editor .page-back, #editor [data-close]').catch(() => p.evaluate(() => window.closeDialog(document.getElementById('editor'))));
+    await h.push({ type: 'settings', machine: 'desk', settings: { language: 'de', readAloud: 'inworld', apiKeys: { inworld: true }, updatedAt: '2026-11-10T14:00:00Z' } });
+    await openEditor();
+    const inworld = await shown();
+    check('Inworld reads in German: its 20 German voices', inworld.options.length === 21 && inworld.options.includes('Johanna') && !inworld.options.includes('Ashley'), inworld);
 }

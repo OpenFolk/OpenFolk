@@ -50,6 +50,10 @@ import { $, PANES_KEY, el, storage } from './core.js';
  * @property {HTMLElement} sleep
  * @property {HTMLElement} sleepText
  * @property {HTMLButtonElement} sleepWake
+ * @property {HTMLElement} hereHint
+ * @property {HTMLElement} hereText
+ * @property {HTMLButtonElement} hereMove
+ * @property {HTMLButtonElement} hereOff
  * @property {HTMLElement} mention
  * @property {HTMLElement} jobs
  * @property {HTMLElement} queue
@@ -243,6 +247,16 @@ function terminalDocked() {
     return !el.terminal.hidden && sidePinned && canDockInfo();
 }
 
+/** A bot's browser (browser-view.js) docks the same way. */
+function browserDocked() {
+    return !el.browser.hidden && sidePinned && canDockInfo();
+}
+
+/** A bot's knowledge (knowledge.js) docks the same way. */
+function knowledgeDocked() {
+    return !el.knowledge.hidden && sidePinned && canDockInfo();
+}
+
 /** The vault of a bot's folder (vault.js) docks the same way. */
 function vaultDocked() {
     return !el.vaultSide.hidden && sidePinned && canDockInfo();
@@ -281,7 +295,8 @@ function placeSettings() {
 function renderTabs() {
     const page = el.gitPage.hidden ? '' : el.gitPage.dataset.page || 'machines';
     // a file of a bot's folder (files.js) belongs to its chat, like the bot's repos: a page without the tabs
-    const tab = !el.settings.hidden ? 'settings' : page === 'bot' ? 'machines' : page === 'file' ? 'bots' : page || 'bots';
+    // Mission Control opens from the settings (2026-12-06), a file belongs to its chat
+    const tab = !el.settings.hidden || page === 'missions' ? 'settings' : page === 'market' ? 'team' : page === 'bot' ? 'machines' : page === 'file' ? 'bots' : page || 'bots';
     for (const b of el.tabBar.querySelectorAll('.tab')) {
         const on = /** @type {HTMLElement} */ (b).dataset.tab === tab;
         b.classList.toggle('on', on);
@@ -349,7 +364,9 @@ export function layoutPanes() {
     el.app.classList.toggle('todos-docked', todosDocked());
     el.app.classList.toggle('changes-docked', changesDocked());
     el.app.classList.toggle('terminal-docked', terminalDocked());
+    el.app.classList.toggle('browser-docked', browserDocked());
     el.app.classList.toggle('vault-docked', vaultDocked());
+    el.app.classList.toggle('knowledge-docked', knowledgeDocked());
     el.app.classList.toggle('explain-docked', explainDocked());
     el.app.classList.toggle('chats-docked', chatsDocked());
     renderTabs();

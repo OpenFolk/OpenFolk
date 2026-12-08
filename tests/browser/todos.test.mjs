@@ -1,5 +1,5 @@
-// Tasks: the list icon in a chat header counts the open points of the chat's bot (a group: its members), the bell in the
-// tab bar does not count them; the icon opens the panel with them: a page on the phone, a panel over the chat on a tablet, a
+// Tasks: the list icon in a chat header counts the open points of the chat's bot (a group: its members), the tab "Tasks"
+// counts every bot's; the icon opens the panel with them: a page on the phone, a panel over the chat on a tablet, a
 // column of its own on a wide screen that takes turns with the bot's page and the folder tree. An open point also shows
 // as a card above the bot's chat; done sends the answer, drop asks for a reason first; answered points go away, the
 // icons stay without a badge.
@@ -10,7 +10,7 @@ const todo = (id, title, extra = {}) => ({ id, botId: 'hub', chatId: 'hub', titl
 export default async function ({ start, check }) {
     const h = await start({ bots: [bot('hub', 'Hugo', { machine: 'desk' }), bot('cloud', 'Carlo')], groups: [{ id: 'g:team', name: 'Team', members: ['hub', 'cloud'] }] });
     const p = h.page;
-    const head = '#tab-notices';
+    const head = '#tab-tasks';
     const icon = '.pane:not([hidden]) [data-el="chat-todos"]';
     const bar = '.pane:not([hidden]) [data-el="todo-bar"]';
     const hidden = (id) => p.evaluate((id) => document.getElementById(id).hidden, id);
@@ -24,10 +24,10 @@ export default async function ({ start, check }) {
     const unfold = async (id) => { if (!(await p.$(`${item(id)} .task-text`))) { await p.click(`${item(id)} .task-row`); await h.wait(100); } };
 
     // ---- Phone: the icon in the list's head and in every header; the panel is a page
-    check('phone: the bell in the tab bar, no badge without points, no strip',await p.isVisible(head) && (await badge(head)) === null && !(await p.$('#todo-strip')));
+    check('phone: the tab "Tasks" in the tab bar, no badge without points, no strip', await p.isVisible(head) && (await badge(head)) === null && !(await p.$('#todo-strip')));
     await h.push({ type: 'todos', machine: 'desk', list: [todo('todo-a', 'Load the hub extension', { blocks: true, link: 'https://hub.example.com/ext' }), todo('todo-b', 'Enter the token'), todo('todo-c', 'Old one', { state: 'done' }), todo('todo-x', 'Carlo\'s', { botId: 'cloud', chatId: 'cloud' })] });
     await h.wait(100);
-    check('the bell counts the open points too (its page lists them)', (await badge(head)) === '3', await badge(head));
+    check('the tab "Tasks" counts the open points (its page lists them)', (await badge(head)) === '3', await badge(head));
     await h.openChat('Carlo');
     // the phone shows the count on the menu button for the column
     const menu = '.pane:not([hidden]) [data-el="chat-menu"]';
@@ -38,7 +38,7 @@ export default async function ({ start, check }) {
     check('phone: a group\'s header counts its members\' points', await p.isVisible(menu) && (await badge(icon)) === '3' && (await badge(menu)) === '3', [await badge(icon), await badge(menu)]);
     await p.$eval(icon, (b) => b.click());
     await h.wait(300);
-    check('phone: the panel opens as a page, the icon shows it pressed, the bell not', !(await hidden('todos')) && (await p.locator('#todos-panel').boundingBox()).width >= 399 && await pressed(icon) && !(await pressed(head)));
+    check('phone: the panel opens as a page, the icon shows it pressed, the tab not', !(await hidden('todos')) && (await p.locator('#todos-panel').boundingBox()).width >= 399 && await pressed(icon) && !(await pressed(head)));
     check('the panel lists the members\' open ones', JSON.stringify(await titles()) === '["Load the hub extension","Enter the token","Carlo\'s"]', await titles());
     await p.click(`${item('todo-a')} .task-work`);
     await h.wait(300);

@@ -13,6 +13,16 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl git gosu openssh-client \
     && rm -rf /var/lib/apt/lists/*
 
+# The bots' browser and the sign-in to Claude with the subscription from the app (local/src/claude-view-login.ts):
+# Chromium on a virtual display (Xvfb, started by the entrypoint), since claude.ai turns headless browsers away.
+# About 400 MB; `--build-arg BROWSER=0` leaves it out (the sign-in then needs an API key or `claude` by hand).
+ARG BROWSER=1
+RUN if [ "$BROWSER" = "1" ]; then \
+        apt-get update \
+        && apt-get install -y --no-install-recommends chromium xvfb xauth fonts-liberation fonts-noto-color-emoji \
+        && rm -rf /var/lib/apt/lists/*; \
+    fi
+
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY local/package.json local/

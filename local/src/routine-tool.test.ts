@@ -103,6 +103,26 @@ turns[1].onDone?.({ text: '', tools: [], attachments: [], durationMs: 0, costUsd
 logged = loadRoutines().find((r) => r.id === report.id)!.runs ?? [];
 check('a failed run keeps its reason, newest first', logged.length === 2 && logged[0].status === 'error' && logged[0].error === 'The machine OFFICE is asleep.' && logged[1].status === 'ok', logged);
 
+// ---- a check through set_routine: saved only after the user approved it on a card, whatever the bot's level
+const asked: { tool: string; detail: string }[] = [];
+let cardAnswer: 'allow' | 'deny' = 'deny';
+(m as unknown as { approval: (s: unknown, turn: unknown, tool: string, input: { detail: string }) => Promise<unknown> }).approval = async (_s, _t, tool, input) => {
+    asked.push({ tool, detail: input.detail });
+    return cardAnswer === 'allow' ? { behavior: 'allow', updatedInput: input } : { behavior: 'deny', message: 'no' };
+};
+const denied = await run('set_routine', { name: 'Inbox', check: 'node scripts/check.mjs' });
+check('a check asks on a card with the command', asked.length === 1 && asked[0].tool === 'openfolk_routine_check' && asked[0].detail.startsWith('node scripts/check.mjs'), asked);
+check('denied: an error, nothing saved', denied.error && own('Inbox')?.check === undefined, denied.text);
+cardAnswer = 'allow';
+const allowed = await run('set_routine', { name: 'Inbox', check: 'node scripts/check.mjs' });
+check('approved: saved, the answer names it', !allowed.error && own('Inbox')?.check === 'node scripts/check.mjs' && allowed.text.includes('check: node scripts/check.mjs'), allowed.text);
+const again = await run('set_routine', { name: 'Inbox', check: 'node scripts/check.mjs', cron: '0 9 * * 1-5' });
+check('the same command again asks no second time', asked.length === 2 && !again.error, asked.length);
+const removed = await run('set_routine', { name: 'Inbox', check: '' });
+check('removing it needs no card', asked.length === 2 && !removed.error && own('Inbox')?.check === undefined, removed.text);
+const other = await run('set_routine', { name: 'Inbox', prompt: 'Sort the inbox.' });
+check('a change without check asks nothing', asked.length === 2 && !other.error);
+
 for (const d of [process.env.DATA_DIR!, process.env.CLAUDE_CONFIG_DIR!]) fs.rmSync(d, { recursive: true, force: true });
 if (failures) process.exit(1);
 console.log('all tests passed');

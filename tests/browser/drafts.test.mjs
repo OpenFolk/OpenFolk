@@ -35,4 +35,35 @@ export default async function ({ start, check }) {
     check('after a reload the draft is still there', (await field()) === 'For later', await field());
     check('no errors', h.errors.length === 0, h.errors);
     await h.close();
+
+    // ---- a draft begun moves its chat up like a new message, marked as a draft also while it is open
+    const h2 = await start({
+        bots: [bot('anna', 'Anna'), bot('bert', 'Bert'), bot('cleo', 'Cleo')],
+        history: {
+            anna: [{ id: 'a1', role: 'assistant', botId: 'anna', text: 'Newest', ts: '2026-12-01T10:00:00Z' }],
+            bert: [{ id: 'b1', role: 'assistant', botId: 'bert', text: 'Middle', ts: '2026-12-01T09:00:00Z' }],
+            cleo: [{ id: 'c1', role: 'assistant', botId: 'cleo', text: 'Oldest', ts: '2026-12-01T08:00:00Z' }],
+        },
+    });
+    const q = h2.page;
+    const order = () => q.$$eval('#chat-list li[data-chat]:not(.fav-tile)', (l) => [...new Set(l.map((x) => x.dataset.chat))].join());
+    const line = (id) => q.evaluate((id) => document.querySelector(`#chat-list li[data-chat="${id}"] .last`)?.textContent ?? '', id);
+    for (const id of ['anna', 'bert', 'cleo']) { await q.evaluate((id) => openChat(id), id); await h2.wait(150); }
+    check('at first by newest message', (await order()) === 'anna,bert,cleo', await order());
+    await q.locator('.pane:not([hidden]) [data-el=text]').pressSequentially('Idea');
+    await h2.wait(100);
+    check('typing begun: the chat moves to the top at once', (await order()) === 'cleo,anna,bert', await order());
+    await h2.wait(500);
+    check('the open chat is marked as a draft with what is typed', (await line('cleo')) === 'Draft: Idea', await line('cleo'));
+    await q.fill('.pane:not([hidden]) [data-el=text]', '');
+    await q.locator('.pane:not([hidden]) [data-el=text]').dispatchEvent('input');
+    await h2.wait(100);
+    check('emptied: no draft, back to its place', (await order()) === 'anna,bert,cleo' && !(await line('cleo')).startsWith('Draft'), [await order(), await line('cleo')]);
+    await q.locator('.pane:not([hidden]) [data-el=text]').pressSequentially('Later');
+    await q.evaluate(() => openChat('bert'));
+    await h2.wait(200);
+    await q.reload();
+    await h2.wait(800);
+    check('after a reload the chat with the draft stays on top', (await order()) === 'cleo,anna,bert', await order());
+    check('no errors (2)', h2.errors.length === 0, h2.errors);
 }

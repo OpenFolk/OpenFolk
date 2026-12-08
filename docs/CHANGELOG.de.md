@@ -5,6 +5,287 @@ dieselben.
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-08
+
+### Neu
+- Wissen als Second Brain, nach dem Vorbild von Obsidian: Ein Fakt verweist mit `[[name]]` im Text auf einen anderen
+  (nicht in Code), und jeder Fakt weiß, welche Fakten ihn erwähnen (`local/src/knowledge-links.ts`). `read_knowledge`
+  nennt sie („Mentioned in“), `remember_fact` sagt dem Bot, wenn ein Verweis ins Leere geht, Umbenennen in der App
+  zieht die Verweise mit, und der Systemprompt bittet die Bots, Verweise zu setzen. Das Backend zählt, welcher Bot
+  welchen Fakt wann in welchem Chat gelesen hat (`local/src/knowledge-use.ts`, `knowledge-use.json` je Konto, je
+  Rechner und nicht abgeglichen, wie die Kosten): `read_knowledge` mit Namen auf jeder Engine, bei Claude auch ein
+  `Read` auf die Datei eines Fakts in `knowledge/`; der Index im Prompt zählt nicht. Die Bot-Info trägt beides als
+  optionale Felder der Fakten (`links`, `backlinks`, `use`). Das Wissen zieht von der Seite des Bots in einen Reiter
+  „Wissen“ im Chat-Menü (`webapp/js/knowledge.js`): Suche über alle Bereiche, die Bereiche als Reiter, die Arten als
+  Chips, sortiert nach zuletzt geändert, zuletzt gebraucht, am häufigsten oder nur nie gebraucht; die Seite eines
+  Fakts zeigt seine Verweise (ein fehlender öffnet einen neuen Fakt dieses Namens), die Fakten, die ihn erwähnen, und
+  wer ihn wann gelesen hat. Auf der Seite des Bots bleibt eine Zeile mit der Anzahl, die den Reiter öffnet.
+- Eigene Regeln für jeden Bot, als Dateien deiner Repos: OpenFolk liest `RULES.md` aus dem Ordner eines Bots und aus
+  jedem Ordner darüber und setzt sie vollständig in den Systemprompt, die äußerste zuerst und vor die eigenen
+  Anweisungen des Bots, für jede Engine (`local/src/rules.ts`; höchstens 8.000 Zeichen je Datei, eine längere wird
+  abgeschnitten und der Bot liest den Rest selbst). Gilt keine Datei, steht ein kurzer Block Grundregeln im Prompt
+  (Geheimnisse, Senden nach außen, Löschen, unbekannte Skripte). Die Seite des Bots nennt die Dateien, die für ihn
+  gelten (`BotInfo.rules`, optional). Die Regeln erreichen eine Session bei ihrem Start. „Regeln anlegen“ auf der
+  Seite des Bots schreibt eine erste `RULES.md` aus Vorlagen (Sicherheit, Datenschutz, Außenwirkung,
+  KI-Kennzeichnung) in den Ordner des Bots oder, nur für Admins, in einen Ordner darüber (neuer Frame `rules_create`,
+  `BotInfo.rulesPlaces`; überschreibt nie); die offenen Sessions darunter starten neu. Ändert, verschiebt oder löscht
+  ein Bot eine `RULES.md` (Datei-Werkzeuge und Shell), fragt das auf jeder Freigabestufe nach, auch auf „nie“;
+  Claude-Sessions prüfen es zusätzlich im PreToolUse-Hook.
+  Den Kopf einer `RULES.md` (Front Matter) setzt OpenFolk durch (`local/src/rules-hard.ts`): `deny_paths` (relativ zur
+  Datei oder absolut, `*` und `**`) werden Datei-Werkzeugen, Suchen, die hindurchlaufen, und Shell-Befehlen, die sie
+  nennen, auf jeder Stufe verweigert; `always_ask` (Befehlswörter, `/regex/` oder Werkzeugnamen mit `*`) und
+  `allowed_hosts` (WebFetch und Download-Werkzeuge: curl, wget, Invoke-WebRequest, scp, ssh …; ein nicht lesbares Ziel
+  fragt auch) fragen auf jeder Stufe, auch „nur lesen“. Die Köpfe addieren sich von der äußersten Datei an; die Ziele
+  bilden die Schnittmenge, ein Ordner weiter unten verschärft also nur. Claude-Sessions prüfen es in einem
+  PreToolUse-Hook, weil Lesezugriffe canUseTool überspringen. Die Seite des Bots zeigt, was gilt
+  (`BotInfo.rulesHard`, optional), und bei Codex, dass harmlose Lesebefehle dort ohne Rückfrage laufen.
+- Das Wissen aller Bots als Markdown in einem Repo: Die neue Rechner-Einstellung „Ordner für das Wissen aller Bots“
+  (`MachineSettings.knowledgeFolder`, nur Hauptkonto, ein vorhandener Ordner innerhalb der erlaubten) legt den
+  Bereich „alle“ in das `knowledge/` dieses Ordners samt `INDEX.md`. Er ist eins mit dem eigenen Wissen dieses
+  Ordners: Die Bots, die direkt dort arbeiten, sehen ihn einmal, und ein Löschen über einen der beiden Bereiche
+  hinterlässt den Grabstein für den Abgleich. Die Backends gleichen ihn weiter ab, Bots außerhalb des Ordners und
+  Rechner ohne ihn verlieren nichts. Setzen zieht die Fakten aus dem Datenordner um (der neuere Stand gewinnt),
+  Leeren kopiert sie zurück und lässt die Dateien im Repo; jeder Start holt Fakten nach, die inzwischen im
+  Datenordner gelandet sind.
+- Claude-Anmeldung mit Abo auf einem Server, vom Handy aus: Auf einem Rechner ohne Desktop, der einen Bildschirm hat,
+  den niemand sieht (das Backend-Image bringt jetzt Chromium und Xvfb mit, `--build-arg BROWSER=0` lässt sie weg),
+  führt „Bei Claude anmelden“ in den ersten Schritten `claude auth login` mit einem Öffner in `BROWSER` aus, der den
+  Link an einen eigenen Browser mit Wegwerf-Profil gibt. Die App zeigt ihn als Browser-Ansicht (`claude_sign_in`
+  antwortet mit dem neuen Wert `via: 'view'`, `browser_view_open` nimmt die botId `@claude-sign-in`, nur der
+  Eigentümer); die Seite von Anthropic meldet an, die CLI nimmt die Weiterleitung auf localhost selbst entgegen, und
+  OpenFolk sieht nie einen Code oder ein Token. Browser und Profil enden mit der Anmeldung. Im Container läuft Chrome mit
+  `--no-sandbox` und `--disable-dev-shm-usage`.
+- Relay buchen: Solange ein Rechner das Relay selbst betreibt, bietet Einstellungen › Geräte und Sicherheit „Relay buchen“ an (9 €
+  im Monat inkl. USt. bei openfolk.app, ein bezahltes Angebot der Flowdesk GmbH, nur mit Rechnungsanschrift in der EU),
+  mit Links zu Bedingungen, Widerrufsbelehrung und Datenschutz. Die Bezahlseite öffnet sich im Browser, die App wartet, und nach der Zahlung
+  richtet der Rechner das Relay selbst ein und zieht um; die Seite folgt mit dem Kopplungslink. Eine unbezahlte
+  Bestellung lässt sich abbrechen, das schließt auch ihre Bezahlseite. Neue Frames `relay_order` (`start`, `cancel`) und die
+  Felder `relayShop`, `relayShopUrl` und `relayOrder` von `setup_status`. Bei einem dort gebuchten Relay bietet dieselbe
+  Stelle „Abo verwalten“ (Kundenportal des Zahlungsanbieters) und „Kündigen“ (Kündigungsformular des Shops, ohne
+  Anmeldung), `relayAccount` in `setup_status`; eine Bestellung, die der Shop ablehnt, endet mit seiner Begründung. Das Backend bestellt beim Relay-Shop (`RELAY_SHOP_URL`,
+  Standard `https://relay.openfolk.app`, `off` schaltet ab), hält die Bestellung über Neustarts im Datenordner, holt
+  nach bezahltem Checkout Adresse und Einrichtungscode mit einem Geheimnis ab, das nur es kennt, und übernimmt das
+  Relay; jeder Browser des Hauptkontos bekommt den Kopplungslink dort. Der Einrichtungscode erreicht nie einen Client.
+- Nach dem Rückweg von einem gebuchten Relay läuft sein Abo weiter: „Abo verwalten“ und „Vertrag kündigen“ bleiben unter
+  Einstellungen › Geräte und Sicherheit, bis „Ausblenden“ (`relayAccountKept` in `setup_status`, `relay_order` mit `forget`).
+- Der Browser der Bots als Fenster auf dem Desktop: Ein Backend ohne Desktop (Windows-Aufgabe in Sitzung 0) lässt ihn
+  von der Desktop-App in der Sitzung des Nutzers starten (Übergabe-Auftrag, `launchOnDesktop`); die Desktop-App meldet
+  sich mit `~/.openfolk/handover/desktop-app.alive`. In der Desktop-App am Rechner des Bots holt „Browser öffnen“ dieses
+  Fenster nach vorn (`browser_show`, Antwort `browser_shown`) statt der Ansicht im Chat-Menü, die für alle anderen
+  Geräte bleibt. Ein solches Fenster bleibt offen, wenn das Backend endet, und wird nicht als unbenutzt beendet, solange
+  es nicht minimiert ist.
+- Der Rückweg von einem aus der App übernommenen Relay: „Zurück zum eingebauten Relay“ unter Einstellungen › Geräte und Sicherheit,
+  nach einer Rückfrage, die sagt, welche Geräte die Verbindung verlieren; `relay_leave` startet das eingebaute Relay wieder, antwortet
+  mit `relay_left` und einem Kopplungslink dort und zieht das Backend zurück (`relayLeave` in `setup_status`). Nur für
+  ein aus der App übernommenes Relay (`RELAY_CLAIMED` in der .env, schreibt der Claim), nie für einen Rechner, der dem
+  Relay eines anderen beigetreten ist.
+- Tresor: Braucht ein Bot einen Zugang, den nur du hast, bereitet er den Eintrag selbst vor (`vault_add` ohne Wert: Name,
+  Titel, Bezeichnung, Webseite). Der Tresor zeigt ihn mit „Wert fehlt“, und beim Öffnen ist nur noch der Wert einzutragen;
+  der Bot bekommt die Variable, sobald sie einen Wert hat. Bots bitten nicht mehr darum, einen Namen von Hand anzulegen, und fragen nie im Chat nach einem Wert.
+- Angefangene, nicht fertige Aufgaben: `- [/]` in der tasks.md (gelesen wird auch `- [~]`) stellt eine Aufgabe im Board unter „In Arbeit“, ohne dass „Umsetzen“ einen Chat gestartet hat. Eine Karte nach „In Arbeit“ ziehen markiert sie so, statt einen Chat zu starten, zurück nach Offen nimmt die Markierung weg, Abhaken macht `- [x]` daraus; das Fenster einer offenen Karte hat „Angefangen“. Bots mit einer tasks.md im Ordner lernen die Markierungen in ihrem Systemprompt.
+- Browser-Automatisierung je Rechner: Unter Einstellungen › Rechner › Browser richtet ein Knopf „Browser-Automatisierung
+  einrichten“ Playwright MCP und Chrome DevTools MCP per npm im Datenordner ein (kein Eintrag in den Claude-Einstellungen
+  mehr nötig). Jeder Bot auf dem Rechner bekommt beide, mit jeder Engine (Claude, Codex, OpenCode, Hermes …), am eigenen
+  Browser des Bots, den der Tab „Browser“ zeigt. Die Snapshots von Playwright landen im Datenordner, nicht im Repo des
+  Bots. „Aktualisieren“ holt die neuesten Versionen.
+- Der Tab „Team“ unten heißt jetzt „Agenten“, mit einer Personengruppe als Symbol, und hat zwei eigene Tabs: „Team“ (die
+  Karte wie bisher) und „Marktplatz“. Der Marktplatz, gekennzeichnet mit „Demnächst“: fertige Agenten, dargestellt als Lebenslauf von
+  jemandem, der eine Stelle sucht (Foto, Persönliches, Stärken, Werkzeuge, Anschreiben, was er übernimmt und zum Start
+  braucht). Eine Vorschau zum Ansehen mit neun Beispiel-Agenten; „Einstellen“ und „Vorstellungsgespräch“ sind noch
+  nicht aktiv.
+- Die Rechner in den Einstellungen lassen sich am Griff per Ziehen sortieren, mit Maus oder Finger, oder mit den Pfeiltasten auf dem Griff. Die Reihenfolge ist eine gemeinsame Einstellung des Kontos (`machineOrder`) und gilt für jede Liste von Rechnern: Statusseite, Rechnerwahl im Bot-Editor und im Chat, Wecken, Pakete, VS Code und die Meldungen zu Backends.
+- Desktop-App: Läuft sie auf einem anderen Rechner als der Bot des offenen Chats, nennt ein Hinweis über dem
+  Eingabekasten beide und bietet „Nach <diesem Rechner> holen“ an (oder „Nicht mehr fragen“, je Bot und Rechner). Nur
+  ein Hinweis, nie ein Umzug von selbst: zwei offene Apps auf zwei Rechnern würden einen Bot sonst hin- und herschieben.
+- Reiter „Browser“ in der Spalte neben dem Chat (nur Admins): der Browser des Bots live von seinem Rechner, zum
+  Klicken und Tippen, für eine Anmeldung, einen Zwei-Faktor-Code oder ein Captcha, die der Bot nicht kann, auch vom
+  Handy mit einem Feld für dessen Tastatur. Jeder Bot bekommt einen eigenen Browser (Chrome, Edge oder Chromium,
+  `BROWSER_PATH`) mit eigenem Profil, gestartet bei Bedarf und beendet, wenn ihn niemand nutzt; das Playwright-MCP
+  eines Claude-Bots hängt sich daran (`PLAYWRIGHT_MCP_CDP_ENDPOINT`), der Bot macht also dort weiter, wo der Nutzer
+  sich angemeldet hat. Die Bilder laufen wie alles andere als Frames über das Relay, eines nach dem anderen, so schnell
+  die App sie nimmt. Ein Schalter in den Einstellungen des Rechners schaltet es ab. Braucht ein Claude-Bot den Nutzer
+  dort, schreibt er den Link „Browser öffnen“ (`#browser`), der den Reiter auf seinem Browser öffnet; Freigabe-Karten
+  des Browser-Werkzeugs haben „Browser ansehen“. Ein leerer Browser zeigt die Website des Bot-Ordners: das eigene
+  Feld „Website im Browser“ (eine Adresse oder ein Ordner bzw. eine HTML-Datei des Ordners; der Bot setzt es auch
+  selbst mit `set_profile`), sonst einen aus dem Ordner gestarteten Dev-Server, sonst einen
+  vHost des Apache auf dem Rechner, der den Ordner ausliefert, sonst eine gebaute Seite (`dist/`,
+  `build/`, `out/`, `public/` … mit `index.html`) auf einem eigenen statischen Server auf 127.0.0.1. Eine geöffnete
+  Seite bleibt stehen; der Knopf „Website“ in der Adresszeile holt sie zurück. Neu optional `Bot.website`, `home` in
+  „browser_view_state“ und die Navigation `home`.
+- Webhooks für Routinen: Eine Routine kann über ihre Adresse `<relay>/hook/<token>` von außen starten (ein POST von
+  GitHub, Forgejo, n8n, einem Skript), mit oder ohne Zeitplan. Das Relay kennt nur den Hash des Tokens und gibt nur
+  weiter, dass der Webhook aufgerufen wurde; mit „Inhalt weitergeben“ bekommt der Bot den Aufruf (Methode,
+  Ereignis-Header, Inhalt bis 64 KB) als Daten von außen, die das Relay dann sieht. Aufrufe lassen sich nur signiert
+  annehmen (GitHub, Forgejo, Gitea, GitLab); eine falsche Signatur ist ein fehlgeschlagener Lauf mit Grund. Aufrufe
+  während eines Laufs oder innerhalb einer Minute nach dem letzten starten zusammen einen Lauf. Ein ausgeschalteter
+  Rechner wird für eine Routine mit „Wecken“ geweckt, und der Aufruf wird übergeben, sobald sein Backend verbunden
+  ist. `set_routine` schaltet den Webhook ein und nennt Adresse und Schlüssel, `list_routines` zeigt sie.
+- ElevenLabs und Inworld als Stimmen zum Vorlesen: Ihr API-Schlüssel kommt wie der von OpenAI und Gemini in die
+  KI-Dienste der Einstellungen, und beide lassen sich als Stimme wählen („Automatisch“ nimmt sie nach OpenAI und
+  Gemini). Ein Bot kann bei beiden eine eigene Stimme haben: die 19 „Infinity“-Stimmen von ElevenLabs (seine
+  Standardstimmen gibt es nach dem 31.12.2026 nicht mehr), die jede Sprache lesen, und die deutschen und englischen
+  Stimmen von Inworld passend zur Sprache der Einstellungen. ElevenLabs liest mit `eleven_multilingual_v2`, Inworld mit
+  `inworld-tts-2`; Texte über Inworlds 2000 Zeichen gehen in Stücken.
+- Hermes Agent (Nous Research) als fünfte Engine über ACP: Ein Bot oder ein Chat kann mit „Hermes“ oder einem der
+  Modelle seines Anbieters laufen. Hermes wird auf dem Rechner installiert (`uv tool install "hermes-agent[acp,mcp]"`)
+  und dort mit `hermes setup` eingerichtet (OpenRouter, OpenAI, Gemini, ChatGPT-Abo, Nous Portal …); Schlüssel gibt
+  OpenFolk ihm nie. Er bekommt die Werkzeuge der App, setzt seine Sitzungen fort, und seine Freigaben landen immer bei
+  den Freigaberegeln des Bots (OpenFolk stellt sie auf „manuell“): Datei-Änderungen und Befehle, die Hermes für
+  gefährlich hält, fragen nach, harmlose Befehle laufen. Sein Gedächtnis und die Skills, die er selbst anlegt, bleiben
+  in `~/.hermes` auf dem Rechner. Auf Rechnern, die ihre Engine-Auswahl schon gespeichert haben, ist Hermes zunächst aus.
+- Tab „Tasks“ anstelle der Glocke: die tasks.md aller Bots als Board mit den Spalten Offen, In Arbeit, Prüfen und
+  Erledigt oder als Liste wie im Panel. Eine Karte zeigt die Nummer der Aufgabe, ihre Priorität (aus ihrem Block,
+  Kritisch bis Niedrig) und ihre Fälligkeit als Badges. Das Board sortiert nach Priorität, nach Fälligkeit oder wie die
+  Datei, jede Spalte kann eigens sortieren; ein Filter zeigt einen einzelnen Bot. Wo eine Karte steht, ergibt sich aus
+  ihrem Chat: „Umsetzen“ schiebt sie nach In Arbeit, ein Punkt, den der Bot von dir braucht, oder eine Freigabe nach
+  Prüfen. Ziehen einer Karte tut, was ihre Spalte bedeutet (umsetzen, abhaken, wieder öffnen, zurück nach Offen); auf
+  dem Handy sind die Spalten Reiter, Prüfen vorn, wenn dort etwas wartet. Oben im Tab stehen die Punkte, die die Bots
+  von dir brauchen, sein Badge zählt, was auf dich wartet.
+- Aufgaben werden von selbst abgehakt, wenn der Chat, der an ihnen arbeitet, ohne Fehler und ohne offene Punkte für dich
+  endet. Ist eine Prüfung wichtig (alles mit Außenwirkung, Änderungen, die der Bot nicht selbst prüfen konnte, eine
+  Entscheidung, die er für dich getroffen hat), verlangt der Bot sie mit einem Punkt „Prüfen: …“, und die Aufgabe wartet
+  in Prüfen, bis du antwortest. Einstellungen → „Aufgabe abhaken, wenn ihr Chat ohne offene Punkte für dich endet“
+  schaltet das ab.
+- Fälligkeit in der tasks.md: „📅 2026-12-20“ am Ende der ersten Zeile einer Aufgabe (gelesen werden auch „fällig bis
+  20.12.2026“ und „due 2026-12-20“); gesetzt auf der Karte, eingetragen vom Bot. Ein eigenes „!1“ bis „!4“ oder „P1“
+  bis „P4“ einer Aufgabe geht vor die Priorität ihres Blocks. Der Bot schreibt in der in OpenFolk eingestellten Sprache
+  in die Datei, oder in der Sprache der Datei.
+- Eine in der App gelöschte Aufgabe kam zurück: Ihre Zeile in der Übersicht der Datei blieb stehen, und der Bot hielt
+  die Aufgabe für verloren und holte sie aus Git zurück. Löschen nimmt jetzt die Übersichtszeile mit, und die Bots
+  wissen, dass eine gegenüber Git fehlende Aufgabe absichtlich entfernt wurde.
+- „Umsetzen“ auf einer Karte springt direkt in den neuen Chat der Aufgabe, wie „Evaluieren“; das Board behält seine
+  Stelle für die Rückkehr.
+- Die Auswahl des Boards heißt „Alle Agenten und Personen“ und ist wie die Chatliste gegliedert: jeder Bereich mit
+  seinen Agenten und Personen, dann die ohne Bereich, dann du und die übrigen Personen.
+- Die Ergebnis-Karte zeigt die ganze Antwort des Bots gleich darunter, ohne „Ganze Antwort“ aufzuklappen.
+- Breiter als ein Handy bleibt das Board stehen, und jede Spalte scrollt für sich; beim Neuzeichnen bleibt jede Spalte
+  an ihrer Stelle.
+- „Evaluieren“ nimmt eine optionale Nachricht mit („Vor allem die Kosten“), damit der Bot gezielt bewertet, was du
+  wissen willst; Enter im Feld startet die Bewertung.
+- Auf dem Handy schließt ein Wisch nach rechts die Seite einer Aufgabe, und das Board behält Spalte und Stelle, wenn du
+  aus der Aufgabe oder aus einem Chat zurückkommst.
+- Erledigte Aufgaben ziehen aus: Eine abgehakte Aufgabe bekommt den Tag („✅ 2026-12-06“), und nach 14 Tagen
+  verschiebt das Backend sie samt ihren Zeilen in eine tasks-done.md neben der tasks.md, ein Block je Monat, der neueste
+  oben, damit die tasks.md kurz bleibt und ein Bot beim Lesen keine Geschichte mitliest. „Archiv einbeziehen“ auf dem
+  Board nimmt diese Aufgaben unter Erledigt und in die Suche auf, nur zum Lesen. Eine erledigte Karte zeigt den Tag, an
+  dem sie abgehakt wurde. Auf jeder Karte steht der Bot jetzt unten mit Avatar, Name und Rolle.
+- Karten lassen sich Personen zuordnen: „👤 Sven“ (oder „👤 Sven, Anna“) am Ende der ersten Zeile einer Aufgabe,
+  gewählt unter „Zuständig“ im Fenster der Karte aus dir und den Personen des Kontos; der Bot schreibt es ein. Die Karte
+  zeigt ihre Avatare; eine Karte in Prüfen ohne Zuordnung zeigt blass deinen, ohne ihn einzutragen. Der Agenten-Filter
+  führt die Personen unter den Agenten und zeigt die Karten einer Person über alle Agenten; die Suche findet sie beim
+  Namen. Die Personen selbst sehen davon noch nichts.
+- „Evaluieren“ neben „Umsetzen“: Der Chat der Aufgabe öffnet sich, und der Bot erklärt und bewertet sie (Vorgehen,
+  Aufwand, Risiken, offene Fragen), ohne etwas zu ändern; dort kannst du nachfragen. Die Karte bleibt in Offen, bis
+  „Umsetzen“ die Arbeit im selben Chat startet, mit dem, was dort besprochen wurde.
+- Das Board folgt der tasks.md sofort, auch wenn sie sich außerhalb von OpenFolk ändert (von Hand bearbeitet, git pull):
+  Der Rechner des Bots beobachtet den Ordner, solange eine App dessen Aufgaben ansieht.
+
+### Geändert
+- Git-Pull, öfter und nützlicher: Ein Repo wird auch über offene Änderungen hinweg vorgespult, solange die neuen Commits andere Dateien betreffen (bisher blockierte jede offene Änderung); vor einem Auftrag eines Bots wird sein Repo aktualisiert (höchstens alle drei Minuten, der Chat sagt, wenn Commits kamen); ein Repo, das sich nicht vorspulen lässt (eigene Commits oder offene Änderungen an den eingehenden Dateien), erscheint einmal als Meldung im Tab „Status“, deren Knopf „Bot soll es zusammenführen“ den Auftrag in den Chat des Bots legt, abschicken tust du ihn; und „Webhook für Pushes“ in den Einstellungen gibt eine Adresse für GitHub, Forgejo oder GitLab, deren Aufruf die Rechner sofort holen lässt statt binnen 15 Minuten.
+- Die Tasks im Chat-Menü eines Bots sind jetzt schlichte Zeilen ohne Checkbox und ohne die Knöpfe „Umsetzen“ und „Löschen“: Ein Tipp öffnet dasselbe Fenster wie die Karte der Aufgabe im Board (Beschreibung, Umsetzen, Bewerten, Erledigt, Priorität, Fälligkeit, Löschen), eine Aufgabe „@du“ mit ihren Schritten und der Antwort. Die Listenansicht des Boards macht es genauso.
+- Claude-Bots folgen jetzt auch der `AGENTS.md` eines Ordners: Bevor eine Claude-Sitzung startet, bekommt ein Ordner mit `AGENTS.md` und ohne `CLAUDE.md` (auch ohne `.claude/CLAUDE.md`) eine `CLAUDE.md`, die nur `@AGENTS.md` enthält; Claude Code bindet sie darüber ein. Eine eigene `CLAUDE.md` des Ordners bleibt unberührt; die Brücke verschwindet wieder, wenn die `AGENTS.md` weg ist. Ein frischer Ordner bleibt leer.
+- Das Wissen eines Ordners (scope „folder“) liegt in `knowledge/` im Ordner, eine Markdown-Datei je Fakt mit einer `INDEX.md`, statt im versteckten `.openfolk/knowledge/`. Die `AGENTS.md` des Ordners (sonst die `CLAUDE.md`, sonst eine neue `AGENTS.md`) bekommt einen kurzen markierten Block mit dem Verweis auf den Index, so finden ihn Claude Code, Codex, Cursor und andere auch außerhalb von OpenFolk; mit dem letzten Fakt verschwindet er wieder. Fakten am alten Ort ziehen von selbst um; ist `knowledge/` ein eigener Ordner des Projekts, bleiben sie am alten Ort.
+- Desktop-App, „Freigegebene Ordner …“: kein Knopf „Speichern“ mehr; Hinzufügen oder Entfernen eines Ordners speichert sich selbst (schnell aufeinanderfolgende Änderungen einmal), und das Backend startet wie bisher neu, sobald kein Bot mehr arbeitet.
+- Einrichtung der Desktop-App in drei festen Schritten. Schritt 1, immer zuerst: „Coding-Engine verbinden“, Claude (Abo) ganz oben und vorgewählt, danach Claude (API-Schlüssel), Codex, GitHub Copilot und die kostenlosen Modelle ohne Konto. Die Anmeldung braucht noch kein Backend; die App merkt sich die Wahl (einen API-Schlüssel nur geprüft, im Speicher) und schaltet sie ein, sobald das Backend läuft, das dafür einmal neu startet. Eine schon früher auf dem Rechner verbundene Engine zählt als erledigt. Schritt 2 erscheint erst danach und ist die Weiche „Was möchtest du tun?“ mit zwei großen Knöpfen, „OpenFolk neu einrichten“ (Bots und Chat auf diesem Rechner) oder „OpenFolk auf diesen Rechner holen“ (dann die Frage, wie: „Einladungslink“, „QR-Code vom Handy“, „Eigener Relay-Server“, bisher „URL und Passwort“); jeder Weg sagt, ob sich nur dieses Fenster anmeldet oder hier auch Bots laufen. Schritt 3 folgt daraus: „Ordner für die Bots“ mit „Rechner einrichten“, oder die Felder des Wegs und nach der Anmeldung die Ordner. Die Ordner haben kein „(optional)“ mehr, das Adressfeld heißt „Adresse“, der Knopf beim API-Schlüssel „Prüfen und weiter“ statt „Speichern“, und die Texte sagen durchgehend „Rechner“ statt „Computer“.
+- Einrichtung der Desktop-App, Schritt 4 „Bots für deine Projekte“: Liegen in den Ordnern aus Schritt 3 Git-Repos (der Ordner selbst oder Unterordner bis zwei Ebenen tief), gibt es je Repo ein Kästchen, alle angehakt, und „Alle“; jedes angehakte bekommt beim Start des Backends einen Bot mit dem Namen seines Ordners (`setup-bots.json`, `local/src/setup-bots.ts`), Ordner mit einem Bot werden übersprungen. Der Ordner-Knopf heißt „Anderen Ordner wählen …“, solange der Standard gilt, und „Weiteren Ordner hinzufügen …“, sobald einer gewählt ist, auch im Fenster „Freigegebene Ordner …“. Neue Installationen bekommen den Standardordner `openfolk` im Benutzerordner, kleingeschrieben; ein schon vorhandenes `OpenFolk` bleibt.
+- Anmeldeseite der Web-App und der Handy-Apps mit den Wörtern der Desktop-Einrichtung: Die Liste fragt „Wie kommst du hinein?“ statt „Setupmethode wählen“, der Weg „URL und Passwort“ heißt „Eigener Relay-Server“, sein Feld „Adresse“ statt „URL“.
+- Einrichtung der Desktop-App: Läuft auf dem Rechner schon ein Backend (die Aufgabe „openfolk local“ einer Arbeitskopie oder ein Node-Prozess des Backends), sagt Schritt 3 das und bietet zuerst „Nur als Fenster nutzen“ an: Das Fenster meldet sich als Gerät an diesem Relay an, ohne zweites Backend unter demselben Namen. „Rechner einrichten“ bleibt darunter.
+- Einrichtung der Desktop-App: Nachdem das Handy den QR-Code freigegeben hat (oder nach Einladung bzw. Passwort), sagt Schritt 1, dass er erledigt ist, statt seinen Knopf und seine Felder erneut zu zeigen, was wie ein Neuanfang aussah; Schritt 2 folgt wie bisher darunter.
+- Ein Chat mit über 80 % Kontext zeigt in seiner Zeile der Liste den Anteil als kleine rote Zahl (etwa „85 %“) statt eines roten Punkts, der neben dem Ungelesen-Punkt wie ein zweiter gleicher aussah.
+- Sprachnachrichten werden je Rechner eingerichtet, daher hat die Zeile des Rechners auf der Status-Seite jetzt „Sprachnachrichten einrichten“, solange sie dort fehlen (nach einem Fehlschlag „erneut einrichten“), und die Zeile darunter sagt, wie weit die Einrichtung ist. Sprachmodell und „Läuft auf“ bleiben in den Einstellungen des Rechners.
+- „Neuer Chat“ öffnet sofort: Die App wählt die ID des Chats und öffnet ihn leer, sein Rechner legt ihn derweil unter dieser ID an (kein Warte-Tab „Neuer Chat …“ mehr); die Session startet wie bisher erst mit der ersten Nachricht. Ein älteres Backend mit eigener ID geht weiter, der geöffnete Chat weicht dann dessen Chat.
+- Ein Chat rutscht in der Liste nach oben, sobald darin etwas getippt wird, wie bei einer neuen Nachricht, und seine Zeile zeigt „Entwurf: …“, jetzt auch, solange der Chat offen ist. Leert man das Feld, kehrt er an seinen Platz zurück; die Reihenfolge bleibt nach einem Neuladen (auf diesem Gerät).
+- Die Bot-Seite ist neu geordnet: erst Übersicht, Routinen, Wissen und Skills, dann die Einstellungen (Arbeitsweise, Zusammenarbeit, Stimme), das Profil zuletzt, danach die Aktionen.
+- Ganz unten in der Chatliste setzt „Alle als gelesen markieren“ jeden Chat mit Ungelesenem auf einmal auf gelesen; der Button erscheint nur, solange etwas ungelesen ist.
+- Die Tabs oben im Chat lassen sich auch auf Handy und Tablet mit dem Finger verschieben: Tab gedrückt halten, dann ziehen; ohne Bewegung loslassen öffnet weiter das Menü.
+- Was ein Bot von dir braucht (ask_user), ist jetzt eine Aufgabe seiner tasks.md, markiert mit „@du“ (auf Englisch
+  „@you“) und einem versteckten Kommentar, über den die App die Antwort zustellt; auf dem Board steht sie in Prüfen, in
+  der Liste in ihrem Block, mit ihren Schritten und dem Antwortfeld. Abhaken oder Löschen beantwortet sie, der Bot
+  erfährt es also immer. Die eigene Liste (todos.json) entfällt: ihre offenen Punkte ziehen einmalig in die tasks.md
+  ihrer Bots um, auf dem Rechner, auf dem der Bot läuft; die alte Datei bleibt als todos.migrated.json liegen. Punkte
+  werden nicht mehr zwischen Rechnern abgeglichen; die Datei reist mit dem Repository.
+- Die Meldungen sind jetzt ein Block oben im Tab „Status“, ihre Zahl in dessen Badge; der Tab mit der Glocke entfällt.
+- Desktop-Einrichtung: Jeder der drei Schritte hat neben seiner Überschrift ein „i“, das darunter eine kurze Erklärung
+  aufklappt (welche Setupmethode passt, was die freigegebenen Ordner bewirken, wie sich die KI-Anbieter unterscheiden),
+  und eine Zeile unter der gewählten Option sagt, was sie bedeutet. Der Slogan spricht nicht mehr vom Coden.
+- Chatliste: Ist ein Rechner bereit und gibt es noch keinen Bot, erklärt eine Karte „Dein erster Bot“ in einfachen
+  Worten, was ein Bot ist, und öffnet den Editor für einen neuen.
+- „Kontext leeren“ im Menü des Kontextkreises fragt nicht mehr nach, sondern leert sofort. Im Chat steht dann „Kontext
+  geleert, neue Session gestartet“ mit „Rückgängig“ direkt daneben (keine Meldung mehr über dem Eingabefeld), solange
+  nichts danach kam: Der Rechner des Bots setzt dann die alte Session mit ihrer Kontextgröße wieder ein, solange noch
+  keine neue Session begonnen hat.
+- Chatliste: Der Knopf „Alle Chats ein-/ausklappen“ steht jetzt oben rechts in der Leiste mit „Bereiche | Chats“ und
+  „Ungelesen“, nicht mehr unten neben „Neu“.
+- Chatliste: Ist ein Bot zugeklappt und ein verborgener Chat von ihm fertig geworden (oder wartet auf eine Freigabe),
+  öffnet ein Tipp auf den Bot diesen Chat statt des ruhenden Hauptchats.
+- Chat-Tabs: Ein Klick auf einen Tab ging manchmal verloren und brauchte einen zweiten, wenn während des Klicks eine
+  Statusmeldung die Tabs neu zeichnete oder die Maus beim Klick leicht zuckte (dann begann ein Verschieben). Beides
+  zählt jetzt als Klick.
+- Chat-Tabs: Der Punkt für Ungelesenes oder Arbeitendes steht mittig auf der Höhe des Namens, wie das X.
+- Große Bildansicht: Das Mausrad zoomt zur Mausposition hin hinein und heraus (bis 8-fach); vergrößert lässt sich das
+  Bild mit gedrückter Maus verschieben. Ein einfacher Klick schließt die Ansicht wie bisher. Auf dem Handy wie in der
+  Foto-App: mit zwei Fingern zoomen, vergrößert mit einem Finger verschieben, Doppeltippen zoomt hinein und wieder
+  heraus; einmal Tippen schließt. Mehrere Bilder einer Nachricht lassen sich dort durchblättern: auf dem Handy per
+  Wischen, am Rechner mit den Pfeilen neben dem Bild oder den Pfeiltasten, unten steht „2 / 3“.
+- Zu tun: Das Löschen einer Aufgabe aus der tasks.md erledigt der Rechner des Bots jetzt selbst und sofort, wie das
+  Abhaken; es geht kein Auftrag mehr an den Bot. Eine Übersicht oder Zähler an anderer Stelle der Datei bleiben dabei
+  unberührt.
+- Rechner: Beim Beitritt zu einem Relay steht der Name des Rechners jetzt immer fest in der `.env` (`MACHINE_NAME`), und ein
+  schon verbundener Rechner ohne festen Namen schreibt ihn beim nächsten Start hinein. Ein Mac wechselt seinen
+  Hostnamen mit dem Netz; das Relay, das den Token an den Namen bindet, lehnte danach jede Anmeldung ab.
+- Chatliste: Ein Konto, das nur auf dem eigenen Rechner läuft (Setup-Link), sieht bei abwesendem Rechner „Dein Rechner
+  ist nicht verbunden“ statt des Hinweises auf den Einladenden. In der Desktop-App steht dazu „Diesen Rechner
+  einrichten“, das den Rechner auch dann neu beitreten lässt, wenn sein Backend schon läuft, aber abgelehnt wird.
+- Desktop-App: Fehlte bei der Anmeldung der Schlüssel und kommt er später (eingegeben), bietet die App das Einrichten
+  dieses Rechners noch einmal an, statt es für die Sitzung zu lassen.
+- Chat-Tabs: Seitlich verschobene Tabs springen nicht mehr zum offenen Tab zurück, wenn eine Statusmeldung sie neu
+  zeichnet; nur das Öffnen eines anderen Tabs bringt ihn in Sicht.
+- Chat-Tabs: Langes Drücken auf einen Tab öffnet auf dem Handy ein kleines Menü direkt am Tab statt einer eigenen Seite.
+- Status: oben eine Tab-Leiste wie in den Einstellungen, ein Tab je Block (Meldungen, Rechner, Kontingent, Offene
+  Änderungen); ein Tipp springt zum Block, beim Scrollen ist der Block oben markiert.
+- Oberfläche: Alle Kopfleisten (Chatliste, Chat, Status, Einstellungen, Missionen) sind gleich hoch, und die zweite
+  Zeile darunter (Filter der Liste, Chat-Tabs, Tabs von Status und Einstellungen) ebenso, mit demselben Hintergrund;
+  die Linien laufen nebeneinander durch. Die Suchzeile der Liste gehört mit zum Kopf.
+
+### Behoben
+- Codex-Bots können Werkzeuge von MCP-Servern nutzen, die vorher fragen (etwa Zernio): Die Rückfrage von Codex zu einem MCP-Aufruf, wie jede andere Frage eines MCP-Servers, ist jetzt eine Freigabekarte des Bots nach seiner Freigabestufe; bisher wurde sie ungesehen abgelehnt und der Aufruf scheiterte mit „user rejected MCP tool call“. Ein Formular wird mit seinen Vorgaben beantwortet; eines mit Pflichtfeldern ohne Vorgabe oder ein zu öffnender Link wird weiter abgelehnt.
+- Der graue Punkt eines gelesenen Chats in der Chatliste erscheint nur noch, solange die Maus über der Zeile ist; sein Platz bleibt, nichts verrutscht. Auf dem Handy fällt er ganz weg (Ungelesen-Markieren bleibt beim Wischen).
+- Die Chat-Tabs oben werden beim Überfahren mit der Maus nicht mehr breiter: Das x und der Punkt für gelesen/ungelesen liegen jetzt über dem Ende des Namens statt daneben.
+- Eigene Nachrichten zeigen den Kopieren-Knopf nicht mehr in der Zeitzeile; Kopieren bleibt im Menü der Nachricht.
+- Cursor-Modelle, deren Kennung Parameter trägt (`cursor:grok-4.7[context=256k,reasoning_effort=high]`), lassen sich für einen Chat und eine Routine wählen; sie wurden als „Ungültiges Modell“ abgelehnt (#88).
+- Chat-Menü: Scrollen in einer Spalte bleibt dort und läuft am Ende einer Liste nicht mehr im Chat weiter. Die
+  Abschnitts-Überschriften in „Chats“ und auf der Bot-Seite sehen gleich aus (kleine Großbuchstaben, wie gedacht; eine
+  allgemeine Regel machte sie 15 px groß). Auf dem Handy sind die Suchen in „Chats“ und „Dateien“ eingeklappt, bis man
+  die Spalte oben herunterzieht; „Änderungen“ hat eine eigene Suche nach Pfad oder Repository.
+- Handy: Die Reihe der Chat-Tabs nach rechts zu schieben schließt den Chat nicht mehr. Zurückwischen geht überall sonst
+  wie bisher; Reihen, die sich seitlich scrollen lassen, behalten die Geste für sich.
+- Aufgaben-Board: „Zum Chat des Bots“ im Fenster einer Aufgabe (und „Umsetzen“ bei einer schon laufenden) ließ das
+  Fenster über dem Chat offen, die App wirkte eingefroren. Das Fenster schließt jetzt.
+- Das eigene Profilbild steht überall, wo man selbst vorkommt, wie der Avatar eines Bots: oben in der Team-Karte (statt
+  des Personen-Zeichens), an den Aufgaben, die man in einer Mission angelegt hat, und auf den Karten des Aufgaben-Boards,
+  die für einen selbst sind (bisher nur Initialen). Ein neues oder entferntes Bild erscheint dort sofort.
+- Die Warteschlange über dem Eingabefeld zeigt nach dem Umzug eines Bots auf einen anderen Rechner keine längst erledigten Nachrichten mehr als wartend: Ein Chat eines Bots lädt seinen Verlauf vom Rechner, auf dem der Bot läuft, und der Abgleich übernimmt die Markierungen gelesen, verschoben, gelöscht und verworfen von den anderen Rechnern (bisher nur neue Einträge und Likes).
+- Das Relay-Image hat `curl`: Coolifys Healthcheck ruft es im Container auf und hielt einen neuen Container ohne es sofort für gesund, ein Deploy schaltete den Verkehr also um, bevor das Relay lauschte. Der eigene `HEALTHCHECK` des Images nutzt es auch, mit Anlaufzeit.
+- Ein Bot-Umzug mit Arbeitsstand legt die Änderungen anderer Bots nicht mehr in den `git stash`: Arbeitet ein Bot, der
+  auf dem bisherigen Rechner bleibt, im selben Repo, wird der Arbeitsstand kopiert statt weggelegt, und der Chat des
+  umgezogenen Bots sagt das. Bisher nahm ein Umzug die offene Arbeit aller Chats in dieser Arbeitskopie mit in den Stash.
+- Eine Datei, die ein Bot schickt (`send_file`, Screenshot einer Ergebnis-Karte), wird sofort in die Uploads des Chats kopiert und öffnet sich auch dann noch, wenn der Bot seine temporäre Datei löscht; fehlt eine Datei beim Herunterladen, steht das in Worten da statt `ENOENT … stat`.
+- Die Desktop-App für macOS sucht wieder nach Updates: Sie las den Bericht der Signaturprüfung (`codesign -dv`) aus
+  dem falschen Kanal, hielt sich für unsigniert und prüfte nie, aktualisierte sich also nicht selbst und zählte nicht
+  als aktiv. Installationen bis 1.1.0 brauchen diese Version einmal von Hand.
+- Chat-Tabs: Ein Tab bleibt an seinem Platz. Die Tabs sortieren sich nicht mehr nach Arbeiten, Ungelesen oder der
+  neuesten Nachricht, sondern stehen in der Reihenfolge, in der die Chats entstanden sind (oder in die man sie gezogen
+  hat); ein Tipp, der einen Chat liest, verschiebt ihn nicht mehr. Die Chatliste sortiert weiter nach Aktivität.
+- Gefällt mir: ein Daumen hoch statt des Herzens, grau umrandet und nach dem Like in der Akzentfarbe gefüllt, auch als
+  Zeichen an der Nachricht im Chat mit einer Person.
+- Nachrichten: „Kopieren“ steht als Knopf auch direkt in der Zeile unter der Nachricht (neben Vorlesen und Gefällt mir)
+  und meldet „Kopiert“; „Gefällt mir“ ist wieder zusätzlich im Menü der Nachricht.
+
+### Sicherheit
+- Abhängigkeiten wegen bekannter Lücken aktualisiert: `ws` 8.23.1 (Relay und Backend, Speicher läuft über Pongs voll),
+  DOMPurify 3.5.1 (Web-App), `cross-spawn` 7.1.2 (Befehle einschleusen unter Windows), und für die Desktop- und
+  Mobile-Builds `tar` 8.1.3 (erzwungen, da electron-builder und Capacitor noch 7 verlangen), `minimatch` und `glob`.
+
 ## [1.1.0] - 2026-12-03
 
 ### Neu
@@ -1351,7 +1632,8 @@ Node 22 oder Docker läuft.
 - Dateien im Datenordner des Backends werden mit Modus 0600 geschrieben (Linux und macOS). Rekursives Löschen läuft
   über `removeTree`, weil `fs.rmSync` unter Windows mit Node 24 Verzeichnis-Junctions folgt.
 
-[Unreleased]: https://github.com/OpenFolk/OpenFolk/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/OpenFolk/OpenFolk/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/OpenFolk/OpenFolk/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/OpenFolk/OpenFolk/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/OpenFolk/OpenFolk/compare/v0.8.0...v1.0.0
 [0.8.0]: https://github.com/OpenFolk/OpenFolk/compare/v0.7.1...v0.8.0

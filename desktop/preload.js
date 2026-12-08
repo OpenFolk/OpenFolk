@@ -7,7 +7,8 @@ const { contextBridge, ipcRenderer } = require('electron');
 if (location.protocol === 'file:') {
     contextBridge.exposeInMainWorld('openfolkDesktop', {
         saveAddress: (url, password) => ipcRenderer.invoke('save-address', url, password),
-        chooseLocal: (folders) => ipcRenderer.invoke('choose-local', folders),
+        chooseLocal: (folders, repos) => ipcRenderer.invoke('choose-local', folders, repos),
+        findRepos: (folders) => ipcRenderer.invoke('find-repos', folders),
         foldersInfo: () => ipcRenderer.invoke('folders-info'),
         pickFolder: () => ipcRenderer.invoke('folders-pick'),
         saveFolders: (list) => ipcRenderer.invoke('folders-save', list),
@@ -15,14 +16,14 @@ if (location.protocol === 'file:') {
         qrJoinStart: (url) => ipcRenderer.invoke('qr-join-start', url),
         qrJoinStop: () => ipcRenderer.invoke('qr-join-stop'),
         onQrJoin: (handler) => ipcRenderer.on('qr-join', (e, state) => handler(state)),
-        machineSetup: (folders) => ipcRenderer.invoke('machine-setup', folders),
+        machineSetup: (folders, repos) => ipcRenderer.invoke('machine-setup', folders, repos),
         machineDrop: () => ipcRenderer.invoke('machine-drop'),
+        windowOnly: () => ipcRenderer.invoke('window-only'),
         aiStatus: () => ipcRenderer.invoke('ai-status'),
         aiLogin: (engine) => ipcRenderer.invoke('ai-login', engine),
         onAiState: (handler) => ipcRenderer.on('ai-state', (e, state) => handler(state)),
         aiKey: (key) => ipcRenderer.invoke('ai-key', key),
         aiTry: () => ipcRenderer.invoke('ai-try'),
-        aiSkip: () => ipcRenderer.invoke('ai-skip'),
         aiCancel: () => ipcRenderer.invoke('ai-cancel'),
         info: () => ipcRenderer.invoke('info'),
     });
@@ -49,5 +50,7 @@ if (location.protocol === 'file:') {
         pageKeys: (map) => ipcRenderer.invoke('page-keys', map),
         // "Allow this folder" below a refused bot folder; the app asks the user itself before it does
         allowFolder: (folder) => ipcRenderer.invoke('folder-allow', folder),
+        // The names this computer may have at a relay (desktop/backend.js machineNames)
+        machineNames: () => ipcRenderer.invoke('machine-names'),
     });
 }

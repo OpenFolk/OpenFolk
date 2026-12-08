@@ -89,6 +89,66 @@ export default async function ({ start, check }) {
     await h.wait(500);
     check('the original replaces the preview', (await view()).size === '512x512', await view());
     check('image view centered', await p.evaluate(() => { const r = document.querySelector('#image-view img').getBoundingClientRect(); return Math.abs(r.top + r.height / 2 - innerHeight / 2) < 30; }));
+    // the mouse wheel zooms towards the pointer, the pressed mouse moves the zoomed picture (wish of the user, 2026-12-04)
+    const box = () => p.evaluate(() => { const r = document.querySelector('#image-view img').getBoundingClientRect(); return { w: r.width, l: r.left, t: r.top }; });
+    const plain = await box();
+    const at = { x: plain.l + plain.w / 4, y: plain.t + plain.w / 4 };
+    await p.mouse.move(at.x, at.y);
+    await p.mouse.wheel(0, -400);
+    await h.wait(100);
+    const zoomed = await box();
+    // the point under the pointer stays: its share of the picture is the same before and after
+    const share = (b) => (at.x - b.l) / b.w;
+    check('wheel up zooms in, towards the pointer', zoomed.w > plain.w * 1.2 && Math.abs(share(zoomed) - share(plain)) < 0.01 && (await view()).open, { plain, zoomed });
+    await p.mouse.down();
+    await p.mouse.move(at.x + 60, at.y + 30, { steps: 4 });
+    await p.mouse.up();
+    await h.wait(100);
+    const moved = await box();
+    check('the pressed mouse moves the zoomed picture, the view stays open', Math.abs(moved.l - zoomed.l - 60) < 2 && Math.abs(moved.t - zoomed.t - 30) < 2 && (await view()).open, { zoomed, moved });
+    await p.mouse.wheel(0, 4000);
+    await h.wait(100);
+    const back = await box();
+    check('wheel down zooms out to the plain size, no further', Math.abs(back.w - plain.w) < 1 && Math.abs(back.l - plain.l) < 1, { plain, back });
+    // touch (wish of the user, 2026-12-06): two fingers pinch towards their midpoint, one finger moves the zoomed
+    // picture, a double tap zooms in and out; the page forbids the browser's own zoom
+    const touch = (type, id, x, y) => p.evaluate(([type, id, x, y]) => {
+        document.getElementById('image-view').dispatchEvent(new PointerEvent(type, { pointerType: 'touch', pointerId: id, clientX: x, clientY: y, bubbles: true }));
+    }, [type, id, x, y]);
+    const mid = { x: plain.l + plain.w / 2, y: plain.t + plain.w / 2 };
+    await touch('pointerdown', 1, mid.x - 40, mid.y);
+    await touch('pointerdown', 2, mid.x + 40, mid.y);
+    for (let i = 1; i <= 4; i++) {
+        await touch('pointermove', 1, mid.x - 40 - 20 * i, mid.y);
+        await touch('pointermove', 2, mid.x + 40 + 20 * i, mid.y);
+    }
+    const pinched = await box();
+    check('two fingers spread zoom in about their midpoint', pinched.w > plain.w * 1.9 && Math.abs(pinched.l + pinched.w / 2 - mid.x) < 2, { plain, pinched });
+    await touch('pointerup', 2, mid.x + 120, mid.y);
+    await touch('pointermove', 1, mid.x - 120 + 50, mid.y + 20);
+    await touch('pointerup', 1, mid.x - 120 + 50, mid.y + 20);
+    const dragged = await box();
+    check('the finger left on the screen moves the picture', Math.abs(dragged.l - pinched.l - 50) < 2 && Math.abs(dragged.t - pinched.t - 20) < 2, { pinched, dragged });
+    await p.evaluate(() => document.getElementById('image-view').click());
+    check('the end of a gesture does not close the view', (await view()).open);
+    const tap = async () => { await touch('pointerdown', 3, mid.x, mid.y); await touch('pointerup', 3, mid.x, mid.y); await p.evaluate(([x, y]) => document.getElementById('image-view').dispatchEvent(new MouseEvent('click', { clientX: x, clientY: y, bubbles: true })), [mid.x, mid.y]); };
+    await tap();
+    await tap();
+    await h.wait(350);
+    const reset = await box();
+    check('a double tap on a zoomed picture shows it whole again', Math.abs(reset.w - plain.w) < 1 && (await view()).open, { plain, reset });
+    await tap();
+    await tap();
+    await h.wait(350);
+    check('a double tap zooms in', (await box()).w > plain.w * 2 && (await view()).open);
+    await tap();
+    await tap();
+    await h.wait(350);
+    await tap();
+    await h.wait(350);
+    check('a single tap closes after the wait for a second one', !(await view()).open);
+    await p.click('.attachment.image');
+    await h.wait(300);
     await p.click('#image-view');
     check('a tap closes, no download', !(await view()).open && downloads === 0);
 

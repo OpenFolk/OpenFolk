@@ -2,7 +2,8 @@
 // package brings and may do, then the installation. The package's texts are shown as plain text (textContent), never
 // as HTML or Markdown: they come from elsewhere. Secrets are typed into password fields and go to the installing
 // machine only, which puts them into its vault; the fields are emptied as soon as the frame is sent.
-import { closest, node, state, toast } from './core.js';
+import { closest, node, sortMachines, state, toast } from './core.js';
+import { focusFirst } from './platform.js';
 import { t } from './i18n.js';
 import { responsibleMachine, send } from './e2e.js';
 import { alertDialog, confirmDialog } from './dialogs.js';
@@ -13,7 +14,7 @@ const $ = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
 const input = (id) => /** @type {HTMLInputElement} */ (document.getElementById(id));
 
 const RANK = { never: 0, risky: 1, write: 2, read: 3 };
-const ENGINE_NAMES = { claude: 'Claude', codex: 'Codex', cursor: 'Cursor', copilot: 'Copilot', antigravity: 'Antigravity', opencode: 'OpenCode' };
+const ENGINE_NAMES = { claude: 'Claude', codex: 'Codex', cursor: 'Cursor', copilot: 'Copilot', antigravity: 'Antigravity', opencode: 'OpenCode', hermes: 'Hermes' };
 
 /** The preview shown, and the machine that fetched it. */
 let shown = null;
@@ -24,7 +25,7 @@ let asked = '';
 const consent = new Map();
 
 function awakeMachines() {
-    return [...state.online].sort();
+    return sortMachines(state.online);
 }
 
 export function openPackagePage() {
@@ -48,7 +49,7 @@ export function openPackagePage() {
     $('package-catalog').hidden = true;
     const from = select.value || awakeMachines()[0] || '';
     if (from) send({ type: 'catalog' }, from);
-    input('package-url').focus();
+    focusFirst(input('package-url'));
 }
 
 /** The catalog's agents above the address field; nothing when the machine has none or it cannot be had. */

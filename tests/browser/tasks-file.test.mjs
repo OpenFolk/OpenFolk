@@ -1,5 +1,5 @@
 // The tasks.md of a bot's folder in the panel "For you to do": opening the panel asks the bot's machine for it, the
-// file's blocks show in order with the done ones folded, a task opens to its text, done and a new task go to the bot as
+// file's blocks show in order with the done ones folded, a task opens the board's window of its card, a new task goes to the bot as
 // task_change and show as being entered; without a file a button lets the bot create one; the head has neither the icon
 // nor the line of explanation any more.
 import { bot } from './harness.mjs';
@@ -29,24 +29,32 @@ export default async function ({ start, check }) {
     const row = await p.textContent('#todo-list .task-item[data-task="#65"] .task-row');
     check('number, marker, tag and title', row.includes('#65') && row.includes('🔁') && row.includes('Bots') && row.includes('Parallel work in one folder'), row);
 
+    // a plain row (wish of the user, 2026-12-07): no box, no buttons; a tap opens the board's window of the task
+    check('no checkbox and no buttons in the rows', !(await p.$('#todo-list .task-check, #todo-list .task-work, #todo-list .task-delete')));
     await p.click('#todo-list .task-item[data-task="#65"] .task-row');
     await h.wait(100);
     const detail = h.sent.find((f) => f.type === 'task_detail');
     check('a tap asks for its text', detail && detail.key === '#65', detail);
-    await h.push({ type: 'task_detail', machine: 'desk', botId: 'hub', key: '#65', text: 'Wish of the **user**.' });
-    await h.wait(100);
-    check('the text as Markdown', (await p.textContent('#todo-list .task-item[data-task="#65"] .task-text strong')) === 'user');
-    check('a checkbox on the left of every task, ticked for done ones', !(await p.isChecked('#todo-list .task-item[data-task="#65"] .task-check')));
-    await p.click('#todo-list .task-item[data-task="#65"] .task-check');
+    check('… and opens the window of its card', await p.isVisible('.board-detail-overlay .board-detail') && (await p.inputValue('.board-detail-title-field')) === 'Parallel work in one folder');
+    await h.push({ type: 'task_detail', machine: 'desk', botId: 'hub', key: '#65', text: '- [ ] Parallel work in one folder\n  Wish of the **user**.' });
+    await h.wait(200);
+    check('the description fills in', (await p.inputValue('.board-detail-text')) === 'Wish of the **user**.', await p.inputValue('.board-detail-text'));
+    await p.click('.board-detail .board-actions button:has-text("Done")');
     await h.wait(100);
     const tick = h.sent.find((f) => f.type === 'task_tick');
-    check('ticking off goes to the backend itself, not to the bot', tick && tick.key === '#65' && tick.done === true && !h.sent.some((f) => f.type === 'task_change'), tick);
+    check('"Done" in the window goes to the backend itself, not to the bot', tick && tick.key === '#65' && tick.done === true && !h.sent.some((f) => f.type === 'task_change'), tick);
+    await p.click('.board-detail-close');
+    await h.wait(100);
+    check('closed: back to the panel', !(await p.$('.board-detail-overlay')) && await p.isVisible('#todo-list'));
     await p.click('#todo-list .task-block.done .task-block-head');
     await h.wait(100);
-    await p.click('#todo-list .task-item[data-task="#3"] .task-check');
+    await p.click('#todo-list .task-item[data-task="#3"] .task-row');
+    await h.wait(100);
+    await p.click('.board-detail .board-actions button:has-text("Open again")');
     await h.wait(100);
     const untick = h.sent.findLast((f) => f.type === 'task_tick');
-    check('unticking a done one: back', untick && untick.key === '#3' && untick.done === false, untick);
+    check('a done one reopened from its window', untick && untick.key === '#3' && untick.done === false, untick);
+    if (await p.$('.board-detail-overlay')) await p.click('.board-detail-close');
     await p.click('#todo-list .task-block.done .task-block-head');
     await h.wait(100);
 
@@ -65,31 +73,32 @@ export default async function ({ start, check }) {
     await h.wait(100);
     check('the done block unfolds', (await p.$$('#todo-list .task-block.done .task-item')).length === 1);
 
-    // delete: asked first; "Cancel" sends nothing, "Delete" sends it
-    await p.click('#todo-list .task-item[data-task="#26"] .task-delete');
+    // "Work on it" in the window hands the task to the bot
+    await p.click('#todo-list .task-item[data-task="#26"] .task-row');
     await h.wait(100);
-    check('delete asks first', ((await p.textContent('.ask-dialog, dialog, .overlay:last-child')) || '').includes('Really delete'));
-    await p.click('[data-cancel]');
-    await h.wait(100);
-    check('cancelled: nothing sent', !h.sent.some((f) => f.type === 'task_change' && f.change.action === 'delete'));
-    await p.click('#todo-list .task-item[data-task="#26"] .task-delete');
-    await h.wait(100);
-    await p.click('button[type="submit"]:has-text("Delete")');
-    await h.wait(100);
-    const del = h.sent.find((f) => f.type === 'task_change' && f.change.action === 'delete');
-    check('confirmed: the deletion goes to the bot', del && del.change.key === '#26', del);
-    await h.push({ type: 'tasks', machine: 'desk', botId: 'hub', file: 'tasks.md', blocks, pending: [] });
-    await h.wait(100);
-
-    // "Implement" behind every open task, none behind a done one
-    check('the button behind open tasks only', !!(await p.$('#todo-list .task-item[data-task="#26"] .task-work')) && !(await p.$('#todo-list .task-block.done .task-work')));
-    await p.click('#todo-list .task-item[data-task="#26"] .task-work');
+    await p.click('.board-detail .board-actions button.primary');
     await h.wait(100);
     const work = h.sent.find((f) => f.type === 'task_work');
-    check('a tap hands the task to the bot', work && work.botId === 'hub' && work.key === '#26', work);
-    await h.push({ type: 'tasks', machine: 'desk', botId: 'hub', file: 'tasks.md', blocks, pending: [], work: { '#26': 'hub~ab12' } });
+    check('"Work on it" in the window hands the task to the bot', work && work.botId === 'hub' && work.key === '#26', work);
+    // it goes straight into the task's new chat: the window closes
+    check('… and the window closes', !(await p.$('.board-detail-overlay')));
+
+    // a point of ask_user is a task "@you" of the file: shown once, in its block, as the point with its steps and answer
+    const at = '2026-12-04T09:00:00Z';
+    await h.push({ type: 'todos', machine: 'desk', list: [{ id: 'todo-t', botId: 'hub', chatId: 'hub', title: 'Enter the token', steps: 'Settings › **Vault**', state: 'open', createdAt: at, updatedAt: at }] });
+    const withPoint = [blocks[0], { ...blocks[1], tasks: [...blocks[1].tasks, { key: 'c3d4', line: 23, checked: false, title: 'Enter the token', you: true, todo: 'todo-t' }] }, blocks[2]];
+    await h.push({ type: 'tasks', machine: 'desk', botId: 'hub', file: 'tasks.md', blocks: withPoint, pending: [] });
     await h.wait(100);
-    check('being implemented: the button leads to its conversation', ((await p.getAttribute('#todo-list .task-item[data-task="#26"] .task-work', 'title')) || '').startsWith('Being implemented'));
+    const tokens = await p.$$eval('#todo-list .task-item', (xs) => xs.filter((x) => x.textContent.includes('Enter the token')).length);
+    check('a task "@you": once, in the file\'s block, not as a list of its own above', tokens === 1 && (await p.$eval('#todo-list [data-task="c3d4"]', (x) => x.closest('.task-block')?.querySelector('.task-block-name')?.textContent)) === 'Medium', tokens);
+    await p.click('#todo-list [data-task="c3d4"] .task-row');
+    await h.wait(100);
+    check('its window: the steps and the answer', (await p.textContent('.board-detail .todo-steps strong')) === 'Vault' && await p.isVisible('.board-detail textarea.todo-answer'));
+    await p.click('.board-detail .board-todo button.primary');
+    await h.wait(100);
+    const answered = h.sent.find((f) => f.type === 'todo_resolve');
+    check('"Done" there: answered, so the bot hears of it', answered && answered.id === 'todo-t' && answered.state === 'done', answered);
+    if (await p.$('.board-detail-overlay')) await p.click('.board-detail-close');
 
     await h.push({ type: 'tasks', machine: 'desk', botId: 'hub', blocks: [], pending: [] });
     await h.wait(100);

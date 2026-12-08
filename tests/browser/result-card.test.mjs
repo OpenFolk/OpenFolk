@@ -29,13 +29,12 @@ export default async function ({ start, check }) {
         return {
             title: q('.result-title')?.textContent, links: [...b.querySelectorAll('.result-links a')].map((a) => `${a.textContent}=${a.getAttribute('href')}`),
             checks: [...b.querySelectorAll('.result-checks li')].map((li) => `${li.className}|${li.querySelector('.result-check-name')?.textContent}|${li.querySelector('.result-output')?.textContent ?? ''}`),
-            facts: q('.result-facts')?.textContent, folded: q('.result-text') && !q('.result-text').open, fallbackShown: b.textContent.includes('→ 200'),
+            facts: q('.result-facts')?.textContent, shown: !!q('.result-text') && !q('.result-text summary') && q('.result-text').getClientRects().length > 0, fallbackShown: b.textContent.includes('→ 200'),
         };
     });
     check('title and the safe link only', c.title === 'Booking form live' && c.links.length === 1 && c.links[0] === 'Test system=https://test.example.org/form', c);
     check('checks with mark, source and evidence', c.checks[0] === 'ok|Home pagerun in this job|200' && c.checks[1].startsWith('failed|Tests') && c.checks[1].endsWith('fail 1') && c.checks[2] === 'ok|Lintonly stated|', c.checks);
-    check('cost and duration, the full answer folded, not the fallback', c.facts.includes('US$ 0.42') && c.folded && !c.fallbackShown, c);
-    await p.click('[data-eid="a1"] .result-text summary');
-    check('unfolded: the full answer as Markdown', await p.evaluate(() => document.querySelector('[data-eid="a1"] .result-text strong')?.textContent === 'the form'));
+    check('cost and duration, the full answer shown at once, not the fallback', c.facts.includes('US$ 0.42') && c.shown && !c.fallbackShown, c);
+    check('the full answer as Markdown, without unfolding', await p.evaluate(() => document.querySelector('[data-eid="a1"] .result-text strong')?.textContent === 'the form'));
     check('an answer without a card: a text bubble as before', await p.evaluate(() => { const b = document.querySelector('[data-eid="a2"]'); return !b.querySelector('.result-card') && b.textContent.includes('A plain answer.'); }));
 }

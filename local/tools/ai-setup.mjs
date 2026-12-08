@@ -1,4 +1,4 @@
-// The desktop app's third setup step, "Sign in to an AI provider" (desktop/setup.html, right below step 2): what the
+// The desktop app's first setup step, "Connect a coding engine" (desktop/setup.html): what the
 // web app's sign-in card does through the relay, here for the backend on this computer, run by the app with that
 // backend's data folder and .env (DATA_DIR, OPENFOLK_ENV_FILE). Works in the machine owner's account. Prints one line
 // of JSON per state, never a key.
@@ -6,7 +6,8 @@
 //   node local/tools/ai-setup.mjs status   {"ok":true,"ready":false,"known":true,"claude":"sign_in"}
 //   node local/tools/ai-setup.mjs claude   {"state":"browser"} … {"state":"done"} | {"state":"failed","message":…}
 //   node local/tools/ai-setup.mjs device X Codex or Copilot with a device code: {"state":"code","url":…,"code":…} … done
-//   node local/tools/ai-setup.mjs key      the key on stdin; {"ok":true} | {"ok":false,"error":"invalid"|"forbidden"}
+//   node local/tools/ai-setup.mjs check    the key on stdin, only checked: {"ok":true} | {"ok":false,"error":…}
+//   node local/tools/ai-setup.mjs key      the key on stdin, checked and saved; {"ok":true} | {"ok":false,"error":"invalid"|"forbidden"}
 //   node local/tools/ai-setup.mjs on X     engine X the only one on (claude: with the subscription); {"ok":true}
 //
 // key and on write the machine settings: the app runs them only once the backend has written its own at its first
@@ -51,11 +52,13 @@ await inAccount(ownerAccount(), async () => {
             say(r);
             if (r.state !== 'code') process.exitCode = r.state === 'done' ? 0 : 1;
         });
-    } else if (command === 'key') {
+    } else if (command === 'key' || command === 'check') {
+        // check: step 1 runs before the backend wrote its settings, so the key is saved later with `key`
         const key = await readStdin();
         if (!key) return say({ ok: false, error: 'empty' });
         const result = await checkAnthropicKey(key);
         if (result === 'invalid' || result === 'forbidden') return say({ ok: false, error: result });
+        if (command === 'check') return say({ ok: true, checked: result === 'ok' });
         saveAnthropicKey(key);
         switchOn('claude', { claudeAuth: 'apikey' });
         say({ ok: true, checked: result === 'ok' });
@@ -64,7 +67,7 @@ await inAccount(ownerAccount(), async () => {
         switchOn(engine, engine === 'claude' && machineSettings().claudeAuth === 'apikey' ? { claudeAuth: 'subscription' } : {});
         say({ ok: true });
     } else {
-        console.error('Usage: node local/tools/ai-setup.mjs status | claude | device codex|copilot | key | on claude|codex|copilot|opencode');
+        console.error('Usage: node local/tools/ai-setup.mjs status | claude | device codex|copilot | check | key | on claude|codex|copilot|opencode');
         process.exitCode = 2;
     }
 });

@@ -6,7 +6,7 @@ import path from 'node:path';
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-knowledge-'));
 // The working folders: folder knowledge lies in them
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-knowledge-folders-'));
-for (const d of ['project', 'other']) fs.mkdirSync(path.join(root, d));
+for (const d of ['project', 'other', 'legacy', 'docs', 'claude']) fs.mkdirSync(path.join(root, d));
 process.env.ALLOWED_ROOTS = root;
 const k = await import('./knowledge.ts');
 const bots = await import('./bots.ts');
@@ -59,13 +59,16 @@ check('fact name from text', k.factName('Der Nutzer mag grünen Tee über alles 
 
 // Folder knowledge lies in the working folder, with an index; not in the data folder
 const FOLDER: KnowledgeLocation = { scope: 'folder', key: k.folderKey(bert.folder) };
-const inFolder = path.join(project, '.openfolk', 'knowledge');
+const inFolder = path.join(project, 'knowledge');
 k.saveFact(FOLDER, { name: 'deploy', description: 'How deploys work here', text: 'Via the git server.', type: 'project' });
-check('folder fact in <folder>/.openfolk/knowledge', fs.readFileSync(path.join(inFolder, 'deploy.md'), 'utf8').startsWith('---\nname: deploy\ndescription: How deploys work here\ntype: project\n')
+check('folder fact in <folder>/knowledge', fs.readFileSync(path.join(inFolder, 'deploy.md'), 'utf8').startsWith('---\nname: deploy\ndescription: How deploys work here\ntype: project\n')
     && !fs.existsSync(path.join(process.env.DATA_DIR!, 'accounts', 'main', 'knowledge', 'folder')));
 k.saveFact(FOLDER, { name: 'tests', description: 'How to test', text: 'npm test.', type: 'workstyle' });
 const indexFile = () => fs.readFileSync(path.join(inFolder, 'INDEX.md'), 'utf8');
 check('index lists every folder fact with a link', indexFile().includes('- [deploy](deploy.md) (project): How deploys work here') && indexFile().includes('- [tests](tests.md) (workstyle): How to test'), indexFile());
+const agentsMd = () => fs.readFileSync(path.join(project, 'AGENTS.md'), 'utf8');
+check('index marked as OpenFolk\'s', indexFile().startsWith('<!-- openfolk:knowledge-index -->\n# '));
+check('no AGENTS.md yet: one with the pointer to the index', agentsMd().startsWith('<!-- openfolk:knowledge -->\n') && agentsMd().includes('`knowledge/INDEX.md`') && agentsMd().trim().endsWith('<!-- /openfolk:knowledge -->'), agentsMd());
 check('index is no fact', k.readFacts(FOLDER).map((x) => x.name).sort().join() === 'deploy,tests');
 check('delete in the folder rewrites the index, no tombstone', k.deleteFact(FOLDER, 'tests') && !indexFile().includes('tests') && !tombstones()[`knowledge:${k.factKey(FOLDER, 'tests')}`]);
 const nowhere: KnowledgeLocation = { scope: 'folder', key: 'c--not-here' };
@@ -153,8 +156,45 @@ check('migration: newer fact in the folder wins', k.readFact(FOLDER, 'deploy')?.
 check('migration: other folder gets its own', k.readFact({ scope: 'folder', key: otherKey }, 'style')?.updatedAt === T2);
 check('migration: nothing left twice in the data folder', !fs.existsSync(path.join(oldRoot, FOLDER.key)) && !fs.existsSync(path.join(oldRoot, otherKey)));
 check('migration: folder not here stays untouched', fs.existsSync(path.join(oldRoot, 'c--gone-folder', 'lost.md')));
-check('migration: folder outside the allowed folders stays untouched', fs.existsSync(path.join(oldRoot, k.folderKey(outside), 'secret.md')) && !fs.existsSync(path.join(outside, '.openfolk')));
+check('migration: folder outside the allowed folders stays untouched', fs.existsSync(path.join(oldRoot, k.folderKey(outside), 'secret.md')) && !fs.existsSync(path.join(outside, 'knowledge')));
 check('migration: second run does nothing', k.migrateFolderKnowledge() === 0);
+
+// The old place .openfolk/knowledge moves into knowledge/, an AGENTS.md of its own keeps its text
+const legacyDir = path.join(root, 'legacy');
+saved('lena', legacyDir);
+const LEGACY: KnowledgeLocation = { scope: 'folder', key: k.folderKey(legacyDir) };
+fs.mkdirSync(path.join(legacyDir, '.openfolk', 'knowledge'), { recursive: true });
+fs.writeFileSync(path.join(legacyDir, '.openfolk', 'knowledge', 'old.md'), `---\nname: old\ndescription: From before\ntype: project\nupdatedAt: ${T1}\n---\nKept.\n`);
+fs.writeFileSync(path.join(legacyDir, '.openfolk', 'knowledge', 'INDEX.md'), '# old index\n');
+fs.writeFileSync(path.join(legacyDir, 'AGENTS.md'), '# Rules\r\n\r\nBe careful.\r\n');
+check('old place: moved on startup', k.migrateFolderKnowledge() === 1 && k.readFact(LEGACY, 'old')?.text === 'Kept.' && fs.existsSync(path.join(legacyDir, 'knowledge', 'old.md')));
+check('old place: gone, .openfolk too when empty', !fs.existsSync(path.join(legacyDir, '.openfolk')));
+const legacyAgents = () => fs.readFileSync(path.join(legacyDir, 'AGENTS.md'), 'utf8');
+check('AGENTS.md of its own: text kept, pointer appended with its line endings', legacyAgents().startsWith('# Rules\r\n\r\nBe careful.\r\n\r\n<!-- openfolk:knowledge -->\r\n') && legacyAgents().includes('`knowledge/INDEX.md`'), legacyAgents());
+k.saveFact(LEGACY, { name: 'more', description: 'More', text: 'x', type: 'note' });
+check('pointer set once only', legacyAgents().split('<!-- openfolk:knowledge -->').length === 2);
+k.deleteFact(LEGACY, 'more');
+k.deleteFact(LEGACY, 'old');
+check('last fact gone: pointer out, the rest of AGENTS.md as it was', legacyAgents() === '# Rules\r\n\r\nBe careful.\r\n', legacyAgents());
+for (const f of k.readFacts(FOLDER)) k.deleteFact(FOLDER, f.name);
+check('… an AGENTS.md OpenFolk made alone goes with it', !fs.existsSync(path.join(project, 'AGENTS.md')));
+
+// A knowledge/ folder of the project's own is never written into: the facts stay at the old place
+const docs = path.join(root, 'docs');
+saved('dora', docs);
+const DOCS: KnowledgeLocation = { scope: 'folder', key: k.folderKey(docs) };
+fs.mkdirSync(path.join(docs, 'knowledge'));
+fs.writeFileSync(path.join(docs, 'knowledge', 'guide.md'), '# A guide of the project\n');
+k.saveFact(DOCS, { name: 'fact', description: 'A fact', text: 'x', type: 'note' });
+check('knowledge/ of the project: untouched, the fact in .openfolk/knowledge', fs.readdirSync(path.join(docs, 'knowledge')).join() === 'guide.md' && fs.existsSync(path.join(docs, '.openfolk', 'knowledge', 'fact.md')));
+check('… and the pointer names that place', fs.readFileSync(path.join(docs, 'AGENTS.md'), 'utf8').includes('`.openfolk/knowledge/INDEX.md`'));
+
+// Only a CLAUDE.md: the pointer goes there
+const cl = path.join(root, 'claude');
+saved('cleo', cl);
+fs.writeFileSync(path.join(cl, 'CLAUDE.md'), 'Claude rules.\n');
+k.saveFact({ scope: 'folder', key: k.folderKey(cl) }, { name: 'x', description: 'X', text: 'x', type: 'note' });
+check('only a CLAUDE.md: the pointer there, no AGENTS.md made', fs.readFileSync(path.join(cl, 'CLAUDE.md'), 'utf8').startsWith('Claude rules.\n\n<!-- openfolk:knowledge -->') && !fs.existsSync(path.join(cl, 'AGENTS.md')));
 
 fs.rmSync(process.env.DATA_DIR!, { recursive: true, force: true });
 fs.rmSync(root, { recursive: true, force: true });

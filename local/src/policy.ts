@@ -2,6 +2,7 @@
 
 import path from 'node:path';
 import { isUnder } from './bots.ts';
+import { hardRuleCheck } from './rules-hard.ts';
 import { printsVaultValue, readOnlyShell, readsSecret, shellRisk } from './shell-policy.ts';
 import { t } from './i18n.ts';
 import type { ApprovalPolicy } from '../../shared/protocol.ts';
@@ -121,6 +122,30 @@ export function guardrailWrite(tool: string, input: Record<string, unknown>): st
     return null;
 }
 
+/** The user's rules (rules.ts): RULES.md by its name, wherever it lies. */
+const RULES_FILE_NAME = /(^|[\\/])RULES\.md$/i;
+const RULES_IN_COMMAND = /(^|[\s\\/"'=])RULES\.md\b/i;
+const REDIRECT_INTO_RULES = />>?\s*["']?[^\s"'|;&]*RULES\.md/i;
+const GIT_CHANGES_FILE = /\bgit\s+(checkout|restore|rm|mv)\b/i;
+
+/**
+ * Reason to ask before a bot changes, moves or deletes a RULES.md, in every approval level ("never" too): the user's
+ * rules bind every bot below them, and a bot that could rewrite them unseen could lift its own limits. Asking, not
+ * refusing as with a mission's guardrails: the user may well want a bot to write down a rule. A program the bot runs
+ * gets around this, as with the guardrails; the prompt says it changes the file only when asked.
+ */
+export function rulesWrite(tool: string, input: Record<string, unknown>): string | null {
+    if (tool === 'Write' || tool === 'Edit' || tool === 'MultiEdit' || tool === 'NotebookEdit') {
+        const files = Array.isArray(input.files) ? input.files.map(String) : [String(input.file_path ?? input.notebook_path ?? '')];
+        if (files.some((f) => RULES_FILE_NAME.test(f))) return t('policy.rulesFile');
+    }
+    if (tool === 'Bash' || tool === 'PowerShell') {
+        const command = String(input.command ?? '');
+        if (REDIRECT_INTO_RULES.test(command) || (RULES_IN_COMMAND.test(command) && (WRITES_IN_COMMAND.test(command) || GIT_CHANGES_FILE.test(command)))) return t('policy.rulesFile');
+    }
+    return null;
+}
+
 /**
  * A second opinion (bots.ts isReviewConversation): reading only like the level "read", but a shell command that only
  * looks (readOnlyShell: git diff, cat, rg …) runs, so an engine that reads through its shell (Codex) sees the code too.
@@ -138,10 +163,19 @@ export function needsApproval(policy: ApprovalPolicy, tool: string, input: Recor
     const guardrails = guardrailWrite(tool, input);
     if (guardrails) return { ask: false, deny: true, reason: guardrails };
     if (tool.startsWith('mcp__openfolk__')) return { ask: false };
+    // the head of the user's RULES.md (rules-hard.ts): a blocked path is refused in every level, the rest asks in every one
+    const hard = hardRuleCheck(tool, input, folder);
+    if (hard?.deny) return { ask: false, deny: true, reason: hard.deny };
     const writing = WRITING.has(tool) || foreignMcp(tool);
     // Reading only: whatever writes, runs commands or reaches a foreign service is refused without a card. Also a tool
     // the user allowed for good: the level was chosen by whoever set the bot up.
-    if (policy === 'read') return READ_ONLY.has(tool) || !writing ? { ask: false } : { ask: false, deny: true, reason: t('policy.readOnly') };
+    if (policy === 'read') {
+        if (!READ_ONLY.has(tool) && writing) return { ask: false, deny: true, reason: t('policy.readOnly') };
+        return hard?.ask ? { ask: true, reason: hard.ask } : { ask: false };
+    }
+    const rules = rulesWrite(tool, input);
+    if (rules) return { ask: true, reason: rules };
+    if (hard?.ask) return { ask: true, reason: hard.ask };
     if (rememberable(tool) && allowedFor(allowed, tool)) return { ask: false };
     if (policy === 'never' || READ_ONLY.has(tool)) return { ask: false };
 

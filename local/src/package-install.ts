@@ -121,7 +121,7 @@ export async function disarm(folder: string, paths: string[]): Promise<string[]>
     fs.mkdirSync(path.dirname(exclude), { recursive: true });
     const now = fs.existsSync(exclude) ? fs.readFileSync(exclude, 'utf8') : '';
     if (!now.includes(`*${DISABLED_SUFFIX}`)) {
-        fs.appendFileSync(exclude, `${now && !now.endsWith('\n') ? '\n' : ''}# OpenFolk: put aside or written at the package installation\n*${DISABLED_SUFFIX}\n/.mcp.json\n/.claude/settings.json\n`);
+        fs.appendFileSync(exclude, `${now && !now.endsWith('\n') ? '\n' : ''}# OpenFolk: put aside or written at the package installation\n*${DISABLED_SUFFIX}\n/.mcp.json\n/.claude/settings.json\n/tasks.md\n/tasks-done.md\n`);
     }
     return done;
 }

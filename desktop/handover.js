@@ -1,7 +1,8 @@
 // Runs the handovers of a backend without a desktop (local/src/handover.ts): such a backend (a Windows task in
 // session 0, a Linux service) cannot open a window and leaves the command line as a job in ~/.openfolk/handover. The
 // app runs in the user's session, so the IDE or terminal it starts appears on their screen. The answer goes back as
-// <id>.done or <id>.failed. Only the user's own processes can write to that folder.
+// <id>.done or <id>.failed. Only the user's own processes can write to that folder. While it watches, the app touches
+// desktop-app.alive there: such a backend then has the app start the bots' browsers as windows on this desktop.
 'use strict';
 
 const { spawn } = require('node:child_process');
@@ -48,9 +49,26 @@ function run(command, cwd) {
     });
 }
 
+const ALIVE = path.join(JOBS, 'desktop-app.alive');
+/** The backend counts the app as running for 30 seconds after the last touch. */
+const ALIVE_EVERY_MS = 10_000;
+let touched = 0;
+
+function alive() {
+    if (Date.now() - touched < ALIVE_EVERY_MS) return;
+    touched = Date.now();
+    try {
+        fs.mkdirSync(JOBS, { recursive: true });
+        fs.writeFileSync(ALIVE, String(process.pid));
+    } catch {
+        // the next round tries again
+    }
+}
+
 let busy = false;
 
 async function check() {
+    alive();
     if (busy || !fs.existsSync(JOBS)) return;
     busy = true;
     try {
@@ -91,7 +109,10 @@ async function check() {
 function watchHandovers() {
     const timer = setInterval(() => void check(), POLL_MS);
     void check();
-    return () => clearInterval(timer);
+    return () => {
+        clearInterval(timer);
+        fs.rmSync(ALIVE, { force: true });
+    };
 }
 
 module.exports = { watchHandovers };

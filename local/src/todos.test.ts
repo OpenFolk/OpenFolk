@@ -1,6 +1,8 @@
 // Tests for "For you to do":  node local/src/todos.test.ts
-// ask_user puts a point on the list with a plain line in the chat and a push; answering it writes into the bot's chat
-// and wakes the bot (a blocked job goes on), and a bot that gave the job hears of it too; limits, sync, cleanup.
+// ask_user writes a task "@you"/"@du" into the bot's tasks.md, with a plain line in the chat and a push; answering it
+// ticks the task (the answer a line below), writes into the bot's chat and wakes the bot (a blocked job goes on), and a
+// bot that gave the job hears of it too; ticking or deleting it on the board answers it; limits; no sync of its own;
+// the old todos.json moves into the files once.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -8,11 +10,14 @@ import path from 'node:path';
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-todos-'));
 process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-todos-claude-'));
 process.env.MACHINE_NAME = 'workstation';
-const folder = path.resolve(import.meta.dirname, '..', '..');
+const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-todos-folder-'));
 process.env.ALLOWED_ROOTS = folder;
 const bots = await import('./bots.ts');
 const { readHistory } = await import('./history.ts');
-const { loadTodos, saveTodos, TODOS_PER_BOT } = await import('./todos.ts');
+const { allTodos, insertTodo, loadTodos, migrateTodos, TODOS_PER_BOT } = await import('./todos.ts');
+const { parseTasks, readTasks } = await import('./tasks-file.ts');
+const { accountPath, writeJson } = await import('./store.ts');
+const { setLanguageSource } = await import('./i18n.ts');
 const { BotManager } = await import('./agent.ts');
 const { botTools, engineToolsFor } = await import('./bot-tools.ts');
 const { merge, snapshot } = await import('./sync.ts');
@@ -23,7 +28,9 @@ const check = (name: string, ok: boolean, info?: unknown) => { console.log(`${ok
 
 const base = { role: '', folder, model: 'default', tone: '', avatar: '', approval: 'never' as const, machine: 'workstation' };
 const hugo = bots.saveBot({ ...base, id: 'hub', name: 'Hugo' });
-bots.saveBot({ ...base, id: 'chief', name: 'Charlotte' });
+const chiefFolder = fs.mkdtempSync(path.join(folder, 'chief-'));
+bots.saveBot({ ...base, folder: chiefFolder, id: 'chief', name: 'Charlotte' });
+const file = () => fs.readFileSync(path.join(folder, 'tasks.md'), 'utf8');
 const frames: { type: string; list?: unknown[] }[] = [];
 type Inner = { toolHost: unknown; handle: (f: unknown, cid: string) => void; updateAgents: (o: string[]) => void; startTurn: (b: { id: string }, spec: { chatId: string; content: unknown; text: string }) => void };
 const m = new BotManager((f) => { frames.push(f as { type: string }); }) as unknown as Inner;
@@ -38,7 +45,10 @@ const ask = async (args: Record<string, unknown>, turn: Record<string, unknown> 
 check('ask_user is a tool of the other engines too', engineToolsFor({ bot: hugo, key: 'hub' } as never, m.toolHost as never).some((x) => x.name === 'ask_user'));
 const a = await ask({ title: 'Load the hub extension in Chrome', steps: '1. chrome://extensions\n2. Remove the old one', link: 'https://hub.example.com/ext', blocks: true });
 const todo = loadTodos()[0];
-check('on the list, with id, steps, link and blocks', !a.error && a.text.includes(todo.id) && todo.state === 'open' && todo.blocks === true && todo.link === 'https://hub.example.com/ext' && todo.chatId === 'hub', todo);
+check('on the list, with id, steps, link and blocks', !a.error && a.text.includes(todo.id) && todo.state === 'open' && todo.blocks === true && todo.link === 'https://hub.example.com/ext' && todo.chatId === 'hub' && todo.steps === '1. chrome://extensions\n2. Remove the old one', todo);
+check('without a tasks.md: one is made, a task "@you" in a block "Open"', file().startsWith('# Tasks\n') && file().includes('## Open\n\n- [ ] @you **Load the hub extension in Chrome** <!-- todo:' + todo.id) && file().includes('\n  1. chrome://extensions\n') && file().includes('\n  🔗 https://hub.example.com/ext'), file());
+const item = readTasks(hugo).blocks.flatMap((b) => b.tasks).find((x) => x.todo === todo.id);
+check('the parser: a task for the person with the point\'s id, the title without marker and comment', item?.you === true && item.title === 'Load the hub extension in Chrome', item);
 check('the bot is told to end its answer and wait', a.text.includes('end your answer now'));
 const line = readHistory('hub').at(-1);
 check('a plain line in the chat for older apps, with the id', line?.role === 'event' && line.todo === todo.id && line.text.includes('Load the hub extension') && line.text.includes('chrome://extensions'), line);
@@ -49,8 +59,8 @@ check('not in a group', (await ask({ title: 'x', steps: '' }, { chatId: 'g:team'
 // answering wakes the bot; a blocked job goes on
 check('frame todo_resolve passes the check', checkClientFrame({ type: 'todo_resolve', id: todo.id, state: 'done', answer: 'ok' }).ok);
 m.handle({ type: 'todo_resolve', id: todo.id, state: 'done', answer: 'Loaded, old one removed' }, 'c1');
-const done = loadTodos().find((x) => x.id === todo.id);
-check('done with the answer', done?.state === 'done' && done.answer === 'Loaded, old one removed' && !!done.resolvedAt);
+const done = allTodos().find((x) => x.id === todo.id);
+check('done: the task ticked, the answer a line below it', done?.state === 'done' && done.answer === 'Loaded, old one removed' && !loadTodos().some((x) => x.id === todo.id) && file().includes('- [x] @you **Load the hub extension in Chrome**') && file().includes('  ↳ Answer: Loaded, old one removed'), file());
 const msg = readHistory('hub').at(-1);
 check('a message in the bot\'s chat with the id and the answer', msg?.role === 'user' && msg.text.includes(todo.id) && msg.text.includes('Loaded, old one removed'), msg);
 check('the bot wakes: the waiting job goes on', turns.length === 1 && turns[0].botId === 'hub' && turns[0].content.includes('Go on with the job that waited'), turns);
@@ -60,23 +70,56 @@ check('answered once only', turns.length === 1);
 // made in a job of another bot: that bot hears of it too
 await ask({ title: 'Enter the token', steps: '' }, { chatId: 'hub', job: { id: 'j1', machine: 'workstation', botId: 'chief', chatId: 'chief', chain: [], chats: [] } });
 const fromJob = loadTodos().find((x) => x.title === 'Enter the token')!;
-check('the job\'s origin is kept', fromJob.origin?.botId === 'chief' && fromJob.origin.chatId === 'chief');
+check('the job\'s origin is kept', fromJob.origin?.botId === 'chief' && fromJob.origin.chatId === 'chief', fromJob);
 m.handle({ type: 'todo_resolve', id: fromJob.id, state: 'dropped', answer: 'not needed any more' }, 'c1');
 check('dropped: the bot and the one that gave the job both hear of it', turns.length === 3 && turns[1].content.includes('Take note') && turns[2].botId === 'chief' && turns[2].content.includes('not needed any more'), turns.slice(1));
+check('dropped: the task left the file', !file().includes('Enter the token'));
 
-// limits and cleanup
+// ticked or deleted on the board / in the list: answered, so the bot hears of it
+await ask({ title: 'Tick me', steps: '' });
+const tickKey = readTasks(hugo).blocks.flatMap((b) => b.tasks).find((x) => x.title === 'Tick me')!.key;
+m.handle({ type: 'task_tick', botId: 'hub', key: tickKey, done: true }, 'c1');
+check('ticked like a task: the point is done and the bot wakes', !loadTodos().some((x) => x.title === 'Tick me') && turns.length === 4 && turns[3].content.includes('Tick me'), turns.at(-1));
+await ask({ title: 'Delete me', steps: '' });
+const delKey = readTasks(hugo).blocks.flatMap((b) => b.tasks).find((x) => x.title === 'Delete me')!.key;
+m.handle({ type: 'task_change', botId: 'hub', change: { id: 'c-9', action: 'delete', key: delKey, title: 'Delete me' } }, 'c1');
+check('deleted like a task: dropped, out of the file, the bot hears of it', !file().includes('Delete me') && turns.length === 5, turns.length);
+
+// where it goes: below the task the chat works on, else on top of the first open block, German in German
+const placed = insertTodo('# T\n\n## High\n\n- [ ] #1 First\n  more\n- [ ] #2 Second\n\n## Done\n\n- [x] #0 Old\n', ['- [ ] @you **Review: #1**'], '#1');
+check('below the task the chat works on', placed.includes('- [ ] #1 First\n  more\n- [ ] @you **Review: #1**\n- [ ] #2 Second'), placed);
+const top = insertTodo('# T\n\nIntro\n\n## Done\n\n- [x] #0 Old\n\n## Later\n\nNothing yet.\n', ['- [ ] @you **X**']);
+check('a block with text only: after its text', top.includes('## Later\n\nNothing yet.\n\n- [ ] @you **X**'), top);
+setLanguageSource(() => 'de');
+const lena = bots.saveBot({ ...base, folder: fs.mkdtempSync(path.join(folder, 'lena-')), id: 'lena', name: 'Lena' });
+await botTools({ bot: lena, key: 'lena', currentTurn: { chatId: 'lena' } } as never, m.toolHost as never).find((x) => x.name === 'ask_user')!.handler({ title: 'Schlüssel eintragen', steps: '' } as never, undefined);
+const de = fs.readFileSync(path.join(lena.folder, 'tasks.md'), 'utf8');
+check('German: "Aufgaben", block "Offen", marker "@du"', de.startsWith('# Aufgaben\n') && de.includes('## Offen\n\n- [ ] @du **Schlüssel eintragen**'), de);
+check('either marker is read', parseTasks('## A\n- [ ] @du **x**\n- [ ] @you **y**\n').blocks[0].tasks.every((x) => x.you));
+setLanguageSource(() => 'en');
+
+// limits
 for (let i = 0; i < TODOS_PER_BOT; i++) await ask({ title: `T${i}`, steps: '' });
 check('at most this many open points per bot', (await ask({ title: 'one more', steps: '' })).error);
-const old = new Date(Date.now() - 8 * 24 * 3600_000).toISOString();
-saveTodos([...loadTodos(), { id: 'todo-old', botId: 'hub', chatId: 'hub', title: 'old', steps: '', state: 'done', createdAt: old, updatedAt: old, resolvedAt: old }]);
-check('answered more than a week ago: gone', !loadTodos().some((x) => x.id === 'todo-old'));
 
-// sync
-check('in the snapshot', (snapshot(false).todos ?? []).length === loadTodos().length);
-const later = new Date(Date.now() + 60_000).toISOString();
-const there = { ...loadTodos().find((x) => x.state === 'open')!, state: 'done' as const, answer: 'done there', updatedAt: later, resolvedAt: later };
-const r = merge({ bots: [], groups: [], routines: [], deleted: {}, push: [], todos: [there] });
-check('answered on another machine: taken over', r.todos && loadTodos().find((x) => x.id === there.id)?.answer === 'done there');
+// no sync of its own: the file travels with the repository
+check('not in the snapshot', snapshot(false).todos === undefined);
+const before = loadTodos().length;
+merge({ bots: [], groups: [], routines: [], deleted: {}, push: [], todos: [{ ...loadTodos()[0], id: 'todo-there', title: 'from an old machine' }] });
+check('an old machine\'s list changes nothing', loadTodos().length === before && !loadTodos().some((x) => x.id === 'todo-there'));
+
+// the old todos.json moves into the files once
+const at = '2026-12-01T10:00:00.000Z';
+writeJson('todos.json', [
+    { id: 'todo-old1', botId: 'chief', chatId: 'chief', title: 'Old open one', steps: '- step', link: 'https://x.example/', state: 'open', createdAt: at, updatedAt: at },
+    { id: 'todo-old2', botId: 'chief', chatId: 'chief', title: 'Old done one', steps: '', state: 'done', createdAt: at, updatedAt: at, resolvedAt: at },
+    { id: 'todo-old3', botId: 'gone', chatId: 'gone', title: 'Of a bot that is gone', steps: '', state: 'open', createdAt: at, updatedAt: at },
+]);
+check('moved: only the open one of a bot here', migrateTodos() === 1);
+const moved = loadTodos().find((x) => x.id === 'todo-old1');
+check('with its id, steps, link and date', moved?.botId === 'chief' && moved.steps === '- step' && moved.link === 'https://x.example/' && moved.createdAt === at, moved);
+check('the old file is put aside, not deleted', !fs.existsSync(accountPath('todos.json')) && fs.existsSync(accountPath('todos.migrated.json')));
+check('once only', migrateTodos() === 0 && loadTodos().filter((x) => x.id === 'todo-old1').length === 1);
 
 console.log(failures ? `\n${failures} FAILED` : '\nall ok');
 process.exit(failures ? 1 : 0);

@@ -85,7 +85,8 @@ export async function planUpdate(bot: Bot, tag: string): Promise<UpdatePlan> {
     const manifest = await manifestAt(folder, `refs/tags/${tag}`);
     const plan: UpdatePlan = { from: bot.package.ref, to: tag, changes: changesOf(old, manifest), manifest, old };
     if (manifest.id !== bot.package.id) return { ...plan, blocked: `the tag holds another package (${manifest.id})` };
-    const dirty = (await gitq(folder, ['status', '--porcelain'])).trim();
+    // a tasks.md of the bot's own (its tasks, the points of ask_user) and its tasks-done.md are no change to the package
+    const dirty = (await gitq(folder, ['status', '--porcelain'])).split(/\r?\n/).filter((l) => l.trim() && !/^\?\? tasks(-done)?\.md$/i.test(l.trim())).join('\n');
     if (dirty) return { ...plan, blocked: 'the folder has changes of its own; merge them in the chat with the bot' };
     const ancestor = await gitq(folder, ['merge-base', '--is-ancestor', 'HEAD', `refs/tags/${tag}`]).then(() => true, () => false);
     if (!ancestor) return { ...plan, blocked: 'the folder has commits the new version does not contain; merge them in the chat with the bot' };

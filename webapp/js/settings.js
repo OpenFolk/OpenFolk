@@ -1,18 +1,20 @@
 /* OpenFolk web app: settings (appearance, language, autologin per machine, entry to notifications and devices). */
 import { BACKEND_LANGUAGE_KEY, LANGUAGE_KEY, i18n, isLanguage, locale, readSetting, resolveLanguage, setLanguage, t, writeSetting } from './i18n.js';
 import { renderKeySettings } from './shortcuts.js';
-import { BUBBLE_DEFAULT, BUBBLE_KEY, PROTOCOL_VERSION, SUPPORT_MAIL, THEME_KEY, el, md, node, state, storage, toast } from './core.js';
+import { BUBBLE_DEFAULT, BUBBLE_KEY, PROTOCOL_VERSION, SUPPORT_MAIL, THEME_KEY, el, md, node, sortMachines, state, storage, toast } from './core.js';
 import { clockTime, e2e, send, upper } from './e2e.js';
-import { RELAY_VERSION_SINCE, askAutologon, machineCan, relayStatus } from './machines.js';
+import { RELAY_VERSION_SINCE, askAutologon, machineCan, relayStatus, renderMachines } from './machines.js';
+import { makeSortable, sorting } from './sortable.js';
 import { setShowAllAccounts } from './others.js';
 import { qrSvg } from './qr-login.js';
 import { layoutPanes } from './panes.js';
-import { desktopUpdates, desktopVersion, iosBrowserTab, relayAddress, relayHost } from './platform.js';
+import { desktopUpdates, desktopVersion, focusFirst, iosBrowserTab, relayAddress, relayHost } from './platform.js';
 import { loadPushSettings } from './push.js';
 import { loadAccounts } from './accounts.js';
 import { relayClaimForm } from './relay-claim.js';
+import { relayLeaveBlock, relayOrderBlock } from './relay-order.js';
 import { closeSettingsDialog, openSettingsDialog, withoutVersion } from './menus.js';
-import { pickFolderOn } from './editors.js';
+import { copyRow, pickFolderOn } from './editors.js';
 import { autoReadOn } from './read-aloud.js';
 import { dictationOn } from './voice.js';
 import { RELEASES, VERSION } from './release.js';
@@ -21,6 +23,7 @@ import { renderVault } from './vault.js';
 import { loadUsage } from './usage.js';
 import { loadHosting } from './hosting.js';
 import { renderPlanMeterChoice } from './list.js';
+import { refreshTeamMap } from './team-map.js';
 import { explainChanged } from './explain.js';
 import { terminalSettingsChanged } from './terminal.js';
 import { markInfo, refreshSettingsSide } from './settings-side.js';
@@ -185,19 +188,29 @@ function loadDevices() {
     send({ type: 'totp_status' });
 }
 
-/** Moving from the relay embedded in a backend to one on a server; only while a machine runs it. */
+/**
+ * Moving from the relay embedded in a backend to one on a server (booked, or one's own with its setup code), only while
+ * a machine runs it, and the way back from a claimed one.
+ */
 function renderRelayClaim() {
     const form = relayClaimForm(renderRelayClaim);
     el.relayClaimBox.hidden = !form;
     el.relayClaimBox.querySelector('form')?.remove();
     if (form) el.relayClaimBox.append(form);
+    for (const [box, block] of /** @type {const} */ ([[el.relayOrderBox, relayOrderBlock(renderRelayClaim)], [el.relayLeaveBox, relayLeaveBlock(renderRelayClaim)]])) {
+        box.hidden = !block;
+        box.querySelector('.relay-order, .relay-leave')?.remove();
+        if (block) box.append(block);
+    }
 }
 
 export function renderSettings() {
+    // while a machine is dragged, a new state of the machines waits for the drop (which draws it all anew)
+    if (sorting(el.settingsMachines)) return;
     const st = state.machineStatus;
     // A machine bound to an account by a setup link is that person's: it leaves with the account, not from this list
     const joined = (state.machineTokens || []).filter((x) => !x.account).map((x) => x.machine);
-    const hosts = [...new Set([...state.online, ...(st ? Object.keys(st.hosts || {}) : []), ...joined])].sort();
+    const hosts = sortMachines(new Set([...state.online, ...(st ? Object.keys(st.hosts || {}) : []), ...joined]));
     el.machineAddRow.hidden = !state.machineTokens || !state.online.length;
     // A click opens <details> at once but fires 'toggle' a task later; a render in between would close it again
     for (const d of el.settingsMachines.querySelectorAll('details.settings-machine')) {
@@ -207,12 +220,18 @@ export function renderSettings() {
     }
     el.settingsMachines.innerHTML = '';
     if (!hosts.length) el.settingsMachines.appendChild(node('li', 'empty-small', t('settings.noMachine')));
+    // the order is a shared setting: a backend must be awake to take it
+    const movable = hosts.length > 1 && state.online.length > 0;
+    el.settingsMachines.classList.toggle('movable', movable);
+    if (movable) makeSortable(el.settingsMachines, { item: 'li[data-host]', key: (li) => li.dataset.host || '', onEnd: saveMachineOrder });
     for (const h of hosts) {
         const connected = state.online.includes(h);
         const available = machineCan(h, 'autologon');
         const auto = connected && available ? state.autologon[h] : null;
         const pending = autologonPending.has(h);
         const li = node('li', '');
+        li.dataset.host = h;
+        if (movable) li.appendChild(machineGrip(h));
         const label = document.createElement('label');
         label.className = 'check';
         const box = document.createElement('input');
@@ -246,6 +265,32 @@ export function renderSettings() {
     renderAbout();
 }
 
+/** The grip a machine is dragged by (sortable.js); the arrow keys move it too. */
+function machineGrip(host) {
+    const grip = node('button', 'round machine-grip');
+    grip.type = 'button';
+    grip.dataset.sortHandle = '';
+    grip.title = t('settings.machineMove');
+    grip.setAttribute('aria-label', t('settings.machineMoveOne', { machine: upper(host) }));
+    grip.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="6" r="1.3"/><circle cx="15" cy="6" r="1.3"/><circle cx="9" cy="12" r="1.3"/><circle cx="15" cy="12" r="1.3"/><circle cx="9" cy="18" r="1.3"/><circle cx="15" cy="18" r="1.3"/></svg>';
+    return grip;
+}
+
+/**
+ * A machine dropped in a new place: the order goes to every machine awake as a shared setting and applies to every
+ * list of machines at once. Machines not shown here keep their place behind the ones shown.
+ * @param {string[] | null} order
+ */
+function saveMachineOrder(order) {
+    if (order) {
+        const rest = (state.settings?.machineOrder || []).filter((h) => !order.includes(h));
+        const machineOrder = [...order, ...rest];
+        state.settings = { ...state.settings, machineOrder };
+        chooseShared('machineOrder', machineOrder);
+    }
+    renderMachines();
+}
+
 /** The coding agents of every machine that is awake, first in "AI services"; the machine's name only with several. */
 function renderAgents(hosts) {
     const awake = hosts.filter((h) => state.online.includes(h) && state.machineSettings[h]);
@@ -277,7 +322,7 @@ export function renderAbout() {
     const relay = relayStatus();
     const via = relayHost();
     if (relay && via) rows.push([t('about.relay'), `${relay.version || t('status.relayUnknown', { since: RELAY_VERSION_SINCE })} · ${via.local ? t('status.viaLocal') : via.host}`]);
-    const machines = Object.keys(state.backendPerMachine).filter((m) => state.online.includes(m)).sort();
+    const machines = sortMachines(Object.keys(state.backendPerMachine).filter((m) => state.online.includes(m)));
     for (const machine of machines) {
         const st = state.backendPerMachine[machine];
         const protocol = st.protocol ? t('about.protocol', { n: st.protocol }) : t('about.protocolOld');
@@ -615,12 +660,15 @@ export function keyField(box, textKey, stored, onSave, disabled = false) {
 }
 
 /** The engines in the order of the settings, with ENGINE_NAMES of shared/protocol.ts. */
-const ENGINES = ['claude', 'codex', 'cursor', 'copilot', 'antigravity', 'opencode'];
-const ENGINE_NAMES = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor', copilot: 'Copilot', antigravity: 'Antigravity', opencode: 'OpenCode' };
+const ENGINES = ['claude', 'codex', 'cursor', 'copilot', 'antigravity', 'opencode', 'hermes'];
+const ENGINE_NAMES = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor', copilot: 'Copilot', antigravity: 'Antigravity', opencode: 'OpenCode', hermes: 'Hermes' };
 /** How to sign in to the subscription on the machine itself. */
 const SIGN_IN_COMMANDS = {
     claude: 'claude', codex: 'codex login', cursor: 'agent login', copilot: 'npx copilot login', antigravity: 'npm run acp-login -w local -- antigravity',
 };
+
+/** Hermes Agent is a Python program the user installs on the machine; OpenFolk does not bring it. */
+const HERMES_INSTALL = 'uv tool install "hermes-agent[acp,mcp]"';
 
 /**
  * `<machine>:<engine>` → the mode picked ("key", "both") while no key is stored yet: the field shows, saving sends key
@@ -678,6 +726,18 @@ function providersForm(host, ms, details) {
             : status === 'missing' ? 'settings.engineMissing' : 'settings.engineChecking')));
         if (engine === 'opencode') {
             part.appendChild(node('p', 'hint', t('settings.opencodeTraining')));
+            details.appendChild(part);
+            continue;
+        }
+        if (engine === 'hermes') {
+            // No subscription or key of OpenFolk's: Hermes brings its own setup (acp.ts)
+            part.appendChild(node('p', 'hint', t('settings.hermesHint')));
+            if (status === 'missing' || status === 'sign_in') {
+                const how = node('p', 'hint', `${t(status === 'missing' ? 'settings.hermesInstall' : 'settings.hermesSetup')} `);
+                if (status === 'missing') how.append(node('code', '', HERMES_INSTALL), ' ');
+                how.appendChild(node('code', '', 'hermes setup'));
+                part.appendChild(how);
+            }
             details.appendChild(part);
             continue;
         }
@@ -752,6 +812,20 @@ function machineForm(host, ms) {
         details.appendChild(row);
     }
 
+    // The knowledge of all bots as Markdown in a repo of the user's (knowledge.ts allKnowledgeFolder); older backends lack it
+    if ('knowledgeFolder' in s) {
+        details.append(node('h4', '', t('settings.knowledgeFolder')), node('p', 'hint', t('settings.knowledgeFolderHint')));
+        const field = textField('settings.knowledgeFolderField', s.knowledgeFolder, (v) => set({ knowledgeFolder: v }));
+        /** @type {HTMLInputElement} */ (field.querySelector('input')).placeholder = t('settings.knowledgeFolderNone');
+        const choose = node('button', 'btn small', t('settings.botFolderChoose'));
+        choose.type = 'button';
+        choose.disabled = !state.online.includes(host);
+        choose.addEventListener('click', () => pickFolderOn(host, s.knowledgeFolder || ms.roots?.[0] || '', (folder) => { if (folder !== s.knowledgeFolder) set({ knowledgeFolder: folder }); }));
+        const row = node('div', 'settings-folder settings-knowledge-folder');
+        row.append(field, choose);
+        details.appendChild(row);
+    }
+
     details.appendChild(node('h4', '', t('settings.shutdown')));
     const noShutdown = !ms.offers.shutdown;
     details.appendChild(checkField('settings.shutdownAllowed', s.shutdown && !noShutdown, (v) => set({ shutdown: v }), noShutdown));
@@ -769,6 +843,14 @@ function machineForm(host, ms) {
     if ('claudeAiConnectors' in s) {
         details.appendChild(node('h4', '', t('settings.connectors')));
         details.appendChild(checkField('settings.claudeAiConnectors', s.claudeAiConnectors, (v) => set({ claudeAiConnectors: v })));
+    }
+    // The bots' browser (tab "Browser"): only where the backend knows it; locked without a browser on the machine
+    if ('botBrowser' in s) {
+        details.appendChild(node('h4', '', t('browser.title')));
+        details.appendChild(checkField('settings.botBrowser', s.botBrowser && ms.offers.browser !== false, (v) => set({ botBrowser: v }), ms.offers.browser === false));
+        details.appendChild(node('p', 'hint', t(ms.offers.browser === false ? 'browser.noneHere' : 'settings.botBrowserHint')));
+        // Playwright and Chrome DevTools for every engine, set up like the voice messages (wish of the user, 2026-12-06)
+        if (ms.browserAutomation && ms.offers.browser !== false) details.appendChild(automationSetupRow(host, ms.browserAutomation, Boolean(s.botBrowser)));
     }
 
     details.appendChild(node('h4', '', t('settings.handover')));
@@ -812,6 +894,37 @@ const HANDOVER_IDES = ['vscode', 'cursor', 'windsurf', 'vscode-insiders', 'vscod
 /** Download sizes of the speech models, for the setup's progress line. */
 const MODEL_SIZES = { 'large-v3-turbo': '1.6 GB', medium: '1.5 GB', small: '0.5 GB', base: '0.15 GB' };
 
+/**
+ * Whether the browser automation (Playwright MCP, Chrome DevTools MCP) is set up on the machine, and the button that
+ * sets it up or brings it to the newest versions. It works only while the bots' browser is on.
+ * @param {string} host
+ * @param {{ state: string, detail?: string, versions?: { playwright: string, devtools: string } }} a
+ * @param {boolean} browserOn
+ */
+function automationSetupRow(host, a, browserOn) {
+    const box = node('div', 'settings-automation');
+    box.appendChild(node('h5', '', t('settings.automation')));
+    const row = node('div', 'settings-voice-setup settings-automation-setup');
+    const text = a.state === 'ready' ? t('settings.automationReady', { playwright: a.versions?.playwright || '?', devtools: a.versions?.devtools || '?' })
+        : a.state === 'installing' ? t('settings.automationInstalling')
+            : a.state === 'failed' ? (a.detail === 'no_npm' ? t('settings.automationNoNpm') : t('settings.automationFailed', { error: a.detail || '' }))
+                : t('settings.automationMissing');
+    row.appendChild(node('span', 'settings-hint', text));
+    if (a.state !== 'installing') {
+        const label = a.state === 'ready' ? 'settings.automationUpdate' : a.state === 'failed' ? 'settings.voiceRetry' : 'settings.automationSetup';
+        const b = node('button', 'btn small', t(label));
+        b.type = 'button';
+        b.addEventListener('click', () => {
+            b.disabled = true;
+            send({ type: 'browser_automation_setup' }, host);
+        });
+        row.appendChild(b);
+    }
+    box.appendChild(row);
+    if (a.state === 'ready' && !browserOn) box.appendChild(node('p', 'hint', t('settings.automationBrowserOff')));
+    return box;
+}
+
 /** Whether voice messages work on the machine, and the button that sets them up. */
 function voiceSetupRow(host, voice) {
     const row = node('div', 'settings-voice-setup');
@@ -849,7 +962,7 @@ export function renderSharedSettings() {
     const asleep = !state.online.length;
     el.settingsBotsAsleep.hidden = !asleep;
     el.settingsAiAsleep.hidden = !asleep;
-    for (const c of [el.settingsAvatarModel, el.settingsReadAloud, el.settingsVoiceLanguage, el.settingsSpeechTerms, el.settingsBotApproval, el.settingsExplain, el.settingsCatalog, el.settingsPushPreview, el.settingsGitPull]) c.disabled = asleep;
+    for (const c of [el.settingsAvatarModel, el.settingsReadAloud, el.settingsVoiceLanguage, el.settingsSpeechTerms, el.settingsBotApproval, el.settingsLead, el.settingsExplain, el.settingsCatalog, el.settingsPushPreview, el.settingsGitPull, el.settingsTasksAutoTick]) c.disabled = asleep;
     el.settingsAvatarModel.value = s.avatarModel || 'gemini-3.1-flash-image';
     el.settingsReadAloud.value = s.readAloud || 'auto';
     el.settingsTalkMode.value = s.talkMode || 'app';
@@ -857,12 +970,61 @@ export function renderSharedSettings() {
     // the start list until the user keeps one of their own (local/src/speech-terms.ts); not while typing in it
     if (document.activeElement !== el.settingsSpeechTerms) el.settingsSpeechTerms.value = (s.speechTerms || SPEECH_TERMS_START).join(', ');
     el.settingsBotApproval.value = s.botApproval || 'risky';
+    renderLeadChoice(s.lead || '');
+    refreshTeamMap();
     el.settingsExplain.checked = s.explain === true;
     el.settingsCatalog.checked = s.catalog !== false;
     el.settingsPushPreview.value = s.pushPreview || 'title';
     el.settingsGitPull.checked = s.gitAutoPull !== false;
+    el.settingsTasksAutoTick.checked = s.tasksAutoTick !== false;
+    renderGitHook(s, asleep);
     renderRegistration(s.registrationProfile || {}, asleep);
     renderAiServices();
+}
+
+/**
+ * The account's webhook for pushes (wish of the user, 2026-12-07): its address to copy for GitHub, Forgejo or GitLab,
+ * a new one or none. Only while the repos are kept up to date; the machines make it, so not while all sleep.
+ */
+function renderGitHook(s, asleep) {
+    const box = el.settingsGitHook;
+    box.hidden = s.gitAutoPull === false;
+    if (box.hidden) return;
+    const act = (/** @type {'create' | 'remove'} */ action) => {
+        // one machine makes it, the sync takes it to the others; a second token from another machine would only win or lose
+        const m = state.online[0];
+        if (m) send({ type: 'git_hook', action }, m);
+    };
+    const head = node('div', 'git-hook-head');
+    head.appendChild(node('span', '', t('settings.gitHook')));
+    const out = [head];
+    if (s.gitHookUrl) {
+        out.push(copyRow(s.gitHookUrl, 'settings.gitHookCopy'), node('p', 'hint', t('settings.gitHookHint')));
+        const actions = node('div', 'todo-actions');
+        const renew = node('button', 'btn small', t('settings.gitHookRenew'));
+        const remove = node('button', 'btn small danger', t('settings.gitHookRemove'));
+        for (const b of [renew, remove]) /** @type {HTMLButtonElement} */ (b).type = 'button';
+        /** @type {HTMLButtonElement} */ (renew).disabled = asleep;
+        /** @type {HTMLButtonElement} */ (remove).disabled = asleep;
+        renew.addEventListener('click', () => act('create'));
+        remove.addEventListener('click', () => act('remove'));
+        actions.append(renew, remove);
+        out.push(actions);
+    } else {
+        const create = node('button', 'btn small', t('settings.gitHookCreate'));
+        /** @type {HTMLButtonElement} */ (create).type = 'button';
+        /** @type {HTMLButtonElement} */ (create).disabled = asleep;
+        create.addEventListener('click', () => act('create'));
+        out.push(create);
+    }
+    box.replaceChildren(...out);
+}
+
+/** The lead of all bots: none or one of the bots by name; a lead whose bot is gone shows as none. */
+function renderLeadChoice(lead) {
+    const bots = [...state.bots].sort((a, b) => a.name.localeCompare(b.name));
+    el.settingsLead.replaceChildren(new Option(t('team.noLead'), ''), ...bots.map((b) => new Option(b.area ? `${b.name} – ${b.area}` : b.name, b.id)));
+    el.settingsLead.value = bots.some((b) => b.id === lead) ? lead : '';
 }
 
 /** The fields of a registration profile, in the order the forms show them (REGISTRATION_FIELDS in shared/protocol.ts). */
@@ -900,7 +1062,8 @@ function renderRegistration(profile, asleep) {
 // ---------------------------------------------------------------- AI services (the shared API keys)
 // A list of the providers with a key and what each is used for right now; "add" opens one form for the next one.
 
-const AI_PROVIDERS = ['openai', 'gemini'];
+/** In the order "auto" takes them for reading aloud (CLOUD_VOICES in local/src/speech.ts). */
+const AI_PROVIDERS = ['openai', 'gemini', 'elevenlabs', 'inworld'];
 
 /** What the choices above use a provider for: the image model's provider, the voice (as speechProvider() in local/src/speech.ts resolves it). */
 function aiUses(name, keys) {
@@ -953,7 +1116,7 @@ export function openAiForm(name = '') {
     el.aiProvider.disabled = Boolean(name);
     el.aiKey.value = '';
     openSettingsDialog(t('ai.title'), el.aiForm, true);
-    el.aiKey.focus();
+    focusFirst(el.aiKey);
 }
 
 export function closeAiForm() {
@@ -1023,8 +1186,13 @@ export function receiveSettings(settings, machine) {
         return;
     }
     if (state.settings && (state.settings.updatedAt || '') > settings.updatedAt) return;
+    const reordered = (state.settings?.machineOrder || []).join() !== (settings.machineOrder || []).join();
+    // a backend before the lead of all bots leaves it out: that is no removal ('' is)
+    if (!('lead' in settings) && state.settings?.lead !== undefined) settings = { ...settings, lead: state.settings.lead };
     state.settings = settings;
     if (!el.settings.hidden) renderSharedSettings();
+    // another device moved the machines: every list of them follows
+    if (reordered) renderMachines();
     // the explain mode puts its button into every bot's head
     explainChanged();
     terminalSettingsChanged();

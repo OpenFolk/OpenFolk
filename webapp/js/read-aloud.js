@@ -9,7 +9,10 @@ import { showEvent } from './queue.js';
 import { alertDialog } from './dialogs.js';
 import { rec } from './voice.js';
 
-// Two voices: a cloud voice (the backend asks OpenAI or Gemini with the key of the shared settings, local/src/speech.ts)
+/** The cloud voices in the order "auto" takes them, as CLOUD_VOICES in local/src/speech.ts. */
+const CLOUD_VOICES = ['openai', 'gemini', 'elevenlabs', 'inworld'];
+
+// Two voices: a cloud voice (the backend asks OpenAI, Gemini, ElevenLabs or Inworld with the key of the shared settings, local/src/speech.ts)
 // or the browser's speech output (on the iPhone the iOS voices). Either way the text is read in parts: some browsers
 // stop long utterances after a few seconds, and the cloud voice starts sooner on a short first part. Code and links
 // are only announced.
@@ -145,7 +148,7 @@ function localMachine(b) {
  * Same rule as speechProvider() in local/src/speech.ts: a voice of the backend when the chosen provider has a key or
  * the bot's machine speaks itself; "auto" takes a key first, then a machine that speaks. Null: the device reads.
  * `b`: the bot read (or edited), a new one in the editor has none yet.
- * @returns {{ provider: 'openai' | 'gemini' | 'local', machine: string } | null}
+ * @returns {{ provider: 'openai' | 'gemini' | 'elevenlabs' | 'inworld' | 'local', machine: string } | null}
  */
 export function backendVoice(b = bot(speech.botId)) {
     const s = state.settings || {};
@@ -155,7 +158,7 @@ export function backendVoice(b = bot(speech.botId)) {
     const machine = speechMachine(b);
     if (!machine) return null;
     if (choice === 'local') return { provider: 'local', machine: localMachine(b) };
-    const cloud = choice === 'auto' ? (keys.openai ? 'openai' : keys.gemini ? 'gemini' : '') : keys[choice] ? choice : '';
+    const cloud = choice === 'auto' ? CLOUD_VOICES.find((k) => keys[k]) || '' : keys[choice] ? choice : '';
     if (cloud) return { provider: cloud, machine };
     // "auto" without a key: a machine that speaks itself, if any is known
     const local = state.online.find(speaksItself);

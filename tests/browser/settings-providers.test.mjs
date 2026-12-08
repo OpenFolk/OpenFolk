@@ -55,7 +55,7 @@ export default async function ({ start, check }) {
         };
     });
     let f = await form();
-    check('a switch per engine, all on', Object.keys(f.switches).join() === 'claude,codex,cursor,copilot,antigravity,opencode' && Object.values(f.switches).every((s) => s.on && !s.locked), f.switches);
+    check('a switch per engine, all on', Object.keys(f.switches).join() === 'claude,codex,cursor,copilot,antigravity,opencode,hermes' && Object.values(f.switches).every((s) => s.on && !s.locked), f.switches);
     check('subscription: no key field, how to sign in where needed', f.codex.auth === 'subscription' && !f.codex.key && !f.claudeKey
         && f.codex.text.includes('not signed in') && f.codex.text.includes('codex login'), f.codex);
     check('OpenCode: no choice of a key', f.parts.includes('opencode') && !f.opencodeSelect);
@@ -83,15 +83,15 @@ export default async function ({ start, check }) {
     await h.wait(100);
     save = h.sent.findLast((x) => x.type === 'machine_settings_save');
     check('switching an engine off', JSON.stringify(save.settings.disabledEngines) === '["cursor"]', save);
-    await machineSettings({ disabledEngines: ['codex', 'cursor', 'copilot', 'antigravity', 'opencode'] });
+    await machineSettings({ disabledEngines: ['codex', 'cursor', 'copilot', 'antigravity', 'opencode', 'hermes'] });
     await h.wait(100);
     f = await form();
     check('switched off: no sign-in shown; the last engine may go too', f.parts.join() === 'claude' && !f.switches.claude.locked && !f.switches.codex.on, f);
     await p.click('.settings-engine-switch input[data-engine="claude"]');
     await h.wait(100);
     save = h.sent.findLast((x) => x.type === 'machine_settings_save');
-    check('switching the last engine off', save.settings.disabledEngines?.length === 6, save);
-    await machineSettings({ disabledEngines: ['claude', 'codex', 'cursor', 'copilot', 'antigravity', 'opencode'] });
+    check('switching the last engine off', save.settings.disabledEngines?.length === 7, save);
+    await machineSettings({ disabledEngines: ['claude', 'codex', 'cursor', 'copilot', 'antigravity', 'opencode', 'hermes'] });
     await h.wait(100);
     f = await form();
     check('none on: every switch off, no sign-in, the hint says so', !f.parts.length && Object.values(f.switches).every((s) => !s.on)

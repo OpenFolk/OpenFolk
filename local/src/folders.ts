@@ -82,13 +82,28 @@ export function botRoot(): string {
 }
 
 /**
- * For a new installation without ALLOWED_ROOTS, where bots may work in the whole home folder: `OpenFolk` there becomes
+ * The folder for bots in the home folder: `openfolk` (lower case since 2026-12-07); one there already in any case keeps
+ * its name (an `OpenFolk` of before on Linux, whose file system tells them apart).
+ */
+export function ownFolderIn(home: string): string {
+    for (const name of ['openfolk', 'OpenFolk']) {
+        try {
+            return fs.realpathSync.native(path.join(home, name));
+        } catch {
+            // not there
+        }
+    }
+    return path.join(home, 'openfolk');
+}
+
+/**
+ * For a new installation without ALLOWED_ROOTS, where bots may work in the whole home folder: `openfolk` there becomes
  * the folder for bots, so a bot without a folder of its own does not land between the user's own folders (the desktop
  * app does the same with its allowed folder). A setting like any other afterwards; '' when nothing was set.
  */
 export function startWithOwnBotFolder(home = os.homedir()): string {
     if (process.env.ALLOWED_ROOTS || machineSettings().botFolder) return '';
-    const folder = path.join(home, 'OpenFolk');
+    const folder = ownFolderIn(home);
     try {
         fs.mkdirSync(folder, { recursive: true });
     } catch {

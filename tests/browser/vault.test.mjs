@@ -115,6 +115,26 @@ export default async function ({ start, check }) {
     await h.wait(150);
     check('deleted after the question', h.sent.some((f) => f.type === 'vault_delete' && f.id === 'e1') && (await rows()).length === 1 && (await rows())[0].includes('All-Inkl'));
 
+    // ---- prepared by a bot (vault_add without a value): the list says which values are missing, the form waits for them
+    vault.push({ id: 'p1', name: 'STRIPE_TEST_SECRET_KEY', title: 'Stripe (Test)', note: '', bots: ['cloud'], by: 'cloud', createdAt: '2026-12-07T10:00:00Z', updatedAt: '2026-12-07T10:00:00Z', fields: [
+        { id: 'a', label: 'Secret key', name: 'STRIPE_TEST_SECRET_KEY', secret: true, missing: true },
+        { id: 'b', label: 'Publishable key', name: 'STRIPE_TEST_PUBLISHABLE_KEY', secret: false, value: '', missing: true },
+    ] });
+    await h.push({ type: 'vault', entries: [...vault] });
+    await h.wait(100);
+    check('a prepared login: the list names the values that are missing', (await p.textContent('#settings-vault-list li[data-id=p1] .vault-missing')) === 'Value missing: Secret key, Publishable key');
+    await p.click('#settings-vault-list li[data-id=p1] button');
+    await h.wait(150);
+    const waiting = await p.evaluate(() => [...document.querySelectorAll('#settings-vault-fields .vault-field')].map((x) => `${x.querySelector('.vf-label').value}|${x.querySelector('.vf-value').placeholder}`));
+    check('its form: both values ask to be typed in', waiting.join(',') === 'Secret key|Type the value in here,Publishable key|Type the value in here', waiting);
+    await p.fill(field(1, '.vf-value'), 'sk_test_0123456789'); // gitleaks:allow
+    await h.wait(1200);
+    const filled = h.sent.findLast((f) => f.type === 'vault_save');
+    check('one value typed: saved by itself with that value, the other field stays prepared', filled && filled.entry.id === 'p1'
+        && filled.entry.fields.map((x) => `${x.name}:${x.value}`).join('|') === 'STRIPE_TEST_SECRET_KEY:sk_test_0123456789|STRIPE_TEST_PUBLISHABLE_KEY:undefined', filled?.entry.fields);
+    await p.click('#settings-vault-cancel');
+    await h.wait(150);
+
     // ---- asleep: nothing to change
     await h.push({ type: 'agents', online: [] });
     await h.wait(100);

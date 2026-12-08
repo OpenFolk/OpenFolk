@@ -140,6 +140,20 @@ check('exit code 1 is an error', log.at(-1) === 'result c1 false fatal', log.at(
     check('question via the approval card', approvals.at(-1)?.tool === 'AskUserQuestion' && r3.contentItems[0].text.includes('Tea'), r3);
     const r4 = await l.request('item/tool/requestUserInput', { questions: [{ id: 'q1', header: 'D', question: 'Tea or coffee?', options: [{ label: 'Tea', description: '' }] }] }, 7) as { answers: Record<string, { answers: string[] }> };
     check('request_user_input', r4.answers.q1.answers[0] === 'Tea', r4);
+    // an MCP server's question, also Codex's approval of an MCP tool call: a card, not declined unseen (report 2026-12-08)
+    approvalAnswer = { behavior: 'allow', updatedInput: {} };
+    const call = { threadId: 't1', serverName: 'zernio', mode: 'form', message: 'Allow the zernio MCP server to run tool "schedule_post"?', requestedSchema: { type: 'object', properties: {} } };
+    const e1 = await l.request('mcpServer/elicitation/request', call, 9) as { action: string; content: unknown };
+    check('MCP approval: a card with the message, allowed = accept', e1.action === 'accept' && JSON.stringify(e1.content) === '{}' && approvals.at(-1)?.tool === 'mcp__zernio'
+        && String(approvals.at(-1)?.input.description).includes('schedule_post'), { e1, a: approvals.at(-1) });
+    approvalAnswer = { behavior: 'deny', message: 'no' };
+    const e2 = await l.request('mcpServer/elicitation/request', call, 10) as { action: string };
+    check('MCP approval: denied = decline', e2.action === 'decline', e2);
+    approvalAnswer = { behavior: 'allow', updatedInput: {} };
+    const e3 = await l.request('mcpServer/elicitation/request', { ...call, requestedSchema: { type: 'object', properties: { mode: { type: 'string', default: 'once' }, note: { type: 'string' } }, required: ['mode'] } }, 11) as { action: string; content: unknown };
+    check('MCP form: fields with a default are filled', e3.action === 'accept' && JSON.stringify(e3.content) === '{"mode":"once"}', e3);
+    const e4 = await l.request('mcpServer/elicitation/request', { ...call, requestedSchema: { type: 'object', properties: { code: { type: 'string' } }, required: ['code'] } }, 12) as { action: string };
+    check('MCP form: a required field without default cannot be answered from a card', e4.action === 'decline', e4);
     let thrown = false;
     await l.request('item/permissions/requestApproval', {}, 8).catch(() => { thrown = true; });
     check('unknown request becomes an error', thrown);

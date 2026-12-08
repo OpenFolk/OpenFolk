@@ -26,6 +26,18 @@ export default async function ({ start, check }) {
     await p.click(`${row} .row-read`);
     await h.wait(200);
     check('a click in the list marks it read again, nothing opens', !(await unread()) && (await p.evaluate(() => activePane().chatId)) === 'skool');
+
+    // At the end of the list: "Mark all as read", only while something is unread (wish of the user, 2026-12-05)
+    const readAll = '#chat-list li.list-read-all button';
+    check('nothing unread: no "mark all as read"', !(await p.isVisible(readAll)));
+    await p.hover(tab);
+    await p.click(`${tab} .conv-dot`);
+    await h.wait(200);
+    const last = await p.evaluate(() => { const li = document.querySelector('#chat-list li.list-read-all'); return li && li === document.querySelector('#chat-list').lastElementChild ? li.textContent : null; });
+    check('something unread: the button at the very bottom of the list', last === 'Mark all as read', last);
+    await p.click(readAll);
+    await h.wait(200);
+    check('… a tap reads everything and the button goes', !(await unread()) && !(await p.isVisible(readAll)));
     check('no errors', h.errors.length === 0, h.errors);
     await h.close();
 }

@@ -14,7 +14,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { REACHES, isAccountAvatar, type MessageCode, type PairBox, type Reach, type RelayFrame, type RelayRequest, type ServerFrame } from '../../shared/protocol.ts';
+import { HOOK_BODY_MAX, REACHES, isAccountAvatar, type MessageCode, type PairBox, type Reach, type RelayFrame, type RelayRequest, type ServerFrame } from '../../shared/protocol.ts';
 import { Accounts, MAIN, isMachineList } from './accounts.ts';
 import { Bridge, type ClientContext } from './bridge.ts';
 import {
@@ -26,6 +26,7 @@ import { migrateRelayData } from './migrate.ts';
 import { MachineTokens, MIN_TOKEN_LENGTH, Owner, UNCLAIMED_PAGE, type Credentials } from './owner.ts';
 import { acceptWakeAgent, handleWakeRequest, setWakeConfig, wake, wakeConfig, wakeConfigured, wakeSummary, wakeableMachines, type WakeConfig } from './wakeup.ts';
 import { WakeScheduler } from './wake-schedule.ts';
+import { HOOK_SENDER_WINDOWS, HOOK_WINDOWS, HookRegistry, hookCall, readBody } from './hooks.ts';
 import { nativeChannels, sendNative } from '../../shared/push-native.ts';
 import { RELAY_VERSION } from './version.ts';
 import { DEVICE_WINDOWS, handlePushRequest, handleReportRequest, Limiter, REPORT_WINDOWS, SENDER_WINDOWS } from './push-service.ts';
@@ -184,6 +185,8 @@ export async function startRelay(o: RelayOptions): Promise<RelayHandle> {
 
     const pushLimits = { devices: new Limiter(DEVICE_WINDOWS), senders: new Limiter(SENDER_WINDOWS) };
     const reportLimit = new Limiter(REPORT_WINDOWS);
+    const hooks = new HookRegistry(dataDir, log);
+    const hookLimits = { hooks: new Limiter(HOOK_WINDOWS), senders: new Limiter(HOOK_SENDER_WINDOWS) };
     const server = http.createServer((req, res) => {
         const url = new URL(req.url ?? '/', 'http://x');
         securityHeaders(req, res);
@@ -367,6 +370,15 @@ export async function startRelay(o: RelayOptions): Promise<RelayHandle> {
                 log(`Pairing link minted for ${ip}${account === MAIN ? '' : ` (account ${account})`}, valid until ${pairing.expiresAt}`);
                 res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
                 res.end(JSON.stringify(pairing));
+            });
+            return;
+        }
+        // A routine's webhook (hooks.ts): 202 = started or the machine is being woken, 503 = its machine is off
+        const hookPath = /^\/hook\/([^/]+)\/?$/.exec(url.pathname);
+        if (hookPath && creds()) {
+            void handleHook(req, res, hookPath[1], url.search).catch((e: Error) => {
+                log(`Webhook failed: ${e.message}`);
+                if (!res.headersSent) res.writeHead(500).end();
             });
             return;
         }
@@ -566,6 +578,7 @@ export async function startRelay(o: RelayOptions): Promise<RelayHandle> {
                 log(`Account ${id} deleted (${id === own ? 'by itself' : `by account ${own}`})${machines.length ? `, machines logged out: ${machines.join(', ')}` : ''}`);
                 list();
                 bridge.accountDeleted(id);
+                hooks.drop(id);
                 for (const m of machines) bridge.disconnectAgent(m);
                 // A reviewer tried "Delete my account": the next review needs the account again, under a new id
                 for (const again of accounts.ensureDemo(demoAccounts, o.demoPassword ?? '')) {
@@ -667,6 +680,58 @@ export async function startRelay(o: RelayOptions): Promise<RelayHandle> {
         reply({ type: 'pair_approved', id });
     }
 
+    async function handleHook(req: http.IncomingMessage, res: http.ServerResponse, token: string, query: string): Promise<void> {
+        const answer = (status: number, body: Record<string, unknown>) => {
+            res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(body));
+        };
+        const ip = clientIp(req);
+        if (req.method !== 'POST') {
+            req.resume();
+            return answer(405, { error: 'POST only' });
+        }
+        if (!hookLimits.senders.take(ip)) {
+            req.resume();
+            return answer(429, { error: 'Too many calls' });
+        }
+        const found = hooks.find(token);
+        if (!found) {
+            req.resume();
+            return answer(404, { error: 'Unknown webhook' });
+        }
+        const { account, entry } = found;
+        if (!hookLimits.hooks.take(entry.hash)) {
+            req.resume();
+            log(`Webhook of routine ${entry.routineId}: over the limit (${ip})`);
+            return answer(429, { error: 'Too many calls' });
+        }
+        let call;
+        if (entry.payload) {
+            const body = await readBody(req, HOOK_BODY_MAX);
+            if (!body) return answer(413, { error: `Body over ${HOOK_BODY_MAX} bytes` });
+            call = hookCall(req, query, body);
+        } else req.resume();
+        const frame = { type: 'hook' as const, routineId: entry.routineId, hash: entry.hash, at: new Date().toISOString(), ...(call ? { call } : {}), ...(account === MAIN ? {} : { account }) };
+        const to = bridge.deliverHook(account, entry.machine, frame);
+        if (to) {
+            log(`Webhook: routine ${entry.routineId} started on ${to}`);
+            return answer(202, { ok: true, started: true });
+        }
+        if (entry.wake && wakeConfigured()) {
+            const target = entry.machine || (await wakeableMachines().catch(() => []))[0];
+            if (target) {
+                try {
+                    if (!bridge.holdHook(target, frame)) await wake(target);
+                    log(`Webhook: routine ${entry.routineId}, waking ${target}`);
+                    return answer(202, { ok: true, waking: true });
+                } catch (e) {
+                    log(`Webhook: could not wake ${target}: ${(e as Error).message}`);
+                }
+            }
+        }
+        log(`Webhook: routine ${entry.routineId}, machine ${entry.machine || '(any)'} is off`);
+        return answer(503, { error: 'The machine is off' });
+    }
+
     timers.push(setInterval(() => bridge.recordSeen(), 60_000));
 
     // Push to the apps for backends without APNs/FCM credentials of their own (APNS_* / FCM_* on the relay)
@@ -692,6 +757,7 @@ export async function startRelay(o: RelayOptions): Promise<RelayHandle> {
         },
     }, log);
     bridge.onWakeSchedule = (schedule) => wakeScheduler.set(schedule);
+    bridge.onHooks = (account, entries) => hooks.set(account, entries);
     if (wakeConfigured()) timers.push(setInterval(() => void wakeScheduler.check(), 30_000));
 
     const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 * 1024 });

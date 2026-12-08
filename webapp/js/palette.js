@@ -17,7 +17,9 @@ import { sendMessage } from './queue.js';
 import { canRecord, finishDictation, rec, startRecording, stopRecording, voiceBlocked } from './voice.js';
 import { autoReadOn, primeReadAloud, setAutoRead, stopReadAloud } from './read-aloud.js';
 import { closeTerminal, openTerminal, terminalAllowed, terminalOpenFor } from './terminal.js';
+import { closeKnowledge, knowledgeOpenFor, openKnowledge } from './knowledge.js';
 import { openNoticesPage } from './todos.js';
+import { openTasksPage } from './board.js';
 
 /** Messages are searched in this many days first; "Search older messages" drops the limit. */
 export const RECENT_DAYS = 28;
@@ -131,6 +133,7 @@ function actions() {
         { key: 'a:newGroup', section: 'palette.actions', icon: 'group', label: t('group.new'), meta: keysText('newGroup'), run: () => newGroup() },
         { key: 'a:settings', section: 'palette.actions', icon: 'sliders', label: t('settings.title'), meta: keysText('settings'), run: () => openSettings() },
         { key: 'a:status', section: 'palette.actions', icon: 'monitor', label: t('tabs.status'), meta: keysText('status'), run: () => openMachinesPage() },
+        { key: 'a:tasks', section: 'palette.actions', icon: 'check', label: t('tabs.tasks'), meta: keysText('tasks'), run: () => openTasksPage() },
     ];
     for (const host of wakeableMachines()) {
         list.push({ key: 'a:wake:' + host, section: 'palette.actions', icon: 'restart', label: t('palette.wake', { machine: upper(host) }), run: () => wake(host) });
@@ -294,7 +297,7 @@ export function setupPalette() {
 function dialogOpen() {
     // the column next to the chat (Chat menu) is no dialog while it is docked
     const docked = new Map([[el.files, 'files-docked'], [el.todos, 'todos-docked'], [el.changes, 'changes-docked'], [el.explain, 'explain-docked'],
-        [el.terminal, 'terminal-docked'], [el.chats, 'chats-docked'], [el.vaultSide, 'vault-docked']]);
+        [el.terminal, 'terminal-docked'], [el.browser, 'browser-docked'], [el.chats, 'chats-docked'], [el.vaultSide, 'vault-docked'], [el.knowledge, 'knowledge-docked']]);
     return [...document.querySelectorAll('.overlay')].some((o) => !(/** @type {HTMLElement} */ (o).hidden) && o !== el.settings && o !== el.info && o !== el.palette && o !== el.shortcuts
         && !(docked.has(/** @type {HTMLElement} */ (o)) && el.app.classList.contains(docked.get(/** @type {HTMLElement} */ (o))))
         // the bot's settings on its page are part of the page, not a dialog
@@ -367,6 +370,7 @@ export function runCommand(command) {
         case 'readAloud': return readLast(p);
         case 'autoRead': setAutoRead(!autoReadOn()); return true;
         case 'status': openMachinesPage(); return true;
+        case 'tasks': openTasksPage(); return true;
         case 'notices': openNoticesPage(); return true;
         case 'newChat': {
             const b = p.chatId && !isGroup(p.chatId) && !isPerson(p.chatId) ? bot(p.chatId) : null;
@@ -378,6 +382,11 @@ export function runCommand(command) {
             if (!p.chatId || !bot(p.chatId) || !terminalAllowed()) return false;
             if (terminalOpenFor(p.chatId)) closeTerminal();
             else openTerminal(p.chatId);
+            return true;
+        case 'knowledge':
+            if (!p.chatId || !bot(p.chatId)) return false;
+            if (knowledgeOpenFor(p.chatId)) closeKnowledge();
+            else openKnowledge(p.chatId);
             return true;
         case 'sidebar':
             if (!toggleSidebar()) return false;

@@ -269,22 +269,32 @@ export type PullOutcome =
     | { error: string };
 
 /**
- * Fetch the branch's upstream and fast-forward to it, but only when that is safe: no uncommitted changes to tracked
- * files and no local commits of its own. Never merges, rebases or resets; whatever needs a decision is reported.
- * Untracked files stay; if one would be overwritten, git refuses and that comes back as error.
+ * Fetch the branch's upstream and fast-forward to it, but only when that is safe: no local commits of its own, and no
+ * uncommitted change (or untracked file) on a path the incoming commits touch. Changes to other files stay as they are
+ * and the pull goes through (wish of the user, 2026-12-07: a folder with open work otherwise never got pulled). Checked
+ * here and not read from git's refusal, whose text depends on its language. Never merges, rebases or resets; whatever
+ * needs a decision is reported. `fetchMs`: how long the fetch may take (short before a bot's turn).
  */
-export async function fastForward(root: string): Promise<PullOutcome> {
+export async function fastForward(root: string, fetchMs = 120000): Promise<PullOutcome> {
     // Nobody can answer a prompt of git or the credential manager here
     const env = { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' };
     try {
         const upstream = await git(root, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}']).then((o) => o.trim(), () => '');
         if (!upstream) return { skipped: 'no_upstream', behind: 0 };
         // without arguments git fetches the remote the branch tracks
-        await git(root, ['fetch', '--quiet', '--no-tags'], 120000, env);
-        const state = parseStatus(await git(root, ['-c', 'core.quotepath=false', 'status', '--porcelain=v1', '--branch', '-z', '--untracked-files=no']), 1);
+        await git(root, ['fetch', '--quiet', '--no-tags'], fetchMs, env);
+        const state = parseStatus(await git(root, ['-c', 'core.quotepath=false', 'status', '--porcelain=v1', '--branch', '-z', '--untracked-files=no']), Infinity);
         if (!state.behind) return { pulled: 0 };
         if (state.ahead) return { skipped: 'diverged', behind: state.behind };
-        if (state.files.length) return { skipped: 'local_changes', behind: state.behind };
+        if (state.files.some((f) => /U|AA|DD/.test(f.status))) return { skipped: 'local_changes', behind: state.behind };
+        const top = (await git(root, ['rev-parse', '--show-toplevel'])).trim();
+        const incoming = (await git(root, ['-c', 'core.quotepath=false', 'diff', '--name-status', '--no-renames', '-z', 'HEAD', '@{u}'])).split('\0');
+        const mine = new Set(state.files.map((f) => f.path));
+        for (let i = 0; i + 1 < incoming.length; i += 2) {
+            const [kind, file] = [incoming[i], incoming[i + 1]];
+            // an untracked file where upstream adds one: git would refuse to overwrite it
+            if (mine.has(file) || (kind === 'A' && fs.existsSync(path.join(top, file)))) return { skipped: 'local_changes', behind: state.behind };
+        }
         await git(root, ['merge', '--ff-only', '--quiet', '@{u}'], 60000, env);
         return { pulled: state.behind };
     } catch (e) {

@@ -115,6 +115,8 @@ export class RpcProcess {
 
 /** Error message including `data.message` if the process says more there (ACP: "Authentication required …"). */
 function errorText(e: { message: string; data?: unknown }): string {
-    const detail = (e.data as { message?: unknown } | undefined)?.message;
+    // Hermes: { message: 'Internal error', data: { details: 'No LLM provider configured. …' } }
+    const data = e.data as { message?: unknown; details?: unknown } | undefined;
+    const detail = typeof data?.message === 'string' && data.message ? data.message : data?.details;
     return typeof detail === 'string' && detail && detail !== e.message ? detail : e.message;
 }

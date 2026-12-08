@@ -6,11 +6,12 @@ import { t, tn } from './i18n.js';
 import { el, loadedAccount, node, relayScope, state, storage, toast } from './core.js';
 import { bot, clockTime, fillAvatar, send, upper } from './e2e.js';
 import { openChat } from './chat.js';
-import { openMissionsPage } from './menus.js';
+import { closeGitPage, openMissionsPage } from './menus.js';
 import { confirmDialog } from './dialogs.js';
 import { lineChart, shortNumber } from './chart.js';
 import { entryMissions, renderVault } from './vault.js';
-import { REGISTRATION_FIELDS, registrationLabel } from './settings.js';
+import { REGISTRATION_FIELDS, openSettings, registrationLabel } from './settings.js';
+import { refreshTeamMap } from './team-map.js';
 
 /** @typedef {{ kind: 'list' } | { kind: 'detail', id: string } | { kind: 'builder' }} View */
 
@@ -97,7 +98,9 @@ function bar(label, share, value) {
 }
 function avatarOf(id, cls = 'avatar mini') {
     const a = node('div', cls);
-    fillAvatar(a, bot(id) || { name: id }, id);
+    // 'user': the person themselves, with their own picture like a bot's
+    const me = id === 'user' ? { name: state.account?.name || who(id), avatar: state.account?.avatar } : null;
+    fillAvatar(a, me || bot(id) || { name: id }, id);
     a.title = who(id);
     return a;
 }
@@ -107,6 +110,7 @@ function avatarOf(id, cls = 'avatar mini') {
 export function receiveMissions(list) {
     state.missions = list || [];
     renderMissionsBadge();
+    refreshTeamMap();
     // the vault's list names the missions of each entry
     if (!el.settings.hidden) renderVault();
     if (el.missionsPage.hidden) return;
@@ -169,12 +173,20 @@ export function renderMissionsBadge() {
     el.tabMissionsBadge.hidden = !n;
     el.tabMissionsBadge.textContent = n ? String(n) : '';
     el.tabMissionsBadge.title = n ? tn('missions.approvalsOpen', n) : '';
+    // the entry at the top of the settings: the same number, and how many missions run
+    el.settingsMissionsBadge.hidden = !n;
+    el.settingsMissionsBadge.textContent = el.tabMissionsBadge.textContent;
+    el.settingsMissionsBadge.title = el.tabMissionsBadge.title;
+    const running = (state.missions || []).filter((m) => !OVER.includes(m.status)).length;
+    el.settingsMissionsSum.textContent = running ? tn('missions.running', running) : t('missions.noneRunning');
 }
 
 /** A bot's state changed: the team on the open mission shows what it does now (the builder keeps what is typed). */
 export function refreshMissionsPage() {
     if (!el.missionsPage.hidden && view.kind !== 'builder' && !typing()) renderMissionsPage();
 }
+// the own picture changed: the tasks the person created show it
+document.addEventListener('own-picture', () => refreshMissionsPage());
 
 /** Someone types on the page (a task, a note to an approval): drawing it anew would take that away. */
 function typing() {
@@ -195,7 +207,7 @@ function askDetail(id) {
 let resuming = false;
 
 /**
- * The tab "Missions": back where the user left it. An unsaved mission lives only in the builder, so going back to the
+ * Mission Control from its entry in the settings: back where the user left it. An unsaved mission lives only in the builder, so going back to the
  * overview here would hide it (and a proposal that arrived meanwhile); a mission gone meanwhile falls back to the list.
  */
 export function showMissionList() {
@@ -225,7 +237,7 @@ export function openMission(id) {
 }
 
 /**
- * From an alert or a push of a mission's approval: the tab "Missions" with that mission, scrolled to the approval (to
+ * From an alert or a push of a mission's approval: Mission Control with that mission, scrolled to the approval (to
  * the block of approvals when it was answered meanwhile).
  */
 export function openMissionApproval(id, approvalId) {
@@ -262,7 +274,13 @@ function openBuilder() {
 
 /** "Back" in the page's header: from a mission or the builder to the overview; false = leave the page. */
 export function missionsBack() {
-    if (el.gitPage.hidden || el.gitPage.dataset.page !== 'missions' || view.kind === 'list') return false;
+    if (el.gitPage.hidden || el.gitPage.dataset.page !== 'missions') return false;
+    // the overview came from the settings: back there
+    if (view.kind === 'list') {
+        closeGitPage();
+        openSettings();
+        return true;
+    }
     flushBuilder();
     flushBuilder = () => undefined;
     view = { kind: 'list' };

@@ -1,15 +1,16 @@
 /* OpenFolk web app: open a chat in a pane, header, status line. */
 import { renderTodoBar, renderTodoButton } from './todos.js';
 import { missionsBack } from './missions.js';
+import { marketBack } from './market.js';
 import { t } from './i18n.js';
 import { $, el, node, state, closest, TAB_ORDER_KEY, storage } from './core.js';
-import { activePane, closeSettings, layoutPanes, paneFor, panes, savePanes, setActivePane } from './panes.js';
-import { bot, conversationTitle, fillAvatar, group, isConversation, isGroup, isPerson, modelOf, modelsOfChat, person, responsibleMachine, send, senderName, upper, clockTime } from './e2e.js';
+import { activePane, closeSettings, layoutPanes, paneFor, paneOf, panes, savePanes, setActivePane } from './panes.js';
+import { askHistory, bot, conversationTitle, fillAvatar, group, isConversation, isGroup, isPerson, modelOf, modelsOfChat, person, responsibleMachine, send, senderName, upper, clockTime } from './e2e.js';
 import { backgroundOf, backgroundText, chatStatus, closeChatSearch, latest, renderChatList, revealInList } from './list.js';
 import { renderMembers } from './machines.js';
 import { closeMention, isUnread, markSeen, renderHistory, renderReadDots, renderPinned, setReply } from './chat-features.js';
 import { rec, renderUploads, stopRecording } from './voice.js';
-import { closeGitPage, fillContextRing, gitPageFromChat, machineHosts, modelDisplay, renderInfoChat, gitCountOf, gitCountLabel } from './menus.js';
+import { chooseMachine, closeGitPage, fillContextRing, gitPageFromChat, machineHosts, modelDisplay, renderInfoChat, gitCountOf, gitCountLabel } from './menus.js';
 import { allChats, conversationsOf, isBlocked } from './connection.js';
 import { composerButtons, draftOf, loadDraft, saveDraft } from './queue.js';
 import { hasPending } from './outbox.js';
@@ -77,7 +78,7 @@ export function openChat(id, jumpTo, searchWord, target) {
     if (state.history[id]) renderHistory(p, []);
     markSeen(id);
     loadingBar(p, true);
-    send(jumpTo ? { type: 'history', chatId: id, limit: 5000 } : { type: 'history', chatId: id });
+    askHistory(id, jumpTo ? 5000 : undefined);
     layoutPanes();
     savePanes();
     paneActivated();
@@ -232,6 +233,11 @@ function dropIfEmpty(id) {
     if (!machine || !Array.isArray(state.history[id]) || state.history[id].length || state.lastTs[id]) return;
     if (draftOf(id).trim() || hasPending(id) || chatStatus(id).state !== 'idle' || backgroundOf(id).length) return;
     send({ type: 'conversation_delete', chatId: id }, machine);
+    // made here a moment ago: it goes from the tabs at once, not only with the machine's next bot list
+    if (newPending.delete(id)) {
+        const own = id.split('~')[1];
+        b.conversations = (b.conversations || []).filter((c) => c.id !== own);
+    }
 }
 
 /**
@@ -246,11 +252,25 @@ export function setupSwipeBack() {
         // the list lies underneath, unless the git page goes back to its chat
         moving: (on) => el.app.classList.toggle('swiping', on && !gitPageFromChat()),
         close: () => {
-            if (missionsBack()) return;
+            if (missionsBack() || marketBack()) return;
             if (!el.gitPage.hidden) closeGitPage();
             else closeChat();
         },
     });
+}
+
+/**
+ * Whether the touch starts in something that scrolls sideways (the chat's tabs, a row of chips): there a swipe moves
+ * that row and does not go back (wish of the user, 2026-12-06).
+ * @param {EventTarget | null} target @param {HTMLElement} area
+ */
+function inSideScroller(target, area) {
+    for (let e = target instanceof Element ? target : null; e && e !== area; e = e.parentElement) {
+        if (e.scrollWidth <= e.clientWidth + 1) continue;
+        const x = getComputedStyle(e).overflowX;
+        if (x === 'auto' || x === 'scroll') return true;
+    }
+    return false;
 }
 
 /**
@@ -269,7 +289,7 @@ export function swipeBack(area, o) {
     };
     area.addEventListener('touchstart', (ev) => {
         g = null;
-        if (window.innerWidth > 760 || ev.touches.length !== 1 || !o.allowed(ev)) return;
+        if (window.innerWidth > 760 || ev.touches.length !== 1 || !o.allowed(ev) || inSideScroller(ev.target, area)) return;
         const touch = ev.touches[0];
         g = { x: touch.clientX, y: touch.clientY, dx: 0, trail: [], horizontal: null, m: moved() };
     }, { passive: true });
@@ -316,40 +336,78 @@ export function swipeBack(area, o) {
  * one. Only for a bot with conversations; a dot for something running or unread in a tab that is not open.
  * @param {import('./panes.js').Pane} p
  */
-/** A new conversation asked of the machine: its tab shows at once, until conversation_created opens it. */
-const creating = { botId: '', known: /** @type {string[]} */ ([]), timer: /** @type {any} */ (null) };
+/**
+ * New chats made here and not yet in a bot list from their machine: chat id → { conv, until }. The app picks the id
+ * and opens the chat at once (wish of the user, 2026-12-06: no waiting on the machine; the session starts with the
+ * first message anyway); a bot list sent before the machine made it would otherwise close it again.
+ */
+const newPending = new Map();
+/** Ids chosen here, until the machine's conversation_created confirms them. */
+const madeHere = new Set();
+const NEW_PENDING_MS = 20_000;
 
-/** Starts a new conversation with the bot: the tab "New conversation …" right away, the machine makes it. */
-export function startConversation(b) {
-    if (!b) return;
-    send({ type: 'conversation_new', botId: b.id }, responsibleMachine(b) || undefined);
-    creating.botId = b.id;
-    creating.known = conversationsOf(b);
-    clearTimeout(creating.timer);
-    // a machine that does not answer: the waiting tab goes again
-    creating.timer = setTimeout(conversationCreated, 15000);
-    for (const p of panes) if (p.chatId && bot(p.chatId)?.id === b.id) renderConversationTabs(p);
+function newConversationId(b) {
+    const taken = new Set((b.conversations || []).map((c) => c.id));
+    let id = '';
+    while (!id || taken.has(id)) id = [...crypto.getRandomValues(new Uint8Array(4))].map((x) => x.toString(16).padStart(2, '0')).join('');
+    return id;
 }
 
-/** The machine made it (or never answered): no waiting tab any more. */
-export function conversationCreated() {
-    const botId = creating.botId;
-    creating.botId = '';
-    clearTimeout(creating.timer);
-    for (const p of panes) if (botId && p.chatId && bot(p.chatId)?.id === botId) renderConversationTabs(p);
+/** Starts a new conversation with the bot: it opens right away, its machine makes it under the same id. */
+export function startConversation(b) {
+    if (!b || !responsibleMachine(b)) return;
+    const id = newConversationId(b);
+    const conv = { id, title: '', createdAt: new Date().toISOString() };
+    b.conversations = [...(b.conversations || []), conv];
+    const chatId = `${b.id}~${id}`;
+    newPending.set(chatId, { conv, until: Date.now() + NEW_PENDING_MS });
+    madeHere.add(chatId);
+    send({ type: 'conversation_new', botId: b.id, id }, responsibleMachine(b) || undefined);
+    // nothing to fetch: a new chat is empty
+    state.history[chatId] = [];
+    openChat(chatId);
+    loadingBar(activePane(), false);
+}
+
+/** connection.js: a bot list from a machine keeps the chats made here until a list carries them. */
+export function keepNewChats(bots) {
+    const now = Date.now();
+    for (const [chatId, p] of newPending) {
+        const [botId, id] = chatId.split('~');
+        const b = bots.find((x) => x.id === botId);
+        if (!b || now > p.until) { newPending.delete(chatId); continue; }
+        if ((b.conversations || []).some((c) => c.id === id)) { newPending.delete(chatId); continue; }
+        b.conversations = [...(b.conversations || []), p.conv];
+    }
 }
 
 /**
- * The bot list came: a chat of the bot being asked for that was not there before is the new one. It opens at once in
- * place of the waiting tab; conversation_created, which the machine sends after sharing it with the other machines,
- * would otherwise leave both tabs side by side until it comes (wish of the user, 2026-12-01).
+ * The machine's answer to conversation_new; true when it made the chat under the id chosen here (already open). An
+ * older backend ignores that id and makes its own: the chat opened here then gives way to the one the machine made.
  */
-export function openCreatedChat() {
-    const b = creating.botId ? bot(creating.botId) : null;
-    const made = b ? conversationsOf(b).find((cid) => !creating.known.includes(cid)) : null;
-    if (!made) return;
-    conversationCreated();
-    openChat(made);
+export function conversationCreated(chatId) {
+    if (madeHere.has(chatId)) {
+        madeHere.delete(chatId);
+        newPending.delete(chatId);
+        return true;
+    }
+    const [botId] = chatId.split('~');
+    for (const [pendingId] of newPending) {
+        if (pendingId === chatId || !pendingId.startsWith(botId + '~')) continue;
+        newPending.delete(pendingId);
+        madeHere.delete(pendingId);
+        const b = bot(botId);
+        const [, id] = pendingId.split('~');
+        if (b) b.conversations = (b.conversations || []).filter((c) => c.id !== id);
+        // its machine never knew it: nothing to delete there when the pane leaves it
+        delete state.history[pendingId];
+        const p = paneFor(pendingId);
+        if (p && allChats().includes(chatId)) {
+            openChat(chatId, undefined, undefined, p);
+            return true;
+        }
+    }
+    return false;
 }
 
 /**
@@ -395,11 +453,13 @@ function loadTabOrder() {
 
 /**
  * The order of a bot's further chats in its tabs: the one the user dragged them into on this device (wish of the user,
- * 2026-12-01), chats that came later behind them; never dragged, the order of the list (orderedChats).
+ * 2026-12-01), chats that came later behind them; never dragged, the order they were made in. A tab never moves by
+ * itself (wish of the user, 2026-12-05): no longer sorted by working, unread or the newest message, so a tap that reads
+ * a chat leaves its tab where it was; the list and the panel "Chats" keep that order (orderedChats).
  */
 function tabOrder(b) {
     const chosen = loadTabOrder()[b.id];
-    const auto = orderedChats(b);
+    const auto = conversationsOf(b);
     if (!Array.isArray(chosen) || !chosen.length) return auto;
     const kept = chosen.filter((cid) => auto.includes(cid));
     return [...kept, ...auto.filter((cid) => !kept.includes(cid))];
@@ -408,6 +468,19 @@ function tabOrder(b) {
 /** start.js: dragging a tab of a further chat onto another one puts it before or after that one. */
 export function setupTabDrag() {
     let dragged = '';
+    let dropped = false;
+    let from = { x: 0, y: 0 };
+    // While a button or finger is down on the tabs they are not drawn anew (a status frame would replace the pressed
+    // tab and the click would be lost, so a tab sometimes needed a second click); afterwards they catch up
+    el.panes.addEventListener('pointerdown', (ev) => {
+        const nav = ev.target instanceof Element ? ev.target.closest('[data-el=conv-tabs]') : null;
+        const p = nav ? panes.find((x) => x.el.convTabs === nav) : null;
+        if (!p) return;
+        tabPress.pane = p;
+        clearTimeout(tabPress.timer);
+        tabPress.timer = window.setTimeout(releaseTabs, 3000);
+    }, true);
+    for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, () => { if (tabPress.pane) setTimeout(releaseTabs, 0); });
     const target = (ev) => /** @type {HTMLElement | null} */ (ev.target instanceof Element ? ev.target.closest('.conv-tab[data-chat]') : null);
     const after = (ev, k) => { const r = k.getBoundingClientRect(); return ev.clientX > r.left + r.width / 2; };
     const clear = () => { for (const k of document.querySelectorAll('.conv-tab.drop-before, .conv-tab.drop-after')) k.classList.remove('drop-before', 'drop-after'); };
@@ -415,6 +488,8 @@ export function setupTabDrag() {
         const k = target(ev);
         if (!k || !k.draggable) return;
         dragged = k.dataset.chat || '';
+        dropped = false;
+        from = { x: ev.clientX, y: ev.clientY };
         ev.dataTransfer?.setData(TAB_DRAG, dragged);
         if (ev.dataTransfer) ev.dataTransfer.effectAllowed = 'move';
     });
@@ -431,28 +506,107 @@ export function setupTabDrag() {
         const b = dragged ? bot(dragged) : null;
         if (!k || !b || !k.classList.contains('drop-before') && !k.classList.contains('drop-after')) { clear(); return; }
         ev.preventDefault();
-        const order = tabOrder(b).filter((cid) => cid !== dragged);
-        const at = order.indexOf(k.dataset.chat || '') + (k.classList.contains('drop-after') ? 1 : 0);
-        order.splice(at, 0, dragged);
-        const all = loadTabOrder();
-        all[b.id] = order;
-        storage.set(TAB_ORDER_KEY, JSON.stringify(all));
+        dropped = true;
         clear();
-        for (const p of panes) if (p.chatId && bot(p.chatId)?.id === b.id) renderConversationTabs(p);
+        placeTab(b, dragged, k.dataset.chat || '', k.classList.contains('drop-after'));
     });
-    el.panes.addEventListener('dragend', () => { dragged = ''; clear(); });
+    el.panes.addEventListener('dragend', (ev) => {
+        // a click with a slightly moving mouse starts a drag and the browser drops the click: a drag that went nowhere
+        // and hardly moved counts as the click on the tab
+        const chatId = dragged;
+        const p = paneOf(ev);
+        if (!dropped && chatId && p && chatId !== p.chatId && Math.hypot(ev.clientX - from.x, ev.clientY - from.y) < 16) openChat(chatId, undefined, undefined, p);
+        dragged = '';
+        clear();
+    });
 }
 
-/** Whether a new chat of this bot was asked for and is not made yet. */
-export const creatingChat = (b) => Boolean(b) && creating.botId === b.id;
+/** Puts the tab of `dragged` before or after the one of `onto` and keeps that order on this device. */
+function placeTab(b, dragged, onto, behind) {
+    const order = tabOrder(b).filter((cid) => cid !== dragged);
+    const at = order.indexOf(onto) + (behind ? 1 : 0);
+    order.splice(at, 0, dragged);
+    const all = loadTabOrder();
+    all[b.id] = order;
+    storage.set(TAB_ORDER_KEY, JSON.stringify(all));
+    for (const p of panes) if (p.chatId && bot(p.chatId)?.id === b.id) renderConversationTabs(p);
+}
+
+/**
+ * A finger (phone, tablet; wish of the user, 2026-12-05): a long press on a tab of a further chat that then moves drags
+ * it, lifting it where it stopped opens the menu as before (start.js). Same marks and order as with the mouse; near the
+ * edge of the strip the tabs scroll along.
+ */
+const touchDrag = { pane: /** @type {any} */ (null), chat: '', onto: '', behind: false };
+
+/** start.js: begins dragging a held tab; false for the main chat's tab, which stays first. */
+export function startTouchDrag(p, chatId) {
+    const b = bot(chatId);
+    if (!b || chatId === b.id) return false;
+    const k = p.el.convTabs.querySelector(`.conv-tab[data-chat="${CSS.escape(chatId)}"]`);
+    if (!k) return false;
+    Object.assign(touchDrag, { pane: p, chat: chatId, onto: '', behind: false });
+    // the strip is not drawn anew while the finger is on it (tabPress), however long the drag takes
+    clearTimeout(tabPress.timer);
+    tabPress.pane = p;
+    k.classList.add('dragging');
+    return true;
+}
+
+export function moveTouchDrag(x) {
+    const p = touchDrag.pane;
+    if (!p) return;
+    const nav = p.el.convTabs;
+    const box = nav.getBoundingClientRect();
+    if (x < box.left + 32) nav.scrollLeft -= 12;
+    else if (x > box.right - 32) nav.scrollLeft += 12;
+    for (const k of nav.querySelectorAll('.drop-before, .drop-after')) k.classList.remove('drop-before', 'drop-after');
+    touchDrag.onto = '';
+    const hit = document.elementFromPoint(Math.min(Math.max(x, box.left + 1), box.right - 1), box.top + box.height / 2);
+    const k = /** @type {HTMLElement | null} */ (hit instanceof Element ? hit.closest('.conv-tab[data-chat]') : null);
+    const b = bot(touchDrag.chat);
+    if (!k || !b || !nav.contains(k) || k.dataset.chat === touchDrag.chat || k.dataset.chat === b.id) return;
+    const r = k.getBoundingClientRect();
+    touchDrag.onto = k.dataset.chat || '';
+    touchDrag.behind = x > r.left + r.width / 2;
+    k.classList.add(touchDrag.behind ? 'drop-after' : 'drop-before');
+}
+
+/** start.js: the finger lifted (or the touch was cancelled): the tab goes where it was marked. */
+export function endTouchDrag() {
+    const p = touchDrag.pane;
+    if (!p) return;
+    const { chat, onto, behind } = touchDrag;
+    touchDrag.pane = null;
+    for (const k of p.el.convTabs.querySelectorAll('.drop-before, .drop-after, .dragging')) k.classList.remove('drop-before', 'drop-after', 'dragging');
+    tabPress.pane = null;
+    tabPress.pending = false;
+    const b = bot(chat);
+    if (b && onto) placeTab(b, chat, onto, behind);
+    else renderConversationTabs(p);
+}
+
+/** The pane whose tabs are pressed right now, and whether they wait to be drawn anew. */
+const tabPress = { pane: /** @type {any} */ (null), pending: false, timer: 0 };
+
+function releaseTabs() {
+    if (touchDrag.pane) return;
+    const p = tabPress.pane;
+    clearTimeout(tabPress.timer);
+    tabPress.pane = null;
+    if (tabPress.pending && p) {
+        tabPress.pending = false;
+        renderConversationTabs(p);
+    }
+}
 
 export function renderConversationTabs(p) {
     chatsChanged();
     // a tab's name being edited in place (desktop, start.js) keeps its field until Enter, Escape or leaving it
     if (p.el.convTabs.contains(document.activeElement) && document.activeElement?.tagName === 'INPUT') return;
+    if (tabPress.pane === p) { tabPress.pending = true; return; }
     const id = p.chatId;
     const b = id && !isGroup(id) && !isPerson(id) ? bot(id) : null;
-    const waiting = Boolean(b) && creating.botId === b.id;
     // a bot's chat always has its tabs, the main chat alone too: "+" for a new one is always in sight (wish of the user,
     // 2026-11-30); groups and people have none
     p.el.convTabs.hidden = !b;
@@ -461,7 +615,7 @@ export function renderConversationTabs(p) {
         return;
     }
     const tabs = [b.id, ...tabOrder(b)].map((cid) => {
-        const on = cid === id && !waiting;
+        const on = cid === id;
         // the name in an element of its own: the tab has a fixed width, a long name is cut there
         const k = node('button', 'conv-tab' + (on ? ' on' : ''));
         k.appendChild(node('span', 'conv-label', cid === b.id ? t('chat.tabMain') : conversationTitle(cid)));
@@ -496,26 +650,23 @@ export function renderConversationTabs(p) {
         if (tools.firstChild) k.appendChild(tools);
         return k;
     });
-    // asked for, not made yet: a tab of its own right away, marked as the open one
-    if (waiting) {
-        const k = node('button', 'conv-tab on pending');
-        k.appendChild(node('span', 'conv-label', t('conversation.creating')));
-        k.type = 'button';
-        k.disabled = true;
-        k.setAttribute('role', 'tab');
-        k.setAttribute('aria-selected', 'true');
-        tabs.push(k);
-    }
     const add = node('button', 'conv-tab conv-new', '+');
     add.type = 'button';
     add.title = t('conversation.new');
     add.setAttribute('aria-label', add.title);
-    add.disabled = !responsibleMachine(b) || waiting;
+    add.disabled = !responsibleMachine(b);
     add.dataset.new = b.id;
     p.el.convTabs.setAttribute('role', 'tablist');
+    // Drawn anew (a status frame, often): the row keeps where the user scrolled it; it only brings the open tab into
+    // sight when another one opened (wish of the user, 2026-12-04: on the phone it kept jumping back to the first)
+    const left = p.el.convTabs.scrollLeft;
+    const shownBefore = p.el.convTabs.dataset.open;
     p.el.convTabs.replaceChildren(...tabs, add);
+    p.el.convTabs.scrollLeft = left;
+    const openNow = id || '';
+    p.el.convTabs.dataset.open = openNow;
     const on = /** @type {HTMLElement | null} */ (p.el.convTabs.querySelector('.on'));
-    if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    if (on && shownBefore !== openNow) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
 /** What a bot did last in a chat, kept for the line under its name once it is done (wish of the user, 2026-12-01). */
@@ -589,6 +740,7 @@ export function renderChatHeader(p) {
     p.el.btnStop.hidden = st !== 'thinking' && st !== 'waiting';
     setPlaceholder(p, g ? t('composer.placeholderGroup') : t('composer.placeholder'));
     renderSleepHint(p);
+    renderHereHint(p);
     updateSendAllowed();
     renderWorking();
 }
@@ -609,6 +761,7 @@ function renderPersonHeader(p) {
     p.el.btnStopTasks.hidden = true;
     setPlaceholder(p, t(isBlocked(p.chatId) ? 'people.blockedPlaceholder' : 'people.placeholder', { name: who.name }));
     renderSleepHint(p);
+    renderHereHint(p);
     updateSendAllowed();
 }
 
@@ -661,6 +814,49 @@ function renderSleepHint(p) {
     p.el.sleepWake.hidden = !!waking || host === '?' || !configured;
     p.el.sleepWake.textContent = t('sleep.wake', { machine: upper(host) });
     p.el.sleepWake.dataset.host = host;
+}
+
+/** The names the desktop app's computer may have (platform.js desktopMachineNames, set by start.js); [] elsewhere. */
+let hereNames = /** @type {string[]} */ ([]);
+export function setHereNames(/** @type {string[]} */ names) { hereNames = names; }
+
+/** The awake machine the desktop app runs on, as the relay knows it; null in the browser, the mobile apps and on a computer without a backend. */
+export function hereMachine() {
+    return hereNames.find((n) => state.online.includes(n)) || null;
+}
+
+const hereOffKey = (botId, host) => `openfolk-here-off:${botId}:${host}`;
+
+/**
+ * The bot works on another machine than the one the desktop app runs on: a hint with "Move to <here>" and "Do not ask
+ * again" (per bot and machine). Only a hint, never a move by itself: two open apps on two machines would pass a bot
+ * back and forth, and a move takes the sessions along.
+ * @param {Pane} p
+ */
+function renderHereHint(p) {
+    const b = bot(p.chatId);
+    const here = b ? hereMachine() : null;
+    const current = b ? b.machine || responsibleMachine(b) : null;
+    const show = !!here && !!current && current !== here && !storage.get(hereOffKey(b.id, here));
+    p.el.hereHint.hidden = !show;
+    if (!show) return;
+    p.el.hereText.textContent = t('here.text', { here: upper(here), name: b.name, machine: upper(current) });
+    p.el.hereMove.textContent = t('here.move', { machine: upper(here) });
+}
+
+/** "Move here" of the hint: as the machine switch in the composer does. @param {Pane} p */
+export function hereMove(p) {
+    const b = bot(p.chatId);
+    const here = hereMachine();
+    if (b && here) chooseMachine(b, here);
+}
+
+/** "Do not ask again" of the hint, for this bot on this machine. @param {Pane} p */
+export function hereOff(p) {
+    const b = bot(p.chatId);
+    const here = hereMachine();
+    if (b && here) storage.set(hereOffKey(b.id, here), '1');
+    renderHereHint(p);
 }
 
 /** Send buttons of all panes: only with a connection and an awake machine for the chat. */

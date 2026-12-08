@@ -18,12 +18,13 @@ const { BotManager } = await import('./agent.ts');
 const { RelayClient } = await import('./relay-client.ts');
 const { Accounts } = await import('./accounts.ts');
 const { stopDeviceLogins } = await import('./engine-login.ts');
+const { stopAllBrowsers } = await import('./bot-browser.ts');
 const { transcriber } = await import('./voice.ts');
-const { config, movedToSettings } = await import('./config.ts');
+const { config, embeddedRelay, movedToSettings, pinMachineName } = await import('./config.ts');
 const { setupE2eKey } = await import('./e2e.ts');
 const { accountIds, DEFAULT_ACCOUNT, inAccount, secureDataDir } = await import('./store.ts');
 const { watchRestart } = await import('./restart.ts');
-const { migrateFolderKnowledge, migrateNotes } = await import('./knowledge.ts');
+const { allKnowledgeFolder, migrateFolderKnowledge, migrateNotes, moveAllKnowledge } = await import('./knowledge.ts');
 const { machineSummary } = await import('./machine-config.ts');
 const { applyGitPush, startWithoutEngines } = await import('./machine-settings.ts');
 const { relayPush } = await import('./push.ts');
@@ -35,7 +36,10 @@ for (const account of accountIds()) {
     const notes = inAccount(account, migrateNotes);
     if (notes) console.log(`knowledge: notes of ${notes} bots of account ${account} taken over into the knowledge folder`);
     const moved = inAccount(account, migrateFolderKnowledge);
-    if (moved) console.log(`knowledge: ${moved} facts of account ${account} moved into their working folders (.openfolk/knowledge)`);
+    if (moved) console.log(`knowledge: ${moved} facts of account ${account} moved into their working folders (knowledge/)`);
+    // facts of all bots that reached the data folder while the knowledge folder was set (an older backend, a sync before it)
+    const all = inAccount(account, () => (allKnowledgeFolder() ? moveAllKnowledge('', allKnowledgeFolder()) : 0));
+    if (all) console.log(`knowledge: ${all} facts of all bots of account ${account} moved into ${allKnowledgeFolder()}/knowledge`);
 }
 
 secureDataDir();
@@ -52,6 +56,12 @@ if (newDataDir) {
     const { startWithOwnBotFolder } = await import('./folders.ts');
     const own = startWithOwnBotFolder();
     if (own) console.log(`setup: bots without a folder of their own get one in ${own} (Settings, machine, "Default folder for new bots")`);
+}
+// Bots for the repos ticked in the desktop app's setup (step 4), once
+{
+    const { takeSetupBots } = await import('./setup-bots.ts');
+    const made = takeSetupBots();
+    if (made.length) console.log(`setup: ${made.length} bots for the repos of the setup: ${made.join(', ')}`);
 }
 // The git token of the machine settings, before the first session starts
 applyGitPush();
@@ -73,7 +83,8 @@ const firstStart = e2e === 'generated';
 
 // Without RELAY_URL the relay runs in this process, on 127.0.0.1 only: the whole setup is `npm start`
 let embedded: { close(): Promise<void> } | null = null;
-if (config.relay.mode === 'embedded') {
+/** Starts the embedded relay on `port`; throws with what the user reads. */
+async function startEmbedded(port: number): Promise<void> {
     const { agentToken, clientToken } = await import('./tokens.ts');
     const { dataPath } = await import('./store.ts');
     let startRelay: typeof import('../../relay/src/relay.ts').startRelay;
@@ -81,34 +92,51 @@ if (config.relay.mode === 'embedded') {
         ({ startRelay } = await import('../../relay/src/relay.ts'));
     } catch (e) {
         // The backend image has no relay/: there RELAY_URL is required
-        console.error(`RELAY_URL is not set and this installation has no relay (${(e as Error).message}). Set RELAY_URL in the .env.`);
-        process.exit(1);
+        throw new Error(`RELAY_URL is not set and this installation has no relay (${(e as Error).message}). Set RELAY_URL in the .env.`, { cause: e });
     }
     try {
         embedded = await startRelay({
-            port: config.relay.port, host: process.env.RELAY_LISTEN?.trim() || '127.0.0.1',
+            port, host: process.env.RELAY_LISTEN?.trim() || '127.0.0.1',
             clientToken: clientToken(), agentToken: agentToken(), dataDir: dataPath('relay'), totpSecret: process.env.TOTP_SECRET ?? '',
             log: (text) => console.log(`${new Date().toLocaleTimeString('en-GB')} relay: ${text}`),
         });
     } catch (e) {
         const inUse = (e as NodeJS.ErrnoException).code === 'EADDRINUSE';
-        console.error(inUse ? `Port ${config.relay.port} is taken: another relay or backend runs here. Set RELAY_PORT, or RELAY_URL to use that relay.`
-            : `The embedded relay did not start: ${(e as Error).message}`);
+        throw new Error(inUse ? `Port ${port} is taken: another relay or backend runs here. Set RELAY_PORT, or RELAY_URL to use that relay.`
+            : `The embedded relay did not start: ${(e as Error).message}`, { cause: e });
+    }
+}
+if (config.relay.mode === 'embedded') {
+    try {
+        await startEmbedded(config.relay.port);
+    } catch (e) {
+        console.error((e as Error).message);
         process.exit(1);
     }
     console.log(t('setup.embedded', { url: `http://127.0.0.1:${config.relay.port}` }));
 }
 
 const relay = new RelayClient();
-// Claimed from the app (relay-switch.ts): connect there, the embedded relay is done
-const { onRelaySwitch } = await import('./relay-switch.ts');
+// Claimed from the app (relay-switch.ts): connect there, the embedded relay is done. '' = back to the embedded one,
+// which leaveRelay has started already.
+const { onEmbeddedStart, onRelaySwitch } = await import('./relay-switch.ts');
 onRelaySwitch((relayUrl) => {
-    process.env.RELAY_URL = relayUrl;
-    config.relay = { mode: 'remote', url: relayUrl, port: 0 };
+    if (relayUrl) {
+        process.env.RELAY_URL = relayUrl;
+        config.relay = { mode: 'remote', url: relayUrl, port: 0 };
+    } else {
+        delete process.env.RELAY_URL;
+        config.relay = embeddedRelay();
+    }
     relay.reconnect();
-    void embedded?.close();
-    embedded = null;
-    console.log(`relay: now ${relayUrl}`);
+    if (relayUrl) {
+        void embedded?.close();
+        embedded = null;
+    }
+    console.log(`relay: now ${config.relay.url}`);
+});
+onEmbeddedStart(async () => {
+    if (!embedded) await startEmbedded(embeddedRelay().port);
 });
 // The main account's first device from the sign-in page, with the code in this log (containers only, first-device.ts)
 const { answerFirstDevice, deviceSeen, firstDeviceCode, firstDeviceSource } = await import('./first-device.ts');
@@ -151,7 +179,7 @@ async function announcePairing(): Promise<void> {
 }
 // One BotManager per account, each created and started in its account (accounts.ts)
 const accounts = new Accounts((account) => new BotManager(
-    (frame, cid) => relay.send(frame, cid, account), (data, to) => relay.peer(data, to, account), (schedule) => relay.wakeSchedule(schedule, account)));
+    (frame, cid) => relay.send(frame, cid, account), (data, to, bulk) => relay.peer(data, to, account, bulk), (schedule) => relay.wakeSchedule(schedule, account), (hooks) => relay.hooks(hooks, account)));
 relay.setRouter(accounts);
 // Person chats and setups with accounts on other machines (person-route.ts)
 const { PersonRoute } = await import('./person-route.ts');
@@ -165,6 +193,7 @@ relayPush.send = (subscriptions, message) => relay.pushViaRelay(subscriptions, m
 
 console.log(`openfolk local on ${config.machine}: data in ${config.dataDir}, allowed folders ${config.allowedRoots.join(', ')}, `
     + `end-to-end encryption ${e2eText}, ${machineSummary(config.power)}`);
+if (pinMachineName()) console.log(`MACHINE_NAME=${config.machine} written to the .env: the relay binds this machine's token to the name`);
 const moved = movedToSettings();
 if (moved.length) console.log(t('setup.movedToSettings', { names: moved.join(', ') }));
 accounts.start();
@@ -176,6 +205,8 @@ function exit(): void {
     relay.stop();
     accounts.close();
     stopDeviceLogins();
+    // the bots' browsers close in the 500 ms below (Browser.close); one left by a crash is taken over at the next start
+    void stopAllBrowsers();
     transcriber.stop();
     void embedded?.close();
     setTimeout(() => process.exit(0), 500);

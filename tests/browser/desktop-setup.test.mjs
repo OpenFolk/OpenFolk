@@ -1,6 +1,7 @@
-// The desktop app's setup page (desktop/setup.html, setup.js), built like the web app's sign-in: the invitation link
-// first, then the QR code, the server URL with a password and "on this computer"; a question before this computer is
-// left without a backend of its own, and every text of the page in both languages of desktop/main.js.
+// The desktop app's setup page (desktop/setup.html, setup.js): step 1 connects a coding engine, step 2 is the fork (set
+// up anew, or bring OpenFolk here by invitation link, QR code or the relay's address with a password), step 3 the
+// folders; a question before this computer is left without a backend of its own, and every text of the page in both
+// languages of desktop/main.js.
 // The page runs without Electron here; a stand-in for the bridge of preload.js records what the page asks for.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -39,11 +40,14 @@ export default async function ({ check }) {
             await context.addInitScript(`
                 window.__calls = [];
                 window.openfolkDesktop = {
-                    info: async () => ({ mode: ${JSON.stringify(mode)}, url: ${JSON.stringify(mode === 'relay' ? 'https://known.example.test' : '')}, language: 'en', version: '0.0.0', texts: { setupHint: 'OpenFolk {version}', invalidAddress: 'Please enter a server URL.', setupInviteEmpty: 'Paste the link you were sent.', foldersSetupHint: 'Hint {default}', foldersDefault: 'Own folder {default}', foldersDefaultTag: 'default', foldersAdd: 'Add folder …', foldersRemove: 'Remove', foldersLastRemoved: '{default} applies.', foldersWide: '{folder} is very wide.', foldersEnvWarn: 'ALLOWED_ROOTS ({value})', setupAiBrowser: 'The browser shows it.', setupAiFailed: 'Failed: {message}', setupAiCode: 'Enter the code at {url}:', setupAiSignIn: { claude: 'Sign in to Claude', codex: 'Sign in to Codex', copilot: 'Sign in to Copilot' } } }),
+                    info: async () => ({ engine: ${JSON.stringify(answer.engine ?? 'claude')}, mode: ${JSON.stringify(mode)}, url: ${JSON.stringify(mode === 'relay' ? 'https://known.example.test' : '')}, language: 'en', version: '0.0.0', texts: { setupHint: 'OpenFolk {version}', invalidAddress: 'Please enter a server URL.', setupInviteEmpty: 'Paste the link you were sent.', foldersSetupHint: 'Hint {default}', foldersDefault: 'Own folder {default}', foldersDefaultTag: 'default', foldersAdd: 'Add another folder …', foldersChoose: 'Choose another folder …', foldersRemove: 'Remove', foldersLastRemoved: '{default} applies.', foldersWide: '{folder} is very wide.', foldersEnvWarn: 'ALLOWED_ROOTS ({value})', setupAiBrowser: 'The browser shows it.', setupAiFailed: 'Failed: {message}', setupAiCode: 'Enter the code at {url}:', setupAiSignIn: { claude: 'Sign in to Claude', codex: 'Sign in to Codex', copilot: 'Sign in to Copilot' }, setupHelpLabel: 'Explain', setupHelpMethod: 'Which way fits?', setupHelpMachine: 'Own folders under {default}.', setupOtherBackend: 'A backend runs here already.', setupWindowOnly: 'Use as window only', setupMethodDone: { qr: 'Done: your phone approved this computer. Now step 3.', password: 'Done: signed in. Now step 3.' }, setupAiDone: 'Connected. Now step 2.', setupAiReady: 'Connected before.', setupMethodHints: { local: 'Only here.', invite: 'For a link.' }, setupAiHints: { claude: 'With the plan.' } } }),
                     saveAddress: async (url, password) => { window.__calls.push(url); window.__passwords.push(password); return ${JSON.stringify(answer)}; },
-                    chooseLocal: async (list) => { window.__machine.push(['local', list]); return {}; },
+                    chooseLocal: async (list, repos) => { window.__machine.push(repos && repos.length ? ['local', list, repos] : ['local', list]); return {}; },
                     machineSetup: async (list) => { window.__machine.push(['setup', list]); return window.__machineAnswer || {}; },
                     machineDrop: async () => { window.__machine.push(['drop']); },
+                    pickFolder: async () => 'E:/Work',
+                    findRepos: async (list) => { window.__scans.push(list); return window.__repos || []; },
+                    windowOnly: async () => { window.__machine.push(['window']); return { url: 'https://known.example.test' }; },
                     joinServer: async (link) => { window.__joined.push(link); return window.__joinAnswer || {}; },
                     qrJoinStart: async (url) => { window.__qr.push(url); return {}; },
                     qrJoinStop: async () => { window.__qr.push('stop'); },
@@ -53,10 +57,9 @@ export default async function ({ check }) {
                     onAiState: (handler) => { window.__aiEvent = handler; },
                     aiKey: async (key) => { window.__ai.push(['key', key]); return window.__aiKeyAnswer || {}; },
                     aiTry: async () => { window.__ai.push('try'); return {}; },
-                    aiSkip: async () => { window.__ai.push('skip'); },
                     aiCancel: async () => { window.__ai.push('cancel'); },
                 };
-                window.__qr = []; window.__joined = []; window.__passwords = []; window.__machine = []; window.__ai = [];
+                window.__qr = []; window.__joined = []; window.__passwords = []; window.__machine = []; window.__ai = []; window.__scans = []; window.__repos = ${JSON.stringify(answer.repos ?? [])};
                 window.__aiStatus = ${JSON.stringify(answer.aiStatus ?? { ok: true, known: true, ready: false })};`);
             const page = await context.newPage();
             const errors = [];
@@ -66,17 +69,28 @@ export default async function ({ check }) {
             return { page, context, errors, calls: () => page.evaluate(() => window.__calls) };
         };
 
-        // First start: nothing chosen yet
+        // Step 1 connected (the main process keeps the engine across pages): step 2 shows, nothing chosen there yet
         let s = await open('');
         const p = s.page;
         const shown = (sel) => p.isVisible(sel);
-        const methods = await p.$$eval('#method option', (n) => n.map((x) => x.value));
-        check('setup page: a small wizard: the invitation link, the password, the QR code, this computer', methods.join() === ',invite,password,qr,local', methods);
-        check('setup page: nothing but the choice until a method is chosen, the cursor on it', await p.evaluate(() => document.activeElement?.id === 'method')
-            && await p.$$eval('#choice input, #choice button', (n) => n.every((x) => !x.offsetParent)));
+        // The fork (2026-12-06): set up anew, or bring OpenFolk to this computer; nothing below it before it is chosen
+        check('setup page: step 2 is the fork, its two buttons and nothing else', await p.isVisible('#fork-new') && await p.isVisible('#fork-join')
+            && !(await p.isVisible('#method')) && !(await p.isVisible('#machine-title'))
+            && await p.$$eval('#steps input, #steps button:not(.help-btn):not(.fork)', (n) => n.every((x) => !x.offsetParent))
+            && await p.evaluate(() => document.activeElement?.id === 'fork-new'));
+        check('setup page: step 1 above it, done', (await p.textContent('#ai-state')) === 'Connected. Now step 2.'
+            && await p.evaluate(() => document.getElementById('ai-way').getBoundingClientRect().bottom <= document.getElementById('method-title').getBoundingClientRect().top));
+        await p.click('#fork-new');
+        check('setup page: "set up anew": step 3 below, no list of ways, no quick start any more', await p.isVisible('#machine-title') && !(await p.isVisible('#method'))
+            && !(await p.$('#quick')) && await p.getAttribute('#fork-new', 'aria-pressed') === 'true');
+        await p.click('#fork-join');
+        const methods = await p.$$eval('#method option:not([hidden])', (n) => n.map((x) => x.value));
+        check('setup page: "bring it here": how, from invitation link, QR code and own relay server; no step 3 yet', methods.join() === ',invite,qr,password' && await p.isVisible('#method')
+            && !(await p.isVisible('#machine-title')), methods);
         check('setup page: no lettered ways and no glossary any more', !(await p.$('.badge')) && !(await p.$('.terms')));
+        await p.click('#fork-join');
         await p.selectOption('#method', 'invite');
-        const filled = await p.$$eval('button', (n) => n.filter((x) => x.offsetParent && getComputedStyle(x).backgroundColor === 'rgb(217, 119, 87)').map((x) => x.textContent));
+        const filled = await p.$$eval('#steps button', (n) => n.filter((x) => x.offsetParent && getComputedStyle(x).backgroundColor === 'rgb(217, 119, 87)').map((x) => x.textContent));
         check('setup page: the invitation: its field and "Continue", in the orange of the web app', filled.length === 1 && filled[0] === (await p.textContent('#join-form button')) && await shown('#join') && !(await shown('#url')), filled);
         check('setup page: the cursor in the invitation field', await p.evaluate(() => document.activeElement?.id === 'join'));
 
@@ -88,6 +102,7 @@ export default async function ({ check }) {
         check('setup page: a link goes to the main process as it is', JSON.stringify(await p.evaluate(() => window.__joined)) === '["https://relay.example.test/#setup=abc&e2e=key"]');
 
         // By QR code: the phone scans what the main process draws (desktop/qr-join.js)
+        await p.click('#fork-join');
         await p.selectOption('#method', 'qr');
         check('setup page: the QR code: the URL and its button, not "Connect"', await shown('#url') && await shown('#qr-form button') && !(await shown('#form button')) && !(await shown('#join')));
         await p.click('#qr-form button');
@@ -111,6 +126,7 @@ export default async function ({ check }) {
         await p.setViewportSize({ width: 360, height: 900 });
         check('setup page: nothing sticks out sideways when narrow', await p.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
         await p.setViewportSize({ width: 1280, height: 720 });
+        await p.click('#fork-join');
         await p.selectOption('#method', 'password');
         await p.fill('#url', '');
         check('setup page: URL and password: the URL, the password and "Connect", no QR button, no hint text', await shown('#url') && await shown('#password') && await shown('#form button') && !(await shown('#qr-form')) && !(await p.$('#form .warn, #form .hint')));
@@ -137,6 +153,7 @@ export default async function ({ check }) {
 
         // A refused address: back at the form with the reason
         s = await open('', { error: 'The server needs HTTPS.' });
+        await s.page.click('#fork-join');
         await s.page.selectOption('#method', 'password');
         await s.page.fill('#url', 'http://x.test');
         await s.page.click('#form button');
@@ -153,6 +170,7 @@ export default async function ({ check }) {
         check('setup page: from the server way to another address: saved at once', !(await s.page.isVisible('#relay-confirm')) && (await s.calls())[0] === 'https://other.example.test');
         check('setup page: on the server way, the page opens with that method chosen', await s.page.inputValue('#method') === 'password' && await s.page.isVisible('#form'));
         await s.page.fill('#url', 'https://known.example.test');
+        await s.page.click('#fork-join');
         await s.page.selectOption('#method', 'qr');
         await s.page.waitForFunction(() => window.__qr.length > 0);
         check('setup page: QR code with a known URL: asked at once, no URL field', JSON.stringify(await s.page.evaluate(() => window.__qr)) === '["https://known.example.test"]' && !(await s.page.isVisible('#url')));
@@ -162,6 +180,7 @@ export default async function ({ check }) {
 
         // On this computer: an invitation into an account leaves it without bots, so the page asks first
         s = await open('local');
+        await s.page.click('#fork-join');
         await s.page.selectOption('#method', 'invite');
         await s.page.fill('#join', 'https://relay.example.test/#pair=tok&e2e=key');
         await s.page.click('#join-form button');
@@ -174,33 +193,70 @@ export default async function ({ check }) {
         check('setup page: a setup link is not asked here (the main process asks)', (await s.page.evaluate(() => window.__joined)).length === 2 && !(await s.page.isVisible('#relay-confirm')));
         await s.context.close();
 
-        // "Without setup": no relay, the second step right away, which starts backend and relay on this computer
+        // "Set up anew": no relay, step 3 right away, which starts backend and relay on this computer
         s = await open('');
-        check('setup page: step 1 has its title', (await s.page.textContent('#method-title')) === 'Step 1: setup method' && await s.page.isVisible('#method-title'));
-        check('setup page: the last method is "Without setup"', (await s.page.textContent('#method option[value="local"]')) === 'Without setup');
-        await s.page.selectOption('#method', 'local');
-        check('setup page: without setup: the second step, with the way back by the choice, nothing to skip', await s.page.isVisible('#machine-title') && await s.page.isVisible('#method') && await s.page.isVisible('#local')
+        check('setup page: step 2 has its title', (await s.page.textContent('#method-title')) === 'Step 2: what would you like to do?' && await s.page.isVisible('#method-title'));
+        check('setup page: the fork names both ways', (await s.page.textContent('#fork-new strong')) === 'Set up OpenFolk anew' && (await s.page.textContent('#fork-join strong')) === 'Bring OpenFolk to this computer');
+        check('setup page: no line under the choice while none is made, the explanation closed', !(await s.page.isVisible('#method-hint')) && !(await s.page.isVisible('#help-method')));
+        await s.page.click('#method-title + .help-btn');
+        check('setup page: the "i" beside step 2 opens its explanation right below, no pop-up', await s.page.isVisible('#help-method') && (await s.page.textContent('#help-method')) === 'Which way fits?'
+            && (await s.page.getAttribute('#method-title + .help-btn', 'aria-expanded')) === 'true' && (await s.page.getAttribute('#method-title + .help-btn', 'aria-label')) === 'Explain');
+        await s.page.click('#method-title + .help-btn');
+        check('setup page: … and closes it again', !(await s.page.isVisible('#help-method')));
+        await s.page.click('#fork-join');
+        await s.page.selectOption('#method', 'invite');
+        check('setup page: one line under the chosen way says what it means', (await s.page.textContent('#method-hint')) === 'For a link.' && await s.page.isVisible('#method-hint'));
+        await s.page.click('#fork-new');
+        await s.page.click('#machine-title + .help-btn');
+        check('setup page: the "i" of step 3 explains the folders, with the default folder filled in', await s.page.isVisible('#help-machine') && (await s.page.textContent('#help-machine')) === 'Own folders under .');
+        check('setup page: set up anew: step 3, with the way back by the fork, nothing to skip', await s.page.isVisible('#machine-title') && await s.page.isVisible('#fork-join') && await s.page.isVisible('#local')
             && (await s.page.textContent('#local')) === 'Set up this computer');
         await s.page.click('#local');
         check('setup page: … starts on this computer', JSON.stringify(await s.page.evaluate(() => window.__machine)) === '[["local",[]]]', await s.page.evaluate(() => window.__machine));
+        check('setup page: … and takes no other way meanwhile', !(await s.page.isEnabled('#fork-join')) && !(await s.page.isEnabled('#ai-provider')) && !(await s.page.isEnabled('#local')));
         await s.context.close();
 
         // The second step after a sign-in at a relay: no choice any more, this computer joins that relay
         s = await open('relay', {}, '?step=machine&method=invite');
-        check('setup page: step 2 after a sign-in: every step in sight, step 1 with the method that signed in, step 2 below', await s.page.isVisible('#method-title') && await s.page.isVisible('#method')
-            && await s.page.inputValue('#method') === 'invite' && await s.page.isVisible('#join') && await s.page.isVisible('#machine-title') && await s.page.isVisible('#setup-folders .folder-add')
+        check('setup page: step 3 after a sign-in: every step in sight, step 2 with the method that signed in, step 3 below', await s.page.isVisible('#method-title') && await s.page.isVisible('#method')
+            && await s.page.inputValue('#method') === 'invite' && !(await s.page.isVisible('#join')) && await s.page.isVisible('#machine-title') && await s.page.isVisible('#setup-folders .folder-add')
             && await s.page.evaluate(() => document.getElementById('method').getBoundingClientRect().bottom <= document.getElementById('machine-title').getBoundingClientRect().top));
         await s.page.evaluate(() => { window.__machineAnswer = { error: 'The invitation is used up.' }; });
         await s.page.click('#local');
         await s.page.waitForFunction(() => document.getElementById('machine-error').textContent !== '');
-        check('setup page: step 2 hands the folders to the main process and shows why it failed', JSON.stringify(await s.page.evaluate(() => window.__machine)) === '[["setup",[]]]' && (await s.page.textContent('#machine-error')) === 'The invitation is used up.' && await s.page.isEnabled('#local'));
-        check('setup page: step 2 has no "Not now"', (await s.page.locator('#machine-skip').count()) === 0);
-        check('setup page: no script errors in the second step', s.errors.length === 0, s.errors);
+        check('setup page: step 3 hands the folders to the main process and shows why it failed', JSON.stringify(await s.page.evaluate(() => window.__machine)) === '[["setup",[]]]' && (await s.page.textContent('#machine-error')) === 'The invitation is used up.' && await s.page.isEnabled('#local'));
+        check('setup page: step 3 has no "Not now"', (await s.page.locator('#machine-skip').count()) === 0);
+        check('setup page: no script errors in step 3', s.errors.length === 0, s.errors);
+        await s.context.close();
+
+        // Step 4: the folders hold Git repos, a box for each, all ticked; none: no step 4
+        s = await open('');
+        await s.page.click('#fork-new');
+        check('setup page: no repos in the folders: no step 4, the button says the default is replaced', !(await s.page.isVisible('#repos-way')) && (await s.page.textContent('.folder-add')) === 'Choose another folder …'
+            && JSON.stringify(await s.page.evaluate(() => window.__scans)) === '[[]]');
+        await s.context.close();
+        s = await open('', { repos: [{ folder: 'E:/Code/shop', name: 'shop' }, { folder: 'E:/Code/blog', name: 'blog' }] });
+        await s.page.click('#fork-new');
+        check('setup page: repos found: step 4 with a box each, all ticked', await s.page.isVisible('#repos-way') && (await s.page.textContent('#repos-way h2')) === 'Step 4: bots for your projects'
+            && JSON.stringify(await s.page.$$eval('#repos input', (n) => n.map((x) => [x.value, x.checked]))) === '[["E:/Code/shop",true],["E:/Code/blog",true]]' && await s.page.isChecked('#repos-all')
+            && await s.page.evaluate(() => document.getElementById('repos-way').getBoundingClientRect().bottom <= document.getElementById('local').getBoundingClientRect().top));
+        await s.page.click('#repos label:nth-child(2)');
+        check('setup page: … one unticked: "All" half', !(await s.page.isChecked('#repos-all')) && await s.page.evaluate(() => document.getElementById('repos-all').indeterminate));
+        await s.page.evaluate(() => { window.__repos = [...window.__repos, { folder: 'E:/Code/api', name: 'api' }]; });
+        await s.page.evaluate(() => document.querySelector('#setup-folders .folder-add').click());
+        await s.page.waitForFunction(() => document.querySelectorAll('#repos input').length === 3);
+        check('setup page: another folder: looked up anew, the unticked one stays unticked, the button now adds', JSON.stringify(await s.page.$$eval('#repos input', (n) => n.map((x) => x.checked))) === '[true,false,true]'
+            && (await s.page.evaluate(() => window.__scans.length)) === 2 && JSON.stringify(await s.page.evaluate(() => window.__scans[1])) === '["E:/Work"]' && (await s.page.textContent('.folder-add')) === 'Add another folder …');
+        await s.page.click('#local');
+        await s.page.waitForFunction(() => window.__machine.length > 0);
+        check('setup page: "Set up this computer" hands over the repos ticked', JSON.stringify((await s.page.evaluate(() => window.__machine))[0][2]) === '["E:/Code/shop","E:/Code/api"]', await s.page.evaluate(() => window.__machine));
+        check('setup page: no script errors in step 4', s.errors.length === 0, s.errors);
         await s.context.close();
 
         // An invitation into an account: the app signs in out of sight, the page stays and says so, its fields off
         s = await open('');
         await s.page.evaluate(() => { window.__joinAnswer = { signingIn: true }; });
+        await s.page.click('#fork-join');
         await s.page.selectOption('#method', 'invite');
         await s.page.fill('#join', 'https://relay.example.test/#pair=abc&e2e=key');
         await s.page.click('#join-form button');
@@ -208,89 +264,79 @@ export default async function ({ check }) {
         check('setup page: signing in out of sight: the page stays, says so and takes no other way meanwhile', !(await s.page.isEnabled('#method')) && !(await s.page.isEnabled('#join')));
         await s.context.close();
 
-        // Step 3 right below step 2, as soon as "Set up this computer" worked: the sign-in to an AI provider, no page between
-        /** The setup page at step 2 ("Without setup"), set up: step 3 opens. */
-        const atStep3 = async (answer = {}) => {
-            const x = await open('', answer);
-            await x.page.selectOption('#method', 'local');
-            await x.page.click('#local');
-            await x.page.waitForSelector('#ai-way', { state: 'visible' });
-            return x;
-        };
-        s = await atStep3();
-        check('setup page: step 3 opens below step 2; steps 1 and 2 stay open', (await s.page.textContent('#ai-way h2')) === 'Step 3: sign in to an AI provider'
-            && await s.page.isVisible('#machine-title') && await s.page.isEnabled('#local') && await s.page.isEnabled('#method')
-            && await s.page.evaluate(() => document.getElementById('local-way').getBoundingClientRect().bottom <= document.getElementById('ai-way').getBoundingClientRect().top));
+        // Step 1, always first (2026-12-06): connect a coding engine; steps 2 and 3 only once one is connected
+        s = await open('', { engine: '' });
         const aiShown = () => s.page.evaluate(() => ['ai-login', 'ai-key', 'ai-try'].filter((id) => document.getElementById(id).offsetParent));
-        check('setup page: step 3: first the choice of one provider, nothing else, no way past it', await s.page.isVisible('#ai-provider') && await s.page.inputValue('#ai-provider') === ''
-            && JSON.stringify(await aiShown()) === '[]' && !(await s.page.$('#ai-skip')), await aiShown());
-        check('setup page: step 3: the providers, Claude with the subscription and with a key apart, and none', JSON.stringify(await s.page.evaluate(() => [...document.querySelectorAll('#ai-provider option')].map((o) => o.value)))
+        const stepsShown = () => s.page.isVisible('#fork-new');
+        check('setup page: step 1 first: its title, Claude chosen, its button; steps 2 and 3 not yet', (await s.page.textContent('#ai-way h2')) === 'Step 1: connect a coding engine'
+            && await s.page.inputValue('#ai-provider') === 'claude' && JSON.stringify(await aiShown()) === '["ai-login"]' && !(await stepsShown()) && !(await s.page.isVisible('#machine-title'))
+            && await s.page.evaluate(() => document.activeElement?.id === 'ai-provider'), await aiShown());
+        check('setup page: step 1: Claude on top, then Claude with a key, Codex, Copilot and the free models', JSON.stringify(await s.page.evaluate(() => [...document.querySelectorAll('#ai-provider option')].map((o) => o.value)))
             === '["","claude","claude-key","codex","copilot","free"]');
-        await s.page.selectOption('#ai-provider', 'claude');
-        check('setup page: step 3: Claude subscription: its button only, and nothing that explains it', JSON.stringify(await aiShown()) === '["ai-login"]' && (await s.page.textContent('#ai-login')) === 'Sign in to Claude'
-            && await s.page.evaluate(() => [...document.querySelectorAll('#ai-way p')].every((p) => !p.textContent.trim())), await aiShown());
+        check('setup page: step 1: Claude subscription: its button and one line about it, nothing else', (await s.page.textContent('#ai-login')) === 'Sign in to Claude'
+            && (await s.page.textContent('#ai-hint')) === 'With the plan.' && !(await s.page.isVisible('#help-ai'))
+            && await s.page.evaluate(() => [...document.querySelectorAll('#ai-way p:not(#ai-hint):not(.help-text)')].every((p) => !p.textContent.trim())));
         await s.page.click('#ai-login');
         await s.page.evaluate(() => window.__aiEvent({ state: 'browser' }));
-        check('setup page: step 3: Claude signs in in the browser, said on the page', JSON.stringify((await s.page.evaluate(() => window.__ai)).at(-1)) === '["login","claude"]' && (await s.page.textContent('#ai-state')) === 'The browser shows it.');
+        check('setup page: step 1: Claude signs in in the browser, said on the page', JSON.stringify((await s.page.evaluate(() => window.__ai)).at(-1)) === '["login","claude"]' && (await s.page.textContent('#ai-state')) === 'The browser shows it.');
         await s.page.evaluate(() => window.__aiEvent({ state: 'failed', message: 'cancelled' }));
-        check('setup page: step 3: a failed sign-in says why', (await s.page.textContent('#ai-error')) === 'Failed: cancelled' && (await s.page.textContent('#ai-state')) === '');
+        check('setup page: step 1: a failed sign-in says why, step 2 stays away', (await s.page.textContent('#ai-error')) === 'Failed: cancelled' && (await s.page.textContent('#ai-state')) === '' && !(await stepsShown()));
         await s.page.selectOption('#ai-provider', 'codex');
-        check('setup page: step 3: another provider: its own button, the message of the last one gone', (await s.page.textContent('#ai-login')) === 'Sign in to Codex' && (await s.page.textContent('#ai-error')) === '');
+        check('setup page: step 1: another engine: its own button, the message of the last one gone, the main process told', (await s.page.textContent('#ai-login')) === 'Sign in to Codex' && (await s.page.textContent('#ai-error')) === ''
+            && (await s.page.evaluate(() => window.__ai)).at(-1) === 'cancel');
         await s.page.click('#ai-login');
         await s.page.evaluate(() => window.__aiEvent({ state: 'code', url: 'https://auth.example.test/device', code: 'ABCD-1234' }));
-        check('setup page: step 3: Codex with a device code: the link and the code', JSON.stringify((await s.page.evaluate(() => window.__ai)).at(-1)) === '["login","codex"]' && await s.page.isVisible('#ai-code')
+        check('setup page: step 1: Codex with a device code: the link and the code', JSON.stringify((await s.page.evaluate(() => window.__ai)).at(-1)) === '["login","codex"]' && await s.page.isVisible('#ai-code')
             && (await s.page.getAttribute('#ai-code a', 'href')) === 'https://auth.example.test/device' && (await s.page.textContent('#ai-code-value')) === 'ABCD-1234');
+        await s.page.evaluate(() => window.__aiEvent({ state: 'done' }));
+        check('setup page: step 1: signed in: it says so, step 2 follows with the fork focused', await stepsShown() && (await s.page.textContent('#ai-state')) === 'Connected. Now step 2.'
+            && !(await s.page.isVisible('#ai-code')) && await s.page.evaluate(() => document.activeElement?.id === 'fork-new'));
         await s.page.selectOption('#ai-provider', 'claude-key');
-        check('setup page: step 3: Claude with an API key: the field only', JSON.stringify(await aiShown()) === '["ai-key"]' && !(await s.page.isVisible('#ai-code')), await aiShown());
+        check('setup page: step 1: another engine after all: steps 2 and 3 away until it is connected; Claude with a key: the field only', !(await stepsShown()) && JSON.stringify(await aiShown()) === '["ai-key"]', await aiShown());
         await s.page.evaluate(() => { window.__aiKeyAnswer = { error: 'Anthropic does not know this key.' }; });
         await s.page.fill('#ai-key', 'sk-ant-test');
         await s.page.click('#ai-key-form button');
         await s.page.waitForFunction(() => document.getElementById('ai-key-error').textContent !== '');
-        check('setup page: step 3: the key goes to the main process, a refused one is said and the choice stays usable', JSON.stringify((await s.page.evaluate(() => window.__ai)).at(-1)) === '["key","sk-ant-test"]'
-            && (await s.page.textContent('#ai-key-error')) === 'Anthropic does not know this key.' && await s.page.isEnabled('#ai-provider'));
+        check('setup page: step 1: the key goes to the main process, a refused one is said and the choice stays usable', JSON.stringify((await s.page.evaluate(() => window.__ai)).at(-1)) === '["key","sk-ant-test"]'
+            && (await s.page.textContent('#ai-key-error')) === 'Anthropic does not know this key.' && await s.page.isEnabled('#ai-provider') && !(await stepsShown()));
+        await s.page.evaluate(() => { window.__aiKeyAnswer = {}; });
+        await s.page.click('#ai-key-form button');
+        await s.page.waitForSelector('#fork-new', { state: 'visible' });
+        check('setup page: step 1: a good key: step 2 follows', (await s.page.textContent('#ai-state')) === 'Connected. Now step 2.' && await s.page.isEnabled('#ai-provider'));
         await s.page.selectOption('#ai-provider', 'free');
-        check('setup page: step 3: no provider: the free models, one button', JSON.stringify(await aiShown()) === '["ai-try"]', await aiShown());
+        check('setup page: step 1: the free models, one button', JSON.stringify(await aiShown()) === '["ai-try"]' && !(await stepsShown()), await aiShown());
         await s.page.click('#ai-try');
-        await s.page.waitForFunction(() => window.__ai.includes('try'));
-        check('setup page: step 3: starting for free switches the choice off until the app comes', !(await s.page.isEnabled('#ai-provider')));
-        check('setup page: no script errors in the third step', s.errors.length === 0, s.errors);
+        await s.page.waitForSelector('#fork-new', { state: 'visible' });
+        check('setup page: step 1: the free models chosen: step 2 follows', (await s.page.evaluate(() => window.__ai)).includes('try'));
+        check('setup page: no script errors in step 1', s.errors.length === 0, s.errors);
         await s.context.close();
 
-        // Back to step 1 from step 3: another method closes step 3; "Without setup" again opens it anew
-        s = await atStep3();
-        await s.page.selectOption('#ai-provider', 'claude');
-        await s.page.selectOption('#method', 'invite');
-        check('setup page: step 1 changed at step 3: step 3 closes, the main process ends it, the fields of that method show', !(await s.page.isVisible('#ai-way'))
-            && (await s.page.evaluate(() => window.__ai)).at(-1) === 'cancel' && await s.page.isVisible('#join'));
-        await s.page.selectOption('#method', 'local');
-        await s.page.click('#local');
-        await s.page.waitForSelector('#ai-way', { state: 'visible' });
-        check('setup page: … and set up again, step 3 opens anew, its choice empty', await s.page.inputValue('#ai-provider') === '' && JSON.stringify((await s.page.evaluate(() => window.__machine)).map((m) => m[0])) === '["local","local"]');
-        await s.page.selectOption('#ai-provider', 'free');
-        await s.page.click('#ai-try');
-        await s.page.waitForFunction(() => window.__ai.includes('try'));
-        check('setup page: while a way is under way steps 1 and 2 are off too', !(await s.page.isEnabled('#method')) && !(await s.page.isEnabled('#local')));
-        check('setup page: no script errors going back', s.errors.length === 0, s.errors);
+        // An engine of this computer ready from before: step 1 counts as done, another one stays possible
+        s = await open('', { engine: '', aiStatus: { ok: true, known: true, ready: true } });
+        await s.page.waitForSelector('#fork-new', { state: 'visible' });
+        check('setup page: step 1: an engine ready already: step 2 at once, said in step 1', (await s.page.textContent('#ai-state')) === 'Connected before.' && await s.page.isEnabled('#ai-provider'));
+        await s.page.selectOption('#ai-provider', 'codex');
+        check('setup page: … another engine chosen: step 2 stays', await s.page.isVisible('#fork-new') && (await s.page.textContent('#ai-state')) === 'Connected before.');
         await s.context.close();
 
-        s = await atStep3({ aiStatus: { ok: true, known: true, ready: true } });
-        await s.page.waitForFunction(() => window.__ai.includes('skip'));
-        check('setup page: step 3: an engine ready already goes on to the app by itself', !(await s.page.isEnabled('#ai-provider')));
+        // Connected with a key on an earlier page: step 1 shows that choice
+        s = await open('relay', { engine: 'opencode' }, '?step=machine&method=qr');
+        check('setup page: step 1 connected before a sign-in: the page after it shows that engine, done', await s.page.inputValue('#ai-provider') === 'free' && (await s.page.textContent('#ai-state')) === 'Connected. Now step 2.');
         await s.context.close();
 
-        // After a sign-in (?step=machine) the same: step 3 below "Set up this computer"
-        // Another method in step 1 after a sign-in: the invitation for this computer is dropped, that way shows
+        // Another method in step 2 after a sign-in: the invitation for this computer is dropped, that way shows
         s = await open('relay', {}, '?step=machine&method=password');
-        check('setup page: after a sign-in with the password, step 1 shows that way', await s.page.inputValue('#method') === 'password' && await s.page.isVisible('#url') && await s.page.isVisible('#local'));
-        await s.page.selectOption('#method', 'local');
+        check('setup page: after a sign-in with the password, step 2 shows that way, done: not its fields again', await s.page.inputValue('#method') === 'password' && !(await s.page.isVisible('#url')) && await s.page.isVisible('#local')
+        && (await s.page.textContent('#method-hint')).startsWith('Done'), await s.page.textContent('#method-hint'));
+        await s.page.click('#fork-new');
         await s.page.click('#local');
-        await s.page.waitForSelector('#ai-way', { state: 'visible' });
-        check('setup page: … switched to "Without setup": the invitation dropped, this computer set up without it', JSON.stringify(await s.page.evaluate(() => window.__machine.map((m) => m[0]))) === '["drop","local"]', await s.page.evaluate(() => window.__machine));
+        await s.page.waitForFunction(() => window.__machine.length > 1);
+        check('setup page: … switched to "set up anew": the invitation dropped, this computer set up without it', JSON.stringify(await s.page.evaluate(() => window.__machine.map((m) => m[0]))) === '["drop","local"]', await s.page.evaluate(() => window.__machine));
         await s.context.close();
 
-        // The sign-in at the relay refused (a used link): step 1 again with the way used and the reason, all of the wizard
+        // The sign-in at the relay refused (a used link): step 2 again with the way used and the reason, all of the wizard
         s = await open('relay', {}, '?method=invite&refused=' + encodeURIComponent('This pairing link is no longer valid.'));
-        check('setup page: a refused sign-in: step 1 with the invitation link and the reason below it', await s.page.isVisible('#method-title') && await s.page.inputValue('#method') === 'invite'
+        check('setup page: a refused sign-in: step 2 with the invitation link and the reason below it', await s.page.isVisible('#method-title') && await s.page.inputValue('#method') === 'invite'
             && await s.page.isVisible('#join') && (await s.page.textContent('#join-error')) === 'This pairing link is no longer valid.' && (await s.page.locator('#method option[value=local]').count()) === 1);
         await s.context.close();
         s = await open('relay', {}, '?method=password&refused=' + encodeURIComponent('Wrong password.'));
@@ -299,9 +345,21 @@ export default async function ({ check }) {
 
         s = await open('relay', {}, '?step=machine&method=qr');
         await s.page.click('#local');
-        await s.page.waitForSelector('#ai-way', { state: 'visible' });
+        await s.page.waitForFunction(() => window.__machine.length > 0);
         check('setup page: after a QR code all three steps are in sight', await s.page.isVisible('#method') && await s.page.inputValue('#method') === 'qr' && await s.page.isVisible('#machine-title'));
-        check('setup page: step 3 follows the second step after a sign-in too; that step is done, its invitation redeemed', await s.page.isVisible('#machine-title') && !(await s.page.isEnabled('#local')));
+        check('setup page: after a QR code step 2 is done: no "Show QR code" again (2026-12-06)', !(await s.page.isVisible('#qr-form button')) && (await s.page.textContent('#method-hint')).includes('approved'), await s.page.textContent('#method-hint'));
+        check('setup page: "Set up this computer" after a sign-in: the step is off while the app starts', await s.page.isVisible('#machine-title') && !(await s.page.isEnabled('#local')));
+        check('setup page: no hint of another backend without one', !(await s.page.isVisible('#other-backend')));
+        await s.context.close();
+
+        // A backend of a working copy runs here already: the window alone first, setting up stays below (2026-12-06)
+        s = await open('relay', {}, '?step=machine&method=qr&other=1');
+        check('setup page: another backend here: the hint and "Use as window only", "Set up this computer" second', await s.page.isVisible('#other-backend') && await s.page.isVisible('#window-only')
+            && await s.page.isVisible('#local') && await s.page.evaluate(() => document.getElementById('local').classList.contains('secondary')));
+        await s.page.click('#window-only');
+        await s.page.waitForFunction(() => window.__machine.length > 0);
+        check('setup page: … "Use as window only" asks the main process for that, nothing set up', JSON.stringify(await s.page.evaluate(() => window.__machine)) === '[["window"]]', await s.page.evaluate(() => window.__machine));
+        check('setup page: … no script errors', s.errors.length === 0, s.errors);
         await s.context.close();
     } finally {
         await browser.close();

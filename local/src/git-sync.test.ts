@@ -77,15 +77,21 @@ const pulled = frames.find((f) => f.type === 'git_pull');
 check('pull button: answer and repo current', pulled?.type === 'git_pull' && pulled.ok && pulled.message.startsWith('here: brought up to date') && head(here) === 'office 2', pulled);
 check('pull button: the list follows', frames.some((f) => f.type === 'git_changes' && f.botId === 'dev'));
 
-// Local changes here block it, and the answer says why
-pushFromOffice('office 3');
+// Local changes here to a file the new commits touch block it, and the answer says why
+git(office, 'commit', '-q', '--allow-empty', '-m', 'office 3');
+fs.writeFileSync(path.join(office, 'readme.md'), 'office');
+git(office, 'commit', '-q', '-am', 'office 3b');
+git(office, 'push', '-q');
 fs.writeFileSync(path.join(here, 'readme.md'), 'edited');
 frames.length = 0;
 m.handle({ type: 'git_pull', botId: 'dev', path: '' }, 'c1');
 await wait(3000);
 const blocked = frames.find((f) => f.type === 'git_pull');
-check('pull button with local changes: not ok, file kept', blocked?.type === 'git_pull' && !blocked.ok && blocked.message.includes('local changes')
+check('pull button with local changes on the incoming files: not ok, file kept', blocked?.type === 'git_pull' && !blocked.ok && blocked.message.includes('changed here too')
     && fs.readFileSync(path.join(here, 'readme.md'), 'utf8') === 'edited', blocked);
+// the change on another file, so the rebase below goes through
+git(here, 'checkout', '-q', '--', 'readme.md');
+fs.writeFileSync(path.join(here, 'notes.md'), 'edited');
 
 // ---- Commit and push from the app: the other machines hear about it
 sent.length = 0;

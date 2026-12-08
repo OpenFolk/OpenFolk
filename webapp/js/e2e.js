@@ -197,7 +197,7 @@ export const conversation = (chatId) => {
     return b && (b.conversations || []).find((c) => `${b.id}~${c.id}` === chatId);
 };
 export const conversationTitle = (chatId) => (conversation(chatId) || {}).title || t('conversation.new');
-const OTHER_ENGINES = ['codex', 'cursor', 'copilot', 'antigravity', 'opencode'];
+const OTHER_ENGINES = ['codex', 'cursor', 'copilot', 'antigravity', 'opencode', 'hermes'];
 /**
  * Model of a chat: the conversation's, otherwise the bot's ('default' = default of the CLI). With Claude switched off
  * on the bot's machine a chat set to Claude runs on the first engine that is on (BotSession.modelChoice): that one.
@@ -271,19 +271,90 @@ export function fillAvatar(container, obj, id, zoom = false) {
     }
 }
 
+/**
+ * Several pictures of one message (wish of the user, 2026-12-06): the large view pages through them, by swiping on a
+ * touch screen, with the arrows beside the picture or the arrow keys. open(i) shows picture i (and calls
+ * showImageLarge with the gallery again).
+ * @typedef {{ index: number, count: number, open: (i: number) => void }} ImageGallery
+ */
+/** @type {ImageGallery | null} */
+let imageGallery = null;
+
+/** One picture back (-1) or on (1); false at the first or last. */
+export function pageImage(delta) {
+    const o = document.getElementById('image-view');
+    const g = imageGallery;
+    if (!o || o.hidden || !g) return false;
+    const i = g.index + delta;
+    if (i < 0 || i >= g.count) return false;
+    g.open(i);
+    return true;
+}
+
+function renderGallery(o) {
+    const g = imageGallery;
+    const several = !!g && g.count > 1;
+    const prev = /** @type {HTMLElement} */ (o.querySelector('.image-nav.prev'));
+    const next = /** @type {HTMLElement} */ (o.querySelector('.image-nav.next'));
+    const count = /** @type {HTMLElement} */ (o.querySelector('.image-count'));
+    prev.hidden = !several || g.index === 0;
+    next.hidden = !several || g.index === g.count - 1;
+    count.hidden = !several;
+    count.textContent = several ? `${g.index + 1} / ${g.count}` : '';
+}
+
 // path: image attachment whose original still comes from the machine (then replaces the preview)
-export function showImageLarge(src, name, path = '') {
+// gallery: the pictures of the same message; left out, a fresh view has none and an open one keeps its own
+/** @param {string} src @param {string} name @param {string} [path] @param {ImageGallery | null} [gallery] */
+export function showImageLarge(src, name, path = '', gallery = undefined) {
     let o = document.getElementById('image-view');
     if (!o) {
         o = node('div', 'overlay image-view');
         o.id = 'image-view';
-        o.appendChild(document.createElement('img'));
-        o.addEventListener('click', () => { o.hidden = true; o.dataset.path = ''; });
+        const picture = document.createElement('img');
+        // moving a zoomed picture must not start the browser's own image drag
+        picture.draggable = false;
+        o.appendChild(picture);
+        for (const [cls, delta, d] of [['prev', -1, 'M15 18l-6-6 6-6'], ['next', 1, 'M9 18l6-6-6-6']]) {
+            const b = node('button', `image-nav ${cls}`);
+            b.type = 'button';
+            b.setAttribute('aria-label', t(cls === 'prev' ? 'image.previous' : 'image.next'));
+            b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
+            b.addEventListener('click', (ev) => { ev.stopPropagation(); pageImage(/** @type {number} */ (delta)); });
+            // a press on an arrow is no start of a swipe or a move of the picture
+            b.addEventListener('pointerdown', (ev) => ev.stopPropagation());
+            o.appendChild(b);
+        }
+        o.appendChild(node('div', 'image-count'));
+        const close = () => {
+            o.hidden = true;
+            o.dataset.path = '';
+        };
+        o.addEventListener('click', (ev) => {
+            // the end of moving a zoomed picture is no click that closes it
+            if (imageZoom.moved) { imageZoom.moved = false; return; }
+            if (imageZoom.lastPointer !== 'touch') { close(); return; }
+            // touch: a second tap right after the first zooms in (or back out) like a phone's photo view,
+            // a single tap closes once the wait for the second one is over
+            if (imageZoom.tapTimer) {
+                clearTimeout(imageZoom.tapTimer);
+                imageZoom.tapTimer = 0;
+                toggleImageZoom(o, ev.clientX, ev.clientY);
+                return;
+            }
+            imageZoom.tapTimer = window.setTimeout(() => { imageZoom.tapTimer = 0; close(); }, 280);
+        });
+        setupImageZoom(o);
         document.body.appendChild(o);
     }
+    const img = o.querySelector('img');
+    if (gallery !== undefined) imageGallery = gallery;
+    else if (o.hidden) imageGallery = null;
+    renderGallery(o);
+    // a new picture starts unzoomed; the original replacing its preview keeps the zoom
+    if (o.hidden || o.dataset.path !== path || !path) resetImageZoom(img);
     o.classList.toggle('photo', Boolean(path));
     o.dataset.path = path;
-    const img = o.querySelector('img');
     // Only the view's own original goes: a picture shown from the bubble's cache (media.js) is still needed there
     if (img.dataset.owned && img.src.startsWith('blob:')) URL.revokeObjectURL(img.src);
     delete img.dataset.owned;
@@ -291,6 +362,174 @@ export function showImageLarge(src, name, path = '') {
     else img.removeAttribute('src');
     img.alt = name || '';
     o.hidden = false;
+}
+
+/**
+ * Zoom of the large picture (wishes of the user, 2026-12-04 and 2026-12-06): the mouse wheel zooms in and out
+ * towards the pointer (1× to 8×); zoomed in, the picture moves with the pressed mouse. On a touch screen two fingers
+ * pinch towards their midpoint, one finger moves the zoomed picture and a double tap zooms in or back out, as in a
+ * phone's photo view (the page itself forbids the browser's own zoom, index.html viewport).
+ */
+const imageZoom = {
+    scale: 1, x: 0, y: 0, moved: false, lastPointer: '', tapTimer: 0,
+    drag: /** @type {{ x: number, y: number, ox: number, oy: number } | null} */ (null),
+    pinch: /** @type {{ dist: number, scale: number, mx: number, my: number, cx: number, cy: number, tx: number, ty: number } | null} */ (null),
+    // one finger on an unzoomed picture of several: it follows sideways, far enough it pages on
+    swipe: /** @type {{ x: number, y: number, dx: number, dy: number } | null} */ (null),
+    /** @type {Map<number, { x: number, y: number }>} */
+    touches: new Map(),
+};
+const ZOOM_MAX = 8;
+const DOUBLE_TAP_SCALE = 2.5;
+
+function applyImageZoom(img) {
+    img.style.transform = imageZoom.scale === 1 ? '' : `translate(${imageZoom.x}px, ${imageZoom.y}px) scale(${imageZoom.scale})`;
+    img.classList.toggle('zoomed', imageZoom.scale > 1);
+}
+
+function resetImageZoom(img) {
+    Object.assign(imageZoom, { scale: 1, x: 0, y: 0, moved: false, drag: null, pinch: null, swipe: null });
+    imageZoom.touches.clear();
+    applyImageZoom(img);
+}
+
+/** Sets the scale so that the picture point under (px, py) stays there. */
+function zoomImageAt(img, after, px, py) {
+    const before = imageZoom.scale;
+    if (after === before) return;
+    if (after === 1) { resetImageZoom(img); return; }
+    // the point stays where it is: the picture's centre moves away from it with the scale
+    const r = img.getBoundingClientRect();
+    imageZoom.x += (px - (r.left + r.width / 2)) * (1 - after / before);
+    imageZoom.y += (py - (r.top + r.height / 2)) * (1 - after / before);
+    imageZoom.scale = after;
+    applyImageZoom(img);
+}
+
+function toggleImageZoom(o, px, py) {
+    const img = o.querySelector('img');
+    if (!img) return;
+    if (imageZoom.scale > 1) resetImageZoom(img);
+    else zoomImageAt(img, DOUBLE_TAP_SCALE, px, py);
+}
+
+function startPinch(img) {
+    const [a, b] = [...imageZoom.touches.values()];
+    const r = img.getBoundingClientRect();
+    imageZoom.pinch = {
+        dist: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)),
+        scale: imageZoom.scale,
+        mx: (a.x + b.x) / 2,
+        my: (a.y + b.y) / 2,
+        // centre of the untransformed picture: the scale about the centre keeps it, the translation moves it
+        cx: r.left + r.width / 2 - imageZoom.x,
+        cy: r.top + r.height / 2 - imageZoom.y,
+        tx: imageZoom.x,
+        ty: imageZoom.y,
+    };
+    imageZoom.drag = null;
+}
+
+function setupImageZoom(o) {
+    o.addEventListener('pointerdown', (ev) => {
+        imageZoom.lastPointer = ev.pointerType;
+        if (ev.pointerType !== 'touch') return;
+        const img = o.querySelector('img');
+        if (!img) return;
+        imageZoom.touches.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+        if (imageZoom.touches.size === 1) imageZoom.moved = false;
+        if (imageZoom.touches.size === 2) {
+            if (imageZoom.swipe) { imageZoom.swipe = null; img.style.transform = ''; }
+            startPinch(img);
+            imageZoom.moved = true;
+        } else if (imageZoom.touches.size === 1 && imageZoom.scale > 1) {
+            imageZoom.drag = { x: ev.clientX, y: ev.clientY, ox: imageZoom.x, oy: imageZoom.y };
+        } else if (imageZoom.touches.size === 1 && imageGallery && imageGallery.count > 1) {
+            imageZoom.swipe = { x: ev.clientX, y: ev.clientY, dx: 0, dy: 0 };
+        }
+    });
+    o.addEventListener('pointermove', (ev) => {
+        if (ev.pointerType !== 'touch' || !imageZoom.touches.has(ev.pointerId)) return;
+        imageZoom.touches.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+        const p = imageZoom.pinch;
+        const img = o.querySelector('img');
+        const sw = imageZoom.swipe;
+        if (sw && img && imageZoom.touches.size === 1) {
+            sw.dx = ev.clientX - sw.x;
+            sw.dy = ev.clientY - sw.y;
+            if (Math.hypot(sw.dx, sw.dy) > 8) imageZoom.moved = true;
+            // at the first or last picture it gives way only a little
+            const g = imageGallery;
+            const end = !g || (sw.dx > 0 ? g.index === 0 : g.index === g.count - 1);
+            img.style.transform = `translateX(${end ? sw.dx / 4 : sw.dx}px)`;
+            return;
+        }
+        if (!p || !img || imageZoom.touches.size < 2) return;
+        const [a, b] = [...imageZoom.touches.values()];
+        const s = Math.min(ZOOM_MAX, Math.max(0.6, p.scale * Math.hypot(a.x - b.x, a.y - b.y) / p.dist));
+        const mx = (a.x + b.x) / 2;
+        const my = (a.y + b.y) / 2;
+        // the picture point under the first midpoint follows the fingers' midpoint
+        const f = s / p.scale;
+        imageZoom.x = mx - p.cx - f * (p.mx - p.cx - p.tx);
+        imageZoom.y = my - p.cy - f * (p.my - p.cy - p.ty);
+        imageZoom.scale = s;
+        img.style.transform = `translate(${imageZoom.x}px, ${imageZoom.y}px) scale(${s})`;
+        img.classList.toggle('zoomed', s > 1);
+    });
+    const touchEnd = (ev) => {
+        if (ev.pointerType !== 'touch' || !imageZoom.touches.delete(ev.pointerId)) return;
+        const img = o.querySelector('img');
+        if (!img) return;
+        const sw = imageZoom.swipe;
+        if (sw && !imageZoom.touches.size) {
+            imageZoom.swipe = null;
+            img.style.transform = '';
+            // far enough and more sideways than up or down: the next or previous picture
+            if (ev.type === 'pointerup' && Math.abs(sw.dx) > 50 && Math.abs(sw.dx) > Math.abs(sw.dy) * 1.5) pageImage(sw.dx < 0 ? 1 : -1);
+            // the new picture starts unzoomed (which forgets the move): the click ending the swipe still closes nothing
+            if (Math.hypot(sw.dx, sw.dy) > 8) imageZoom.moved = true;
+            return;
+        }
+        if (imageZoom.pinch && imageZoom.touches.size < 2) {
+            imageZoom.pinch = null;
+            // pinched below the normal size: back to it, as the photo view of a phone does
+            if (imageZoom.scale <= 1.02) { resetImageZoom(img); imageZoom.moved = true; return; }
+            // the finger left on the screen goes on moving the picture
+            const [rest] = [...imageZoom.touches.values()];
+            if (rest) imageZoom.drag = { x: rest.x, y: rest.y, ox: imageZoom.x, oy: imageZoom.y };
+        }
+        if (!imageZoom.touches.size) imageZoom.drag = null;
+    };
+    for (const type of ['pointerup', 'pointercancel']) o.addEventListener(type, touchEnd);
+    o.addEventListener('wheel', (ev) => {
+        const img = o.querySelector('img');
+        if (!img || o.hidden) return;
+        ev.preventDefault();
+        const before = imageZoom.scale;
+        const after = Math.min(ZOOM_MAX, Math.max(1, before * Math.exp(-ev.deltaY * (ev.deltaMode === 1 ? 0.05 : 0.0015))));
+        zoomImageAt(img, after, ev.clientX, ev.clientY);
+    }, { passive: false });
+    o.addEventListener('pointerdown', (ev) => {
+        if (ev.pointerType !== 'mouse' || ev.button !== 0 || imageZoom.scale === 1) return;
+        ev.preventDefault();
+        imageZoom.drag = { x: ev.clientX, y: ev.clientY, ox: imageZoom.x, oy: imageZoom.y };
+        imageZoom.moved = false;
+    });
+    o.addEventListener('pointermove', (ev) => {
+        const d = imageZoom.drag;
+        const img = o.querySelector('img');
+        if (!d || !img || imageZoom.pinch) return;
+        const dx = ev.clientX - d.x;
+        const dy = ev.clientY - d.y;
+        if (Math.hypot(dx, dy) > 4) imageZoom.moved = true;
+        imageZoom.x = d.ox + dx;
+        imageZoom.y = d.oy + dy;
+        applyImageZoom(img);
+    });
+    for (const type of ['pointerup', 'pointercancel']) {
+        o.addEventListener(type, (ev) => { if (ev.pointerType !== 'touch') imageZoom.drag = null; });
+    }
 }
 
 /** Original of an image attachment arrived: only use it if the large view still shows exactly this picture. */
@@ -315,6 +554,16 @@ export function senderName(from) {
     if (from.startsWith('routine:')) return '⏰ ' + from.slice(8);
     if (from.startsWith('person:')) return person('p:' + from.slice(7)).name;
     return (bot(from) || {}).name || from;
+}
+
+/**
+ * Asks for a chat's history: a bot's chat from the machine it runs on, which marks its messages read; the copy on
+ * another machine learns that only with the next sync, and its old state showed done messages as waiting.
+ * Groups and people from any machine, as before. @param {string} chatId @param {number} [limit]
+ */
+export function askHistory(chatId, limit) {
+    const b = isGroup(chatId) || isPerson(chatId) ? null : bot(botIdOf(chatId));
+    send(limit ? { type: 'history', chatId, limit } : { type: 'history', chatId }, (b && responsibleMachine(b)) || undefined);
 }
 
 /** Frames to the backends go out encrypted when there is a key (in order); relay requests in plain text. */

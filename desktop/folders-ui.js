@@ -9,9 +9,11 @@
  *   roots: the folders in the profile's .env; home: the user folder; defaultRoot: the folder bots get when none is
  *   chosen (the app never leaves the list empty); env: the value of a ALLOWED_ROOTS environment variable, which the
  *   backend prefers over the .env
+ *   onChange: called after the user added or removed a folder (the window saves by itself, the setup page looks for
+ *   repos in them and reads the list when its button is pressed)
  * @returns {{ get: () => string[], error: (text: string) => void }}
  */
-window.mountFolders = function mountFolders(root, { roots, home, defaultRoot, env, texts }) {
+window.mountFolders = function mountFolders(root, { roots, home, defaultRoot, env, texts, onChange }) {
     const list = [...roots];
     const fill = (text, values) => text.replace(/\{(\w+)\}/g, (m, k) => (k in values ? values[k] : m));
     const make = (tag, className, text) => {
@@ -45,6 +47,7 @@ window.mountFolders = function mountFolders(root, { roots, home, defaultRoot, en
                 problem.textContent = '';
                 // The row does not vanish: without a folder the own folder applies, and the list says so
                 render(list.length ? '' : fill(texts.foldersLastRemoved, { default: defaultRoot }));
+                onChange?.();
             });
             li.append(make('span', 'folder-path', folder), remove);
             ul.append(li);
@@ -55,6 +58,8 @@ window.mountFolders = function mountFolders(root, { roots, home, defaultRoot, en
             ul.append(li);
         }
         fallback.hidden = list.length > 0;
+        // The first folder chosen takes the place of the default one, every further one comes along (2026-12-07)
+        add.textContent = list.length ? texts.foldersAdd : texts.foldersChoose || texts.foldersAdd;
         notes.textContent = '';
         if (note) notes.append(make('p', 'note', note));
         for (const folder of list.filter(wide)) notes.append(make('p', 'warn folder-wide', fill(texts.foldersWide, { folder })));
@@ -63,8 +68,10 @@ window.mountFolders = function mountFolders(root, { roots, home, defaultRoot, en
     add.addEventListener('click', async () => {
         problem.textContent = '';
         const folder = await window.openfolkDesktop.pickFolder();
-        if (folder && !list.includes(folder)) list.push(folder);
+        const added = Boolean(folder) && !list.includes(folder);
+        if (added) list.push(folder);
         render();
+        if (added) onChange?.();
     });
 
     render();

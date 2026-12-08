@@ -1,4 +1,5 @@
 import { addUsage } from './usage.ts';
+import { orgLine } from './org-chart.ts';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import {
@@ -20,15 +21,17 @@ import { accountAuth, claudeEnv, claudeSettings, engineAvailable } from './engin
 import { DEMO_MODEL, isDemoAccount } from './demo-limits.ts';
 import { readSessionId, roleLine, setSessionId } from './bots.ts';
 import { ACP_AGENTS, AcpRun, acpModels, type AcpAgent } from './acp.ts';
+import type { StdioMcp } from './browser-automation.ts';
 import { claudeInstructions, CodexRun, codexBinary, codexModels, type CodexLimits, type EngineStart, type EngineTool, type EngineTarget } from './codex.ts';
 import { t } from './i18n.ts';
 import { knowledgeIndex } from './knowledge.ts';
+import { ensureClaudeBridge } from './claude-md.ts';
 import { packagePromptLines } from './package-source.ts';
 import { personName } from './people.ts';
 import { keyTurnCost } from './key-fallback.ts';
 import { readMachineJson, writeMachineJson } from './store.ts';
 import { engineEnabled } from './machine-settings.ts';
-import { foreignMcp, guardrailWrite, needsApproval, secretRead } from './policy.ts';
+import { foreignMcp, guardrailWrite, needsApproval, rulesWrite, secretRead } from './policy.ts';
 import { transcriptStoreError, transcriptPath } from './vscode.ts';
 import { explainMode } from './settings.ts';
 import { vaultEnv, vaultNames } from './vault.ts';
@@ -36,8 +39,12 @@ import { missionTempEnv } from './missions.ts';
 import { carryOverText, clearMoved, movedFrom } from './carry-over.ts';
 import { readVisible } from './history.ts';
 import { senderName } from './history-tools.ts';
+import { factOfPath, recordUse } from './knowledge-use.ts';
+import { rulesPrompt } from './rules.ts';
+import { hardRuleCheck } from './rules-hard.ts';
+import { findTasksFile } from './tasks-file.ts';
 import {
-    ENGINE_NAMES, OTHER_ENGINES, engineModelId, engineOf, isGroup, type Attachment, type Bot, type BotState, type Engine, type EngineStatus, type EngineStatuses, type LiveTurn, type ModelInfo, type ModelWindow,
+    ENGINE_NAMES, OTHER_ENGINES, engineModelId, engineOf, isGroup, type Attachment, type Bot, type BotState, type Engine, type EngineStatus, type EngineStatuses, type LiveTurn, type ModelInfo, type ModelWindow, type Usage, type UsageWindow,
     type Conversation, type JobOrigin, type ToolCall, type TurnUsage,
 } from '../../shared/protocol.ts';
 
@@ -145,6 +152,13 @@ export type RateLimitInfo = SDKRateLimitInfo & {
 export interface SessionHooks {
     /** The gate's addresses of the hosting targets this session's bot may use (hosting-gate.ts). */
     hostingEnv?(s: BotSession): Record<string, string>;
+    /** The address of the bot's own browser for its Playwright MCP (bot-browser.ts); Claude sessions only. */
+    browserEnv?(s: BotSession): Record<string, string>;
+    /**
+     * The browser automation set up on this machine (browser-automation.ts), attached to the bot's own browser; for
+     * every engine. Empty while it is not set up or the bots' browser is off.
+     */
+    browserTools?(s: BotSession): StdioMcp[];
     /** Running background tasks changed (empty = none left). */
     background(s: BotSession, tasks: { id: string; description: string }[]): void;
     /** New context size of the session (0 after "New session"); `max`: the model's context window, if known. */
@@ -204,6 +218,33 @@ export async function claudeModels(): Promise<EngineModels> {
         const signedIn = claudeSignedIn(accountAuth(), account);
         const models = list.map((m) => ({ value: m.value, resolvedModel: m.resolvedModel ?? m.value, displayName: m.displayName }));
         return { engine: 'claude', models, status: signedIn ? 'ready' : 'sign_in' };
+    } finally {
+        q.close();
+    }
+}
+
+/**
+ * The plan's limits from the usage endpoint, without a turn: starts the CLI without a message (no tokens), asks and
+ * stops it again. Null when the plan's limits do not apply (API key) or are not known.
+ */
+export async function claudePlanUsage(): Promise<Pick<Usage, 'fiveHour' | 'sevenDay' | 'models'> | null> {
+    // eslint-disable-next-line require-yield
+    async function* noMessage(): AsyncGenerator<SDKUserMessage> {
+        await new Promise<never>(() => undefined);
+    }
+    const q = query({ prompt: noMessage(), options: { settingSources: [], env: claudeEnv(), settings: claudeSettings() } });
+    try {
+        const r = await q.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true });
+        const l = r.rate_limits;
+        if (!r.rate_limits_available || !l) return null;
+        const seconds = (iso: string | null | undefined) => (iso ? Math.floor(Date.parse(iso) / 1000) : undefined);
+        // null = no window running (none started since the last reset): nothing used; missing = not known
+        const win = (w: { utilization: number | null; resets_at: string | null } | null | undefined): UsageWindow | undefined =>
+            w === null ? { utilization: 0 } : w && typeof w.utilization === 'number' ? { utilization: w.utilization / 100, resetsAt: seconds(w.resets_at) } : undefined;
+        const models = l.model_scoped
+            ?.filter((w) => typeof w.utilization === 'number')
+            .map((w) => ({ name: w.display_name, utilization: w.utilization! / 100, resetsAt: seconds(w.resets_at) }));
+        return { fiveHour: win(l.five_hour), sevenDay: win(l.seven_day), models };
     } finally {
         q.close();
     }
@@ -475,6 +516,15 @@ export class BotSession {
         this.setState('idle', t('session.newSession'));
     }
 
+    /** Takes back a restart: the previous session goes on, as long as no new one has started. False if too late. */
+    restore(id: string, tokens: number, max?: number): boolean {
+        if (this.active || this.pending.length || this.sessionId) return false;
+        this.close();
+        this.sessionId = id;
+        this.setContext(tokens, max ?? 0);
+        return true;
+    }
+
     setState(state: BotState, detail?: string): void {
         this.state = state;
         if (state === 'idle' || state === 'error') this.activity = '';
@@ -704,12 +754,27 @@ ${turn.content}` : [{ type: 'text', text: carried }, ...turn.content];
                         return reason ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } } : {};
                     }],
                 }, {
-                    // An allow rule in the user's settings skips canUseTool: a mission's guardrails are refused here too
+                    // An allow rule in the user's settings skips canUseTool: a mission's guardrails are refused here too,
+                    // a change of a RULES.md asks
                     matcher: 'Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell',
                     hooks: [async (input) => {
                         if (input.hook_event_name !== 'PreToolUse') return {};
-                        const reason = guardrailWrite(input.tool_name, (input.tool_input ?? {}) as Record<string, unknown>);
-                        return reason ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } } : {};
+                        const tool = (input.tool_input ?? {}) as Record<string, unknown>;
+                        const reason = guardrailWrite(input.tool_name, tool);
+                        if (reason) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } };
+                        // the user's RULES.md: 'ask' sends the call to canUseTool, which shows the card (policy.ts)
+                        const rules = rulesWrite(input.tool_name, tool);
+                        return rules ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: rules } } : {};
+                    }],
+                }, {
+                    // The head of the user's RULES.md (rules-hard.ts): reads skip canUseTool and an allow rule lets the
+                    // rest skip it; a blocked path is refused here, the rest goes to canUseTool, which shows the card
+                    matcher: 'Read|Grep|Glob|LS|NotebookRead|Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell|WebFetch|mcp__.*',
+                    hooks: [async (input) => {
+                        if (input.hook_event_name !== 'PreToolUse') return {};
+                        const hard = hardRuleCheck(input.tool_name, (input.tool_input ?? {}) as Record<string, unknown>, this.bot.folder);
+                        if (hard?.deny) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: hard.deny } };
+                        return hard?.ask ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: hard.ask } } : {};
                     }],
                 }, {
                     // The resource tools skip canUseTool like reads, and an allow rule in the user's settings lets any
@@ -722,14 +787,16 @@ ${turn.content}` : [{ type: 'text', text: carried }, ...turn.content];
                     }],
                 }],
             },
-            mcpServers: { 'openfolk': this.hooks.tools(this) },
+            // the browser automation under the names a hand-made entry in the user's settings had, which it replaces
+            mcpServers: { 'openfolk': this.hooks.tools(this), ...Object.fromEntries((this.hooks.browserTools?.(this) ?? []).map((m) => [m.name, { type: 'stdio' as const, command: m.command, args: m.args, env: m.env }])) },
             includePartialMessages: true,
             // the predicted next prompt the IDE plugins show; rides on the turn's prompt cache. The option alone is
             // not enough: the CLI's feature flag keeps suggestions off for SDK callers unless the env var below says on
             promptSuggestions: true,
             settingSources: ['user', 'project', 'local'],
-            systemPrompt: { type: 'preset', preset: 'claude_code', append: persona(this.bot, knowledgeIndex(this.bot), 'claude', vaultNames(this.bot.id, this.bot.folder), this.whereLine('claude')), snapshot: false },
-            env: { ...claudeEnv(auth), CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: 'true', ...vaultEnv(this.bot.id, this.bot.folder), ...this.hooks.hostingEnv?.(this), ...missionTempEnv(this.bot.id, this.bot.folder) },
+            systemPrompt: { type: 'preset', preset: 'claude_code', append: persona(this.bot, knowledgeIndex(this.bot), 'claude', vaultNames(this.bot.id, this.bot.folder), this.whereLine('claude'), Boolean(this.hooks.browserEnv?.(this).PLAYWRIGHT_MCP_CDP_ENDPOINT) || Boolean(this.hooks.browserTools?.(this).length)), snapshot: false },
+            // the browser before the vault: an own PLAYWRIGHT_MCP_CDP_ENDPOINT there wins
+            env: { ...claudeEnv(auth), CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: 'true', ...this.hooks.browserEnv?.(this), ...vaultEnv(this.bot.id, this.bot.folder), ...this.hooks.hostingEnv?.(this), ...missionTempEnv(this.bot.id, this.bot.folder) },
             settings: claudeSettings(auth),
             stderr: (line) => {
                 if (process.env.OPENFOLK_DEBUG) process.stderr.write(`[cli ${this.bot.id}] ${line}`);
@@ -739,12 +806,14 @@ ${turn.content}` : [{ type: 'text', text: carried }, ...turn.content];
 
     private engineStart(engine: Engine): EngineStart {
         const instructions = claudeInstructions(this.bot.folder);
+        const mcp = this.hooks.browserTools?.(this) ?? [];
         return {
             folder: this.bot.folder,
             model: engineModelId(this.modelChoice),
             threadId: this.otherSessionId(engine),
-            instructions: [persona(this.bot, knowledgeIndex(this.bot), engine, vaultNames(this.bot.id, this.bot.folder), this.whereLine(engine)), instructions].filter(Boolean).join('\n\n'),
+            instructions: [persona(this.bot, knowledgeIndex(this.bot), engine, vaultNames(this.bot.id, this.bot.folder), this.whereLine(engine), mcp.length > 0), instructions].filter(Boolean).join('\n\n'),
             tools: this.hooks.engineTools(this),
+            mcp,
             env: { ...vaultEnv(this.bot.id, this.bot.folder), ...this.hooks.hostingEnv?.(this), ...missionTempEnv(this.bot.id, this.bot.folder) },
         };
     }
@@ -801,6 +870,7 @@ ${turn.content}` : [{ type: 'text', text: carried }, ...turn.content];
 
     private newInput(): void {
         this.resumed = Boolean(this.claudeSessionId);
+        ensureClaudeBridge(this.bot.folder);
         const q = query({ prompt: this.input(++this.generatorNr), options: this.options() });
         this.running = q;
         void this.run(q);
@@ -1005,6 +1075,11 @@ ${turn.content}` : [{ type: 'text', text: carried }, ...turn.content];
                         const call: ToolCall = { id: block.id, name: block.name, summary: toolSummary(block.name, block.input) };
                         this.tools.push(call);
                         this.toolStart.set(block.id, Date.now());
+                        // A fact's file read directly is a use of that fact, as read_knowledge is (AGENTS.md sends Claude there)
+                        if (block.name === 'Read') {
+                            const ref = factOfPath(this.bot, String((block.input as { file_path?: unknown } | null)?.file_path ?? ''));
+                            if (ref) recordUse(ref.location, ref.name, this.bot.id, turn.chatId);
+                        }
                         this.activity = `${displayName(block.name)}: ${call.summary}`;
                         this.hooks.tool(this, turn, call);
                         this.hooks.state(this, this.state);
@@ -1119,7 +1194,8 @@ ${turn.content}` : [{ type: 'text', text: carried }, ...turn.content];
  * the bot is told to answer in that language. With the explain mode on, a paragraph asks for plain-language notes
  * before and after every change.
  */
-export function persona(bot: Bot, knowledge: string, engine: Engine = 'claude', vault: string[] = [], where = ''): string {
+export function persona(bot: Bot, knowledge: string, engine: Engine = 'claude', vault: string[] = [], where = '', browser = false): string {
+    const org = orgLine(bot.id);
     const lines = [
         t('persona.intro', { name: bot.name, role: roleLine(bot) ? ` (${roleLine(bot)})` : '', folder: bot.folder }),
         ...(where ? [where] : []),
@@ -1127,12 +1203,14 @@ export function persona(bot: Bot, knowledge: string, engine: Engine = 'claude', 
         t('persona.style'),
         engine === 'cursor'
             ? t('persona.decisionCursor')
-            : engine === 'copilot' || engine === 'antigravity' || engine === 'opencode'
+            : engine === 'copilot' || engine === 'antigravity' || engine === 'opencode' || engine === 'hermes'
                 ? t('persona.decisionText')
                 : t('persona.decisionAsk'),
         engine === 'codex' ? t('persona.toolsCodex') : t('persona.toolsServer'),
         t('persona.toolsMore'),
         t('persona.history'),
+        // the bot's place in the user's team map: whom it leads, who leads it (org-chart.ts)
+        ...(org ? ['', org] : []),
         // Off: not one character more, the prompt is as it always was
         ...(explainMode() ? ['', t('persona.explain')] : []),
         '',
@@ -1141,13 +1219,20 @@ export function persona(bot: Bot, knowledge: string, engine: Engine = 'claude', 
         ...(engine === 'claude' ? [] : [t('persona.knowledgeNoMemory')]),
     ];
     if (bot.contact) lines.push('', t('persona.handover', { name: personName(bot.contact) }));
+    // the marks of the task list the app's board reads, so a bot writes "begun" the way the board knows (2026-12-06)
+    const tasks = bot.folder ? findTasksFile(bot.folder) : null;
+    if (tasks) lines.push('', t('persona.tasksFile', { file: tasks }));
     if (vault.length) lines.push('', t('persona.vault', { names: vault.join(', ') }));
+    // the bot's own browser, which the user sees in the app (bot-browser.ts); Claude sessions only
+    if (browser) lines.push('', t('persona.browser'));
     if (bot.cloudAgent) lines.push('', t('persona.cloudAgent', { skills: `${bot.folder.replace(/[\\/]+$/, '')}/.claude/skills` }));
     if (bot.package) {
         const p = packagePromptLines(bot.folder, engine);
         if (p.agentsMd) lines.push('', t('persona.packageAgentsMd'));
         if (p.skills.length) lines.push('', t('persona.packageSkills'), ...p.skills.map((s) => `- ${s.name}${s.description ? `: ${s.description}` : ''} (${s.file})`));
     }
+    // the user's RULES.md of the folder and those above it, before the bot's own instructions (rules.ts)
+    lines.push('', rulesPrompt(bot.folder));
     if (bot.tone.trim()) lines.push('', bot.tone.trim());
     if (knowledge.trim()) lines.push('', knowledge.trim());
     return lines.join('\n');
@@ -1228,7 +1313,7 @@ export function toolSummary(name: string, input: unknown): string {
             return shorten(s('title'));
         case 'mcp__openfolk__vault_add': {
             const env = i.from_env as { file?: string; key?: string } | undefined;
-            return shorten(`${s('name')}${env ? ` ← ${env.file ?? ''} ${env.key ?? ''}` : s('from_file') ? ` ← ${s('from_file')}` : ''}`);
+            return shorten(`${s('name')}${env ? ` ← ${env.file ?? ''} ${env.key ?? ''}` : s('from_file') ? ` ← ${s('from_file')}` : i.value === undefined ? ` (${t('tools.vaultPrepare')})` : ''}`);
         }
         case 'mcp__openfolk__set_folder':
             return shorten(`${s('folder') || '–'}: ${Array.isArray(i.chats) ? (i.chats as unknown[]).join(', ') : ''}`);

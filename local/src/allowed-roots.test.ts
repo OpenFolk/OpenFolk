@@ -10,6 +10,8 @@ process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-roots-'))
 process.env.ALLOWED_ROOTS = repo;
 const bots = await import('./bots.ts');
 const { BotManager } = await import('./agent.ts');
+// the bots work in this repository: no pull before their turns, which would also make the start wait for git
+(await import('./settings.ts')).saveSettings({ gitAutoPull: false });
 
 let failures = 0;
 const check = (name: string, ok: boolean, info?: unknown) => { console.log(`${ok ? 'ok    ' : 'FAILED'} ${name}${ok || info === undefined ? '' : ` (is ${JSON.stringify(info)})`}`); if (!ok) failures++; };

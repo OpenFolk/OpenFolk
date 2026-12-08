@@ -51,10 +51,10 @@ export default async function ({ start, check }) {
     await set({ type: 'agents', online: ['desk', 'laptop'], gone: {} });
 
     // a relay that tells no version to a backend that could have heard it
-    await set(status('desk', { version: '1.1.0' }), status('laptop', { version: '1.2.0' }));
+    await set(status('desk', { version: '1.1.0' }), status('laptop', { version: '99.0.0' }));
     l = await line();
     check('no relay version, backend 1.1+: "unknown (older than 1.1.0)"', l && l.text.endsWith('· unknown (older than 1.1.0)'), l);
-    check('… and a warning, since the relay is older than that backend', l && l.old === 'The relay is older than the backend on LAPTOP (1.2.0). Update the relay.', l);
+    check('… and a warning, since the relay is older than that backend', l && l.old === 'The relay is older than the backend on LAPTOP (99.0.0). Update the relay.', l);
 
     // About
     await p.click('[data-tab=settings]');

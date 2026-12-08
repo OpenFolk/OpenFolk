@@ -12,9 +12,9 @@ export default async function ({ start, check }) {
         return !l.hidden && l.classList.contains('start') && !l.classList.contains('overlay') && getComputedStyle(l).backgroundColor !== 'rgba(0, 0, 0, 0.45)';
     }));
     check('German device: German texts and html lang', (await dp.textContent('#login-form button[type="submit"]')) === 'Anmelden' && (await dp.getAttribute('html', 'lang')) === 'de');
-    check('a small wizard: first the choice of the setup method, focused, nothing else', await dp.evaluate(() => document.activeElement?.id === 'login-method' && document.getElementById('login-method').selectedOptions[0].textContent === 'Setupmethode wählen'
+    check('a small wizard: first the choice of the setup method, focused, nothing else', await dp.evaluate(() => document.activeElement?.id === 'login-method' && document.getElementById('login-method').selectedOptions[0].textContent === 'Wie kommst du hinein?'
         && [...document.querySelectorAll('#login-form label')].every((l) => l.offsetParent === null)));
-    check('the methods in the browser (no QR code without a secure page)', await dp.evaluate(() => [...document.querySelectorAll('#login-method option')].map((o) => o.textContent).join('|')) === 'Setupmethode wählen|Einladungslink|Passwort');
+    check('the methods in the browser (no QR code without a secure page)', await dp.evaluate(() => [...document.querySelectorAll('#login-method option')].map((o) => o.textContent).join('|')) === 'Wie kommst du hinein?|Einladungslink|Passwort');
     await dp.selectOption('#login-method', 'password');
     check('fields carry labels', await dp.evaluate(() => [...document.querySelectorAll('#login-form label')].filter((l) => l.offsetParent !== null).map((l) => l.querySelector('span').textContent).join('|')) === 'URL|Passwort|Name dieses Geräts (optional)');
     check('server URL not editable in the browser', await dp.isVisible('#login-relay') && !(await dp.isEditable('#login-relay')));
@@ -44,7 +44,7 @@ export default async function ({ start, check }) {
     check('machine there, its bots not yet: still loading', await loading());
     await ld.push({ type: 'bots', machine: 'desk', bots: [], groups: [], categories: [], states: {}, activity: {}, activeChats: {}, approvals: [] });
     await ld.wait(100);
-    check('bots there, none yet: an empty list, no first steps in it', await ld.page.evaluate(() => !document.querySelector('#chat-list .list-loading') && !document.querySelector('#chat-list .welcome-steps') && document.querySelectorAll('#chat-list > :not(.list-new)').length === 0));
+    check('bots there, none yet: no first steps in the list, only the card for the first bot', await ld.page.evaluate(() => !document.querySelector('#chat-list .list-loading') && !document.querySelector('#chat-list .welcome-steps') && [...document.querySelectorAll('#chat-list > :not(.list-new)')].every((n) => n.classList.contains('first-bot'))));
     await ld.close();
 
     // ---- another account (an invitation) while none of its machines is awake: a note in the list
@@ -60,6 +60,12 @@ export default async function ({ start, check }) {
     await inv.push({ type: 'bots', machine: 'desk', bots: [], groups: [], categories: [], states: {}, activity: {}, activeChats: {}, approvals: [] });
     await inv.wait(100);
     check('machine awake: the note goes, no steps instead', await inv.page.evaluate(() => !document.querySelector('#chat-list .welcome')));
+    // an account set up with a setup link runs on its own computer only: the note speaks of that one (2026-12-04)
+    await inv.push({ type: 'agents', online: [] });
+    await inv.push({ type: 'accounts', current: 'erik', list: [{ id: 'erik', name: 'Erik', admin: false, created: '', setupBy: 'main' }] });
+    await inv.wait(100);
+    check('own-computer account, its computer away: "Your computer is not connected"', (await inv.page.textContent('#chat-list .welcome h2')) === 'Your computer is not connected', await inv.page.textContent('#chat-list'));
+    check('… in the browser no button to set up this computer', !(await inv.page.$('#chat-list .welcome button')));
     await inv.close();
 
     // ---- the start view: the sign-in to an AI provider while no engine of a connected machine is ready
@@ -111,12 +117,12 @@ export default async function ({ start, check }) {
         && !(await p.isVisible(`${step2} .welcome-engines`)));
     await h.push({
         type: 'machine_settings', machine: 'desk', anthropicKey: false, gitPushToken: false, shutdownMethod: 'script', offers: { shutdown: true, ide: true, terminal: true, voice: true },
-        settings: { disabledEngines: ['claude', 'codex', 'cursor', 'copilot', 'antigravity', 'opencode'] },
+        settings: { disabledEngines: ['claude', 'codex', 'cursor', 'copilot', 'antigravity', 'opencode', 'hermes'] },
     });
     await h.wait(100);
     const pick = `${step2} .welcome-engines`;
     check('main account: a tick per engine, none ticked, the button waits', (await p.evaluate((sel) => [...document.querySelectorAll(`${sel} input`)].map((b) => `${b.dataset.engine}:${b.checked}`).join(), pick))
-        === 'claude:false,codex:false,cursor:false,copilot:false,antigravity:false,opencode:false' && await p.isDisabled(`${pick} button`));
+        === 'claude:false,codex:false,cursor:false,copilot:false,antigravity:false,opencode:false,hermes:false' && await p.isDisabled(`${pick} button`));
     const tryButton = `${step2} .welcome-try button`;
     check('the choice offers a try without signing in, naming the training', await p.isVisible(tryButton)
         && (await p.textContent(`${step2} .welcome-try`)).includes('training'));
@@ -125,7 +131,7 @@ export default async function ({ start, check }) {
     await h.wait(100);
     const tried = h.sent.find((x) => x.type === 'machine_settings_save');
     check('… which switches on OpenCode alone, on that machine', tried?.machine === 'desk'
-        && JSON.stringify(tried.settings.disabledEngines) === '["claude","codex","cursor","copilot","antigravity"]', tried);
+        && JSON.stringify(tried.settings.disabledEngines) === '["claude","codex","cursor","copilot","antigravity","hermes"]', tried);
     await p.click(`${pick} input[data-engine="codex"]`);
     await p.click(`${pick} input[data-engine="copilot"]`);
     h.sent.length = 0;
@@ -133,7 +139,7 @@ export default async function ({ start, check }) {
     await h.wait(100);
     const picked = h.sent.find((x) => x.type === 'machine_settings_save');
     check('the button switches on the ticked engines only, on that machine', picked?.machine === 'desk'
-        && JSON.stringify(picked.settings.disabledEngines) === '["claude","cursor","antigravity","opencode"]', picked);
+        && JSON.stringify(picked.settings.disabledEngines) === '["claude","cursor","antigravity","opencode","hermes"]', picked);
     await h.push({ type: 'setup_status', machine: 'desk', relay: 'remote', container: false, engines: { codex: 'sign_in', copilot: 'sign_in' } });
     // after a tap the list waits 350 ms before it renders again
     await h.wait(500);
@@ -163,6 +169,19 @@ export default async function ({ start, check }) {
     await h.push({ type: 'error', machine: 'desk', request: 'claude_sign_in', message: 'No desktop app answered.' });
     await h.wait(500);
     check('sign-in failed: the reason in the step', (await p.textContent(`${step2} .welcome-extra .error`)).includes('No desktop app answered.'));
+    // a server without a desktop: its own browser shows the sign-in in the app's browser view
+    await p.click(`${step2} button.primary`);
+    h.sent.length = 0;
+    await h.push({ type: 'claude_sign_in', machine: 'desk', via: 'view' });
+    await h.wait(500);
+    const view = h.sent.find((x) => x.type === 'browser_view_open');
+    check('view: the browser view of the sign-in opens on that machine', view?.botId === '@claude-sign-in' && view.machine === 'desk' && await p.isVisible('#browser'), h.sent);
+    check('… the step says where to sign in and offers the view again', (await p.textContent(`${step2} .welcome-extra`)).includes('Claude sign-in is open in the browser of DESK')
+        && (await p.$$eval(`${step2} button`, (b) => b.map((x) => x.textContent))).includes('Show browser'));
+    await h.push({ type: 'browser_view_closed', machine: 'desk', botId: '@claude-sign-in', id: view?.id, reason: 'browser' });
+    await h.wait(300);
+    check('… the sign-in over: the view says so, without "connect again"', (await p.textContent('#browser-note')).includes('sign-in to Claude is over') && !(await p.isVisible('#browser-reconnect')));
+    await p.evaluate(() => document.getElementById('browser').hidden = true);
 
     const keyInput = `${step2} .welcome-key input`;
     check('main account: an API key field for Claude', await p.isVisible(keyInput));
@@ -185,7 +204,7 @@ export default async function ({ start, check }) {
     await h.wait(100);
     const added = h.sent.find((x) => x.type === 'machine_settings_save');
     check('Claude not signed in: trying without signing in adds OpenCode to what is on', added?.machine === 'desk'
-        && JSON.stringify(added.settings.disabledEngines) === '["claude","codex","cursor","copilot","antigravity"]', added);
+        && JSON.stringify(added.settings.disabledEngines) === '["claude","codex","cursor","copilot","antigravity","hermes"]', added);
 
     // ---- OpenCode ready, Claude not: the sign-in goes and a new bot starts on OpenCode
     await h.push({ type: 'setup_status', machine: 'desk', relay: 'remote', container: false, engines: { claude: 'sign_in', opencode: 'ready' } });

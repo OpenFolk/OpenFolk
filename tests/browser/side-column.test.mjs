@@ -35,7 +35,7 @@ export default async function ({ start, check }) {
         && (await p.textContent('#info .side-title')) === 'Bot' && await p.evaluate(() => getComputedStyle(document.querySelector('#info .side-head')).borderBottomStyle === 'solid'), { pin, title });
     check('no line below the tabs, only the one of the head', await p.evaluate(() => getComputedStyle(document.querySelector('#info .panel-top')).borderBottomStyle === 'none'));
     check('the tabs take the full width of the panel', row && panelBox && row.width > panelBox.width - 60, { row, panelBox });
-    check('with the pin, not pressed, and the tabs', await p.isVisible('#info .side-pin') && (await p.getAttribute('#info .side-pin', 'aria-pressed')) === 'false' && (await tabs(p)) === 'chats,files,vault,todos,changes,terminal,*info@info', await tabs(p));
+    check('with the pin, not pressed, and the tabs', await p.isVisible('#info .side-pin') && (await p.getAttribute('#info .side-pin', 'aria-pressed')) === 'false' && (await tabs(p)) === 'chats,files,vault,todos,knowledge,changes,terminal,browser,*info@info', await tabs(p));
     await p.mouse.click(500, 450);
     await h.wait(200);
     check('a click beside it closes it', (await open(p)).length === 0);
@@ -67,7 +67,7 @@ export default async function ({ start, check }) {
     const footRows = await p.evaluate(() => new Set([...document.querySelectorAll('#files .panel-foot > .btn')].map((b) => Math.round(b.getBoundingClientRect().top))).size);
     check('the bar at the bottom is one row', footRows === 1, footRows);
     check('the path in the size of a label', await p.evaluate(() => getComputedStyle(document.getElementById('files-folder')).fontSize) === '13px');
-    check('the tab "Files" shows the tree in the column', (await open(p)).join() === 'files' && (await tabs(p)) === 'chats,*files,vault,todos,changes,terminal,info@files', await tabs(p));
+    check('the tab "Files" shows the tree in the column', (await open(p)).join() === 'files' && (await tabs(p)) === 'chats,*files,vault,todos,knowledge,changes,terminal,browser,info@files', await tabs(p));
     await h.openChat('Anna');
     await h.wait(200);
     check('another chat: the column shows its tree', (await open(p)).join() === 'files' && await p.evaluate(() => document.getElementById('files-folder').textContent === window.bot('anna').folder));
@@ -77,7 +77,7 @@ export default async function ({ start, check }) {
     const tabsAt = async (id) => { await p.click(`#side-tabs [data-side=${id}]`); await h.wait(200); return Math.round((await p.locator('#side-tabs').boundingBox()).y); };
     const at = [await tabsAt('info'), await tabsAt('files'), await tabsAt('changes'), await tabsAt('todos')];
     check('the tabs stand at the same height in every panel', new Set(at).size === 1, at);
-    check('the list icon in the head switches to the points', (await open(p)).join() === 'todos' && (await tabs(p)) === 'chats,files,vault,*todos,changes,terminal,info@todos', await tabs(p));
+    check('the list icon in the head switches to the points', (await open(p)).join() === 'todos' && (await tabs(p)) === 'chats,files,vault,*todos,knowledge,changes,terminal,browser,info@todos', await tabs(p));
 
     // ---- a second tap on the icon folds it away (no ×), an icon brings it back pinned
     check('no × in the heads of the panels', (await p.locator('#info .panel-head [data-close], #files .panel-head [data-close], #todos .panel-head [data-close]').count()) === 0);

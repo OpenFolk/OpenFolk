@@ -220,10 +220,11 @@ export default async function ({ start, check }) {
     await m.click('#accounts-join');
     check('… and opens with it in the settings dialog: a link to redeem, a new person', await m.isVisible('#settings-dialog') && await m.evaluate(() => document.getElementById('accounts-new-form').parentElement.id === 'settings-dialog-body')
         && await m.isVisible('#accounts-link') && await m.isVisible('#accounts-new-name') && await m.isHidden('#settings-dialog-actions'));
-    check('… the name comes first and has the focus', await m.evaluate(() => {
+    // the test's browser is a phone: no field takes the focus, so no keyboard covers the form (platform.js, focusFirst)
+    check('… the name comes first, and on a phone nothing takes the focus', await m.evaluate(() => {
         const name = document.getElementById('accounts-new-name');
         const link = document.getElementById('accounts-link');
-        return document.activeElement === name && !!(name.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING);
+        return !(document.activeElement instanceof HTMLInputElement) && !!(name.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING);
     }));
     await m.fill('#accounts-new-name', 'Kunde');
     await m.click('#accounts-create');

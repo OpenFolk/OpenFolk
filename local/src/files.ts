@@ -104,20 +104,36 @@ function checkAccess(p: string): string {
 /** Read a file for download; only from bot folders or the upload folder. */
 export function readFile(p: string): { name: string; mime: string; data: string } {
     const abs = checkAccess(p);
+    // gone meanwhile (deleted, moved): said in words instead of the raw "ENOENT: no such file or directory, stat …"
+    if (!fs.existsSync(abs)) throw new Error(t('files.gone', { name: path.basename(abs) }));
     const st = fs.statSync(abs);
     if (!st.isFile()) throw new Error(t('files.notAFile'));
     if (st.size > MAX_FILE) throw new Error(t('files.tooLarge'));
     return { name: path.basename(abs), mime: mimeOf(abs), data: fs.readFileSync(abs).toString('base64') };
 }
 
-/** Checks a file a bot wants to send and describes it as an attachment. */
-export function botFile(folder: string, p: string): Attachment {
+/**
+ * Checks a file a bot wants to send and describes it as an attachment. With `chatId` the file is copied into the
+ * chat's uploads at once and the attachment points to the copy: a bot often sends a screenshot or an export and
+ * deletes it right afterwards, and the app then found nothing to open (ENOENT, 2026-12-05).
+ */
+export function botFile(folder: string, p: string, chatId?: string): Attachment {
     const shown = path.resolve(folder, p);
     const abs = checkAccess(shown);
     const st = fs.statSync(abs);
     if (!st.isFile()) throw new Error(t('files.notAFile'));
     if (st.size > MAX_FILE) throw new Error(t('files.tooLarge'));
-    return { name: path.basename(shown), type: mimeOf(shown), size: st.size, path: shown.replace(/\\/g, '/'), machine: config.machine };
+    const name = path.basename(shown);
+    let kept = shown;
+    if (chatId) {
+        const dir = accountPath('uploads', chatId.replace(/[^a-z0-9-]/gi, '_'));
+        fs.mkdirSync(dir, { recursive: true });
+        const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+        kept = path.join(dir, `${stamp}-${safeName(name)}`);
+        fs.copyFileSync(abs, kept);
+        fs.chmodSync(kept, PRIVATE);
+    }
+    return { name, type: mimeOf(shown), size: st.size, path: kept.replace(/\\/g, '/'), machine: config.machine };
 }
 
 // ---- Bot info ----

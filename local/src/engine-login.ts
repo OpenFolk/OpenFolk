@@ -112,19 +112,29 @@ export function startDeviceLogin(engine: DeviceLoginEngine, report: (r: LoginRep
  * Signs the machine's owner in to Claude Code with the subscription: `browser` once the CLI runs (it has opened the
  * browser here), then the outcome. A second click starts over, for a browser tab closed too early.
  */
-export function startClaudeLogin(report: (r: ClaudeLoginReport) => void, cmd = (): Command => [claudeBinary(), ['auth', 'login', '--claudeai']]): void {
+export function startClaudeLogin(report: (r: ClaudeLoginReport) => void, cmd = (): Command => [claudeBinary(), ['auth', 'login', '--claudeai']],
+    extraEnv: NodeJS.ProcessEnv = {}): void {
     const key = `${currentAccount()}:claude`;
     const current = running.get(key);
     if (current) {
         running.delete(key);
         current.process.kill();
     }
-    const child = run<ClaudeLoginReport>(key, cmd(), claudeEnv('subscription'), report, () => null);
+    const child = run<ClaudeLoginReport>(key, cmd(), { ...claudeEnv('subscription'), ...extraEnv }, report, () => null);
     child.once('spawn', () => {
         if (running.get(key)?.process !== child) return;
         running.get(key)!.prompt = { state: 'browser' };
         report({ state: 'browser' });
     });
+}
+
+/** Ends a running Claude sign-in of the current account without an outcome (its browser view was given up). */
+export function stopClaudeLogin(): void {
+    const key = `${currentAccount()}:claude`;
+    const current = running.get(key);
+    if (!current) return;
+    running.delete(key);
+    current.process.kill();
 }
 
 /** Ends running sign-ins (backend stops). */

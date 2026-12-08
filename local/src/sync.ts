@@ -14,14 +14,41 @@ import { loadRoutines, saveRoutines } from './routines.ts';
 import { applySeen, loadSeen } from './seen.ts';
 import { keysForSync, loadSettings, mergeApiKeys, mergeSettings } from './settings.ts';
 import { saveTombstones, tombstones } from './store.ts';
-import { loadTodos, saveTodos } from './todos.ts';
 import { loadNotifications, saveNotifications } from './notifications.ts';
 import { loadOrders, loadTargets, saveOrders, saveTargets } from './hosting.ts';
 import { mergeVault, vaultForSync } from './vault.ts';
-import { botIdOf, isPerson, personOf, type Bot, type Category, type Group, type KnowledgeLocation, type Mission, type HostingOrder, type HostingTarget, type Routine, type Snapshot, type Todo, type AppNotification } from '../../shared/protocol.ts';
+import { loadChatHomes, saveChatHomes } from './chat-homes.ts';
+import { botIdOf, isPerson, personOf, type Bot, type Category, type ChatHome, type Group, type HistoryEntry, type KnowledgeLocation, type Mission, type HostingOrder, type HostingTarget, type Routine, type Snapshot, type AppNotification } from '../../shared/protocol.ts';
 
 /** This many entries per chat go along with the first sync. */
 const HISTORY_PER_CHAT = 300;
+/**
+ * At most this much history (JSON) per peer frame when a machine arrives. In one snapshot the history of a busy
+ * machine is tens of MB; over a home uplink that frame takes longer than the relay waits for a pong (pongs queue
+ * behind it), so the relay dropped the connection, and the next connection started the same frame again.
+ */
+const HISTORY_PART_BYTES = 256 * 1024;
+
+/** The history for a newly arrived machine in parts of at most HISTORY_PART_BYTES (a single larger entry stays whole). */
+export function historyParts(): { chatId: string; entries: HistoryEntry[] }[] {
+    const parts: { chatId: string; entries: HistoryEntry[] }[] = [];
+    for (const chatId of allChats()) {
+        let entries: HistoryEntry[] = [];
+        let bytes = 0;
+        for (const e of readHistory(chatId, HISTORY_PER_CHAT)) {
+            const size = Buffer.byteLength(JSON.stringify(e));
+            if (entries.length && bytes + size > HISTORY_PART_BYTES) {
+                parts.push({ chatId, entries });
+                entries = [];
+                bytes = 0;
+            }
+            entries.push(e);
+            bytes += size;
+        }
+        if (entries.length) parts.push({ chatId, entries });
+    }
+    return parts;
+}
 
 export function snapshot(withHistory: boolean): Snapshot {
     const s: Snapshot = {
@@ -38,12 +65,12 @@ export function snapshot(withHistory: boolean): Snapshot {
         pinned: loadPinned(),
         seen: loadSeen(),
         personChats: loadPersonChats(),
-        todos: loadTodos(),
         notifications: loadNotifications(),
         hosting: loadTargets(),
         hostingOrders: loadOrders(),
         vault: vaultForSync(),
         missions: loadMissions(),
+        chatHomes: loadChatHomes(),
     };
     if (withHistory) {
         s.history = {};
@@ -89,6 +116,8 @@ export interface MergeResult {
     hosting: boolean;
     /** missions taken over from the other machine */
     missions: boolean;
+    /** Conversations that changed machines on their own, with the machine they had here ('' = their bot's) */
+    chatsMoved: { chatId: string; from: string }[];
 }
 
 function newer(a: { updatedAt?: string } | undefined, b: { updatedAt?: string }): boolean {
@@ -125,7 +154,7 @@ export function merge(incoming: Snapshot): MergeResult {
     const s = migrateSnapshot(incoming);
     const result: MergeResult = {
         config: false, botsChanged: [], botsMoved: [], botsDeleted: [], chatsDeleted: [], knowledge: [], history: [], mainCleared: [], pushSettings: false, settings: false, pinned: false, seen: false, personChats: false,
-        vault: false, missions: false, todos: false, notifications: false, hosting: false,
+        vault: false, missions: false, todos: false, notifications: false, hosting: false, chatsMoved: [],
     };
 
     // Unite tombstones (the later one wins)
@@ -197,11 +226,7 @@ export function merge(incoming: Snapshot): MergeResult {
         result.hosting = true;
     }
 
-    const todos = mergeById<Todo>(loadTodos(), s.todos ?? [], 'todo', dead);
-    if (todos.changed.length || todos.removed.length) {
-        saveTodos(todos.list);
-        result.todos = true;
-    }
+    // s.todos of older machines is left alone: the points live in the tasks.md of the bots' folders now (todos.ts)
 
     // No tombstones: their age removes them on every machine alike
     const notifications = mergeById<AppNotification>(loadNotifications(), (s.notifications ?? []).filter((x) => x && typeof x.ts === 'string'), 'notification', {});
@@ -221,6 +246,20 @@ export function merge(incoming: Snapshot): MergeResult {
     if (missions.changed.length || missions.removed.length) {
         saveMissions(missions.list);
         result.missions = true;
+    }
+
+    // A conversation's own machine; a deleted chat or bot takes its entry along
+    const oldHomes = loadChatHomes();
+    const gone = (h: ChatHome) => !!(dead[`chat:${h.id}`] || dead[`bot:${botIdOf(h.id)}`]);
+    const homes = mergeById<ChatHome>(oldHomes, (s.chatHomes ?? []).filter((h) => h && typeof h.id === 'string' && typeof h.machine === 'string'), 'chat-home', dead);
+    const kept = homes.list.filter((h) => !gone(h));
+    if (homes.changed.length || kept.length !== homes.list.length || homes.removed.length) {
+        saveChatHomes(kept);
+        result.config = true;
+        for (const h of homes.changed) {
+            const from = oldHomes.find((x) => x.id === h.id)?.machine ?? '';
+            if (from !== h.machine && !gone(h)) result.chatsMoved.push({ chatId: h.id, from });
+        }
     }
 
     // Even without knowledge in the snapshot: new tombstones can affect facts present here

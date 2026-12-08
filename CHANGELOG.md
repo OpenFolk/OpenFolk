@@ -5,6 +5,271 @@ and the project uses [Semantic Versioning](https://semver.org/) once it leaves 0
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-08
+
+### Added
+- Knowledge as a second brain, after the model of Obsidian: a fact points to another one with `[[name]]` in its text
+  (not inside code), and every fact knows the facts that mention it (`local/src/knowledge-links.ts`). `read_knowledge`
+  names them ("Mentioned in"), `remember_fact` tells the bot about a link without a fact, renaming a fact in the app
+  carries the links to it along, and the system prompt asks the bots to set links. The backend counts which bot read
+  which fact when and in which chat (`local/src/knowledge-use.ts`, `knowledge-use.json` per account, per machine and
+  not synced, like the usage): `read_knowledge` with a name on every engine, and on Claude a `Read` of a fact's file
+  in `knowledge/`; the index in the prompt is no read. The bot info carries both as optional fields of the facts
+  (`links`, `backlinks`, `use`). The knowledge moves from the bot's page into a tab "Knowledge" of the chat menu
+  (`webapp/js/knowledge.js`): search over all scopes, the scopes as tabs, the kinds as chips, ordered by last change,
+  last use, most use or only those never used; a fact's page shows its links (a missing one opens a new fact of that
+  name), the facts mentioning it and who read it when. The bot's page keeps a line with the count that opens the tab.
+- Rules of your own for every bot, as files of your repos: OpenFolk reads `RULES.md` from a bot's folder and from
+  every folder above it and puts them into the system prompt in full, the outermost first and before the bot's own
+  instructions, for every engine (`local/src/rules.ts`; at most 8,000 characters per file, a longer one is cut and
+  the bot told to read the rest). Where no file holds, the prompt carries a short block of basic rules (secrets,
+  sending things outside, deleting, unknown scripts). The bot's page lists the files that hold for it (`BotInfo.rules`,
+  optional). The rules reach a session when it starts. "Create rules" on the bot's page writes a first `RULES.md` from
+  templates (security, privacy, acting outside, AI labelling) into the bot's folder or, admins only, a folder above it
+  (new frame `rules_create`, `BotInfo.rulesPlaces`; never overwrites); the open sessions below it start anew. A bot's
+  change, move or deletion of a `RULES.md` (file tools and shell) asks for approval on every approval level, "never"
+  included; Claude sessions check it in their PreToolUse hook as well.
+  The head of a `RULES.md` (front matter) is enforced (`local/src/rules-hard.ts`): `deny_paths` (relative to the file
+  or absolute, `*` and `**`) are refused to file tools, searches running through them and shell commands naming them,
+  on every level; `always_ask` (command words, `/regex/` or tool names with `*`) and `allowed_hosts` (WebFetch and
+  download tools: curl, wget, Invoke-WebRequest, scp, ssh …; a target that cannot be read asks too) ask on every
+  level, "read" included. The heads add up from the outermost file in; hosts intersect, so a folder further down only
+  tightens. Claude sessions check it in a PreToolUse hook, as reads skip canUseTool. The bot's page lists what holds
+  (`BotInfo.rulesHard`, optional) and, for Codex, that harmless read commands run without asking there.
+- The knowledge of all bots as Markdown in a repo: a new machine setting "Folder for the knowledge of all bots"
+  (`MachineSettings.knowledgeFolder`, main account only, an existing folder inside the allowed ones) puts the scope
+  "all" into that folder's `knowledge/` with its `INDEX.md`. It is one with that folder's own knowledge, so the bots
+  working right there see it once and a deletion through either scope leaves the tombstone for the sync. The
+  backends keep syncing it, so bots outside the folder and machines without it lose nothing. Setting it moves the
+  facts out of the data folder (the newer state wins), clearing it copies them back and leaves the files in the repo;
+  each start moves facts that reached the data folder meanwhile.
+- Sign in to Claude with the subscription on a server, from the phone: on a machine without a desktop that has a
+  display nobody sees (the backend image now brings Chromium and Xvfb, `--build-arg BROWSER=0` leaves them out),
+  "Sign in to Claude" in the first steps runs `claude auth login` with an opener in `BROWSER` that hands the link to a
+  browser of its own with a throwaway profile. The app shows it as a browser view (`claude_sign_in` answers with the
+  new value `via: 'view'`, `browser_view_open` takes the botId `@claude-sign-in`, owner only); Anthropic's page signs
+  in, the CLI takes the redirect on localhost itself, and OpenFolk never sees a code or a token. The browser and its
+  profile end with the sign-in. In a container Chrome runs with `--no-sandbox` and `--disable-dev-shm-usage`.
+- Booking a relay: while a machine runs the relay itself, Settings › Devices and security offers "Book a relay" (€9 a
+  month incl. VAT at openfolk.app, a paid offer of Flowdesk GmbH, billing address in the EU only), with links to its
+  terms, cancellation policy and privacy notice. The payment page opens in the browser, the app waits, and once paid the machine sets the relay
+  up and moves there by itself; the page follows with the pairing link. An unpaid order can be cancelled, which also
+  closes its payment page. New frames `relay_order` (`start`, `cancel`) and the
+  fields `relayShop`, `relayShopUrl` and `relayOrder` of `setup_status`. With a relay booked there, the same place
+  offers "Manage subscription" (the payment provider's customer portal) and "Cancel" (the shop's cancellation form,
+  no sign-in), `relayAccount` in `setup_status`; an order the shop refuses ends with the shop's reason. The backend orders at the relay shop (`RELAY_SHOP_URL`, by
+  default `https://relay.openfolk.app`, `off` switches it off), keeps the order in the data folder across restarts,
+  picks up address and setup code with a secret only it knows once the checkout is paid, and claims the relay; every
+  browser of the main account gets the pairing link there. The setup code never reaches a client.
+- After going back from a booked relay, its subscription runs on: "Manage subscription" and "Cancel contract" stay in
+  Settings › Devices and security until "Hide" (`relayAccountKept` in `setup_status`, `relay_order` action `forget`).
+- The bots' browser as a window on the user's desktop: a backend without a desktop (a Windows task in session 0) has
+  the desktop app start it in the user's session (a handover job, `launchOnDesktop`); the desktop app says it is there
+  with `~/.openfolk/handover/desktop-app.alive`. In the desktop app on the bot's own computer, "Open the browser" brings
+  that window to the front (`browser_show`, answer `browser_shown`) instead of the view in the chat menu, which stays
+  for every other device. Such a window stays open when the backend stops and is not ended as unused while it is not
+  minimized.
+- The way back from a relay claimed from the app: "Back to the built-in relay" in Settings › Devices and security, after a
+  confirmation that says which devices lose the connection; `relay_leave` starts the embedded relay again, answers `relay_left`
+  with a pairing link there and moves the backend back (`relayLeave` in `setup_status`). Offered only for a relay
+  claimed from the app (`RELAY_CLAIMED` in the .env, written by the claim), never for a machine that joined someone
+  else's relay.
+- Vault: a bot that needs a credential only the user has prepares the entry itself (`vault_add` without a value: name,
+  title, label, website). The vault lists it with "Value missing", and opening it leaves only the value to type in;
+  the bot gets the variable once it has a value. Bots no longer ask for a name to be created by hand or for a value in the chat.
+- Tasks begun and not finished: `- [/]` in the tasks.md (also read: `- [~]`) puts a task under "In progress" on the board without a chat started by "Implement". Dragging a card to "In progress" marks it so instead of starting a chat, back to Open unmarks it, ticking it off makes it `- [x]`; an open card's window has "Started". Bots whose folder has a tasks.md learn the marks in their system prompt.
+- Browser automation per machine: Settings › Machines › Browser has a button "Set up browser automation". It installs
+  Playwright MCP and Chrome DevTools MCP with npm into the data folder (no entry in the Claude settings needed any
+  more), and every bot on the machine gets both, with any engine (Claude, Codex, OpenCode, Hermes …), attached to the
+  bot's own browser that the tab "Browser" shows. Playwright's snapshots go into the data folder, not into the bot's
+  repository. "Update" brings both to their newest versions.
+- The tab "Team" at the bottom is now "Agents" with a group of people as its icon, and has two tabs of its own: "Team" (the map
+  as before) and "Marketplace". The marketplace, marked "Coming soon": ready-made agents shown as the CV of someone looking for a job
+  (picture, personal details, strengths, tools, cover letter, what they take over and need to start). A read-only
+  preview with nine example agents; "Hire" and "Job interview" are not active yet.
+- The machines in the settings can be sorted by dragging their grip, with a mouse or a finger, or with the arrow keys on it. The order is a shared setting of the account (`machineOrder`) and applies to every list of machines: the status page, the bot editor's and the chat's choice of machine, waking, packages, VS Code and the messages about backends.
+- Desktop app: when it runs on another machine than the open chat's bot, a hint above the composer names both and
+  offers "Move to <this machine>" (or "Do not ask again", per bot and machine). Only a hint, never a move by itself:
+  two open apps on two machines would pass a bot back and forth.
+- Tab "Browser" in the column next to the chat (admins only): the bot's browser live from its machine, to click and
+  type in, for a sign-in, a two-factor code or a captcha the bot cannot do, also from the phone with a field for its
+  keyboard. Each bot gets a browser of its own (Chrome, Edge or Chromium, `BROWSER_PATH`) with a profile of its own,
+  started on first use and ended when unused; a Claude bot's Playwright MCP attaches to it
+  (`PLAYWRIGHT_MCP_CDP_ENDPOINT`), so the bot goes on where the user signed in. Pictures go as frames through the
+  relay like everything else, one at a time as fast as the app takes them. A switch in the machine's settings turns it
+  off. A Claude bot that needs the user there writes the link "Open the browser" (`#browser`), which opens the tab on
+  its browser; approval cards of the browser tool have "Show the browser". An empty browser shows the website of the
+  bot's folder: its own field "Website in the browser" (an address, or a folder or HTML file of the folder; also set by
+  the bot with `set_profile`), else a dev server started from the folder, else a
+  virtual host of the machine's Apache serving the folder, else a built site (`dist/`, `build/`, `out/`,
+  `public/` … with an `index.html`) on a static server of its own on 127.0.0.1. A page someone opened stays; the
+  button "Website" in the address bar goes back to it. New optional `Bot.website`, `home` in "browser_view_state" and
+  the navigation `home`.
+- Webhooks for routines: a routine can start from outside through its address `<relay>/hook/<token>` (a POST from
+  GitHub, Forgejo, n8n, a script), with a schedule or without one. The relay knows only the token's hash and passes on
+  only that the hook was called; with "pass the content on" the bot gets the call (method, event headers, body up to
+  64 KB) as data from outside, which the relay then sees. Calls can be required to be signed (GitHub, Forgejo, Gitea,
+  GitLab); a wrong signature is a failed run with its reason. Calls during a run, or within a minute of the last,
+  start one run together. A machine that is off is woken for a routine with "wake", and the call is handed over when
+  its backend connects. `set_routine` switches the webhook on and names address and key, `list_routines` shows them.
+- ElevenLabs and Inworld as voices for reading aloud: their API key goes into the AI services of the settings like
+  OpenAI's and Gemini's, and either can be chosen as the voice ("auto" takes them after OpenAI and Gemini). A bot can
+  have a voice of its own with each: ElevenLabs' 19 "Infinity" voices (its default voices are gone after 2026-12-31),
+  which read any language, and Inworld's German and English voices for the language of the settings. ElevenLabs reads
+  with `eleven_multilingual_v2`, Inworld with `inworld-tts-2`; a text over Inworld's 2000 characters goes in pieces.
+- Hermes Agent (Nous Research) as a fifth engine over ACP: a bot or a chat can run on "Hermes" or one of the models its
+  provider offers. Hermes is installed on the machine (`uv tool install "hermes-agent[acp,mcp]"`) and set up there with
+  `hermes setup` (OpenRouter, OpenAI, Gemini, a ChatGPT subscription, the Nous Portal …); OpenFolk never hands it keys.
+  It gets the app's tools, continues its sessions, and its approvals always come to the bot's approval rules (OpenFolk
+  sets them to "manual"): file changes and the commands Hermes considers dangerous ask, harmless commands run. Its
+  memory and the skills it writes itself stay in `~/.hermes` on the machine. On machines that stored their choice of
+  engines before, Hermes starts switched off.
+- Tab "Tasks" in place of the bell: the tasks.md of every bot as a board with the columns Open, In progress, Review and
+  Done, or as the list of the panel. A card shows the task's number, its priority (from its block, Critical to Low) and
+  its due date as badges. The board sorts by priority, by due date or as in the file, and each column can sort on its
+  own; a filter shows one bot. Where a card stands follows from its chat: "Implement" moves it to In progress, a point
+  the bot asks of you or an approval to Review. Dragging a card does what its column means (implement, tick off, open
+  again, back to open); on a phone the columns are tabs, Review first when something waits there. The points the bots
+  need from you are on top of the tab, its badge counts what waits for you.
+- Tasks are ticked off on their own when the chat working on them ends without an error and with nothing open for you.
+  Where a review matters (anything that reaches outside, changes the bot could not check, a decision it made for you)
+  the bot asks for it with a point "Review: …", and the task waits in Review until you answer. Settings → "Tick a task
+  off when its chat ends with nothing open for you" turns this off.
+- Due dates in the tasks.md: "📅 2026-12-20" at the end of a task's first line (also read: "due 2026-12-20", "fällig
+  bis 20.12.2026"); set on the card, the bot writes it. A task's own "!1" to "!4" or "P1" to "P4" outvotes its block's
+  priority. The bot writes into the file in the language set in OpenFolk, or in the file's own language.
+- A task deleted in the app came back: its line in the file's overview stayed, and the bot took the task for lost
+  and restored it from git. Deleting now takes the overview line along, and the bots are told that a task missing
+  against git was removed on purpose.
+- "Implement" on a card goes straight into the task's new chat, like "Evaluate"; the board keeps its place for
+  coming back.
+- The board's picker is "All agents and people" and is grouped like the chat list: each section with its agents and
+  people, then those in no section, then you and the other people.
+- The result card shows the bot's full answer below it at once, no more "Full answer" to unfold.
+- Wider than a phone the board stands still and each column scrolls on its own; a redraw keeps every column where
+  it was.
+- "Evaluate" takes an optional note ("Mainly the cost"), so the bot weighs what you want to know; Enter in the
+  field evaluates.
+- On a phone a task's page closes with a swipe to the right, and the board keeps its column and place when you come
+  back from the task's page or from a chat.
+- Done tasks move out: a ticked task gets the day ("✅ 2026-12-06"), and after 14 days the backend moves it with its
+  lines into a tasks-done.md beside the tasks.md, a block per month, newest first, so the tasks.md stays short and a
+  bot reading it reads no history. "Include archive" on the board adds those tasks to Done and to the search, to
+  read only. A done card shows the day it was ticked off. On each card the bot now stands at the foot with avatar,
+  name and role.
+- Cards can be assigned to people: "👤 Sven" (or "👤 Sven, Anna") at the end of a task's first line, chosen under
+  "Assigned to" in the card's window from you and the people of the account; the bot writes it. The card shows their
+  avatars; a card in Review without one shows yours, faded, without writing it. The agent filter lists the people
+  below the agents and shows one person's cards across all agents; the search finds them by name. The people
+  themselves see nothing of it yet.
+- "Evaluate" beside "Implement": the task's chat opens and the bot explains and weighs the task (approach, effort,
+  risks, open questions) without changing anything; ask it more there. The card stays in Open until "Implement",
+  which then starts the work in that same chat, with what was said there.
+- The board follows the tasks.md at once, also when it changes outside OpenFolk (edited by hand, a git pull): the
+  machine of the bot watches the folder while an app looks at its tasks.
+
+### Changed
+- Git pull, more often and more useful: a repo is fast-forwarded over open changes too, as long as the new commits touch other files (before, any open change blocked it); before a bot's job its repo is brought up to date (at most every three minutes, the chat says when commits came in); a repo that cannot be fast-forwarded (commits of its own, or open changes on the incoming files) shows once as an alert in the status tab, whose button "Have the bot bring it up to date" puts that job into the bot's chat for you to send; and "Webhook for pushes" in the settings gives an address for GitHub, Forgejo or GitLab, whose call makes the machines pull at once instead of within 15 minutes.
+- The tasks in a bot's panel are plain rows now, without the checkbox and the buttons "Implement" and "Delete": a tap opens the same window as the task's card on the board (description, Work on it, Evaluate, Done, priority, due date, Delete), a task "@you" with its steps and answer. The board's list view does the same.
+- Claude bots now follow a folder's `AGENTS.md` too: before a Claude session starts, a folder with an `AGENTS.md` and no `CLAUDE.md` (nor `.claude/CLAUDE.md`) gets a `CLAUDE.md` holding only `@AGENTS.md`, which Claude Code imports. A `CLAUDE.md` of the folder's own is never touched; the bridge goes again when the `AGENTS.md` is gone. A fresh folder stays empty.
+- The knowledge of a folder (scope "folder") lies in `knowledge/` in the folder, one Markdown file per fact with an `INDEX.md`, instead of the hidden `.openfolk/knowledge/`. The folder's `AGENTS.md` (else its `CLAUDE.md`, else a new `AGENTS.md`) gets a short marked block pointing to the index, so Claude Code, Codex, Cursor and others find it outside OpenFolk too; it goes again with the last fact. Facts at the old place move over by themselves; where `knowledge/` is a folder of the project's own, they stay at the old place.
+- Desktop app, "Allowed folders …": no "Save" button any more; adding or removing a folder saves by itself (changes in quick succession once), and the backend restarts as before once no bot is working.
+- Desktop setup in three fixed steps. Step 1, always first: "Connect a coding engine", Claude (subscription) on top and chosen, then Claude (API key), Codex, GitHub Copilot and the free models without an account. Signing in needs no backend yet; the app keeps the choice (an API key only checked, in memory) and switches it on once the backend runs, then restarts it once. An engine connected on this computer before counts as done. Step 2 shows only after step 1 and is the fork "What would you like to do?" with two large buttons, "Set up OpenFolk anew" (bots and chat on this computer) or "Bring OpenFolk to this computer" (it then asks how: "Invitation link", "QR code from the phone", "Own relay server", formerly "URL and password"); each way says whether this window only signs in or bots run here too. Step 3 follows from it: "Folders for the bots" with "Set up this computer", or the fields of the way and the folders after the sign-in. The folders lost "(optional)", the address field says "Address", the API key's button "Check and continue" instead of "Save", and the German texts say "Rechner" throughout.
+- Desktop setup, step 4 "Bots for your projects": when the folders of step 3 hold Git repos (the folder itself or subfolders down to two levels), a box per repo, all ticked, and "All"; each one ticked gets a bot named after its folder at the backend's start (`setup-bots.json`, `local/src/setup-bots.ts`), folders with a bot already are skipped. The folder button says "Choose another folder …" while the default applies and "Add another folder …" once one is chosen, in the window "Allowed folders …" too. New installations get the default folder `openfolk` in the home folder, lower case; an `OpenFolk` there already stays.
+- Sign-in page of the web app and the mobile apps in the words of the desktop setup: the list says "How do you get in?" instead of "Choose a setup method", the way "URL and password" is called "Own relay server", its field "Address" instead of "URL".
+- Desktop setup: when a backend runs on the computer already (the scheduled task "openfolk local" of a working copy, or a node process of the backend), step 3 says so and offers "Use as window only" first: the window signs in at that relay as a device, without a second backend under the same name. "Set up this computer" stays below it.
+- Desktop setup: after the phone approved the QR code (or after an invitation or a password), step 1 says it is done instead of showing its button and fields again, which looked like starting over; step 2 follows below as before.
+- A chat whose context is above 80 % shows the share as a small red figure in its row of the list (e.g. "85%") instead of a red dot, which next to the dot of something unread looked like two of the same.
+- Voice messages are set up per machine, so the machine's row on the status page now has "Set up voice messages" while they are missing there (or "again" after a failed setup), and its line says how far the setup is. Model and device stay in the machine's settings.
+- "New chat" opens at once: the app chooses the chat's id and opens it empty, its machine makes it under that id meanwhile (no more waiting tab "New chat …"); the session starts with the first message as before. An older backend that makes its own id still works, the chat opened then gives way to its one.
+- A chat moves up in the list as soon as something is typed into it, as a new message would, and its row shows "Draft: …", now also while the chat is open. Emptying the field gives it back its place; the order stays after a reload (this device).
+- The bot's page has a new order: overview, routines, knowledge and skills first, then the settings (way of working, working with others, voice), the profile last, then the actions.
+- At the very bottom of the chat list, "Mark all as read" reads every chat with something unread at once; it shows only while something is unread.
+- Chat tabs can be dragged with a finger on phone and tablet too: hold a tab, then move it; lifting it without moving still opens its menu.
+- What a bot needs from you (ask_user) is a task of its tasks.md now, marked "@you" ("@du" in German) with a hidden
+  comment the app routes the answer by; on the board it stands in Review, in the list in its block, with its steps
+  and the answer. Ticking or deleting it answers it, so the bot always hears of it. The separate list (todos.json) is
+  gone: its open points move into the tasks.md of their bots once, on the machine each bot runs on, and the old file
+  is kept as todos.migrated.json. Points no longer sync between machines; the file travels with the repository.
+- The alerts are a block on top of the tab "Status" now, their number in its badge; the bell's tab is gone.
+- Desktop setup: each of the three steps has an "i" beside its title that opens a short explanation right below
+  (which setup method fits, what the allowed folders do, how the AI providers differ), and one line under the chosen
+  option says what it means. The tagline no longer speaks of coding.
+- Chat list: with a machine ready and no bot yet, a card "Your first bot" says in plain words what a bot is and opens
+  the editor for a new one.
+- "Clear context" in the menu of the context ring no longer asks first, it clears at once. The chat says "Context cleared, new
+  session started" with "Undo" right next to it (no message over the composer) while nothing came after it: the bot's
+  machine then puts the old session back with its context size, as long as no new session has started.
+- Chat list: the button "Collapse/expand all chats" now sits at the right end of the row with "Sections | Chats" and
+  "Unread", no longer at the bottom beside "New".
+- Chat list: when a bot is folded and one of its hidden chats has finished (or waits for an approval), a tap on the bot
+  opens that chat instead of the quiet main chat.
+- Chat tabs: a click on a tab was sometimes lost and needed a second one, when a status frame redrew the tabs during the
+  click or the mouse moved slightly (which started a drag). Both count as the click now.
+- Chat tabs: the dot for unread or working sits in the middle of the line, like the x.
+- Large picture view: the mouse wheel zooms in and out towards the pointer (up to 8×); zoomed in, the picture moves
+  with the pressed mouse. A plain click closes the view as before. On a phone it works like the photo app: pinch
+  with two fingers, move the zoomed picture with one, a double tap zooms in and back out; a single tap closes.
+  Several pictures of one message page on from there: a swipe on the phone, the arrows beside the picture or the arrow
+  keys on a computer, with "2 / 3" below.
+- To do: deleting a task from the tasks.md is now done by the bot's machine itself and at once, like ticking it off; no
+  job goes to the bot any more. An overview or counts elsewhere in the file stay as they are.
+- Machines: joining a relay now always writes the machine's name into the `.env` (`MACHINE_NAME`), and a machine that
+  joined without a fixed name writes it at its next start. A Mac changes its host name with the network; the relay,
+  which binds the token to the name, then refused every sign-in.
+- Chat list: an account that runs on its own computer only (setup link) sees "Your computer is not connected" while
+  that computer is away, instead of the note about the inviter. The desktop app adds "Set up this computer", which joins
+  the computer anew even when its backend runs but is refused.
+- Desktop app: when the key was missing at sign-in and comes later (typed in), the app offers to set up this computer
+  once more instead of leaving it for the session.
+- Chat tabs: tabs scrolled sideways no longer jump back to the open tab when a status frame redraws them; only opening
+  another tab brings it into sight.
+- Chat tabs: a long press on a tab opens a small menu right at the tab on the phone, not a page of its own.
+- Status: a row of tabs at the top like the settings, one per block (alerts, machines, quota, open changes); a tap
+  jumps to the block, while scrolling the block at the top is marked.
+- Interface: every head (chat list, chat, status, settings, missions) has the same height, and so has the second row
+  below it (the list's filters, the chat tabs, the tabs of status and settings), with the same background; the lines
+  run through side by side. The list's search row belongs to the head.
+
+### Fixed
+- Codex bots can use the tools of MCP servers that ask first (Zernio, for one): Codex's question about an MCP tool call, and any other question of an MCP server, is an approval card of the bot now under its approval level; until now it was declined unseen and the call failed with "user rejected MCP tool call". A form is answered with its defaults; one whose required fields have none, or a link to open, is still declined.
+- The light dot of a read chat in the chat list shows only while the mouse is over its row; its place stays, so nothing moves. On a touch screen it is gone (marking unread stays in the swipe).
+- The chat tabs on top no longer grow wider when the mouse is over them: the x and the read/unread dot now lie over the end of the name instead of beside it.
+- Your own messages no longer show the copy button in their time line; copying stays in the message's menu.
+- Cursor models whose id carries parameters (`cursor:grok-4.7[context=256k,reasoning_effort=high]`) can be chosen for a chat and a routine; they were refused as "Invalid model" (#88).
+- Chat menu: scrolling in a panel stays there and no longer goes on in the chat at the end of a list. The section
+  headings of "Chats" and of the bot page look alike (small capitals, as meant; a general rule made them 15 px). On
+  the phone the searches of "Chats" and "Files" are folded away until the panel is pulled down at its top; "Changes"
+  has a search of its own that finds changed files by path or repository.
+- Phone: moving the row of a chat's tabs to the right no longer closes the chat. Swiping back works everywhere
+  else; rows that scroll sideways keep the gesture for themselves.
+- Task board: "To the bot's chat" in a task's window (and "Work" on a task already running) left the window open over
+  the chat, so the app seemed frozen. The window closes now.
+- The own profile picture shows wherever you appear, like a bot's avatar: on top of the team map (instead of the sign
+  of a person), at the tasks you created in a mission and on the cards of the task board that are for you (before
+  only initials). A new or removed picture shows there at once.
+- The queue above the input no longer shows long done messages as waiting after a bot moved to another machine: a bot's chat loads its history from the machine it runs on, and the sync takes over the marks read, moved, deleted and discarded from the other machines (before only new entries and likes).
+- The relay image has `curl`: Coolify's health check runs it in the container and, without it, counted a new container as healthy at once, so a deploy moved the traffic before the relay listened. The image's own `HEALTHCHECK` uses it too, with a start period.
+- Moving a bot with its work no longer stashes the changes of other bots: when a bot staying on the previous machine
+  works in the same repo, the work is copied instead of set aside with `git stash`, and the moved bot's chat says so.
+  Before, a move took the uncommitted work of every chat in that working copy along into the stash.
+- A file a bot sends (`send_file`, the screenshot of a result card) is copied into the chat's uploads at once, so it still opens after the bot deletes its temporary file; a download of a file that is gone says so in words instead of `ENOENT … stat`.
+- The macOS desktop app checks for updates again: it read the signature check's report (`codesign -dv`) from the
+  wrong stream, took itself for unsigned and never checked, so it neither updated itself nor counted as active.
+  Installations up to 1.1.0 need this version installed once by hand.
+- Chat tabs: a tab stays in its place. The tabs are no longer sorted by working, unread or the newest message but stand
+  in the order the chats were made in (or dragged into); a tap that reads a chat no longer moves it. The chat list
+  still sorts by activity.
+- Like: a thumb up instead of the heart, outlined in grey and filled in the accent colour once liked, also as the mark
+  on a message in a chat with a person.
+- Messages: "Copy" is also a button right in the line below the message (next to read aloud and like) and says
+  "Copied"; "Like" is back in the message menu as well.
+
+### Security
+- Dependencies updated for known vulnerabilities: `ws` 8.23.1 (relay and backend, memory exhaustion through pongs),
+  DOMPurify 3.5.1 (web app), `cross-spawn` 7.1.2 (command injection on Windows), and for the desktop and mobile
+  builds `tar` 8.1.3 (forced, as electron-builder and Capacitor still ask for 7), `minimatch` and `glob`.
+
 ## [1.1.0] - 2026-12-03
 
 ### Added
@@ -1235,7 +1500,8 @@ Docker runs.
 - Files in the backend's data folder are written with mode 0600 (Linux and macOS). Recursive deletes go through
   `removeTree`, because `fs.rmSync` on Windows under Node 24 follows directory junctions.
 
-[Unreleased]: https://github.com/OpenFolk/OpenFolk/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/OpenFolk/OpenFolk/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/OpenFolk/OpenFolk/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/OpenFolk/OpenFolk/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/OpenFolk/OpenFolk/compare/v0.8.0...v1.0.0
 [0.8.0]: https://github.com/OpenFolk/OpenFolk/compare/v0.7.1...v0.8.0

@@ -8,7 +8,7 @@ import { ICONS, askText, closeSettingsDialog, menuButton, openSettingsDialog } f
 import { connect, showLogin } from './connection.js';
 import { openSettingsAt, renderPairLink } from './settings.js';
 import { closeSettings } from './panes.js';
-import { bundled, canScanQr, parsePairingLink, scanQrCode } from './platform.js';
+import { bundled, canScanQr, focusFirst, parsePairingLink, scanQrCode } from './platform.js';
 import { currentRelayName, goToRelay, isCurrentRelay, otherRelays, ownRelayAddress, removeRelay, renameRelay, switchRelay } from './relays.js';
 import { accountsOf, openOtherChat, showAllAccounts } from './others.js';
 import { confirmDialog } from './dialogs.js';
@@ -528,13 +528,17 @@ function renderSignedIn() {
 
 /**
  * The relay's answer "accounts": all of them for an admin, otherwise the own one.
- * @param {{ id: string, name: string, admin: boolean, created: string, reach?: string }[]} list
+ * @param {{ id: string, name: string, admin: boolean, created: string, reach?: string, setupBy?: string, avatar?: string }[]} list
  * @param {string} current
  */
 export function renderAccounts(list, current) {
     const own = list.find((a) => a.id === current);
     if (own) {
-        state.account = { id: own.id, name: own.name, admin: own.admin };
+        // setupBy: the account runs on its own computer only (a setup link), which the empty list then speaks of
+        // avatar: the own picture, shown wherever "you" appear (team map, missions, tasks), like a bot's
+        const pictureBefore = state.account?.avatar || '';
+        state.account = { id: own.id, name: own.name, admin: own.admin, ...(own.setupBy ? { setupBy: own.setupBy } : {}), ...(own.avatar ? { avatar: own.avatar } : {}) };
+        if ((own.avatar || '') !== pictureBefore) document.dispatchEvent(new CustomEvent('own-picture'));
         // The name may have changed: also in the list of this device's accounts
         save(deviceAccounts().map((a) => (a.id === own.id ? { ...a, name: own.name, admin: own.admin } : a)));
         renderAccountSwitch();
@@ -582,7 +586,7 @@ function openOwnAccount() {
     const own = relayAccounts.find((a) => a.id === state.account.id) || { ...state.account };
     el.accountsOwnAvatar.replaceChildren(accountAvatarField(own));
     openSettingsDialog(t('setup.title', { name: state.account.name }), el.accountsOwn, true);
-    el.accountsOwnName.focus();
+    focusFirst(el.accountsOwnName);
 }
 
 export function saveOwnAccount() {
@@ -626,7 +630,7 @@ export function showNewAccountForm(on) {
     newMachines = machinePicker(undefined, () => undefined);
     el.accountsNewMachines.replaceChildren(...(newMachines ? [node('h4', '', t('machines.pickTitle')), node('p', 'hint', t('machines.pickHintNew')), newMachines.box] : []));
     openSettingsDialog(t('accounts.joinTitle'), el.accountsNewForm, true);
-    el.accountsNewName.focus();
+    focusFirst(el.accountsNewName);
 }
 
 export function createAccount() {

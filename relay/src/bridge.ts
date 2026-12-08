@@ -29,6 +29,8 @@ import {
     type NativePushSubscription, type PairBox, type Person, type RelayRequest, type ServerFrame, type WakeEntry,
 } from '../../shared/protocol.ts';
 
+type HookFrame = Extract<AgentInbound, { type: 'hook' }>;
+
 /** After this many minutes a woken machine that connects no longer counts as "just woken". */
 const WAKE_WINDOW_MIN = 15;
 /** How long an existing connection may take to answer a ping before it counts as dead. */
@@ -74,6 +76,10 @@ export class Bridge {
     private woken = new Map<string, { since: number; routines: { id: string; at: string }[] }>();
     /** Wake schedule of a backend (routines with `wake`), see wake-schedule.ts. */
     onWakeSchedule: (schedule: WakeEntry[]) => void = () => undefined;
+    /** Webhook calls for a machine being woken, handed over when its backend connects (hooks.ts). */
+    private heldHooks = new Map<string, { since: number; frames: HookFrame[] }>();
+    /** The webhooks of an account's routines, from one of its backends (hooks.ts). */
+    onHooks: (account: string, entries: unknown) => void = () => undefined;
     /**
      * Push to the apps on behalf of a backend without APNs/FCM credentials (server.ts wires push-native.ts in).
      * `pushChannels` is what the relay tells every backend on connect; empty = the relay cannot deliver.
@@ -117,6 +123,29 @@ export class Bridge {
         if (!agent) return false;
         this.toAgent(agent.ws, { type: 'first_device', id, pk });
         return true;
+    }
+
+    /**
+     * A webhook call to the machine `machine` (empty: any awake machine of the account), if one serving the account is
+     * awake; the machine it went to, otherwise null.
+     */
+    deliverHook(account: string, machine: string, frame: HookFrame): string | null {
+        const target = machine ? this.agents.get(machine) : [...this.agents.values()].sort((a, b) => a.name.localeCompare(b.name)).find((a) => this.serves(a, account));
+        if (!target || !this.serves(target, account) || (account !== MAIN && !target.accounts)) return null;
+        this.toAgent(target.ws, frame);
+        return target.name;
+    }
+
+    /**
+     * Holds a call for a machine being woken: the newest per routine, until its backend connects (at most
+     * WAKE_WINDOW_MIN). Returns whether the machine is already being woken for a call, so it need not be woken again.
+     */
+    holdHook(machine: string, frame: HookFrame): boolean {
+        const old = this.heldHooks.get(machine);
+        const fresh = old && Date.now() - old.since < WAKE_WINDOW_MIN * 60_000 ? old : undefined;
+        const frames = [...(fresh?.frames ?? []).filter((f) => f.routineId !== frame.routineId), { ...frame, woken: true }].slice(-20);
+        this.heldHooks.set(machine, { since: fresh?.since ?? Date.now(), frames });
+        return !!fresh;
     }
 
     get agentOnline(): boolean {
@@ -355,6 +384,11 @@ export class Bridge {
             this.toAgent(ws, w.routines.length ? { type: 'woken', routines: w.routines } : { type: 'woken' });
         }
         this.woken.delete(machine);
+        const held = this.heldHooks.get(machine);
+        this.heldHooks.delete(machine);
+        if (held && Date.now() - held.since < WAKE_WINDOW_MIN * 60_000) {
+            for (const f of held.frames) if (this.serves(agent, f.account ?? MAIN)) this.toAgent(ws, f);
+        }
 
         ws.on('message', (raw) => {
             let a: AgentOutbound | LegacyAgentOutbound;
@@ -370,6 +404,11 @@ export class Bridge {
             // Backends before the English protocol send `weckplan` (mapped in wake-schedule.ts)
             if ('weckplan' in a) {
                 this.onWakeSchedule(a.weckplan as WakeEntry[]);
+                return;
+            }
+            if ('hooks' in a) {
+                const account = accounts && typeof a.account === 'string' ? a.account : MAIN;
+                if (this.serves(agent, account)) this.onHooks(account, a.hooks);
                 return;
             }
             if ('person' in a) {

@@ -127,5 +127,12 @@ const alive = bots.createConversation(bot.id);
 merge({ bots: [], groups: [], routines: [], deleted: {}, push: [], history: { [alive]: [{ id: 'y', role: 'user', text: 'new', ts: '2026-10-08T05:00:00Z' }] } });
 check('history of a conversation is synced', readHistory(alive).length === 1);
 
+// The app chooses the id to open the new chat at once; the machine takes it, a second request gives the same chat
+const own = bots.saveBot({ id: 'own', name: 'Own', role: '', folder: path.resolve(import.meta.dirname, '..', '..'), model: 'default', tone: '', avatar: '', approval: 'never', machine: '' });
+check('create: the id the app chose', bots.createConversation(own.id, 'c0ffee01') === 'own~c0ffee01');
+check('create: same id again, no second chat', bots.createConversation(own.id, 'c0ffee01') === 'own~c0ffee01' && bots.findBot('own')!.conversations!.length === 1);
+const odd = bots.createConversation(own.id, '../x');
+check('create: an id of another form is not taken', /^own~[0-9a-f]{8}$/.test(odd) && odd !== 'own~c0ffee01');
+
 if (failures) process.exit(1);
 console.log('all tests passed');

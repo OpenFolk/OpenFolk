@@ -1,6 +1,6 @@
 // Reading messages aloud with a voice of the backend: the web app splits the text into parts and asks for each one; the
 // backend has the provider of the shared settings turn it into audio, a cloud voice with the key stored for it
-// (OpenAI or Gemini) or Piper on this machine (speech-local.ts). The result is kept per account for a while, so
+// (OpenAI, Gemini, ElevenLabs or Inworld) or Piper on this machine (speech-local.ts). The result is kept per account for a while, so
 // reading a message again costs nothing. Without any of them the web app keeps to the device's own voice, which is
 // why "auto" is resolved the same way there (webapp/js/read-aloud.js).
 
@@ -14,14 +14,23 @@ import { accountPath } from './store.ts';
 import { LOCAL_VOICES } from './voice-setup.ts';
 import { catalogVoice, type BotVoice, type ReadAloudVoice, type SharedApiKey } from '../../shared/protocol.ts';
 
-type CloudProvider = Extract<SharedApiKey, 'openai' | 'gemini'>;
+type CloudProvider = Extract<SharedApiKey, 'openai' | 'gemini' | 'elevenlabs' | 'inworld'>;
 type Provider = CloudProvider | 'local';
+/** The cloud voices in the order "auto" takes them (CLOUD_VOICES in webapp/js/read-aloud.js). */
+const CLOUD_VOICES: CloudProvider[] = ['openai', 'gemini', 'elevenlabs', 'inworld'];
 
 // marin and cedar are OpenAI's recommended voices for gpt-4o-mini-tts; without a style instruction the English-centred
 // voices read German with an accent (found in the Skool project's voice tests), with it they read English words
 // inside German text the German way, hence the second sentence.
 const OPENAI = { model: 'gpt-4o-mini-tts', voices: { female: 'marin', male: 'cedar' } };
 const GEMINI = { model: 'gemini-3.8-flash-tts', voices: { female: 'Kore', male: 'Charon' } };
+// Infinity voices (VOICE_CATALOG): the default voices they replace are gone on 2026-12-31. multilingual_v2 is the model
+// ElevenLabs calls the steadiest over long texts, in 29 languages.
+const ELEVENLABS = { model: 'eleven_multilingual_v2', voices: { female: 'OZ0L6eISlOejga3XjDFt', male: '6WwXjDDEMyNmFG95zycZ' } };
+// Inworld's voices are made per language (they can read others, with less of their own sound).
+const INWORLD = { model: 'inworld-tts-2', voices: { de: { female: 'Johanna', male: 'Josef' }, en: { female: 'Ashley', male: 'Dennis' } } };
+/** Inworld takes at most 2000 characters per request. */
+const INWORLD_TEXT_MAX = 2000;
 const STYLE = 'Read in the language of the text with the natural pronunciation of a native speaker, without a foreign accent. '
     + 'Pronounce English words, names and technical terms inside a German text the English way, as a German software developer would. '
     + 'Calm and friendly, at a medium pace, like reading a message to a colleague.';
@@ -38,7 +47,7 @@ let lastPrune = 0;
 export function speechProvider(choice: ReadAloudVoice = readAloudVoice(), has: (k: CloudProvider) => boolean = (k) => Boolean(apiKey(k)), local = false): Provider | null {
     if (choice === 'device') return null;
     if (choice === 'local') return 'local';
-    if (choice === 'auto') return has('openai') ? 'openai' : has('gemini') ? 'gemini' : local ? 'local' : null;
+    if (choice === 'auto') return CLOUD_VOICES.find(has) ?? (local ? 'local' : null);
     return has(choice) ? choice : null;
 }
 
@@ -62,13 +71,20 @@ export async function synthesize(text: string, who: BotVoice = 'female', name?: 
     const provider = speechProvider(readAloudVoice(), (k) => Boolean(apiKey(k)), await localVoiceReady());
     if (!provider) throw new Error(t('speech.noVoice'));
     if (provider === 'local') return local(text, who, name);
-    const { model, voices } = provider === 'openai' ? OPENAI : GEMINI;
-    const voice = catalogVoice(provider, name, loadSettings().language) ?? voices[who];
-    const mime = provider === 'openai' ? 'audio/mpeg' : 'audio/wav';
-    const file = cacheFile([provider, model, voice, STYLE, text], provider === 'openai' ? '.mp3' : '.wav');
+    const language = loadSettings().language;
+    const { model, voice: fallback, read } = {
+        openai: { ...OPENAI, voice: OPENAI.voices[who], read: openai },
+        gemini: { ...GEMINI, voice: GEMINI.voices[who], read: gemini },
+        elevenlabs: { ...ELEVENLABS, voice: ELEVENLABS.voices[who], read: elevenlabs },
+        inworld: { ...INWORLD, voice: INWORLD.voices[language][who], read: inworld },
+    }[provider];
+    const voice = catalogVoice(provider, name, language) ?? fallback;
+    const mime = provider === 'gemini' ? 'audio/wav' : 'audio/mpeg';
+    // only OpenAI and Gemini read with the style instruction
+    const file = cacheFile([provider, model, voice, STYLE, text], provider === 'gemini' ? '.wav' : '.mp3');
     const hit = cached(file);
     if (hit) return { mime, data: hit };
-    const audio = provider === 'openai' ? await openai(text, voice) : await gemini(text, voice);
+    const audio = await read(text, voice);
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, audio);
     prune(path.dirname(file));
@@ -95,10 +111,18 @@ async function post(url: string, headers: Record<string, string>, body: unknown)
         signal: AbortSignal.timeout(TIMEOUT_MS),
     }).catch((e: Error) => { throw new Error(t('speech.unreachable', { error: e.name === 'TimeoutError' ? 'timeout' : e.message })); });
     if (!response.ok) {
-        const json = await response.json().catch(() => ({})) as { error?: { message?: string } };
-        throw new Error(t('speech.failed', { error: json.error?.message || `HTTP ${response.status}` }));
+        throw new Error(t('speech.failed', { error: errorText(await response.json().catch(() => ({}))) || `HTTP ${response.status}` }));
     }
     return response;
+}
+
+/** The provider's message in an error answer: OpenAI and Gemini { error: { message } }, Inworld { message },
+ *  ElevenLabs { detail: { message } } or, for a request it cannot parse, { detail: [{ msg }] }. */
+function errorText(json: unknown): string {
+    const j = json as { error?: { message?: string }; message?: string; detail?: { message?: string } | { msg?: string }[] | string };
+    if (Array.isArray(j.detail)) return j.detail.map((d) => d.msg).filter(Boolean).join('; ');
+    if (typeof j.detail === 'string') return j.detail;
+    return j.error?.message || j.detail?.message || (typeof j.message === 'string' ? j.message : '');
 }
 
 /** OpenAI's speech endpoint answers with the MP3 itself. */
@@ -121,6 +145,43 @@ async function gemini(text: string, voice: string): Promise<Buffer> {
     const audio = (json.steps ?? []).filter((s) => s.type === 'model_output').flatMap((s) => s.content ?? []).findLast((c) => c.type === 'audio' && c.data);
     if (!audio?.data) throw new Error(t('speech.noAudio'));
     return Buffer.from(audio.data, 'base64');
+}
+
+/** ElevenLabs answers with the MP3 itself. */
+async function elevenlabs(text: string, voice: string): Promise<Buffer> {
+    const response = await post(`https://api.elevenlabs.io/v1/text-to-speech/${voice}?output_format=mp3_44100_128`, { 'xi-api-key': apiKey('elevenlabs') },
+        { text, model_id: ELEVENLABS.model });
+    return Buffer.from(await response.arrayBuffer());
+}
+
+/** Inworld answers with the MP3 as base64; a text over its limit goes in pieces, whose MP3s simply follow each other.
+ *  The key from Inworld's portal is already the Base64 of the Basic scheme. */
+async function inworld(text: string, voice: string): Promise<Buffer> {
+    const audio: Buffer[] = [];
+    for (const piece of pieces(text, INWORLD_TEXT_MAX)) {
+        const response = await post('https://api.inworld.ai/tts/v1/voice', { authorization: `Basic ${apiKey('inworld')}` },
+            { text: piece, voiceId: voice, modelId: INWORLD.model, audioConfig: { audioEncoding: 'MP3' } });
+        const json = await response.json().catch(() => ({})) as { audioContent?: string };
+        if (!json.audioContent) throw new Error(t('speech.noAudio'));
+        audio.push(Buffer.from(json.audioContent, 'base64'));
+    }
+    return Buffer.concat(audio);
+}
+
+/** The text in pieces of at most `max` characters, cut after a sentence or at a space where one is near the end. */
+export function pieces(text: string, max: number): string[] {
+    const out: string[] = [];
+    let rest = text;
+    while (rest.length > max) {
+        const head = rest.slice(0, max);
+        const sentence = head.search(/[.!?…]\s[^.!?…]*$/) + 1;
+        const space = head.lastIndexOf(' ');
+        const at = sentence > max / 2 ? sentence : space > max / 2 ? space : max;
+        out.push(rest.slice(0, at).trim());
+        rest = rest.slice(at);
+    }
+    if (rest.trim()) out.push(rest.trim());
+    return out;
 }
 
 /** Removes audio not used for KEEP_MS, at most once an hour. */

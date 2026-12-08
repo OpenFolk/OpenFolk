@@ -1,12 +1,15 @@
-// Setup page, a wizard in three steps. Step 1, the setup method, then only its fields: the link someone sent (an
-// invitation into an account, a setup link, a machine's invitation; main.js tells them apart), the relay's address
-// with a password, the QR code for that address, or "without setup" (backend and relay on this computer). Step 2,
-// "set up this computer": the folders, then the backend starts here: against the relay signed in at (the page opens
-// with ?step=machine once main.js holds that relay's invitation for this computer), or with the relay embedded
-// ("without setup"). Step 3 opens right below while that backend starts: the choice of one AI provider, then its
-// sign-in: Claude with the subscription or an API key, Codex or Copilot with a device code, or OpenCode's free models
-// without one; it goes on by itself when an engine is ready already.
-// The main process then loads the web app. Also shown while the backend starts and when it does not.
+// Setup page, a wizard in three steps (wish of the user, 2026-12-06). Step 1, always first: connect a coding engine for
+// the bots of this computer: Claude with the subscription or an API key, Codex or Copilot with a device code, or
+// OpenCode's free models without one. The main process keeps the choice and switches it on once the backend runs
+// (main.js engineChoice); an engine ready from before counts as connected. Then step 2, the fork: "set up OpenFolk
+// anew" (backend and relay on this computer) or "bring OpenFolk to this computer", which asks how: the link someone
+// sent (an invitation into an account, a setup link, a machine's invitation; main.js tells them apart), the relay's
+// address with a password, or the QR code for that address. Step 3 follows from it: the folders and "Set up this
+// computer" for "anew", the fields of the way for "bring it here", then the folders as well once a sign-in brought
+// this computer's invitation (the page opens with ?step=machine). Step 4 shows below the folders when they hold Git
+// repos: a box per repo, all ticked, and a bot for each one ticked (made by the backend at its start, main.js
+// writeSetupBots). The main process then loads the web app. Also shown
+// while the backend starts and when it does not.
 // Texts come from the main process (English or German, depending on the operating system's language).
 'use strict';
 const params = new URLSearchParams(location.search);
@@ -28,9 +31,16 @@ const method = /** @type {HTMLSelectElement} */ (document.getElementById('method
  * that signed in (main.js passes it); another method there leaves this step (machineDrop) and goes that way.
  */
 let machineStep = params.get('step') === 'machine';
+/** The fork of step 1: 'new' (set up anew, the method is "local"), 'join' (one of the other methods), '' while not chosen. */
+let fork = '';
+/** Step 1 is done: an engine was connected here (or before, main.js keeps it across pages) or one is ready already. */
+let engineDone = false;
+/** An engine of this computer was ready already (local/tools/ai-setup.mjs status): another choice in step 1 is optional. */
+let engineReady = false;
 if (machineStep) {
     const used = params.get('method') || '';
     method.value = ['invite', 'password', 'qr'].includes(used) ? used : 'password';
+    fork = 'join';
 }
 
 /**
@@ -41,34 +51,64 @@ let qrNeedsUrl = false;
 
 /** Shows the elements of the chosen method; nothing but the choice while none is chosen. */
 function applyMethod() {
-    // After a sign-in step 2 shows below the method that signed in
-    const tags = machineStep ? [method.value, 'local'] : [method.value];
-    if (method.value === 'qr' && (qrNeedsUrl || !input.value.trim())) tags.push('qr-url');
+    // After a sign-in step 1 is done: only the method that signed in and that it worked, not its button again (it looked
+    // like starting over after the phone had approved; 2026-12-06); step 2 below
+    const tags = fork === 'new' ? ['local'] : fork === 'join' ? ['join', machineStep ? 'local' : method.value] : [];
+    if (fork === 'join' && !machineStep && method.value === 'qr' && (qrNeedsUrl || !input.value.trim())) tags.push('qr-url');
+    for (const [id, f] of [['fork-new', 'new'], ['fork-join', 'join']]) {
+        const b = document.getElementById(id);
+        b.classList.toggle('on', fork === f);
+        b.setAttribute('aria-pressed', String(fork === f));
+    }
     for (const n of document.querySelectorAll('[data-for]')) n.classList.toggle('method-off', !n.dataset.for.split(' ').some((x) => tags.includes(x)));
+    const hint = document.getElementById('method-hint');
+    hint.textContent = (machineStep ? texts.setupMethodDone || {} : texts.setupMethodHints || {})[method.value] || '';
+    hint.classList.toggle('done', machineStep);
 }
+
+// The "i" beside each step title opens and closes its explanation right below; it stays usable while the steps are off
+for (const b of document.querySelectorAll('.help-btn')) {
+    b.addEventListener('click', () => {
+        const text = document.getElementById(b.getAttribute('aria-controls'));
+        text.hidden = !text.hidden;
+        b.setAttribute('aria-expanded', String(!text.hidden));
+    });
+}
+
+/** Buttons and fields a step switches off while it is done or under way; the "i" buttons stay on. */
+const FIELDS = 'button:not(.help-btn), input, select';
 
 /** The first field of the chosen method gets the focus, the choice while there is none. */
 function focusMethod() {
     const urlFirst = !input.value.trim() ? 'url' : 'password';
-    const first = machineStep ? 'local' : { invite: 'join', password: urlFirst, qr: 'url', local: 'local' }[method.value] || 'method';
+    const first = !engineDone ? 'ai-provider' : !fork ? 'fork-new' : machineStep ? 'local' : { invite: 'join', password: urlFirst, qr: 'url', local: 'local' }[method.value] || 'method';
     const n = document.getElementById(first);
     if (n.offsetParent) n.focus();
 }
 
 function chooseMethod(m) {
     method.value = m;
+    fork = m === 'local' ? 'new' : 'join';
     applyMethod();
 }
+
+/** The fork: "anew" is the method "local" at once, "bring it here" asks for the way. The same as another method. */
+function chooseFork(f) {
+    if (fork === f) return;
+    fork = f;
+    method.value = f === 'new' ? 'local' : '';
+    method.dispatchEvent(new Event('change'));
+}
+document.getElementById('fork-new').addEventListener('click', () => chooseFork('new'));
+document.getElementById('fork-join').addEventListener('click', () => chooseFork('join'));
 
 method.addEventListener('change', () => {
     // Another way in after a sign-in: the invitation for this computer is dropped, the page goes that way instead
     if (machineStep) {
         machineStep = false;
-        for (const n of document.getElementById('local-way').querySelectorAll('button, input')) n.disabled = false;
+        for (const n of document.getElementById('local-way').querySelectorAll(FIELDS)) n.disabled = false;
         void window.openfolkDesktop.machineDrop();
     }
-    // Another way in while step 3 is open: it closes, a sign-in under way ends, this computer is not set up by it
-    closeAiStep();
     applyMethod();
     focusMethod();
     // A known address: the code at once
@@ -83,9 +123,16 @@ window.openfolkDesktop.info().then((i) => {
     texts = i.texts;
     currentMode = i.mode;
     if (!input.value) input.value = i.url || '';
-    folders = window.mountFolders(document.getElementById('setup-folders'), { roots: i.roots || [], home: i.home || '', defaultRoot: i.defaultRoot || '', env: i.envRoots || '', texts: i.texts });
+    // Connected on an earlier page (before a sign-in, a refusal): step 1 shows it as done
+    if (i.engine) engineConnected(i.engine === 'claude' && i.engineKey ? 'claude-key' : i.engine === 'opencode' ? 'free' : i.engine);
+    else applyProvider();
+    folders = window.mountFolders(document.getElementById('setup-folders'), { roots: i.roots || [], home: i.home || '', defaultRoot: i.defaultRoot || '', env: i.envRoots || '', texts: i.texts, onChange: () => void scanRepos() });
+    void scanRepos();
     document.documentElement.lang = i.language;
     for (const el of document.querySelectorAll('[data-i18n]')) el.textContent = i.texts[el.dataset.i18n] ?? el.textContent;
+    for (const b of document.querySelectorAll('.help-btn')) b.setAttribute('aria-label', i.texts.setupHelpLabel || 'Explain');
+    document.getElementById('help-machine').textContent = fill(i.texts.setupHelpMachine || '', { default: i.defaultRoot || '' });
+    applyMethod();
     document.getElementById('info').textContent = fill(i.texts.setupHint, { version: i.version });
     const starting = params.get('starting') === '1';
     document.getElementById('starting').hidden = !starting;
@@ -101,7 +148,9 @@ window.openfolkDesktop.info().then((i) => {
         document.getElementById({ invite: 'join-error', password: 'error', qr: 'qr-error' }[way]).textContent = refused;
     } else if (params.get('error') && params.get('log')) chooseMethod('local');
     else if (i.mode === 'relay' || params.get('error')) chooseMethod('password');
+    applyMethod();
     if (!starting) focusMethod();
+    if (!starting) void checkEngines();
     if (params.get('error') && params.get('log')) {
         failed.hidden = false;
         failed.textContent = fill(i.texts.setupFailed, { error: params.get('error'), log: params.get('log') });
@@ -111,21 +160,98 @@ window.openfolkDesktop.info().then((i) => {
 });
 
 const machineError = document.getElementById('machine-error');
+
+// A backend of a working copy runs here already (main.js otherBackendHere): the window alone comes first, setting this
+// computer up as well stays possible below it (wish of the user, 2026-12-06)
+const otherBackend = document.getElementById('other-backend');
+if (machineStep && params.get('other') === '1') {
+    otherBackend.hidden = false;
+    document.getElementById('local').classList.add('secondary');
+}
+document.getElementById('window-only').addEventListener('click', async (e) => {
+    const button = /** @type {HTMLButtonElement} */ (e.currentTarget);
+    machineError.textContent = '';
+    button.disabled = true;
+    const r = await window.openfolkDesktop.windowOnly();
+    if (r && r.error) {
+        button.disabled = false;
+        machineError.textContent = r.error;
+    }
+});
 document.getElementById('local').addEventListener('click', async (e) => {
     const button = /** @type {HTMLButtonElement} */ (e.currentTarget);
     const list = folders ? folders.get() : undefined;
     machineError.textContent = '';
     button.disabled = true;
-    const r = await (machineStep ? window.openfolkDesktop.machineSetup(list) : window.openfolkDesktop.chooseLocal(list));
+    const repos = ticked();
+    const r = await (machineStep ? window.openfolkDesktop.machineSetup(list, repos) : window.openfolkDesktop.chooseLocal(list, repos));
     button.disabled = false;
     if (r && r.error) {
         machineError.textContent = r.error;
         return;
     }
-    // Step 3 opens below; steps 1 and 2 stay open: another method, or other folders and "Set up this computer" again.
-    // After a sign-in the invitation is redeemed: step 2 is done there.
-    if (machineStep) for (const n of document.getElementById('local-way').querySelectorAll('button, input')) n.disabled = true;
-    void startAiStep();
+    // The main process shows the start and then the web app; meanwhile nothing here changes
+    for (const n of document.getElementById('choice').querySelectorAll(FIELDS)) n.disabled = true;
+});
+
+// ---- Step 4: bots for the Git repos in the folders of step 3 (main.js find-repos)
+const reposWay = document.getElementById('repos-way');
+const reposList = document.getElementById('repos');
+const reposAll = /** @type {HTMLInputElement} */ (document.getElementById('repos-all'));
+/** Repos the user unticked, by folder: they stay unticked when the list is looked up anew (another folder chosen). */
+const unticked = new Set();
+/** Counts the lookups, so an older answer does not replace a newer one. */
+let scans = 0;
+
+/** The boxes of the repos. */
+const repoBoxes = () => /** @type {HTMLInputElement[]} */ ([...reposList.querySelectorAll('input')]);
+/** The folders of the repos ticked; none while step 4 is not shown. */
+const ticked = () => (reposWay.hidden ? [] : repoBoxes().filter((b) => b.checked).map((b) => b.value));
+
+/** "All" ticked when every repo is, half when some are. */
+function applyAll() {
+    const boxes = repoBoxes();
+    const on = boxes.filter((b) => b.checked).length;
+    reposAll.checked = on === boxes.length;
+    reposAll.indeterminate = on > 0 && on < boxes.length;
+}
+
+/** Looks for repos in the folders of step 3 (the default folder while none is chosen) and shows step 4 for them. */
+async function scanRepos() {
+    const scan = ++scans;
+    const found = (await window.openfolkDesktop.findRepos?.(folders ? folders.get() : [])) || [];
+    if (scan !== scans) return;
+    reposList.textContent = '';
+    for (const repo of found) {
+        const label = document.createElement('label');
+        label.className = 'repo';
+        const box = document.createElement('input');
+        box.type = 'checkbox';
+        box.value = repo.folder;
+        box.checked = !unticked.has(repo.folder);
+        box.addEventListener('change', () => {
+            if (box.checked) unticked.delete(repo.folder);
+            else unticked.add(repo.folder);
+            applyAll();
+        });
+        const name = document.createElement('span');
+        name.textContent = repo.name;
+        const where = document.createElement('span');
+        where.className = 'repo-path';
+        where.textContent = repo.folder;
+        label.append(box, name, where);
+        reposList.append(label);
+    }
+    reposWay.hidden = found.length === 0;
+    applyAll();
+}
+reposAll.addEventListener('change', () => {
+    for (const b of repoBoxes()) {
+        b.checked = reposAll.checked;
+        if (b.checked) unticked.delete(b.value);
+        else unticked.add(b.value);
+    }
+    applyAll();
 });
 
 const joinError = document.getElementById('join-error');
@@ -149,7 +275,7 @@ async function join(link) {
  */
 function signingIn() {
     document.getElementById('signing-in').hidden = false;
-    for (const n of document.getElementById('choice').querySelectorAll('button, input, select')) n.disabled = true;
+    for (const n of document.getElementById('choice').querySelectorAll(FIELDS)) n.disabled = true;
 }
 
 joinForm.addEventListener('submit', (e) => {
@@ -257,50 +383,46 @@ form.addEventListener('submit', (e) => {
 document.getElementById('relay-confirm-yes').addEventListener('click', () => { if (confirmed) confirmed(); });
 document.getElementById('relay-confirm-no').addEventListener('click', () => asking(null));
 
-// ---- Step 3: the sign-in to an AI provider (main.js ai-*, local/tools/ai-setup.mjs)
+// ---- Step 1: connect a coding engine (main.js ai-*, local/tools/ai-setup.mjs)
 const aiWay = document.getElementById('ai-way');
 const aiState = document.getElementById('ai-state');
 const aiError = document.getElementById('ai-error');
 
-/** Counts the openings of step 3, so the check of an earlier one stops when it closed or opened anew. */
-let aiOpened = 0;
+/** Steps 2 and 3 show once step 1 is done. */
+function applyEngine() {
+    document.getElementById('steps').hidden = !engineDone;
+    aiState.classList.toggle('done', engineDone);
+    // Connected: its button stays for another sign-in, no longer as the next thing to do
+    document.getElementById('ai-login').classList.toggle('secondary', engineDone);
+}
 
-/** Shows the step at once; meanwhile asks until the backend has checked its engines: one ready goes on to the app. */
-async function startAiStep() {
-    const opened = ++aiOpened;
-    aiWay.hidden = false;
+/** Step 1 worked with `way` (the choice in the list): it says so, and step 2 follows. */
+function engineConnected(way) {
+    engineDone = true;
+    if (way) provider.value = way;
+    applyProvider();
+    aiState.textContent = texts.setupAiDone || '';
     aiBusy(false);
-    applyProvider();
-    provider.focus();
-    aiWay.scrollIntoView({ block: 'nearest' });
-    for (let i = 0; i < 90 && opened === aiOpened; i++) {
-        const s = await window.openfolkDesktop.aiStatus();
-        if (opened !== aiOpened) return;
-        if (s && s.ok && s.ready) { aiBusy(true); void window.openfolkDesktop.aiSkip(); return; }
-        if (s && s.ok && s.known) return;
-        await new Promise((r) => setTimeout(r, 1000));
-    }
+    applyEngine();
+    applyMethod();
+    focusMethod();
 }
 
-/** Step 1 changed while step 3 was open: it closes, and the main process ends what it began. */
-function closeAiStep() {
-    if (aiWay.hidden) return;
-    aiOpened++;
-    aiWay.hidden = true;
-    provider.value = '';
+/** An engine of this computer ready from before (signed in on an earlier setup): step 1 counts as done. */
+async function checkEngines() {
+    const s = await window.openfolkDesktop.aiStatus();
+    if (!s || !s.ok || !s.ready || engineDone) return;
+    engineReady = true;
+    engineDone = true;
     applyProvider();
-    void window.openfolkDesktop.aiCancel();
+    aiState.textContent = texts.setupAiReady || '';
+    applyEngine();
+    applyMethod();
 }
 
-/**
- * Switches everything off while a way is under way (the main process goes on to the app when it worked), steps 1 and
- * 2 too: they would change the computer under it. Step 2 stays off after a sign-in, its invitation is redeemed.
- */
+/** Switches step 1 off while a sign-in or a check is under way. */
 function aiBusy(on) {
-    for (const b of aiWay.querySelectorAll('button, input, select')) b.disabled = on;
-    for (const b of document.getElementById('choice').querySelectorAll('button, input, select')) {
-        if (!(machineStep && b.closest('#local-way'))) b.disabled = on;
-    }
+    for (const b of aiWay.querySelectorAll(FIELDS)) b.disabled = on;
 }
 
 const provider = /** @type {HTMLSelectElement} */ (document.getElementById('ai-provider'));
@@ -314,9 +436,15 @@ function applyProvider() {
     aiError.textContent = '';
     aiState.textContent = '';
     aiCode.hidden = true;
+    document.getElementById('ai-hint').textContent = (texts.setupAiHints || {})[provider.value] || '';
 }
 provider.addEventListener('change', () => {
+    // Another engine: what was connected here is dropped (an engine ready from before stays enough for step 2)
+    void window.openfolkDesktop.aiCancel();
+    engineDone = engineReady;
+    applyEngine();
     applyProvider();
+    if (engineReady) aiState.textContent = texts.setupAiReady || '';
     const first = { claude: 'ai-login', codex: 'ai-login', copilot: 'ai-login', 'claude-key': 'ai-key', free: 'ai-try' }[provider.value];
     if (first) document.getElementById(first).focus();
 });
@@ -329,7 +457,7 @@ document.getElementById('ai-login').addEventListener('click', () => {
 });
 window.openfolkDesktop.onAiState?.((s) => {
     if (s.state === 'browser') aiState.textContent = texts.setupAiBrowser || '';
-    else if (s.state === 'code' && /^https:\/\//.test(s.url || '')) {
+    else if (s.state === 'code' && (s.url || '').startsWith('https://')) {
         // The device code of Codex or Copilot: the page to open (in the browser, main.js) and the code to enter there
         const text = document.getElementById('ai-code-text');
         const [before, after] = (texts.setupAiCode || '{url}').split('{url}');
@@ -341,7 +469,7 @@ window.openfolkDesktop.onAiState?.((s) => {
         text.replaceChildren(before, link, after);
         document.getElementById('ai-code-value').textContent = s.code || '';
         aiCode.hidden = false;
-    } else if (s.state === 'done') { aiState.textContent = ''; aiBusy(true); }
+    } else if (s.state === 'done') engineConnected('');
     else if (s.state === 'failed') {
         aiState.textContent = '';
         aiCode.hidden = true;
@@ -357,7 +485,7 @@ document.getElementById('ai-key-form').addEventListener('submit', async (e) => {
     if (r && r.error) {
         aiBusy(false);
         keyError.textContent = r.error;
-    }
+    } else engineConnected('');
 });
 document.getElementById('ai-try').addEventListener('click', async () => {
     const tryError = document.getElementById('ai-try-error');
@@ -367,5 +495,5 @@ document.getElementById('ai-try').addEventListener('click', async () => {
     if (r && r.error) {
         aiBusy(false);
         tryError.textContent = r.error;
-    }
+    } else engineConnected('');
 });

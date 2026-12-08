@@ -10,7 +10,7 @@ import { cleanTerms, DEFAULT_SPEECH_TERMS } from './speech-terms.ts';
 import { setLanguageSource } from './i18n.ts';
 import { currentAccount, readJson, writeJson } from './store.ts';
 import { cleanCommands } from './terminal.ts';
-import { REGISTRATION_FIELDS, TERMINAL_COMMAND_MAX, TERMINAL_COMMANDS_MAX,
+import { MACHINE_NAME_MAX, MACHINE_ORDER_MAX, REGISTRATION_FIELDS, TERMINAL_COMMAND_MAX, TERMINAL_COMMANDS_MAX,
     APPROVALS, AVATAR_MODELS, LANGUAGES, PUSH_PREVIEWS, READ_ALOUD_VOICES, SHARED_API_KEYS, TALK_MODES, type AvatarModel, type Language, type PushPreview, type ReadAloudVoice, type SharedApiKey,
     type ApprovalPolicy, type TalkMode,
     type SharedSettings, type SharedSettingsInput, type Snapshot,
@@ -33,6 +33,8 @@ function clean(s: Partial<SharedSettings>): SharedSettings {
     if (s.voiceLanguage === '' || isLanguage(s.voiceLanguage)) r.voiceLanguage = s.voiceLanguage;
     if (Array.isArray(s.speechTerms)) r.speechTerms = cleanTerms(s.speechTerms);
     if (typeof s.gitAutoPull === 'boolean') r.gitAutoPull = s.gitAutoPull;
+    if (typeof s.gitHook === 'string' && GIT_HOOK_TOKEN.test(s.gitHook)) r.gitHook = s.gitHook;
+    if (typeof s.tasksAutoTick === 'boolean') r.tasksAutoTick = s.tasksAutoTick;
     if (oneOf(PUSH_PREVIEWS, s.pushPreview)) r.pushPreview = s.pushPreview;
     if (oneOf(READ_ALOUD_VOICES, s.readAloud)) r.readAloud = s.readAloud;
     if (oneOf(TALK_MODES, s.talkMode)) r.talkMode = s.talkMode;
@@ -48,7 +50,22 @@ function clean(s: Partial<SharedSettings>): SharedSettings {
         if (Object.keys(p).length) r.registrationProfile = p;
     }
     if (Array.isArray(s.terminalCommands)) r.terminalCommands = cleanCommands(s.terminalCommands, TERMINAL_COMMANDS_MAX, TERMINAL_COMMAND_MAX);
+    if (Array.isArray(s.machineOrder)) r.machineOrder = cleanMachineOrder(s.machineOrder);
+    // '' (removed) is kept as such: a missing field means a backend before it, whose state must not take the lead away
+    if (typeof s.lead === 'string') r.lead = s.lead.trim().slice(0, 200);
     return r;
+}
+
+/** Machine names as the relay knows them (lower case), each once, in the order given. */
+function cleanMachineOrder(list: unknown[]): string[] {
+    const seen = new Set<string>();
+    for (const v of list) {
+        if (typeof v !== 'string') continue;
+        const name = v.trim().toLowerCase();
+        if (name && name.length <= MACHINE_NAME_MAX) seen.add(name);
+        if (seen.size >= MACHINE_ORDER_MAX) break;
+    }
+    return [...seen];
 }
 
 export function loadSettings(): SharedSettings {
@@ -71,6 +88,17 @@ export function isLanguage(l: unknown): l is Language {
 export function saveLanguage(language: Language): SharedSettings {
     if (!isLanguage(language)) throw new Error(`Unknown language: ${String(language)}`);
     return saveSettings({ language });
+}
+
+/** A webhook token as hooks.ts makes them (base64url), the form the relay accepts. */
+const GIT_HOOK_TOKEN = /^[A-Za-z0-9_-]{24,64}$/;
+
+/** The account's webhook for pushes: a new token, or none (''). Not a field a browser sets: the backend makes it. */
+export function saveGitHook(token: string): SharedSettings {
+    const { gitHook: _old, ...rest } = loadSettings();
+    const s = clean({ ...rest, ...(token ? { gitHook: token } : {}), updatedAt: new Date().toISOString() });
+    store(s);
+    return s;
 }
 
 /** Takes over the fields given (checked by frames.ts); the result has a new `updatedAt`. */
@@ -125,7 +153,8 @@ export function botSettingsInput(args: Record<string, unknown>): { input: Shared
 export function mergeSettings(other: SharedSettings | undefined): boolean {
     if (!other || typeof other.updatedAt !== 'string' || !other.updatedAt || other.updatedAt <= loadSettings().updatedAt) return false;
     if (!isLanguage(other.language)) return false;
-    store(clean(other));
+    const own = loadSettings().lead;
+    store(clean(other.lead === undefined && own !== undefined ? { ...other, lead: own } : other));
     return true;
 }
 
@@ -146,6 +175,8 @@ export const explainMode = (): boolean => loadSettings().explain ?? false;
 /** What of the settings goes into the bots' system prompt, as one string: when it changes, the sessions need a new prompt. */
 export const promptSettings = (): string => `${loadSettings().language}${explainMode() ? ' explain' : ''}`;
 export const gitAutoPull = (): boolean => loadSettings().gitAutoPull ?? true;
+/** A task of the tasks.md is ticked off when the chat working on it ends with nothing open for the user (on by default). */
+export const tasksAutoTick = (): boolean => loadSettings().tasksAutoTick ?? true;
 export const pushPreview = (): PushPreview => loadSettings().pushPreview ?? 'title';
 export const readAloudVoice = (): ReadAloudVoice => loadSettings().readAloud ?? 'auto';
 

@@ -1,22 +1,24 @@
-/* OpenFolk web app: bot, group and routine editors, info panel, knowledge. */
+/* OpenFolk web app: bot, group and routine editors, info panel. */
 import { tokensText, usageText } from './usage.js';
 import { botHintBlock, routineHintBlock } from './model-hint.js';
 import { locale, t, tn } from './i18n.js';
-import { desktopAllowFolder, desktopLocal } from './platform.js';
-import { AVATAR_EDGE, TEMPLATES, el, node, state, toast } from './core.js';
+import { desktopAllowFolder, desktopLocal, focusFirst } from './platform.js';
+import { AVATAR_EDGE, TEMPLATES, el, node, sortMachines, state, toast } from './core.js';
 import { initialOf, namesWith } from './names.js';
 import { layoutPanes, paneFor, panes } from './panes.js';
-import { bot, clockTime, duration, fillAvatar, group, isConversation, modelOf, modelsOf, modelsOfChat, responsibleMachine, send, upper } from './e2e.js';
+import { bot, clockTime, duration, fillAvatar, isConversation, modelOf, modelsOf, modelsOfChat, responsibleMachine, send, upper } from './e2e.js';
 import { openChat } from './chat.js';
 import { shrinkImage } from './voice.js';
 import { backendVoice, guessVoice, previewVoice, stopPreview } from './read-aloud.js';
 import { VOICE_CATALOG } from './voices.js';
-import { chatMenuButtons, closeDialog, gitOpenOf, leaveInfo, menuButton, modelDisplay, renderInfoChat, routineModels, showGitChanges } from './menus.js';
+import { chatMenuButtons, closeDialog, engineOfModel, gitOpenOf, leaveInfo, menuButton, modelDisplay, renderInfoChat, routineModels, showGitChanges } from './menus.js';
 import { closeSideExcept } from './side.js';
 import { sortedCategories } from './connection.js';
-import { alertDialog } from './dialogs.js';
+import { alertDialog, confirmDialog } from './dialogs.js';
 import { openGitSettings } from './settings.js';
 import { autosaved } from './autosave.js';
+import { openFileOf } from './files.js';
+import { openKnowledge } from './knowledge.js';
 
 // ================================================================ Bot editor
 
@@ -47,12 +49,13 @@ const formOrder = [...el.editorForm.children];
 /**
  * The bot's settings on its page in blocks with a heading and a card each (wish of the user, 2026-12-01); as a dialog
  * (a new bot, a move) the form is one column as before. A block takes the form's children that hold the named fields.
+ * The profile comes last (order of the user, 2026-12-05): set once, rarely touched again.
  */
 const PAGE_BLOCKS = [
-    ['info.blockProfile', ['.avatar-picker', 'editor-name', 'editor-name-suggestions', 'editor-area', 'editor-role', 'editor-role-suggestions', 'editor-category', 'editor-tone']],
-    ['info.blockWork', ['editor-approval', 'editor-folder', 'editor-repo', 'editor-repo-hint', 'editor-folder-hint', 'editor-allowed-tools', 'editor-from-package']],
+    ['info.blockWork', ['editor-approval', 'editor-folder', 'editor-repo', 'editor-repo-hint', 'editor-folder-hint', 'editor-website', 'editor-allowed-tools', 'editor-from-package']],
     ['info.blockTeam', ['editor-can-message', 'editor-can-message-bots', 'editor-contact-block']],
     ['info.blockVoice', ['editor-voice', 'editor-talk-fast', 'editor-voice-choice', 'editor-voice-hint']],
+    ['info.blockProfile', ['.avatar-picker', 'editor-name', 'editor-name-suggestions', 'editor-area', 'editor-role', 'editor-role-suggestions', 'editor-category', 'editor-tone']],
 ];
 
 function groupForPage(inline) {
@@ -140,7 +143,7 @@ export function openEditor(b, machine, inline = false) {
     el.editor.hidden = false;
     if (b && !moving) savedSnapshot = editorSnapshot();
     // On the bot's page the settings are looked at first, not typed into: no field takes the focus (no keyboard on a phone)
-    if (!inline) (moving ? el.editorFolder : b ? el.editorName : el.editorRole).focus();
+    if (!inline) focusFirst(moving ? el.editorFolder : b ? el.editorName : el.editorRole);
 }
 
 /** A new bot before anything is typed. */
@@ -209,7 +212,7 @@ export function editorValues(v) {
     el.editorArea.value = v.area || '';
     el.editorRole.value = v.role || '';
     el.editorFolder.value = v.folder || '';
-    const known = ['default', 'fable', 'opus', 'sonnet', 'haiku', 'codex', 'cursor', 'copilot', 'antigravity', 'opencode'];
+    const known = ['default', 'fable', 'opus', 'sonnet', 'haiku', 'codex', 'cursor', 'copilot', 'antigravity', 'opencode', 'hermes'];
     // A new bot starts on the first machine awake
     const machine = v.machine || (v.id ? responsibleMachine(v) : '') || el.editorMachine.value || [...state.online].sort()[0] || '';
     const model = v.model || (v.id ? 'default' : newBotModel(machine));
@@ -220,6 +223,7 @@ export function editorValues(v) {
     el.editorTone.value = v.tone || '';
     el.editorVoice.value = v.voice || '';
     el.editorTalkFast.checked = v.talkFast !== false;
+    el.editorWebsite.value = v.website || '';
     editorVoices = { ...v.voices };
     fillCategoryOptions(el.editorCategory, v.category);
     canMessageValues(v);
@@ -238,7 +242,7 @@ function newBotModel(machine) {
     const engines = state.setupPerMachine[machine]?.engines || {};
     // Claude switched off on that machine: the first engine that is on
     const off = state.machineSettings[machine]?.settings?.disabledEngines || [];
-    const on = off.includes('claude') && ['codex', 'cursor', 'copilot', 'antigravity', 'opencode'].find((e) => !off.includes(e));
+    const on = off.includes('claude') && ['codex', 'cursor', 'copilot', 'antigravity', 'opencode', 'hermes'].find((e) => !off.includes(e));
     if (on) return on;
     return engines.claude !== 'ready' && engines.opencode === 'ready' ? 'opencode' : 'default';
 }
@@ -333,7 +337,7 @@ function machineOptions(value) {
     const st = state.machineStatus;
     const hosts = new Set([...state.online, ...(st ? Object.keys(st.hosts || {}) : []), ...(value ? [value] : [])]);
     el.editorMachine.innerHTML = '';
-    for (const h of [...hosts].sort()) {
+    for (const h of sortMachines(hosts)) {
         const o = document.createElement('option');
         o.value = h;
         o.textContent = upper(h) + (state.online.includes(h) ? ' ' + t('editor.machineAwake') : '');
@@ -346,7 +350,7 @@ function machineOptions(value) {
 /** Other engines only if the chosen machine offers them (login present) or the bot already uses them (#63). */
 function engineOptions(model = state.editorBot?.model || 'default') {
     const models = modelsOf(el.editorMachine.value);
-    for (const engine of ['codex', 'cursor', 'copilot', 'antigravity', 'opencode']) {
+    for (const engine of ['codex', 'cursor', 'copilot', 'antigravity', 'opencode', 'hermes']) {
         const option = /** @type {HTMLOptionElement | null} */ (el.editorModel.querySelector(`option[value="${engine}"]`));
         if (option) option.hidden = models.length > 0 && !models.some((m) => m.value === engine) && model !== engine;
     }
@@ -722,7 +726,7 @@ function saveBot(folder, to) {
             id: b ? b.id : '',
             name: el.editorName.value.trim(), area: el.editorArea.value.trim(), role: el.editorRole.value.trim(), folder,
             model, tone: el.editorTone.value.trim(), avatar: state.editorAvatar, approval: el.editorApproval.value, machine: el.editorMachine.value,
-            voice: el.editorVoice.value, voices: { ...editorVoices }, talkFast: el.editorTalkFast.checked, category: el.editorCategory.value, canMessage: canMessageInput(), allowedTools: allowedToolsInput(), contact: contactInput(),
+            voice: el.editorVoice.value, voices: { ...editorVoices }, talkFast: el.editorTalkFast.checked, website: el.editorWebsite.value.trim(), category: el.editorCategory.value, canMessage: canMessageInput(), allowedTools: allowedToolsInput(), contact: contactInput(),
         },
     }, to);
     if (!b) saveRepoBots(model, to);
@@ -1284,7 +1288,7 @@ export function openGroupEditor(g) {
     fillAvatar(el.gAvatar, { name: el.gName.value || 'G', avatar: state.groupAvatarData }, 'group');
     el.gEditor.hidden = false;
     autosaved.group?.reset();
-    el.gName.focus();
+    focusFirst(el.gName);
 }
 
 // ================================================================ Info panel
@@ -1315,9 +1319,10 @@ export function openInfo(chatId) {
         fact(t('info.approvals'), APPROVAL_LABELS[b.approval] ? t(APPROVAL_LABELS[b.approval]) : b.approval);
     }
     state.infoKnowledge = null;
-    renderKnowledge();
     el.infoSkills.textContent = t('common.loading');
     el.infoClaude.textContent = '';
+    el.infoRulesBlock.hidden = true;
+    el.infoRules.replaceChildren();
     renderRoutines();
     // the next runs as of now; the list in hand may be hours old
     send({ type: 'routines' }, responsibleMachine(b) || undefined);
@@ -1422,8 +1427,16 @@ export function fillInfo(info) {
     // Comes again after every change to the knowledge: append session and messages only once
     const first = !state.infoKnowledge;
     state.infoKnowledge = info.knowledge || [];
-    renderKnowledge();
+    renderRules(info);
     if (!first) return;
+    // the knowledge itself is a tab of the chat menu (knowledge.js); the page names how much there is and leads there
+    const facts = state.infoKnowledge.reduce((n, s) => n + s.facts.length, 0);
+    const open = node('button', 'link info-knowledge-open', tn('info.knowledgeCount', facts));
+    open.type = 'button';
+    open.addEventListener('click', () => openKnowledge(state.infoChat || state.infoBot));
+    const dd = node('dd');
+    dd.append(open);
+    el.infoFacts.append(node('dt', '', t('info.knowledge')), dd);
     el.infoSkills.textContent = info.skills.length ? info.skills.join(' · ') : t('info.none');
     el.infoClaude.textContent = info.claudeMd || t('info.noClaudeMd');
     el.infoFacts.append(node('dt', '', t('info.session')), node('dd', '', info.sessionId ? info.sessionId.slice(0, 8) + '…' : t('info.noSessionYet')));
@@ -1439,89 +1452,110 @@ export function fillInfo(info) {
     }
 }
 
-// ================================================================ Knowledge
+// ================================================================ Rules
 
-const KNOWLEDGE_TABS = { bot: 'knowledge.tab.bot', folder: 'knowledge.tab.folder', group: 'knowledge.tab.group', all: 'knowledge.tab.all' };
-const KNOWLEDGE_HINTS = {
-    bot: 'knowledge.hint.bot',
-    folder: 'knowledge.hint.folder',
-    group: 'knowledge.hint.group',
-    all: 'knowledge.hint.all',
-};
-const KNOWLEDGE_TYPES = { user: 'knowledge.type.user', workstyle: 'knowledge.type.workstyle', project: 'knowledge.type.project', reference: 'knowledge.type.reference', note: 'knowledge.type.note' };
+/** The templates of a new RULES.md, as the backend knows them (shared/protocol.ts RULES_BLOCKS); the first three ticked. */
+/** @type {[string, boolean][]} */
+const RULES_BLOCKS = [['security', true], ['privacy', true], ['outside', true], ['ai', false]];
+const slashPath = (p) => p.replace(/\\/g, '/').replace(/\/+$/, '');
 
-function knowledgeKey(location) {
-    return `${location.scope}/${location.key}`;
-}
-
-export function knowledgeSection() {
-    const list = state.infoKnowledge || [];
-    return list.find((s) => knowledgeKey(s.location) === state.infoKnowledgeTab) || list[0] || null;
-}
-
-export function renderKnowledge() {
-    el.infoKnowledgeTabs.innerHTML = '';
-    el.infoKnowledge.innerHTML = '';
-    el.infoKnowledgeHint.textContent = '';
-    const list = state.infoKnowledge;
-    el.infoKnowledgeNew.hidden = !list;
-    if (!list) {
-        el.infoKnowledge.appendChild(node('li', 'empty-small', t('common.loading')));
-        return;
+/**
+ * The bot's rules on its page: each RULES.md that holds for it, folded, with "Edit" where it lies in the bot's own
+ * folder (the file page reaches only that); "Create rules" opens a form with the templates where a folder may get one.
+ * An older backend names no rules: the block stays away.
+ */
+function renderRules(info) {
+    const b = bot(state.infoBot);
+    el.infoRulesBlock.hidden = !info.rules || !b;
+    if (!info.rules || !b) return;
+    const box = el.infoRules;
+    box.replaceChildren();
+    const own = slashPath(b.folder).toLowerCase();
+    for (const r of info.rules) {
+        const d = node('details', 'rules-file');
+        const summary = node('summary', '', r.path + (r.cut ? ` ${t('info.rulesCut')}` : ''));
+        d.append(summary, node('pre', '', r.text));
+        if (slashPath(r.path).toLowerCase() === `${own}/rules.md`) {
+            const edit = node('button', 'btn small', t('info.rulesEdit'));
+            edit.type = 'button';
+            edit.addEventListener('click', () => openFileOf(b.id, 'RULES.md'));
+            d.append(edit);
+        }
+        box.append(d);
     }
-    const active = knowledgeSection();
-    if (!active) return;
-    state.infoKnowledgeTab = knowledgeKey(active.location);
-    for (const s of list) {
-        // Group tabs carry the group's name, the others the kind of scope
-        const name = s.location.scope === 'group' ? (group('g:' + s.location.key) || {}).name || s.title : t(KNOWLEDGE_TABS[s.location.scope] || s.location.scope);
-        const k = node('button', 'tab' + (s === active ? ' on' : ''), `${name}${s.facts.length ? ` ${s.facts.length}` : ''}`);
-        k.type = 'button';
-        k.setAttribute('role', 'tab');
-        k.setAttribute('aria-selected', String(s === active));
-        k.title = s.title;
-        k.addEventListener('click', () => { state.infoKnowledgeTab = knowledgeKey(s.location); renderKnowledge(); });
-        el.infoKnowledgeTabs.appendChild(k);
+    if (!info.rules.length) box.append(node('p', 'hint', t('info.noRules')));
+    // what the heads enforce (rules-hard.ts), in a few lines; Codex runs harmless read commands without asking anyone
+    const hard = info.rulesHard;
+    if (hard) {
+        const dl = node('dl', 'facts rules-hard');
+        const row = (label, values) => { if (values.length) dl.append(node('dt', '', label), node('dd', '', values.join(' · '))); };
+        row(t('info.rulesDeny'), hard.denyPaths);
+        row(t('info.rulesAsk'), hard.alwaysAsk);
+        if (hard.allowedHosts) row(t('info.rulesHosts'), hard.allowedHosts.length ? hard.allowedHosts : [t('info.rulesNoHost')]);
+        box.append(dl);
+        if (engineOfModel(b.model || '') === 'codex' && hard.denyPaths.length) box.append(node('p', 'hint', t('info.rulesCodex')));
     }
-    el.infoKnowledgeHint.textContent = t(KNOWLEDGE_HINTS[active.location.scope]) + (active.location.scope === 'bot' ? ' ' + t('knowledge.hint.botLearns') : '');
-    if (!active.facts.length) el.infoKnowledge.appendChild(node('li', 'empty-small', t('knowledge.empty')));
-    for (const f of active.facts) {
-        const li = node('li');
-        const text = node('div', 'r-text');
-        text.append(node('strong', '', f.name), node('span', '', `${KNOWLEDGE_TYPES[f.type] ? t(KNOWLEDGE_TYPES[f.type]) : f.type} · ${shortDate(f.updatedAt)} · ${f.description}`));
-        const edit = node('button', 'btn small', t('knowledge.open'));
-        edit.addEventListener('click', () => openKnowledgeEditor(active, f));
-        li.append(text, edit);
-        el.infoKnowledge.appendChild(li);
+    // above its own folder only an admin may write (rules.ts createRules); the device's account says whether that is us
+    const admin = !state.account || state.account.admin;
+    const places = (info.rulesPlaces || []).filter((p) => admin || slashPath(p).toLowerCase() === own);
+    if (!places.length) return;
+    const form = node('form', 'rules-form');
+    form.hidden = true;
+    const open = node('button', 'btn', t('info.rulesCreate'));
+    open.type = 'button';
+    open.addEventListener('click', () => { form.hidden = false; open.hidden = true; });
+    const where = /** @type {HTMLSelectElement} */ (node('select', ''));
+    for (const p of places) {
+        const o = node('option', '', slashPath(p).toLowerCase() === own ? t('info.rulesHere', { path: p }) : p);
+        o.value = p;
+        where.append(o);
     }
+    const whereLabel = node('label', '');
+    whereLabel.append(node('span', '', t('info.rulesWhere')), where);
+    form.append(whereLabel, node('p', 'hint', t('info.rulesTemplates')));
+    for (const [key, on] of RULES_BLOCKS) {
+        const label = node('label', 'check');
+        const input = /** @type {HTMLInputElement} */ (node('input', ''));
+        input.type = 'checkbox';
+        input.name = 'block';
+        input.value = key;
+        input.checked = on;
+        label.append(input, ' ',node('span', '', t(`info.rulesBlock.${key}`)));
+        form.append(label);
+    }
+    const error = node('p', 'error rules-error');
+    error.hidden = true;
+    const actions = node('div', 'actions');
+    const cancel = node('button', 'btn', t('common.cancel'));
+    cancel.type = 'button';
+    cancel.addEventListener('click', () => { form.hidden = true; open.hidden = false; error.hidden = true; });
+    const submit = node('button', 'primary', t('editor.create'));
+    submit.type = 'submit';
+    actions.append(cancel, submit);
+    form.append(error, actions);
+    form.addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        const blocks = [...form.querySelectorAll('input[name=block]:checked')].map((x) => /** @type {HTMLInputElement} */ (x).value);
+        if (!blocks.length) {
+            error.textContent = t('info.rulesNoBlock');
+            error.hidden = false;
+            return;
+        }
+        error.hidden = true;
+        submit.disabled = true;
+        send({ type: 'rules_create', botId: b.id, folder: where.value, blocks }, responsibleMachine(b) || undefined);
+    });
+    box.append(open, form);
 }
 
-function shortDate(iso) {
-    const d = new Date(iso);
-    return isNaN(d.getTime()) ? '' : d.toLocaleDateString(locale(), { day: '2-digit', month: '2-digit', year: '2-digit' });
-}
-
-export function openKnowledgeEditor(section, f) {
-    if (!section) return;
-    state.knowledgeSection = section;
-    state.knowledgeFact = f || null;
-    el.kTitle.textContent = f ? t('knowledge.editFact') : t('knowledge.newFact');
-    el.kLocation.textContent = `${section.title}: ${t(KNOWLEDGE_HINTS[section.location.scope])}`;
-    el.kName.value = f ? f.name : '';
-    el.kType.value = f ? f.type : 'note';
-    el.kDescription.value = f ? f.description : '';
-    el.kText.value = f ? f.text : '';
-    el.kDelete.hidden = !f;
-    el.kError.hidden = true;
-    el.kEditor.hidden = false;
-    autosaved.knowledge?.reset();
-    (f ? el.kText : el.kName).focus();
-}
-
-export function knowledgeError(text) {
-    if (el.kEditor.hidden) { void alertDialog(text); return; }
-    el.kError.textContent = text;
-    el.kError.hidden = false;
+/** The backend refused to create the rules: the reason under the form, which stays open. */
+export function rulesError(text) {
+    const error = /** @type {HTMLElement | null} */ (el.infoRules.querySelector('.rules-error'));
+    const submit = /** @type {HTMLButtonElement | null} */ (el.infoRules.querySelector('.rules-form button[type=submit]'));
+    if (!error || el.infoRulesBlock.hidden) { void alertDialog(text); return; }
+    if (submit) submit.disabled = false;
+    error.textContent = text;
+    error.hidden = false;
 }
 
 // ================================================================ Routines
@@ -1583,7 +1617,7 @@ function runTime(iso) {
     return d.toLocaleString(locale(), { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 }
 
-const RUN_STATUS = { ok: 'routine.status.ok', error: 'routine.status.error', running: 'routine.status.running' };
+const RUN_STATUS = { ok: 'routine.status.ok', error: 'routine.status.error', running: 'routine.status.running', skipped: 'routine.status.skipped' };
 
 /** Routines opened on the bot's page; they stay open when the list comes again. */
 const openRoutines = new Set();
@@ -1604,8 +1638,9 @@ export function renderRoutines() {
         const toggle = node('button', 'r-text');
         toggle.type = 'button';
         toggle.setAttribute('aria-expanded', String(open));
-        const status = r.lastStatus === 'error' ? ' ✗' : r.lastStatus === 'running' ? ' …' : ' ✓';
-        const when = [cronText(r.cron)];
+        const status = r.lastStatus === 'error' ? ' ✗' : r.lastStatus === 'running' ? ' …' : r.lastStatus === 'skipped' ? ' –' : ' ✓';
+        const when = [r.cron ? cronText(r.cron) : t('routine.onlyHook')];
+        if (r.hook && r.cron) when.push(t('routine.withHook'));
         if (!r.enabled) when.push(t('routine.paused'));
         else if (r.nextRun) when.push(t('routine.next', { time: runTime(r.nextRun) }));
         if (r.lastRun) when.push(t('routine.lastRun', { time: clockTime(r.lastRun) }) + status);
@@ -1636,7 +1671,9 @@ export function renderRoutines() {
 function routineDetails(r) {
     const body = node('div', 'r-body');
     body.append(node('div', 'r-label', t('routine.instruction')), node('p', 'r-prompt', r.prompt));
+    if (r.check) body.append(node('div', 'r-label', t('routine.check')), node('p', 'r-prompt r-check', r.check));
     if (r.wake) body.append(node('p', 'hint', t('routine.wakesMachine')));
+    if (r.hook) body.append(node('div', 'r-label', t('routine.hookTitle')), ...hookAddress(r));
     const actions = node('div', 'r-actions');
     const button = (text, run) => {
         const k = node('button', 'btn small', text);
@@ -1663,6 +1700,7 @@ function routineDetails(r) {
         const li = node('li', 'r-run st-' + x.status);
         const took = x.end ? duration(new Date(x.end).getTime() - new Date(x.start).getTime()) : '';
         li.append(node('span', 'r-when', runTime(x.start)), node('span', 'r-took', took), node('span', 'r-status', t(RUN_STATUS[x.status] || x.status)));
+        if (x.via === 'hook') li.append(node('span', 'r-via', t('routine.viaHook')));
         if (x.entryId) {
             const go = node('button', 'link', t('routine.toAnswer'));
             go.type = 'button';
@@ -1675,6 +1713,7 @@ function routineDetails(r) {
         const cost = runCost(x, r.botId);
         if (cost) li.append(node('div', 'r-cost', cost));
         if (x.error) li.append(node('div', 'r-error', x.error));
+        if (x.note) li.append(node('div', 'r-cost', x.note));
         ul.append(li);
     }
     body.append(ul);
@@ -1709,17 +1748,22 @@ function editRoutineInChat(r) {
 
 // ================================================================ Routine editor
 
-export function openRoutineEditor(r) {
+/** `hook`: a new routine started only by its webhook (the page's "Add webhook"). */
+export function openRoutineEditor(r, hook = false) {
     state.routineEdit = r || null;
-    el.rTitle.textContent = r ? t('routine.editTitle') : t('routine.newTitle');
+    el.rTitle.textContent = r ? t('routine.editTitle') : t(hook ? 'routine.newHookTitle' : 'routine.newTitle');
     el.rName.value = r ? r.name : '';
     el.rPrompt.value = r ? r.prompt : '';
     el.rEnabled.checked = r ? r.enabled : true;
     el.rWake.checked = !!(r && r.wake);
+    el.rCheck.value = (r && r.check) || '';
+    el.rHook.checked = r ? !!r.hook : hook;
+    el.rHookPayload.checked = !!(r && r.hook && r.hook.payload);
+    el.rHookSigned.checked = !!(r && r.hook && r.hook.signed);
     fillRoutineModels(r);
     el.rDelete.hidden = !r;
     el.rError.hidden = true;
-    const cron = r ? r.cron : '30 7 * * 1-5';
+    const cron = r ? r.cron : hook ? '' : '30 7 * * 1-5';
     const m = /^(\d+) (\d+) \* \* (\*|1-5|[0-6])$/.exec(cron);
     if (m) {
         el.rKind.value = m[3] === '*' ? 'daily' : m[3] === '1-5' ? 'weekdays' : 'weekly';
@@ -1727,6 +1771,8 @@ export function openRoutineEditor(r) {
         if (/^[0-6]$/.test(m[3])) el.rDay.value = m[3];
     } else if (cron === '0 * * * *') {
         el.rKind.value = 'hourly';
+    } else if (!cron) {
+        el.rKind.value = 'none';
     } else {
         el.rKind.value = 'cron';
     }
@@ -1734,7 +1780,7 @@ export function openRoutineEditor(r) {
     routineFields();
     el.rEditor.hidden = false;
     autosaved.routine?.reset();
-    el.rName.focus();
+    focusFirst(el.rName);
 }
 
 /** The models of the bot's engine, "as the bot" first; a routine's model the machine does not list stays choosable. */
@@ -1753,9 +1799,87 @@ function fillRoutineModels(r) {
 
 export function routineFields() {
     const kind = el.rKind.value;
-    el.rTimeField.hidden = kind === 'hourly' || kind === 'cron';
+    el.rTimeField.hidden = kind === 'hourly' || kind === 'cron' || kind === 'none';
     el.rDayField.hidden = kind !== 'weekly';
     el.rCronField.hidden = kind !== 'cron';
+    el.rHookBox.hidden = !el.rHook.checked;
+    el.rHookSignedField.hidden = !el.rHookPayload.checked;
+    renderHookAddress();
+}
+
+/**
+ * The routine as the editor holds it, for routine_save; a string (the reason) when it is not complete or its schedule
+ * not valid. `renew`: a new webhook address and key.
+ */
+export function routineFromForm(renew = false) {
+    const cron = routineCron();
+    if (!cron && !el.rHook.checked) return t('routine.scheduleOrHook');
+    if (cron && cron.split(/\s+/).length !== 5) return t('routine.cronFields');
+    if (!el.rName.value.trim() || !el.rPrompt.value.trim()) return '';
+    const payload = el.rHookPayload.checked;
+    return {
+        id: state.routineEdit ? state.routineEdit.id : '', botId: state.infoBot, name: el.rName.value.trim(), cron, prompt: el.rPrompt.value.trim(),
+        enabled: el.rEnabled.checked, wake: el.rWake.checked, model: el.rModel.value, check: el.rCheck.value.trim(),
+        hook: el.rHook.checked ? { payload, signed: payload && el.rHookSigned.checked, ...(renew ? { renew: true } : {}) } : null,
+    };
+}
+
+/** The routine's list came again: the editor shows the webhook's current address (a new one after "renew"). */
+export function refreshRoutineEditor() {
+    if (el.rEditor.hidden || !state.routineEdit) return;
+    const fresh = state.routines.find((r) => r.id === state.routineEdit.id);
+    if (!fresh) return;
+    state.routineEdit = fresh;
+    renderHookAddress();
+}
+
+/** A read-only field with its copy button (also the settings' webhook for pushes). */
+export function copyRow(value, label) {
+    const field = /** @type {HTMLInputElement} */ (node('input'));
+    field.type = 'text';
+    field.readOnly = true;
+    field.spellcheck = false;
+    field.value = value;
+    field.addEventListener('focus', () => field.select());
+    const copy = node('button', 'btn small', t(label));
+    copy.type = 'button';
+    copy.addEventListener('click', () => {
+        if (navigator.clipboard) navigator.clipboard.writeText(value).then(() => { copy.textContent = t('pair.copied'); }, () => undefined);
+    });
+    const row = node('div', 'pair-url');
+    row.append(field, copy);
+    return row;
+}
+
+/** Address of a routine's webhook to copy, the key with content, and a warning when it only works on this computer. */
+function hookAddress(r) {
+    if (!r.hook || !r.hookUrl) return [node('p', 'hint', t('routine.hookAfterSave'))];
+    const out = [copyRow(r.hookUrl, 'routine.copyUrl')];
+    let local = false;
+    try { local = /^(localhost|127\.|\[::1\])/.test(new URL(r.hookUrl).hostname); } catch { /* no address */ }
+    if (local) out.push(node('p', 'hint warn', t('routine.hookLocal')));
+    if (r.hook.payload) out.push(node('div', 'r-label', t('routine.hookSecret')), copyRow(r.hook.secret, 'routine.copySecret'));
+    out.push(node('p', 'hint', t(r.hook.payload ? 'routine.hookHowContent' : 'routine.hookHowBell')));
+    return out;
+}
+
+/** The webhook part of the editor: the address once the routine has one, and "new address". */
+function renderHookAddress() {
+    const r = state.routineEdit;
+    const saved = r && r.hook && r.hookUrl && el.rHook.checked;
+    const parts = saved ? hookAddress({ ...r, hook: { ...r.hook, payload: el.rHookPayload.checked && r.hook.payload } }) : [node('p', 'hint', t('routine.hookAfterSave'))];
+    if (saved) {
+        const renew = node('button', 'btn small', t('routine.hookRenew'));
+        renew.type = 'button';
+        renew.dataset.action = 'renew';
+        renew.addEventListener('click', async () => {
+            if (!await confirmDialog(t('routine.hookRenewConfirm'))) return;
+            const routine = routineFromForm(true);
+            if (typeof routine === 'object') send({ type: 'routine_save', routine });
+        });
+        parts.push(renew);
+    }
+    el.rHookAddress.replaceChildren(...parts);
 }
 
 export function routineCron() {
@@ -1765,6 +1889,7 @@ export function routineCron() {
         case 'weekdays': return `${m} ${h} * * 1-5`;
         case 'weekly': return `${m} ${h} * * ${el.rDay.value}`;
         case 'hourly': return '0 * * * *';
+        case 'none': return '';
         default: return el.rCron.value.trim();
     }
 }
@@ -1798,7 +1923,7 @@ export function renderVoiceChoice() {
     const options = [['', t('editor.voiceOwnDefault', { voice: kindText(kind) })]];
     for (const v of VOICE_CATALOG[where.provider]) {
         if (v.lang && v.lang !== language) continue;
-        const name = where.provider === 'local' ? v.id.split('-')[1].replace(/_/g, ' ') : v.id;
+        const name = v.name || (where.provider === 'local' ? v.id.split('-')[1].replace(/_/g, ' ') : v.id);
         options.push([v.id, `${name[0].toUpperCase()}${name.slice(1)}${v.kind ? ` · ${kindText(v.kind)}` : ''}`]);
     }
     el.editorVoiceName.replaceChildren(...options.map(([value, text]) => {

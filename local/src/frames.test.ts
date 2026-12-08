@@ -24,6 +24,9 @@ accepted('new bot (empty id)', { type: 'bot_save', bot: { id: '', name: 'Lena', 
 accepted('new bot that sets itself up in the chat', { type: 'bot_save', setup: true, bot: { id: '', name: 'Lena', role: '', folder: 'C:/www/landing', model: 'default', tone: '', avatar: '', approval: 'risky', machine: '' } });
 accepted('new group (empty id, no picture yet)', { type: 'group_save', group: { id: '', name: 'Team', avatar: null, members: ['a', 'b'] } });
 accepted('new routine (empty id)', { type: 'routine_save', routine: { id: '', botId: 'cloud', name: 'Backup', cron: '0 3 * * *', prompt: 'Check the backup', enabled: true, wake: false } });
+accepted('rules from templates', { type: 'rules_create', botId: 'cloud', folder: 'C:/www', blocks: ['security', 'privacy'] });
+rejected('rules: an unknown template', { type: 'rules_create', botId: 'cloud', folder: 'C:/www', blocks: ['law'] }, 'blocks');
+rejected('rules: no template at all', { type: 'rules_create', botId: 'cloud', folder: 'C:/www', blocks: [] }, 'blocks');
 accepted('fact', { type: 'knowledge_save', botId: 'cloud', location: { scope: 'all', key: '' }, fact: { name: 'servers', type: 'reference', description: 'Hosts', text: '...' }, oldName: undefined });
 accepted('answer to a question', { type: 'approval_reply', id: 'q1', allow: true, answers: { 'Which?': 'A, B' } });
 accepted('check a folder', { type: 'folder_check', folder: '/work/website' });
@@ -42,6 +45,24 @@ accepted('push settings', { type: 'push_settings', kinds: { done: 'quiet' } });
 accepted('sign-in to Codex with a device code', { type: 'engine_login', engine: 'codex', machine: 'cloud' });
 rejected('sign-in to Claude: no device code flow', { type: 'engine_login', engine: 'claude' }, 'engine');
 accepted('sign-in to Claude in a terminal on the machine', { type: 'claude_sign_in', machine: 'desk' });
+
+// ---- the browser view of a bot (browser-view.js)
+accepted('open the view with the panel\'s size', { type: 'browser_view_open', botId: 'b', id: 'v1', width: 390, height: 700 });
+rejected('… a size of zero is refused', { type: 'browser_view_open', botId: 'b', id: 'v1', width: 0, height: 700 }, 'width');
+accepted('the browser as a window in front', { type: 'browser_show', botId: 'b' });
+accepted('a click between 0 and 1', { type: 'browser_view_input', botId: 'b', id: 'v1', input: { kind: 'mouse', action: 'down', x: 0.5, y: 1, button: 'left' } });
+rejected('… outside the picture is refused', { type: 'browser_view_input', botId: 'b', id: 'v1', input: { kind: 'mouse', action: 'down', x: 1.2, y: 0 } }, 'input');
+accepted('the wheel', { type: 'browser_view_input', botId: 'b', id: 'v1', input: { kind: 'wheel', x: 0.1, y: 0.2, dx: 0, dy: -240 } });
+accepted('a key with modifiers', { type: 'browser_view_input', botId: 'b', id: 'v1', input: { kind: 'key', action: 'down', key: 'a', code: 'KeyA', modifiers: 2 } });
+accepted('text up to its limit', { type: 'browser_view_input', botId: 'b', id: 'v1', input: { kind: 'text', text: 'x'.repeat(4000) } });
+rejected('… not longer', { type: 'browser_view_input', botId: 'b', id: 'v1', input: { kind: 'text', text: 'x'.repeat(4001) } }, 'input');
+accepted('an address, back, a tab', { type: 'browser_view_input', botId: 'b', id: 'v1', input: { kind: 'goto', url: 'example.com' } });
+accepted('… back', { type: 'browser_view_input', botId: 'b', id: 'v1', input: { kind: 'nav', action: 'back' } });
+accepted('… a tab', { type: 'browser_view_input', botId: 'b', id: 'v1', input: { kind: 'tab', tabId: 'T1' } });
+rejected('an unknown kind of input is refused', { type: 'browser_view_input', botId: 'b', id: 'v1', input: { kind: 'script', code: 'alert(1)' } }, 'input');
+accepted('ack', { type: 'browser_view_ack', botId: 'b', id: 'v1', seq: 3 });
+accepted('close', { type: 'browser_view_close', botId: 'b', id: 'v1' });
+accepted('the bots\' browser off for a machine', { type: 'machine_settings_save', settings: { botBrowser: false } });
 
 // ---- push subscriptions: browser and apps
 accepted('Web Push subscription', { type: 'push_subscribe', subscription: { endpoint: 'https://push.example/x', expirationTime: null, keys: { p256dh: 'BP', auth: 'au' } } });

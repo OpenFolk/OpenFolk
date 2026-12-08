@@ -12,9 +12,11 @@ fails. The desktop app has no checkout and does each of those steps in its inter
 steps or under Settings → "Devices and security" → "Move to a relay on a server", pairing a device under "Pair another
 device", joining a further computer with the link from "Add machine" in the field "Invitation link" of the app's setup page, restart and "Run without signing in" in the tray menu. Its `.env` lives in the app's profile folder
 (Windows `%APPDATA%\OpenFolk`, macOS `~/Library/Application Support/OpenFolk`, Linux `~/.config/OpenFolk`), never in a
-checkout. Signing in on the setup page (an invitation link, "URL and password") is followed by its second step, "Set up this
-computer", which joins this computer to that relay and runs the bots here; with "Not now" the app stays a window and
-starts no backend.
+checkout. Where the relay offers this computer an invitation after the sign-in on the setup page (an invitation link, the
+QR code from the phone, "Own relay server"), its second step "Folders for the bots" follows: "Set up this computer"
+joins this computer to that relay and runs the bots here. When a backend runs on the computer already (the scheduled
+task "openfolk local" of a working copy), the step says so and offers "Use as window only" first: the app stays a
+window and starts no second backend under the same name.
 
 ## Relay and backends
 
@@ -34,6 +36,19 @@ claims the relay, gets a pairing link there for the asking device, writes `RELAY
 without a restart; the page opens the link and is signed in at the new relay, end-to-end key included. A backend
 whose embedded relay has further accounts refuses, since accounts live in the relay and would be lost; move it with
 `npm run claim` and invite them again.
+
+**Booking one** instead: while a backend runs the relay itself, "Book a relay" in the same place orders a relay of
+its own at the relay shop (`RELAY_SHOP_URL`, by default `https://relay.openfolk.app`, `off` hides the offer). The
+backend sends the shop only the hash of a pickup secret, the user pays in the shop's checkout, and once paid the
+backend picks up address and setup code with that secret and claims the relay as above; the setup code never reaches
+a client. The order lives in `relay-order.json` in the data folder and survives a restart. For a relay booked there,
+the settings link to the shop's `/account` (customer portal) and `/cancel` (cancellation form). How it works and
+what the shop never sees: `docs/internals/relay-order.md`.
+
+**The way back:** a relay claimed from the app (`RELAY_CLAIMED=1` in the `.env`, written by the claim) can be left
+again with "Back to the built-in relay": the backend starts its embedded relay, removes `RELAY_URL` and moves back
+without a restart. Devices at the relay on the server lose the connection; a booked relay keeps running until its
+subscription is cancelled.
 
 The relay keeps only hashes of the tokens (`/data/owner.json`); to hand it to another backend, delete that file and
 restart the container. If you prefer to choose the values yourself, set `USER_PASSWORD` (web app password) and
@@ -154,14 +169,17 @@ signed in once by hand, with the relay password or a pairing link from a signed-
 security" → "Pair another device"; it brings the end-to-end key along). The storage survives later updates.
 
 The first device needs no terminal: the backend prints a code to its log on every start, and the relay's sign-in
-page offers the setup method "Device sign-in code from the backend log" while the main account has no device. The page sends only its key; the backend
+page offers the way in "Device sign-in code from the backend log" while the main account has no device. The page sends only its key; the backend
 seals the pairing link with that key and the code, so the relay passes on a box it cannot open. Not the setup code:
 the relay knows that one. To hand the code to someone before the server runs, for example a person with nothing but
 a phone, set it yourself as `FIRST_DEVICE_CODE` on the backend (at least 16 letters and digits); the log then names the
 variable instead of the code. Either code opens the first device only: once a device of the main account has talked
-to the backend it is used up. Claude signs in with an Anthropic API key in the app's sign-in, or with its subscription in
-the container (`docker compose -f docker-compose.server.yml exec -u node local claude`); `… exec -u node local npm
-run pair` makes a pairing link as before. The bots on that server see the connectors of the claude.ai account
+to the backend it is used up. Claude signs in with an Anthropic API key in the app's sign-in, or with its subscription
+from the phone: "Sign in to Claude" in the first steps opens Anthropic's sign-in in a browser on the server (Chromium on
+a virtual display, part of the image; `--build-arg BROWSER=0` leaves it out), shown in the app's browser view. The CLI
+takes the answer itself, OpenFolk sees no code or token, and the browser's profile is thrown away afterwards. In a
+terminal the same works with `docker compose -f docker-compose.server.yml exec -u node local claude`; `… exec -u node
+local npm run pair` makes a pairing link as before. The bots on that server see the connectors of the claude.ai account
 signed in there (Gmail, Drive …) only if the machine settings let them in; an account of its own for the server
 keeps them out for good.
 
@@ -227,8 +245,10 @@ a bot's machine sleeps, the bot sleeps too, and a bot that should work while you
 that never sleeps. Machines exchange work the way people do, through git. If a project is worked on from two
 machines, each has its own clone with a bot of its own; one pushes, the other pulls, and "Open changes" shows what
 has not been pushed or pulled yet. The pulling happens by itself where it is safe: each backend fetches the repos of
-its bots on start, after waking, every quarter hour and when another machine pushes from the app, and fast-forwards
-the clean ones (a switch in the settings turns it off). Moving a bot to another machine takes its chats along; if it has
+its bots on start, after waking, every quarter hour, when another machine pushes from the app or a git server calls the
+"Webhook for pushes" of the settings, and before a bot's job, and fast-forwards those where nothing of their own is in
+the way: no commits of their own, no open changes on the files the new commits touch (a switch in the settings turns
+it off). The webhook needs no signing key: all a call can do is this fast-forward. Moving a bot to another machine takes its chats along; if it has
 work there that is not on the git server yet, the bot editor offers to take that along too. The previous machine
 sends it through the relay once the move arrives and sets its uncommitted changes aside (`git stash`); the new one
 takes over unpushed commits as a fast-forward, applies the changes if they apply cleanly and parks whatever does not
@@ -265,7 +285,7 @@ folders in its log on start; restart it after a change. The bot editor's folder 
 there or a repository address, which the backend clones into the machine's folder for bots.
 
 The **folder for bots** (the machine's settings in the app, "Default folder for new bots", which also lists the allowed folders) lies inside the allowed folders; empty
-means the first of them. A new installation without `ALLOWED_ROOTS` sets it to `OpenFolk` in the home folder on its
+means the first of them. A new installation without `ALLOWED_ROOTS` sets it to `openfolk` in the home folder (an `OpenFolk` there already stays) on its
 first start, so bots without a folder of their own do not land between the user's own folders. A bot moving to this machine gets the same place below it as below the folder for bots of its
 previous machine (`C:/www/apps/shop` with `C:/www` there becomes `D:/OpenFolk/apps/shop` with `D:/OpenFolk` here), its
 repository cloned if it is missing. Machines with the same layout below their folder for bots move bots without a
@@ -292,6 +312,26 @@ without a prompt:
   passphrase into `~/.ssh` of the user the backend runs as.
 - The backend checks on start, hourly and after a change whether it can push to the hosts of its bots (HTTPS only;
   SSH it cannot judge) and says so in "Open changes" and its log.
+
+## The bots' browser
+
+Each bot gets a browser of its own on its machine: Chrome, Edge or Chromium, found in their usual places or given
+with `BROWSER_PATH`, with a profile under `local/data/browser/<account>/<bot>`. It starts when it is first needed (the
+tab "Browser" or the bot's Playwright tool) and ends after 15 minutes nobody used it; the profile with its sign-ins
+stays and goes when the bot is deleted. Claude sessions get `PLAYWRIGHT_MCP_CDP_ENDPOINT`, so the Playwright MCP of
+the user's Claude configuration attaches to that browser instead of starting its own; one set in the vault wins, and
+a Playwright MCP configured with its own `--cdp-endpoint` keeps it. Codex and the ACP engines keep their own browser;
+the tab then shows only the bot's. On Windows the browser runs with a window even in session 0 (the scheduled task),
+on Linux without a display it runs headless. The backend image has no browser: a container needs one in its image
+and `BROWSER_PATH`, or the tab says there is none. The switch "Show the bots' browser in OpenFolk" in the machine's
+settings turns all of it off.
+
+An empty browser shows the website of the bot's folder: the address under "Website in the browser" in the bot's
+settings, else a dev server started from the folder, else a virtual host of
+the machine's Apache whose DocumentRoot lies in the folder, else a built site (`dist/`, `build/`, `out/`, `public/` … with
+an `index.html`), which the backend serves on a port of its own on 127.0.0.1. Finding a dev server reads the machine's
+listening ports: `netstat` and PowerShell on Windows, `ss` on Linux, `lsof` on macOS; without them only the field and
+the built site count. When nothing is found, the view says where to set it. Details in `docs/internals/browser-view.md`.
 
 ## Machine settings
 

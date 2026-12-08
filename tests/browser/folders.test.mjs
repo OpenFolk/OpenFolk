@@ -96,7 +96,7 @@ export default async function ({ start, check }) {
 
     // rename and delete by a long press (with the mouse: right click) on the heading
     await openMenu('#chat-list li.section[data-category="kunden"]');
-    check('the heading\'s menu: move (here only up, it is the last folder), keep its bots, rename, delete', (await menuItems()).join('|') === 'Move up|Keep its bots in the section|Rename section|Delete section', await menuItems());
+    check('the heading\'s menu: move (here only up, it is the last folder), keep its bots, its lead, rename, delete', (await menuItems()).join('|') === 'Move up|Keep its bots in the section|Lead …|Rename section|Delete section', await menuItems());
     await p.locator('#row-menu button', { hasText: 'Rename section' }).click();
     await h.wait(100);
     check('the dialog with the name', (await p.inputValue('#text-input')) === 'Kunden');

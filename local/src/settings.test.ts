@@ -49,7 +49,15 @@ check('older settings from another machine: ignored', !settings.mergeSettings(ol
 const newer = { language: 'de' as const, avatarModel: 'nonsense' as never, updatedAt: '2099-01-01T00:00:00Z' };
 check('newer ones: taken, unknown values dropped', settings.mergeSettings(newer) && settings.loadSettings().language === 'de' && settings.avatarModel() === 'gemini-3.1-flash-image');
 
-check('frame: settings_save accepted', checkClientFrame({ type: 'settings_save', settings: { pushPreview: 'full' }, apiKeys: { gemini: 'x' } }).ok);
+settings.saveSettings({ machineOrder: ['Laptop', ' desk ', 'laptop', '', 'x'.repeat(101), 'SERVER'] });
+check('machine order: lower case, trimmed, each once, empty and too long dropped', settings.loadSettings().machineOrder?.join() === 'laptop,desk,server', settings.loadSettings().machineOrder);
+check('machine order: kept by the other fields\' saves', settings.saveSettings({ explain: false }).machineOrder?.join() === 'laptop,desk,server');
+check('machine order: in what browsers get', settings.settingsForBrowser().machineOrder?.join() === 'laptop,desk,server');
+check('frame: machine order accepted, too many refused', checkClientFrame({ type: 'settings_save', settings: { machineOrder: ['desk', 'laptop'] } }).ok
+    && !checkClientFrame({ type: 'settings_save', settings: { machineOrder: Array.from({ length: 101 }, (_, i) => `m${i}`) } }).ok
+    && !checkClientFrame({ type: 'settings_save', settings: { machineOrder: 'desk' } }).ok);
+
+check('frame: settings_save accepted',checkClientFrame({ type: 'settings_save', settings: { pushPreview: 'full' }, apiKeys: { gemini: 'x' } }).ok);
 check('frame: unknown model refused', !checkClientFrame({ type: 'settings_save', settings: { avatarModel: 'dall-e' } }).ok);
 check('frame: machine settings in range accepted', checkClientFrame({ type: 'machine_settings_save', settings: { shutdownDelaySeconds: 120, voiceDevice: 'cpu' } }).ok);
 check('frame: machine settings out of range refused', !checkClientFrame({ type: 'machine_settings_save', settings: { idleMinutes: 100000 } }).ok);
@@ -95,7 +103,20 @@ fs.rmSync(path.join(dir, 'machine-settings.json'));
 machine.resetMachineSettingsCache();
 check('engines: Claude Code signed in already: Claude alone on', await machine.startWithoutEngines(async () => true));
 machine.resetMachineSettingsCache();
-check('… stored that way', machine.engineEnabled('claude') && !machine.noEngine() && machine.machineSettings().disabledEngines.join() === 'codex,cursor,copilot,antigravity,opencode');
+check('… stored that way', machine.engineEnabled('claude') && !machine.noEngine() && machine.machineSettings().disabledEngines.join() === 'codex,cursor,copilot,antigravity,opencode,hermes');
+// An engine added later (Hermes) starts off on a machine that stored its choice before, and stays as the user sets it
+check('new engine off where a choice was stored before it', machine.withNewEnginesOff({ disabledEngines: ['codex'] }).disabledEngines!.toString() === 'codex,hermes'
+    && machine.withNewEnginesOff({ disabledEngines: ['claude', 'codex', 'cursor', 'copilot', 'antigravity', 'opencode'] }).disabledEngines!.toString().endsWith('opencode,hermes'));
+check('… not where nothing was chosen (all on)', machine.withNewEnginesOff({}).disabledEngines === undefined);
+check('… nor once the file knows it', (machine.withNewEnginesOff({ disabledEngines: [], knownEngines: ['claude', 'codex', 'cursor', 'copilot', 'antigravity', 'opencode', 'hermes'] }).disabledEngines as unknown[]).length === 0);
+const known = JSON.parse(fs.readFileSync(path.join(dir, 'machine-settings.json'), 'utf8')) as { knownEngines?: string[] };
+check('… the file notes the engines known when saved', known.knownEngines?.includes('hermes') === true, known.knownEngines);
+fs.writeFileSync(path.join(dir, 'machine-settings.json'), JSON.stringify({ disabledEngines: ['codex'] }));
+machine.resetMachineSettingsCache();
+check('… read from an older file: Hermes off', !machine.engineEnabled('hermes') && machine.engineEnabled('opencode'));
+machine.saveMachineSettings({ disabledEngines: ['codex'] });
+machine.resetMachineSettingsCache();
+check('… switched on by the user, it stays on', machine.engineEnabled('hermes'));
 fs.rmSync(fresh, { recursive: true, force: true });
 fs.rmSync(used, { recursive: true, force: true });
 machine.saveEngineKey('codex', ' sk-openai ');

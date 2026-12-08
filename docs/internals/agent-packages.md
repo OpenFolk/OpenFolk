@@ -33,8 +33,10 @@ it), a folder with changes of its own and one with commits the tag does not cont
 
 Claude Code reads `.claude/skills/` itself but not `AGENTS.md`; Codex reads `AGENTS.md` but skills only from
 `.agents/skills/` (checked in the Codex 0.172 binary). Instead of a second copy of the skills, `persona` gives every
-engine but Claude the package's skills with the path of their `SKILL.md`, and Claude a pointer to `AGENTS.md` when the
-package has no `CLAUDE.md`. MCP servers of a package reach Claude only (`.mcp.json`); the Codex and ACP adapters pass
+engine but Claude the package's skills with the path of their `SKILL.md`. For Claude, every folder with an `AGENTS.md`
+and no `CLAUDE.md` gets one that only imports it (`@AGENTS.md`, `local/src/claude-md.ts`) before a session starts,
+and goes again with the `AGENTS.md`; the pointer to `AGENTS.md` in the persona stays as the fallback when that file
+cannot be written. MCP servers of a package reach Claude only (`.mcp.json`); the Codex and ACP adapters pass
 just OpenFolk's own server so far.
 
 ## The measurement

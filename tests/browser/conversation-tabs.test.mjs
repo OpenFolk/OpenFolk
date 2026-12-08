@@ -33,6 +33,43 @@ export default async function ({ start, check }) {
     await h.push({ type: 'state', machine: 'desk', botId: 'skool~aa11', state: 'thinking', chatId: 'skool~aa11' });
     await h.wait(150);
     check('a working conversation: a dot on its tab', (await tabs())?.includes('Release•'), await tabs());
+    // the dot sits in the middle of the line like the x, not raised (wish of the user, 2026-12-04)
+    const middles = await p.evaluate(() => {
+        const k = [...document.querySelectorAll('.pane:not([hidden]) .conv-tab')].find((x) => x.textContent === 'Release');
+        const mid = (n) => { const r = n.getBoundingClientRect(); return r.top + r.height / 2; };
+        return { dot: mid(k.querySelector('.conv-dot .dot')), label: mid(k.querySelector('.conv-label')) };
+    });
+    check('the dot is centred with the name', Math.abs(middles.dot - middles.label) <= 1.5, middles);
+
+    // a status frame while the button is down must not swallow the click (it needed a second one; 2026-12-04)
+    const main = await p.locator('.pane:not([hidden]) .conv-tab', { hasText: 'Main chat' }).boundingBox();
+    await p.mouse.move(main.x + main.width / 2, main.y + main.height / 2);
+    await p.mouse.down();
+    await h.push({ type: 'state', machine: 'desk', botId: 'skool~bb22', state: 'thinking', chatId: 'skool~bb22' });
+    await h.wait(100);
+    await p.mouse.up();
+    await h.wait(200);
+    check('a status frame during the click: the tab opens at the first click', (await open()) === 'skool', await open());
+    check('… and the tabs caught up afterwards', (await tabs())?.some((x) => x.startsWith('Docs') && x.endsWith('•')), await tabs());
+    await h.push({ type: 'state', machine: 'desk', botId: 'skool~bb22', state: 'idle' });
+    await p.locator('.pane:not([hidden]) .conv-tab', { hasText: 'Docs' }).click();
+    await h.wait(200);
+
+    // scrolled sideways (a narrow phone): a status frame draws the tabs anew, the row stays where it was (2026-12-04)
+    const scrolled = await p.evaluate(() => {
+        const nav = document.querySelector('.pane:not([hidden]) [data-el=conv-tabs]');
+        nav.style.maxWidth = '120px';
+        nav.scrollLeft = 0;
+        nav.scrollLeft = 60;
+        return nav.scrollLeft;
+    });
+    await h.push({ type: 'state', machine: 'desk', botId: 'skool~aa11', state: 'thinking', chatId: 'skool~aa11' });
+    await h.wait(150);
+    const kept = await p.evaluate(() => document.querySelector('.pane:not([hidden]) [data-el=conv-tabs]').scrollLeft);
+    check('scrolled tabs: a status frame does not jump back', scrolled > 0 && kept === scrolled, { scrolled, kept });
+    await h.push({ type: 'state', machine: 'desk', botId: 'skool~aa11', state: 'idle' });
+    await p.evaluate(() => { document.querySelector('.pane:not([hidden]) [data-el=conv-tabs]').style.maxWidth = ''; });
+    await h.wait(100);
 
     await p.locator('.pane:not([hidden]) .conv-tab.conv-new').click();
     await h.wait(100);
@@ -52,6 +89,9 @@ export default async function ({ start, check }) {
     await h.cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await h.wait(200);
     check('long press on the last tab: to the main chat, rename, close, close all (nothing to its right)', (await menuItems())?.join('|') === 'main|rename|close|close-all' && (await open()) === 'skool', [await menuItems(), await open()]);
+    // on the phone a small menu at the finger, no page with a head (wish of the user, 2026-12-04)
+    const inline = await p.evaluate(() => { const m = document.getElementById('row-menu'); const r = m.getBoundingClientRect(); return { page: m.classList.contains('menu-page'), head: !!m.querySelector('.menu-head'), narrow: r.width < innerWidth - 20 }; });
+    check('… as a small menu at the tab, not a page', !inline.page && !inline.head && inline.narrow, inline);
     await p.locator('#row-menu [data-action=rename]').click();
     await h.wait(100);
     const TAB = '.pane:not([hidden]) .conv-tab[data-chat="skool~bb22"]';
@@ -74,16 +114,35 @@ export default async function ({ start, check }) {
     await p.keyboard.press('Escape');
     await p.mouse.click(5, 5);
     await h.wait(100);
-    // the order follows the chats like the list: a working one first, the main chat stays in front
+    // a tab never moves by itself (wish of the user, 2026-12-05): working, finished or read, it stays where it is
     const names = async () => (await tabs()).map((x) => x.replace(/[*•]/g, ''));
+    const order = (await names()).join('|');
     await h.push({ type: 'state', machine: 'desk', botId: 'skool~aa11', state: 'idle' });
     await h.push({ type: 'state', machine: 'desk', botId: 'skool~bb22', state: 'thinking', chatId: 'skool~bb22' });
     await h.wait(200);
-    check('a working conversation moves to the front, after the main chat', (await names()).slice(0, 2).join('|') === 'Main chat|Documentation', await names());
+    check('a working conversation keeps its place', (await names()).join('|') === order, [order, await names()]);
     await h.push({ type: 'state', machine: 'desk', botId: 'skool~bb22', state: 'idle' });
-    await h.push({ type: 'done', machine: 'desk', chatId: 'skool~aa11', botId: 'skool~aa11', entry: { id: 'r1', role: 'assistant', botId: 'skool', text: 'Done', ts: new Date().toISOString() } });
+    await h.push({ type: 'done', machine: 'desk', chatId: 'skool~bb22', botId: 'skool~bb22', entry: { id: 'r1', role: 'assistant', botId: 'skool', text: 'Done', ts: new Date().toISOString() } });
     await h.wait(200);
-    check('finished with something new: in front of the rest', (await names()).slice(0, 2).join('|') === 'Main chat|Release', await names());
+    check('finished with something new: still in its place', (await names()).join('|') === order, [order, await names()]);
+    await p.locator('.pane:not([hidden]) .conv-tab[data-chat="skool~bb22"]').click();
+    await h.wait(200);
+    check('a tap opens it and reads it, the tab stays in its place', (await open()) === 'skool~bb22' && (await names()).join('|') === order, [await open(), order, await names()]);
+
+    // A finger drags a tab too (wish of the user, 2026-12-05): hold it, then move it over another one
+    const tabBox = async (cid) => p.locator(`.pane:not([hidden]) .conv-tab[data-chat="${cid}"]`).boundingBox();
+    const from = await tabBox('skool~bb22');
+    const to = await tabBox('skool~aa11');
+    const touch = (type, x, y) => h.cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+    const y = from.y + from.height / 2;
+    await touch('touchStart', from.x + from.width / 2, y);
+    await h.wait(650);
+    for (const x of [from.x + from.width / 2 - 20, to.x + 20, to.x + 8]) { await touch('touchMove', x, y); await h.wait(60); }
+    const marked = await p.evaluate(() => ({ drag: !!document.querySelector('.pane:not([hidden]) .conv-tab.dragging[data-chat="skool~bb22"]'), before: !!document.querySelector('.pane:not([hidden]) .conv-tab.drop-before[data-chat="skool~aa11"]') }));
+    check('finger: held and moved, the tab is dragged and the place marked', marked.drag && marked.before, marked);
+    await touch('touchEnd');
+    await h.wait(200);
+    check('… lifted: it stands before the other one, no menu', (await names()).join('|').startsWith('Main chat|Documentation|Release') && await p.evaluate(() => document.getElementById('row-menu').hidden), await names());
     check('no errors', h.errors.length === 0, h.errors);
     await h.close();
 }

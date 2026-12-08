@@ -15,7 +15,7 @@ export default async function ({ start, check }) {
     await p.$eval('.pane:not([hidden]) [data-el=chat-settings]', (b) => b.click());
     await h.wait(200);
     const tabs = await p.$$eval('#side-tabs [data-side]:not([hidden])', (n) => n.map((b) => b.dataset.side));
-    check('the tab "Terminal" stands between the open changes and the bot', tabs.join().includes('changes,terminal,info'), tabs);
+    check('the tab "Terminal" stands after the open changes, before the browser and the bot', tabs.join().includes('changes,terminal,browser,info'), tabs);
 
     await p.click('#side-tabs [data-side=terminal]');
     await h.wait(200);

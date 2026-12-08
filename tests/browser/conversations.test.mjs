@@ -32,12 +32,16 @@ export default async function ({ start, check }) {
     await p.evaluate(() => closeDialog(document.getElementById('info')));
     await p.click('.pane:not([hidden]) .conv-tab.conv-new');
     await h.wait(100);
-    check('a new conversation shows its tab at once, marked, before the machine made it', await p.evaluate(() => {
-        const k = document.querySelector('.pane:not([hidden]) .conv-tab.pending');
-        return !!k && k.classList.contains('on') && k.textContent === 'New chat …' && document.querySelector('.pane:not([hidden]) .conv-new').disabled;
+    check('a new conversation opens at once, marked, before the machine made it', await p.evaluate(() => {
+        const k = document.querySelector('.pane:not([hidden]) .conv-tab.on');
+        return !!k && k.textContent === 'New chat' && k.dataset.chat !== 'skool~bb22';
     }));
     await h.wait(600);
-    check('made: the waiting tab gives way to the conversation', !(await p.$('.pane:not([hidden]) .conv-tab.pending')));
+    // this machine plays an older backend that chose its own id
+    check('made: the chat opened here gives way to the machine\'s one', await p.evaluate(() => {
+        const tabs = [...document.querySelectorAll('.pane:not([hidden]) .conv-tab[data-chat]')];
+        return tabs.filter((k) => k.textContent === 'New chat').length === 1 && document.querySelector('.pane:not([hidden]) .conv-tab.on')?.getAttribute('data-chat') === 'skool~bb22';
+    }));
     check('new conversation created and opened, the page left', (await head()).startsWith('New chat') && await p.isHidden('#info'), await head());
     check('request to the bot\'s machine', h.sent.some((f) => f.type === 'conversation_new' && f.botId === 'skool' && f.machine === 'desk'));
     await h.push({ type: 'state', machine: 'desk', botId: 'skool~bb22', state: 'thinking', chatId: 'skool~bb22', activity: 'Bash: npm test' });
@@ -64,6 +68,20 @@ export default async function ({ start, check }) {
     await p.click('[data-el=btn-back]');
     await h.wait(300);
     check('after another chat: stays collapsed', (await list()).filter((x) => x.startsWith('↳')).length === 0, await list());
+    // folded, a hidden chat finished while the main chat rests: a tap on the bot goes to the finished one (2026-12-04)
+    await h.push({ type: 'state', machine: 'desk', botId: 'skool~bb22', state: 'idle', chatId: 'skool~bb22' });
+    await h.push({ type: 'done', machine: 'desk', chatId: 'skool~bb22', botId: 'skool~bb22', entry: { id: 'r9', role: 'assistant', botId: 'skool', text: 'Build is green', ts: new Date().toISOString() } });
+    await h.wait(200);
+    await p.locator('#chat-list li', { hasText: 'Skool Sven' }).first().click();
+    await h.wait(300);
+    check('folded: the tap on the bot opens the finished chat, not the quiet main chat', (await head()).startsWith('New chat'), await head());
+    await p.click('[data-el=btn-back]');
+    await h.wait(300);
+    await p.locator('#chat-list li', { hasText: 'Skool Sven' }).first().click();
+    await h.wait(300);
+    check('… read now: the next tap goes to the main chat', !(await head()).startsWith('New chat'), await head());
+    await p.click('[data-el=btn-back]');
+    await h.wait(300);
     await collapse.click();
     await h.wait(100);
     check('expanded again', (await list()).filter((x) => x.startsWith('↳')).length === 2 && await p.evaluate(() => localStorage.getItem('openfolk-collapsed') === '[]'), await list());

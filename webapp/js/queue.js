@@ -3,6 +3,7 @@ import { readSetting, t, tn, writeSetting } from './i18n.js';
 import { el, md, node, state, closest } from './core.js';
 import { codeBlocks } from './code-blocks.js';
 import { fileLinks } from './file-links.js';
+import { browserAllowed, showBrowserOf } from './browser-view.js';
 import { activePane, paneFor, paneOf, panes } from './panes.js';
 import { bot, botIdOf, clockTime, colorOf, conversationTitle, duration, fileSize, fillAvatar, isGroup, isPerson, openApprovals, responsibleMachine, send, senderName, showImageLarge, upper } from './e2e.js';
 import { setLast } from './connection.js';
@@ -365,6 +366,33 @@ export function receiveToolOutput(f) {
     }
 }
 
+/** An image attachment that can be shown large: in the bubble's cache, with a preview, or its machine is there. */
+function showable(a) {
+    const isImage = (a.type || '').startsWith('image/') || Boolean(a.thumb);
+    return isImage && (Boolean(cachedUrl(a.path)) || Boolean(a.thumb) || !a.machine || state.online.includes(a.machine));
+}
+
+/**
+ * Shows image attachment `a` large, the bubble's copy at once or the preview while the original comes from its machine.
+ * gallery: the message's other pictures, to page through in the large view.
+ */
+function openImageLarge(a, gallery) {
+    const here = cachedUrl(a.path);
+    if (here) { showImageLarge(here, a.name, a.path, gallery); return; }
+    const reachable = !a.machine || state.online.includes(a.machine);
+    showImageLarge(a.thumb || '', a.name, reachable ? a.path : '', gallery);
+    if (!reachable) return;
+    imageRequested.add(a.path);
+    send({ type: 'file_get', path: a.path }, a.machine);
+}
+
+/** The pictures of one message as a gallery, opened at `a`. */
+function openFromGallery(list, a) {
+    const images = list.filter(showable);
+    const open = (i) => openImageLarge(images[i], images.length > 1 ? { index: i, count: images.length, open } : null);
+    open(Math.max(0, images.indexOf(a)));
+}
+
 export function attachmentBar(list) {
     const bar = node('div', 'attachment-bar');
     for (const a of list) {
@@ -409,17 +437,14 @@ export function attachmentBar(list) {
                 fileUrl(a).then((url) => showVideo(url, a.name), (e) => showEvent(e.message, true)).finally(() => k.classList.remove('loading'));
                 return;
             }
-            // An image fetched for the bubble already: large at once, nothing to fetch
-            const here = isImage ? cachedUrl(a.path) : '';
-            if (here) { showImageLarge(here, a.name, a.path); return; }
-            // Show images large instead of downloading (iOS ignores downloads in the home screen app);
-            // first the preview, the original follows from the machine
-            if (isImage && (a.thumb || reachable)) showImageLarge(a.thumb || '', a.name, reachable ? a.path : '');
+            // Show images large instead of downloading (iOS ignores downloads in the home screen app): the bubble's
+            // copy at once, else first the preview and the original follows from the machine; the message's other
+            // pictures page on from there
+            if (showable(a)) { openFromGallery(list, a); return; }
             if (!reachable) {
-                if (!isImage || !a.thumb) showEvent(t('attachment.machineOff', { name: a.name, machine: upper(a.machine) }), true);
+                showEvent(t('attachment.machineOff', { name: a.name, machine: upper(a.machine) }), true);
                 return;
             }
-            if (isImage) imageRequested.add(a.path);
             send({ type: 'file_get', path: a.path }, a.machine);
         });
         bar.appendChild(k);
@@ -625,6 +650,13 @@ function approvalCard(a) {
 
     k.appendChild(node('p', 'approval-what', a.summary));
     if (a.detail) k.appendChild(node('pre', '', a.detail));
+    // the bot's browser tool waits: a look at the page before deciding, or the step done by hand (wish of the user, 2026-12-06)
+    if (typeof a.tool === 'string' && a.tool.startsWith('mcp__playwright__') && browserAllowed()) {
+        const look = node('button', 'btn approval-browser', t('browser.look'));
+        look.type = 'button';
+        look.addEventListener('click', () => showBrowserOf(isGroup(a.chatId) ? a.botId : a.chatId || a.botId));
+        k.appendChild(look);
+    }
     const reason = node('input', 'free');
     reason.placeholder = t('approval.reason');
     k.appendChild(reason);
@@ -655,26 +687,47 @@ function approvalCard(a) {
 
 // ---------------------------------------------------------------- Drafts
 // What was typed into a chat and not sent stays with that chat when the pane shows another one, also across a reload
-// of the page (this device only); the list shows it as "Draft: …" while the chat is not open.
+// of the page (this device only); the list shows it as "Draft: …", also for the open chat, and moves the chat up from
+// the moment the typing began (wish of the user, 2026-12-06), as a new message would.
 const DRAFTS_KEY = 'openfolk.drafts';
+const DRAFT_SINCE_KEY = 'openfolk.drafts-since';
+/** @param {string} key @returns {Record<string, string>} */
+const readMap = (key) => {
+    try { return JSON.parse(readSetting(key) || '{}'); } catch { return {}; }
+};
 /** @type {Record<string, string>} */
-const drafts = (() => {
-    try { return JSON.parse(readSetting(DRAFTS_KEY) || '{}'); } catch { return {}; }
-})();
+const drafts = readMap(DRAFTS_KEY);
+/** When each draft began (ISO); drafts from before have none and keep the chat's place. */
+const draftsSince = readMap(DRAFT_SINCE_KEY);
 
-const keepDrafts = () => writeSetting(DRAFTS_KEY, Object.keys(drafts).length ? JSON.stringify(drafts) : '');
+const keepDrafts = () => {
+    writeSetting(DRAFTS_KEY, Object.keys(drafts).length ? JSON.stringify(drafts) : '');
+    writeSetting(DRAFT_SINCE_KEY, Object.keys(draftsSince).length ? JSON.stringify(draftsSince) : '');
+};
 
 /** The draft of a chat ('' if none). */
 export const draftOf = (chatId) => (chatId && drafts[chatId]) || '';
+
+/** When the draft of a chat began (ISO, '' = no draft). */
+export const draftSince = (chatId) => (chatId && drafts[chatId] && draftsSince[chatId]) || '';
+
+let listTimer = 0;
 
 /** Notes the text of the pane's input as the draft of the chat it shows (an empty one removes it). @param {Pane} p */
 export function saveDraft(p) {
     if (!p.chatId) return;
     const text = p.el.text.value;
+    const had = p.chatId in drafts;
     if (text.trim()) drafts[p.chatId] = text;
-    else if (!(p.chatId in drafts)) return;
+    else if (!had) return;
     else delete drafts[p.chatId];
+    if (!had) draftsSince[p.chatId] = new Date().toISOString();
+    else if (!text.trim()) delete draftsSince[p.chatId];
     keepDrafts();
+    // begun or gone: the chat moves at once; further typing only changes the line of its row, drawn after a pause
+    clearTimeout(listTimer);
+    if (had !== Boolean(text.trim())) renderChatList();
+    else listTimer = window.setTimeout(renderChatList, 400);
 }
 
 /** Puts the draft of the chat the pane shows now into its input, or empties it. @param {Pane} p */

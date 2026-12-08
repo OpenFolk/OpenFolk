@@ -70,7 +70,9 @@ async function join(raw) {
     const pairs = { RELAY_URL: `${base.replace(/^http/, 'ws')}/ws/agent`, AGENT_TOKEN: answer.agentToken };
     // A bound machine signs in with the name the relay gave it
     const name = setup && typeof answer.machine === 'string' && /^[a-z0-9-]{1,32}$/.test(answer.machine) ? answer.machine : machine;
-    if (name !== machine) pairs.MACHINE_NAME = name;
+    // Always written: the token is bound to this name, and a host name can change by itself (a Mac takes its name from
+    // the network it is in), after which the relay refuses every sign-in
+    pairs.MACHINE_NAME = name;
     if (key) pairs.E2E_KEY = key;
     set(pairs, envFile, true);
     const changed = Object.keys(pairs).filter((k) => before[k] && before[k] !== pairs[k]);

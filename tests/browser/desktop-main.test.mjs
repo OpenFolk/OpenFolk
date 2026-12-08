@@ -85,14 +85,14 @@ function startApp(profile, config) {
                 stop() { return Promise.resolve(); }
             }
             // Joining redeems the invitation at the relay: recorded here instead
-            // Step 3 runs local/tools/ai-setup.mjs: recorded here, with the answers the test sets
+            // Step 1 runs local/tools/ai-setup.mjs: recorded here, with the answers the test sets
             const aiSetup = (command, o = {}) => {
                 state.ai.push(o.input ? [command, o.input] : command);
                 const r = state.aiAnswers[command] ?? { ok: true };
                 for (const line of r.lines ?? []) o.onLine?.(line);
                 return { child: {}, stop: () => state.ai.push('kill'), done: Promise.resolve(r.last ?? r) };
             };
-            return { ...real, Backend, aiSetup, freePort: async () => 4711, joinServer: async (link) => { state.joined.push(link); return { ok: true, machine: 'desk' }; } };
+            return { ...real, Backend, aiSetup, otherBackendHere: async () => state.otherBackend === true, freePort: async () => 4711, joinServer: async (link) => { state.joined.push(link); return { ok: true, machine: 'desk' }; } };
         }
         return load.call(this, request, ...rest);
     };
@@ -121,19 +121,36 @@ export default async function ({ check }) {
         const last = () => app.win.loads[app.win.loads.length - 1];
         check('main: the app shows the web app of the backend', last().url === `openfolk://app/#relay=${encodeURIComponent('http://127.0.0.1:4711')}`, app.win.loads);
         check('main: "on this computer" marks the user agent for the web app', app.win.agent === 'Mozilla/5.0 OpenFolk/0.1.2 Electron/44 OpenFolkLocal', app.win.agent);
-        check('main: no folder in the .env yet: the own folder is created and written, never the whole user folder', fs.readFileSync(path.join(profile, '.env'), 'utf8') === `ALLOWED_ROOTS=${path.join(home, 'OpenFolk')}\n` && fs.statSync(path.join(home, 'OpenFolk')).isDirectory(), fs.existsSync(path.join(profile, '.env')) && fs.readFileSync(path.join(profile, '.env'), 'utf8'));
+        check('main: no folder in the .env yet: the own folder is created and written, never the whole user folder', fs.readFileSync(path.join(profile, '.env'), 'utf8') === `ALLOWED_ROOTS=${path.join(home, 'openfolk')}\n` && fs.statSync(path.join(home, 'openfolk')).isDirectory(), fs.existsSync(path.join(profile, '.env')) && fs.readFileSync(path.join(profile, '.env'), 'utf8'));
 
         // Choosing "on this computer" again, with the list emptied: the own folder, and the running backend restarts
         const r = await app.handlers['choose-local'](fromSetup, []);
-        check('main: "start on this computer" with no folder writes the own folder and restarts the running backend', !r.error && fs.readFileSync(path.join(profile, '.env'), 'utf8').includes(`ALLOWED_ROOTS=${path.join(home, 'OpenFolk')}`) && app.restarts === 1, { r, restarts: app.restarts });
+        check('main: "start on this computer" with no folder writes the own folder and restarts the running backend', !r.error && fs.readFileSync(path.join(profile, '.env'), 'utf8').includes(`ALLOWED_ROOTS=${path.join(home, 'openfolk')}`) && app.restarts === 1, { r, restarts: app.restarts });
         const other = path.join(home, 'Work');
         fs.mkdirSync(other);
         const saveFolders = await app.handlers['folders-save'](fromSetup, [other]);
         check('main: the window "Allowed folders" saves its list', !saveFolders.error && fs.readFileSync(path.join(profile, '.env'), 'utf8').includes(`ALLOWED_ROOTS=${other}`), saveFolders);
         await app.handlers['folders-save'](fromSetup, []);
-        check('main: saving an empty list falls back to the own folder', fs.readFileSync(path.join(profile, '.env'), 'utf8').includes(`ALLOWED_ROOTS=${path.join(home, 'OpenFolk')}`));
+        check('main: saving an empty list falls back to the own folder', fs.readFileSync(path.join(profile, '.env'), 'utf8').includes(`ALLOWED_ROOTS=${path.join(home, 'openfolk')}`));
         const info = await app.handlers['folders-info'](fromSetup);
-        check('main: the folder pages learn the own folder', info.defaultRoot === path.join(home, 'OpenFolk'), info.defaultRoot);
+        check('main: the folder pages learn the own folder', info.defaultRoot === path.join(home, 'openfolk'), info.defaultRoot);
+
+        // Step 4: the Git repos in the folders, and the ones ticked for the backend to make bots of
+        const shopRepo = path.join(other, 'shop');
+        const deepRepo = path.join(other, 'clients', 'acme');
+        for (const d of [shopRepo, deepRepo, path.join(other, 'node_modules', 'lib'), path.join(other, '.hidden', 'x')]) fs.mkdirSync(path.join(d, '.git'), { recursive: true });
+        const found = await app.handlers['find-repos'](fromSetup, [other]);
+        check('main: step 4 finds the repos in the folders, two levels down, without dependencies and hidden folders', JSON.stringify(found.map((x) => x.name)) === '["acme","shop"]' && found[1].folder === shopRepo, found);
+        check('main: … only for the setup page', (await app.handlers['find-repos']({ senderFrame: { url: 'https://evil.example.test/' } }, [other])).length === 0);
+        const strayRepo = path.join(home, 'Elsewhere');
+        fs.mkdirSync(path.join(strayRepo, '.git'), { recursive: true });
+        await app.handlers['choose-local'](fromSetup, [other], [shopRepo, strayRepo, 'relative/x', 7]);
+        const setupBots = path.join(profile, 'data', 'setup-bots.json');
+        check('main: the repos ticked go to the backend for bots, only those inside the folders', JSON.stringify(JSON.parse(fs.readFileSync(setupBots, 'utf8'))) === JSON.stringify([shopRepo]), fs.existsSync(setupBots) && fs.readFileSync(setupBots, 'utf8'));
+        fs.rmSync(setupBots);
+        await app.handlers['choose-local'](fromSetup, [other], []);
+        check('main: none ticked: no file', !fs.existsSync(setupBots));
+        await app.handlers['folders-save'](fromSetup, []);
 
         // "Allow this folder" below a refused bot folder: the app's own page asks, the app's dialog decides
         const webApp = { senderFrame: { url: 'openfolk://app/' } };
@@ -151,7 +168,7 @@ export default async function ({ check }) {
         app.answer = 0;
         const allowed = await app.handlers['folder-allow'](webApp, project);
         check('main: … yes: the folder is created, added to the list and the backend restarts', allowed.state === 'restarted' && fs.statSync(project).isDirectory()
-            && rootsNow().includes(`ALLOWED_ROOTS=${path.join(home, 'OpenFolk')};${project}`) && app.restarts === restartsAtAllow + 1, { allowed, env: rootsNow() });
+            && rootsNow().includes(`ALLOWED_ROOTS=${path.join(home, 'openfolk')};${project}`) && app.restarts === restartsAtAllow + 1, { allowed, env: rootsNow() });
         await app.handlers['folder-allow'](webApp, project);
         check('main: … a folder on the list already is not written twice', rootsNow().split(project).length === 2, rootsNow());
         await app.handlers['folder-allow'](webApp, home);
@@ -277,12 +294,27 @@ export default async function ({ check }) {
         await app.handlers['machine-offer'](appPage, { relay: 'https://other.example.test', kind: 'pair', token: 'x'.repeat(32) });
         check('main: an offer for another relay or of another kind is ignored', app.win.loads.at(-1)?.file !== 'setup.html');
         await app.handlers['machine-offer'](appPage, { relay: 'https://other.example.test', kind: 'setup', token: 'x'.repeat(32) });
+        await settle();
         check('main: the invitation of the relay for this computer opens the second step, the hidden sign-in ends', app.signIns.every((w) => w.destroyed) && app.win.loads.at(-1)?.file === 'setup.html' && app.win.loads.at(-1).query.step === 'machine' && (await app.handlers.info(fromSetup)).step === 'machine', app.win.loads.at(-1));
         check('main: … and is not asked for twice', (await app.handlers['machine-wanted'](appPage, 'https://other.example.test')).wanted === false);
         check('main: step 2 has no "Not now"', !app.handlers['machine-skip']);
         await app.handlers['join-server'](fromSetup, `https://other.example.test/#pair=tok3&e2e=${KEY}`);
         check('main: a new sign-in offers the computer again', (await app.handlers['machine-wanted'](appPage, 'https://other.example.test')).wanted === true);
         await app.handlers['machine-offer'](appPage, { relay: 'https://other.example.test', kind: 'setup', token: 'y'.repeat(32) });
+        // Step 1 came first: the engine is signed in now, switched on once the backend runs
+        check('main: step 1 asks for the engines of this computer, without a backend', (await app.handlers['ai-status'](fromSetup)).ok === true && app.ai.at(-1) === 'status');
+        app.aiAnswers.check = { ok: false, error: 'invalid' };
+        const refused = await app.handlers['ai-key'](fromSetup, ' sk-ant-bad ');
+        check('main: step 1: a refused key is said, nothing kept', refused.error === 'Anthropic does not know this key.' && JSON.stringify(app.ai.at(-1)) === '["check","sk-ant-bad"]' && (await app.handlers.info(fromSetup)).engine === '', { refused, ai: app.ai });
+        check('main: step 1: an empty key is not sent', (await app.handlers['ai-key'](fromSetup, '  ')).error === 'Paste the key first.' && JSON.stringify(app.ai.at(-1)) === '["check","sk-ant-bad"]');
+        const sent = [];
+        const restartsBefore = app.restarts;
+        app.aiAnswers.claude = { lines: [{ state: 'browser' }, { state: 'done' }], last: { state: 'done' } };
+        await app.handlers['ai-login']({ ...fromSetup, sender: { isDestroyed: () => false, send: (...a) => sent.push(a) } }, 'claude');
+        await settle();
+        const kept = await app.handlers.info(fromSetup);
+        check('main: step 1: the Claude sign-in tells the page; kept for later, nothing switched on yet', sent.some((a) => a[0] === 'ai-state' && a[1].state === 'browser') && sent.some((a) => a[1].state === 'done')
+            && !app.ai.includes('on claude') && app.restarts === restartsBefore && kept.engine === 'claude' && kept.engineKey === false, { sent, ai: app.ai, kept });
         const work = path.join(home, 'Work');
         const beforeSetup = app.win.loads.length;
         const set = await app.handlers['machine-setup'](fromSetup, [work]);
@@ -293,45 +325,40 @@ export default async function ({ check }) {
         // Pages of the relay asked for earlier (relayPage) may still arrive late here: only what came after an action counts
         const loadedSince = (n, test) => app.win.loads.slice(n).some(test);
         const appPageLoad = (l) => String(l.url || '').startsWith('openfolk://app/');
-        check('main: … and the setup page stays for step 3 below it, no page in between', !loadedSince(beforeSetup, (l) => l.file === 'setup.html' || l.url === 'about:blank'), app.win.loads.slice(beforeSetup));
-        check('main: step 3 asks the backend here for its engines', (await app.handlers['ai-status'](fromSetup)).ok === true && app.ai.at(-1) === 'status');
-        app.aiAnswers.key = { ok: false, error: 'invalid' };
-        const restartsAtKey = app.restarts;
-        const refused = await app.handlers['ai-key'](fromSetup, ' sk-ant-bad ');
-        await settle();
-        check('main: step 3: a refused key is said, nothing restarts', refused.error === 'Anthropic does not know this key.' && JSON.stringify(app.ai.at(-1)) === '["key","sk-ant-bad"]' && app.restarts === restartsAtKey && !app.ai.includes('kill'), { refused, ai: app.ai });
-        check('main: step 3: an empty key is not sent', (await app.handlers['ai-key'](fromSetup, '  ')).error === 'Paste the key first.' && JSON.stringify(app.ai.at(-1)) === '["key","sk-ant-bad"]');
-        const sent = [];
-        const restartsBefore = app.restarts;
-        app.aiAnswers.claude = { lines: [{ state: 'browser' }, { state: 'done' }], last: { state: 'done' } };
-        const beforeClaude = app.win.loads.length;
-        await app.handlers['ai-login']({ ...fromSetup, sender: { isDestroyed: () => false, send: (...a) => sent.push(a) } }, 'claude');
-        await settle();
-        check('main: step 3: the Claude sign-in tells the page, then the backend restarts and the web app comes', sent.some((a) => a[0] === 'ai-state' && a[1].state === 'browser')
-            && app.ai.includes('on claude') && app.restarts === restartsBefore + 1 && loadedSince(beforeClaude, appPageLoad)
-            && !loadedSince(beforeClaude, (l) => l.file === 'setup.html'), { sent, ai: app.ai, restarts: app.restarts, loads: app.win.loads.slice(beforeClaude) });
-        check('main: step 3 is done: its requests are refused now', (await app.handlers['ai-key'](fromSetup, 'sk-ant-x')).error === 'not allowed');
-        // "Change setup …", "Without setup" again: step 3 once more, and "Not now"
-        await app.handlers['choose-local'](fromSetup, []);
-        await settle();
-        const beforeSkip = app.win.loads.length;
-        const restartsAtSkip = app.restarts;
+        check('main: … then the engine of step 1 is switched on, the backend restarts for it and the web app comes', app.ai.includes('on claude') && app.restarts === restartsBefore + 1
+            && loadedSince(beforeSetup, appPageLoad) && (await app.handlers.info(fromSetup)).engine === '', { ai: app.ai, restarts: app.restarts, loads: app.win.loads.slice(beforeSetup) });
+        // "Change setup …": a failed sign-in keeps nothing, the app comes without a restart
+        const restartsAtCodex = app.restarts;
         const codexSent = [];
         const codexPage = { ...fromSetup, sender: { isDestroyed: () => false, send: (...x) => codexSent.push(x) } };
         app.aiAnswers['device codex'] = { lines: [{ state: 'code', url: 'https://auth.example.test/device', code: 'ABCD-1234' }], last: { state: 'failed', message: 'expired' } };
         await app.handlers['ai-login'](codexPage, 'codex');
         await app.handlers['ai-login'](codexPage, 'cursor');
         await settle();
-        check('main: step 3: Codex signs in with a device code; failed, nothing switched on and nothing restarts', app.ai.includes('device codex') && !app.ai.includes('on codex') && !app.ai.some((c) => String(c).includes('cursor'))
-            && codexSent.some((x) => x[1].state === 'code' && x[1].code === 'ABCD-1234') && codexSent.some((x) => x[1].state === 'failed' && x[1].message === 'expired') && app.restarts === restartsAtSkip, { ai: app.ai, codexSent });
-        await app.handlers['ai-skip'](fromSetup);
+        check('main: step 1: Codex signs in with a device code; failed, nothing kept', app.ai.includes('device codex') && !app.ai.some((c) => String(c).includes('cursor'))
+            && codexSent.some((x) => x[1].state === 'code' && x[1].code === 'ABCD-1234') && codexSent.some((x) => x[1].state === 'failed' && x[1].message === 'expired') && (await app.handlers.info(fromSetup)).engine === '', { ai: app.ai, codexSent });
+        const beforeLocal = app.win.loads.length;
+        await app.handlers['choose-local'](fromSetup);
         await settle();
-        check('main: step 3: "Not now" shows the web app without a restart', app.restarts === restartsAtSkip && loadedSince(beforeSkip, appPageLoad), app.win.loads.slice(beforeSkip));
-        await app.handlers['choose-local'](fromSetup, []);
+        check('main: … "set up anew" then opens the app without switching anything or a restart', !app.ai.includes('on codex') && app.restarts === restartsAtCodex && loadedSince(beforeLocal, appPageLoad), app.win.loads.slice(beforeLocal));
+        // A good key: checked only, saved with the backend's settings once "set up anew" runs it
+        app.aiAnswers.check = { ok: true };
+        check('main: step 1: a good key is checked, not saved yet', JSON.stringify(await app.handlers['ai-key'](fromSetup, 'sk-ant-good')) === '{}' && !app.ai.some((c) => Array.isArray(c) && c[0] === 'key')
+            && (await app.handlers.info(fromSetup)).engineKey === true);
+        await app.handlers['choose-local'](fromSetup);
         await settle();
+        check('main: … saved once the backend runs, which restarts for it', JSON.stringify(app.ai.at(-1)) === '["key","sk-ant-good"]' && app.restarts === restartsAtCodex + 1, app.ai);
+        await app.handlers['ai-try'](fromSetup);
+        await app.handlers['choose-local'](fromSetup);
+        await settle();
+        check('main: step 1: the free models: OpenCode switched on', app.ai.at(-1) === 'on opencode' && app.restarts === restartsAtCodex + 2, app.ai);
+        await app.handlers['ai-try'](fromSetup);
         await app.handlers['ai-cancel'](fromSetup);
-        check('main: step 1 changed at step 3: it ends there, its requests are refused', (await app.handlers['ai-key'](fromSetup, 'sk-ant-x')).error === 'not allowed' && (await app.handlers['ai-status'](fromSetup)).ok === false);
-        check('main: step 3 is only for the setup page', (await app.handlers['ai-key']({ senderFrame: { url: 'https://evil.example.test/' } }, 'sk-ant-x')).error === 'not allowed');
+        await app.handlers['choose-local'](fromSetup);
+        await settle();
+        check('main: step 1: another engine chosen (ai-cancel) drops what was kept', app.ai.at(-1) === 'on opencode' && app.restarts === restartsAtCodex + 2 && (await app.handlers.info(fromSetup)).engine === '', app.ai);
+        check('main: step 1 is only for the setup page', (await app.handlers['ai-key']({ senderFrame: { url: 'https://evil.example.test/' } }, 'sk-ant-x')).error === 'not allowed'
+            && (await app.handlers['ai-status']({ senderFrame: { url: 'https://evil.example.test/' } })).ok === false);
 
         // A machine's invitation pasted in the first step: the second step asks for the folders before it joins
         app = startApp(profile, {});
@@ -339,6 +366,7 @@ export default async function ({ check }) {
         await settle();
         const before2 = app.joined.length;
         const pastedJoin = await app.handlers['join-server'](fromSetup, 'npm run join -- "https://relay.example.test/#join=abc&e2e=key"');
+        await settle();
         check('main: the invitation of a machine waits for the second step, step 1 shown with its method', !pastedJoin.error && app.joined.length === before2 && app.win.loads.at(-1)?.query?.step === 'machine'
             && app.win.loads.at(-1)?.query?.method === 'invite', app.win.loads.at(-1));
         await app.handlers['machine-drop'](fromSetup);
@@ -346,6 +374,35 @@ export default async function ({ check }) {
         await app.handlers['join-server'](fromSetup, 'npm run join -- "https://relay.example.test/#join=abc&e2e=key"');
         await app.handlers['machine-setup'](fromSetup, []);
         check('main: … which joins with it', app.joined.at(-1) === 'https://relay.example.test/#join=abc&e2e=key', app.joined);
+        // This computer's backend serves that relay but is refused there (its token no longer fits): the button "Set up
+        // this computer" of the web app joins it anew (2026-12-04); an offer for another relay stays ignored
+        fs.appendFileSync(path.join(profile, '.env'), '\nRELAY_URL=wss://relay.example.test/ws/agent\n');
+        const ownPage = { senderFrame: { url: `openfolk://app/#relay=${encodeURIComponent('https://relay.example.test')}` } };
+        check('main: … running here, the window is not asked to set it up by itself', (await app.handlers['machine-wanted'](ownPage, 'https://relay.example.test')).wanted === false);
+        await app.handlers['machine-offer'](ownPage, { relay: 'https://evil.example.test', kind: 'setup', token: 'z'.repeat(32) });
+        check('main: … an offer for another relay is ignored', app.win.loads.at(-1)?.query?.step !== 'machine' || app.win.loads.at(-1)?.query?.method === 'invite', app.win.loads.at(-1));
+        const beforeAgain = app.win.loads.length;
+        await app.handlers['machine-offer'](ownPage, { relay: 'https://relay.example.test', kind: 'setup', token: 'z'.repeat(32) });
+        await settle();
+        check('main: … the offer of its own relay opens the second step again', app.win.loads.length > beforeAgain && app.win.loads.at(-1)?.query?.step === 'machine', app.win.loads.at(-1));
+        check('main: … without another backend here no hint of one', app.win.loads.at(-1)?.query?.other === undefined, app.win.loads.at(-1));
+        // A backend of a working copy runs here: step 2 says so, "Use as window only" signs in at that relay as a window
+        await app.handlers['machine-drop'](fromSetup);
+        app.otherBackend = true;
+        await app.handlers['machine-offer'](ownPage, { relay: 'https://relay.example.test', kind: 'setup', token: 'z'.repeat(32) });
+        await settle();
+        check('main: another backend here: step 2 with the hint', app.win.loads.at(-1)?.query?.step === 'machine' && app.win.loads.at(-1)?.query?.other === '1', app.win.loads.at(-1));
+        const beforeWindow = app.joined.length;
+        const windowOnly = await app.handlers['window-only'](fromSetup);
+        await settle();
+        const cfg = JSON.parse(fs.readFileSync(path.join(profile, 'config.json'), 'utf8'));
+        check('main: … "Use as window only": a window at that relay, nothing joined', windowOnly.url === 'https://relay.example.test/' && cfg.mode === 'relay' && app.joined.length === beforeWindow
+            && (await app.handlers['window-only'](fromSetup)).error === 'not allowed', { windowOnly, cfg });
+        app.otherBackend = false;
+        await app.handlers['machine-offer'](ownPage, { relay: 'https://relay.example.test', kind: 'setup', token: 'z'.repeat(32) });
+        await settle();
+        await app.handlers['machine-setup'](fromSetup, []);
+        check('main: … which joins with the new invitation', app.joined.at(-1) === `https://relay.example.test/#setup=${'z'.repeat(32)}`, app.joined);
         app = startApp(profile, { mode: 'relay', url: 'https://other.example.test/' });
         app.whenReady();
         await settle();

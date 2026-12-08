@@ -71,6 +71,7 @@ const carlo = bots.findBot('cloud')!;
 const p = persona(carlo, '');
 check('the prompt names the skills folder and the tools', p.includes('cloud agent') && p.includes(`${carloFolder.replace(/\\/g, '/')}/.claude/skills`) && p.includes('hosting_targets'));
 check('Hugo\'s prompt does not', !persona(bots.findBot('hub')!, '').includes('cloud agent'));
+check('with the bot\'s own browser the prompt names the link that opens it, without not', persona(carlo, '', 'claude', [], '', true).includes('(#browser)') && !p.includes('#browser'));
 // skills copied anew: a changed file is replaced, a file of the bot kept
 fs.writeFileSync(path.join(carloFolder, '.claude', 'skills', 'health-check', 'check.mjs'), 'old');
 fs.writeFileSync(path.join(carloFolder, '.claude', 'skills', 'health-check', 'mine.txt'), 'keep');

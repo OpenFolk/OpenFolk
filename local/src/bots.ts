@@ -157,6 +157,8 @@ export function saveBot(input: BotInput, managed?: string): Bot {
         talkFast: input.talkFast === undefined ? existing?.talkFast : input.talkFast ? undefined : false,
         // set by the hosting page only (one per account); an app without the field leaves it
         cloudAgent: input.cloudAgent === undefined ? existing?.cloudAgent : input.cloudAgent || undefined,
+        // '' = found by itself; an app without the field leaves it as it is
+        website: input.website === undefined ? existing?.website : input.website.trim() || undefined,
         // '' takes the contact off; an app without the field leaves it as it is
         contact: input.contact === undefined || input.contact === null ? existing?.contact : (String(input.contact).trim().toLowerCase() || undefined),
         // Written down by the bot's machine (setPlace); another folder needs a new one
@@ -239,13 +241,18 @@ function botOrThrow(bots: Bot[], botId: string): Bot {
     return b;
 }
 
-/** Creates another conversation and returns its chatId. */
-export function createConversation(botId: string): string {
+/**
+ * Creates another conversation and returns its chatId. `wanted` is the id the app chose to open the chat at once; it is
+ * taken when it has the form of an id and is still free (a second call with it returns the same chat).
+ */
+export function createConversation(botId: string, wanted?: string): string {
     const bots = loadBots();
     const b = botOrThrow(bots, botId);
     const list = b.conversations ?? [];
-    let id: string;
-    do id = randomBytes(4).toString('hex'); while (list.some((c) => c.id === id));
+    const valid = typeof wanted === 'string' && /^[0-9a-f]{8}$/.test(wanted);
+    if (valid && list.some((c) => c.id === wanted)) return `${botId}~${wanted}`;
+    let id: string = valid ? wanted : '';
+    while (!id || list.some((c) => c.id === id)) id = randomBytes(4).toString('hex');
     const now = new Date().toISOString();
     b.conversations = [...list, { id, title: '', createdAt: now }];
     b.updatedAt = now;
@@ -289,19 +296,28 @@ export function tasksConversation(botId: string, title: string): string {
 }
 
 /** The conversation implementing a task of the tasks.md (task_work): the one there is, otherwise a new one titled `title`. */
-export function taskWorkConversation(botId: string, key: string, title: string): { chatId: string; made: boolean } {
+export function taskWorkConversation(botId: string, key: string, title: string, evaluate = false): { chatId: string; made: boolean; evaluated: boolean } {
     const bots = loadBots();
     const b = botOrThrow(bots, botId);
     const found = b.conversations?.find((c) => c.task === key && !c.archived);
-    if (found) return { chatId: `${botId}~${found.id}`, made: false };
+    if (found) {
+        // "Implement" in a chat that only evaluated it so far: from now on it implements
+        const evaluated = !!found.taskEval && !evaluate;
+        if (evaluated) {
+            delete found.taskEval;
+            b.updatedAt = new Date().toISOString();
+            saveBots(bots);
+        }
+        return { chatId: `${botId}~${found.id}`, made: false, evaluated };
+    }
     const list = b.conversations ?? [];
     let id: string;
     do id = randomBytes(4).toString('hex'); while (list.some((c) => c.id === id));
     const now = new Date().toISOString();
-    b.conversations = [...list, { id, title: title.slice(0, 60), task: key, createdAt: now }];
+    b.conversations = [...list, { id, title: title.slice(0, 60), task: key, ...(evaluate ? { taskEval: true } : {}), createdAt: now }];
     b.updatedAt = now;
     saveBots(bots);
-    return { chatId: `${botId}~${id}`, made: true };
+    return { chatId: `${botId}~${id}`, made: true, evaluated: false };
 }
 
 /** Whether a chat is a bot's voice conversation. */
@@ -369,8 +385,9 @@ export function botHintOff(botId: string, model: string): Bot {
     return b;
 }
 
-/** What a model value may look like ('sonnet', 'claude-opus-5-5[1m]', 'codex:gpt-x', 'cursor:auto'). */
-export const validModel = (m: string): boolean => /^[a-z0-9][a-z0-9.:/\-[\]]{0,79}$/i.test(m);
+/** What a model value may look like ('sonnet', 'claude-opus-5-5[1m]', 'codex:gpt-x', 'cursor:auto', and Cursor ids
+ *  with parameters such as 'cursor:grok-4.7[context=256k,reasoning_effort=high]'); no spaces, quotes or shell characters. */
+export const validModel = (m: string): boolean => /^[a-z0-9][a-z0-9.:/\-[\]=,_]{0,79}$/i.test(m);
 
 /** Set the model of a chat (main chat: the bot, conversation: only that one); the sessions stay. */
 export function setModel(chatId: string, model: string): Bot {
@@ -553,9 +570,11 @@ export function saveCategory(input: CategoryInput, chatId?: string): Category {
     if (input.id && !existing) throw new Error(t('bots.categoryNotFound'));
     const now = new Date().toISOString();
     const stay = input.stay ?? existing?.stay;
+    const lead = input.lead === undefined ? existing?.lead : input.lead || undefined;
+    if (input.lead) botOrThrow(loadBots(), input.lead);
     const category: Category = {
         id, name: input.name.trim() || id, createdAt: existing?.createdAt ?? now, updatedAt: now, ...(existing?.order !== undefined ? { order: existing.order } : {}),
-        ...(stay ? { stay: true } : {}),
+        ...(stay ? { stay: true } : {}), ...(lead ? { lead } : {}),
     };
     if (existing) categories[categories.indexOf(existing)] = category;
     else categories.push(category);

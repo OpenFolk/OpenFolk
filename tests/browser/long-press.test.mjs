@@ -31,7 +31,7 @@ export default async function ({ start, check }) {
     const entries = (sel) => p.evaluate((sel) => { const m = document.querySelector(sel); return m && !m.hidden ? [...m.querySelectorAll(':scope > button')].map((b) => b.textContent.trim() + (b.disabled ? ' (disabled)' : '')) : null; }, sel);
     const menu = () => entries('#row-menu');
     const chips = () => p.locator('#row-menu .model-switch .chip').allTextContents();
-    const BOT = ['New chat', 'Move to a chat of its own', 'Machine sessions', 'Info, routines, knowledge', 'Edit bot', 'Duplicate bot', 'Write as package', 'Mark as unread', 'Mark as favorite', 'Mute', 'Section'];
+    const BOT = ['New chat', 'Move to a chat of its own', 'Machine sessions', 'Info, routines', 'Edit bot', 'Duplicate bot', 'Write as package', 'Mark as unread', 'Mark as favorite', 'Mute', 'Section'];
     const open = () => p.evaluate(() => document.getElementById('app').classList.contains('chat-open'));
 
     await hold('Skool Sven', 150);
@@ -76,7 +76,7 @@ export default async function ({ start, check }) {
     const pageChips = await p.locator('#info-switches .model-switch .chip').allTextContents();
     // the page is the info and holds the bot's settings
     // the sessions are in the panel "Chats", the section a field of the settings (wishes of the user, 2026-12-01)
-    const extra = ['New chat', 'Mark as unread', 'Info, routines, knowledge', 'Edit bot', 'Machine sessions', rowEntries.find((e) => e.startsWith('Section'))];
+    const extra = ['New chat', 'Mark as unread', 'Info, routines', 'Edit bot', 'Machine sessions', rowEntries.find((e) => e.startsWith('Section'))];
     check('the entries of the bot\'s page plus info and editing; the model in neither', JSON.stringify(onPage) === JSON.stringify(rowEntries.filter((e) => !extra.includes(e)))
         && extra.every((e) => rowEntries.includes(e)) && pageChips.length === 0 && rowChips.length === 0, { onPage, pageChips, rowChips });
     await p.click('#info [data-page-back]');

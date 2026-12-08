@@ -8,7 +8,7 @@
 'use strict';
 
 const { app, dialog, BrowserWindow, nativeTheme } = require('electron');
-const { execFileSync } = require('node:child_process');
+const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -77,13 +77,9 @@ function setPercent(percent) {
  * every update and then fail, so it does not check at all.
  */
 function developerIdSigned() {
-    try {
-        const out = execFileSync('codesign', ['-dv', '--verbose=2', process.execPath], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-        return /Authority=Developer ID Application/.test(out);
-    } catch (e) {
-        // codesign writes its report to stderr
-        return /Authority=Developer ID Application/.test(String(e.stderr || ''));
-    }
+    // codesign -d writes its report to stderr, also when it succeeds; stdout stays empty
+    const r = spawnSync('codesign', ['-dv', '--verbose=2', process.execPath], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    return /Authority=Developer ID Application/.test(`${r.stdout || ''}${r.stderr || ''}`);
 }
 
 /** Not in development, not in tests (OPENFOLK_NO_UPDATE), not the portable Windows EXE, not an unsigned Mac app. */

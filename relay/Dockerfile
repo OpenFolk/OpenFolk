@@ -17,8 +17,9 @@ RUN cd relay && npm run build
 # ---- run: only the relay's runtime dependencies (without the Agent SDK of the local part) and the build
 FROM node:22-alpine
 WORKDIR /app
-# su-exec: the entrypoint hands /data to the user "node" and then drops root
-RUN apk add --no-cache su-exec
+# su-exec: the entrypoint hands /data to the user "node" and then drops root. curl: Coolify's health check runs it in
+# the container; without it the check "passed" at once and traffic moved to a new container before it listened
+RUN apk add --no-cache su-exec curl
 COPY package.json package-lock.json ./
 COPY relay/package.json relay/
 COPY local/package.json local/
@@ -33,7 +34,7 @@ ENV RELAY_PORT=8787
 ENV RELAY_DATA=/data
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh && mkdir -p /data && chown node:node /data
 EXPOSE 8787
-HEALTHCHECK --interval=30s --timeout=5s CMD wget -qO- http://127.0.0.1:8787/health || exit 1
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s CMD curl -fsS http://127.0.0.1:8787/health || exit 1
 
 ENTRYPOINT ["docker-entrypoint.sh"]
 CMD ["node", "relay/dist/relay/src/server.js"]

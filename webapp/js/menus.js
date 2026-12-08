@@ -1,9 +1,10 @@
 /* OpenFolk web app: menus, git changes and dialogs. */
 import { renderMissionsPage, showMissionList } from './missions.js';
+import { renderMarketPage } from './market.js';
 import { checkPackageUpdate, exportPackage } from './packages.js';
 import { sendTracked } from './outbox.js';
 import { locale, t, tn } from './i18n.js';
-import { MIN_BACKEND_PROTOCOL, PROTOCOL_VERSION, el, node, state, toast } from './core.js';
+import { $, MIN_BACKEND_PROTOCOL, PROTOCOL_VERSION, el, node, sortMachines, state, toast } from './core.js';
 import { activePane, layoutPanes, onSettingsGone, paneFor, settingsDialogDocked, settingsSideBySide } from './panes.js';
 import { bot, clockTime, conversation, conversationTitle, group, isConversation, isGroup, isPerson, modelOf, modelsOfChat, person, responsibleMachine, send, upper } from './e2e.js';
 import { archivedOf, isBlocked, isFavorite, isMuted, toggleFavorite, toggleMuted, categoryOf, setCategory, sortedCategories } from './connection.js';
@@ -16,12 +17,14 @@ import { closeChanges, editorDialogClosed, editorInline, flushEditor, moveBot, o
 import { closeExplain } from './explain.js';
 import { closeChats } from './chats.js';
 import { closeTerminal } from './terminal.js';
+import { closeKnowledge } from './knowledge.js';
+import { closeBrowser } from './browser-view.js';
 import { closeVaultSide } from './vault.js';
 import { alertDialog, confirmDialog, dangerDialog } from './dialogs.js';
 import { closePalette } from './palette.js';
 import { autosave, autosaved, flushAutosave } from './autosave.js';
 import { closeFiles, leaveFilePage, openFileOf } from './files.js';
-import { closeTodos } from './todos.js';
+import { closeTodos, renderStatusNotices } from './todos.js';
 
 // ================================================================ Menus
 
@@ -48,7 +51,7 @@ export function contextLevel(share) {
     return share >= 0.8 ? 'critical' : share >= 0.4 ? 'warning' : 'ok';
 }
 
-function percent(share) {
+export function percent(share) {
     return share.toLocaleString(locale(), { style: 'percent', maximumFractionDigits: 0 });
 }
 
@@ -104,8 +107,8 @@ export const ICONS = {
     group: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6.5 6.5 0 0 1 3.5 6"/>',
     bot: '<rect x="5" y="8" width="14" height="11" rx="3"/><path d="M12 4v4M9.5 13h.01M14.5 13h.01"/>',
     reply: '<path d="M9 15l-5-5 5-5"/><path d="M4 10h10a6 6 0 0 1 6 6v4"/>',
-    like: '<path d="M12 20.5s-7.5-4.6-7.5-10.4A4.1 4.1 0 0 1 12 7.6a4.1 4.1 0 0 1 7.5 2.5c0 5.8-7.5 10.4-7.5 10.4z"/>',
-    unlike: '<path d="M12 20.5s-7.5-4.6-7.5-10.4A4.1 4.1 0 0 1 12 7.6a4.1 4.1 0 0 1 7.5 2.5c0 5.8-7.5 10.4-7.5 10.4z"/><path d="M3 3l18 18"/>',
+    like: '<path d="M7 10v12"/><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z"/>',
+    unlike: '<path d="M7 10v12"/><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z"/><path d="M3 3l18 18"/>',
     pin: '<path d="M9 4h6l-1 6 3 3H7l3-3z"/><path d="M12 13v7"/>',
     unpin: '<path d="M9 4h6l-1 6 3 3H7l3-3z"/><path d="M12 13v7M3 3l18 18"/>',
     speaker: '<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/>',
@@ -263,7 +266,7 @@ const CODEX_FAMILIES = ['astra', 'sol', 'terra', 'luna'];
 // mostly self-reported); a model not named here follows in OpenCode's order. Zen's free offer changes: revisit then.
 const OPENCODE_RANK = [/\/beam/, /\/flint/, /\/nemotron.*super/, /\/big-pickle/, /\/deepseek.*flash/, /\/mimo.*flash/, /\/nemotron.*lightning/, /\/tidepool/, /\/iceman/, /\/hy\d*-flash/];
 // Other engines: in the switch by their name as soon as the machine offers them (login present)
-const ENGINES = { codex: 'Codex', cursor: 'Cursor', copilot: 'Copilot', antigravity: 'Antigravity', opencode: 'OpenCode' };
+const ENGINES = { codex: 'Codex', cursor: 'Cursor', copilot: 'Copilot', antigravity: 'Antigravity', opencode: 'OpenCode', hermes: 'Hermes' };
 
 /**
  * Short name that really runs: 'default' → 'opus' as long as the CLI takes Opus as default, an engine on its own
@@ -380,7 +383,7 @@ function modelGroups(models, current) {
         }
         groups.set(engine, entries.map((value) => {
             const entry = models.find((m) => m.value === value);
-            let text = ENGINES[value] || (MODEL_SHORT.includes(value) ? value.charAt(0).toUpperCase() + value.slice(1) : (entry?.displayName || value).replace(/ \((Codex|Cursor|Copilot|Antigravity|OpenCode)\)$/, ''));
+            let text = ENGINES[value] || (MODEL_SHORT.includes(value) ? value.charAt(0).toUpperCase() + value.slice(1) : (entry?.displayName || value).replace(/ \((Codex|Cursor|Copilot|Antigravity|OpenCode|Hermes)\)$/, ''));
             let fullName = text;
             // with the version where the machine names it ("Opus 5.5", "Sol 6.1"); the name alone until its list is there
             if ((entry || (engine === 'claude' && !MODEL_SHORT.includes(value))) && ['claude', 'codex', 'opencode'].includes(engine) && value !== 'codex' && value !== 'opencode') text = modelDisplay(value, models, true);
@@ -482,7 +485,7 @@ function chooseModel(chatId, model) {
 /** The machines a bot can move to: the awake ones, the known ones and its own. */
 export function machineHosts(b) {
     const st = state.machineStatus;
-    return [...new Set([...state.online, ...(st ? Object.keys(st.hosts || {}) : []), ...(b.machine ? [b.machine] : [])])].sort();
+    return sortMachines(new Set([...state.online, ...(st ? Object.keys(st.hosts || {}) : []), ...(b.machine ? [b.machine] : [])]));
 }
 
 function machineSwitch(b, picked) {
@@ -509,7 +512,7 @@ function machineSwitch(b, picked) {
     return row;
 }
 
-function chooseMachine(b, host) {
+export function chooseMachine(b, host) {
     if (host === (b.machine || responsibleMachine(b))) return;
     // The sessions move along; a running job would be cut off
     const working = Object.entries(state.states).some(([cid, s]) => bot(cid) === b && (s === 'thinking' || s === 'waiting'));
@@ -542,11 +545,14 @@ export async function chatMenuAction(id, action, menu, show = (...k) => { menu.r
     if (action === 'package_export' && b) exportPackage(b);
     if (action === 'package_update' && b) checkPackageUpdate(b);
     if (action === 'restart' && b) {
-        if (!(await confirmDialog(t('menu.newSessionConfirm', { name: isConversation(id) ? conversationTitle(id) : b.name })))) return false;
-        send({ type: 'restart', botId: b.id, chatId: id });
+        // No question (wish of the user, 2026-12-04): it clears at once; "Undo" stands at the event in the chat. Both frames
+        // go to the machine that holds the session; only it knows the dropped session for the undo.
+        const machine = responsibleMachine(b) || undefined;
+        send({ type: 'restart', botId: b.id, chatId: id }, machine);
         // The context is gone with the session: show it right away, the machine's context frame confirms it
         state.context[id] = 0;
         renderHeaders();
+        // the chat shows "Context cleared" with "Undo" (chat-features.js renderEntry), no toast over the composer
     }
     if (action === 'delete' && b) {
         const folder = await askFolderDeletion(b);
@@ -1121,7 +1127,7 @@ export function renderGitTotal() {
  */
 export function protocolMismatches() {
     const result = [];
-    for (const r of Object.keys(state.backendPerMachine).filter((m) => state.online.includes(m)).sort()) {
+    for (const r of sortMachines(Object.keys(state.backendPerMachine).filter((m) => state.online.includes(m)))) {
         const st = state.backendPerMachine[r];
         if (PROTOCOL_VERSION < (st.minClientProtocol || 0)) result.push({ machine: r, side: 'app' });
         else if ((st.protocol || 0) < MIN_BACKEND_PROTOCOL) result.push({ machine: r, side: 'backend' });
@@ -1131,13 +1137,13 @@ export function protocolMismatches() {
 
 /** Git hosts the bots of a machine awake push to, without credentials on that machine (setup_status). */
 function pushGaps() {
-    return state.online.filter((m) => state.setupPerMachine[m]?.push).sort()
+    return sortMachines(state.online.filter((m) => state.setupPerMachine[m]?.push))
         .flatMap((m) => state.setupPerMachine[m].push.map((g) => ({ machine: m, host: g.host, bots: g.bots })));
 }
 
 /** Machines awake whose backend runs with old code (files changed since the start). */
 function outdatedBackends() {
-    return Object.keys(state.backendPerMachine).filter((r) => state.online.includes(r) && (state.backendPerMachine[r].changed || []).length).sort();
+    return sortMachines(Object.keys(state.backendPerMachine).filter((r) => state.online.includes(r) && (state.backendPerMachine[r].changed || []).length));
 }
 
 /** Machines whose backend runs from one of these open repos (each with its bot): the restart button goes into that row. */
@@ -1234,11 +1240,12 @@ export function openGitPage(b, fromChat = false) {
 }
 
 /**
- * The tab "Status": the machines with waking and shutting down, the open changes of all bots' repos, the plans' quota
- * and the engines' versions.
+ * The tab "Status": the alerts (todos.js), the machines with waking and shutting down, the open changes of all bots'
+ * repos, the plans' quota and the engines' versions.
  */
 export function openMachinesPage() {
     showPage('machines', false);
+    renderStatusNotices();
     el.gitSub.textContent = '';
     renderMachines();
     const show = (...parts) => el.statusRepos.replaceChildren(...parts);
@@ -1247,7 +1254,7 @@ export function openMachinesPage() {
     renderGitList();
 }
 
-/** The tab "Missions": the overview of the missions, from there one mission or the builder (missions.js). */
+/** Mission Control (its entry in the settings): the overview of the missions, from there one mission or the builder (missions.js). */
 export function openMissionsPage() {
     // First: showPage draws the page (renderPageTitle), which must know whether a builder is resumed
     showMissionList();
@@ -1255,8 +1262,8 @@ export function openMissionsPage() {
 }
 
 /**
- * The page frame over the panes, with the repos of one bot, the status (machines and all repos), the missions or a
- * file of a bot's folder (files.js draws that one itself).
+ * The page frame over the panes, with the repos of one bot, the status (alerts, machines and all repos), the tasks
+ * (board.js), the missions or a file of a bot's folder (files.js draws that one itself).
  */
 export function showPage(page, fromChat) {
     gitFromChat = fromChat;
@@ -1267,9 +1274,14 @@ export function showPage(page, fromChat) {
     el.gitPage.hidden = false;
     el.gitPage.dataset.page = page;
     // a git answer arriving later must not fill the page while it shows the machines
-    if (page === 'missions' || page === 'file' || page === 'notices') delete el.gitPage.dataset.view;
-    el.gitPageContent.hidden = page === 'machines' || page === 'missions' || page === 'file' || page === 'notices';
-    el.noticesPage.hidden = page !== 'notices';
+    if (page === 'missions' || page === 'file' || page === 'tasks' || page === 'team' || page === 'market') delete el.gitPage.dataset.view;
+    el.gitPageContent.hidden = page === 'machines' || page === 'missions' || page === 'file' || page === 'tasks' || page === 'team' || page === 'market';
+    $('market-page').hidden = page !== 'market';
+    // the tab "Agents": the team map and the marketplace as tabs of one page
+    $('agents-tabs').hidden = page !== 'team' && page !== 'market';
+    for (const b of $('agents-tabs').querySelectorAll('[data-agents]')) b.classList.toggle('on', /** @type {HTMLElement} */ (b).dataset.agents === page);
+    el.teamPage.hidden = page !== 'team';
+    el.tasksPage.hidden = page !== 'tasks';
     el.machinesPage.hidden = page !== 'machines';
     el.missionsPage.hidden = page !== 'missions';
     el.filePage.hidden = page !== 'file';
@@ -1282,10 +1294,11 @@ export function showPage(page, fromChat) {
 /** The page's title, also after a change of language. */
 export function renderPageTitle() {
     if (el.gitPage.dataset.page === 'missions') return renderMissionsPage();
+    if (el.gitPage.dataset.page === 'market') return renderMarketPage();
     // the file page's title is the file's name (files.js)
     if (el.gitPage.dataset.page === 'file') return;
     const page = el.gitPage.dataset.page;
-    el.gitTitle.textContent = t(page === 'machines' ? 'tabs.status' : page === 'notices' ? 'notify.title' : 'git.openChanges');
+    el.gitTitle.textContent = t(page === 'machines' ? 'tabs.status' : page === 'tasks' ? 'tabs.tasks' : page === 'team' ? 'tabs.agents' : 'git.openChanges');
 }
 
 export function closeGitPage() {
@@ -1456,7 +1469,9 @@ export function closeDialog(o) {
     if (o === el.explain) { closeExplain(); return true; }
     if (o === el.chats) { closeChats(); return true; }
     if (o === el.terminal) { closeTerminal(); return true; }
+    if (o === el.browser) { closeBrowser(); return true; }
     if (o === el.vaultSide) { closeVaultSide(); return true; }
+    if (o === el.knowledge) { closeKnowledge(); return true; }
     // a change of the bot editor still in its pause is saved before it goes
     if (o === el.editor && !o.hidden) flushEditor();
     // the bot's settings are part of its page: they go with the page, not on their own

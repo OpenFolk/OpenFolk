@@ -13,8 +13,13 @@ export default async function ({ start, check }) {
     const rowX = '#chat-list li.sub[data-chat="skool~aa11"] .row-close';
     await p.mouse.move(700, 700);
     check('mouse: no x before hovering', !(await vis(tabX)) && !(await vis(rowX)));
-    await p.hover('.pane:not([hidden]) .conv-tab[data-chat="skool~aa11"]');
+    const short = '.pane:not([hidden]) .conv-tab[data-chat="skool~aa11"]';
+    const before = await p.$eval(short, (k) => k.getBoundingClientRect().width);
+    await p.hover(short);
     check('mouse: the tab x on hover', await vis(tabX));
+    // the x and the dot lie over the end of the name: the tab keeps its width (wish of the user, 2026-12-07)
+    const after = await p.$eval(short, (k) => k.getBoundingClientRect().width);
+    check('hovering does not widen the tab', Math.abs(after - before) < 0.5, [before, after]);
     // a tab is as wide as its name up to 150px; a long name is cut there and the x lies over its end, inside the tab
     const long = '.pane:not([hidden]) .conv-tab[data-chat="skool~bb22"]';
     const widths = await p.evaluate(() => [...document.querySelectorAll('.pane:not([hidden]) .conv-tab[data-chat]')].map((k) => Math.round(k.getBoundingClientRect().width)));
@@ -22,10 +27,10 @@ export default async function ({ start, check }) {
     await p.hover(long);
     const cut = await p.evaluate((s) => {
         const k = document.querySelector(s), l = k.querySelector('.conv-label'), x = k.querySelector('.conv-close');
-        const kr = k.getBoundingClientRect(), lr = l.getBoundingClientRect(), xr = x.getBoundingClientRect();
-        return { cut: l.scrollWidth > l.clientWidth, over: xr.left >= lr.right - 1 && xr.right <= kr.right, shown: getComputedStyle(x).visibility === 'visible', title: k.title || k.dataset.tipText || '' };
+        const kr = k.getBoundingClientRect(), xr = x.getBoundingClientRect();
+        return { cut: l.scrollWidth > l.clientWidth, over: xr.left >= kr.left && xr.right <= kr.right, shown: getComputedStyle(x).visibility === 'visible', title: k.title || k.dataset.tipText || '' };
     }, long);
-    check('a long name is cut, the x shows beside it on hover, inside the tab, the full name as the tooltip', cut.cut && cut.over && cut.shown && cut.title.startsWith('A very long'), cut);
+    check('a long name is cut, the x shows over its end on hover, inside the tab, the full name as the tooltip', cut.cut && cut.over && cut.shown && cut.title.startsWith('A very long'), cut);
     await p.click(`${long} .conv-close`);
     await h.wait(200);
     const viaTab = h.sent.findLast((f) => f.type === 'conversation_archive');

@@ -14,7 +14,7 @@ const http = require('node:http');
 const https = require('node:https');
 const os = require('node:os');
 const path = require('node:path');
-const { Backend, aiSetup, dataDir, freePort, guardQuit, joinServer, profileRoots, remoteUrl, root, setProfileEnv } = require('./backend.js');
+const { Backend, aiSetup, findRepos, dataDir, freePort, guardQuit, joinServer, machineNames, otherBackendHere, profileRoots, remoteUrl, root, setProfileEnv } = require('./backend.js');
 const task = require('./task.js');
 const { watchHandovers } = require('./handover.js');
 const { startQrJoin, stopQrJoin } = require('./qr-join.js');
@@ -26,7 +26,13 @@ const SETUP = path.join(__dirname, 'setup.html');
 const FOLDERS = path.join(__dirname, 'folders.html');
 const MAC = process.platform === 'darwin';
 /** Where bots work when no folder is chosen: the backend's own default would be the whole user folder, with documents and downloads. */
-const DEFAULT_ROOT = () => path.join(os.homedir(), 'OpenFolk');
+// The folder for bots in the home folder, as local/src/folders.ts ownFolderIn: `openfolk`, or one there already in any case
+const DEFAULT_ROOT = () => {
+    for (const name of ['openfolk', 'OpenFolk']) {
+        try { return fs.realpathSync.native(path.join(os.homedir(), name)); } catch { /* not there */ }
+    }
+    return path.join(os.homedir(), 'openfolk');
+};
 
 /**
  * The web app's own address in the app. A scheme of its own, registered as standard and secure, so the page has an
@@ -140,14 +146,14 @@ const TEXTS = {
         changeAddress: 'Change setup …',
         foldersMenu: 'Allowed folders …',
         foldersTitle: 'Allowed folders',
-        foldersIntro: 'Bots only work in these folders and below them. A bot with a folder outside is refused when it is saved.',
+        foldersIntro: 'Bots only work in these folders and below them. A bot with a folder outside is refused when it is saved. Changes apply by themselves.',
         foldersDefault: 'No folder chosen: bots work in their own folder {default}, not in your whole user folder.',
         foldersDefaultTag: 'default',
         foldersLastRemoved: 'The last folder cannot be removed: without a choice the own folder {default} applies.',
         foldersWide: '{folder} is very wide: bots could work on all documents, downloads and other files in it. Better choose the folders they need.',
-        foldersAdd: 'Add folder …',
+        foldersAdd: 'Add another folder …',
+        foldersChoose: 'Choose another folder …',
         foldersRemove: 'Remove',
-        foldersSave: 'Save',
         foldersClose: 'Close',
         foldersPickTitle: 'Choose a folder for bots',
         foldersEnvWarn: 'The environment variable ALLOWED_ROOTS is set on this computer ({value}) and takes precedence over this list. Remove the variable (Windows: system settings, environment variables) and restart the app for the list to apply.',
@@ -155,7 +161,7 @@ const TEXTS = {
         foldersWaiting: 'Saved. A bot is still working: the backend restarts as soon as no bot is working, until then the old folders apply.',
         foldersNotFolder: '{folder} is not a folder that exists.',
         foldersBadChars: '{folder} cannot be used: a folder name must not contain “;”.',
-        foldersSetupSummary: 'Folders the bots may work in (optional)',
+        foldersSetupSummary: 'Folders the bots may work in',
         folderAllowAsk: 'Let bots work in this folder?',
         folderAllowDetail: '{folder}\n\nBots may then read and change files in this folder and below it. You can take it back under “Allowed folders …”.',
         folderAllowNew: 'The folder does not exist yet and is created.',
@@ -167,24 +173,33 @@ const TEXTS = {
         setupRelayConfirmYes: 'Yes, connect',
         setupRelayConfirmNo: 'Back',
         setupLocal: 'Set up this computer',
-        setupStepTitle: 'Step 1: setup method',
-        setupMachineTitle: 'Step 2: set up this computer',
+        setupStepTitle: 'Step 2: what would you like to do?',
+        setupForkNew: 'Set up OpenFolk anew',
+        setupForkNewHint: 'You are starting out: bots and chat run on this computer.',
+        setupForkJoin: 'Bring OpenFolk to this computer',
+        setupForkJoinHint: 'You use OpenFolk already (phone, another computer), or you were sent an invitation.',
+        setupJoinHow: 'How do you get in?',
+        setupMachineTitle: 'Step 3: folders for the bots',
+        setupOtherBackend: 'A backend runs on this computer already (e.g. the scheduled task “openfolk local”). Setting it up here as well would start a second one under the same name. You only need the window: sign in there with the relay password or a QR code.',
+        setupWindowOnly: 'Use as window only',
         setupSigningIn: 'Signing in …',
-        setupAiTitle: 'Step 3: sign in to an AI provider',
-        setupAiChoose: 'Choose a provider',
+        setupAiTitle: 'Step 1: connect a coding engine',
+        setupAiDone: 'Connected. Now step 2.',
+        setupAiReady: 'A coding engine is connected on this computer already. Now step 2, or connect another one.',
+        setupAiChoose: 'Choose an engine',
         setupAiClaude: 'Claude (subscription)',
         setupAiClaudeKey: 'Claude (API key)',
         setupAiCodex: 'Codex (ChatGPT account)',
         setupAiCopilot: 'GitHub Copilot',
-        setupAiFree: 'No provider (free models)',
+        setupAiFree: 'Without an account (free models)',
         setupAiSignIn: { claude: 'Sign in to Claude', codex: 'Sign in to Codex', copilot: 'Sign in to Copilot' },
         setupAiCode: 'Enter the code at {url}:',
         setupAiBrowser: 'Sign-in opened in the browser …',
         setupAiFailed: 'The sign-in did not work: {message}',
         setupAiKeyLink: 'Create an API key',
         setupAiKeyLabel: 'Anthropic API key',
-        setupAiKeySave: 'Save',
-        setupAiTry: 'Start for free',
+        setupAiKeySave: 'Check and continue',
+        setupAiTry: 'Free models, continue',
         aiKeyEmpty: 'Paste the key first.',
         aiKeyInvalid: 'Anthropic does not know this key.',
         aiKeyForbidden: 'This key may not use the API (check its permissions in the Console).',
@@ -222,15 +237,41 @@ const TEXTS = {
         disconnectDetail: 'Its bots stop running here and the app starts on this computer again, without them. What they did stays in this app’s profile.',
         disconnectYes: 'Disconnect',
         setupStarting: 'OpenFolk is starting …',
-        setupTagline: 'Your coding agents, as colleagues in a chat.',
+        setupTagline: 'Your AI colleagues in a chat: they write, research and build for you.',
+        setupMachineHint: 'You can leave this as it is: each bot then gets a folder of its own.',
+        setupReposTitle: 'Step 4: bots for your projects',
+        setupReposHint: 'Your folders hold Git repos. Each one ticked gets a bot named after its folder, working there with the engine of step 1.',
+        setupReposAll: 'All',
         setupInviteLabel: 'Invitation link',
         setupInviteGo: 'Continue',
         setupInviteEmpty: 'Paste the link you were sent.',
-        setupMethod: 'Choose a setup method',
+        setupMethod: 'Choose a way',
         setupMethodInvite: 'Invitation link',
-        setupMethodPassword: 'URL and password',
-        setupMethodQr: 'QR code',
-        setupMethodLocal: 'Without setup',
+        setupMethodPassword: 'Own relay server',
+        setupMethodQr: 'QR code from the phone',
+        setupMethodLocal: 'Set up anew',
+        setupHelpLabel: 'Explain',
+        setupHelpMethod: 'Two ways:\n• Set up OpenFolk anew: you are starting out. Bots and chat run on this computer, without a relay server; the phone can be added later.\n• Bring OpenFolk to this computer: you use OpenFolk already or were invited. Then choose how you get in:\n  – Invitation link: someone sent you a link. An invitation into an account signs this window in (to watch and chat); a setup link or an invitation for a computer lets bots run here too.\n  – QR code from the phone: your phone is signed in already and lets this computer in, with bots of its own running here.\n  – Own relay server: you run one yourself and know its address and password; this window signs in there.\nNot sure? Take “Set up OpenFolk anew”. It can be changed later with “Change setup …” in the menu.',
+        setupMethodDone: {
+            qr: 'Done: your phone approved this computer. Now step 3.',
+            invite: 'Done: the invitation is accepted. Now step 3.',
+            password: 'Done: signed in. Now step 3.',
+        },
+        setupMethodHints: {
+            invite: 'For a link you were sent: an invitation into an account signs this window in, a setup link or an invitation for a computer lets bots run here too.',
+            password: 'This window signs in at your own relay server: its address (https://…) and the password set when it was set up.',
+            qr: 'Your phone is signed in already: it scans the code and connects this computer to your account, with bots of its own running here.',
+            local: 'Bots and chat run on this computer. The phone can be added later.',
+        },
+        setupHelpMachine: 'Bots read and change files only in the folders allowed here and below them. With none chosen each bot works in a folder of its own under {default}.\nAllow only the folders the bots need (your project folder, say), not your whole user folder. This can be changed any time with “Allowed folders …” in the menu.',
+        setupHelpAi: 'The bots work with a coding engine, an AI model with its tools. Which one fits:\n• Claude (subscription): you have Claude Pro or Max. A fixed monthly price, use within the limits of the plan. The best choice for coding.\n• Claude (API key): paid by use in the Anthropic Console, without a subscription; the cost grows with the work.\n• Codex (ChatGPT account): you have ChatGPT Plus, Pro or Team.\n• GitHub Copilot: you have Copilot with your GitHub account.\n• Without an account: free models through OpenCode. For trying it out; they are weaker than Claude or Codex.\nYour sign-in stays on this computer. Further engines can be connected later in the app.',
+        setupAiHints: {
+            claude: 'With your Claude Pro or Max subscription; the sign-in opens in the browser.',
+            'claude-key': 'Paid by use; you create the key in the Anthropic Console.',
+            codex: 'With your ChatGPT account (Plus, Pro, Team); you enter a code in the browser.',
+            copilot: 'With your GitHub account and Copilot; you enter a code in the browser.',
+            free: 'Free models through OpenCode, without an account: for trying it out, weaker than the paid ones.',
+        },
         setupPassword: 'Password',
         setupFailed: 'The backend does not start ({error}). Its log: {log}',
         quitWaitTitle: 'A bot is still working',
@@ -292,7 +333,7 @@ const TEXTS = {
         notSetUp: 'not set up',
         invalidAddress: 'Please enter a URL like https://openfolk.example.com.',
         setupTitle: 'Set up OpenFolk',
-        setupLabel: 'URL',
+        setupLabel: 'Address',
         setupConnect: 'Connect',
         setupNoAnswer: 'The relay server does not answer: {error}',
         setupHint: 'OpenFolk {version}',
@@ -321,14 +362,14 @@ const TEXTS = {
         changeAddress: 'Einrichtung ändern …',
         foldersMenu: 'Freigegebene Ordner …',
         foldersTitle: 'Freigegebene Ordner',
-        foldersIntro: 'Bots arbeiten nur in diesen Ordnern und darunter. Ein Bot mit einem Ordner außerhalb wird beim Speichern abgelehnt.',
+        foldersIntro: 'Bots arbeiten nur in diesen Ordnern und darunter. Ein Bot mit einem Ordner außerhalb wird beim Speichern abgelehnt. Änderungen gelten von selbst.',
         foldersDefault: 'Kein Ordner gewählt: Bots arbeiten in ihrem eigenen Ordner {default}, nicht in deinem ganzen Benutzerordner.',
         foldersDefaultTag: 'Standard',
         foldersLastRemoved: 'Der letzte Ordner lässt sich nicht entfernen: Ohne Auswahl gilt der eigene Ordner {default}.',
         foldersWide: '{folder} ist sehr weit gefasst: Bots könnten dort an allen Dokumenten, Downloads und anderen Dateien arbeiten. Besser nur die Ordner wählen, die sie brauchen.',
-        foldersAdd: 'Ordner hinzufügen …',
+        foldersAdd: 'Weiteren Ordner hinzufügen …',
+        foldersChoose: 'Anderen Ordner wählen …',
         foldersRemove: 'Entfernen',
-        foldersSave: 'Speichern',
         foldersClose: 'Schließen',
         foldersPickTitle: 'Ordner für Bots wählen',
         foldersEnvWarn: 'Auf diesem Rechner ist die Umgebungsvariable ALLOWED_ROOTS gesetzt ({value}) und geht dieser Liste vor. Entferne die Variable (Windows: Systemeinstellungen, Umgebungsvariablen) und starte die App neu, damit die Liste gilt.',
@@ -336,7 +377,7 @@ const TEXTS = {
         foldersWaiting: 'Gespeichert. Ein Bot arbeitet noch: Das Backend startet neu, sobald kein Bot mehr arbeitet, bis dahin gelten die alten Ordner.',
         foldersNotFolder: '{folder} ist kein vorhandener Ordner.',
         foldersBadChars: '{folder} geht nicht: Ein Ordnername darf kein „;“ enthalten.',
-        foldersSetupSummary: 'Ordner, in denen Bots arbeiten dürfen (optional)',
+        foldersSetupSummary: 'Ordner, in denen Bots arbeiten dürfen',
         folderAllowAsk: 'Bots in diesem Ordner arbeiten lassen?',
         folderAllowDetail: '{folder}\n\nBots dürfen dann Dateien in diesem Ordner und darunter lesen und ändern. Zurücknehmen lässt sich das unter „Freigegebene Ordner …“.',
         folderAllowNew: 'Den Ordner gibt es noch nicht; er wird angelegt.',
@@ -348,24 +389,33 @@ const TEXTS = {
         setupRelayConfirmYes: 'Ja, verbinden',
         setupRelayConfirmNo: 'Zurück',
         setupLocal: 'Rechner einrichten',
-        setupStepTitle: 'Schritt 1: Setupmethode',
-        setupMachineTitle: 'Schritt 2: Rechner einrichten',
+        setupStepTitle: 'Schritt 2: Was möchtest du tun?',
+        setupForkNew: 'OpenFolk neu einrichten',
+        setupForkNewHint: 'Du fängst neu an: Bots und Chat laufen auf diesem Rechner.',
+        setupForkJoin: 'OpenFolk auf diesen Rechner holen',
+        setupForkJoinHint: 'Du nutzt OpenFolk schon (Handy, anderer Rechner) oder hast eine Einladung bekommen.',
+        setupJoinHow: 'Wie kommst du hinein?',
+        setupMachineTitle: 'Schritt 3: Ordner für die Bots',
+        setupOtherBackend: 'Auf diesem Rechner läuft schon ein Backend (etwa die Aufgabe „openfolk local“). Hier noch einmal einzurichten startet ein zweites unter demselben Namen. Du brauchst nur das Fenster: Dort meldest du dich mit dem Relay-Passwort oder per QR-Code an.',
+        setupWindowOnly: 'Nur als Fenster nutzen',
         setupSigningIn: 'Anmeldung läuft …',
-        setupAiTitle: 'Schritt 3: Bei einem KI-Anbieter anmelden',
-        setupAiChoose: 'Anbieter wählen',
+        setupAiTitle: 'Schritt 1: Coding-Engine verbinden',
+        setupAiDone: 'Verbunden. Weiter mit Schritt 2.',
+        setupAiReady: 'Auf diesem Rechner ist schon eine Coding-Engine verbunden. Weiter mit Schritt 2, oder verbinde eine andere.',
+        setupAiChoose: 'Engine wählen',
         setupAiClaude: 'Claude (Abo)',
         setupAiClaudeKey: 'Claude (API-Schlüssel)',
         setupAiCodex: 'Codex (ChatGPT-Konto)',
         setupAiCopilot: 'GitHub Copilot',
-        setupAiFree: 'Ohne Anbieter (kostenlose Modelle)',
+        setupAiFree: 'Ohne Konto (kostenlose Modelle)',
         setupAiSignIn: { claude: 'Bei Claude anmelden', codex: 'Bei Codex anmelden', copilot: 'Bei Copilot anmelden' },
         setupAiCode: 'Den Code eingeben unter {url}:',
         setupAiBrowser: 'Anmeldung im Browser geöffnet …',
         setupAiFailed: 'Die Anmeldung hat nicht geklappt: {message}',
         setupAiKeyLink: 'API-Schlüssel erstellen',
         setupAiKeyLabel: 'Anthropic-API-Schlüssel',
-        setupAiKeySave: 'Speichern',
-        setupAiTry: 'Kostenlos starten',
+        setupAiKeySave: 'Prüfen und weiter',
+        setupAiTry: 'Kostenlose Modelle, weiter',
         aiKeyEmpty: 'Bitte zuerst den Schlüssel einfügen.',
         aiKeyInvalid: 'Anthropic kennt diesen Schlüssel nicht.',
         aiKeyForbidden: 'Dieser Schlüssel darf die API nicht nutzen (Berechtigungen in der Console prüfen).',
@@ -392,26 +442,52 @@ const TEXTS = {
         },
         setupLinkTitle: 'OpenFolk einrichten',
         setupLinkConfirm: 'Dieses OpenFolk mit dem Link von {relay} einrichten?',
-        setupLinkDetail: 'Dieser Computer arbeitet dann für dein Konto dort: Deine Bots laufen hier, mit deiner eigenen Claude-Anmeldung, und wer dir den Link geschickt hat, richtet sie ein. Bots und Chats anderer kommen nicht auf diesen Computer.',
+        setupLinkDetail: 'Dieser Rechner arbeitet dann für dein Konto dort: Deine Bots laufen hier, mit deiner eigenen Claude-Anmeldung, und wer dir den Link geschickt hat, richtet sie ein. Bots und Chats anderer kommen nicht auf diesen Rechner.',
         setupLinkYes: 'Einrichten',
         setupLinkNo: 'Abbrechen',
         setupLinkBots: 'Dieses OpenFolk hat schon eigene Bots. Ein Einrichtungslink ist für ein neues OpenFolk; nutze es weiter wie bisher oder lass dich stattdessen als weiteres Gerät einladen.',
         setupLinkJoined: 'Dieses OpenFolk ist schon mit {relay} verbunden. Trenne es zuerst (Menü Datei) und öffne den Link dann noch einmal.',
         setupLinkFailed: 'Die Einrichtung hat nicht geklappt: {error}',
         disconnect: 'Von {relay} trennen …',
-        disconnectConfirm: 'Diesen Computer von {relay} trennen?',
-        disconnectDetail: 'Seine Bots laufen dann nicht mehr hier, und die App startet wieder auf diesem Computer, ohne sie. Was sie getan haben, bleibt im Profil dieser App.',
+        disconnectConfirm: 'Diesen Rechner von {relay} trennen?',
+        disconnectDetail: 'Seine Bots laufen dann nicht mehr hier, und die App startet wieder auf diesem Rechner, ohne sie. Was sie getan haben, bleibt im Profil dieser App.',
         disconnectYes: 'Trennen',
         setupStarting: 'OpenFolk startet …',
-        setupTagline: 'Deine Coding-Agenten, als Kollegen im Chat.',
+        setupTagline: 'Deine KI-Kollegen im Chat: Sie schreiben, recherchieren und bauen für dich.',
+        setupMachineHint: 'Du kannst das so lassen: Jeder Bot bekommt dann einen eigenen Ordner.',
+        setupReposTitle: 'Schritt 4: Bots für deine Projekte',
+        setupReposHint: 'In deinen Ordnern liegen Git-Repos. Jedes angehakte bekommt einen Bot mit dem Namen seines Ordners, der dort mit der Engine aus Schritt 1 arbeitet.',
+        setupReposAll: 'Alle',
         setupInviteLabel: 'Einladungslink',
         setupInviteGo: 'Weiter',
         setupInviteEmpty: 'Füge den Link ein, den du bekommen hast.',
-        setupMethod: 'Setupmethode wählen',
+        setupMethod: 'Weg wählen',
         setupMethodInvite: 'Einladungslink',
-        setupMethodPassword: 'URL und Passwort',
-        setupMethodQr: 'QR-Code',
-        setupMethodLocal: 'Ohne Setup',
+        setupMethodPassword: 'Eigener Relay-Server',
+        setupMethodQr: 'QR-Code vom Handy',
+        setupMethodLocal: 'Neu einrichten',
+        setupHelpLabel: 'Erklärung',
+        setupHelpMethod: 'Zwei Wege:\n• OpenFolk neu einrichten: Du fängst neu an. Bots und Chat laufen auf diesem Rechner, ohne Relay-Server; das Handy lässt sich später dazuholen.\n• OpenFolk auf diesen Rechner holen: Du nutzt OpenFolk schon oder wurdest eingeladen. Dann wählst du, wie du hineinkommst:\n  – Einladungslink: Jemand hat dir einen Link geschickt. Eine Einladung in ein Konto meldet dieses Fenster an (ansehen und chatten); ein Einrichtungslink oder eine Einladung für einen Rechner lässt hier auch Bots laufen.\n  – QR-Code vom Handy: Dein Handy ist schon angemeldet und lässt diesen Rechner hinein, mit eigenen Bots, die hier laufen.\n  – Eigener Relay-Server: Du betreibst selbst einen und kennst Adresse und Passwort; dieses Fenster meldet sich dort an.\nUnsicher? Nimm „OpenFolk neu einrichten“. Ändern lässt sich das später im Menü unter „Einrichtung ändern …“.',
+        setupMethodDone: {
+            qr: 'Erledigt: Dein Handy hat diesen Rechner freigegeben. Jetzt noch Schritt 3.',
+            invite: 'Erledigt: Die Einladung ist angenommen. Jetzt noch Schritt 3.',
+            password: 'Erledigt: angemeldet. Jetzt noch Schritt 3.',
+        },
+        setupMethodHints: {
+            invite: 'Für einen Link, den du bekommen hast: Eine Einladung in ein Konto meldet dieses Fenster an, ein Einrichtungslink oder eine Einladung für einen Rechner lässt hier auch Bots laufen.',
+            password: 'Dieses Fenster meldet sich an deinem eigenen Relay-Server an: seine Adresse (https://…) und das Passwort, das beim Einrichten gesetzt wurde.',
+            qr: 'Dein Handy ist schon angemeldet: Es scannt den Code und schließt diesen Rechner an dein Konto an, mit eigenen Bots, die hier laufen.',
+            local: 'Bots und Chat laufen auf diesem Rechner. Das Handy lässt sich später dazuholen.',
+        },
+        setupHelpMachine: 'Bots lesen und ändern Dateien nur in den hier freigegebenen Ordnern und darunter. Ohne Auswahl arbeitet jeder Bot in einem eigenen Ordner unter {default}.\nGib nur die Ordner frei, die die Bots brauchen (etwa deinen Projektordner), nicht den ganzen Benutzerordner. Ändern lässt sich das jederzeit im Menü unter „Freigegebene Ordner …“.',
+        setupHelpAi: 'Die Bots arbeiten mit einer Coding-Engine, einem KI-Modell samt Werkzeugen. Welche passt:\n• Claude (Abo): Du hast Claude Pro oder Max. Fester Monatspreis, Nutzung im Rahmen des Abos. Die beste Wahl fürs Programmieren.\n• Claude (API-Schlüssel): Bezahlung je Nutzung über die Anthropic Console, ohne Abo; die Kosten wachsen mit der Arbeit.\n• Codex (ChatGPT-Konto): Du hast ChatGPT Plus, Pro oder Team.\n• GitHub Copilot: Du hast Copilot zu deinem GitHub-Konto.\n• Ohne Konto: kostenlose Modelle über OpenCode. Zum Ausprobieren; sie sind schwächer als Claude oder Codex.\nDie Anmeldung bleibt auf diesem Rechner. Weitere Engines verbindest du später in der App.',
+        setupAiHints: {
+            claude: 'Mit deinem Claude-Pro- oder -Max-Abo; die Anmeldung öffnet sich im Browser.',
+            'claude-key': 'Bezahlung je Nutzung; den Schlüssel erstellst du in der Anthropic Console.',
+            codex: 'Mit deinem ChatGPT-Konto (Plus, Pro, Team); den Code gibst du im Browser ein.',
+            copilot: 'Mit deinem GitHub-Konto und Copilot; den Code gibst du im Browser ein.',
+            free: 'Kostenlose Modelle über OpenCode, ohne Konto: zum Ausprobieren, schwächer als die bezahlten.',
+        },
         setupPassword: 'Passwort',
         setupFailed: 'Das Backend startet nicht ({error}). Sein Log: {log}',
         quitWaitTitle: 'Ein Bot arbeitet noch',
@@ -473,7 +549,7 @@ const TEXTS = {
         notSetUp: 'nicht eingerichtet',
         invalidAddress: 'Bitte eine URL wie https://openfolk.example.com eingeben.',
         setupTitle: 'OpenFolk einrichten',
-        setupLabel: 'URL',
+        setupLabel: 'Adresse',
         setupConnect: 'Verbinden',
         setupNoAnswer: 'Der Relay-Server antwortet nicht: {error}',
         setupHint: 'OpenFolk {version}',
@@ -526,17 +602,22 @@ let win = null;
 /** The setup page is open on top of a working setup ("Change setup"): closing the window without a choice brings the app back. */
 let choosing = false;
 /**
- * The invitation the setup page's second step ("Set up this computer") joins with, a link with `#join=` or `#setup=`:
+ * The invitation the setup page's third step ("Set up this computer") joins with, a link with `#join=` or `#setup=`:
  * pasted or scanned in the first step, or asked from the relay by the web app after its sign-in ("machine_own").
  * `signedIn`: the window is signed in at that relay with the right end-to-end key and needs no new pairing link.
  * @type {{ link: string, signedIn: boolean } | null}
  */
 let pendingMachine = null;
-/** Step 2 just set this computer up: step 3, the sign-in to an AI provider, follows once its backend runs. */
-let aiPending = false;
-/** The sign-in step 3 runs (local/tools/ai-setup.mjs claude or device), so another tap, step 1 or quitting ends it. */
+/**
+ * The coding engine connected in the setup page's first step, applied once this computer's backend runs (it writes
+ * its own machine settings at its first start, which would replace ours): `engine` claude, codex, copilot or opencode,
+ * `key` an Anthropic API key (memory only). Null: nothing chosen here, or a window without a backend of its own.
+ * @type {{ engine: string, key?: string } | null}
+ */
+let engineChoice = null;
+/** The sign-in of step 1 runs (local/tools/ai-setup.mjs claude or device), so another tap or quitting ends it. */
 let aiLogin = null;
-/** End-to-end keys learned at a sign-in (an invitation's link, the web app's key dialog), by the relay's origin: for the backend of the second step. Memory only. */
+/** End-to-end keys learned at a sign-in (an invitation's link, the web app's key dialog), by the relay's origin: for the backend of the third step. Memory only. */
 const machineKeys = new Map();
 const originOf = (u) => { try { return new URL(u).origin; } catch { return ''; } };
 /** The window's user agent as Electron made it, without our mark. */
@@ -632,7 +713,7 @@ let signIn = null;
 /**
  * Signs the app in at a relay without leaving the setup page (an invitation into an account, or the address with a
  * password): the web app runs in a hidden window of the same session, so its keys land where the window's web app
- * finds them, and asks the relay for this computer's invitation; the setup page then goes on to step 2. The window
+ * finds them, and asks the relay for this computer's invitation; the setup page then goes on to step 3. The window
  * shows the web app itself when there is nothing to set up, the user is needed (a refused password, a TOTP code) or
  * the hidden one does not get on (signInDone).
  */
@@ -668,7 +749,7 @@ function signInDone(show) {
     void showPage(authed ? appLink(originOf(config.url)) : page, since);
 }
 
-/** The hidden sign-in was refused: the setup page again, step 1 with the method used and the reason below it. */
+/** The hidden sign-in was refused: the setup page again, step 2 with the method used and the reason below it. */
 function signInRefused(message) {
     if (!signIn) return;
     const { since } = signIn;
@@ -681,9 +762,7 @@ const fromSignIn = (e) => Boolean(signIn) && e.sender === signIn.win.webContents
 
 /** Starts the backend (once) and shows the web app for its relay; the first time with a pairing link. */
 async function startLocal() {
-    // Right after step 2 the setup page stays, its step 3 is open: no page in between; step 3 opens the app (finishAi)
-    const forAi = aiPending;
-    if (!forAi) showSetup({ starting: '1' });
+    showSetup({ starting: '1' });
     const since = shown;
     if (!config.localPort) {
         config.localPort = await freePort();
@@ -707,27 +786,28 @@ async function startLocal() {
         showSetup({ error: backend.failure || 'no answer', log: backend.log }, since);
         return;
     }
-    if (forAi || since !== shown) return;
+    if (since !== shown) return;
+    if (!(await applyEngine(since)) || since !== shown) return;
     await openApp(since);
 }
 
 /**
- * The end of step 3: a sign-in, a key or OpenCode changed the machine settings, which the backend reads at its start,
- * so it restarts first (nothing works yet this early); then the web app.
+ * The engine of step 1 goes into the machine settings of the running backend, which reads them at its start, so it
+ * restarts (nothing works yet this early). False when it did not come back (the setup page shows why). A setting that
+ * fails is no reason to stop: the web app's own sign-in card helps on.
  */
-async function finishAi(changed) {
-    if (aiLogin) aiLogin.stop();
-    aiLogin = null;
-    if (!aiPending) return;
-    aiPending = false;
-    if (!backend) return loadWebApp();
-    const since = shown;
-    // Still starting from step 2, or started again for the new settings: the setup page stays until it answers
-    if (!(await backend.ready()) || (changed && (await backend.restartWhenIdle(12_000, 'desktop app: AI provider set up')) === 'restarted' && !(await backend.ready()))) {
+async function applyEngine(since) {
+    const choice = engineChoice;
+    engineChoice = null;
+    if (!choice || !backend) return true;
+    await backend.settled();
+    const r = await aiSetup(choice.key ? 'key' : `on ${choice.engine}`, { input: choice.key || '' }).done;
+    if (!r.ok) return true;
+    if ((await backend.restartWhenIdle(12_000, 'desktop app: coding engine connected')) === 'restarted' && !(await backend.ready())) {
         showSetup({ error: backend.failure || 'no answer', log: backend.log }, since);
-        return;
+        return false;
     }
-    await openApp(since);
+    return true;
 }
 
 /** Shows the web app of the backend's relay, signed in; the first time with a pairing link. */
@@ -826,15 +906,17 @@ function machineLinkOf(text) {
     return '';
 }
 
-/** The second step of the setup: the page asks for the folders, then joins with `link`. */
-/** How the window signed in last (the setup page shows it as step 1 above step 2): invite, password or qr. */
+/** The third step of the setup: the page asks for the folders, then joins with `link`. */
+/** How the window signed in last (the setup page shows it as step 2 above step 3): invite, password or qr. */
 let signedInWith = '';
 
 function offerMachine(link, signedIn) {
     pendingMachine = { link, signedIn };
     stopQrJoin();
     endSignIn();
-    showSetup({ step: 'machine', method: signedInWith });
+    const since = shown;
+    // A backend of a working copy runs here already: step 3 says so and offers the window alone (2026-12-06)
+    void otherBackendHere().then((other) => showSetup({ step: 'machine', method: signedInWith, ...(other ? { other: '1' } : {}) }, since));
 }
 
 /**
@@ -1122,6 +1204,19 @@ function writeRoots(roots) {
     const list = roots.length ? roots : [DEFAULT_ROOT()];
     if (!roots.length) fs.mkdirSync(list[0], { recursive: true });
     setProfileEnv('ALLOWED_ROOTS', list.join(';'));
+}
+
+/**
+ * Step 4 of the setup page: the repos ticked there, for the backend to make a bot each at its next start
+ * (local/src/setup-bots.ts). Only folders inside `roots`, the folders the bots may work in.
+ */
+function writeSetupBots(repos, roots) {
+    const plain = (p) => (process.platform === 'linux' ? path.resolve(p) : path.resolve(p).toLowerCase());
+    const inside = (p) => roots.some((r) => { const rel = path.relative(plain(r), plain(p)); return !rel.startsWith('..') && !path.isAbsolute(rel); });
+    const list = (Array.isArray(repos) ? repos : []).filter((r) => typeof r === 'string' && path.isAbsolute(r) && fs.existsSync(r) && inside(r)).slice(0, 50);
+    if (!list.length) return;
+    fs.mkdirSync(dataDir(), { recursive: true });
+    fs.writeFileSync(path.join(dataDir(), 'setup-bots.json'), JSON.stringify(list));
 }
 
 function changeAddress() {
@@ -1451,7 +1546,7 @@ if (!app.requestSingleInstanceLock() || quitRequest) {
         return p.password;
     });
     // The hidden sign-in's web app needs the user (a refused password, a code) or has nothing to set up here
-    // Refused (a used link, a wrong password): back to step 1 with the reason; asked for a TOTP code: the user is needed
+    // Refused (a used link, a wrong password): back to step 2 with the reason; asked for a TOTP code: the user is needed
     // in the window, which has the field for it
     ipcMain.handle('sign-in-needed', (e, message, code) => {
         if (!fromSignIn(e)) return;
@@ -1492,6 +1587,8 @@ if (!app.requestSingleInstanceLock() || quitRequest) {
         if (!roots.some((r) => plain(r) === plain(folder))) writeRoots([...roots, folder]);
         return { state: backend ? await backend.restartWhenIdle() : 'saved' };
     });
+    // The names this computer may have at the relay: the composer hints when a bot works on another one (webapp/js/chat.js)
+    ipcMain.handle('machine-names', (e) => (fromApp(e) ? machineNames() : []));
     // The keys the user gave the commands (webapp/js/palette.js): the menu "Go" shows them
     ipcMain.handle('page-keys', (e, map) => { if (fromApp(e)) setPageKeys(map); });
     /** The relay this window is signed in at as a mere window: the one a computer can be set up for. */
@@ -1507,9 +1604,12 @@ if (!app.requestSingleInstanceLock() || quitRequest) {
         const origin = fromApp(e) ? originOf(relay) : '';
         if (origin && typeof key === 'string' && /^[\w-]{43}$/.test(key)) machineKeys.set(origin, key);
     });
-    // The relay's invitation for this computer, asked by the web app ("machine_own"): on to the second step
+    // The relay's invitation for this computer, asked by the web app ("machine_own"): on to the third step
     ipcMain.handle('machine-offer', (e, o) => {
-        const origin = fromApp(e) ? windowRelay(o?.relay) : '';
+        // Also when this computer's backend already serves that relay but is refused there (its token no longer fits,
+        // wish of the user, 2026-12-04): the button "Set up this computer" joins it anew
+        const own = config.mode === 'local' && o?.relay && remoteUrl() && originOf(remoteUrl()) === originOf(o.relay) ? originOf(o.relay) : '';
+        const origin = fromApp(e) ? windowRelay(o?.relay) || own : '';
         if (!origin || pendingMachine || !['join', 'setup'].includes(o?.kind) || !/^[\w-]{16,128}$/.test(String(o?.token))) {
             if (fromSignIn(e)) signInDone(true);
             return;
@@ -1517,8 +1617,8 @@ if (!app.requestSingleInstanceLock() || quitRequest) {
         const key = machineKeys.get(origin);
         offerMachine(`${origin}/#${o.kind}=${o.token}${key ? `&e2e=${key}` : ''}`, Boolean(key));
     });
-    // The second step: the folders, then this computer joins the relay and its backend starts
-    ipcMain.handle('machine-setup', async (e, folders) => {
+    // The third step: the folders, then this computer joins the relay and its backend starts
+    ipcMain.handle('machine-setup', async (e, folders, repos) => {
         if (!fromSetup(e)) return { error: 'not allowed' };
         if (!pendingMachine) return { error: t('invalidAddress') };
         if (Array.isArray(folders)) {
@@ -1526,15 +1626,31 @@ if (!app.requestSingleInstanceLock() || quitRequest) {
             if (checked.error) return { error: checked.error };
             writeRoots(checked.roots);
         }
-        aiPending = true;
+        writeSetupBots(repos, profileRoots());
         const r = await joinWith(pendingMachine.link, pendingMachine.signedIn);
         if (!r.error) pendingMachine = null;
-        else aiPending = false;
         return r;
     });
-    // Step 1 changed after a sign-in: this computer's invitation is dropped, the page goes the other way
+    // Step 2 changed after a sign-in: this computer's invitation is dropped, the page goes the other way
     ipcMain.handle('machine-drop', (e) => {
         if (fromSetup(e)) pendingMachine = null;
+    });
+    // A backend runs here already: this window only signs in at the relay of the invitation, as a device, without a
+    // backend of its own; the web app's sign-in (password, QR code) takes over
+    ipcMain.handle('window-only', (e) => {
+        if (!fromSetup(e) || !pendingMachine) return { error: 'not allowed' };
+        let url = '';
+        try { url = normalizeAddress(new URL(pendingMachine.link).origin); } catch { /* not an address */ }
+        if (!url) return { error: t('invalidAddress') };
+        config.url = url;
+        config.mode = 'relay';
+        pendingMachine = null;
+        signedInWith = '';
+        saveConfig();
+        createMenu();
+        void stopBackend();
+        loadWebApp();
+        return { url };
     });
     ipcMain.handle('save-address', (e, input, password) => {
         if (!fromSetup(e)) return { error: 'not allowed' };
@@ -1550,7 +1666,7 @@ if (!app.requestSingleInstanceLock() || quitRequest) {
         createMenu();
         // The bots of "on this computer" stop with the switch; their data stays in the profile
         void stopBackend();
-        // With a password the web app signs in out of sight and the setup page goes on to step 2; without, it asks
+        // With a password the web app signs in out of sight and the setup page goes on to step 3; without, it asks
         if (!pendingPassword) {
             loadWebApp();
             return { url };
@@ -1562,7 +1678,7 @@ if (!app.requestSingleInstanceLock() || quitRequest) {
         void relayPage(url).then((page) => signInAway(page, since), () => signInAway(appLink(originOf(url)), since));
         return { url, signingIn: true };
     });
-    ipcMain.handle('choose-local', (e, folders) => {
+    ipcMain.handle('choose-local', (e, folders, repos) => {
         if (!fromSetup(e)) return { error: 'not allowed' };
         endSignIn();
         // The folders chosen on the setup page go into the profile's .env before the backend starts
@@ -1570,68 +1686,62 @@ if (!app.requestSingleInstanceLock() || quitRequest) {
             const checked = checkRoots(folders);
             if (checked.error) return { error: checked.error };
             writeRoots(checked.roots);
+            writeSetupBots(repos, profileRoots());
             // "Change setup" with the backend running already: it reads the folders by a restart
             if (backend) void backend.restartWhenIdle();
         }
         config.mode = 'local';
         saveConfig();
         createMenu();
-        // Again from an open step 3 (other folders): a sign-in under way there ends, step 3 opens anew
         if (aiLogin) aiLogin.stop();
         aiLogin = null;
-        aiPending = true;
         loadWebApp();
         return {};
     });
-    // Step 3: the sign-in to an AI provider for the backend on this computer (local/tools/ai-setup.mjs)
-    // The machine settings only after the backend wrote its own on its first start, which would replace them otherwise
-    const aiWrite = async (command, input = '') => {
-        if (backend) await backend.settled();
-        return aiSetup(command, { input }).done;
-    };
-    ipcMain.handle('ai-status', (e) => (fromSetup(e) && aiPending ? aiSetup('status').done : { ok: false }));
+    // Step 4: the Git repos in the folders of step 3 (or the default folder while none is chosen)
+    ipcMain.handle('find-repos', (e, folders) => {
+        if (!fromSetup(e)) return [];
+        const list = Array.isArray(folders) && folders.length ? folders.filter((f) => typeof f === 'string') : [DEFAULT_ROOT()];
+        return findRepos(list);
+    });
+    // Step 1: connect a coding engine for the backend on this computer (local/tools/ai-setup.mjs). Signing in needs no
+    // backend; what it switches on waits for one (engineChoice, applyEngine)
+    ipcMain.handle('ai-status', (e) => (fromSetup(e) ? aiSetup('status').done : { ok: false }));
     // Claude with the subscription in the browser, Codex and Copilot with a device code (link and code on the page)
     ipcMain.handle('ai-login', (e, engine) => {
-        if (!fromSetup(e) || !aiPending || !['claude', 'codex', 'copilot'].includes(engine)) return;
+        if (!fromSetup(e) || !['claude', 'codex', 'copilot'].includes(engine)) return;
         if (aiLogin) aiLogin.stop();
+        engineChoice = null;
         const sender = e.sender;
         const run = aiSetup(engine === 'claude' ? 'claude' : `device ${engine}`, { onLine: (r) => { if (!sender.isDestroyed()) sender.send('ai-state', r); } });
         aiLogin = run;
-        void run.done.then(async (r) => {
+        void run.done.then((r) => {
             if (aiLogin !== run) return;
             aiLogin = null;
-            if (r.state === 'done') {
-                const on = await aiWrite(`on ${engine}`);
-                if (on.ok) void finishAi(true);
-                else if (!sender.isDestroyed()) sender.send('ai-state', { state: 'failed', message: on.message || on.error || '' });
-            } else if (!sender.isDestroyed()) sender.send('ai-state', r.state === 'failed' ? r : { state: 'failed', message: r.message || '' });
+            if (r.state === 'done') engineChoice = { engine };
+            else if (!sender.isDestroyed()) sender.send('ai-state', r.state === 'failed' ? r : { state: 'failed', message: r.message || '' });
         });
     });
+    // The API key is only checked here; it is saved with the backend's settings once that runs
     ipcMain.handle('ai-key', async (e, key) => {
-        if (!fromSetup(e) || !aiPending) return { error: 'not allowed' };
+        if (!fromSetup(e)) return { error: 'not allowed' };
         if (typeof key !== 'string' || !key.trim() || key.length > 500) return { error: t('aiKeyEmpty') };
-        const r = await aiWrite('key', key.trim());
+        const r = await aiSetup('check', { input: key.trim() }).done;
         if (!r.ok) return { error: r.error === 'invalid' || r.error === 'forbidden' ? t(r.error === 'invalid' ? 'aiKeyInvalid' : 'aiKeyForbidden') : r.message || r.error || 'error' };
-        void finishAi(true);
+        engineChoice = { engine: 'claude', key: key.trim() };
         return {};
     });
-    ipcMain.handle('ai-try', async (e) => {
-        if (!fromSetup(e) || !aiPending) return { error: 'not allowed' };
-        const r = await aiWrite('on opencode');
-        if (!r.ok) return { error: r.message || r.error || 'error' };
-        void finishAi(true);
+    ipcMain.handle('ai-try', (e) => {
+        if (!fromSetup(e)) return { error: 'not allowed' };
+        engineChoice = { engine: 'opencode' };
         return {};
     });
-    // Step 1 changed while step 3 was open: a sign-in under way ends, nothing goes on to the app from here
+    // Another provider chosen in step 1: a sign-in under way ends, nothing chosen stays
     ipcMain.handle('ai-cancel', (e) => {
         if (!fromSetup(e)) return;
         if (aiLogin) aiLogin.stop();
         aiLogin = null;
-        aiPending = false;
-    });
-    // An engine was ready already (signed in on this computer before): on to the web app without a step 3
-    ipcMain.handle('ai-skip', (e) => {
-        if (fromSetup(e)) void finishAi(false);
+        engineChoice = null;
     });
     // The one field of the setup page takes every link someone sends: a setup link, an invitation into an account (a
     // pairing link: this window signs in at that relay, as with its address and a password) or a machine's invitation
@@ -1645,7 +1755,7 @@ if (!app.requestSingleInstanceLock() || quitRequest) {
             config.url = normalizeAddress(new URL(pairing).origin);
             config.mode = 'relay';
             pendingMachine = null;
-            // The key of the invitation: the backend this computer gets in the second step reads with the same one
+            // The key of the invitation: the backend this computer gets in the third step reads with the same one
             const key = new URLSearchParams(new URL(pairing).hash.slice(1)).get('e2e');
             if (key && /^[\w-]{43}$/.test(key)) machineKeys.set(new URL(pairing).origin, key);
             saveConfig();
@@ -1659,7 +1769,7 @@ if (!app.requestSingleInstanceLock() || quitRequest) {
             void relayPage(pairing).then((page) => signInAway(page, since), () => signInAway(appLinkFromPairing(pairing), since));
             return { signingIn: true };
         }
-        // A machine's invitation or a setup link: the second step asks for the folders, then joins
+        // A machine's invitation or a setup link: the third step asks for the folders, then joins
         const machine = machineLinkOf(link);
         if (machine) {
             signedInWith = 'invite';
@@ -1711,13 +1821,13 @@ if (!app.requestSingleInstanceLock() || quitRequest) {
         writeRoots(checked.roots);
         return { state: config.mode === 'local' && backend ? await backend.restartWhenIdle() : 'saved' };
     });
-    ipcMain.handle('info', (e) => (!fromSetup(e) ? {} : { step: pendingMachine ? 'machine' : '', mode: config.mode || '', url: config.url || '', roots: profileRoots(), home: os.homedir(), defaultRoot: DEFAULT_ROOT(), envRoots: process.env.ALLOWED_ROOTS || '', version: app.getVersion(), platform: process.platform, language: language(), texts: TEXTS[language()] }));
+    ipcMain.handle('info', (e) => (!fromSetup(e) ? {} : { step: pendingMachine ? 'machine' : '', engine: engineChoice?.engine || '', engineKey: Boolean(engineChoice?.key), mode: config.mode || '', url: config.url || '', roots: profileRoots(), home: os.homedir(), defaultRoot: DEFAULT_ROOT(), envRoots: process.env.ALLOWED_ROOTS || '', version: app.getVersion(), platform: process.platform, language: language(), texts: TEXTS[language()] }));
 
     // A click on the Dock icon brings the hidden window back (macOS only)
     app.on('activate', show);
     app.on('before-quit', () => {
         quitting = true;
-        // A sign-in of step 3 still running (a CLI waiting for the browser) and the hidden sign-in end with the app
+        // A sign-in of step 1 still running (a CLI waiting for the browser) and the hidden sign-in end with the app
         if (aiLogin) aiLogin.stop();
         aiLogin = null;
         endSignIn();

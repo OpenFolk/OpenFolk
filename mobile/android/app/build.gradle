@@ -43,6 +43,8 @@ android {
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             if (keystoreFile) signingConfig signingConfigs.release
+            // Ship native symbol tables in the AAB so Play can symbolicate native crashes.
+            ndk { debugSymbolLevel 'SYMBOL_TABLE' }
         }
     }
 }

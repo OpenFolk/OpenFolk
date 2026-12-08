@@ -9,7 +9,7 @@ const KEY = 'openfolk-settings-side';
 /** The settings at least this wide take the column beside them; narrower it would squeeze the fields. */
 const ROOM_PX = 900;
 /** The headings of the settings that have an explanation, by their text's key (settingsSide.about.<key>). */
-const EXPLAINED = new Set(['ai.title', 'settings.appearance', 'keys.title', 'settings.bots', 'settings.registration', 'settings.machines',
+const EXPLAINED = new Set(['ai.title', 'tabs.missions', 'settings.appearance', 'keys.title', 'settings.bots', 'settings.registration', 'settings.machines',
     'push.title', 'devices.title', 'usage.title', 'hosting.title', 'vault.title', 'accounts.title', 'about.title', 'privacy.title']);
 
 const $ = (id) => /** @type {HTMLElement} */ (document.getElementById(id));

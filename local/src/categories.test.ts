@@ -97,5 +97,29 @@ bots.saveCategory({ id: 'kunden', name: 'Kunden neu', stay: false });
 check('stay: taken back', !bots.loadCategories().find((c) => c.id === 'kunden')?.stay);
 check('frame: category_save with stay', checkClientFrame({ type: 'category_save', category: { id: 'kunden', name: 'K', stay: true } }).ok);
 
+// The folder's lead (team map): a bot id, kept by a rename, '' takes it away, an unknown bot is refused
+bots.saveCategory({ id: 'kunden', name: 'Kunden neu', lead: anna.id });
+check('lead: stored', bots.loadCategories().find((c) => c.id === 'kunden')?.lead === anna.id);
+bots.saveCategory({ id: 'kunden', name: 'Kunden' });
+check('lead: kept by a rename', bots.loadCategories().find((c) => c.id === 'kunden')?.lead === anna.id);
+check('lead: an unknown bot is refused, the old one stays', throws(() => bots.saveCategory({ id: 'kunden', name: 'Kunden', lead: 'nope' }))
+    && bots.loadCategories().find((c) => c.id === 'kunden')?.lead === anna.id);
+bots.saveCategory({ id: 'kunden', name: 'Kunden', lead: '' });
+check('lead: "" takes it away', bots.loadCategories().find((c) => c.id === 'kunden')?.lead === undefined);
+check('frame: category_save with lead', checkClientFrame({ type: 'category_save', category: { id: 'kunden', name: 'K', lead: 'anna' } }).ok
+    && checkClientFrame({ type: 'category_save', category: { id: 'kunden', name: 'K', lead: '' } }).ok);
+
+// The lead of all bots: a shared setting, '' removes it
+const settings = await import('./settings.ts');
+check('settings: lead stored', settings.saveSettings({ lead: anna.id }).lead === anna.id && settings.loadSettings().lead === anna.id);
+check('settings: lead kept by another field', settings.saveSettings({ explain: true }).lead === anna.id);
+const T2 = '2099-01-01T00:00:00.000Z';
+settings.saveSettings({ lead: anna.id });
+check('settings: newer settings of a backend before the lead keep it', settings.mergeSettings({ language: 'en', updatedAt: T2 }) && settings.loadSettings().lead === anna.id);
+check('settings: "" removes the lead', !settings.saveSettings({ lead: '' }).lead);
+check('settings: a removal is no missing field, it syncs', settings.mergeSettings({ language: 'en', lead: anna.id, updatedAt: '2099-01-02T00:00:00.000Z' }) && settings.loadSettings().lead === anna.id
+    && settings.mergeSettings({ language: 'en', lead: '', updatedAt: '2099-01-03T00:00:00.000Z' }) && !settings.loadSettings().lead);
+check('frame: settings_save with lead', checkClientFrame({ type: 'settings_save', settings: { lead: 'anna' } }).ok);
+
 fs.rmSync(dir, { recursive: true, force: true });
 if (failures) process.exit(1);

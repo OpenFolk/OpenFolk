@@ -44,6 +44,7 @@
     #ai-way label a { color: var(--accent); margin-left: 6px; }
     #ai-way .hint:empty { display: none; }
     #ai-way .ai-off { display: none !important; }
+    #ai-state.done { font-weight: 600; color: var(--text); }
     #ai-code { display: flex; flex-direction: column; gap: 6px; align-items: center; }
     #ai-code a { color: var(--accent); }
     #ai-code code { font-size: 20px; letter-spacing: 2px; padding: 6px 12px; border-radius: 8px; background: var(--field); border: 1px solid var(--border); user-select: all; }
@@ -55,25 +56,104 @@
     #qr-code svg { display: block; width: 100%; height: auto; }
     small { display: block; color: var(--muted); text-align: center; font-size: 12.5px; }
     [hidden] { display: none !important; }
+    /* The "i" beside each step title: opens a short explanation right below it, no pop-up */
+    .step-head { display: flex; align-items: center; justify-content: center; gap: 8px; }
+    button.help-btn { flex: none; width: 24px; height: 24px; padding: 0; border-radius: 50%; background: transparent; border: 1px solid var(--muted); color: var(--muted); font: 600 13px/1 Georgia, serif; font-style: italic; }
+    button.help-btn[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
+    .help-text { padding: 10px 12px; border-radius: 10px; background: var(--field); color: var(--text); font-size: 13px; white-space: pre-line; }
+    /* One line under the chosen option: what it means */
+    .option-hint { font-size: 13px; margin-top: -4px; }
+    .option-hint:empty { display: none; }
+    .option-hint.done { font-weight: 600; }
+    /* Steps 2 and 3 follow once step 1 connected a coding engine */
+    #steps { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--border); padding-top: 18px; margin-top: 4px; }
+    #steps[hidden] { display: none; }
+    /* Step 4: one line per repo, the box first */
+    #repos-way { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+    #repos-way[hidden] { display: none; }
+    #repos { display: flex; flex-direction: column; gap: 2px; max-height: 260px; overflow-y: auto; }
+    label.repo { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--text); cursor: pointer; padding: 4px 2px; }
+    label.repo input { width: 18px; height: 18px; margin: 0; padding: 0; flex: none; accent-color: var(--accent); }
+    label.repo .repo-path { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    label.repo-all { font-weight: 600; }
+    /* The fork, the very first choice: two large buttons, the chosen one marked */
+    #fork { display: flex; flex-direction: column; gap: 10px; }
+    button.fork { display: flex; flex-direction: column; gap: 3px; padding: 14px 16px; text-align: left; background: var(--field); color: var(--text); border: 2px solid var(--border); }
+    button.fork strong { font-size: 16px; }
+    button.fork span { font-size: 13px; font-weight: 400; color: var(--muted); }
+    button.fork.on { border-color: var(--accent); }
 </style>
 </head>
 <body>
 <main>
     <img src="build/icon.png" alt="">
     <h1>OpenFolk</h1>
-    <p class="tagline" data-i18n="setupTagline">Your coding agents, as colleagues in a chat.</p>
+    <p class="tagline" data-i18n="setupTagline">Your AI colleagues in a chat: they write, research and build for you.</p>
     <p id="starting" class="intro" hidden data-i18n="setupStarting">OpenFolk is starting …</p>
     <p class="error" id="failed" hidden></p>
     <div id="choice">
-        <!-- A small wizard: the setup method first, then only its fields -->
-        <h2 id="method-title" class="step-title" data-i18n="setupStepTitle">Step 1: setup method</h2>
-        <select id="method">
-            <option value="" disabled selected data-i18n="setupMethod">Choose a setup method</option>
-            <option value="invite" data-i18n="setupMethodInvite">Invitation link</option>
-            <option value="password" data-i18n="setupMethodPassword">URL and password</option>
-            <option value="qr" data-i18n="setupMethodQr">QR code</option>
-            <option value="local" data-i18n="setupMethodLocal">Without setup</option>
-        </select>
+        <!-- Step 1, always first (wish of the user, 2026-12-06): connect a coding engine for the bots of this computer
+             (main.js ai-*, local/tools/ai-setup.mjs). What it switches on is set once the backend runs. -->
+        <section id="ai-way">
+            <div class="step-head">
+                <h2 class="step-title" data-i18n="setupAiTitle">Step 1: connect a coding engine</h2>
+                <button type="button" class="help-btn" aria-controls="help-ai" aria-expanded="false">i</button>
+            </div>
+            <p class="help-text" id="help-ai" hidden data-i18n="setupHelpAi"></p>
+            <!-- One provider: the choice first, then only its button or field (data-ai, setup.js) -->
+            <select id="ai-provider">
+                <option value="" disabled data-i18n="setupAiChoose">Choose a provider</option>
+                <option value="claude" selected data-i18n="setupAiClaude">Claude (subscription)</option>
+                <option value="claude-key" data-i18n="setupAiClaudeKey">Claude (API key)</option>
+                <option value="codex" data-i18n="setupAiCodex">Codex (ChatGPT account)</option>
+                <option value="copilot" data-i18n="setupAiCopilot">GitHub Copilot</option>
+                <option value="free" data-i18n="setupAiFree">No provider (free models)</option>
+            </select>
+            <p class="hint option-hint" id="ai-hint"></p>
+            <button type="button" id="ai-login" data-ai="claude codex copilot">Sign in</button>
+            <p class="hint" id="ai-state"></p>
+            <div id="ai-code" data-ai="codex copilot" hidden><p class="hint" id="ai-code-text"></p><code id="ai-code-value"></code></div>
+            <p class="error" id="ai-error" data-ai="claude codex copilot"></p>
+            <form id="ai-key-form" data-ai="claude-key">
+                <label for="ai-key"><span data-i18n="setupAiKeyLabel">Anthropic API key</span>
+                    <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noreferrer" data-i18n="setupAiKeyLink">Create an API key</a></label>
+                <input id="ai-key" type="password" autocomplete="off" spellcheck="false">
+                <p class="error" id="ai-key-error"></p>
+                <button type="submit" data-i18n="setupAiKeySave">Save</button>
+            </form>
+            <button type="button" id="ai-try" data-ai="free" data-i18n="setupAiTry">Start for free</button>
+            <p class="error" id="ai-try-error" data-ai="free"></p>
+        </section>
+        <div id="steps" hidden>
+        <!-- Step 2, the fork (wish of the user, 2026-12-06): set OpenFolk up anew, or bring an OpenFolk that exists to
+             this computer; step 3 follows from it -->
+        <div class="step-head">
+            <h2 id="method-title" class="step-title" data-i18n="setupStepTitle">Step 2: what would you like to do?</h2>
+            <button type="button" class="help-btn" aria-controls="help-method" aria-expanded="false">i</button>
+        </div>
+        <p class="help-text" id="help-method" hidden data-i18n="setupHelpMethod"></p>
+        <div id="fork">
+            <button type="button" class="fork" id="fork-new" aria-pressed="false">
+                <strong data-i18n="setupForkNew">Set up OpenFolk anew</strong>
+                <span data-i18n="setupForkNewHint">You are starting out: bots and chat run on this computer.</span>
+            </button>
+            <button type="button" class="fork" id="fork-join" aria-pressed="false">
+                <strong data-i18n="setupForkJoin">Bring OpenFolk to this computer</strong>
+                <span data-i18n="setupForkJoinHint">You use OpenFolk already, or you were sent an invitation.</span>
+            </button>
+        </div>
+        <!-- "Bring it here": how; "local" is the way of "set up anew" and not offered in the list -->
+        <div id="join-how" data-for="join">
+            <label for="method" data-i18n="setupJoinHow">How do you get in?</label>
+            <select id="method">
+                <option value="" disabled selected data-i18n="setupMethod">Choose how</option>
+                <option value="local" hidden data-i18n="setupMethodLocal">Set up anew</option>
+                <option value="invite" data-i18n="setupMethodInvite">Invitation link</option>
+                <option value="qr" data-i18n="setupMethodQr">QR code from the phone</option>
+                <option value="password" data-i18n="setupMethodPassword">Own relay server</option>
+            </select>
+            <p class="hint option-hint" id="method-hint"></p>
+        </div>
         <!-- Any link someone sent: an invitation into an account, a setup link, a machine's invitation (main.js decides) -->
         <form id="join-form" data-for="invite">
             <label for="join" data-i18n="setupInviteLabel">Invitation link</label>
@@ -89,7 +169,7 @@
         </div>
         <!-- The relay's address, for the password and for the QR code (there only while none is known or it failed) -->
         <form id="form" data-for="password qr-url">
-            <label for="url" data-i18n="setupLabel">URL</label>
+            <label for="url" data-i18n="setupLabel">Address</label>
             <input id="url" type="text" autocomplete="url" spellcheck="false">
             <!-- Handed to the web app once (main.js take-password), which signs in with it -->
             <label for="password" data-i18n="setupPassword" data-for="password">Password</label>
@@ -106,45 +186,40 @@
             <p class="hint" id="qr-hint"></p>
             <button type="button" class="secondary" id="qr-cancel" data-i18n="setupQrCancel">Cancel</button>
         </div>
-        <!-- The second step, "Set up this computer": the folders, then the backend starts here. Right away for "Without
-             setup" (backend and relay on this computer), after a sign-in for the relay signed in at (?step=machine) -->
+        <!-- Step 3 of "set up anew" (backend and relay on this computer), or after a sign-in for the relay signed in at
+             (?step=machine): the folders, then the backend starts here -->
         <section id="local-way" data-for="local">
-            <h2 id="machine-title" class="step-title" data-i18n="setupMachineTitle">Step 2: set up this computer</h2>
+            <div class="step-head">
+                <h2 id="machine-title" class="step-title" data-i18n="setupMachineTitle">Step 3: folders for the bots</h2>
+                <button type="button" class="help-btn" aria-controls="help-machine" aria-expanded="false">i</button>
+            </div>
+            <!-- Filled by setup.js: the text names the default folder -->
+            <p class="help-text" id="help-machine" hidden></p>
             <div class="folders-setup">
                 <h2 data-i18n="foldersSetupSummary">Folders the bots may work in (optional)</h2>
+                <p class="hint" data-i18n="setupMachineHint">Not sure? Leave it as it is: each bot then gets a folder of its own.</p>
                 <div id="setup-folders"></div>
+            </div>
+            <!-- A backend of a working copy runs here already (main.js otherBackendHere, ?other=1): the window alone first -->
+            <div id="other-backend" hidden>
+                <p class="warn" data-i18n="setupOtherBackend">A backend runs on this computer already.</p>
+                <button type="button" id="window-only" data-i18n="setupWindowOnly">Use as window only</button>
+            </div>
+            <!-- Step 4, only when the folders hold Git repos (main.js find-repos): a bot for each one ticked, made by the
+                 backend at its start (local/src/setup-bots.ts) -->
+            <div id="repos-way" hidden>
+                <div class="step-head">
+                    <h2 class="step-title" data-i18n="setupReposTitle">Step 4: bots for your projects</h2>
+                </div>
+                <p class="hint" data-i18n="setupReposHint">Your folders hold Git repos.</p>
+                <label class="repo repo-all"><input type="checkbox" id="repos-all" checked> <span data-i18n="setupReposAll">All</span></label>
+                <div id="repos"></div>
             </div>
             <p class="error" id="machine-error"></p>
             <button type="button" id="local" data-i18n="setupLocal">Set up this computer</button>
         </section>
+        </div>
     </div>
-    <!-- The third step, right below step 2 once "Set up this computer" worked, while the backend starts: the sign-in to
-         an AI provider for it (main.js ai-*, local/tools/ai-setup.mjs). Goes on by itself when an engine is ready. -->
-    <section id="ai-way" hidden>
-        <h2 class="step-title" data-i18n="setupAiTitle">Step 3: sign in to an AI provider</h2>
-        <!-- One provider: the choice first, then only its button or field (data-ai, setup.js) -->
-        <select id="ai-provider">
-            <option value="" disabled selected data-i18n="setupAiChoose">Choose a provider</option>
-            <option value="claude" data-i18n="setupAiClaude">Claude (subscription)</option>
-            <option value="claude-key" data-i18n="setupAiClaudeKey">Claude (API key)</option>
-            <option value="codex" data-i18n="setupAiCodex">Codex (ChatGPT account)</option>
-            <option value="copilot" data-i18n="setupAiCopilot">GitHub Copilot</option>
-            <option value="free" data-i18n="setupAiFree">No provider (free models)</option>
-        </select>
-        <button type="button" id="ai-login" data-ai="claude codex copilot">Sign in</button>
-        <p class="hint" id="ai-state" data-ai="claude codex copilot"></p>
-        <div id="ai-code" data-ai="codex copilot" hidden><p class="hint" id="ai-code-text"></p><code id="ai-code-value"></code></div>
-        <p class="error" id="ai-error" data-ai="claude codex copilot"></p>
-        <form id="ai-key-form" data-ai="claude-key">
-            <label for="ai-key"><span data-i18n="setupAiKeyLabel">Anthropic API key</span>
-                <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noreferrer" data-i18n="setupAiKeyLink">Create an API key</a></label>
-            <input id="ai-key" type="password" autocomplete="off" spellcheck="false">
-            <p class="error" id="ai-key-error"></p>
-            <button type="submit" data-i18n="setupAiKeySave">Save</button>
-        </form>
-        <button type="button" id="ai-try" data-ai="free" data-i18n="setupAiTry">Start for free</button>
-        <p class="error" id="ai-try-error" data-ai="free"></p>
-    </section>
     <!-- An invitation into an account or the address with a password: the app signs in out of sight, step 2 follows -->
     <p id="signing-in" class="intro" hidden data-i18n="setupSigningIn">Signing in …</p>
     <small id="info"></small>

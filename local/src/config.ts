@@ -72,8 +72,25 @@ export function envVar(name: string, legacy?: string): string | undefined {
 
 export { machineName };
 
+/**
+ * A machine that joined a relay (RELAY_URL and AGENT_TOKEN) before the join wrote its name: the name from the host name
+ * goes into the .env now, while it still is the one the token is bound to. A Mac changes its host name with the network
+ * it is in, and the relay then refused every sign-in. True when it wrote it.
+ */
+export function pinMachineName(env: NodeJS.ProcessEnv = process.env, file = envFile): boolean {
+    if (env.MACHINE_NAME?.trim() || env.RECHNER?.trim() || !env.RELAY_URL?.trim() || !env.AGENT_TOKEN?.trim()) return false;
+    try {
+        setEnvValue('MACHINE_NAME', config.machine, file);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
 /** Port of the relay embedded in this backend (no RELAY_URL). */
 const embeddedPort = Number(process.env.RELAY_PORT) || 8787;
+/** The relay embedded in this backend, as `config.relay` names it. */
+export const embeddedRelay = () => ({ mode: 'embedded' as const, url: `ws://127.0.0.1:${embeddedPort}/ws/agent`, port: embeddedPort });
 
 export const config = {
     dataDir: process.env.DATA_DIR ?? path.join(projectRoot, 'local', 'data'),
@@ -91,6 +108,6 @@ export const config = {
      */
     relay: (process.env.RELAY_URL?.trim()
         ? { mode: 'remote', url: process.env.RELAY_URL.trim(), port: 0 }
-        : { mode: 'embedded', url: `ws://127.0.0.1:${embeddedPort}/ws/agent`, port: embeddedPort }) as { mode: 'remote' | 'embedded'; url: string; port: number },
+        : embeddedRelay()) as { mode: 'remote' | 'embedded'; url: string; port: number },
     get relayUrl(): string { return this.relay.url; },
 };

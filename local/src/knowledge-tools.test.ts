@@ -47,8 +47,8 @@ check('same name updates and keeps the type', r.text.startsWith('Updated') && k.
 
 r = await tool(sa, 'remember_fact').run({ name: 'deploy', description: 'Deploy', text: 'Via the git server.', scope: 'folder' });
 check('remember in the folder', r.text.includes(annaFolder), r);
-check('folder fact lies in the working folder, with an index', fs.readFileSync(path.join(repo, '.openfolk', 'knowledge', 'deploy.md'), 'utf8').includes('\ndescription: Deploy\n')
-    && fs.readFileSync(path.join(repo, '.openfolk', 'knowledge', 'INDEX.md'), 'utf8').includes('- [deploy](deploy.md) (note): Deploy'));
+check('folder fact lies in the working folder, with an index', fs.readFileSync(path.join(repo, 'knowledge', 'deploy.md'), 'utf8').includes('\ndescription: Deploy\n')
+    && fs.readFileSync(path.join(repo, 'knowledge', 'INDEX.md'), 'utf8').includes('- [deploy](deploy.md) (note): Deploy'));
 check('not in the data folder', !fs.existsSync(path.join(process.env.DATA_DIR!, 'accounts', 'main', 'knowledge', 'folder')));
 r = await tool(session(bert), 'read_knowledge').run({ name: 'deploy' });
 check('Bert (same folder) reads it', r.text.includes('Via the git server.') && !r.error, r);
@@ -71,7 +71,7 @@ check('remember_note creates unique names', r.text === 'Remembered as the-user-l
 
 r = await tool(sa, 'forget_fact').run({ name: 'deploy' });
 check('forget finds the scope itself', r.text.includes('folder/') && !k.readFact({ scope: 'folder', key: k.folderKey(anna.folder) }, 'deploy'), r);
-check('forgetting the last folder fact removes the index', !fs.existsSync(path.join(repo, '.openfolk', 'knowledge', 'INDEX.md')));
+check('forgetting the last folder fact removes the index', !fs.existsSync(path.join(repo, 'knowledge', 'INDEX.md')));
 r = await tool(sa, 'forget_fact').run({ name: 'deploy' });
 check('forget again: error', !!r.error, r);
 
@@ -94,6 +94,44 @@ check('app: foreign scope rejected', err2?.type === 'error' && err2.message.incl
 reloaded.length = 0;
 m.handle({ type: 'knowledge_delete', botId: 'carl', location: { scope: 'group', key: 'team' }, name: 'standup' }, 'c1');
 check('app: deleting in the group reloads only members', !k.readFact({ scope: 'group', key: 'team' }, 'standup') && reloaded.sort().join() === 'anna,carl', reloaded);
+
+// Links between facts: [[name]] in the text, the facts naming one, renaming carries them along
+const kv = await import('./knowledge-view.ts');
+const own = { scope: 'bot' as const, key: 'anna' };
+const annaDir = { scope: 'folder' as const, key: k.folderKey(anna.folder) };
+await tool(sa, 'remember_fact').run({ name: 'ship', description: 'Shipping', text: 'Via the git server.', scope: 'folder' });
+r = await tool(sa, 'remember_fact').run({ name: 'release', description: 'Release', text: 'After [[ship]], with [[tea]] and [[nowhere]]; `[[example]]` is code.' });
+check('remember names a link without a fact', r.text.startsWith('Remembered: release') && r.text.includes('[[nowhere]]') && !r.text.includes('[[ship]]') && !r.text.includes('example'), r);
+r = await tool(sa, 'read_knowledge').run({ name: 'ship' });
+check('read names the facts that mention it', r.text.includes('Mentioned in: release'), r);
+r = await tool(sa, 'read_knowledge').run({ name: 'release' });
+check('a fact nobody mentions has no such line', !r.text.includes('Mentioned in'), r);
+const view = kv.knowledgeView(anna);
+check('the view carries links and backlinks', view[0].facts.find((f) => f.name === 'release')?.links?.length === 3
+    && view[1].facts.find((f) => f.name === 'ship')?.backlinks?.[0]?.name === 'release', view[0].facts.find((f) => f.name === 'release'));
+// Use: reading a fact by name counts, the index does not; renaming keeps it, deleting drops it
+const use = await import('./knowledge-use.ts');
+const usedBefore = use.useOf(own, 'tea')?.count ?? 0;
+await tool(sa, 'read_knowledge').run({ name: 'tea' });
+await tool(sa, 'read_knowledge').run({});
+check('reading a fact counts, the index does not', use.useOf(own, 'tea')?.count === usedBefore + 1, use.useOf(own, 'tea'));
+check('with bot and chat', use.useOf(own, 'tea')?.recent[0].botId === 'anna' && use.useOf(own, 'tea')?.recent[0].chatId === 'anna');
+check('the view carries the use', kv.knowledgeView(anna)[0].facts.find((f) => f.name === 'tea')?.use?.count === usedBefore + 1);
+await tool(sa, 'remember_fact').run({ name: 'unread', description: 'Unread', text: 'Nobody reads this.' });
+check('a fact never read has none', kv.knowledgeView(anna)[0].facts.find((f) => f.name === 'unread')?.use === undefined);
+check('the stored file has no derived fields', !fs.readFileSync(path.join(process.env.DATA_DIR!, 'accounts', 'main', 'knowledge', 'bot', 'anna', 'release.md'), 'utf8').includes('backlinks'));
+m.handle({ type: 'bot_info', botId: 'anna' }, 'c1');
+const shown = sent.findLast((f) => f.type === 'bot_info');
+check('the bot info carries the links', shown?.type === 'bot_info' && shown.info.knowledge[0].facts.some((f) => f.name === 'release' && f.links?.length === 3), shown?.type);
+reloaded.length = 0;
+m.handle({ type: 'knowledge_save', botId: 'anna', location: annaDir, oldName: 'ship', fact: { name: 'shipping', description: 'Shipping', type: 'note', text: 'Via the git server.' } }, 'c1');
+check('renaming a fact carries the links to it along', k.readFact(own, 'release')?.text === 'After [[shipping]], with [[tea]] and [[nowhere]]; `[[example]]` is code.', k.readFact(own, 'release')?.text);
+check('and reloads the sessions that see the changed facts', reloaded.includes('anna'), reloaded);
+check('renaming keeps the count', (use.useOf(annaDir, 'shipping')?.count ?? 0) === 1 && use.useOf(annaDir, 'ship') === undefined, use.allUse());
+m.handle({ type: 'knowledge_delete', botId: 'anna', location: annaDir, name: 'shipping' }, 'c1');
+check('deleting in the app drops it', use.useOf(annaDir, 'shipping') === undefined);
+await tool(sa, 'forget_fact').run({ name: 'tea' });
+check('forgetting drops it', use.useOf(own, 'tea') === undefined);
 
 // Language setting: saved, sent as settings to all browsers, sessions reloaded
 reloaded.length = 0;

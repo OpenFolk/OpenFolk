@@ -13,7 +13,7 @@ export const MIN_BACKEND_PROTOCOL = 0;
 export const el = {
     app: $('app'), login: $('login'), loginForm: /** @type {HTMLFormElement} */ ($('login-form')), loginToken: /** @type {HTMLInputElement} */ ($('login-token')), loginRelay: /** @type {HTMLInputElement} */ ($('login-relay')), loginError: $('login-error'),
     loginTotp: /** @type {HTMLInputElement} */ ($('login-totp')), loginTotpField: $('login-totp-field'), loginName: /** @type {HTMLInputElement} */ ($('login-name')), loginIntro: $('login-intro'),
-    aboutList: $('about-list'), aboutUpdate: $('about-update'), settingsPrivacy: $('settings-privacy'), privacyCount: $('privacy-count'), releaseNotes: $('release-notes'), brandVersion: $('brand-version'), settingsDevices: $('settings-devices'), deviceList: $('device-list'), e2eStatus: $('e2e-status'), relayClaimBox: $('relay-claim-box'),
+    aboutList: $('about-list'), aboutUpdate: $('about-update'), settingsPrivacy: $('settings-privacy'), privacyCount: $('privacy-count'), releaseNotes: $('release-notes'), brandVersion: $('brand-version'), settingsDevices: $('settings-devices'), deviceList: $('device-list'), e2eStatus: $('e2e-status'), relayClaimBox: $('relay-claim-box'), relayOrderBox: $('relay-order-box'), relayLeaveBox: $('relay-leave-box'),
     loginAccount: /** @type {HTMLInputElement} */ ($('login-account')), loginOtherAccount: $('login-other-account'), loginCancel: /** @type {HTMLButtonElement} */ ($('login-cancel')),
     brand: $('brand'), brandAccount: $('brand-account'), accountMenu: $('account-menu'), planMeter: /** @type {HTMLButtonElement} */ ($('plan-meter')),
     loginChoose: $('login-choose'), loginAccounts: $('login-accounts'),
@@ -43,8 +43,8 @@ export const el = {
     settingsAiAsleep: $('settings-ai-asleep'), aiList: $('settings-ai-list'), aiAddRow: $('settings-ai-add-row'), aiAdd: /** @type {HTMLButtonElement} */ ($('settings-ai-add')),
     aiForm: $('settings-ai-form'), aiProvider: /** @type {HTMLSelectElement} */ ($('settings-ai-provider')), aiKey: /** @type {HTMLInputElement} */ ($('settings-ai-key')),
     aiSave: /** @type {HTMLButtonElement} */ ($('settings-ai-save')), aiCancel: /** @type {HTMLButtonElement} */ ($('settings-ai-cancel')),
-    tabBots: $('tab-bots'), tabBotsBadge: $('tab-bots-badge'), tabNotices: $('tab-notices'), tabNoticeBadge: $('tab-notices-badge'),
-    todos: $('todos'), todosTitle: $('todos-title'), todoList: $('todo-list'), noticesPage: $('notices-page'),
+    tabBots: $('tab-bots'), tabBotsBadge: $('tab-bots-badge'), tabTasks: $('tab-tasks'), tabTasksBadge: $('tab-tasks-badge'),
+    todos: $('todos'), todosTitle: $('todos-title'), todoList: $('todo-list'), tasksPage: $('tasks-page'), tasksTools: $('tasks-tools'), tasksBody: $('tasks-body'), statusNotices: $('status-notices'),
     noticeTodoHead: $('notice-todo-head'), noticeTodoList: $('notice-todo-list'), noticeList: $('notice-list'), noticeAllRead: /** @type {HTMLButtonElement} */ ($('notice-all-read')), noticeReadToggle: $('notice-read-toggle'), noticeReadList: $('notice-read-list'), usageBlock: $('settings-usage'), usageList: $('settings-usage-list'), vaultBlock: $('settings-vault'), vaultAsleep: $('settings-vault-asleep'), vaultList: $('settings-vault-list'), vaultAdd: /** @type {HTMLButtonElement} */ ($('settings-vault-add')),
     vaultForm: $('settings-vault-form'), vaultTitle: /** @type {HTMLInputElement} */ ($('settings-vault-title')), vaultUrl: /** @type {HTMLInputElement} */ ($('settings-vault-url')),
     vaultFields: $('settings-vault-fields'), vaultFieldAdd: /** @type {HTMLButtonElement} */ ($('settings-vault-field-add')), vaultNote: /** @type {HTMLInputElement} */ ($('settings-vault-note')),
@@ -54,8 +54,8 @@ export const el = {
     vaultFolderVars: $('vault-folder-vars'), vaultFolderName: /** @type {HTMLInputElement} */ ($('vault-folder-name')), vaultFolderValue: /** @type {HTMLInputElement} */ ($('vault-folder-value')),
     vaultFolderSecret: /** @type {HTMLInputElement} */ ($('vault-folder-secret')), vaultFolderError: $('vault-folder-error'), vaultFolderAdd: /** @type {HTMLButtonElement} */ ($('vault-folder-add')),
     settingsAvatarModel: /** @type {HTMLSelectElement} */ ($('settings-avatar-model')), settingsVoiceLanguage: /** @type {HTMLSelectElement} */ ($('settings-voice-language')), settingsSpeechTerms: /** @type {HTMLTextAreaElement} */ ($('settings-speech-terms')),
-    settingsBotApproval: /** @type {HTMLSelectElement} */ ($('settings-bot-approval')), settingsRegistrationFields: $('settings-registration-fields'),
-    settingsPushPreview: /** @type {HTMLSelectElement} */ ($('settings-push-preview')), settingsReadAloud: /** @type {HTMLSelectElement} */ ($('settings-read-aloud')), settingsTalkMode: /** @type {HTMLSelectElement} */ ($('settings-talk-mode')), settingsGitPull: /** @type {HTMLInputElement} */ ($('settings-git-pull')), settingsCatalog: /** @type {HTMLInputElement} */ ($('settings-catalog')), settingsExplain: /** @type {HTMLInputElement} */ ($('settings-explain')),
+    settingsBotApproval: /** @type {HTMLSelectElement} */ ($('settings-bot-approval')), settingsLead: /** @type {HTMLSelectElement} */ ($('settings-lead')),settingsRegistrationFields: $('settings-registration-fields'),
+    settingsPushPreview: /** @type {HTMLSelectElement} */ ($('settings-push-preview')), settingsReadAloud: /** @type {HTMLSelectElement} */ ($('settings-read-aloud')), settingsTalkMode: /** @type {HTMLSelectElement} */ ($('settings-talk-mode')), settingsGitPull: /** @type {HTMLInputElement} */ ($('settings-git-pull')), settingsGitHook: $('settings-git-hook'), settingsTasksAutoTick: /** @type {HTMLInputElement} */ ($('settings-tasks-auto-tick')), settingsCatalog: /** @type {HTMLInputElement} */ ($('settings-catalog')), settingsExplain: /** @type {HTMLInputElement} */ ($('settings-explain')),
     keyDialog: $('key-dialog'), keyForm: /** @type {HTMLFormElement} */ ($('key-form')), keyInput: /** @type {HTMLInputElement} */ ($('key-input')), keyText: $('key-text'), keyError: $('key-error'),
     settingsDialog: $('settings-dialog'), settingsDialogTitle: $('settings-dialog-title'), settingsDialogBody: $('settings-dialog-body'), settingsDialogActions: $('settings-dialog-actions'),
     textDialog: $('text-dialog'), textForm: /** @type {HTMLFormElement} */ ($('text-form')), textInput: /** @type {HTMLInputElement} */ ($('text-input')),
@@ -74,7 +74,7 @@ export const el = {
     editorAvatarAi: /** @type {HTMLButtonElement} */ ($('editor-avatar-ai')), avatarPicker: $('avatar-picker'), avatarGrid: $('avatar-grid'), avatarError: $('avatar-error'), avatarGenerate: /** @type {HTMLButtonElement} */ ($('avatar-generate')), editorNameSuggest: /** @type {HTMLButtonElement} */ ($('editor-name-suggest')), editorNameSuggestions: $('editor-name-suggestions'),
     editorRoleSuggest: /** @type {HTMLButtonElement} */ ($('editor-role-suggest')),
     editorName: /** @type {HTMLInputElement} */ ($('editor-name')), editorArea: /** @type {HTMLInputElement} */ ($('editor-area')), editorRole: /** @type {HTMLInputElement} */ ($('editor-role')), editorFolder: /** @type {HTMLInputElement} */ ($('editor-folder')), editorRepo: /** @type {HTMLInputElement} */ ($('editor-repo')), editorRepoHint: $('editor-repo-hint'),editorModel: /** @type {HTMLSelectElement} */ ($('editor-model')),
-    editorModelCustom: /** @type {HTMLInputElement} */ ($('editor-model-custom')), editorApproval: /** @type {HTMLSelectElement} */ ($('editor-approval')), editorTone: /** @type {HTMLTextAreaElement} */ ($('editor-tone')), editorVoice: /** @type {HTMLSelectElement} */ ($('editor-voice')), editorTalkFast: /** @type {HTMLInputElement} */ ($('editor-talk-fast')), editorVoiceChoice: $('editor-voice-choice'), editorVoiceWhere: $('editor-voice-where'),
+    editorModelCustom: /** @type {HTMLInputElement} */ ($('editor-model-custom')), editorApproval: /** @type {HTMLSelectElement} */ ($('editor-approval')), editorTone: /** @type {HTMLTextAreaElement} */ ($('editor-tone')), editorVoice: /** @type {HTMLSelectElement} */ ($('editor-voice')), editorTalkFast: /** @type {HTMLInputElement} */ ($('editor-talk-fast')), editorWebsite: /** @type {HTMLInputElement} */ ($('editor-website')), editorVoiceChoice: $('editor-voice-choice'), editorVoiceWhere: $('editor-voice-where'),
     editorVoiceName: /** @type {HTMLSelectElement} */ ($('editor-voice-name')), editorVoiceListen: /** @type {HTMLButtonElement} */ ($('editor-voice-listen')), editorVoiceHint: $('editor-voice-hint'), editorCategory: /** @type {HTMLSelectElement} */ ($('editor-category')),
     editorContact: /** @type {HTMLSelectElement} */ ($('editor-contact')), editorContactBlock: $('editor-contact-block'),
     editorCanMessage: /** @type {HTMLSelectElement} */ ($('editor-can-message')), editorCanMessageBots: $('editor-can-message-bots'), editorAllowedTools: $('editor-allowed-tools'), editorError: $('editor-error'),
@@ -84,16 +84,23 @@ export const el = {
     gEditor: $('group-editor'), gForm: /** @type {HTMLFormElement} */ ($('group-form')), gTitle: $('group-title'), gAvatar: $('group-avatar'), gImage: /** @type {HTMLInputElement} */ ($('group-image')),
     gName: /** @type {HTMLInputElement} */ ($('group-name')), gCategory: /** @type {HTMLSelectElement} */ ($('group-category')), gMembers: $('group-members'), gError: $('group-error'),
     info: $('info'), infoAvatar: $('info-avatar'), infoName: $('info-name'), infoArea: $('info-area'), infoRole: $('info-role'), infoFacts: $('info-facts'),
-    infoRoutines: $('info-routines'), infoRoutineNew: /** @type {HTMLButtonElement} */ ($('info-routine-new')), infoKnowledgeTabs: $('info-knowledge-tabs'),
-    infoKnowledgeHint: $('info-knowledge-hint'), infoKnowledge: $('info-knowledge'), infoKnowledgeNew: /** @type {HTMLButtonElement} */ ($('info-knowledge-new')),
+    infoRoutines: $('info-routines'), infoRoutineNew: /** @type {HTMLButtonElement} */ ($('info-routine-new')), infoHookNew: /** @type {HTMLButtonElement} */ ($('info-hook-new')),
+    knowledge: $('knowledge'), knowledgeTabs: $('knowledge-tabs'), knowledgeHint: $('knowledge-hint'), knowledgeList: $('knowledge-list'), knowledgeTypes: $('knowledge-types'),
+    knowledgeSearch: /** @type {HTMLInputElement} */ ($('knowledge-search')), knowledgeSort: /** @type {HTMLSelectElement} */ ($('knowledge-sort')), knowledgeSortBox: $('knowledge-sort-box'),
     infoSwitches: $('info-switches'), infoActions: $('info-actions'), infoDanger: $('info-danger'),
     gActions: $('group-actions'),
-    infoSkills: $('info-skills'), infoClaude: $('info-claude'), infoEdit: $('info-edit'), infoSettingsTitle: $('info-settings-title'),
+    infoSkills: $('info-skills'), infoClaude: $('info-claude'), infoRulesBlock: $('info-rules-block'), infoRules: $('info-rules'),infoEdit: $('info-edit'), infoSettingsTitle: $('info-settings-title'),
     changes: $('changes'), changesList: $('changes-list'),
     terminal: $('terminal'), terminalOut: $('terminal-out'), terminalSaved: $('terminal-saved'), terminalCwd: $('terminal-cwd'),
     terminalForm: /** @type {HTMLFormElement} */ ($('terminal-form')), terminalInput: /** @type {HTMLInputElement} */ ($('terminal-input')),
     terminalRun: /** @type {HTMLButtonElement} */ ($('terminal-run')), terminalStop: /** @type {HTMLButtonElement} */ ($('terminal-stop')),
     terminalSave: /** @type {HTMLButtonElement} */ ($('terminal-save')), terminalClear: /** @type {HTMLButtonElement} */ ($('terminal-clear')),
+    browser: $('browser'), browserBar: /** @type {HTMLFormElement} */ ($('browser-bar')), browserUrl: /** @type {HTMLInputElement} */ ($('browser-url')),
+    browserBack: /** @type {HTMLButtonElement} */ ($('browser-back')), browserForward: /** @type {HTMLButtonElement} */ ($('browser-forward')),
+    browserReload: /** @type {HTMLButtonElement} */ ($('browser-reload')), browserHome: /** @type {HTMLButtonElement} */ ($('browser-home')), browserTabs: $('browser-tabs'), browserStage: $('browser-stage'),
+    browserNote: $('browser-note'), browserReconnect: /** @type {HTMLButtonElement} */ ($('browser-reconnect')), browserPic: /** @type {HTMLImageElement} */ ($('browser-pic')),
+    browserType: /** @type {HTMLFormElement} */ ($('browser-type')), browserText: /** @type {HTMLInputElement} */ ($('browser-text')),
+    browserFit: /** @type {HTMLButtonElement} */ ($('browser-fit')), browserDisconnect: /** @type {HTMLButtonElement} */ ($('browser-disconnect')),
     explain: $('explain'), explainList: $('explain-list'), explainPanel: $('explain-panel'),
     chats: $('chats'), chatsList: $('chats-list'), chatsSearch: /** @type {HTMLInputElement} */ ($('chats-search')),
     files: $('files'), filesPanel: $('files-panel'), filesFolder: $('files-folder'),
@@ -106,12 +113,15 @@ export const el = {
     rEditor: $('routine-editor'), rForm: /** @type {HTMLFormElement} */ ($('routine-form')), rTitle: $('routine-title'), rName: /** @type {HTMLInputElement} */ ($('routine-name')), rKind: /** @type {HTMLSelectElement} */ ($('routine-kind')),
     rTimeField: $('routine-time-field'), rTime: /** @type {HTMLInputElement} */ ($('routine-time')), rDayField: $('routine-day-field'), rDay: /** @type {HTMLSelectElement} */ ($('routine-day')),
     rCronField: $('routine-cron-field'), rCron: /** @type {HTMLInputElement} */ ($('routine-cron')), rPrompt: /** @type {HTMLTextAreaElement} */ ($('routine-prompt')), rEnabled: /** @type {HTMLInputElement} */ ($('routine-enabled')), rWake: /** @type {HTMLInputElement} */ ($('routine-wake')),
-    rModelField: $('routine-model-field'), rModel: /** @type {HTMLSelectElement} */ ($('routine-model')),
+    rHook: /** @type {HTMLInputElement} */ ($('routine-hook')), rHookBox: $('routine-hook-box'), rHookAddress: $('routine-hook-address'),
+    rHookPayload: /** @type {HTMLInputElement} */ ($('routine-hook-payload')), rHookSigned: /** @type {HTMLInputElement} */ ($('routine-hook-signed')), rHookSignedField: $('routine-hook-signed-field'),
+    rModelField: $('routine-model-field'), rModel: /** @type {HTMLSelectElement} */ ($('routine-model')), rCheck: /** @type {HTMLInputElement} */ ($('routine-check')),
     rError: $('routine-error'), rDelete: /** @type {HTMLButtonElement} */ ($('routine-delete')),
     kEditor: $('knowledge-editor'), kForm: /** @type {HTMLFormElement} */ ($('knowledge-form')), kTitle: $('knowledge-title'), kLocation: $('knowledge-location'), kName: /** @type {HTMLInputElement} */ ($('knowledge-name')),
     kType: /** @type {HTMLSelectElement} */ ($('knowledge-type')), kDescription: /** @type {HTMLInputElement} */ ($('knowledge-description')), kText: /** @type {HTMLTextAreaElement} */ ($('knowledge-text')), kError: $('knowledge-error'), kDelete: /** @type {HTMLButtonElement} */ ($('knowledge-delete')),
-    machines: $('machines'), machinesNone: $('machines-none'), usageNone: $('usage-none'), machinesPage: $('machines-page'),
-    missionsPage: $('missions-page'), missionsTabs: $('missions-tabs'), tabMissionsBadge: $('tab-missions-badge'),
+    kLinks: $('knowledge-links'), kLinksList: $('knowledge-links-list'), kBacklinks: $('knowledge-backlinks'), kBacklinksList: $('knowledge-backlinks-list'), kUse: $('knowledge-use'), kUseBody: $('knowledge-use-body'),
+    machines: $('machines'), machinesNone: $('machines-none'), usageNone: $('usage-none'), usageRefresh: $('usage-refresh'), usageStand: $('usage-stand'), usageRefreshBtn: /** @type {HTMLButtonElement} */ ($('usage-refresh-btn')), machinesPage: $('machines-page'),
+    missionsPage: $('missions-page'), teamPage: $('team-page'), teamViewport: $('team-viewport'), teamSizer: $('team-sizer'), teamCanvas: $('team-canvas'), teamJobsSpan: $('team-jobs-span'), settingsMissionsOpen: $('settings-missions-open'), settingsMissionsSum: $('settings-missions-sum'), settingsMissionsBadge: $('settings-missions-badge'), missionsTabs: $('missions-tabs'), statusTabs: $('status-tabs'), tabMissionsBadge: $('tab-missions-badge'),
     tabBar: $('tab-bar'), tabStatus: /** @type {HTMLElement} */ ($('tab-bar').querySelector('[data-tab=machines]')), tabStatusBadge: $('tab-status-badge'), statusRepos: $('status-repos'), machinesSignin: $('machines-signin'), machinesRelay: $('machines-relay'),
     gitPage: $('git-page'), gitPageContent: $('git-page-content'), gitBack: /** @type {HTMLButtonElement} */ ($('git-back')), gitTitle: $('git-title'), gitSub: $('git-sub'),
     report: $('report'), reportForm: /** @type {HTMLFormElement} */ ($('report-form')), reportQuote: $('report-quote'), reportReason: /** @type {HTMLSelectElement} */ ($('report-reason')),
@@ -158,7 +168,7 @@ export const startParams = (() => {
 export const state = {
     ws: null, signedIn: false, agentOnline: false,
     pairToken: startParams.get('pair') || '',  // one-time token of a pairing link, used instead of the password once
-    account: null,           // { id, name, admin } of the signed-in account, from the relay; null for a relay without accounts
+    account: null,           // { id, name, admin, setupBy?, avatar? } of the signed-in account, from the relay; null for a relay without accounts
     stashedDevice: '',       // while adding an account: the current account's key, not used for signing in meanwhile
     online: [],              // machines that are awake (backends at the relay)
     onlineKnown: false,      // "online" is reliable only after the relay's machine list (per connection)
@@ -213,7 +223,7 @@ export const state = {
     editorBot: null, editorAvatar: '', editorRemote: '', // origin of the edited bot's folder, offered for cloning
     openNewBot: null,        // { known: bot ids before the save, until } of a bot just created: its chat opens once it is listed
     groupEditorGroup: null, groupAvatarData: '',
-    infoBot: null, infoChat: null, changesBot: null, terminalBot: null, explainChat: null, chatsBot: null, routineEdit: null,
+    infoBot: null, infoChat: null, changesBot: null, terminalBot: null, browserBot: null, knowledgeBot: null, explainChat: null, chatsBot: null, routineEdit: null,
     retryDelay: 1000,
     lastReceived: 0,         // time of the last frame from the relay (sign of life of the connection)
     catchUp: false,          // after signing in: fetch history and previews again as soon as machines are there
@@ -329,9 +339,13 @@ export const E2E_SLOT = 'e2e' + relayScope;
 export const TOKEN_KEY = 'openfolk-token' + relayScope;
 export const DEVICE_KEY = 'openfolk-device' + relayScope;
 export const THEME_KEY = 'openfolk-theme';
+/** The span of the team map's job lines on this device: '0' off, '7' or '30' days. */
+export const TEAM_JOBS_KEY = 'openfolk-team-jobs';
 export const SIDEBAR_WIDTH_KEY = 'openfolk-sidebar-width';
 /** The width of the docked column next to the chat, dragged in the desktop apps. */
 export const SIDE_WIDTH_KEY = 'openfolk-side-width';
+/** Kind and order chosen in the tab "Knowledge" of the chat menu (knowledge.js). */
+export const KNOWLEDGE_KEY = 'openfolk-knowledge';
 /** Color of the own messages (a name of the palette in chat.css); missing = the default. */
 export const BUBBLE_KEY = 'openfolk-bubble';
 export const BUBBLE_DEFAULT = 'green';
@@ -444,6 +458,17 @@ export function control(ev, selector) {
     return hit && hit.parentElement && hit.parentElement.closest('.content') ? null : hit;
 }
 
+/**
+ * Machines in the order the user dragged them into in the settings (shared setting machineOrder, wish of the user,
+ * 2026-12-06), for every list of machines; those not in it follow by name. A new array.
+ * @param {Iterable<string>} hosts @returns {string[]}
+ */
+export function sortMachines(hosts) {
+    const order = state.settings?.machineOrder || [];
+    const at = (h) => { const i = order.indexOf(h.toLowerCase()); return i < 0 ? Infinity : i; };
+    return [...hosts].sort((a, b) => (at(a) - at(b)) || (a < b ? -1 : a > b ? 1 : 0));
+}
+
 export function node(tag, cls, text) {
     const n = document.createElement(tag);
     if (cls) n.className = cls;
@@ -453,8 +478,12 @@ export function node(tag, cls, text) {
 
 let toastTimer = 0;
 
-/** A short message at the bottom of the window, gone after a moment (`ms`); a new one replaces it. */
-export function toast(text, ms = 2500) {
+/**
+ * A short message at the bottom of the window, gone after a moment (`ms`); a new one replaces it. `action` adds a
+ * button (e.g. "Undo"); a click on it runs it and closes the message.
+ * @param {string} text @param {number} [ms] @param {{ label: string, run: () => void }} [action]
+ */
+export function toast(text, ms = 2500, action) {
     let box = $('toast');
     if (!box) {
         box = node('div', 'toast');
@@ -463,6 +492,18 @@ export function toast(text, ms = 2500) {
         document.body.appendChild(box);
     }
     box.textContent = text;
+    box.classList.toggle('with-action', !!action);
+    if (action) {
+        const k = node('button', 'toast-action', action.label);
+        k.type = 'button';
+        k.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            clearTimeout(toastTimer);
+            box.hidden = true;
+            action.run();
+        });
+        box.appendChild(k);
+    }
     box.hidden = false;
     clearTimeout(toastTimer);
     toastTimer = window.setTimeout(() => { if (box) box.hidden = true; }, ms);

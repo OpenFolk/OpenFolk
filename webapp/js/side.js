@@ -13,20 +13,24 @@ import { closeFiles, filesOpenFor, openFiles } from './files.js';
 import { closeTodos, openTodos } from './todos.js';
 import { closeExplain, explainOpenFor, hasExplain, openExplain } from './explain.js';
 import { closeTerminal, openTerminal, terminalAllowed, terminalOpenFor } from './terminal.js';
+import { browserAllowed, browserOpenFor, closeBrowser, openBrowser } from './browser-view.js';
 import { chatsOpenFor, closeChats, openChats } from './chats.js';
+import { closeKnowledge, knowledgeOpenFor, openKnowledge } from './knowledge.js';
 import { closeDialog } from './menus.js';
 import { closeVaultSide, mayManageVault, openVaultSide, vaultSideOpenFor } from './vault.js';
 import { conversationsOf } from './connection.js';
 import { isUnread } from './chat-features.js';
 
-/** @typedef {'chats' | 'info' | 'files' | 'vault' | 'todos' | 'changes' | 'terminal' | 'explain'} SideView */
+/** @typedef {'chats' | 'info' | 'files' | 'vault' | 'todos' | 'knowledge' | 'changes' | 'terminal' | 'browser' | 'explain'} SideView */
 
 /** @type {SideView[]} */
 /** In the order of the icons in the chat's head; the bot's page last (wish of the user, 2026-11-29), the terminal after
     the open changes (wish of the user, 2026-11-30; it has no icon in the head, only its tab). The bot's chats first
     (wish of the user, 2026-11-30), only a tab as well: the tabs above the chat lead to the open ones. The vault of the
-    folder after its files (wish of the user, 2026-11-30), a tab only and for those who manage the vault. */
-const VIEWS = ['chats', 'files', 'vault', 'todos', 'changes', 'terminal', 'explain', 'info'];
+    folder after its files (wish of the user, 2026-11-30), a tab only and for those who manage the vault. The bot's
+    browser after the terminal (wish of the user, 2026-12-05), a tab only, for the same people. The bot's knowledge after
+    the tasks (wish of the user, 2026-12-08), a tab only. */
+const VIEWS = ['chats', 'files', 'vault', 'todos', 'knowledge', 'changes', 'terminal', 'browser', 'explain', 'info'];
 
 /** @returns {{ view: SideView, pinned: boolean, folded: boolean }} */
 function load() {
@@ -67,7 +71,7 @@ function viewsOf(chatId) {
     const phone = window.innerWidth <= NARROW_PX;
     const own = /** @type {SideView[]} */ (isGroup(chatId) ? ['todos', 'explain'] : bot(chatId) ? VIEWS : ['explain']);
     return own.filter((v) => (v !== 'explain' || (hasExplain(chatId) && !phone))
-        && (v !== 'terminal' || terminalAllowed()) && (v !== 'vault' || mayManageVault()));
+        && (v !== 'terminal' || terminalAllowed()) && (v !== 'browser' || browserAllowed()) && (v !== 'vault' || mayManageVault()));
 }
 
 /** Which of the three shows this chat's part right now, or null. @returns {SideView | null} */
@@ -78,8 +82,10 @@ function shownFor(chatId) {
     if (filesOpenFor(chatId)) return 'files';
     if (vaultSideOpenFor(chatId)) return 'vault';
     if (!el.todos.hidden && el.todos.dataset.scope === chatId) return 'todos';
+    if (knowledgeOpenFor(chatId)) return 'knowledge';
     if (b && !el.changes.hidden && state.changesBot === b.id) return 'changes';
     if (terminalOpenFor(chatId)) return 'terminal';
+    if (browserOpenFor(chatId)) return 'browser';
     if (explainOpenFor(chatId)) return 'explain';
     return null;
 }
@@ -90,8 +96,10 @@ function show(view, chatId) {
     else if (view === 'chats') openChats(chatId);
     else if (view === 'files') openFiles(chatId);
     else if (view === 'vault') openVaultSide(chatId);
+    else if (view === 'knowledge') openKnowledge(chatId);
     else if (view === 'changes') openBotChanges(chatId);
     else if (view === 'terminal') openTerminal(chatId);
+    else if (view === 'browser') openBrowser(chatId);
     else if (view === 'explain') openExplain(chatId);
     else openTodos(chatId);
 }
@@ -103,8 +111,10 @@ const PANELS = {
     files: { node: () => el.files, close: () => closeFiles() },
     vault: { node: () => el.vaultSide, close: () => closeVaultSide() },
     todos: { node: () => el.todos, close: () => closeTodos() },
+    knowledge: { node: () => el.knowledge, close: () => closeKnowledge() },
     changes: { node: () => el.changes, close: () => closeChanges() },
     terminal: { node: () => el.terminal, close: () => closeTerminal() },
+    browser: { node: () => el.browser, close: () => closeBrowser() },
     explain: { node: () => el.explain, close: () => closeExplain() },
 };
 

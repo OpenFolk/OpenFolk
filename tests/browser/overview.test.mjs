@@ -30,6 +30,18 @@ export default async function ({ start, check }) {
     await p.click('[data-tab=machines]');
     await h.wait(100);
     check('tab "Status": all machines, tab marked', (await rows()) === 2 && (await p.getAttribute('[data-tab=machines]', 'aria-current')) === 'page', await rows());
+    // tabs at the top like the settings (2026-12-04): one per block shown, a tap scrolls to it and marks it
+    const tabs = () => p.evaluate(() => { const n = document.getElementById('status-tabs'); return n.hidden ? null : [...n.children].map((b) => b.textContent + (b.classList.contains('on') ? '*' : '')); });
+    const shown = await tabs();
+    check('status: tabs for the blocks, the first marked while unscrolled', shown?.join('|') === 'Alerts*|Machines|Quota|Open changes', shown);
+    await p.locator('#status-tabs .conv-tab', { hasText: 'Quota' }).click();
+    await h.wait(150);
+    check('… a tap on "Quota" marks it', (await tabs())?.includes('Quota*'), await tabs());
+    await p.click('[data-tab=bots]');
+    await h.wait(100);
+    check('… gone with the page', (await tabs()) === null);
+    await p.click('[data-tab=machines]');
+    await h.wait(100);
     await p.click('[data-tab=bots]');
     await h.wait(100);
     check('tab "Bots": page closed, list marked', (await rows()) === 0 && (await p.getAttribute('[data-tab=bots]', 'aria-current')) === 'page');

@@ -10,7 +10,7 @@ import { closeSideExcept, setPanelFoot } from './side.js';
 import { chatStatus, backgroundOf } from './list.js';
 import { isUnread } from './chat-features.js';
 import { archivedOf } from './connection.js';
-import { creatingChat, openChat, orderedChats, startConversation } from './chat.js';
+import { openChat, orderedChats, startConversation } from './chat.js';
 import { ICONS, archiveConversation, deleteConversation } from './menus.js';
 import { machineSessionRows, previewToggle, rowActions, takeOverButton } from './vscode.js';
 
@@ -181,9 +181,9 @@ function renderChats() {
     // an icon and a short label like the buttons at the bottom of the other panels (wish of the user, 2026-11-30)
     const add = /** @type {HTMLButtonElement} */ (node('button', 'btn'));
     add.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
-    add.appendChild(node('span', '', creatingChat(b) ? t('conversation.creating') : t('conversation.new')));
+    add.appendChild(node('span', '', t('conversation.new')));
     add.type = 'button';
-    add.disabled = !responsibleMachine(b) || creatingChat(b);
+    add.disabled = !responsibleMachine(b);
     add.title = t('conversation.explain');
     add.addEventListener('click', () => startConversation(b));
     setPanelFoot(el.chats, [add]);

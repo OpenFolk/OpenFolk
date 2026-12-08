@@ -3,19 +3,21 @@ import { locale, t, tn } from './i18n.js';
 import { LIST_SORT_KEY, LIST_UNREAD_KEY, el, node, state, closest, storage, toast } from './core.js';
 import { cachedSubscription } from './list-cache.js';
 import { CHAT_DRAG, activePane, paneFor, panes } from './panes.js';
-import { bot, clockTime, conversationTitle, fillAvatar, group, isConversation, isGroup, isPerson, modelOf, modelsOfChat, openApprovals, person, responsibleMachine, send, senderName, shortFolder, upper } from './e2e.js';
+import { askHistory, bot, clockTime, conversationTitle, fillAvatar, group, isConversation, isGroup, isPerson, modelOf, modelsOfChat, openApprovals, person, responsibleMachine, send, senderName, shortFolder, upper } from './e2e.js';
 import { allChats, baseChats, categoryOf, collapsed, conversationsOf, isFavorite, isMuted, moveCategory, setCategory, sortedCategories, toggleAllConversations, toggleCollapsed, toggleConversations, toggleFavorite } from './connection.js';
 import { loadingBar, openChat, readToggle, renderConversationTabs, swipeBack } from './chat.js';
-import { isUnread, renderReadDots, toggleUnread } from './chat-features.js';
-import { draftOf } from './queue.js';
+import { isUnread, markAllRead, renderReadDots, toggleUnread } from './chat-features.js';
+import { draftOf, draftSince } from './queue.js';
 
 /** @typedef {import('./panes.js').Pane} Pane */
-import { ICONS, archiveConversation, gitCountLabel, gitCountOf, openGitPage, chatMenuAction, contextFigures, contextFull, deleteCategory, toggleCategoryStay, fillChatMenu, menuButton, modelDisplay, renameCategory, withoutVersion } from './menus.js';
-import { setBadge } from './platform.js';
-import { openBotChanges, openInfo, openRoutineEditor } from './editors.js';
+import { ICONS, archiveConversation, gitCountLabel, gitCountOf, openGitPage, chatMenuAction, contextFigures, contextFull, contextShare, deleteCategory, percent, toggleCategoryStay, fillChatMenu, menuButton, modelDisplay, renameCategory, withoutVersion } from './menus.js';
+import { desktopMachine, setBadge } from './platform.js';
+import { openBotChanges, openEditor, openInfo, openRoutineEditor } from './editors.js';
 import { RECENT_DAYS, renderPaletteResult } from './palette.js';
 import { renderStartSetup, setupCard } from './welcome.js';
 import { openOtherChat, otherLabel, otherRows, otherUnreadCount } from './others.js';
+import { refreshBoard } from './board.js';
+import { pickLead, refreshTeamMap } from './team-map.js';
 
 // ================================================================ Sidebar
 
@@ -43,10 +45,13 @@ function queueBadge(meta, chatId) {
     meta.appendChild(m);
 }
 
-/** A red mark while the context is above 80 % of the model's window, so one sees it before opening the chat. */
+/**
+ * The context's share in red while it is above 80 % of the model's window, so one sees it before opening the chat; a
+ * figure, not a dot: next to the dot of something unread two dots were confusing (wish of the user, 2026-12-06).
+ */
 function contextBadge(meta, chatId) {
     if (!contextFull(chatId)) return;
-    const m = node('i', 'context-full');
+    const m = node('span', 'context-full', percent(contextShare(chatId) ?? 0));
     m.title = t('list.contextFull', { figures: contextFigures(chatId) });
     m.setAttribute('aria-label', m.title);
     meta.appendChild(m);
@@ -94,9 +99,22 @@ export function latest(chatId) {
     return [chatId, ...(b ? conversationsOf(b) : [])].reduce((ts, c) => ((state.lastTs[c] || '') > ts ? state.lastTs[c] : ts), '');
 }
 
-/** Chats by newest message, those without a message at the end in their previous order. */
+/** Time of the newest action in one chat: its newest message or a draft begun since (ISO). */
+function ownActiveAt(c) {
+    const msg = state.lastTs[c] || '';
+    const draft = draftSince(c);
+    return msg > draft ? msg : draft;
+}
+
+/** The same for a chat's place in the list; for a bot its conversations count too. */
+function activeAt(chatId) {
+    const b = isGroup(chatId) || isConversation(chatId) ? null : bot(chatId);
+    return [chatId, ...(b ? conversationsOf(b) : [])].reduce((ts, c) => (ownActiveAt(c) > ts ? ownActiveAt(c) : ts), '');
+}
+
+/** Chats by newest action (activeAt), those without one at the end in their previous order. */
 function byTime(ids) {
-    return ids.map((id, i) => ({ id, i, ts: latest(id) })).sort((x, y) => y.ts.localeCompare(x.ts) || x.i - y.i).map((x) => x.id);
+    return ids.map((id, i) => ({ id, i, ts: activeAt(id) })).sort((x, y) => y.ts.localeCompare(x.ts) || x.i - y.i).map((x) => x.id);
 }
 
 /** Time of the last message at the top right: today the time, yesterday "Yesterday", within the week the day, else the date. */
@@ -172,6 +190,8 @@ function keptByFilter(id, other, single = false) {
 }
 
 export function renderChatList() {
+    // whatever changes the list (a chat's state, the bots) may move a card of the tab "Tasks"; drawn in the next frame
+    refreshBoard();
     if (listTap.active) {
         listTap.pending = true;
         return;
@@ -199,7 +219,9 @@ export function renderChatList() {
         // bots are still on their way, a note would flash up before the chats.
         const note = !state.onlineKnown || (state.online.length && !state.botsKnown) || (!state.online.length && machineMayCome()) ? listLoading()
             : state.account && state.account.id !== 'main' && !state.online.length ? noMachineStart()
-                : state.people.length && state.account && state.account.id !== 'main' ? peopleStart() : null;
+                : state.people.length && state.account && state.account.id !== 'main' ? peopleStart()
+                    // The owner with a machine ready (no sign-in step left) and no bot yet: the way to the first one
+                    : state.online.length && !card && (!state.account || state.account.id === 'main') ? firstBotStart() : null;
         if (note) el.chatList.appendChild(note);
         for (const r of foreign.sort((x, y) => x.section - y.section || y.ts.localeCompare(x.ts))) el.chatList.appendChild(foreignRow(r));
         el.chatList.appendChild(el.listNew);
@@ -226,7 +248,7 @@ export function renderChatList() {
         return k >= 0 ? 3 + k : REST;
     };
     const sorted = [
-        ...ids.map((id, i) => ({ id, i, s: section(id), ts: latest(id), foreign: null })),
+        ...ids.map((id, i) => ({ id, i, s: section(id), ts: activeAt(id), foreign: null })),
         // others.js counts unread 0 and running 1, the list the other way round
         ...foreign.map((r, i) => ({ id: r.id, i: ids.length + i, s: r.section >= 2 ? REST : 1 - r.section, ts: r.ts, foreign: r })),
     ].sort((x, y) => x.s - y.s || y.ts.localeCompare(x.ts) || x.i - y.i);
@@ -242,7 +264,7 @@ export function renderChatList() {
         // one list without headings, every chat on its own (a bot's further chats too), the newest action first
         const flat = sorted.flatMap((x) => {
             const b = x.foreign || isGroup(x.id) ? null : bot(x.id);
-            return [x.id, ...(b ? conversationsOf(b) : [])].map((id, k) => ({ id, i: x.i + k / 1000, foreign: x.foreign, ts: x.foreign ? x.ts : state.lastTs[id] || '' }));
+            return [x.id, ...(b ? conversationsOf(b) : [])].map((id, k) => ({ id, i: x.i + k / 1000, foreign: x.foreign, ts: x.foreign ? x.ts : ownActiveAt(id) }));
         });
         for (const x of flat.sort((x, y) => y.ts.localeCompare(x.ts) || x.i - y.i)) {
             if (!keptByFilter(x.id, x.foreign, true)) continue;
@@ -300,10 +322,22 @@ function finishList() {
     const person = /** @type {HTMLElement | null} */ (el.newBar.querySelector('[data-new="person"]'));
     if (person) person.hidden = !state.people.length;
     renderFoldButton();
-    unreadBadge(allChats().filter(isUnread).length + otherUnreadCount());
+    const unread = allChats().filter(isUnread);
+    // below everything: one tap reads every own chat with something unread (wish of the user, 2026-12-05)
+    if (unread.length) {
+        const li = node('li', 'list-read-all');
+        const k = node('button', 'link-button', t('list.markAllRead'));
+        /** @type {HTMLButtonElement} */ (k).type = 'button';
+        k.addEventListener('click', () => markAllRead(allChats()));
+        li.appendChild(k);
+        el.chatList.appendChild(li);
+    }
+    unreadBadge(unread.length + otherUnreadCount());
     // the tabs above an open bot chat show the same running and unread dots
     for (const p of panes) if (p.chatId) renderConversationTabs(p);
     renderReadDots();
+    // the team map shows the same bots and their state
+    refreshTeamMap();
 }
 
 /**
@@ -374,7 +408,9 @@ function chatRow(id, flat = false) {
         icons.appendChild(button);
     }
     li.append(av, info, meta);
-    openOnClick(li, id);
+    // Folded: a tap goes where something waits in a hidden chat (an approval, a finished chat not read yet) instead of
+    // the quiet main chat (wish of the user, 2026-12-04); otherwise, and unfolded, to the main chat
+    openOnClick(li, id, () => (subs.length && collapsed.has(id) ? attentionChat([id, ...subs]) : id));
     return { li, subs, closed };
 }
 
@@ -459,7 +495,31 @@ function listLoading() {
  */
 function noMachineStart() {
     const box = node('li', 'welcome');
-    box.append(node('h2', '', t('account.noMachineTitle')), node('p', 'welcome-intro', t('account.noMachineText')));
+    // An account set up with a setup link runs on its own computer only, not on the inviter's (wish of the user,
+    // 2026-12-04): the note speaks of that computer, and the desktop app shown as a mere window offers to become it
+    const own = Boolean(state.account?.setupBy);
+    box.append(node('h2', '', t(own ? 'account.ownMachineTitle' : 'account.noMachineTitle')), node('p', 'welcome-intro', t(own ? 'account.ownMachineText' : 'account.noMachineText')));
+    if (own && desktopMachine) {
+        box.appendChild(node('p', 'welcome-intro', t('account.ownMachineHere')));
+        const k = node('button', 'btn primary', t('account.setUpThisComputer'));
+        k.type = 'button';
+        k.addEventListener('click', () => { k.disabled = true; send({ type: 'machine_own' }); });
+        box.appendChild(k);
+    }
+    return box;
+}
+
+/**
+ * The first start after the setup: no bot yet. Says what a bot is in plain words (for people who never coded) and opens
+ * the editor for a new bot, which then sets itself up in its chat by asking what it should help with.
+ */
+function firstBotStart() {
+    const box = node('li', 'welcome first-bot');
+    box.append(node('h2', '', t('list.firstBotTitle')), node('p', 'welcome-intro', t('list.firstBotText')));
+    const k = node('button', 'btn primary', t('list.firstBotButton'));
+    k.type = 'button';
+    k.addEventListener('click', () => openEditor(null));
+    box.appendChild(k);
     return box;
 }
 
@@ -487,7 +547,9 @@ function personRow(id) {
     const info = node('div', 'info');
     const name = node('div', 'name', who.name);
     name.appendChild(node('small', '', ' · ' + t('people.badge')));
-    info.append(name, node('div', 'last', state.last[id] || t('people.noMessages')));
+    const last = node('div', 'last', state.last[id] || t('people.noMessages'));
+    showDraft(last, id);
+    info.append(name, last);
     const meta = node('div', 'meta');
     timeBadge(meta, latest(id));
     const icons = node('div', 'meta-icons');
@@ -564,11 +626,12 @@ export function revealInList(id) {
     else if (row.bottom > box.bottom) list.scrollTop += row.bottom - box.bottom;
 }
 
-/** A chat not open with something typed and not sent: "Draft: …" in its row instead of the last message (not while it works). */
+/** A chat with something typed and not sent, also the open one (wish of the user, 2026-12-06): "Draft: …" in its row
+    instead of the last message (not while it works). */
 function showDraft(last, id) {
     const text = draftOf(id);
     const st = chatStatus(id).state;
-    if (!text || paneFor(id) || st === 'thinking' || st === 'waiting') return;
+    if (!text || st === 'thinking' || st === 'waiting') return;
     last.replaceChildren(node('span', 'draft-label', t('list.draft')), ' ' + text.replace(/\s+/g, ' ').trim());
     last.classList.add('draft');
 }
@@ -694,10 +757,10 @@ let rowShow = null;
  * Puts content into the menu and places it at (x, y), kept inside the window. On the phone the menu is a page of its own
  * instead (chat.css), with `head` (the chat's picture and name, a folder's name) and a back arrow at the top.
  */
-function rowMenuAt(head, x, y) {
+function rowMenuAt(head, x, y, inline = false) {
     return (...buttons) => {
         delete rowMenu.dataset.view;
-        const page = window.innerWidth <= 760;
+        const page = !inline && window.innerWidth <= 760;
         rowMenu.classList.toggle('menu-page', page);
         rowMenu.replaceChildren(...(page ? [head()] : []), ...buttons);
         rowMenu.hidden = false;
@@ -714,12 +777,13 @@ let customAction = null;
 /**
  * The row menu for something else than a chat (the files tree): `head()` draws the page head on the phone, `buttons`
  * carry `data-action`, `onAction(action)` gets the pressed one. The menu closes on the press like the others.
+ * `inline`: a small menu at the finger on the phone too, no page (the tabs above a chat, wish of the user, 2026-12-04).
  */
-export function showRowMenu(head, x, y, buttons, onAction) {
+export function showRowMenu(head, x, y, buttons, onAction, inline = false) {
     delete rowMenu.dataset.chat;
     delete rowMenu.dataset.category;
     customAction = onAction;
-    rowShow = rowMenuAt(head, x, y);
+    rowShow = rowMenuAt(head, x, y, inline);
     rowShow(...buttons);
 }
 
@@ -885,8 +949,11 @@ function openCategoryMenu(id, x, y) {
     stay.dataset.action = 'stay';
     stay.setAttribute('role', 'menuitemcheckbox');
     stay.setAttribute('aria-checked', String(stays));
+    // the section's lead, drawn above its bots in the team map (team-map.js)
+    const lead = menuButton('person', t('category.lead'));
+    lead.dataset.action = 'lead';
     rowShow = rowMenuAt(() => categoryHead(id), x, y);
-    rowShow(...moves, stay, rename, remove);
+    rowShow(...moves, stay, lead, rename, remove);
 }
 
 export function setupListLongPress() {
@@ -915,6 +982,8 @@ export function setupListLongPress() {
             const at = sortedCategories().findIndex((c) => c.id === id);
             if (action.dataset.action === 'rename') renameCategory(id);
             else if (action.dataset.action === 'stay') toggleCategoryStay(id);
+            // the choice opens where the menu was: at the heading, a page on the phone
+            else if (action.dataset.action === 'lead') pickLead(id, ev.clientX, ev.clientY);
             else if (action.dataset.action === 'up' || action.dataset.action === 'down') {
                 moveCategory(id, at + (action.dataset.action === 'up' ? -1 : 1));
                 renderChatList();
@@ -1237,7 +1306,7 @@ export function jumpChatSearch(p) {
         jumpToEntry(p);
     } else {
         loadingBar(p, true);
-        send({ type: 'history', chatId: p.chatId, limit: 5000 });
+        askHistory(p.chatId, 5000);
     }
 }
 
@@ -1342,15 +1411,67 @@ function conversationRow(chatId) {
     return li;
 }
 
+/**
+ * A window as it stands now: once its reset time has passed it is empty until the next report (a turn or
+ * "Refresh"), instead of the old figure from before the reset.
+ * @param {any} w
+ */
+export function currentWindow(w) {
+    if (w && w.resetsAt && w.resetsAt * 1000 <= Date.now()) return { utilization: 0, reset: true };
+    return w;
+}
+
+/** A plan's limit reached, unless the time it continues from has passed. */
+function limitActive(u) {
+    return u.status === 'rejected' && !(u.resetsAt && u.resetsAt * 1000 <= Date.now());
+}
+
+let usageTimer = 0;
+let usageAsked = 0;
+
+/** Draws the quota again when the next window resets, so the page does not keep the old figure. */
+function rescheduleUsage() {
+    clearTimeout(usageTimer);
+    const times = [state.usage, state.usageCodex].filter(Boolean)
+        .flatMap((u) => [u.fiveHour, u.sevenDay, ...(u.models || []), { resetsAt: u.resetsAt }])
+        .map((w) => (w && w.resetsAt ? w.resetsAt * 1000 : 0))
+        .filter((ms) => ms > Date.now());
+    if (!times.length) return;
+    usageTimer = window.setTimeout(renderUsage, Math.min(Math.min(...times) - Date.now() + 1000, 2 ** 31 - 1));
+}
+
+/** Asks the backend for Claude's limits now ("usage" or "usage_refresh_failed" ends the wait). */
+export function refreshUsage() {
+    usageAsked = Date.now();
+    el.usageRefreshBtn.disabled = true;
+    el.usageRefreshBtn.textContent = t('usage.refreshing');
+    send({ type: 'usage_refresh' });
+    // no answer (backend offline, older backend): the button comes back
+    window.setTimeout(() => { if (usageAsked && Date.now() - usageAsked >= 29000) usageRefreshDone(t('usage.refreshNoAnswer')); }, 30000);
+}
+
+/** The answer to refreshUsage, or its failure with the reason as a toast. */
+export function usageRefreshDone(message) {
+    if (!usageAsked) return;
+    usageAsked = 0;
+    el.usageRefreshBtn.disabled = false;
+    el.usageRefreshBtn.textContent = t('usage.refresh');
+    if (message) toast(message, 4000);
+}
+
 export function renderUsage() {
     const claude = state.usage;
     const codex = state.usageCodex;
     el.usageNone.hidden = !!(claude || codex);
     renderPlanMeter();
+    rescheduleUsage();
+    const at = [claude, codex].filter(Boolean).map((u) => Date.parse(u.updatedAt)).filter((x) => x > 0);
+    el.usageStand.textContent = at.length ? t('usage.asOf', { time: clockTime(Math.max(...at)) }) : '';
     if (!claude && !codex) return;
     el.usage.hidden = false;
     el.usage.innerHTML = '';
-    const bar = (label, w) => {
+    const bar = (label, raw) => {
+        const w = currentWindow(raw);
         if (!w) return;
         const p = Math.round(w.utilization * 100);
         const row = node('div', 'usage-bar' + (p >= 90 ? ' critical' : p >= 70 ? ' warning' : ''));
@@ -1361,7 +1482,11 @@ export function renderUsage() {
         track.appendChild(fill);
         row.append(track, node('span', 'value', p + ' %'));
         // when the window resets: on the status page as text, elsewhere only in the tooltip
-        if (w.resetsAt) {
+        if (w.reset) {
+            const when = t('usage.wasReset');
+            row.title = when;
+            row.append(node('span', 'usage-reset', when));
+        } else if (w.resetsAt) {
             const when = t('usage.resets', { time: clockTime(w.resetsAt * 1000) });
             row.title = when;
             row.append(node('span', 'usage-reset', when));
@@ -1378,7 +1503,7 @@ export function renderUsage() {
         bar(prefix + t('usage.week'), u.sevenDay);
         // models the plan limits on their own (Fable): a weekly bar each, named as the server names them
         for (const m of u.models || []) bar(`${withoutVersion(m.name)} ${t('usage.week')}`, m);
-        if (u.status === 'rejected') {
+        if (limitActive(u)) {
             const until = u.resetsAt ? new Date(u.resetsAt * 1000).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' }) : t('usage.later');
             el.usage.appendChild(node('div', 'limit', t(name === 'Codex' ? 'usage.codexLimit' : 'usage.planLimit', { time: until })));
         }
@@ -1400,12 +1525,12 @@ export function planWindows() {
         if (!u) continue;
         const name = plan === 'codex' ? 'Codex' : 'Claude';
         const prefix = both && plan === 'codex' ? 'Cx ' : '';
-        const rejected = u.status === 'rejected';
-        if (u.fiveHour) list.push({ id: `${plan}:5h`, short: prefix + t('usage.fiveHoursShort'), label: `${name} ${t('usage.fiveHours')}`, w: u.fiveHour, rejected });
-        if (u.sevenDay) list.push({ id: `${plan}:week`, short: prefix + t('usage.weekShort'), label: `${name} ${t('usage.week')}`, w: u.sevenDay, rejected });
+        const rejected = limitActive(u);
+        if (u.fiveHour) list.push({ id: `${plan}:5h`, short: prefix + t('usage.fiveHoursShort'), label: `${name} ${t('usage.fiveHours')}`, w: currentWindow(u.fiveHour), rejected });
+        if (u.sevenDay) list.push({ id: `${plan}:week`, short: prefix + t('usage.weekShort'), label: `${name} ${t('usage.week')}`, w: currentWindow(u.sevenDay), rejected });
         for (const m of u.models || []) {
             const model = withoutVersion(m.name);
-            list.push({ id: `${plan}:model:${model}`, short: prefix + model, label: `${name} ${model} ${t('usage.week')}`, w: m, rejected });
+            list.push({ id: `${plan}:model:${model}`, short: prefix + model, label: `${name} ${model} ${t('usage.week')}`, w: currentWindow(m), rejected });
         }
     }
     return list;

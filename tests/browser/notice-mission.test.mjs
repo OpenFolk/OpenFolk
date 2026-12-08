@@ -28,7 +28,7 @@ export default async function ({ start, check }) {
         chatId: 'sara~aa11', botId: 'sara', ts: now, updatedAt: now,
     }] });
     await h.wait(150);
-    await p.click('#tab-notices');
+    await p.click('[data-tab=machines]');
     await h.wait(300);
     await p.click('#notice-list [data-notice="n-m"] button');
     await h.wait(600);

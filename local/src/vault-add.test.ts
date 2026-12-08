@@ -14,7 +14,7 @@ process.env.MACHINE_NAME = 'workstation';
 process.env.ALLOWED_ROOTS = path.dirname(folder);
 const bots = await import('./bots.ts');
 const { readHistory } = await import('./history.ts');
-const { vaultEntries, vaultEnv } = await import('./vault.ts');
+const { saveVaultEntry, vaultEntries, vaultEnv, vaultNames, vaultViews } = await import('./vault.ts');
 const { BotManager } = await import('./agent.ts');
 const { botTools, engineToolsFor } = await import('./bot-tools.ts');
 const { toolSummary } = await import('./session.ts');
@@ -55,7 +55,7 @@ check('its own entry again: replaced, note kept', !again.error && again.text.sta
 check('another bot\'s entry: refused', (await run(other, { name: 'ALLINKL_KAS_PASSWORD', value: 'mine-123456' })).error);
 check('a path outside the folder: refused', (await run(carlo, { name: 'OUTSIDE', from_file: '../elsewhere.txt' })).error);
 check('a key missing in the .env: refused, says so', (await run(carlo, { name: 'NOPE_X', from_env: { file: '.env', key: 'NOPE' } })).text.includes('NOPE'));
-check('none or two sources: refused', (await run(carlo, { name: 'NONE_X' })).error && (await run(carlo, { name: 'TWO_X', value: 'abcdefgh', from_file: 'key.p8' })).error);
+check('two sources: refused', (await run(carlo, { name: 'TWO_X', value: 'abcdefgh', from_file: 'key.p8' })).error);
 check('a reserved name: refused', (await run(carlo, { name: 'OPENAI_API_KEY', value: 'sk-1234567' })).error);
 
 const { setPeople } = await import('./people.ts');
@@ -82,6 +82,24 @@ const kas = vaultEntries().filter((x) => x.title === 'KAS' || x.name.startsWith(
 check('stored apart, then with one title: one login with both, the user name no secret', kas.length === 1 && kas[0].fields?.map((x) => `${x.label}:${x.name}:${x.secret}`).join('|') === 'Benutzername:KAS_LOGIN:false|Passwort:KAS_PASSWORD:true', kas.map((x) => ({ title: x.title, fields: x.fields?.map((f) => f.name) })));
 check('… and the bot has both values', vaultEnv('cloud').KAS_LOGIN === 'w0123456' && vaultEnv('cloud').KAS_PASSWORD === 'kas-secret-77');
 
+// No value at all: the entry is prepared, the user only types the value into the vault
+const prep = await run(carlo, { name: 'STRIPE_TEST_SECRET_KEY', title: 'Stripe (Test)', url: 'https://dashboard.stripe.com', label: 'Secret key', note: 'Checkout' });
+await run(carlo, { name: 'STRIPE_TEST_PUBLISHABLE_KEY', title: 'Stripe (Test)', label: 'Publishable key', secret: false });
+const stripe = () => vaultViews().find((x) => x.title === 'Stripe (Test)');
+check('no source: prepared, one login with both fields marked as missing a value', !prep.error && prep.text.startsWith('Prepared') && prep.text.includes('Stripe (Test)')
+    && stripe()?.fields?.map((x) => `${x.label}:${x.name}:${x.secret}:${x.missing}`).join('|') === 'Secret key:STRIPE_TEST_SECRET_KEY:true:true|Publishable key:STRIPE_TEST_PUBLISHABLE_KEY:false:true', stripe());
+check('… the chat says where to type the value in', readHistory('cloud').some((x) => x.role === 'event' && x.text.includes('STRIPE_TEST_SECRET_KEY') && x.text.includes('Stripe (Test)')));
+check('… the bot has no such variable yet, and its prompt does not name it', !('STRIPE_TEST_SECRET_KEY' in vaultEnv('cloud')) && !('STRIPE_TEST_PUBLISHABLE_KEY' in vaultEnv('cloud')) && !vaultNames('cloud').some((n) => n.startsWith('STRIPE_')));
+check('a prepared entry of one plain secret is marked as well', !(await run(carlo, { name: 'PLAIN_TOKEN' })).error && vaultViews().find((x) => x.name === 'PLAIN_TOKEN')?.fields?.[0].missing === true);
+// the user types the secret in the app: the other field stays prepared
+const st = vaultEntries().find((x) => x.title === 'Stripe (Test)')!;
+saveVaultEntry({ id: st.id, name: st.name, note: st.note, bots: st.bots, title: st.title, url: st.url, fields: st.fields!.map(({ value: _v, ...f }) => (f.name === 'STRIPE_TEST_SECRET_KEY' ? { ...f, value: 'sk_test_0123456789' } : f)) }); // gitleaks:allow
+check('the user typed one value: the bot has it, the field is no longer missing, the other still is', vaultEnv('cloud').STRIPE_TEST_SECRET_KEY === 'sk_test_0123456789' && !('STRIPE_TEST_PUBLISHABLE_KEY' in vaultEnv('cloud')) // gitleaks:allow
+    && stripe()?.fields?.map((x) => Boolean(x.missing)).join() === 'false,true' && stripe()?.by === 'cloud', stripe());
+const kept = await run(carlo, { name: 'STRIPE_TEST_SECRET_KEY' });
+check('preparing again never takes a value away', !kept.error && kept.text.includes('nothing changed') && vaultEnv('cloud').STRIPE_TEST_SECRET_KEY === 'sk_test_0123456789'); // gitleaks:allow
+check('a value shorter than a secret may be is still refused', (await run(carlo, { name: 'SHORT_X', value: 'abcdefgh' })).error === false && (() => { try { saveVaultEntry({ id: '', name: 'SHORT_Y', note: '', bots: null, value: 'abc' }); return false; } catch { return true; } })());
+
 // Into the folder's vault, its .env: written there, not into the account's vault
 fs.writeFileSync(path.join(folder, 'token.txt'), 'folder-token-0123456789\n');
 const env = () => fs.readFileSync(path.join(folder, '.env'), 'utf8');
@@ -90,6 +108,9 @@ check('place folder: into the .env, the other lines stay', !into.error && env() 
 check('… not into the account\'s vault, the answer without the value', !vaultEntries().some((x) => x.name === 'PROJECT_TOKEN') && !into.text.includes('folder-token') && into.text.startsWith('Added'));
 check('… every bot in the folder has it', vaultEnv('cloud', folder).PROJECT_TOKEN === 'folder-token-0123456789' && vaultEnv('mail', folder).PROJECT_TOKEN === 'folder-token-0123456789');
 check('… again: replaced', (await run(carlo, { name: 'PROJECT_TOKEN', value: 'folder-token-new', place: 'folder' })).text.startsWith('Replaced') && env().includes('PROJECT_TOKEN=folder-token-new\n'));
+const pf = await run(carlo, { name: 'PROJECT_PREPARED', place: 'folder' });
+check('… without a value: an empty line the user fills in, a line that is there stays', !pf.error && pf.text.startsWith('Prepared') && env().endsWith('PROJECT_PREPARED=\n')
+    && (await run(carlo, { name: 'PROJECT_TOKEN', place: 'folder' })).text.includes('nothing changed') && env().includes('PROJECT_TOKEN=folder-token-new\n'), env());
 check('… a reserved name: refused, the file unchanged', (await run(carlo, { name: 'OPENAI_API_KEY', value: 'sk-1234567', place: 'folder' })).error && !env().includes('OPENAI'));
 
 console.log(failures ? `\n${failures} FAILED` : '\nall ok');

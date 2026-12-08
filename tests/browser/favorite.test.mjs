@@ -5,7 +5,7 @@ export default async function ({ start, check }) {
     const h = await start({ bots: [bot('anna', 'Anna'), bot('cloud', 'Cloud Carlo')] });
     const p = h.page;
     const row = (name) => p.evaluate((name) => { const r = [...document.querySelectorAll('#chat-list > li[data-chat]')].find((l) => l.textContent.includes(name)).getBoundingClientRect(); return { x: r.x, y: r.y + r.height / 2, w: r.width }; }, name);
-    const sections = () => p.evaluate(() => [...document.querySelectorAll('#chat-list > li:not(.fav-strip):not(.list-new)')].map((l) => l.classList.contains('section') ? `[${l.textContent}]` : l.querySelector('.name').firstChild.textContent.trim()).join(' '));
+    const sections = () => p.evaluate(() => [...document.querySelectorAll('#chat-list > li:not(.fav-strip):not(.list-new):not(.list-read-all)')].map((l) => l.classList.contains('section') ? `[${l.textContent}]` : l.querySelector('.name').firstChild.textContent.trim()).join(' '));
     const favRequests = () => h.sent.filter((f) => f.type === 'favorite');
     const open = () => p.evaluate(() => document.getElementById('app').classList.contains('chat-open'));
 

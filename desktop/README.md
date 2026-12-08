@@ -5,33 +5,38 @@ brings along and shows under its own address `openfolk://app` (like the mobile a
 relay). One project builds all three: the Windows installer, the Linux AppImage and .deb, the Mac's .dmg. On Windows
 and Linux the app lives in the tray, on the Mac in the Dock and the menu bar; everything else is the same.
 
-- **First start:** the setup page (`setup.html`) is a wizard in three steps, on the card of the web app's sign-in.
-  Step 1, "Setup method", signs in: the choice "Choose a setup method", then only the
-  fields of that method. Step 2, "Set up this computer", asks for the folders the bots may work in and starts the
-  backend here; it follows every sign-in as long as this computer runs no backend at that relay (below, "This
-  computer after a sign-in"). Step 3, "Sign in to an AI provider", opens right below step 2 as soon as that worked,
-  on the same page and while the backend starts: first the choice of one provider, then only its button or field:
-  Claude with the subscription (the browser opens the sign-in), Claude with an API key (checked with Anthropic first),
-  Codex or GitHub Copilot with a device code (the page shows the link and the code), or no provider (OpenCode's free
-  models), without texts that explain them. Cursor and Antigravity sign in in the settings. The main process runs `../local/tools/ai-setup.mjs` for it with the backend's data folder, writes the
-  machine settings only after the backend's own first start (`backend.pid`), then restarts the backend, which reads
-  them at its start, and shows the web app. An engine ready already (Claude signed in on this computer before) skips the step. It has no
-  "Not now": whoever wants no sign-in chooses "No provider". Steps 1 and 2 stay open
-  meanwhile: another method closes step 3 (`ai-cancel` ends a sign-in under way), other folders and "Set up this
-  computer" again open it anew; after a sign-in step 2 is done, its invitation redeemed. "Invitation link" takes any link someone
-  sent; "URL and password" asks for the relay's URL and the password (the main process keeps the password in memory
+- **First start:** the setup page (`setup.html`) is a wizard in three fixed steps, on the card of the web app's sign-in.
+  Step 1, always first, "Connect a coding engine": the choice of one engine, Claude (subscription) on top and chosen,
+  then only its button or field: Claude with the subscription (the browser opens the sign-in), Claude with an API key
+  (checked with Anthropic: `ai-setup.mjs check`), Codex or GitHub Copilot with a device code (the page shows the link
+  and the code), or the free models without an account (OpenCode). Cursor and Antigravity sign in in the settings.
+  Signing in needs no backend; the main process keeps the choice (`engineChoice`, the key in memory only) and, once the
+  backend runs and wrote its own machine settings (`backend.pid`), switches it on with `../local/tools/ai-setup.mjs`
+  (`on <engine>` or `key`), restarts the backend once, which reads them at its start, and shows the web app
+  (`applyEngine`). An engine ready on this computer before (`ai-setup.mjs status`) counts as done; another one can still
+  be chosen. Choosing another engine drops what was kept (`ai-cancel`). Steps 2 and 3 show only once step 1 is done.
+  Step 2, "What would you like to do?", is the fork: "Set up OpenFolk anew" or "Bring OpenFolk to this computer", which
+  asks how ("Invitation link", "QR code from the phone", "Own relay server") and shows only that way's fields. Step 3,
+  "Folders for the bots", asks for the folders the bots may work in and starts the backend here: right away for "set up
+  anew", after every sign-in as long as this computer runs no backend at that relay (below, "This computer after a
+  sign-in"); after a sign-in step 2 shows the way that signed in as done. "Invitation link" takes any link someone
+  sent; "Own relay server" asks for the relay's URL and the password (the main process keeps the password in memory
   for two minutes and hands it once to the app's own page for that relay, `take-password`, which signs in with it);
   "QR code" shows a code for the known URL at once, which a signed-in phone scans (the URL field only while none is
-  known or after a failure); and, only here, "Without setup" for
-  someone without an invitation, which goes to step 2 at once. The URL way is chosen beforehand when the app is connected to a relay or a relay did
-  not answer, "Without setup" when its backend did not start. Which link it was the main process
+  known or after a failure). The URL way is chosen beforehand when the app is connected to a relay or a relay did
+  not answer, "Set up OpenFolk anew" when its backend did not start. Which link it was the main process
   decides (`join-server` in `main.js`): a setup link (this computer bound to an account) and a machine's invitation
-  go on to step 2, which joins with them; an invitation into an account (a pairing link) shows that relay's page
-  signed in, as the password way does, and step 2 follows from there.
-  - **Without setup** (step 2 "Set up this computer" right away): the app runs the backend (`../local/`) itself, with the relay embedded on 127.0.0.1, and
-    signs its window in with a pairing link. Nothing to host; the only step left is signing in to Claude Code
-    (the app's start view shows how; none when Claude Code is signed in on this computer already, and "Try it
-    without signing in" starts on OpenCode's free models instead). Data, keys and the backend's log (`local.log`) live in `data` in the
+  go on to step 3, which joins with them; an invitation into an account (a pairing link) shows that relay's page
+  signed in, as the password way does, and step 3 follows from there. The folder button says "Choose another folder
+  …" while the default folder applies (the first folder chosen replaces it) and "Add another folder …" afterwards.
+  Step 4, "Bots for your projects", shows below the folders when they hold Git repos (`find-repos`: a folder that is
+  one, and subfolders down to two levels, without hidden folders and dependencies, at most 40): a box per repo, all
+  ticked, and "All". "Set up this computer" hands the ticked ones over; the main process writes those inside the
+  allowed folders into `setup-bots.json` of the data folder, and the backend makes one bot per folder at its start,
+  named after it, without a setup turn, skipping folders that have a bot (`local/src/setup-bots.ts`).
+  - **Set up OpenFolk anew** (step 3 "Folders for the bots" right away): the app runs the backend (`../local/`) itself, with the relay embedded on 127.0.0.1, and
+    signs its window in with a pairing link. Nothing to host; the coding engine is connected in step 1 already (the
+    app's start view still offers the sign-in when none is ready). Data, keys and the backend's log (`local.log`) live in `data` in the
     profile folder (below); settings that `.env.sample` describes go into `.env` there. Quitting the app ends the
     backend once no bot is working, after asking if that takes a while. "Sign this window in again" (tray menu,
     on the Mac "Window") helps after logging the device out. This is the single-computer setup: your phone, or
@@ -44,19 +49,19 @@ and Linux the app lives in the tray, on the Mac in the Dock and the menu bar; ev
     address with a password signs in out of sight (`signInAway` in `main.js`): the web app runs in a hidden window of
     the same session while the setup page stays ("Signing in …"), so no web app shows in between; the window shows it
     only when there is nothing to set up, a TOTP code is needed or nothing came within 45 seconds. A refused sign-in (a
-    used or expired link, a wrong password) goes back to step 1 with the reason under the field (`signInRefused`). Page changes decided before an await are dropped when a newer page came meanwhile (`shown`), and a
+    used or expired link, a wrong password) goes back to step 2 with the reason under the field (`signInRefused`). Page changes decided before an await are dropped when a newer page came meanwhile (`shown`), and a
     stopped backend ends before a new one starts (`stopBackend`). The web app, once signed in,
     asks the app whether this computer still runs no backend at that relay (`machine-wanted`) and then the relay for
     this computer's invitation (the request `machine_own`: for the main account a machine of the relay, for every
-    other account a machine bound to it, valid 15 minutes). The app shows step 2 with it; "Set up this computer"
+    other account a machine bound to it, valid 15 minutes). The app shows step 3 with it; "Set up this computer"
     writes the folders, redeems the invitation (`../local/tools/join.mjs`) and starts the backend against the relay.
     The backend needs the end-to-end key the account's devices use: the app takes it from the invitation link, or
     from the web app when the page takes one over (`machine-key`), and keeps it in memory only. Without a key the
     invitation is asked for only while nothing at the relay is encrypted for this account yet (no key in the page,
     no machine awake); the backend then makes a key and signs the window in anew with a pairing link. A window signed
     in before this existed holds a key the app cannot read: it stays a window until someone signs in again with an
-    invitation link, or pastes the link from "Add machine". Step 2 has no "Not now": signed in at a relay, this
-    computer joins it, or step 1 goes another way.
+    invitation link, or pastes the link from "Add machine". Step 3 has no "Not now": signed in at a relay, this
+    computer joins it, or step 2 goes another way.
   - **Several relays:** like the mobile apps, the desktop app can be signed in to further relays, for example one per
     customer (settings → Accounts → "Add" with a pairing link from there; switch at the top of the sidebar, the
     chat list shows the bots of all of them).
@@ -95,7 +100,7 @@ and Linux the app lives in the tray, on the Mac in the Dock and the menu bar; ev
   `~/Library/Application Support/OpenFolk` (macOS). The choice and the address are stored in its `config.json`;
   change them via "File → Change setup" (Alt shows the menu bar) or, on the Mac, "OpenFolk → Change setup".
 - **Allowed folders:** bots only work in the folders of `ALLOWED_ROOTS`. The app never leaves it empty (the backend's
-  own default would be the whole user folder): without a choice it creates `OpenFolk` in the user folder and writes
+  own default would be the whole user folder): without a choice it creates `openfolk` in the user folder (an `OpenFolk` there already stays) and writes
   only that. Choosing the user folder or a drive root is allowed, with a warning. "Allowed
   folders …" (tray menu, "File"; on the Mac under "OpenFolk") opens a small window to add and remove them; saving
   writes `ALLOWED_ROOTS` into the profile's `.env` and restarts the backend as soon as no bot is working. The setup

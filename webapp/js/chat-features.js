@@ -4,6 +4,7 @@ import { i18n, readSetting, t, writeSetting } from './i18n.js';
 import { SEEN_KEY, SUPPORT_MAIL, el, mdCached, node, state, storage, closest, toast } from './core.js';
 import { codeBlocks } from './code-blocks.js';
 import { fileLinks } from './file-links.js';
+import { browserLinks } from './browser-view.js';
 import { paneFor, paneOf, panes, visibleChats } from './panes.js';
 import { bot, botIdOf, clockTime, colorOf, conversationTitle, duration, fillAvatar, group, isConversation, isGroup, isPerson, modelOf, person, plain, responsibleMachine, send, senderName, upper } from './e2e.js';
 import { jumpToEntry, listTap, renderChatList } from './list.js';
@@ -11,7 +12,7 @@ import { openChat } from './chat.js';
 import { allChats, isBlocked } from './connection.js';
 import { attachmentBar, composerButtons, displayTime, getLive, isQueued, liveWrap, renderApprovals, renderLiveText, renderQueue, renderTools, speaker, textHeight, titleFrom, toolRow } from './queue.js';
 import { renderVoicePending, voicePlayer } from './voice.js';
-import { menuButton, secondOpinionModels } from './menus.js';
+import { ICONS, menuButton, secondOpinionModels } from './menus.js';
 import { isReading, readAloud, speakButton } from './read-aloud.js';
 import { alertDialog, confirmDialog } from './dialogs.js';
 import { renderOutbox } from './outbox.js';
@@ -148,7 +149,7 @@ export function mentionKey(p, ev) {
 // folder of one bot. The list shares the element, keys and choosing with the @ mentions.
 
 const COMMANDS_FRESH_MS = 5 * 60_000;
-const OTHER_ENGINES = ['codex', 'cursor', 'copilot', 'antigravity', 'opencode'];
+const OTHER_ENGINES = ['codex', 'cursor', 'copilot', 'antigravity', 'opencode', 'hermes'];
 /** @type {Map<string, { list: any[] | null, at: number }>} */
 const commandLists = new Map();
 
@@ -265,6 +266,8 @@ export function scroll(p, now = false) {
 export function renderEntry(p, e) {
     const messages = p.el.messages;
     const chatId = p.chatId;
+    // "Undo" of a cleared context only while that is the chat's last entry: anything after it takes it away
+    for (const k of messages.querySelectorAll('.event-undo')) k.remove();
     // A note of the explain mode: a small line here, the note itself in its panel (explain.js)
     if (e.role === 'event' && e.explain) {
         messages.appendChild(explainLine(e, chatId, (id, entryId) => { openExplain(id, entryId); noteSide(); }));
@@ -279,6 +282,17 @@ export function renderEntry(p, e) {
             go.type = 'button';
             go.addEventListener('click', () => openChat('p:' + e.person, undefined, undefined, p));
             ev.appendChild(go);
+        }
+        // the context was cleared (menu "Clear context"): undo right here in the chat (wish of the user, 2026-12-05)
+        const b = e.undo === 'restart' && chatId ? bot(chatId) : null;
+        if (b) {
+            const undo = node('button', 'handover-link event-undo', t('menu.undo'));
+            undo.type = 'button';
+            undo.addEventListener('click', () => {
+                undo.remove();
+                send({ type: 'restart_undo', botId: b.id, chatId }, responsibleMachine(b) || undefined);
+            });
+            ev.appendChild(undo);
         }
         messages.appendChild(ev);
         return;
@@ -336,6 +350,9 @@ export function renderEntry(p, e) {
         }
         if (attachments.length) b.appendChild(attachmentBar(attachments));
         const time = node('span', 'time', clockTime(e.ts));
+        if (e.id && likeable(chatId, e, entryFrom(chatId, e))) time.prepend(likeButton(e, chatId));
+        // own messages: "Copy" only in the message menu, not in the time line (wish of the user, 2026-12-07)
+        if (e.text && e.id && !fromMe) time.prepend(copyButton(e));
         if (e.id) time.prepend(moreButton());
         if (fromMe) {
             b.dataset.id = e.id || '';
@@ -360,12 +377,15 @@ export function renderEntry(p, e) {
             commandButtons(content, chatId, e.botId || (isGroup(chatId) ? null : botIdOf(chatId)));
             codeBlocks(content);
             fileLinks(content, e.botId || (isGroup(chatId) ? null : botIdOf(chatId)));
+            browserLinks(content, e.botId || (isGroup(chatId) ? null : chatId));
             b.appendChild(content);
         }
         if (!e.result && e.attachments && e.attachments.length) b.appendChild(attachmentBar(e.attachments));
         const time = node('span', 'time');
         if (e.id) time.appendChild(moreButton());
         if (e.text && e.id) time.appendChild(speakButton(e, chatId));
+        if (e.id && likeable(chatId, e, entryFrom(chatId, e))) time.appendChild(likeButton(e, chatId));
+        if (e.text && e.id) time.appendChild(copyButton(e));
         time.appendChild(document.createTextNode(clockTime(e.ts)));
         b.appendChild(time);
         if (e.id) b.dataset.eid = e.id;
@@ -377,7 +397,7 @@ export function renderEntry(p, e) {
 
 // ---------------------------------------------------------- Result card (send_result, local/src/result-card.ts)
 // The result in one line, links, the first image, the checks with their evidence (run in the job, or only stated),
-// cost and duration; the bot's full answer unfolds below. Older apps show the entry's text, a plain fallback.
+// cost and duration; the bot's full answer below it, always shown (wish of the user, 2026-12-07). Older apps show the entry's text, a plain fallback.
 
 /** @param {any} r @param {any[]} attachments */
 function resultCard(r, attachments) {
@@ -421,9 +441,7 @@ function resultCard(r, attachments) {
     if (r.durationMs) facts.push(duration(r.durationMs));
     if (facts.length) card.appendChild(node('div', 'result-facts', facts.join(' · ')));
     if (r.text && r.text.trim()) {
-        const more = document.createElement('details');
-        more.className = 'result-text';
-        more.appendChild(node('summary', '', t('result.fullText')));
+        const more = node('div', 'result-text');
         const content = node('div', 'content');
         content.innerHTML = mdCached(r.text);
         codeBlocks(content);
@@ -578,6 +596,14 @@ export function toggleUnread(chatId) {
     renderChatList();
 }
 
+/** The button at the end of the chat list (wish of the user, 2026-12-05): every own chat with something unread is read. */
+export function markAllRead(chatIds) {
+    for (const id of chatIds) if (isUnread(id)) markSeen(id);
+    listTap.active = false;
+    renderChatList();
+    renderReadDots();
+}
+
 function moreButton() {
     const k = node('button', 'more', '⋯');
     k.type = 'button';
@@ -587,7 +613,7 @@ function moreButton() {
 }
 
 // ---------------------------------------------------------- Likes
-// In a chat with a person, each side can like what the other wrote; both see the heart at the message. In a bot's
+// In a chat with a person, each side can like what the other wrote; both see the thumb at the message. In a bot's
 // chat the user can like an answer; the bot hears of it with the next message (not in groups: that may go to another).
 
 /** Whether the message menu offers a like for this entry. */
@@ -595,19 +621,79 @@ function likeable(chatId, e, from) {
     return isPerson(chatId) ? from.startsWith('person:') : e.role === 'assistant' && !isGroup(chatId);
 }
 
-/** Puts the heart at a liked message's bubble, or takes it away. */
+/** Who wrote the entry, as the like and the menu name it. */
+function entryFrom(chatId, e) {
+    return e.role === 'user' ? (e.from || 'me') : (e.botId || botIdOf(chatId));
+}
+
+/** Likes the message or takes the like back; a bot's like goes to its machine, which tells the bot with the next message. */
+function toggleLike(chatId, e) {
+    const liked = !!e.like && e.like.on;
+    const b = isPerson(chatId) ? null : bot(chatId);
+    send({ type: 'like', chatId, entryId: e.id, on: !liked }, (b && responsibleMachine(b)) || undefined);
+}
+
+// a thumb up (wish of the user, 2026-12-05; a heart until then), Lucide's shape
+const LIKE_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10v12"/><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z"/></svg>';
+
+/** Copies a message's text and says so. */
+function copyText(text) {
+    if (navigator.clipboard) navigator.clipboard.writeText(text).then(() => toast(t('message.linkCopied')), () => undefined);
+}
+
+/** "Copy" in the time line next to read aloud (wish of the user, 2026-12-05), also kept in the message menu. */
+function copyButton(e) {
+    const k = node('button', 'copy-btn');
+    k.type = 'button';
+    k.title = t('message.copy');
+    k.setAttribute('aria-label', k.title);
+    k.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS.copy}</svg>`;
+    k.addEventListener('click', (ev) => { ev.stopPropagation(); copyText(e.text || ''); });
+    return k;
+}
+
+/** The like button in the time line, next to read aloud: always visible, filled once liked. */
+function likeButton(e, chatId) {
+    const k = node('button', 'like-btn');
+    k.type = 'button';
+    k.innerHTML = LIKE_SVG;
+    k.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        const cur = entryById(chatId, e.id) || e;
+        toggleLike(chatId, cur);
+    });
+    paintLikeButton(k, !!e.like && e.like.on, chatId);
+    return k;
+}
+
+/** Liked: the title says so (a bot hears of it with the next message), the label names the action. */
+function paintLikeButton(k, on, chatId) {
+    k.classList.toggle('on', on);
+    k.title = !on ? t('message.like') : isPerson(chatId) ? t('message.likedByMe') : t('message.likedBot', { name: (bot(chatId) || {}).name || '' });
+    k.setAttribute('aria-label', t(on ? 'message.unlike' : 'message.like'));
+    k.setAttribute('aria-pressed', String(on));
+}
+
+/** Puts the thumb at a liked message's bubble, or takes it away. */
 function showLike(bubble, e, chatId) {
     const old = bubble.querySelector('.like-mark');
     if (old) old.remove();
     const on = !isGroup(chatId) && !!e.like && e.like.on;
     bubble.classList.toggle('liked', on);
+    // With the like button in the time line the button shows it; the mark stays for likes of others on own messages
+    const btn = bubble.querySelector('.like-btn');
+    if (btn) {
+        paintLikeButton(btn, on, chatId);
+        bubble.classList.remove('liked');
+        return;
+    }
     if (!on) return;
     const s = node('span', 'like-mark');
     s.title = !isPerson(chatId) ? t('message.likedBot', { name: (bot(chatId) || {}).name || '' })
         : e.role === 'user' && (!e.from || e.from === 'me') ? t('message.likedBy', { name: person(chatId).name }) : t('message.likedByMe');
     s.setAttribute('role', 'img');
     s.setAttribute('aria-label', s.title);
-    s.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-7.5-10.4A4.1 4.1 0 0 1 12 7.6a4.1 4.1 0 0 1 7.5 2.5c0 5.8-7.5 10.4-7.5 10.4z"/></svg>';
+    s.innerHTML = LIKE_SVG;
     bubble.appendChild(s);
 }
 
@@ -944,21 +1030,19 @@ function openMessageMenu(p, bubble, x, y) {
         k.addEventListener('click', (ev) => { ev.stopPropagation(); m.hidden = true; action(); });
         m.appendChild(k);
     };
-    const from = e.role === 'user' ? (e.from || 'me') : (e.botId || botIdOf(chatId));
+    const from = entryFrom(chatId, e);
     // The pane may show another chat by the time the entry is chosen
     item('reply', t('message.reply'), () => { if (p.chatId === chatId) setReply(p, { id: e.id, from, text: quoteText(e) }); });
-    // What the other person wrote or a bot answered; the heart appears once the backend has stored it. A bot's like
-    // goes to its machine, which tells the bot with the next message there
-    if (likeable(chatId, e, from)) {
+    // Liking: a button in the time line (likeButton) and here as well (wish of the user, 2026-12-05)
+    if (e.id && likeable(chatId, e, from)) {
         const liked = !!e.like && e.like.on;
-        const b = isPerson(chatId) ? null : bot(chatId);
-        item(liked ? 'unlike' : 'like', t(liked ? 'message.unlike' : 'message.like'), () => send({ type: 'like', chatId, entryId: e.id, on: !liked }, (b && responsibleMachine(b)) || undefined));
+        item(liked ? 'unlike' : 'like', t(liked ? 'message.unlike' : 'message.like'), () => toggleLike(chatId, entryById(chatId, e.id) || e));
     }
     item(pinned ? 'unpin' : 'pin', pinned ? t('message.unpin') : t('message.pin'), () => sendPin(chatId, {
         id: e.id, text: e.text || (e.attachments || []).map((a) => a.name).join(', '), ts: e.ts, from,
     }, !pinned));
     if (e.text) item(isReading(e.id) ? 'stop' : 'speaker', isReading(e.id) ? t('message.stopReading') : t('message.readAloud'), () => readAloud(e, chatId));
-    if (e.text) item('copy', t('message.copy'), () => { if (navigator.clipboard) navigator.clipboard.writeText(e.text).catch(() => undefined); });
+    if (e.text) item('copy', t('message.copy'), () => copyText(e.text));
     // The links of the message: the system's long press on a link is off (chat.css), copying them goes from here
     const links = [...new Set([...bubble.querySelectorAll('.content a[href]')].map((x) => /** @type {HTMLAnchorElement} */ (x).href).filter((h) => /^https?:/.test(h)))];
     if (links.length) item('link', t(links.length > 1 ? 'message.copyLinks' : 'message.copyLink'), () => { if (navigator.clipboard) navigator.clipboard.writeText(links.join('\n')).then(() => toast(t('message.linkCopied')), () => undefined); });

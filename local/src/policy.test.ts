@@ -105,5 +105,21 @@ check('ACP title only mentioning an own tool is not one', mention.name !== 'mcp_
 check('ACP own tool by title "openfolk: name"', acpTool({ toolCallId: 'e', title: 'openfolk: send_file', kind: 'other' }, ['send_file'])!.name === 'mcp__openfolk__send_file');
 check('ACP own tool by exact name', acpTool({ toolCallId: 'f', name: 'remember_fact', title: 'Remember', kind: 'other' }, ['remember_fact'])!.name === 'mcp__openfolk__remember_fact');
 
+// The user's RULES.md: a change asks in every level that may write, "never" too; reading it stays free
+for (const level of ['never', 'risky', 'write'] as const) {
+    const d = needsApproval(level, 'Edit', { file_path: path.join(folder, 'RULES.md'), old_string: 'a', new_string: 'b' }, folder);
+    check(`${level}: editing RULES.md asks`, d.ask && !d.deny && /RULES\.md/.test(d.reason ?? ''), d);
+}
+check('read: changing RULES.md refused like every write', needsApproval('read', 'Write', { file_path: path.join(folder, 'RULES.md') }, folder).deny === true);
+check('one level up, in lower case, in a Codex patch', needsApproval('never', 'Write', { file_path: 'C:/www/rules.md' }, folder).ask
+    && needsApproval('never', 'Edit', { files: [path.join(folder, 'a.ts'), path.join(folder, 'RULES.md')] }, folder).ask);
+const shellAsks = (command: string, tool = 'Bash') => needsApproval('never', tool, { command }, folder).ask;
+check('shell: redirect, rm, Set-Content, sed -i and git checkout ask',
+    shellAsks('echo x > RULES.md') && shellAsks('echo x >> ../RULES.md') && shellAsks('rm RULES.md') && shellAsks('Set-Content -Path RULES.md -Value x', 'PowerShell')
+    && shellAsks('sed -i s/a/b/ RULES.md') && shellAsks('git checkout HEAD~1 -- RULES.md'));
+check('shell: reading RULES.md free', !shellAsks('cat RULES.md') && !shellAsks('git diff RULES.md') && !shellAsks('Get-Content C:\\www\\RULES.md', 'PowerShell'));
+check('Read RULES.md free, a file of a similar name free', !needsApproval('never', 'Read', { file_path: path.join(folder, 'RULES.md') }, folder).ask
+    && !needsApproval('never', 'Write', { file_path: path.join(folder, 'MY-RULES.md.bak') }, folder).ask && !needsApproval('never', 'Write', { file_path: path.join(folder, 'BUSINESS_RULES.md') }, folder).ask);
+
 if (failures) process.exit(1);
 console.log('all tests passed');

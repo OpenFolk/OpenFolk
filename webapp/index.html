@@ -37,7 +37,7 @@
             <button type="button" class="link" id="login-choose-other" data-i18n="login.chooseOther"></button>
         </div>
         <button type="button" class="link" id="login-choose-back" data-i18n="login.chooseBack" hidden></button>
-        <!-- A small wizard: the setup method first, then only its fields (data-for, login-method.js) -->
+        <!-- A small wizard: the way in first, then only its fields (data-for, login-method.js) -->
         <select id="login-method"></select>
         <!-- The link someone sent: an invitation into an account, a pairing link, a setup link (qr-login.js, signInWithLink) -->
         <div class="login-invite" id="login-invite" data-for="invite">
@@ -122,6 +122,11 @@
                 <button type="button" role="radio" aria-checked="false" data-sort="recent" data-i18n-title="list.sortChatsHint"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg><span data-i18n="list.sortChats"></span></button>
             </div>
             <button type="button" class="chip list-unread" id="list-unread" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.5"/></svg><span data-i18n="list.filterUnread"></span></button>
+            <!-- Folds or unfolds the further chats of every bot at once (list.js), only while a bot has some; at the right
+                 end of this row (wish of the user, 2026-12-04), no longer at the bottom beside "New" -->
+            <button type="button" class="chip list-fold" id="btn-fold" hidden>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 11l5-5 5 5M7 18l5-5 5 5"/></svg>
+            </button>
         </div>
         <ul class="search-results" id="search-results" hidden></ul>
         <ul class="chat-list" id="chat-list">
@@ -129,11 +134,6 @@
                  buttons like the ones at the bottom of the side panels, an icon and a short label each (start.js) -->
             <li class="list-new" id="list-new">
                 <div class="new-bar" id="new-bar" data-i18n-aria-label="newMenu.title" role="group"></div>
-                <!-- Folds or unfolds the further conversations of every bot at once (list.js), only while a bot has some;
-                     down here beside "New", out of the way of the head -->
-                <button type="button" class="btn list-fold" id="btn-fold" hidden>
-                    <svg viewBox="0 0 24 24"><path d="M7 11l5-5 5 5M7 18l5-5 5 5"/></svg>
-                </button>
             </li>
         </ul>
         <div class="menu new-menu" id="new-menu" hidden></div>
@@ -158,9 +158,20 @@
                 </div>
             </header>
             <div class="git-page-content" id="git-page-content"></div>
+            <!-- The tabs of the status page, one per block (status-tabs.js), like the settings -->
+            <nav class="conv-tabs missions-tabs status-tabs" id="status-tabs" data-i18n-aria-label="status.sections" hidden></nav>
             <!-- The same page frame shows the status (tab "Status"): the machines, the plans' quota, then the open changes,
                  which can run long -->
             <div class="git-page-content machines-page" id="machines-page" hidden>
+                <!-- The alerts (todos.js): what belongs to no chat (a mission's approval, a machine awake, a plan's limit),
+                     the unread ones, then the read ones of the last week folded; until 2026-12-04 a tab of their own -->
+                <section class="status-notices notices-page" id="status-notices">
+                    <h3 data-i18n="notify.title"></h3>
+                    <div class="notice-group-head"><p class="hint" data-i18n="notify.hint"></p><button type="button" class="btn small" id="notice-all-read" data-i18n="notify.allRead" hidden></button></div>
+                    <ul class="notice-list" id="notice-list"></ul>
+                    <button type="button" class="btn small notice-read-toggle" id="notice-read-toggle" aria-expanded="false" hidden></button>
+                    <ul class="notice-list read" id="notice-read-list" hidden></ul>
+                </section>
                 <!-- A machine that lost its sign-in: what to do, above the machines (welcome.js setupCard(true)) -->
                 <div class="start-setup status-signin" id="machines-signin" hidden></div>
                 <h3 data-i18n="status.machines"></h3>
@@ -171,26 +182,51 @@
                 <h3 data-i18n="status.quota"></h3>
                 <div class="usage" id="usage" hidden></div>
                 <p class="empty-small" id="usage-none" data-i18n="status.noUsage"></p>
+                <!-- When the figures are from, and a button that asks Claude's usage endpoint now (list.js renderUsage) -->
+                <div class="usage-refresh" id="usage-refresh">
+                    <span class="usage-stand" id="usage-stand"></span>
+                    <button type="button" class="btn small" id="usage-refresh-btn" data-i18n="usage.refresh"></button>
+                </div>
                 <p class="account-line" id="account"></p>
                 <!-- The open changes of all bots' repos, with commit and push (menus.js; until 2026-11 a tab of its own) -->
                 <h3 data-i18n="git.openChanges"></h3>
                 <div class="status-repos" id="status-repos"></div>
             </div>
-            <!-- The tab "Alerts" (the bell, todos.js): the open tasks of every bot first, then the unread notifications -->
-            <div class="git-page-content notices-page" id="notices-page" hidden>
-                <!-- the open tasks as a folding list with checkboxes, like a tasks.md (todos.js renderNoticeTodos) -->
+            <!-- The tab "Tasks" (board.js): the tasks.md of the bots' folders as a board or a list, the points the bots ask of
+                 the user (ask_user, todos.js renderNoticeTodos) above either -->
+            <div class="git-page-content tasks-page notices-page" id="tasks-page" hidden>
+                <div class="tasks-tools" id="tasks-tools"></div>
                 <div class="task-block notice-tasks" id="notice-todo-head" hidden></div>
                 <div class="notice-tasks-list" id="notice-todo-list" hidden></div>
-                <div class="notice-group-head"><p class="hint" data-i18n="notify.hint"></p><button type="button" class="btn small" id="notice-all-read" data-i18n="notify.allRead" hidden></button></div>
-                <ul class="notice-list" id="notice-list"></ul>
-                <!-- The read alerts of the last week, folded (todos.js) -->
-                <button type="button" class="btn small notice-read-toggle" id="notice-read-toggle" aria-expanded="false" hidden></button>
-                <ul class="notice-list read" id="notice-read-list" hidden></ul>
+                <div class="tasks-body" id="tasks-body"></div>
             </div>
             <!-- The tab "Missions": the overview, one mission and the builder, drawn by missions.js -->
             <!-- The tabs of an open mission: anchors to the blocks of its page (missions.js) -->
             <nav class="conv-tabs missions-tabs" id="missions-tabs" data-i18n-aria-label="missions.sections" hidden></nav>
             <div class="git-page-content missions-page" id="missions-page" hidden></div>
+            <!-- The tabs of the tab "Agents": the team map and the marketplace (later public agents) -->
+            <nav class="conv-tabs missions-tabs" id="agents-tabs" data-i18n-aria-label="tabs.agents" hidden>
+                <button type="button" class="conv-tab" data-agents="team" data-i18n="team.title"></button>
+                <button type="button" class="conv-tab" data-agents="market" data-i18n="market.title"></button>
+            </nav>
+            <!-- The marketplace, a tab of "Agents": the overview or one agent's CV (market.js) -->
+            <div class="git-page-content market-page" id="market-page" hidden></div>
+            <!-- The team map (team-map.js): the user, the lead of all bots and the missions' leads side by side, the
+                 sections below; opened from the chat list, zoom with the buttons, ctrl + wheel or two fingers -->
+            <div class="git-page-content team-page" id="team-page" hidden>
+                <!-- The lines of the jobs the bots gave each other (message_bot, a mission's tasks): off or over a span -->
+                <div class="list-sort team-jobs-span" id="team-jobs-span" role="radiogroup" data-i18n-aria-label="team.jobsLabel">
+                    <button type="button" role="radio" aria-checked="false" data-span="0" data-i18n="team.jobsOff"></button>
+                    <button type="button" role="radio" aria-checked="false" data-span="7" data-i18n="team.jobs7"></button>
+                    <button type="button" role="radio" aria-checked="true" data-span="30" data-i18n="team.jobs30"></button>
+                </div>
+                <div class="team-zoom">
+                    <button type="button" class="round" data-zoom="out" data-i18n-title="team.zoomOut" data-i18n-aria-label="team.zoomOut"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+                    <button type="button" class="round" data-zoom="fit" data-i18n-title="team.zoomFit" data-i18n-aria-label="team.zoomFit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+                    <button type="button" class="round" data-zoom="in" data-i18n-title="team.zoomIn" data-i18n-aria-label="team.zoomIn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button>
+                </div>
+                <div class="team-viewport" id="team-viewport"><div class="team-sizer" id="team-sizer"><div class="team-canvas" id="team-canvas"></div></div></div>
+            </div>
             <!-- The page "file": one file of a bot's folder, read and edited here (files.js). The text field fills the
                  page; the line at the bottom shows a conflict with the machine -->
             <div class="git-page-content file-page" id="file-page" hidden>
@@ -297,6 +333,14 @@
                     <span data-el="sleep-text"></span>
                     <button type="button" class="primary" data-el="sleep-wake"></button>
                 </div>
+                <!-- The desktop app runs on another machine than the bot's: offers to move it here (chat.js renderHereHint) -->
+                <div class="sleep here-hint" data-el="here-hint" hidden>
+                    <span data-el="here-text"></span>
+                    <span class="here-actions">
+                        <button type="button" class="primary" data-el="here-move"></button>
+                        <button type="button" class="link" data-el="here-off" data-i18n="here.off"></button>
+                    </span>
+                </div>
                 <div class="mention" data-el="mention" role="listbox" data-i18n-aria-label="mention.label" hidden></div>
                 <div class="jobs" data-el="jobs" hidden></div>
                 <div class="queue" data-el="queue" hidden>
@@ -387,8 +431,10 @@
             <button type="button" class="tab" data-side="files"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/></svg><span data-i18n="side.files"></span></button>
             <button type="button" class="tab" data-side="vault"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span data-i18n="side.vault"></span></button>
             <button type="button" class="tab" data-side="todos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7l2 2 4-4M3 17l2 2 4-4M13 6h8M13 12h8M13 18h8"/></svg><span data-i18n="side.todos"></span><span class="badge" hidden></span></button>
+            <button type="button" class="tab" data-side="knowledge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6c-2-1.5-5-2-8-2v14c3 0 6 .5 8 2 2-1.5 5-2 8-2V4c-3 0-6 .5-8 2zM12 6v14"/></svg><span data-i18n="side.knowledge"></span></button>
             <button type="button" class="tab" data-side="changes"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="8" r="2.5"/><path d="M6 8.5v7M18 10.5c0 4-6 3-11 5.5"/></svg><span data-i18n="side.changes"></span><span class="badge" hidden></span></button>
             <button type="button" class="tab" data-side="terminal"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6l6 6-6 6M12 18h8"/></svg><span data-i18n="side.terminal"></span></button>
+            <button type="button" class="tab" data-side="browser"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M7 6.5h.01M10 6.5h.01"/></svg><span data-i18n="side.browser"></span></button>
             <button type="button" class="tab" data-side="explain"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></svg><span data-i18n="side.explain"></span></button>
             <button type="button" class="tab" data-side="info"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span data-i18n="side.info"></span></button>
         </div>
@@ -409,31 +455,22 @@
             </header>
             </div>
             <!-- The page in blocks, each a heading and a card (wish of the user, 2026-12-01): the switches of the chat (a
-                 conversation's title), the overview, the bot's settings (editors.js groups the editor's form into its
-                 blocks), routines, knowledge, skills, then the actions and, apart, deleting -->
+                 conversation's title), the overview, then what is used often (routines, knowledge, skills), then the
+                 bot's settings (editors.js groups the editor's form into its blocks, the profile last; order of the
+                 user, 2026-12-05), the actions and, apart, deleting -->
             <div class="menu menu-inline info-switches" id="info-switches"></div>
             <section class="info-block">
                 <h3 data-i18n="info.overview"></h3>
                 <dl class="facts info-card" id="info-facts"></dl>
             </section>
-            <!-- The bot's settings right on its page: the bot editor's form moves in here and saves every change by itself
-                 (editors.js openEditor with inline); there is no "Edit bot" of its own -->
-            <h3 data-i18n="info.settings" id="info-settings-title" hidden></h3>
-            <div class="info-edit" id="info-edit"></div>
             <section class="info-block">
                 <h3 data-i18n="info.routines"></h3>
                 <div class="info-card">
                     <ul class="routines" id="info-routines"></ul>
-                    <button class="btn" id="info-routine-new" data-i18n="info.addRoutine"></button>
-                </div>
-            </section>
-            <section class="info-block">
-                <h3><span data-i18n="info.knowledge"></span> <small class="about" data-i18n="info.knowledgeNote"></small></h3>
-                <div class="info-card">
-                    <div class="knowledge-tabs" id="info-knowledge-tabs" role="tablist"></div>
-                    <p class="hint about" id="info-knowledge-hint"></p>
-                    <ul class="routines knowledge" id="info-knowledge"></ul>
-                    <button class="btn" id="info-knowledge-new" data-i18n="info.addFact"></button>
+                    <div class="routine-new">
+                        <button class="btn" id="info-routine-new" data-i18n="info.addRoutine"></button>
+                        <button class="btn" id="info-hook-new" data-i18n="info.addHook"></button>
+                    </div>
                 </div>
             </section>
             <section class="info-block">
@@ -446,6 +483,15 @@
                     </details>
                 </div>
             </section>
+            <!-- The user's RULES.md files in the bot's prompt (local/src/rules.ts); drawn by editors.js renderRules -->
+            <section class="info-block" id="info-rules-block" hidden>
+                <h3><span data-i18n="info.rules"></span> <small class="about" data-i18n="info.rulesNote"></small></h3>
+                <div class="info-card" id="info-rules"></div>
+            </section>
+            <!-- The bot's settings right on its page: the bot editor's form moves in here and saves every change by itself
+                 (editors.js openEditor with inline); there is no "Edit bot" of its own -->
+            <h3 data-i18n="info.settings" id="info-settings-title" hidden></h3>
+            <div class="info-edit" id="info-edit"></div>
             <section class="info-block">
                 <h3 data-i18n="info.actions"></h3>
                 <div class="menu menu-inline info-card" id="info-actions"></div>
@@ -492,6 +538,8 @@
                 </div>
             </header>
             </div>
+            <!-- finds changed files by path or repository (side-search.js) -->
+            <span class="field-x changes-search"><input type="search" id="changes-search" data-i18n-placeholder="changes.search" autocomplete="off" enterkeyhint="search" data-i18n-aria-label="changes.search"><button type="button" class="field-clear" data-i18n-title="search.clear" data-i18n-aria-label="search.clear" tabindex="-1"><svg viewBox="0 0 24 24"><path d="M8 8l8 8M16 8l-8 8"/></svg></button></span>
             <div class="git-page git-inline" id="changes-list"></div>
         </section>
     </div>
@@ -518,6 +566,45 @@
                 <button type="button" class="btn" id="terminal-stop" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg><span data-i18n="terminal.stop"></span></button>
                 <button type="button" class="btn" id="terminal-save" data-i18n-title="terminal.saveTitle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h12v16l-6-4-6 4z"/></svg><span data-i18n="terminal.save"></span></button>
                 <button type="button" class="btn" id="terminal-clear" data-i18n-title="terminal.clearTitle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg><span data-i18n="terminal.clear"></span></button>
+            </div>
+        </section>
+    </div>
+    <!-- A bot's browser (browser-view.js): the page the bot works on, live from its machine, to click and type in; an
+         overlay like the terminal, on wide screens a part of the column next to the chat (.app.browser-docked) -->
+    <div id="browser" class="overlay side page" hidden>
+        <section class="dialog panel" id="browser-panel">
+            <div class="panel-top">
+            <button type="button" class="round page-back" data-page-back data-i18n-aria-label="common.back" data-i18n-title="common.back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+            <header class="panel-head">
+                <div>
+                    <h2 data-i18n="browser.title"></h2>
+                </div>
+            </header>
+            </div>
+            <form class="browser-bar" id="browser-bar">
+                <button type="button" class="round" id="browser-back" data-i18n-title="browser.back" data-i18n-aria-label="browser.back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+                <button type="button" class="round" id="browser-forward" data-i18n-title="browser.forward" data-i18n-aria-label="browser.forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+                <button type="button" class="round" id="browser-reload" data-i18n-title="browser.reload" data-i18n-aria-label="browser.reload"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"/></svg></button>
+                <!-- The website of the bot's folder (bot-website.ts); only when the machine found one -->
+                <button type="button" class="round" id="browser-home" data-i18n-aria-label="browser.home" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7M6 9.5V20h12V9.5"/></svg></button>
+                <input type="text" class="browser-url" id="browser-url" inputmode="url" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" data-i18n-placeholder="browser.address" data-i18n-aria-label="browser.address">
+            </form>
+            <div class="browser-tabs" id="browser-tabs" hidden></div>
+            <div class="browser-stage fit" id="browser-stage">
+                <p class="browser-note" id="browser-note"></p>
+                <button type="button" class="btn" id="browser-reconnect" data-i18n="browser.reconnect" hidden></button>
+                <img class="browser-pic" id="browser-pic" alt="" draggable="false" hidden>
+            </div>
+            <!-- text, not password: the app's own browser must not offer to keep what is typed here -->
+            <form class="browser-type" id="browser-type">
+                <input type="text" class="browser-text" id="browser-text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="send" data-i18n-placeholder="browser.typeHere" data-i18n-aria-label="browser.typeHere">
+                <button type="button" class="btn" data-key="Tab">Tab</button>
+                <button type="button" class="btn" data-key="Backspace" data-i18n-title="browser.backspace" data-i18n-aria-label="browser.backspace"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11v12H9l-6-6zM12 10l4 4M16 10l-4 4"/></svg></button>
+                <button type="submit" class="btn primary" data-i18n-title="browser.enterTitle"><span data-i18n="browser.enter"></span></button>
+            </form>
+            <div class="panel-foot">
+                <button type="button" class="btn" id="browser-fit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><span></span></button>
+                <button type="button" class="btn" id="browser-disconnect"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg><span data-i18n="browser.disconnect"></span></button>
             </div>
         </section>
     </div>
@@ -566,6 +653,36 @@
             <div class="chats-body" id="chats-list"></div>
         </section>
     </div>
+    <!-- The bot's knowledge (knowledge.js), a tab of the chat menu (wish of the user, 2026-12-08; until then a block of the
+         bot's page): search over all scopes, the scopes as tabs, kinds as chips, order by change or use; on wide
+         screens a column of its own (.app.knowledge-docked) -->
+    <div id="knowledge" class="overlay side page" hidden>
+        <section class="dialog panel" id="knowledge-panel">
+            <div class="panel-top">
+            <button type="button" class="round page-back" data-page-back data-i18n-aria-label="common.back" data-i18n-title="common.back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+            <header class="panel-head">
+                <div>
+                    <h2 data-i18n="side.title.knowledge"></h2>
+                </div>
+            </header>
+            </div>
+            <span class="field-x knowledge-search"><input type="search" id="knowledge-search" data-i18n-placeholder="knowledge.search" autocomplete="off" enterkeyhint="search" data-i18n-aria-label="knowledge.search"><button type="button" class="field-clear" data-i18n-title="search.clear" data-i18n-aria-label="search.clear" tabindex="-1"><svg viewBox="0 0 24 24"><path d="M8 8l8 8M16 8l-8 8"/></svg></button></span>
+            <div class="knowledge-tabs" id="knowledge-tabs" role="tablist"></div>
+            <p class="hint about" id="knowledge-hint"></p>
+            <div class="knowledge-tools">
+                <div class="knowledge-types" id="knowledge-types"></div>
+                <label class="knowledge-sort" id="knowledge-sort-box" hidden><span data-i18n="knowledge.sort"></span>
+                    <select id="knowledge-sort">
+                        <option value="changed" data-i18n="knowledge.sort.changed"></option>
+                        <option value="used" data-i18n="knowledge.sort.used"></option>
+                        <option value="most" data-i18n="knowledge.sort.most"></option>
+                        <option value="never" data-i18n="knowledge.sort.never"></option>
+                    </select>
+                </label>
+            </div>
+            <ul class="routines knowledge" id="knowledge-list"></ul>
+        </section>
+    </div>
     <div id="explain" class="overlay side page" hidden>
         <section class="dialog panel" id="explain-panel">
             <div class="panel-top">
@@ -580,8 +697,8 @@
         </section>
     </div>
     <!-- "For you to do" of one chat's bot (todos.js), from the list icon in its header; an overlay like the bot's page, on
-         wide screens a column of its own (.app.todos-docked), never open together with #info or #files. The bell's
-         notifications are a page of the frame instead (#notices-page) -->
+         wide screens a column of its own (.app.todos-docked), never open together with #info or #files. The alerts
+         are a block of the status page (#status-notices), the tab "Tasks" is a page of the frame (#tasks-page) -->
 
     <div id="todos" class="overlay side page" hidden>
         <section class="dialog panel" id="todos-panel">
@@ -630,6 +747,8 @@
                         <select id="settings-ai-provider">
                             <option value="openai" data-i18n="ai.openai"></option>
                             <option value="gemini" data-i18n="ai.gemini"></option>
+                            <option value="elevenlabs" data-i18n="ai.elevenlabs"></option>
+                            <option value="inworld" data-i18n="ai.inworld"></option>
                         </select>
                     </label>
                     <label><span data-i18n="ai.key"></span><input type="password" id="settings-ai-key" autocomplete="off" data-i18n-placeholder="settings.keyEnter"></label>
@@ -652,6 +771,8 @@
                         <option value="local" data-i18n="settings.readAloudLocal"></option>
                         <option value="openai" data-i18n="settings.readAloudOpenai"></option>
                         <option value="gemini" data-i18n="settings.readAloudGemini"></option>
+                        <option value="elevenlabs" data-i18n="settings.readAloudElevenlabs"></option>
+                        <option value="inworld" data-i18n="settings.readAloudInworld"></option>
                     </select>
                 </label>
                 <label class="check"><input type="checkbox" id="settings-dictation"> <span data-i18n="settings.dictation"></span></label>
@@ -663,6 +784,17 @@
                         <option value="openai-mini" data-i18n="settings.talkModeOpenaiMini"></option>
                     </select>
                 </label>
+            </div>
+            <!-- Mission Control as a fixed entry after the AI services (wish of the user, 2026-12-06; until then a tab of its own): opens its page,
+                 with the running missions and the decisions waiting (missions.js renderMissionsBadge) -->
+            <div id="settings-missions" class="settings-block">
+                <h3 data-i18n="tabs.missions"></h3>
+                <button type="button" class="settings-entry" id="settings-missions-open">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1" fill="currentColor"/></svg>
+                    <span class="settings-entry-text"><strong data-i18n="missions.open"></strong><span id="settings-missions-sum"></span></span>
+                    <b class="tab-badge" id="settings-missions-badge" hidden></b>
+                    <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+                </button>
             </div>
             <h3 data-i18n="settings.appearance"></h3>
             <label><span data-i18n="settings.colorScheme"></span>
@@ -726,6 +858,11 @@
                 <!-- The official catalog of checked agents in "Install from a package" (catalog.ts), on by default -->
                 <label class="check"><input type="checkbox" id="settings-catalog"> <span data-i18n="settings.catalog"></span></label>
                 <p class="hint" data-i18n="settings.catalogHint"></p>
+                <!-- The bot that leads all bots, under the user in the team map (team-map.js); missions have their own lead -->
+                <label><span data-i18n="settings.lead"></span>
+                    <select id="settings-lead"></select>
+                </label>
+                <p class="hint" data-i18n="settings.leadHint"></p>
                 <label><span data-i18n="settings.voiceLanguage"></span>
                     <select id="settings-voice-language">
                         <option value="" data-i18n="settings.voiceLanguageAuto"></option>
@@ -745,6 +882,9 @@
                     </select>
                 </label>
                 <label class="check"><input type="checkbox" id="settings-git-pull"> <span data-i18n="settings.gitAutoPull"></span></label>
+                <!-- the account's webhook for pushes: its address to copy, made and removed here (settings.js renderGitHook) -->
+                <div id="settings-git-hook" class="git-hook"></div>
+                <label class="check"><input type="checkbox" id="settings-tasks-auto-tick"> <span data-i18n="settings.tasksAutoTick"></span></label>
             </div>
             <!-- The business identity missions start with when they register somewhere (settings.js renderRegistration) -->
             <div id="settings-registration">
@@ -785,6 +925,13 @@
                     <button type="button" class="btn" id="devices-scan" data-i18n="qr.scanApprove" hidden></button>
                 </div>
                 <div id="pair-box" class="pair-box" hidden></div>
+                <!-- A backend that runs the relay itself: book a relay (relay-order.js), or go back from a claimed one -->
+                <div id="relay-order-box" hidden>
+                    <h4 data-i18n="relayOrder.title"></h4>
+                </div>
+                <div id="relay-leave-box" hidden>
+                    <h4 data-i18n="relayLeave.title"></h4>
+                </div>
                 <!-- A backend that runs the relay itself: claim a relay on a server and move there -->
                 <div id="relay-claim-box" hidden>
                     <h4 data-i18n="relayClaim.title"></h4>
@@ -1024,32 +1171,34 @@
             </span>
             <span data-i18n="tabs.bots"></span>
         </button>
-        <!-- Alerts (todos.js): the number of unread notifications; opens their page -->
-        <button type="button" class="tab" data-tab="notices" id="tab-notices" aria-pressed="false">
+        <button type="button" class="tab" data-tab="team">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            <span data-i18n="tabs.agents"></span>
+        </button>
+        <!-- Tasks (board.js): the board of the tasks.md; the badge counts what waits for the user there -->
+        <button type="button" class="tab" data-tab="tasks" id="tab-tasks">
             <span class="tab-icon">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
-                <b class="tab-badge" id="tab-notices-badge" hidden></b>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16M5.5 8h1.5M11 8h2M11 11h2M17 8h1.5"/></svg>
+                <b class="tab-badge" id="tab-tasks-badge" hidden></b>
             </span>
-            <span data-i18n="tabs.notices"></span>
+            <span data-i18n="tabs.tasks"></span>
         </button>
         <button type="button" class="tab" data-tab="machines">
             <span class="tab-icon">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
-                <!-- the number of repos with open changes, "!" for a hint or a machine that lost its sign-in (machines.js) -->
+                <!-- the unread alerts and the repos with open changes, "!" for a hint or a machine that lost its sign-in (machines.js) -->
                 <b class="tab-badge" id="tab-status-badge" hidden>!</b>
             </span>
             <span data-i18n="tabs.status"></span>
         </button>
-        <button type="button" class="tab" data-tab="missions">
+        <!-- The team map (team-map.js): the bots with their leads; until 2026-12-06 Mission Control had this place, now it
+             is an entry at the top of the settings (wish of the user) -->
+        <button type="button" class="tab" data-tab="settings">
             <span class="tab-icon">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1" fill="currentColor"/></svg>
-                <!-- decisions the missions wait for (missions.js renderMissionsBadge) -->
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+                <!-- decisions the missions wait for (missions.js renderMissionsBadge), since Mission Control lives in the settings -->
                 <b class="tab-badge" id="tab-missions-badge" hidden></b>
             </span>
-            <span data-i18n="tabs.missions"></span>
-        </button>
-        <button type="button" class="tab" data-tab="settings">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
             <span data-i18n="tabs.settings"></span>
         </button>
     </nav>
@@ -1100,6 +1249,10 @@
         <!-- A folder that is a repository already: its address comes from the folder and is changed there (editors.js syncRepoLock) -->
         <p class="hint" id="editor-repo-hint" hidden></p>
         <p class="hint on-move on-new" id="editor-folder-hint"></p>
+        <!-- The website the bot's browser shows when empty; empty = found by itself (bot-website.ts) -->
+        <label id="editor-website-field"><span data-i18n="editor.website"></span>
+            <input id="editor-website" maxlength="2000" data-i18n-placeholder="editor.websitePlaceholder" spellcheck="false" autocapitalize="off">
+        </label>
         <!-- A new bot in a folder with repos below it: one bot per repo besides it, the folder's own bot coordinates them -->
         <div class="on-new editor-repo-bots" id="editor-repo-bots" hidden>
             <label class="check"><input type="checkbox" id="editor-repo-bots-on"> <span id="editor-repo-bots-label"></span></label>
@@ -1118,6 +1271,7 @@
                     <option value="copilot" data-i18n="editor.modelCopilot"></option>
                     <option value="antigravity" data-i18n="editor.modelAntigravity"></option>
                     <option value="opencode" data-i18n="editor.modelOpencode"></option>
+                    <option value="hermes" data-i18n="editor.modelHermes"></option>
                     <option value="custom" data-i18n="editor.modelCustom"></option>
                 </select>
             </label>
@@ -1392,6 +1546,7 @@
                     <option value="weekly" data-i18n="routine.kind.weekly"></option>
                     <option value="hourly" data-i18n="routine.kind.hourly"></option>
                     <option value="cron" data-i18n="routine.kind.cron"></option>
+                    <option value="none" data-i18n="routine.kind.none"></option>
                 </select>
             </label>
             <label id="routine-time-field"><span data-i18n="routine.time"></span><input type="time" id="routine-time" value="07:30"></label>
@@ -1405,8 +1560,18 @@
         <label id="routine-cron-field" hidden><span data-i18n="routine.cron"></span><input id="routine-cron" placeholder="30 7 * * 1-5" spellcheck="false"></label>
         <label><span data-i18n="routine.prompt"></span><textarea id="routine-prompt" rows="5" required data-i18n-placeholder="routine.promptPlaceholder"></textarea></label>
         <label id="routine-model-field"><span data-i18n="routine.model"></span><select id="routine-model"></select></label>
+        <!-- A command that runs before each run without a model; exit 1 = nothing to do (local/src/routine-check.ts) -->
+        <label><span data-i18n="routine.check"></span><input id="routine-check" spellcheck="false" autocomplete="off" data-i18n-placeholder="routine.checkPlaceholder">
+            <small class="hint" data-i18n="routine.checkHint"></small></label>
         <label class="check"><input type="checkbox" id="routine-enabled" checked> <span data-i18n="routine.enabled"></span></label>
         <label class="check"><input type="checkbox" id="routine-wake"> <span data-i18n="routine.wake"></span></label>
+        <label class="check"><input type="checkbox" id="routine-hook"> <span data-i18n="routine.hook"></span></label>
+        <div id="routine-hook-box" class="routine-hook" hidden>
+            <div id="routine-hook-address"></div>
+            <label class="check"><input type="checkbox" id="routine-hook-payload"> <span data-i18n="routine.hookPayload"></span></label>
+            <p class="hint" data-i18n="routine.hookPayloadHint"></p>
+            <label class="check" id="routine-hook-signed-field"><input type="checkbox" id="routine-hook-signed"> <span data-i18n="routine.hookSigned"></span></label>
+        </div>
         <p class="hint" data-i18n="routine.hint"></p>
         <p class="error" id="routine-error" hidden></p>
         <div class="actions">
@@ -1437,6 +1602,9 @@
         </div>
         <label><span data-i18n="knowledge.description"></span><input id="knowledge-description" maxlength="200" data-i18n-placeholder="knowledge.descriptionPlaceholder"></label>
         <label><span data-i18n="knowledge.text"></span><textarea id="knowledge-text" rows="7" required maxlength="4000" data-i18n-placeholder="knowledge.textPlaceholder"></textarea></label>
+        <div class="k-block" id="knowledge-links" hidden><h4 data-i18n="knowledge.linksTo"></h4><div class="k-chips" id="knowledge-links-list"></div></div>
+        <div class="k-block" id="knowledge-backlinks" hidden><h4 data-i18n="knowledge.mentionedIn"></h4><div class="k-chips" id="knowledge-backlinks-list"></div></div>
+        <div class="k-block" id="knowledge-use" hidden><h4 data-i18n="knowledge.used"></h4><div id="knowledge-use-body"></div></div>
         <p class="error" id="knowledge-error" hidden></p>
         <div class="actions">
             <button type="button" class="btn danger" id="knowledge-delete" data-i18n="common.delete" hidden></button>

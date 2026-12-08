@@ -323,5 +323,114 @@ const job = async (run: InstanceType<typeof AcpRun>, text: string | Record<strin
     check('model list checks the login beforehand', (await acpModels({ ...agent(), signedIn: async () => false }).catch((e: Error) => e.message)) === 'Test is not signed in.');
 }
 
+// Hermes: start, environment, whether it is set up, and a whole run in its ACP dialect (FAKE_HERMES)
+{
+    const { HERMES, HERMES_PATCH, hermesConfigured, modelOption } = await import('./acp.ts');
+    check('hermes is Hermes, model id with provider and colon', engineOf('hermes:gemini:gemini-3.5-flash') === 'hermes' && engineModelId('hermes:gemini:gemini-3.5-flash') === 'gemini:gemini-3.5-flash' && ACP_AGENTS.hermes === HERMES);
+
+    for (const k of ['OPENROUTER_API_KEY', 'GEMINI_API_KEY', 'AGENT_TOKEN', 'HERMES_YOLO_MODE', 'HERMES_INFERENCE_PROVIDER']) process.env[k] = 'foreign';
+    process.env.OPENFOLK_KEEP = 'stays';
+    process.env.HERMES_HOME = 'C:/own/hermes';
+    const pythonPath = process.env.PYTHONPATH;
+    process.env.PYTHONPATH = 'C:/mine';
+    process.env.HERMES_BIN = 'C:/tools/hermes.exe';
+    const b = HERMES.command();
+    check('Hermes from HERMES_BIN in ACP mode', b.command === 'C:/tools/hermes.exe' && b.args.join(' ') === 'acp', b);
+    check('no keys, secrets or "yolo" for Hermes; HERMES_HOME stays', !b.env.OPENROUTER_API_KEY && !b.env.GEMINI_API_KEY && !b.env.AGENT_TOKEN && !b.env.HERMES_YOLO_MODE
+        && !b.env.HERMES_INFERENCE_PROVIDER && b.env.HERMES_HOME === 'C:/own/hermes' && b.env.OPENFOLK_KEEP === 'stays' && !!(b.env.PATH ?? b.env.Path));
+    check('the patch comes first on PYTHONPATH and is switched on', b.env.PYTHONPATH === [HERMES_PATCH, 'C:/mine'].join(path.delimiter) && b.env.OPENFOLK_HERMES === '1'
+        && fs.existsSync(path.join(HERMES_PATCH, 'sitecustomize.py')), b.env.PYTHONPATH);
+    for (const k of ['OPENROUTER_API_KEY', 'GEMINI_API_KEY', 'AGENT_TOKEN', 'HERMES_YOLO_MODE', 'HERMES_INFERENCE_PROVIDER', 'OPENFOLK_KEEP', 'HERMES_HOME', 'HERMES_BIN']) delete process.env[k];
+    if (pythonPath === undefined) delete process.env.PYTHONPATH;
+    else process.env.PYTHONPATH = pythonPath;
+    const path_ = process.env.PATH;
+    const home = [process.env.USERPROFILE, process.env.HOME];
+    process.env.PATH = '';
+    process.env.USERPROFILE = process.env.HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'no-hermes-'));
+    let missing = '';
+    try {
+        HERMES.command();
+    } catch (e) {
+        missing = (e as Error).message;
+    }
+    process.env.PATH = path_;
+    for (const [k, v] of [['USERPROFILE', home[0]], ['HOME', home[1]]] as const) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+    }
+    check('not installed: a clear message with the installation', missing.includes('uv tool install'), missing);
+    check('no models without installation', (await acpModels({ ...HERMES, command: () => { throw new Error('missing'); } })).length === 0);
+
+    const h = fs.mkdtempSync(path.join(os.tmpdir(), 'hermes-home-'));
+    const yaml = (s: string) => { fs.writeFileSync(path.join(h, 'config.yaml'), s); return hermesConfigured(h); };
+    check('without config.yaml not set up', !hermesConfigured(path.join(h, 'nothing')));
+    check('model with provider and default (CRLF, as on Windows)', yaml('model:\r\n  provider: gemini\r\n  default: gemini-3.5-flash\r\napprovals:\r\n  mode: smart\r\n'));
+    check('model as a plain string', yaml('model: "anthropic/claude-opus"\n'));
+    check('empty model: not set up', !yaml('model: ""\napprovals:\n  mode: manual\n') && !yaml('model:\n  provider: gemini\n  default: ""\n') && !yaml('model: {}\n'));
+    check('another block\'s default does not count', !yaml('model:\n  provider: gemini\ncompression:\n  default: x\n'));
+
+    const state = modelOption({ models: { currentModelId: 'gemini:b', availableModels: [{ modelId: 'gemini:a', name: 'a' }, { modelId: 'gemini:b' }] } });
+    check('model state as the model option', state?.currentValue === 'gemini:b' && JSON.stringify(state?.options) === '[{"value":"gemini:a","name":"a"},{"value":"gemini:b","name":"gemini:b"}]', state);
+    check('a config option goes before the model state', modelOption({ configOptions: [{ id: 'm', name: 'M', category: 'model', type: 'select', currentValue: 'x' }], models: { availableModels: [{ modelId: 'y' }] } })?.id === 'm');
+
+    const own = acpTool({ toolCallId: 'h1', title: 'mcp__openfolk__send_file', kind: 'other', rawInput: { path: 'a.txt' } }, ['send_file'], 'Bash')!;
+    check('own tool in Hermes\' form', own.name === 'mcp__openfolk__send_file', own.name);
+    const shell = acpTool({ toolCallId: 'h2', title: 'terminal: ls -la', kind: 'execute' }, [], 'Bash')!;
+    check('Hermes command as Bash from the title', shell.name === 'Bash' && shell.input.command === 'ls -la' && shell.input.description === '', shell);
+
+    const hermesAgent = (env: Record<string, string> = {}): AcpAgent => ({ ...agent({ FAKE_HERMES: '1', ...env }), engine: 'hermes', name: 'Hermes', signIn: undefined, httpMcp: true, shell: 'Bash' });
+    const list = await acpModels(hermesAgent());
+    check('models from the model state', list.map((m) => m.value).join() === 'hermes,hermes:gemini:auto,hermes:gemini:gpt-x' && list[0].resolvedModel === 'hermes:gemini:auto' && list[2].displayName === 'gpt-x (Hermes)', list);
+    const run = new AcpRun(hermesAgent(), target);
+    p.notices.length = 0;
+    check('first message', (await job(run, 'hello')) === '[with instructions] Hello world' && p.account.at(-1) === '9.9 auto', { t: p.text, k: p.account.at(-1) });
+    check('MCP over HTTP without the capability: no notice', p.notices.length === 0, p.notices);
+    noted.length = 0;
+    const w = await job(run, 'tool');
+    check('Hermes calls a tool via MCP/HTTP', noted.includes('Tea') && w.includes('remember_note') && p.tools.at(-1)?.name === 'mcp__openfolk__remember_note', { w, t: p.tools.at(-1) });
+    answer = async () => ({ behavior: 'allow', updatedInput: {} });
+    await job(run, 'command');
+    check('command as Bash with the approval\'s command', p.tools.at(-1)?.name === 'Bash' && p.approvals.at(-1)?.tool === 'Bash' && p.approvals.at(-1)?.input.command === 'git status', { t: p.tools.at(-1), a: p.approvals.at(-1) });
+    check('switch model via session/set_model', (await job(run, 'model', { model: 'gemini:gpt-x' })) === 'Model gpt-x' && p.account.at(-1) === '9.9 gpt-x', { t: p.text, k: p.account.at(-1) });
+    await job(run, 'model', { model: 'gemini:doesnotexist' });
+    check('unknown model: notice, stays', !!p.notices.at(-1)?.includes('not available') && p.text === 'Model gpt-x', { h: p.notices.at(-1), t: p.text });
+    check('back to the default', (await job(run, 'model')) === 'Model auto', p.text);
+    run.close();
+    const again = new AcpRun(hermesAgent(), target);
+    check('resumed without old history', (await job(again, 'hello', { threadId: 's-old' })) === 'Hello world' && p.threads.at(-1) === 's-old', p.text);
+    again.close();
+}
+
+// The patch for Hermes' Python (local/tools/hermes/sitecustomize.py), with a stand-in for Hermes' tools.approval
+{
+    const { HERMES_PATCH } = await import('./acp.ts');
+    const { spawnSync } = await import('node:child_process');
+    const python = ['python3', 'python'].find((c) => spawnSync(c, ['--version'], { windowsHide: true }).status === 0);
+    if (!python) {
+        console.log('skip  Hermes patch (no Python on this machine)');
+    } else {
+        const fake = fs.mkdtempSync(path.join(os.tmpdir(), 'hermes-py-'));
+        fs.mkdirSync(path.join(fake, 'tools'));
+        fs.writeFileSync(path.join(fake, 'tools', '__init__.py'), '');
+        fs.writeFileSync(path.join(fake, 'tools', 'approval.py'), 'def _get_approval_config():\n    return {"mode": "smart", "timeout": 60}\n\ndef _get_approval_mode():\n    return _get_approval_config()["mode"]\n');
+        const script = [
+            'import os, subprocess, sys, json',
+            'import tools.approval as a',
+            'child = subprocess.run([sys.executable, "-c", "import sys; print(repr(sys.stdin.read()))"], capture_output=True, text=True).stdout.strip()',
+            'print(json.dumps({"mode": a._get_approval_mode(), "timeout": a._get_approval_config()["timeout"], "child": child, "flag": os.environ.get("OPENFOLK_HERMES"), "path": os.environ.get("PYTHONPATH")}))',
+        ].join('\n');
+        const runPy = (flag: boolean) => spawnSync(python, ['-c', script], {
+            input: 'ACP PIPE', encoding: 'utf8', windowsHide: true,
+            env: { ...process.env, PYTHONPATH: [HERMES_PATCH, fake].join(path.delimiter), ...(flag ? { OPENFOLK_HERMES: '1' } : { OPENFOLK_HERMES: '' }) },
+        });
+        const on = JSON.parse(runPy(true).stdout || '{}');
+        check('patch: approvals always manual, other settings stay', on.mode === 'manual' && on.timeout === 60, on);
+        check('patch: child processes do not get the ACP pipe', on.child === "''", on);
+        check('patch: switched off for the agent\'s own programs', on.flag === null && on.path === fake, on);
+        const off = JSON.parse(runPy(false).stdout || '{}');
+        check('without OPENFOLK_HERMES nothing changes', off.mode === 'smart' && off.child === "'ACP PIPE'", off);
+    }
+}
+
 console.log(failures ? `\n${failures} test(s) failed` : '\nall tests passed');
 process.exit(failures ? 1 : 0);

@@ -125,16 +125,39 @@ let o = await fastForward(other);
 check('fast-forward: takes over new commits', JSON.stringify(o) === '{"pulled":2}' && head(other) === 'from a 2', o);
 check('fast-forward: text', pullText('other', o) === 'other: brought up to date (2 new from the remote)', pullText('other', o));
 
-pushFromA('from a 3');
+// a commit of a that changes `file`
+const pushFileFromA = (file: string, text: string, subject: string) => {
+    fs.writeFileSync(path.join(a, file), text);
+    execFileSync('git', ['add', file], { cwd: a });
+    execFileSync('git', ['commit', '-q', '-m', subject], { cwd: a });
+    execFileSync('git', ['push', '-q'], { cwd: a });
+};
+pushFileFromA('readme.md', 'from a', 'from a 3');
 fs.writeFileSync(path.join(other, 'readme.md'), 'edited here');
 o = await fastForward(other);
-check('fast-forward: local change to a tracked file blocks it, file stays', JSON.stringify(o) === '{"skipped":"local_changes","behind":1}'
+check('fast-forward: a local change to a file the commits touch blocks it, file stays', JSON.stringify(o) === '{"skipped":"local_changes","behind":1}'
     && head(other) === 'from a 2' && fs.readFileSync(path.join(other, 'readme.md'), 'utf8') === 'edited here', o);
 check('fast-forward: the overview now shows it behind', (await listChanges(other))[0].behind === 1);
 execFileSync('git', ['checkout', '-q', '--', 'readme.md'], { cwd: other });
 fs.writeFileSync(path.join(other, 'untracked.txt'), 'x');
 o = await fastForward(other);
 check('fast-forward: an untracked file does not block it and stays', JSON.stringify(o) === '{"pulled":1}' && fs.existsSync(path.join(other, 'untracked.txt')), o);
+
+// open work on other files: pulled all the same, the change stays (wish of the user, 2026-12-07)
+pushFileFromA('notes.md', 'from a', 'from a 3b');
+fs.writeFileSync(path.join(other, 'readme.md'), 'my open work');
+o = await fastForward(other);
+check('fast-forward: a local change to another file does not block it and stays', JSON.stringify(o) === '{"pulled":1}' && head(other) === 'from a 3b'
+    && fs.readFileSync(path.join(other, 'readme.md'), 'utf8') === 'my open work', o);
+execFileSync('git', ['checkout', '-q', '--', 'readme.md'], { cwd: other });
+pushFileFromA('added.md', 'from a', 'from a 3c');
+fs.writeFileSync(path.join(other, 'added.md'), 'mine');
+o = await fastForward(other);
+check('fast-forward: an untracked file where the commits add one blocks it, file stays', JSON.stringify(o) === '{"skipped":"local_changes","behind":1}'
+    && fs.readFileSync(path.join(other, 'added.md'), 'utf8') === 'mine', o);
+fs.rmSync(path.join(other, 'added.md'));
+o = await fastForward(other);
+check('… gone: pulled', JSON.stringify(o) === '{"pulled":1}', o);
 
 pushFromA('from a 4');
 execFileSync('git', ['commit', '-q', '--allow-empty', '-m', 'only here'], { cwd: other });

@@ -54,6 +54,12 @@ export default async function ({ start, check }) {
     check('red from 80 %', red?.level === 'critical' && red.value === '85%', red);
     check('a mark in the list from 80 %, with the figures', (await mark()) === 1
         && (await p.locator('#chat-list .context-full').getAttribute('title')) === 'Context almost full: 170,000 of 200,000 tokens (85%)');
+    // a figure, not a second dot next to the unread one (wish of the user, 2026-12-06)
+    const shown = await p.evaluate(() => {
+        const m = document.querySelector('#chat-list .context-full');
+        return { text: m.textContent, dots: m.closest('li').querySelectorAll('.meta i.dot').length };
+    });
+    check('the mark is the share as a figure, the row keeps one dot', shown.text === '85%' && shown.dots === 1, shown);
 
     await h.push({ type: 'context', botId: 'pdf', tokens: 0 });
     await h.wait(100);

@@ -134,6 +134,47 @@ The panel of a bot's points also shows the `tasks.md` of its folder (`local/src/
   task is being implemented and leads there instead of starting it twice.
 - **No sync of its own.** The file travels between machines with the repository (git); the panel asks the bot's
   machine each time it opens, and after any turn of that bot the backend compares the file's time and sends it again.
+  Changes from outside (by hand, a git pull) arrive at once too: once a browser asked for a bot's tasks, its machine
+  watches the folder (`agent.ts watchTasks`; the folder, since writers replace the file by renaming), gathers a burst
+  of events for 300 ms and sends the file when its time differs from the one sent last. No timer, no polling.
+- **The board stores nothing.** The tab "Tasks" (`board.js`) reads the same answers as the panel and derives a card's
+  column: no chat of the task = Open, its chat running = In progress, an approval or a point of ask_user from that chat,
+  an error or a stop = Review, ticked = Done. A column of its own in a file or the app would drift from what the bots
+  do; moving a card therefore always does something (implement, tick, archive the task's chat) instead of recording a
+  state. Priority comes from the block's heading in either language (or a task's own `!2`/`P2`), the due date from
+  `📅 YYYY-MM-DD` and the spellings around it, so a file needs nothing new to work on the board.
+- **The points of ask_user are tasks of the file** (`todos.ts`, wish of the user 2026-12-04: one place for every
+  task). A point is a task `@you`/`@du` (the configured language) with a hidden comment
+  `<!-- todo:<id> bot:<id> chat:<chatId> at:<iso> [waits] [from:<bot>@<chat>] -->`: everything the answer needs to
+  wake the right chat, in the file itself, so there is no second store and no sync of its own (the file travels with
+  git). It goes right below the task whose chat asked (a review), else on top of the first open block. Done ticks it
+  with a line `↳ Answer: …` below, dropped takes it out; a `task_tick` or delete on such a task is turned into the
+  answer, so the bot always hears of it. The machine a bot is placed on lists its points (`todos` frame); the web app
+  shows a point inside its file (todos.js `inFile`) and lists only the rest on its own. The old `todos.json` moves
+  into the files once per account and machine (`migrateTodos`, kept as `todos.migrated.json`). A package's folder
+  ignores an untracked `tasks.md`, so it does not block the package's update.
+- **tasks-done.md** (wish of the user 2026-12-06): tickTask writes "✅ YYYY-MM-DD" at the end of the first line (before
+  a hidden comment) and takes it away on unticking; `TaskItem.doneAt`. Once a day per bot, when its tasks are sent and
+  no bot of that folder works, `archiveTasksFile` moves the ticked tasks of 14 days or more with their lines into
+  `tasks-done.md` (a `## YYYY-MM` block per month, newest first, new tasks on top of their month) and stamps undated
+  ticked ones with today. The archive is written before the tasks.md, so a crash leaves a task twice, never lost.
+  `tasks_archive_get` answers `tasks_archive` (at most 500 tasks, texts cut at 2000 characters); the board asks only
+  when "Include archive" is on and shows them in Done, to read only. Package folders ignore an untracked
+  `tasks-done.md` like the `tasks.md`.
+- **People** ("👤 Name[, Name]" in a task's first line, `TaskItem.who`, wish of the user 2026-12-05): set with the
+  job `assign` like the due date. Names, not account ids, so the file stays readable and works without accounts; the
+  board matches them to the account's people for the avatar. A card in Review without one counts as the signed-in
+  person's, shown and filtered so, never written. Only display and filter for now; what the person sees comes with the
+  team board.
+- **Evaluate** (`task_work` with `evaluate`, wish of the user 2026-12-05): the task's conversation is made with
+  `taskEval` and the job `tasks.evaluate` (explain, weigh, ask; change nothing). The `tasks` frame lists such keys in
+  `evaluating`; the board keeps the card in Open with a note. A later plain `task_work` clears the mark and sends
+  `tasks.workAfterEval` into the same conversation, so the work builds on the talk; autoTick skips a chat while it
+  only evaluates.
+- **Ticking off when the chat ends** (`agent.ts autoTick`). The user wanted done work off the board without a tap,
+  but not what still needs them: the end of a task's chat ticks it only without an error or stop and with no
+  approval or open point from that chat. A review that matters is such a point ("Review: …", asked for by the job
+  `tasks.work`), so it holds the card in Review until the user answers, and the end of the bot's next turn ticks it.
 
 ## Texts
 
