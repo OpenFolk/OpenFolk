@@ -21,10 +21,12 @@ check('possible only on Linux with a display', viewLoginPossible({ DISPLAY: ':99
     && !viewLoginPossible({}));
 
 // A stand-in CLI: hands the link to $BROWSER like `claude auth login` (on Windows, where the opener is a shell script,
-// it writes the link file itself), notes what it got, then ends with the exit code given after the delay given
+// it writes the link file itself), notes what it got, then ends with the exit code given once the test says the view
+// stands (the file `go`) or after the delay given: a slow machine must not see the CLI end before the view
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-view-cli-'));
 const fake = path.join(dir, 'fake-claude.mjs');
 const seen = path.join(dir, 'seen.json');
+const go = path.join(dir, 'go');
 fs.writeFileSync(fake, `
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -35,15 +37,20 @@ if (link === 'yes') {
     if (process.platform === 'win32') fs.writeFileSync(process.env.OPENFOLK_SIGN_IN_LINK, url);
     else execFileSync(process.env.BROWSER, [url]);
 }
-setTimeout(() => { if (exit !== '0') console.error('Login failed: denied'); process.exit(Number(exit)); }, Number(ms));
+const quit = () => { if (exit !== '0') console.error('Login failed: denied'); process.exit(Number(exit)); };
+setTimeout(quit, Number(ms));
+setInterval(() => { if (fs.existsSync(${JSON.stringify(go)})) quit(); }, 50);
 `);
 const cli = (exit: number, ms: number, link = true) => () => [process.execPath, [fake, String(exit), String(ms), link ? 'yes' : 'no']] as [string, string[]];
 const sign = (cmd: () => [string, string[]], opts: { exe?: string | null; linkTimeoutMs?: number } = {}, onView?: () => void) => new Promise<Report[]>((resolve) => {
     const reports: Report[] = [];
+    fs.rmSync(go, { force: true });
     startViewLogin((r) => {
         reports.push(r);
-        if (r.state === 'view') onView?.();
-        else resolve(reports);
+        if (r.state === 'view') {
+            onView?.();
+            fs.writeFileSync(go, '');
+        } else resolve(reports);
     }, { headless: true, cmd, ...opts });
 });
 
@@ -55,7 +62,7 @@ if (!exe) console.log('skip   no browser on this machine');
 else {
     let during: ReturnType<typeof viewLoginBrowser> = null;
     let profileDuring = '';
-    const ok = await sign(cli(0, 2500), {}, () => {
+    const ok = await sign(cli(0, 30_000), {}, () => {
         during = viewLoginBrowser();
         profileDuring = during?.profile ?? '';
     });
@@ -66,7 +73,7 @@ else {
     await new Promise((r) => setTimeout(r, 1500));
     check('done: no browser left, the throwaway profile gone', viewLoginBrowser() === null && !fs.existsSync(path.dirname(profileDuring)));
 
-    const bad = await sign(cli(1, 1500), {});
+    const bad = await sign(cli(1, 30_000), {});
     check('failing CLI: view, then failed with its last line', bad[1]?.state === 'failed' && (bad[1] as { message: string }).message === 'Login failed: denied', bad);
 
     const silent = await sign(cli(0, 60_000, false), { linkTimeoutMs: 1500 });
@@ -76,7 +83,7 @@ else {
     const first: Report[] = [];
     startViewLogin((r) => first.push(r), { headless: true, cmd: cli(0, 60_000) });
     await new Promise((r) => setTimeout(r, 300));
-    const second = await sign(cli(0, 2500));
+    const second = await sign(cli(0, 30_000));
     await new Promise((r) => setTimeout(r, 1500));
     check('second tap: the new one signs in, the first says nothing more', JSON.stringify(second) === '[{"state":"view"},{"state":"done"}]'
         && first.every((r) => r.state === 'view'), { first, second });
