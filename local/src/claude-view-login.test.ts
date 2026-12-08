@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-view-login-'));
-const { findBrowser } = await import('./bot-browser.ts');
+const { findBrowser, startBotBrowser, stopBotBrowser } = await import('./bot-browser.ts');
 const { startViewLogin, viewLoginBrowser, viewLoginPossible } = await import('./claude-view-login.ts');
 type Report = import('./claude-view-login.ts').ViewLoginReport;
 
@@ -57,8 +57,22 @@ const sign = (cmd: () => [string, string[]], opts: { exe?: string | null; linkTi
 const none = await sign(cli(0, 100), { exe: null });
 check('no browser: failed with the reason', none.length === 1 && none[0].state === 'failed', none);
 
+// A browser that is there but cannot start here (a CI runner's sandbox, no user namespaces) is no browser either
+const startable = async (exe: string | null) => {
+    if (!exe) return false;
+    const profile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-view-probe-')), 'profile');
+    try {
+        await startBotBrowser(profile, { exe, headless: true });
+        await stopBotBrowser(profile);
+        return true;
+    } catch {
+        return false;
+    } finally {
+        fs.rmSync(path.dirname(profile), { recursive: true, force: true });
+    }
+};
 const exe = findBrowser(process.env);
-if (!exe) console.log('skip   no browser on this machine');
+if (!(await startable(exe))) console.log(`skip   ${exe ? 'the browser does not start on this machine' : 'no browser on this machine'}`);
 else {
     let during: ReturnType<typeof viewLoginBrowser> = null;
     let profileDuring = '';

@@ -86,17 +86,21 @@ async function quit(run) {
 const machineConnected = (win) => win.waitForSelector('#agent-status.online', { state: 'attached', timeout: 60_000 }).then(() => true, () => false);
 
 /**
- * Steps 2 and 3 of the setup page: "Set up this computer" (the folders as they are), then, unless an engine is ready
- * already (the page goes on by itself), OpenCode's free models instead of a sign-in to an AI provider.
+ * Step 1 of the setup page: OpenCode's free models instead of a sign-in to an AI provider (needs no backend yet); the
+ * fork of step 2 shows after it. An engine connected before counts as done, then step 1 is over already.
  */
+async function engineFree(win) {
+    await win.waitForSelector('#ai-provider', { state: 'attached', timeout: 60_000 });
+    try {
+        await win.selectOption('#ai-provider', 'free', { timeout: 10_000 });
+        await win.click('#ai-try', { timeout: 10_000 });
+    } catch { /* an engine was ready */ }
+    await win.waitForSelector('#fork-new', { timeout: 60_000 });
+}
+
+/** Step 3 of the setup page after a way in: "Set up this computer" with the folders as they are. */
 async function setUpHere(win) {
     await win.click('#local', { timeout: 60_000 });
-    await win.waitForSelector('#ai-way', { timeout: 60_000 });
-    await win.waitForFunction(() => !document.getElementById('ai-provider').disabled, null, { timeout: 30_000 }).catch(() => undefined);
-    try {
-        await win.selectOption('#ai-provider', 'free', { timeout: 5_000 });
-        await win.click('#ai-try', { timeout: 5_000 });
-    } catch { /* an engine was ready: on to the web app already */ }
 }
 
 /** The window is the app's own page (openfolk://app), pointed at the relay `origin`; waits through a reload. */
@@ -214,7 +218,9 @@ function showLog(run) {
         const invite = await fetch(`${server.origin}/machine-invite`, { method: 'POST', headers: { authorization: `Bearer ${AGENT_TOKEN}` } }).then((r) => r.json());
         const key = crypto.randomBytes(32).toString('base64url');
         const win = await run.app.firstWindow();
-        // Step 1: the invitation link as the setup method
+        // Step 1: an engine; step 2: "Bring OpenFolk to this computer" with the invitation link as the way
+        await engineFree(win);
+        await win.click('#fork-join');
         await win.waitForSelector('#method');
         await win.selectOption('#method', 'invite');
         await win.fill('#join', 'not a link');
@@ -265,7 +271,7 @@ function showLog(run) {
         }).then((r) => r.json());
         const link = `${server.origin}/#setup=${invite.token}&e2e=${crypto.randomBytes(32).toString('base64url')}`;
         const win = await run.app.firstWindow();
-        await win.waitForSelector('#method');
+        await win.waitForSelector('#ai-provider', { state: 'attached', timeout: 60_000 });
         // Native dialogs answered by the test: "Set up" and "Disconnect" are the first button each
         await run.app.evaluate(({ dialog }) => {
             globalThis.asked = [];
