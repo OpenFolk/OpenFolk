@@ -101,6 +101,26 @@ export default async function ({ start, check }) {
     await p.click('.agent-menu .agent-option[data-person="Me"]');
     await h.wait(150);
     check('filtered to me: what waits in Review', JSON.stringify(await col('review')) === '["#41","c3d4"]' && (await col('open')).length === 0, await col('review'));
+    // several at once (wish of the user, 2026-12-10): the box of a section picks all of it, a box adds one more
+    await p.click('.agent-pick-btn');
+    await p.click('.agent-menu .agent-option[data-bot=""]');
+    await p.click('.agent-pick-btn');
+    await p.click('.agent-menu .agent-menu-head .agent-check');
+    await h.wait(150);
+    const boxes = async () => p.$$eval('.agent-menu .agent-check', (xs) => xs.map((x) => `${x.closest('li')?.querySelector('.agent-name, .agent-menu-title')?.textContent}:${x.checked ? 'x' : x.indeterminate ? '-' : ' '}`));
+    const botsShown = async () => p.$$eval('.board-col:not(.col-plans) .board-card[data-bot]', (xs) => [...new Set(xs.map((x) => x.dataset.bot))].sort());
+    check('the box of the section "Team": Hugo and Sven picked, the list stays open, the section\'s name on the button',
+        !!(await p.$('.agent-menu')) && (await p.textContent('.agent-pick-btn .agent-name')) === 'Team'
+        && JSON.stringify(await boxes()) === '["Team:x","Hugo:x","Sven:x","No section: ","Carlo: ","Me: ","Anna: "]', await boxes());
+    check('the section shows Hugo\'s cards and those for Sven', JSON.stringify(await botsShown()) === '["hub"]' && (await col('open')).includes('#70'), await botsShown());
+    await p.click('.agent-menu .agent-option[data-bot="cloud"] >> xpath=preceding-sibling::input');
+    await h.wait(150);
+    check('a box adds Carlo: three picked, their names below', (await p.textContent('.agent-pick-btn .agent-name')) === '3 selected'
+        && (await p.textContent('.agent-pick-btn .agent-role')) === 'Hugo, Carlo, Sven' && JSON.stringify(await botsShown()) === '["cloud","hub"]', await botsShown());
+    await p.click('.agent-menu .agent-menu-head .agent-check');
+    await h.wait(150);
+    check('the section\'s box again: only Carlo is left', (await p.textContent('.agent-pick-btn .agent-name')) === 'Carlo' && JSON.stringify(await botsShown()) === '["cloud"]', await botsShown());
+    await p.keyboard.press('Escape');
     await p.click('.agent-pick-btn');
     await p.click('.agent-menu .agent-option[data-bot=""]');
     await h.wait(150);
@@ -285,6 +305,30 @@ export default async function ({ start, check }) {
     await h.push({ type: 'tasks', machine: 'desk', botId: 'hub', file: 'tasks.md', blocks: many, pending: [], work: { '#26': 'hub~w1', '#41': 'hub~w2' } });
     await h.wait(200);
     check('a redraw keeps the column where it was scrolled to', (await sizes()).top === 150, await sizes());
+    await h.push({ type: 'tasks', machine: 'desk', botId: 'hub', file: 'tasks.md', blocks: hubBlocks, pending: [], work: { '#26': 'hub~w1', '#41': 'hub~w2' } });
+    await h.wait(150);
+
+    // the plans of the folder: a fifth column "Plans", open ones only; a tap opens the file, "Done" marks it
+    const plans = [{ file: '.claude/plans/2026-12-08-board.md', title: 'Board over the tasks.md', date: '2026-12-08', done: false },
+        { file: '.claude/plans/2026-11-02-old.md', title: 'Old idea', date: '2026-11-02', done: true }];
+    await h.push({ type: 'tasks', machine: 'desk', botId: 'hub', file: 'tasks.md', blocks: hubBlocks, pending: [], work: { '#26': 'hub~w1', '#41': 'hub~w2' }, plans });
+    await h.wait(200);
+    const planCol = () => p.$$eval('.board-col[data-col="plans"] .plan-card', (xs) => xs.map((x) => x.querySelector('.board-card-title')?.textContent));
+    check('plans: a fifth column with the open ones', JSON.stringify(await planCol()) === '["Board over the tasks.md"]' && (await p.textContent('.board-col[data-col="plans"] h3')) === 'Plans', await planCol());
+    await p.click('.tasks-tools .tasks-archive');
+    await h.wait(150);
+    check('plans: with the archive the done ones too', JSON.stringify(await planCol()) === '["Board over the tasks.md","Old idea"]', await planCol());
+    await p.click('.tasks-tools .tasks-archive');
+    await h.wait(150);
+    await p.click('.plan-card .plan-done');
+    await h.wait(100);
+    const pd = h.sent.findLast((f) => f.type === 'plan_done');
+    check('plans: Done sends plan_done', pd && pd.botId === 'hub' && pd.file === '.claude/plans/2026-12-08-board.md' && pd.done === true, pd);
+    await p.click('.plan-card .board-card-head');
+    await h.wait(300);
+    check('plans: a tap opens the plan in the bot\'s files', h.sent.some((f) => f.type.startsWith('file') && String(f.path).replaceAll('\\', '/').endsWith('.claude/plans/2026-12-08-board.md')), h.sent.filter((f) => f.type.startsWith('file')).map((f) => f.path));
+    await p.click('#tab-tasks');
+    await h.wait(200);
     await h.push({ type: 'tasks', machine: 'desk', botId: 'hub', file: 'tasks.md', blocks: hubBlocks, pending: [], work: { '#26': 'hub~w1', '#41': 'hub~w2' } });
     await h.wait(150);
 

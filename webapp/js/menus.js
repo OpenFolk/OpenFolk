@@ -1,18 +1,18 @@
 /* OpenFolk web app: menus, git changes and dialogs. */
 import { renderMissionsPage, showMissionList } from './missions.js';
 import { renderMarketPage } from './market.js';
-import { checkPackageUpdate, exportPackage } from './packages.js';
+import { checkPackageUpdate } from './packages.js';
 import { sendTracked } from './outbox.js';
 import { locale, t, tn } from './i18n.js';
 import { $, MIN_BACKEND_PROTOCOL, PROTOCOL_VERSION, el, node, sortMachines, state, toast } from './core.js';
-import { activePane, layoutPanes, onSettingsGone, paneFor, settingsDialogDocked, settingsSideBySide } from './panes.js';
-import { bot, clockTime, conversation, conversationTitle, group, isConversation, isGroup, isPerson, modelOf, modelsOfChat, person, responsibleMachine, send, upper } from './e2e.js';
+import { activePane, layoutPanes, paneFor } from './panes.js';
+import { bot, clockTime, conversation, conversationTitle, group, isConversation, isGroup, isPerson, modelOf, modelsOfChat, person, planOf, effortOf, effortInfo, thriftyOf, responsibleMachine, send, upper } from './e2e.js';
 import { archivedOf, isBlocked, isFavorite, isMuted, toggleFavorite, toggleMuted, categoryOf, setCategory, sortedCategories } from './connection.js';
 import { listTap, renderChatList, rowMenu } from './list.js';
 import { isUnread, toggleUnread } from './chat-features.js';
 import { closeChat, openChat, startConversation, paneActivated, renderChatHeader, renderHeaders } from './chat.js';
 import { refreshMachinesPage, renderMachines, renderStatusBadge, wake } from './machines.js';
-import { closeVscodeSession, openVscode } from './vscode.js';
+import { closeVscodeSession, ideHandoverLabel, openVscode, showInVscode } from './vscode.js';
 import { closeChanges, editorDialogClosed, editorInline, flushEditor, moveBot, openBotSettings, openGroupEditor, openInfo } from './editors.js';
 import { closeExplain } from './explain.js';
 import { closeChats } from './chats.js';
@@ -61,23 +61,28 @@ export function contextFigures(id) {
     return share === null ? '' : t('chat.contextOf', { tokens: state.context[id].toLocaleString(locale()), max: state.contextMax[id].toLocaleString(locale()), percent: percent(share) });
 }
 
+/** Engines other than Claude may report no figures at all (Cursor over ACP): their ring and menu show anyway, so
+ *  "Clear context" stays reachable (#92). Claude always reports, so there no figure means no session yet. */
+const ringWithoutFigures = (id) => Boolean(bot(id)) && engineOfModel(modelOf(id)) !== 'claude';
+
 /**
  * The ring next to the composer's plus (wish of the user, 2026-12-02): filled clockwise by the context's share, the
  * percentage inside, the exact figures in its tooltip. Without a known window an empty ring with the tokens used;
- * without anything known it hides. @param {HTMLElement} ring @param {string} id
+ * without anything known it hides, except for an engine that may report nothing (an empty ring with a dash).
+ * @param {HTMLElement} ring @param {string} id
  */
 export function fillContextRing(ring, id) {
     const share = contextShare(id);
     const tokens = state.context[id];
-    ring.hidden = share === null && !tokens;
+    ring.hidden = share === null && !tokens && !ringWithoutFigures(id);
     if (ring.hidden) return;
     const r = 13;
     const length = 2 * Math.PI * r;
     const filled = share === null ? 0 : Math.min(1, share) * length;
     ring.className = 'context-ring' + (share === null ? '' : ' ' + contextLevel(share));
-    ring.title = share === null ? t('chat.context', { tokens: tokensShort(tokens) }) : contextFigures(id);
+    ring.title = share !== null ? contextFigures(id) : tokens ? t('chat.context', { tokens: tokensShort(tokens) }) : t('chat.contextNone');
     ring.setAttribute('aria-label', ring.title);
-    const label = share === null ? tokensShort(tokens) : String(Math.round(share * 100)) + '%';
+    const label = share !== null ? String(Math.round(share * 100)) + '%' : tokens ? tokensShort(tokens) : '–';
     ring.innerHTML = `<svg viewBox="0 0 32 32" aria-hidden="true"><circle class="track" cx="16" cy="16" r="${r}"/>`
         + (filled ? `<circle class="fill" cx="16" cy="16" r="${r}" stroke-dasharray="${filled.toFixed(2)} ${length.toFixed(2)}"/>` : '') + '</svg>';
     ring.appendChild(node('span', 'value', label));
@@ -113,6 +118,7 @@ export const ICONS = {
     unpin: '<path d="M9 4h6l-1 6 3 3H7l3-3z"/><path d="M12 13v7M3 3l18 18"/>',
     speaker: '<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/>',
     stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>',
+    play: '<path d="M8 5.5v13l10.5-6.5z"/>',
     copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a1 1 0 0 1 1-1h10"/>',
     link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
     up: '<path d="M12 19V5M6 11l6-6 6 6"/>',
@@ -126,6 +132,10 @@ export const ICONS = {
     folder: '<path d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/>',
     file: '<path d="M14 3H7a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5"/>',
     upload: '<path d="M12 16V4M6 10l6-6 6 6M4 20h16"/>',
+    split: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/>',
+    // a window in front of another: "New window" of the desktop app
+    windowNew: '<rect x="8" y="8" width="13" height="11" rx="2"/><path d="M16 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h1"/>',
+    download: '<path d="M12 4v12M6 10l6 6 6-6M4 20h16"/>',
     git: '<circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="8" r="2.5"/><path d="M6 8.5v7M18 10.5c0 4-6 3-11 5.5"/>',
 };
 
@@ -156,14 +166,17 @@ export function chatMenuButtons(id, onPage = false) {
     // the main chat with its context into a conversation; the bot's machine holds the session
     const mainMove = ['main_to_conversation', 'moveTo', t('menu.mainToConversation'), '', asleep];
     const vscode = ['vscode', 'monitor', t('menu.vscode')];
+    // the chat straight into the IDE of its machine, when one is set up (wish of the user, 2026-12-10)
+    const ideLabel = onPage ? null : ideHandoverLabel(id);
+    const ide = ideLabel ? [['ide', 'monitor', ideLabel]] : [];
     // "New session" is not among the entries: chatSwitches puts it below the context at the top
     const editBot = ['edit', 'pencil', t('menu.editBot')];
     // The bot's machine makes the copy (its folder is there); a bot of an admin's setup is not the account's to copy
     const duplicate = b && !b.managed ? [['duplicate', 'copy', t('menu.duplicateBot'), '', asleep]] : [];
-    // A bot from an agent package shows its version and looks for a newer one; any other can be written as a package
-    const pkg = !b || b.managed ? []
-        : b.package ? [['package_update', 'upload', b.package.update ? t('package.updateTo', { version: b.package.update }) : t('package.version', { id: b.package.id, version: b.package.ref || '–' }), '', asleep]]
-        : [['package_export', 'upload', t('package.export'), '', asleep]];
+    // A bot from an agent package shows its version and looks for a newer one. Writing one as a package is no menu
+    // entry any more: the bot's settings show it greyed out as "Offer in the agent marketplace" (wish of the user, 2026-12-10)
+    const pkg = !b || b.managed || !b.package ? []
+        : [['package_update', 'upload', b.package.update ? t('package.updateTo', { version: b.package.update }) : t('package.version', { id: b.package.id, version: b.package.ref || '–' }), '', asleep]];
     // The folder of the list the chat is in; conversations follow their bot, the group editor has a field of its own
     const cat = categoryOf(id);
     const catName = cat ? (state.categories.find((c) => c.id === cat) || {}).name : '';
@@ -178,16 +191,19 @@ export function chatMenuButtons(id, onPage = false) {
             ? [...(onPage ? [] : [conversationNew, ['rename', 'pencil', t('menu.renameConversation')]]),
                 // the main chat is the bot's row and the first tab: not in the context menu (wish of the user, 2026-11-30)
                 // "To the main chat" is in the tab's menu (wish of the user, 2026-12-01)
-                ...(onPage ? [] : [vscode, editBot]),
+                ...(onPage ? [] : [...ide, vscode, editBot]),
                 // the bot's page has no "Close": the x on the tab and on the row does that (wish of the user, 2026-11-30)
                 ...(onPage ? [] : [['to_archive', 'archive', t('menu.toArchive')]]),
-                // deleting only on the page, not in the list's menu (wish of the user, 2026-11-30)
-                ...(onPage ? [['conversation_delete', 'delete', t('menu.deletePermanently'), 'danger']] : [])]
+                // deleting in the tab's menu and the panel "Chats", not in the list's menu (wish of the user, 2026-11-30)
+                ]
             : onPage
+                // the page is the bot's, the same from each of its chats (wish of the user, 2026-12-10)
                 // no "New chat" on the bot's page: the "+" of the tabs and the panel "Chats" do that (wish of the user, 2026-11-30)
                 // the sessions on the machine are the last section of the panel "Chats" (wish of the user, 2026-12-01)
-                ? [mainMove, ...duplicate, ...pkg, ...read, fav, mute, folder, ['delete', 'delete', t('menu.deleteBot'), 'danger']]
-                : [conversationNew, mainMove, vscode, ['info', 'info', t('menu.info')], editBot, ...duplicate, ...pkg, ...read, fav, mute, folder];
+                // no "Move to a chat of its own" on the page, only in the list's menu (wish of the user, 2026-12-10)
+                ? [...duplicate, ...pkg, ...read, fav, mute, folder, ['delete', 'delete', t('menu.deleteBot'), 'danger']]
+                // no "Edit bot" on a bot's row: "Info, routines" opens the same page with its settings (wish of the user, 2026-12-10)
+                : [conversationNew, mainMove, ...ide, vscode, ['info', 'info', t('menu.info')], ...duplicate, ...pkg, ...read, fav, mute, folder];
     return entries.map(([action, icon, text, cls, disabled]) => {
         const k = menuButton(icon, text, cls);
         k.dataset.action = action;
@@ -201,16 +217,17 @@ export function chatMenuButtons(id, onPage = false) {
 /**
  * The menu of the context ring in the composer (wish of the user, 2026-12-02), opened like the model's: the figures, a
  * hint when the context is large, "Compact" (Claude only: its /compact sums the conversation up and goes on with the
- * summary) and "Clear context" (a new session). The bot's page no longer shows the context.
+ * summary), "New session with handover" (every engine: the bot writes a note, the next message starts afresh with
+ * it) and "Clear context" (a new session). The bot's page no longer shows the context.
  * @param {string} id @param {() => void} picked
  */
 function contextSwitch(id, picked) {
     const b = bot(id);
-    const tokens = b ? state.context[id] : 0;
-    if (!b || !tokens) return null;
+    const tokens = b ? state.context[id] || 0 : 0;
+    if (!b || (!tokens && !ringWithoutFigures(id))) return null;
     const box = node('div', 'context-switch');
     const info = node('div', 'menu-info' + (tokens >= CONTEXT_LARGE ? ' large' : ''));
-    info.append(node('strong', '', contextShare(id) === null ? t('menu.contextTokens', { tokens: tokens.toLocaleString(locale()) }) : t('menu.contextOf', { figures: contextFigures(id) })));
+    info.append(node('strong', '', !tokens ? t('menu.contextNone') : contextShare(id) === null ? t('menu.contextTokens', { tokens: tokens.toLocaleString(locale()) }) : t('menu.contextOf', { figures: contextFigures(id) })));
     if (tokens >= CONTEXT_LARGE) info.append(node('span', '', t('menu.contextLarge')));
     const buttons = node('div', 'context-actions');
     const chip = (action, text, title, run) => {
@@ -224,6 +241,12 @@ function contextSwitch(id, picked) {
     if (engineOfModel(modelOf(id)) === 'claude') {
         chip('compact', t('menu.compactContext'), t('menu.compactExplain'), () => {
             sendTracked({ type: 'send', chatId: id, text: '/compact' }, responsibleMachine(b) || undefined);
+        });
+    }
+    // every engine: the bot writes a note for itself, the next message starts a fresh session with it (plan B6)
+    if (tokens) {
+        chip('handover', t('menu.handover'), t('menu.handoverExplain'), () => {
+            send({ type: 'handover', chatId: id }, responsibleMachine(b) || undefined);
         });
     }
     chip('restart', t('menu.clearContext'), t('menu.newSession'), () => { void chatMenuAction(id, 'restart', box); });
@@ -266,7 +289,7 @@ const CODEX_FAMILIES = ['astra', 'sol', 'terra', 'luna'];
 // mostly self-reported); a model not named here follows in OpenCode's order. Zen's free offer changes: revisit then.
 const OPENCODE_RANK = [/\/beam/, /\/flint/, /\/nemotron.*super/, /\/big-pickle/, /\/deepseek.*flash/, /\/mimo.*flash/, /\/nemotron.*lightning/, /\/tidepool/, /\/iceman/, /\/hy\d*-flash/];
 // Other engines: in the switch by their name as soon as the machine offers them (login present)
-const ENGINES = { codex: 'Codex', cursor: 'Cursor', copilot: 'Copilot', antigravity: 'Antigravity', opencode: 'OpenCode', hermes: 'Hermes' };
+const ENGINES = { codex: 'Codex', cursor: 'Cursor', copilot: 'Copilot', antigravity: 'Antigravity', opencode: 'OpenCode', hermes: 'Hermes', langdock: 'Langdock' };
 
 /**
  * Short name that really runs: 'default' → 'opus' as long as the CLI takes Opus as default, an engine on its own
@@ -383,7 +406,7 @@ function modelGroups(models, current) {
         }
         groups.set(engine, entries.map((value) => {
             const entry = models.find((m) => m.value === value);
-            let text = ENGINES[value] || (MODEL_SHORT.includes(value) ? value.charAt(0).toUpperCase() + value.slice(1) : (entry?.displayName || value).replace(/ \((Codex|Cursor|Copilot|Antigravity|OpenCode|Hermes)\)$/, ''));
+            let text = ENGINES[value] || (MODEL_SHORT.includes(value) ? value.charAt(0).toUpperCase() + value.slice(1) : (entry?.displayName || value).replace(/ \((Codex|Cursor|Copilot|Antigravity|OpenCode|Hermes|Langdock)\)$/, ''));
             let fullName = text;
             // with the version where the machine names it ("Opus 5.5", "Sol 6.1"); the name alone until its list is there
             if ((entry || (engine === 'claude' && !MODEL_SHORT.includes(value))) && ['claude', 'codex', 'opencode'].includes(engine) && value !== 'codex' && value !== 'opencode') text = modelDisplay(value, models, true);
@@ -443,6 +466,40 @@ function modelSwitch(chatId, picked) {
     const row = node('div', 'model-switch');
     row.setAttribute('role', 'radiogroup');
     row.setAttribute('aria-label', t('model.label'));
+    // at the top: plan mode, for a chat on Claude (the other engines have none to switch on)
+    if (engineOfModel(current) === 'claude') {
+        const on = planOf(chatId);
+        const plan = node('button', 'chip model-plan' + (on ? ' on' : ''));
+        plan.type = 'button';
+        plan.setAttribute('aria-pressed', String(on));
+        // a clipboard with a list: a plan to look at first (2026-12-10; the bare list did not fit)
+        plan.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2M12 11h4M12 16h4M8 11h.01M8 16h.01"/></svg>';
+        plan.appendChild(node('span', '', t('model.planMode')));
+        plan.title = t(on ? 'model.planOff' : 'model.planHint');
+        plan.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            setPlanMode(chatId, !on);
+            picked();
+        });
+        row.appendChild(plan);
+    }
+    // thrifty mode next to it, for every engine: rules that spare tokens, and low effort unless one is chosen
+    const thrifty = thriftyOf(chatId);
+    const saver = node('button', 'chip model-thrifty' + (thrifty ? ' on' : ''));
+    saver.type = 'button';
+    saver.setAttribute('aria-pressed', String(thrifty));
+    // a leaf: lighter work
+    saver.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg>';
+    saver.appendChild(node('span', '', t('model.thrifty')));
+    saver.title = t(thrifty ? 'model.thriftyOff' : 'model.thriftyHint');
+    saver.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        setThriftyMode(chatId, !thrifty);
+        picked();
+    });
+    row.appendChild(saver);
+    const effort = effortSwitch(chatId, models, picked);
+    if (effort) row.appendChild(effort);
     for (const [engine, entries] of modelGroups(models, current)) {
         const group = node('div', 'model-group');
         group.appendChild(node('div', 'model-group-title', engine === 'claude' ? 'Claude' : ENGINES[engine]));
@@ -466,16 +523,104 @@ function modelSwitch(chatId, picked) {
     return row;
 }
 
+/**
+ * The thinking effort of the chat's model (Claude, Codex): the level it really runs at is marked, no chip "Default"
+ * (wishes of the user, 2026-12-10). Null for a model without levels.
+ */
+function effortSwitch(chatId, models, picked) {
+    const { efforts, chosen, own, thrifty } = effortInfo(chatId, models);
+    if (!efforts.length) return null;
+    const group = node('div', 'model-group model-effort');
+    group.appendChild(node('div', 'model-group-title', t('model.effort')));
+    const buttons = node('div', 'model-group-buttons');
+    buttons.setAttribute('role', 'radiogroup');
+    buttons.setAttribute('aria-label', t('model.effort'));
+    // no chip "Default" (wish of the user, 2026-12-10): without a level of the chat the one it runs at is marked; only
+    // when that is not known the chip stays
+    const known = Boolean(own && efforts.includes(own));
+    const shown = chosen || (known ? own : '');
+    for (const value of [...(known ? [] : ['']), ...efforts]) {
+        const text = value ? t(`model.effortLevel.${value}`) : thrifty ? t('model.effortThriftyIs', { effort: t(`model.effortLevel.${own}`) }) : t('model.effortDefault');
+        const k = node('button', 'chip' + (value === shown ? ' on' : ''), text);
+        k.type = 'button';
+        k.dataset.effort = value;
+        k.setAttribute('role', 'radio');
+        k.setAttribute('aria-checked', String(value === shown));
+        if (!value) k.title = t('model.effortDefaultHint');
+        else if (!chosen && value === own) k.title = t(thrifty ? 'model.thrifty' : 'model.effortDefaultHint');
+        k.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            // the level it runs at anyway takes the chat's own away, so it follows the default again
+            const next = known && value === own ? '' : value;
+            if (next !== chosen) setChatEffort(chatId, next);
+            picked();
+        });
+        buttons.appendChild(k);
+    }
+    group.appendChild(buttons);
+    return group;
+}
+
+/** Thrifty mode of a bot's chat on or off; shown at once, the bot list from the backend confirms it. */
+export function setThriftyMode(chatId, on) {
+    const b = bot(chatId);
+    if (!b) return;
+    const target = conversation(chatId) || b;
+    if (on) target.thrifty = true;
+    else delete target.thrifty;
+    renderHeaders();
+    send({ type: 'thrifty_mode', chatId, on }, responsibleMachine(b) || undefined);
+}
+
+/** A chat's thinking effort; shown at once, the bot list from the backend confirms it. */
+export function setChatEffort(chatId, effort) {
+    const b = bot(chatId);
+    if (!b || effort === effortOf(chatId)) return;
+    const target = conversation(chatId) || b;
+    if (effort) target.effort = effort;
+    else delete target.effort;
+    renderHeaders();
+    send({ type: 'chat_effort', chatId, effort }, responsibleMachine(b) || undefined);
+}
+
+/** Plan mode of a bot's chat on or off; shown at once, the bot list from the backend confirms it. */
+export function setPlanMode(chatId, on) {
+    const b = bot(chatId);
+    if (!b) return;
+    const target = conversation(chatId) || b;
+    if (on) target.plan = true;
+    else delete target.plan;
+    renderHeaders();
+    send({ type: 'plan_mode', chatId, on }, responsibleMachine(b) || undefined);
+}
+
 function chooseModel(chatId, model) {
     const b = bot(chatId);
     if (!b || model === actualModel(modelOf(chatId), modelsOfChat(chatId))) return;
-    // show right away; the bot list from the backend confirms it
+    // show right away; the bot list from the backend confirms it, a refusal puts the old one back (modelRefused)
     const c = conversation(chatId);
+    modelBefore.set(chatId, c ? c.model : b.model);
     if (c) c.model = model;
     else b.model = model;
     renderHeaders();
     renderChatList();
     send({ type: 'model', chatId, model }, responsibleMachine(b) || undefined);
+}
+
+/** The model a chat had before a change still waiting for its machine's answer. */
+const modelBefore = new Map();
+
+/** The machine refused a model change (#103): the picker shows the old model again; the message says why. */
+export function modelRefused(chatId) {
+    if (!chatId || !modelBefore.has(chatId)) return;
+    const before = modelBefore.get(chatId);
+    modelBefore.delete(chatId);
+    const c = conversation(chatId);
+    const b = bot(chatId);
+    if (c) c.model = before;
+    else if (b) b.model = before;
+    renderHeaders();
+    renderChatList();
 }
 
 // Machine switch below: active is the machine the bot lives on. A tap on another one opens the bot editor to move it
@@ -542,7 +687,6 @@ export async function chatMenuAction(id, action, menu, show = (...k) => { menu.r
     if (action === 'info' && b) openInfo(id);
     if (action === 'edit' && b) openBotSettings(id);
     if (action === 'duplicate' && b) duplicateBot(b);
-    if (action === 'package_export' && b) exportPackage(b);
     if (action === 'package_update' && b) checkPackageUpdate(b);
     if (action === 'restart' && b) {
         // No question (wish of the user, 2026-12-04): it clears at once; "Undo" stands at the event in the chat. Both frames
@@ -570,6 +714,7 @@ export async function chatMenuAction(id, action, menu, show = (...k) => { menu.r
     }
     if (action === 'main_chat' && b) openChat(b.id, undefined, undefined, p || undefined);
     if (action === 'vscode' && b) openVscode(b.id, id);
+    if (action === 'ide') void showInVscode(id, 'ide');
     if (action === 'rename' && b) renameConversation(id);
     if (action === 'to_archive' && b) archiveConversation(id, true);
     if (action === 'conversation_delete' && b) return await deleteConversation(id);
@@ -598,7 +743,7 @@ export async function chatMenuAction(id, action, menu, show = (...k) => { menu.r
 let infoShown = '';
 
 /**
- * The upper part of the bot's page for its main chat or a conversation (state.infoChat): the conversation's title,
+ * The upper part of the bot's page (state.infoChat, always the bot's id since 2026-12-10, from whichever of its chats): the conversation's title,
  * context, model and machine, the entries of the chat's menu (the archive behind one of them). The open changes below come from
  * showGitChanges when the page opens.
  */
@@ -612,12 +757,9 @@ export function renderInfoChat(force = false) {
         modelsOfChat(id).map((m) => m.value), state.context[id], isFavorite(id), isMuted(id), categoryOf(id), archived]);
     if (!force && key === infoShown) return;
     infoShown = key;
+    // no head with the chat's title and "Further chat; the facts below belong to the bot": the tab names the chat
+    // (wish of the user, 2026-12-10)
     const parts = chatSwitches(id, () => renderInfoChat(), true);
-    if (conv) {
-        const head = node('div', 'menu-info');
-        head.append(node('strong', '', conversationTitle(id)), node('span', '', t('info.conversation')));
-        parts.unshift(head);
-    }
     // The entries below the switches, "New conversation" and "Move to a conversation" at their top
     el.infoSwitches.replaceChildren(...parts);
     // deleting goes to the very end of the page, the critical one apart from the rest (wish of the user, 2026-11-30)
@@ -639,7 +781,7 @@ export async function infoAction(action) {
     const id = state.infoChat;
     // the folders to choose from take the entries' place until one is picked
     if (action === 'category') { chatMenuAction(id, action, el.infoActions); return; }
-    if (!(await chatMenuAction(id, action, el.infoActions)) || ['favorite', 'mute', 'rename', 'restart', 'package_export', 'package_update'].includes(action)) {
+    if (!(await chatMenuAction(id, action, el.infoActions)) || ['favorite', 'mute', 'rename', 'restart', 'package_update'].includes(action)) {
         renderInfoChat(true);
         return;
     }
@@ -1382,6 +1524,8 @@ export async function deleteConversation(chatId) {
     const b = bot(chatId);
     if (!b || !(await confirmDeleteConversation(chatId))) return false;
     send({ type: 'conversation_delete', chatId }, responsibleMachine(b) || undefined);
+    // gone here at once: leaving its pane must not delete it a second time as an empty chat (chat.js dropIfEmpty)
+    b.conversations = (b.conversations || []).filter((c) => `${b.id}~${c.id}` !== chatId);
     const p = paneFor(chatId);
     if (p) toMainChat(p, b);
     return true;
@@ -1417,14 +1561,12 @@ export function toggleHeaderSwitch(p, kind) {
 /** Closes a dialog right away, changes or not; true, for callers that go on afterwards. */
 /** What the settings dialog holds right now and where it came from. @type {{ content: HTMLElement, parent: HTMLElement, next: Node | null } | null} */
 let settingsDialogHome = null;
-/** Where the settings dialog lives as an overlay; next to the settings pane it stands in the panes. */
-const settingsDialogParent = /** @type {HTMLElement} */ (el.settingsDialog.parentElement);
-onSettingsGone(() => closeSettingsDialog());
 
 /**
  * Adding something in the settings: `content` (a form or a result box of a block) moves into the small dialog and
- * shows there; closing hides it and puts it back. With the settings as a pane and room for two, the dialog is the
- * pane next to them, otherwise over them. `ownActions`: the content brings its own buttons, no "Close" row.
+ * shows there; closing hides it and puts it back. On the PC it is a dialog over the settings, on the phone a page of
+ * its own with "Back"; until 2026-12-08 it stood as a pane next to the settings where two columns fit, which the user
+ * found confusing. `ownActions`: the content brings its own buttons, no "Close" row.
  * @param {string} title
  * @param {HTMLElement} content
  */
@@ -1435,13 +1577,7 @@ export function openSettingsDialog(title, content, ownActions = false) {
     el.settingsDialogBody.replaceChildren(content);
     content.hidden = false;
     el.settingsDialogActions.hidden = ownActions;
-    // Next to the settings only where two columns fit
-    const docked = !el.settings.hidden && el.settings.parentElement === el.panes && settingsSideBySide();
-    if (docked && el.settings.nextElementSibling !== el.settingsDialog) el.settings.after(el.settingsDialog);
-    if (!docked && el.settingsDialog.parentElement !== settingsDialogParent) settingsDialogParent.appendChild(el.settingsDialog);
-    el.settingsDialog.classList.toggle('docked', docked);
     el.settingsDialog.hidden = false;
-    if (docked) layoutPanes();
 }
 
 /** Closes the settings dialog, with `content` only if that is what it holds. @param {HTMLElement} [content] */
@@ -1453,11 +1589,6 @@ export function closeSettingsDialog(content) {
     home.content.hidden = true;
     home.parent.insertBefore(home.content, home.next);
     el.settingsDialog.hidden = true;
-    if (settingsDialogDocked()) {
-        settingsDialogParent.appendChild(el.settingsDialog);
-        el.settingsDialog.classList.remove('docked');
-        layoutPanes();
-    }
 }
 
 export function closeDialog(o) {

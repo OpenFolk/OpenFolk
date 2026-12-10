@@ -170,11 +170,12 @@ function aiSetup(command, { input = '', onLine = () => undefined } = {}) {
 /** Folders skipped looking for repos: dependencies and build output, never a project of its own. */
 const SKIP_REPOS = new Set(['node_modules', 'vendor', 'dist', 'build', 'target', 'venv', '__pycache__']);
 /** The step 4 of the setup page lists at most this many. */
-const MAX_REPOS = 40;
+const MAX_REPOS = 100;
 
 /**
  * The Git repos in `folders` (step 4 of the setup page): a folder that is one itself, and its subfolders down to two
- * levels that are one, without hidden folders and dependencies; sorted by name. `{ folder, name }` each.
+ * levels that are one, without hidden folders and dependencies; sorted by name. `{ folder, name, outer? }` each,
+ * `outer` for a chosen folder that is a repo and holds repos as well.
  */
 function findRepos(folders) {
     const found = [];
@@ -198,10 +199,18 @@ function findRepos(folders) {
     };
     for (const f of folders) {
         if (typeof f !== 'string' || !path.isAbsolute(f)) continue;
-        if (fs.existsSync(path.join(f, '.git'))) add(path.resolve(f));
-        else walk(path.resolve(f), 1);
+        const own = fs.existsSync(path.join(f, '.git'));
+        const before = found.length;
+        // The chosen folder may be a repo and hold repos too (C:/www with its projects, 2026-12-08): both are looked for
+        walk(path.resolve(f), 1);
+        // … and itself comes first, unticked when it holds repos of its own (a bot for the whole folder is rarely meant)
+        if (own) {
+            const outer = { folder: path.resolve(f), name: path.basename(path.resolve(f)), outer: found.length > before };
+            const key = process.platform === 'linux' ? outer.folder : outer.folder.toLowerCase();
+            if (!seen.has(key)) { seen.add(key); found.splice(before, 0, outer); }
+        }
     }
-    return found.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }));
+    return found.sort((a, b) => Number(Boolean(b.outer)) - Number(Boolean(a.outer)) || a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }));
 }
 
 /** A free port on 127.0.0.1. Chosen once and kept: the web app's sign-in belongs to its origin. */

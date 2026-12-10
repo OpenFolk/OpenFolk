@@ -14,6 +14,7 @@ import { attachmentBar, composerButtons, displayTime, getLive, isQueued, liveWra
 import { renderVoicePending, voicePlayer } from './voice.js';
 import { ICONS, menuButton, secondOpinionModels } from './menus.js';
 import { isReading, readAloud, speakButton } from './read-aloud.js';
+import { markAccent } from './bot-accent.js';
 import { alertDialog, confirmDialog } from './dialogs.js';
 import { renderOutbox } from './outbox.js';
 import { isNative } from './platform.js';
@@ -145,11 +146,14 @@ export function mentionKey(p, ev) {
 // ---------------------------------------------------------- / commands
 // "/" at the start of a message in a bot's chat suggests the slash commands Claude Code offers in the bot's folder:
 // the user's, the project's, plugins' and a few built-in ones. The machine reports them on request (commands.ts); kept
-// here for a few minutes per bot. Groups and other engines get none: the commands belong to Claude Code and to the
-// folder of one bot. The list shares the element, keys and choosing with the @ mentions.
+// here for a few minutes per bot. Engines on ACP (Cursor and others) list what their agent announced for the running
+// session (#92), none before one runs; Codex and groups get none. The list shares the element, keys and choosing with
+// the @ mentions.
 
 const COMMANDS_FRESH_MS = 5 * 60_000;
-const OTHER_ENGINES = ['codex', 'cursor', 'copilot', 'antigravity', 'opencode', 'hermes'];
+/** An empty list asks again soon: an ACP agent announces its commands only once its session runs. */
+const EMPTY_FRESH_MS = 20_000;
+const NO_COMMANDS = ['codex'];
 /** @type {Map<string, { list: any[] | null, at: number }>} */
 const commandLists = new Map();
 
@@ -157,14 +161,14 @@ const commandLists = new Map();
 function commandBot(chatId) {
     if (isGroup(chatId) || isPerson(chatId)) return null;
     const model = String(modelOf(chatId));
-    if (OTHER_ENGINES.some((e) => model === e || model.startsWith(e + ':'))) return null;
+    if (NO_COMMANDS.some((e) => model === e || model.startsWith(e + ':'))) return null;
     return bot(botIdOf(chatId)) || null;
 }
 
 /** The known list (null = none yet); asks the bot's machine when there is none or it has grown old. */
 function commandsOf(b) {
     const known = commandLists.get(b.id);
-    if (!known || Date.now() - known.at > COMMANDS_FRESH_MS) {
+    if (!known || Date.now() - known.at > (known.list && !known.list.length ? EMPTY_FRESH_MS : COMMANDS_FRESH_MS)) {
         const r = responsibleMachine(b);
         if (r) {
             send({ type: 'commands', botId: b.id }, r);
@@ -216,6 +220,8 @@ export function historyUnchanged(p, chatId, entries, live) {
 /** @param {Pane} p */
 export function renderHistory(p, live) {
     const id = p.chatId;
+    // the same chat drawn anew (its history from the machine, a reconnect): where the user scrolled up, it stays (#104)
+    const kept = p.rendered.id === id && !p.follow ? p.el.messages.scrollTop : null;
     p.rendered = { id, snapshot: historySnapshot(state.history[id] || []) };
     const entries = (state.history[id] || []).map((e, i) => ({ e, i, ts: displayTime(e) }))
         .sort((a, b) => a.ts.localeCompare(b.ts) || a.i - b.i).map((x) => x.e);
@@ -247,7 +253,11 @@ export function renderHistory(p, live) {
     renderOutbox(p.chatId);
     renderApprovals(p);
     renderQueue(p);
-    scroll(p, true);
+    if (kept === null) scroll(p, true);
+    else {
+        p.el.messages.scrollTop = kept;
+        scroll(p);
+    }
 }
 
 // Follow: a pane follows every new content as long as the user has not scrolled up himself (`follow` of the pane).
@@ -268,6 +278,8 @@ export function renderEntry(p, e) {
     const chatId = p.chatId;
     // "Undo" of a cleared context only while that is the chat's last entry: anything after it takes it away
     for (const k of messages.querySelectorAll('.event-undo')) k.remove();
+    // "Do not continue" after the limit likewise: a later entry means the chat went on (or the user wrote)
+    for (const k of messages.querySelectorAll('.event-resume')) k.remove();
     // A note of the explain mode: a small line here, the note itself in its panel (explain.js)
     if (e.role === 'event' && e.explain) {
         messages.appendChild(explainLine(e, chatId, (id, entryId) => { openExplain(id, entryId); noteSide(); }));
@@ -293,6 +305,17 @@ export function renderEntry(p, e) {
                 send({ type: 'restart_undo', botId: b.id, chatId }, responsibleMachine(b) || undefined);
             });
             ev.appendChild(undo);
+        }
+        // the turn ended at the subscription's limit and goes on after the reset by itself (local/src/limits.ts)
+        const rb = e.resume === 'limit' && chatId ? bot(chatId) : null;
+        if (rb) {
+            const cancel = node('button', 'handover-link event-resume', t('chat.limitResumeCancel'));
+            cancel.type = 'button';
+            cancel.addEventListener('click', () => {
+                cancel.remove();
+                send({ type: 'limit_resume_cancel', chatId }, responsibleMachine(rb) || undefined);
+            });
+            ev.appendChild(cancel);
         }
         messages.appendChild(ev);
         return;
@@ -366,6 +389,7 @@ export function renderEntry(p, e) {
     }
     // assistant
     const wrap = node('div', 'answer');
+    markAccent(wrap, e.botId || (isGroup(chatId) ? '' : botIdOf(chatId)));
     if (isGroup(chatId) && e.botId) wrap.appendChild(speaker(e.botId));
     renderTools(wrap, e.tools || [], { chatId, entryId: e.id });
     if (e.text || (e.attachments && e.attachments.length)) {

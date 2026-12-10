@@ -8,6 +8,7 @@ import path from 'node:path';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-missions-'));
 process.env.DATA_DIR = path.join(root, 'data');
+process.env.ROUTINES_FILE ??= 'off';
 process.env.ALLOWED_ROOTS = root;
 process.env.MACHINE_NAME = 'desk';
 const bots = await import('./bots.ts');
@@ -16,7 +17,7 @@ const { openJobs } = await import('./jobs.ts');
 const { BotManager } = await import('./agent.ts');
 const { MissionControl } = await import('./mission-control.ts');
 const missions = await import('./missions.ts');
-const { proposalFrom, portraitFor, tokenBudgetFor, SUBSCRIPTION_TOKEN_BUDGET } = await import('./mission-builder.ts');
+const { proposalFrom, tokenBudgetFor, SUBSCRIPTION_TOKEN_BUDGET } = await import('./mission-builder.ts');
 const { needsApproval: policy } = await import('./policy.ts');
 const { checkClientFrame } = await import('./frames.ts');
 const vault = await import('./vault.ts');
@@ -89,14 +90,14 @@ const input = {
 check('mission_save passes the frame check', checkClientFrame({ type: 'mission_save', mission: input, start: false }).ok);
 check('mission_control with an unknown action is refused', !checkClientFrame({ type: 'mission_control', id: 'x', action: 'live' }).ok);
 
-// ---- Create: new bots in the folder with portraits, a list folder, the supervisor's mission chat, the guardrail file
+// ---- Create: new bots in the folder with the automatic avatar, a list folder, the supervisor's mission chat, the guardrail file
 m.handle({ type: 'mission_save', mission: { ...input, status: 'running', killSwitch: true } }, 'c1');
 let mission = missions.loadMissions()[0];
 check('saved as a draft, whatever the frame says about the status', mission?.status === 'draft' && mission.killSwitch === false, mission?.status);
 const sara = bots.findBot(mission.supervisor)!;
 const max = bots.loadBots().find((b) => b.name === 'Max')!;
 check('new bots made in the mission folder, the supervisor marked', sara.name === 'Sara' && sara.folder === folder && max.folder === folder);
-check('new bots get a portrait of the set', sara.avatar.startsWith('data:image/png;base64,') && max.avatar.startsWith('data:image/png;base64,') && sara.avatar !== max.avatar);
+check("new bots get the automatic avatar (the logo's agent)", sara.avatar === '' && max.avatar === '');
 check('the team: supervisor, new bot and existing bot', mission.team.map((x) => x.botId).sort().join() === [sara.id, max.id, 'otto'].sort().join());
 check('new bots reach the team only', JSON.stringify(max.canMessage?.sort()) === JSON.stringify([sara.id, 'otto'].sort()), max.canMessage);
 check('new bots in a list folder named after the mission', !!sara.category && bots.loadCategories().find((c) => c.id === sara.category)?.name === 'Shop launch');
@@ -285,8 +286,8 @@ check('level 1: adding a bot asks the user first, nothing made yet', !r.error &&
 m.handle({ type: 'mission_approval_reply', missionId: mission.id, id: mission.approvals.find((a) => a.kind === 'team')!.id, allow: true }, 'c1');
 mission = missions.findMission(mission.id)!;
 const nina = bots.loadBots().find((b) => b.name === 'Nina');
-check('allowed: the bot exists in the folder, in the team, in the list folder, with a portrait', !!nina && nina.folder === folder && mission.team.some((x) => x.botId === nina.id && x.role === 'Data engineer')
-    && nina.category === sara.category && nina.avatar.startsWith('data:image/png') && nina.tone.includes('pipelines'), nina && { folder: nina.folder, category: nina.category });
+check('allowed: the bot exists in the folder, in the team, in the list folder, with the automatic avatar', !!nina && nina.folder === folder && mission.team.some((x) => x.botId === nina.id && x.role === 'Data engineer')
+    && nina.category === sara.category && nina.avatar === '' && nina.tone.includes('pipelines'), nina && { folder: nina.folder, category: nina.category });
 check('… reaches the team only, and the team reaches it', JSON.stringify([...(nina!.canMessage ?? [])].sort()) === JSON.stringify([sara.id, max.id, 'otto'].sort()) && bots.findBot(max.id)!.canMessage!.includes(nina!.id), nina!.canMessage);
 check('… and has the mission tools', m.toolHost.inMission(nina!.id));
 check('… logged', missions.readEvents(mission.id).some((e) => e.kind === 'plan' && e.text.includes('Nina')));
@@ -611,9 +612,24 @@ check('API key: the modest proposal stays', JSON.stringify(tokenBudgetFor(modest
 let threw = false;
 try { proposalFrom({ goal: '', team: [] }); } catch { threw = true; }
 check('builder: an empty answer is refused', threw);
-const used = new Set<string>();
-check('portraits: by voice, never twice', portraitFor('male', used) !== portraitFor('male', used) && used.size === 2);
 check('cadence: more often than every 15 minutes refused', (() => { try { missions.checkCadence('*/5 * * * *'); return false; } catch { return true; } })() && missions.checkCadence(' 0 9  * * 1-5 ') === '0 9 * * 1-5');
+
+// What the apps get about the schedule (#97): from the mission's own machine only, never stored
+{
+    const m = { ...mission, id: 'm-schedule', machine: 'desk', cadence: '0 9 * * 1-5', status: 'running' as const, killSwitch: false };
+    missions.addMission(m);
+    const at = new Date(2026, 11, 8, 10, 0); // a Tuesday, 10:00 local time
+    const own = missions.withSchedule(m, m.machine, at);
+    const next = own.nextCycle ? new Date(own.nextCycle) : null;
+    check('schedule: the next cycle in the local time and the zone of the machine', !!next && next.getDate() === 9 && next.getHours() === 9 && next.getMinutes() === 0
+        && own.timeZone === Intl.DateTimeFormat().resolvedOptions().timeZone, own);
+    check('schedule: paused or killed, the zone without a next cycle', !missions.withSchedule({ ...m, status: 'paused' }, m.machine, at).nextCycle
+        && !missions.withSchedule({ ...m, killSwitch: true }, m.machine, at).nextCycle && !!missions.withSchedule({ ...m, status: 'paused' }, m.machine, at).timeZone);
+    check('schedule: a mission of another machine stays as it is', missions.withSchedule(m, 'elsewhere', at) === m);
+    missions.saveMissions(missions.loadMissions().map((x) => (x.id === m.id ? own : x)));
+    const stored = missions.loadMissions().find((x) => x.id === m.id)!;
+    check('schedule: never stored', stored.nextCycle === undefined && stored.timeZone === undefined);
+}
 
 m3.close();
 if (failures) process.exit(1);

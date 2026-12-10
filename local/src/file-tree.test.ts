@@ -7,6 +7,7 @@ import { removeTree } from './remove-tree.ts';
 const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-tree-'));
 process.env.ALLOWED_ROOTS = sandbox;
 process.env.DATA_DIR = path.join(sandbox, 'data');
+process.env.ROUTINES_FILE ??= 'off';
 const { findFiles, listDir, readText, writeText, createEntry, renameEntry, deleteEntry, uploadFiles, resolveIn, parentOf } = await import('./file-tree.ts');
 const { saveBot } = await import('./bots.ts');
 

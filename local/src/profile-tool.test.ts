@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-profile-tool-'));
+process.env.ROUTINES_FILE ??= 'off';
 process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-profile-claude-'));
 process.env.MACHINE_NAME = 'workstation';
 const folder = path.resolve(import.meta.dirname, '..', '..');
@@ -52,6 +53,21 @@ const r2 = await call({ name: 'Rudolf' });
 check('a name of its own, the rest stays', !r2.error && bots.findBot('ada')?.name === 'Rudolf' && bots.findBot('ada')?.role === 'Web research and summaries', r2);
 const r3 = await call({ name: '  ', area: '' });
 check('nothing to set: error, nothing changed', r3.error && bots.findBot('ada')?.name === 'Rudolf', r3);
+
+// ---- replacing working instructions it already has: a proposal card first (#62)
+const asked: { tool: string; input: Record<string, unknown> }[] = [];
+let answer: { behavior: string; message?: string } = { behavior: 'deny', message: 'keep it' };
+(m as unknown as { approval: unknown }).approval = async (_s: unknown, _turn: unknown, tool: string, input: Record<string, unknown>) => { asked.push({ tool, input }); return answer; };
+const r4 = await call({ role: 'Research lead', tone: 'Report every evening.' });
+check('new working instructions: the card shows the text, the bot is told to leave it', asked.length === 1 && asked[0].tool === 'openfolk_profile_proposal'
+    && asked[0].input.detail === 'Report every evening.' && /proposes new working instructions/.test(String(asked[0].input.summary)) && r4.error && /kept your working instructions/.test(r4.text), { asked, r4 });
+check('"Not now": nothing of the call is saved', bots.findBot('ada')?.tone === 'Ask before you spend money.' && bots.findBot('ada')?.role === 'Web research and summaries');
+answer = { behavior: 'allow' };
+const r5 = await call({ role: 'Research lead', tone: 'Report every evening.' });
+check('"Apply": the whole call is saved', !r5.error && bots.findBot('ada')?.tone === 'Report every evening.' && bots.findBot('ada')?.role === 'Research lead', r5);
+asked.length = 0;
+await call({ area: 'Science' });
+check('other fields alone: no card, saved at once', asked.length === 0 && bots.findBot('ada')?.area === 'Science');
 
 // ---- bot_save with setup: the first turn asks the user
 m.handle({ type: 'bot_save', setup: true, bot: { ...base, id: '', name: 'Lena' } }, 'c1');

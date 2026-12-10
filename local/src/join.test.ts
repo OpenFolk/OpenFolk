@@ -8,6 +8,7 @@ import type { PeerData } from '../../shared/protocol.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-join-'));
 process.env.DATA_DIR = dir;
+process.env.ROUTINES_FILE ??= 'off';
 process.env.ALLOWED_ROOTS = dir;
 process.env.MACHINE_NAME = 'newbie';
 process.env.E2E_KEY = crypto.randomBytes(32).toString('base64');

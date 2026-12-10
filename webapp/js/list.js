@@ -1,4 +1,5 @@
 /* OpenFolk web app: sidebar: chat list, swiping in the overview, search across all chats. */
+import { showSaved } from './field-saved.js';
 import { locale, t, tn } from './i18n.js';
 import { LIST_SORT_KEY, LIST_UNREAD_KEY, el, node, state, closest, storage, toast } from './core.js';
 import { cachedSubscription } from './list-cache.js';
@@ -57,10 +58,16 @@ function contextBadge(meta, chatId) {
     meta.appendChild(m);
 }
 
-export function backgroundText(tasks) {
+/** "Still running: …" with the first task shortened; `long`: its whole description. */
+export function backgroundText(tasks, long = false) {
     const n = tasks.length;
-    const what = shortTask(tasks[0].description) || t('background.taskRunning');
+    const what = (long ? String(tasks[0].description || '').replace(/\s+/g, ' ').trim() : shortTask(tasks[0].description)) || t('background.taskRunning');
     return n > 1 ? t('background.many', { n, what }) : t('background.one', { what });
+}
+
+/** The whole descriptions of the tasks, one per line: the tooltip of a shortened line (wish of the user, 2026-12-10). */
+export function backgroundTitle(tasks) {
+    return tasks.map((x) => String(x.description || '').trim() || t('background.taskRunning')).join('\n');
 }
 
 /** At most this many characters of a background task's description in a row or a header. */
@@ -77,6 +84,31 @@ export function shortTask(description) {
     if (steps.length) s = steps[0].replace(/\s+\d?>.*$/, '').replace(/\s+2>&1.*$/, '');
     s = s.replace(/\s+/g, ' ');
     return s.length > TASK_SHORT ? s.slice(0, TASK_SHORT - 1).trimEnd() + '…' : s;
+}
+
+/**
+ * The jobs this chat gave other bots and still waits on (message_bot without waiting, #58): their answer comes back
+ * into it by itself. A job the tool waits for itself shows as the bot working.
+ */
+function jobsOutOf(chatId) {
+    return Object.values(state.jobs).flat().filter((j) => j.from && j.from.chatId === chatId && !j.waited && j.to.botId !== j.from.botId);
+}
+
+/** Whether a chat waits for the user: an open approval or question, or the last word of a person unanswered (#58). */
+export function waitsForYou(chatId) {
+    return openApprovals(chatId).length > 0 || (isPerson(chatId) && Boolean(state.theirTurn[chatId]) && !draftOf(chatId) && !isMuted(chatId));
+}
+
+/** The chip in the list head: how many chats wait for the user; a tap opens the first, oldest first. */
+function renderWaitingChip() {
+    const waiting = allChats().filter(waitsForYou);
+    const chip = el.listWaiting;
+    chip.hidden = waiting.length === 0;
+    if (!waiting.length) return;
+    /** @type {HTMLElement} */ (chip.querySelector('span')).textContent = String(waiting.length);
+    chip.title = tn('list.waitingChats', waiting.length);
+    chip.setAttribute('aria-label', chip.title);
+    chip.onclick = () => openChat(byTime(waiting).at(-1));
 }
 
 export function chatStatus(chatId) {
@@ -210,6 +242,7 @@ export function renderChatList() {
     renderStartSetup();
     renderSortSwitch();
     renderUnreadFilter();
+    renderWaitingChip();
     const ids = baseChats();
     // Bots and groups of the other accounts this device is signed in to (others.js), sorted in with the own ones
     const foreign = otherRows();
@@ -284,15 +317,14 @@ export function renderChatList() {
         const inSection = (rows[s] || []).filter((x) => keptByFilter(x.id, x.foreign));
         // filtered: a section without anything unread leaves no empty heading behind
         if (onlyUnread && !inSection.length) continue;
-        if (cat) el.chatList.appendChild(categoryHeading(cat, inSection.length));
+        if (cat) el.chatList.appendChild(categoryHeading(cat, inSection));
         else if (s === REST && cats.length) {
-            // "In no folder": also the place to drop a chat that is to leave its folder, so it stands while folders exist
-            const rest = node('li', 'section', titles[s]);
-            rest.dataset.category = '';
-            el.chatList.appendChild(rest);
+            // "No section": also the place to drop a chat that is to leave its section, so it stands while sections
+            // exist; it folds like the others (#91), but cannot be dragged or renamed
+            el.chatList.appendChild(categoryHeading({ id: '', name: titles[s] }, inSection));
         } else if (several && inSection.length) el.chatList.appendChild(node('li', 'section', titles[s]));
         // a folded section hides all its chats, the open one too (wish of the user, 2026-11-29)
-        if (Boolean(cat) && collapsed.has('c:' + cat.id)) continue;
+        if ((Boolean(cat) || (s === REST && cats.length > 0)) && collapsed.has('c:' + (cat ? cat.id : ''))) continue;
         for (const { id, foreign: other } of inSection) appendRow(id, other);
     }
     finishList();
@@ -365,15 +397,20 @@ function chatRow(id, flat = false) {
     const where = b ? responsibleMachine(b) : null;
     const sleeping = b && !where && st === 'idle';
     const behind = st === 'idle' ? backgroundOf(id) : [];
+    // done here, but a job to another bot still open: its answer comes back into this chat (#58)
+    const out = st === 'idle' && !behind.length ? jobsOutOf(id) : [];
     const last = node('div', 'last',
         st === 'waiting' ? '⏳ ' + t('status.waitingForYou') : st === 'thinking' ? activity
             : behind.length ? backgroundText(behind)
+            : out.length ? '⏳ ' + t('list.waitingForBots', { names: [...new Set(out.map((j) => senderName(j.to.botId)))].join(', ') })
             : sleeping ? '💤 ' + (b.machine ? t('list.sleepingMachineOff', { machine: upper(b.machine) }) : t('list.sleepingNoMachine'))
                 : (state.last[id] || (sub ? t('list.noMessageYet') : g ? tn('list.bots', g.members.length) : shortFolder(b.folder))));
     if (sleeping) last.classList.add('sleeping');
+    if (st !== 'waiting' && st !== 'thinking' && behind.length) last.title = backgroundTitle(behind);
     showDraft(last, id);
     if (st === 'thinking' || behind.length) last.classList.add('working');
     if (st === 'waiting') last.classList.add('waiting');
+    if (out.length) last.classList.add('delegated');
     info.append(name, last);
     const meta = node('div', 'meta');
     timeBadge(meta, flat ? state.lastTs[id] || '' : latest(id));
@@ -456,15 +493,24 @@ function favoriteStrip(ids) {
         if (open) ring.appendChild(node('span', 'badge', String(open)));
         else if (!isMuted(id) && chats.some(isUnread)) ring.appendChild(node('i', 'dot new'));
         tile.append(ring, node('span', 'fav-name', who.name));
-        tile.title = who.name;
+        // a bot's field of work below its name, shortened, not its role; the whole of it in the tooltip (wishes of the
+        // user, 2026-12-10)
+        const area = (bot(id)?.area || '').trim();
+        if (area) tile.append(node('span', 'fav-area', area));
+        tile.title = area ? `${who.name} · ${area}` : who.name;
         // A tap goes where something waits: an open question, else the newest finished and unread chat, which may be
         // one of the bot's conversations; otherwise its main chat
         openOnClick(tile, id, () => attentionChat(chats));
         row.appendChild(tile);
     }
     strip.appendChild(row);
+    // The list is drawn anew on every change: the row keeps where it was scrolled to instead of jumping back to the
+    // start (bug report of the user, 2026-12-10)
+    row.addEventListener('scroll', () => { favScroll = row.scrollLeft; }, { passive: true });
+    queueMicrotask(() => { if (row.isConnected) row.scrollLeft = favScroll; });
     return strip;
 }
+let favScroll = 0;
 
 /**
  * How long after the page started an empty list of machines still means "on its way" rather than "none": the desktop
@@ -547,7 +593,10 @@ function personRow(id) {
     const info = node('div', 'info');
     const name = node('div', 'name', who.name);
     name.appendChild(node('small', '', ' · ' + t('people.badge')));
-    const last = node('div', 'last', state.last[id] || t('people.noMessages'));
+    // their word unanswered: the hourglass before it, marked like a chat that waits for you (#58)
+    const theirs = waitsForYou(id);
+    const last = node('div', 'last', (theirs ? '⏳ ' : '') + (state.last[id] || t('people.noMessages')));
+    if (theirs) last.classList.add('waiting');
     showDraft(last, id);
     info.append(name, last);
     const meta = node('div', 'meta');
@@ -839,9 +888,29 @@ export function openRowMenu(chatId, x, y) {
 // A folder is a heading the user made (menus.js: new, rename, delete): a tap folds it, a long press opens its menu.
 
 /** The heading of a folder; folded it shows how many chats it hides. */
-function categoryHeading(c, count) {
+/**
+ * What a folded section hides, as one dot (#91): a chat waiting for you before one working before one unread, over all
+ * its chats and their further conversations; muted chats count only while they wait or work. Null for nothing.
+ */
+function sectionMark(items) {
+    let mark = null;
+    for (const { id, foreign } of items) {
+        if (foreign) continue;
+        const b = isGroup(id) || isPerson(id) ? null : bot(id);
+        for (const c of [id, ...(b ? conversationsOf(b) : [])]) {
+            const st = chatStatus(c).state;
+            if (st === 'waiting') return 'waiting';
+            if (st === 'thinking' || backgroundOf(c).length) mark = 'thinking';
+            else if (!mark && !isMuted(id) && isUnread(c)) mark = 'new';
+        }
+    }
+    return mark;
+}
+
+function categoryHeading(c, items) {
+    const count = items.length;
     const closed = collapsed.has('c:' + c.id);
-    const li = node('li', 'section category' + (closed ? ' closed' : ''));
+    const li = node('li', 'section category' + (c.id ? '' : ' built-in') + (closed ? ' closed' : ''));
     li.dataset.category = c.id;
     li.setAttribute('role', 'button');
     li.setAttribute('aria-expanded', String(!closed));
@@ -856,9 +925,16 @@ function categoryHeading(c, count) {
         li.appendChild(pin);
     }
     if (closed && count) li.appendChild(node('span', 'count', String(count)));
+    // folded: a sign of what goes on inside, the strongest first (#91)
+    const mark = closed ? sectionMark(items) : null;
+    if (mark) {
+        const d = node('i', 'dot ' + mark);
+        d.title = t(mark === 'waiting' ? 'status.waitingForYou' : mark === 'thinking' ? 'list.sectionWorking' : 'list.sectionUnread');
+        li.appendChild(d);
+    }
     li.addEventListener('click', () => toggleCollapsed('c:' + c.id));
-    // With a mouse a folder moves up or down by dragging its heading
-    if (canDrag.matches) {
+    // With a mouse a section moves up or down by dragging its heading; "No section" keeps its place at the end
+    if (canDrag.matches && c.id) {
         li.draggable = true;
         li.addEventListener('dragstart', (ev) => {
             ev.dataTransfer.setData(FOLDER_DRAG, c.id);
@@ -995,53 +1071,58 @@ export function setupListLongPress() {
     let g = null;
     const rowOf = (ev) => (ev.target.closest && ev.target.closest('li[data-chat], li.section[data-category]')) || null;
     const openMenuFor = (li, x, y) => (li.dataset.category ? openCategoryMenu(li.dataset.category, x, y) : openRowMenu(li.dataset.chat, x, y));
-    el.chatList.addEventListener('touchstart', (ev) => {
-        if (g) clearTimeout(g.timer);
-        g = null;
-        const li = rowOf(ev);
-        if (!li || ev.touches.length !== 1) return;
-        const touch = ev.touches[0];
-        g = { x: touch.clientX, y: touch.clientY, open: false, timer: 0 };
-        g.timer = setTimeout(() => {
-            g.open = true;
-            if (navigator.vibrate) navigator.vibrate(15);
-            openMenuFor(li, g.x, g.y);
-        }, LONG_PRESS_MS);
-    }, { passive: true });
-    el.chatList.addEventListener('touchmove', (ev) => {
-        if (!g || g.open) return;
-        const touch = ev.touches[0];
-        if (Math.abs(touch.clientX - g.x) > 10 || Math.abs(touch.clientY - g.y) > 10) { clearTimeout(g.timer); g = null; }
-    }, { passive: true });
-    const end = (ev) => {
-        if (!g) return;
-        clearTimeout(g.timer);
-        // no click afterwards: it would open the chat and close the menu right away
-        if (g.open && ev.cancelable) ev.preventDefault();
-        g = null;
-    };
-    el.chatList.addEventListener('touchend', end);
-    el.chatList.addEventListener('touchcancel', end);
     let pointer = 'mouse';
-    el.chatList.addEventListener('pointerdown', (ev) => { pointer = ev.pointerType; }, true);
-    // Android also reports the long press as contextmenu; there the own menu comes from the timer
-    el.chatList.addEventListener('contextmenu', (ev) => {
-        const li = rowOf(ev);
-        if (!li) return;
-        ev.preventDefault();
-        if (pointer !== 'touch') openMenuFor(li, ev.clientX, ev.clientY);
-    });
+    // the chat list and the hits of the search above it (an agent found there has the same menu; 2026-12-10)
+    for (const list of [el.chatList, el.searchResults]) {
+        list.addEventListener('touchstart', (ev) => {
+            if (g) clearTimeout(g.timer);
+            g = null;
+            const li = rowOf(ev);
+            if (!li || ev.touches.length !== 1) return;
+            const touch = ev.touches[0];
+            g = { x: touch.clientX, y: touch.clientY, open: false, timer: 0 };
+            g.timer = setTimeout(() => {
+                g.open = true;
+                if (navigator.vibrate) navigator.vibrate(15);
+                openMenuFor(li, g.x, g.y);
+            }, LONG_PRESS_MS);
+        }, { passive: true });
+        list.addEventListener('touchmove', (ev) => {
+            if (!g || g.open) return;
+            const touch = ev.touches[0];
+            if (Math.abs(touch.clientX - g.x) > 10 || Math.abs(touch.clientY - g.y) > 10) { clearTimeout(g.timer); g = null; }
+        }, { passive: true });
+        const end = (ev) => {
+            if (!g) return;
+            clearTimeout(g.timer);
+            // no click afterwards: it would open the chat and close the menu right away
+            if (g.open && ev.cancelable) ev.preventDefault();
+            g = null;
+        };
+        list.addEventListener('touchend', end);
+        list.addEventListener('touchcancel', end);
+        list.addEventListener('pointerdown', (ev) => { pointer = ev.pointerType; }, true);
+        // Android also reports the long press as contextmenu; there the own menu comes from the timer
+        list.addEventListener('contextmenu', (ev) => {
+            const li = rowOf(ev);
+            if (!li) return;
+            ev.preventDefault();
+            if (pointer !== 'touch') openMenuFor(li, ev.clientX, ev.clientY);
+        });
+    }
     document.addEventListener('click', (ev) => { if (!rowMenu.contains(ev.target)) rowMenu.hidden = true; });
-    el.chatList.addEventListener('scroll', () => { rowMenu.hidden = true; });
-    // the dot of something unread is a button: a tap marks the chat read and does not open it (wish of the user, 2026-11-30)
-    el.chatList.addEventListener('click', (ev) => {
-        const dot = ev.target instanceof Element ? ev.target.closest('li[data-chat] :is(.dot.new, .dot.read, .read-toggle)') : null;
-        const li = /** @type {HTMLElement | null} */ (dot && dot.closest('li[data-chat]'));
-        if (!li) return;
-        ev.stopPropagation();
-        ev.preventDefault();
-        toggleUnread(li.dataset.chat);
-    }, true);
+    for (const list of [el.chatList, el.searchResults]) {
+        list.addEventListener('scroll', () => { rowMenu.hidden = true; });
+        // the dot of something unread is a button: a tap marks the chat read and does not open it (wish of the user, 2026-11-30)
+        list.addEventListener('click', (ev) => {
+            const dot = ev.target instanceof Element ? ev.target.closest('li[data-chat] :is(.dot.new, .dot.read, .read-toggle)') : null;
+            const li = /** @type {HTMLElement | null} */ (dot && dot.closest('li[data-chat]'));
+            if (!li) return;
+            ev.stopPropagation();
+            ev.preventDefault();
+            toggleUnread(li.dataset.chat);
+        }, true);
+    }
 }
 
 // Search box on the phone: collapsed until the list is pulled down at the very top; scrolling down again with
@@ -1377,6 +1458,7 @@ function conversationRow(chatId) {
     const last = node('div', 'last',
         st === 'waiting' ? '⏳ ' + t('status.waitingForYou') : st === 'thinking' ? activity
             : behind.length ? backgroundText(behind) : (state.last[chatId] || t('list.noMessageYet')));
+    if (st !== 'waiting' && st !== 'thinking' && behind.length) last.title = backgroundTitle(behind);
     showDraft(last, chatId);
     if (st === 'thinking' || behind.length) last.classList.add('working');
     if (st === 'waiting') last.classList.add('waiting');
@@ -1405,7 +1487,8 @@ function conversationRow(chatId) {
     });
     // with a mouse, on hover, read or unread to switch left of the x (wish of the user, 2026-12-01)
     const tools = node('div', 'row-tools');
-    tools.append(readToggle(chatId, 'row-read'), close);
+    tools.append(readToggle(chatId, 'row-read'));
+    tools.append(close);
     li.append(node('div', 'sub-mark', '↳'), info, meta, tools);
     openOnClick(li, chatId);
     return li;
@@ -1601,5 +1684,5 @@ export function savePlanMeterChoice() {
     const ids = [...el.settingsPlanMeter.querySelectorAll('input:checked')].map((cb) => /** @type {HTMLInputElement} */ (cb).value);
     storage.set(PLAN_METER_KEY, JSON.stringify(ids));
     renderPlanMeter();
-    toast(t('settings.saved'));
+    showSaved();
 }

@@ -6,6 +6,7 @@ import path from 'node:path';
 import type { SlashCommand } from '@anthropic-ai/claude-agent-sdk';
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-commands-'));
+process.env.ROUTINES_FILE ??= 'off';
 process.env.ALLOWED_ROOTS = path.resolve(import.meta.dirname, '..', '..');
 const bots = await import('./bots.ts');
 const { chatCommands, isCommand } = await import('./commands.ts');

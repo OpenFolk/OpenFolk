@@ -2,9 +2,9 @@
 // tools. As context Claude gets README.md and CLAUDE.md of the folder and its entries. With Claude switched off on this
 // machine another engine that is on answers instead (suggestionEngine), asked for the same JSON in plain words.
 // Profile picture: with the key of the image model in the shared settings (Gemini for Nano Banana, OpenAI for gpt-image)
-// Claude describes the person and the image model turns that into a photo (data URL); without a key Claude
-// draws an SVG that the browser turns into an image. A bot making its own picture (make_avatar) gets the same, only
-// small: the backend cannot shrink a picture, and the SVG is kept as it is.
+// Claude describes the person and the image model turns that into a photo (data URL). Without a key there is no
+// picture: the drawn portraits are gone (wish of the user, 2026-12-10), the editor offers the logo's agents instead and
+// points to the key. A bot making its own picture (make_avatar) gets the same, only small: the backend cannot shrink one.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -18,18 +18,17 @@ import { underAllowedRoot } from './bots.ts';
 import { projectRoot } from './config.ts';
 import { language, t } from './i18n.ts';
 import { apiKey, avatarModel } from './settings.ts';
-import { AVATAR_OPTIONS, composeAvatar, sanitizeChoice } from './avatar-kit.ts';
 import { OTHER_ENGINES, engineModelId, engineOf, type BotVoice, type Engine, type Language, type SuggestionRequest, type SuggestionResult } from '../../shared/protocol.ts';
 
 const MAX_CONTEXT = 2500;
-// An SVG of an older answer may be a whole portrait; the kit's own are a few KB.
+// An SVG of an older answer may be a whole portrait.
 const MAX_SVG = 200 * 1024;
 const TIMEOUT_MS = 90_000;
 /** Image model for photos; the answer must be there before the web app's 120-s timer. */
 const PHOTO_TIMEOUT_MS = 75_000;
 /**
  * The image model a photo is made with: the one chosen in the shared settings (default Nano Banana 2, about 6 cents per
- * image), or, when only the other provider's key is stored, that provider's model; a drawing only without either key.
+ * image), or, when only the other provider's key is stored, that provider's model; no picture without either key.
  */
 export function photoModel(has: (p: 'gemini' | 'openai') => boolean = (p) => Boolean(apiKey(p)), chosen: string = avatarModel()): string | null {
     const provider = chosen.startsWith('gemini') ? 'gemini' : 'openai';
@@ -48,7 +47,7 @@ const photoProvider = (): 'gemini' | 'openai' => ((photoModel() ?? avatarModel()
 const LANGUAGE_NAMES: Record<Language, string> = { en: 'English', de: 'German' };
 
 /** What Claude should deliver: 'photo' is the description of the person for the image model (step 1 of the photo). */
-type Task = SuggestionRequest['what'] | 'photo';
+type Task = Exclude<SuggestionRequest['what'], 'avatar'> | 'photo';
 
 const SCHEMAS = {
     name: {
@@ -62,15 +61,6 @@ const SCHEMAS = {
         required: ['suggestions'], additionalProperties: false,
     },
     role: { type: 'object', properties: { role: { type: 'string' } }, required: ['role'], additionalProperties: false },
-    // the parts of the drawn picture (avatar-kit.ts): one of each list, plus the two switches
-    avatar: {
-        type: 'object',
-        properties: {
-            ...Object.fromEntries(Object.entries(AVATAR_OPTIONS).map(([k, list]) => [k, { type: 'string', enum: [...list] }])),
-            headphones: { type: 'boolean' }, earrings: { type: 'boolean' },
-        },
-        required: [...Object.keys(AVATAR_OPTIONS), 'headphones', 'earrings'], additionalProperties: false,
-    },
     photo: { type: 'object', properties: { description: { type: 'string' } }, required: ['description'], additionalProperties: false },
 } as const;
 
@@ -101,10 +91,10 @@ export function folderContext(folder: string): string {
     return parts.join('\n');
 }
 
-export function prompt(a: SuggestionRequest, context: string, task: Task = a.what, lang: Language = language()): string {
+export function prompt(a: SuggestionRequest, context: string, task: Task = a.what === 'avatar' ? 'photo' : a.what, lang: Language = language()): string {
     const languageName = LANGUAGE_NAMES[lang];
     const known = [a.name && `Name: ${a.name}`, a.area && `Field of work: ${a.area}`, a.role && `Role: ${a.role}`, a.tone && `Tone/way of working: ${a.tone.slice(0, 600)}`,
-        a.wish && (task === 'photo' || task === 'avatar') && `Wishes for the picture: ${a.wish.slice(0, 600)}`].filter(Boolean).join('\n');
+        a.wish && task === 'photo' && `Wishes for the picture: ${a.wish.slice(0, 600)}`].filter(Boolean).join('\n');
     const head = ['A user creates a bot in a messenger app: a Claude Code colleague that works permanently in a project folder.',
         known ? `Details so far:\n${known}` : 'No details so far.', context || 'Nothing is known about the folder.'];
     switch (task) {
@@ -134,20 +124,6 @@ export function prompt(a: SuggestionRequest, context: string, task: Task = a.wha
             head.push(`Phrase the bot's role as a short line for the chat list (at most 60 characters, in ${languageName}, no period at the end),`,
                 'e.g. "Servers, deployments, hosting" or "Coordinates the other bots".',
                 a.previous?.length ? `Not again: ${a.previous.join(' | ')}.` : '');
-            break;
-        case 'avatar':
-            // The model only chooses the parts; the kit draws them (avatar-kit.ts), so nothing comes out as a cartoon
-            head.push('Choose the parts of the bot\'s profile picture from a kit: a calm, flat portrait as on the team page of a firm.',
-                'Return exactly these fields, each one of its options: '
-                + Object.entries(AVATAR_OPTIONS).map(([k, list]) => `${k} (${list.join(', ')})`).join('; ') + '; headphones and earrings (true or false).',
-                'Business look: blazer, shirt or turtleneck in a deep tone (navy, charcoal, slate, forest, burgundy, plum) or offwhite;',
-                'tee, vneck or hoodie only when the wishes for the picture ask for it. No beard (beard: none) and no headphones unless',
-                'the wishes ask for them. Skin tone light or fair as a rule, medium now and then; tan, brown or deep only when the',
-                'wishes ask for it. The person should fit the name: first name and sound of the name determine the impression of',
-                'gender (hair style, earrings) and the approximate age (grey or white hair for an older person); vary hair style and',
-                'hair color between bots. Glasses where they suit a reader or analyst. Background and cloth should go well together.',
-                a.wish ? 'Where the wishes for the picture name a part, they come first.' : '',
-                a.previous?.length ? 'A different person than last time (different hair style, hair color and clothes).' : '');
             break;
     }
     return head.filter(Boolean).join('\n');
@@ -185,10 +161,7 @@ export function resultFrom(what: SuggestionRequest['what'], data: unknown): Sugg
         }
         case 'avatar':
             if (typeof o.image === 'string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(o.image)) return { what, image: o.image };
-            if ('image' in o) throw new Error('No picture received');
-            // an SVG of its own (older answers); otherwise the parts the model chose, drawn by the kit
-            if (typeof o.svg === 'string') return { what, svg: checkSvg(o.svg) };
-            return { what, svg: composeAvatar(sanitizeChoice(o)) };
+            throw new Error('No picture received');
     }
 }
 
@@ -223,7 +196,8 @@ export function photoPrompt(description: string): string {
  */
 export async function suggest(a: SuggestionRequest, small = false): Promise<SuggestionResult> {
     const context = folderContext(a.folder);
-    if (a.what === 'avatar' && photoPossible()) {
+    if (a.what === 'avatar') {
+        if (!photoPossible()) throw new Error(t('suggest.noImageModel'));
         const description = descriptionFrom(await ask(a, context, 'photo'));
         return { what: 'avatar', image: await createPhoto(photoPrompt(description), small) };
     }
@@ -267,7 +241,6 @@ export function askJson(q: JsonQuestion): Promise<unknown> {
 const SHAPES: Record<Task, string> = {
     name: '{"suggestions":[{"name":"…","area":"…","voice":"female" or "male"}, … three of them]}',
     role: '{"role":"…"}',
-    avatar: '{' + Object.entries(AVATAR_OPTIONS).map(([k, list]) => `"${k}":"${list.join('"|"')}"`).join(',') + ',"headphones":true|false,"earrings":true|false}',
     photo: '{"description":"…"}',
 };
 

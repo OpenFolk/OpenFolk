@@ -7,6 +7,7 @@ import path from 'node:path';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-second-opinion-'));
 process.env.DATA_DIR = dir;
+process.env.ROUTINES_FILE ??= 'off';
 process.env.ALLOWED_ROOTS = dir;
 const bots = await import('./bots.ts');
 const { appendEntry, readVisible } = await import('./history.ts');

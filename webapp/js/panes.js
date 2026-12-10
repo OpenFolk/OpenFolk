@@ -1,6 +1,7 @@
 /* OpenFolk web app: the chat pane. The open chat lives in a pane cloned from #pane-template, one on every screen (the
    chats side by side of wide screens went on 2026-11-29, wish of the user: the column next to the chat, side.js, took
-   their room). A pane holds the UI state of its chat (follow, queue, uploads, reply, search, mention); frames find it
+   their room). Since 2026-12-10 a tab's menu splits like VS Code: a second pane with a tab row of its own right next to
+   the first, at most two, only where both have room (canSplit); a narrower window shows the active one only. A pane holds the UI state of its chat (follow, queue, uploads, reply, search, mention); frames find it
    by chat id.
    Imports only i18n.js and core.js, so every module may use it; the event wiring is delegated in start.js because
    panes appear after it ran. */
@@ -17,6 +18,7 @@ import { $, PANES_KEY, el, storage } from './core.js';
  * @property {HTMLElement} convTabs
  * @property {HTMLButtonElement} chatSettings
  * @property {HTMLButtonElement} chatFind
+ * @property {HTMLButtonElement} splitClose
  * @property {HTMLButtonElement} chatRead
  * @property {HTMLButtonElement} chatMenu
  * @property {HTMLButtonElement} chatFiles
@@ -62,6 +64,7 @@ import { $, PANES_KEY, el, storage } from './core.js';
  * @property {HTMLElement} members
  * @property {HTMLElement} attachments
  * @property {HTMLElement} replyBar
+ * @property {HTMLElement} pauseHint
  * @property {HTMLElement} rbWho
  * @property {HTMLElement} rbText
  * @property {HTMLButtonElement} rbCancel
@@ -111,10 +114,12 @@ import { $, PANES_KEY, el, storage } from './core.js';
 
 /** Below this the phone layout: the list or a chat. */
 export const NARROW_PX = 760;
-/** A column narrower than this squeezes code and tables: the settings and their dialog stand side by side above two. */
-export const MIN_PANE_PX = 640;
 /** The chat next to the docked column keeps at least this much. */
 const MIN_CHAT_DOCKED_PX = 560;
+/** The least width of each of two chats side by side (a split). */
+const MIN_SPLIT_PX = 420;
+/** At most this many chats side by side. */
+export const MAX_PANES = 2;
 export const SIDEBAR_PX = 360;
 export const SIDEBAR_MIN_PX = 260;
 export const SIDEBAR_MAX_PX = 640;
@@ -206,6 +211,20 @@ export function paneOf(target) {
     return (root && panes.find((p) => p.root === root)) || null;
 }
 
+/** Room for two chats side by side next to the sidebar (and the docked column, when one is open). */
+export const canSplit = () => window.innerWidth > NARROW_PX && window.innerWidth >= sidebarSpace() + 2 * MIN_SPLIT_PX + (sideDocked() ? Math.min(sidePx, INFO_PX) : 0);
+/** One of the panels docks as a column next to the chats right now. */
+const sideDocked = () => [infoDocked, filesDocked, changesDocked, terminalDocked, browserDocked, knowledgeDocked, vaultDocked, chatsDocked, explainDocked, todosDocked, setupDocked].some((f) => f());
+
+/** Takes a pane away (closing a split); the other one becomes the active one. @param {Pane} p */
+export function removePane(p) {
+    if (panes.length < 2) return;
+    p.dispose();
+    p.root.remove();
+    panes.splice(panes.indexOf(p), 1);
+    if (active === p) active = panes[0];
+}
+
 /** The bot's page, its folder tree and its points dock as a column of their own when the chat still has room next to it. */
 export const canDockInfo = () => window.innerWidth >= sidebarSpace() + MIN_CHAT_DOCKED_PX + Math.min(sidePx, INFO_PX);
 
@@ -217,9 +236,6 @@ export function setSideWidth(px, dragged = false) {
     el.app.style.setProperty('--side-width', sidePx + 'px');
     return sidePx;
 }
-
-/** Whether the settings dialog finds room as a column next to the settings. */
-export const settingsSideBySide = () => window.innerWidth >= sidebarSpace() + 2 * MIN_PANE_PX;
 
 /** Pinned by the user (side.js): only then the three dock; unpinned they are a panel over the chat. */
 let sidePinned = false;
@@ -272,15 +288,26 @@ function explainDocked() {
     return !el.explain.hidden && sidePinned && canDockInfo();
 }
 
+/** Setup opened from the chat menu (settings.js openSettingsInSide) docks the same way. */
+function setupDocked() {
+    return !el.settings.hidden && el.settings.classList.contains('in-side') && sidePinned && canDockInfo();
+}
+
 function todosDocked() {
     return !el.todos.hidden && sidePinned && canDockInfo();
 }
 
 /**
  * On wide screens the settings are the first pane and the chats give way to them (parked, back when the settings
- * close); what opens from them (settings dialog) is the pane next to them. On a phone a page over everything.
+ * close); what opens from them (settings dialog) lies over them. On a phone a page over everything.
  */
 function placeSettings() {
+    // a panel of the chat menu (settings.js openSettingsInSide) stands where its other panels do
+    if (el.settings.classList.contains('in-side')) {
+        if (el.settings.parentElement !== el.app) el.app.appendChild(el.settings);
+        if (el.app.lastElementChild !== el.tabBar) el.app.appendChild(el.tabBar);
+        return;
+    }
     const wide = window.innerWidth > NARROW_PX;
     if (wide && el.panes.firstElementChild !== el.settings) el.panes.prepend(el.settings);
     if (!wide && el.settings.parentElement !== el.app) el.app.appendChild(el.settings);
@@ -296,7 +323,8 @@ function renderTabs() {
     const page = el.gitPage.hidden ? '' : el.gitPage.dataset.page || 'machines';
     // a file of a bot's folder (files.js) belongs to its chat, like the bot's repos: a page without the tabs
     // Mission Control opens from the settings (2026-12-06), a file belongs to its chat
-    const tab = !el.settings.hidden || page === 'missions' ? 'settings' : page === 'market' ? 'team' : page === 'bot' ? 'machines' : page === 'file' ? 'bots' : page || 'bots';
+    const ownPage = !el.settings.hidden && !el.settings.classList.contains('in-side');
+    const tab = ownPage || page === 'missions' ? 'settings' : page === 'market' ? 'team' : page === 'bot' ? 'machines' : page === 'file' ? 'bots' : page || 'bots';
     for (const b of el.tabBar.querySelectorAll('.tab')) {
         const on = /** @type {HTMLElement} */ (b).dataset.tab === tab;
         b.classList.toggle('on', on);
@@ -304,21 +332,11 @@ function renderTabs() {
         else b.removeAttribute('aria-current');
     }
     // a tab's own page keeps the tab bar below it: the status, the missions, the settings, the notifications
-    el.app.classList.toggle('tab-page', !el.settings.hidden || (page !== '' && page !== 'bot' && page !== 'file'));
+    el.app.classList.toggle('tab-page', ownPage || (page !== '' && page !== 'bot' && page !== 'file'));
 }
 
 /** Whether the settings take the room of a pane. */
 const settingsInPanes = () => !el.settings.hidden && el.settings.parentElement === el.panes;
-
-/** Whether the settings dialog stands as a pane next to the settings rather than over them. */
-export const settingsDialogDocked = () => el.settingsDialog.parentElement === el.panes;
-
-/** Called when the settings leave the panes while their dialog stands next to them (menus.js closes it). */
-let settingsGone = () => {};
-/** @param {() => void} f */
-export function onSettingsGone(f) {
-    settingsGone = f;
-}
 
 export function closeSettings() {
     el.settings.hidden = true;
@@ -328,6 +346,8 @@ export function closeSettings() {
 /** The pane on screen, if it shows a chat and no page or the settings cover it. */
 export function visiblePanes() {
     if (!el.gitPage.hidden || settingsInPanes()) return [];
+    // a split on a window that got too narrow: the active chat only, the other comes back with the room
+    if (panes.length > 1 && !canSplit()) return active?.chatId ? [active] : [];
     return panes.filter((p) => p.chatId);
 }
 
@@ -345,20 +365,21 @@ export function onLayout(f) {
 
 /**
  * Shows the pane or hides it behind a page and sets the layout classes: `multi` lifts the width cap of the browser
- * layout for the settings and their dialog side by side, `info-docked` gives the info panel its own column.
+ * layout for the settings next to a chat, `info-docked` gives the info panel its own column.
  */
 export function layoutPanes() {
     placeSettings();
     const settings = settingsInPanes();
-    if (!settings && settingsDialogDocked()) settingsGone();
     const shown = visiblePanes();
     for (const p of panes) {
         p.root.hidden = !shown.includes(p);
+        // the x that closes the split, in the head of each pane while two stand side by side
+        p.el.splitClose.hidden = shown.length < 2;
     }
     el.panes.hidden = !el.gitPage.hidden;
     el.chatEmpty.hidden = !el.gitPage.hidden || !!panes[0].chatId || settings;
     el.app.classList.toggle('chat-open', !el.gitPage.hidden || !!(active && active.chatId));
-    el.app.classList.toggle('multi', shown.length + (settings ? 1 : 0) + (settingsDialogDocked() && !el.settingsDialog.hidden ? 1 : 0) > 1);
+    el.app.classList.toggle('multi', shown.length + (settings ? 1 : 0) > 1);
     el.app.classList.toggle('info-docked', infoDocked());
     el.app.classList.toggle('files-docked', filesDocked());
     el.app.classList.toggle('todos-docked', todosDocked());
@@ -369,6 +390,7 @@ export function layoutPanes() {
     el.app.classList.toggle('knowledge-docked', knowledgeDocked());
     el.app.classList.toggle('explain-docked', explainDocked());
     el.app.classList.toggle('chats-docked', chatsDocked());
+    el.app.classList.toggle('setup-docked', setupDocked());
     renderTabs();
     laidOut();
 }
@@ -377,6 +399,16 @@ export function layoutPanes() {
 export function savePanes() {
     if (!canDockInfo()) return;
     storage.set(PANES_KEY, JSON.stringify(panes.map((p) => p.chatId)));
+}
+
+/** The chats remembered by savePanes in their order (a split keeps both). @returns {string[]} */
+export function rememberedChats() {
+    try {
+        const list = JSON.parse(storage.get(PANES_KEY) || '[]');
+        return Array.isArray(list) ? list.filter((x) => typeof x === 'string' && x) : [];
+    } catch {
+        return [];
+    }
 }
 
 /** The chat remembered by savePanes, or ''; the list of several panes before 2026-11-29 gives its first. */

@@ -11,6 +11,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-pkgupd-'));
 const bots = path.join(tmp, 'bots');
 fs.mkdirSync(bots);
 process.env.DATA_DIR = path.join(tmp, 'data');
+process.env.ROUTINES_FILE ??= 'off';
 process.env.ALLOWED_ROOTS = bots;
 const { stagePackage } = await import('./package-source.ts');
 const { installPackage } = await import('./package-install.ts');

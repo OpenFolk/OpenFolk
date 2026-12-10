@@ -59,10 +59,15 @@ export default async function ({ start, check }) {
     await h.wait(100);
     check('group deleted with the red button', sent('group_delete').length === 1 && sent('group_delete')[0].groupId === 'team', sent('group_delete'));
 
-    // a conversation: no name to type
-    await p.evaluate(() => { openInfo('skool~aa11'); });
-    await h.wait(200);
-    await p.click('#info-danger button[data-action="conversation_delete"]');
+    // a conversation: no name to type; deleted from its tab's menu (the bot's page is the bot's, 2026-12-10)
+    await p.evaluate(() => { closeDialog(el.info); openChat('skool~aa11'); });
+    await h.wait(300);
+    const tabDelete = async () => {
+        await p.locator('.pane:not([hidden]) .conv-tab[data-chat="skool~aa11"]').click({ button: 'right' });
+        await h.wait(150);
+        await p.click('#row-menu [data-action="delete"]');
+    };
+    await tabDelete();
     await h.wait(100);
     const conv = await dialog();
     check('conversation: button alone, archive named as the alternative', conv && conv.title === 'Delete chat “Release”?' && !conv.typed && !conv.disabled && conv.action === 'Delete chat'
@@ -71,7 +76,7 @@ export default async function ({ start, check }) {
     await p.click('.overlay.ask [data-cancel]');
     await h.wait(100);
     check('cancel: nothing deleted', sent('conversation_delete').length === 0);
-    await p.click('#info-danger button[data-action="conversation_delete"]');
+    await tabDelete();
     await h.wait(100);
     await p.click('.overlay.ask button[type=submit]');
     await h.wait(100);

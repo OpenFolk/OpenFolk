@@ -14,6 +14,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { machineName } from '../src/machine-name.ts';
 import { dataDir, envFile, parse, set, values } from './env.mjs';
 
@@ -24,6 +25,27 @@ function fail(error, message, code = 1) {
     if (json) console.log(JSON.stringify({ ok: false, error, message }));
     else console.error(message);
     return code;
+}
+
+/**
+ * Whether a file can be written (an existing one opened for writing, unchanged; a new one by a probe beside it), so the
+ * single-use link is not spent on a machine that cannot keep what it gets (#102).
+ */
+export function canWrite(file) {
+    try {
+        if (fs.existsSync(file)) {
+            fs.closeSync(fs.openSync(file, 'r+'));
+            return true;
+        }
+        const dir = path.dirname(file);
+        fs.mkdirSync(dir, { recursive: true });
+        const probe = path.join(dir, `.openfolk-write-${process.pid}`);
+        fs.writeFileSync(probe, '');
+        fs.rmSync(probe);
+        return true;
+    } catch {
+        return false;
+    }
 }
 
 /** Redeems the invitation and writes the .env; returns the exit code. */
@@ -48,6 +70,15 @@ async function join(raw) {
 
     // The name the backend will use (config.ts): MACHINE_NAME, otherwise the computer name
     const v = values();
+    // Before the link is spent: the .env and the data folder must take what the relay gives (in a container the .env
+    // is often mounted read-only from the host)
+    const dir = dataDir(v);
+    const blocked = [envFile, path.join(dir, 'join-pending.json')].filter((f) => !canWrite(f));
+    if (blocked.length) {
+        return fail('not_writable', `Cannot write ${blocked.join(' and ')}. The link is not used yet. `
+            + 'Point OPENFOLK_ENV_FILE (and DATA_DIR) to a writable place, in a container e.g. OPENFOLK_ENV_FILE=/data/join.env, '
+            + 'and give the backend the same variable.', 2);
+    }
     const machine = machineName(v.MACHINE_NAME || v.RECHNER || process.env.COMPUTERNAME || os.hostname());
 
     let r;
@@ -74,12 +105,33 @@ async function join(raw) {
     // the network it is in), after which the relay refuses every sign-in
     pairs.MACHINE_NAME = name;
     if (key) pairs.E2E_KEY = key;
-    set(pairs, envFile, true);
-    const changed = Object.keys(pairs).filter((k) => before[k] && before[k] !== pairs[k]);
+    // The link is spent now: whatever goes wrong, the values must not be lost (#102)
+    let written = envFile;
+    try {
+        set(pairs, envFile, true);
+    } catch (e) {
+        written = path.join(dir, 'join.env');
+        try {
+            set(pairs, written, true);
+            fs.chmodSync(written, 0o600);
+        } catch {
+            if (json) return fail('write_failed', `The relay accepted the link, but ${envFile} could not be written (${e.code ?? e.message}). Ask for a new link.`);
+            console.error(`The relay accepted the link, but neither ${envFile} nor ${written} could be written (${e.code ?? e.message}).`);
+            console.error('Put these lines into the .env of this machine by hand; they are its only copy:');
+            for (const [k, value] of Object.entries(pairs)) console.error(`${k}=${value}`);
+            return 1;
+        }
+        console.error(`${envFile} could not be written (${e.code ?? e.message}); the values are in ${written}. Start the backend with OPENFOLK_ENV_FILE=${written}.`);
+    }
+    const changed = written === envFile ? Object.keys(pairs).filter((k) => before[k] && before[k] !== pairs[k]) : [];
     // The backend asks the other machines for the shared web push keys once it is connected
-    const dir = dataDir(v);
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, 'join-pending.json'), JSON.stringify({ since: new Date().toISOString() }));
+    try {
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(path.join(dir, 'join-pending.json'), JSON.stringify({ since: new Date().toISOString() }));
+    } catch (e) {
+        // only the web push keys wait for it; the machine itself is joined
+        console.error(`Could not note the pending web push keys in ${dir} (${e.code ?? e.message}).`);
+    }
 
     const account = setup && answer.account && typeof answer.account.id === 'string' ? { id: answer.account.id, name: String(answer.account.name ?? answer.account.id) } : undefined;
     if (json) {
@@ -87,12 +139,14 @@ async function join(raw) {
         return 0;
     }
     console.log(`This machine (${name}) joined the relay at ${base}${account ? ` for the account ${account.name} only` : ''}.`);
-    console.log(`Written into the .env: ${Object.keys(pairs).join(', ')}${changed.length ? ` (replaced: ${changed.join(', ')})` : ''}.`);
+    console.log(`Written into ${written === envFile ? 'the .env' : written}: ${Object.keys(pairs).join(', ')}${changed.length ? ` (replaced: ${changed.join(', ')})` : ''}.`);
     if (!key) console.log('The link carried no end-to-end key: this OpenFolk runs without encryption, or the link was cut off.');
     console.log('Start the backend now: npm start (or npm run restart if it is running). It shows up in the app as', name.toUpperCase());
     return 0;
 }
 
 // exitCode instead of process.exit(), as in claim.mjs: exiting while fetch still closes its connection aborts Node 24
-// on Windows in libuv and replaces the exit code.
-process.exitCode = await join(process.argv[2] ?? '');
+// on Windows in libuv and replaces the exit code. Imported (the test), it only lends its helpers.
+if (path.resolve(process.argv[1] ?? '') === fileURLToPath(import.meta.url)) {
+    process.exitCode = await join(process.argv[2] ?? '');
+}

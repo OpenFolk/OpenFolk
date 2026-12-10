@@ -353,8 +353,9 @@ export async function signInWithLink(text) {
     if (bundled) el.loginRelay.value = text.trim();
     else if (link.address === location.origin) await adoptPairingLink(link.params);
     else {
-        // The browser is the relay's page: a link of another relay opens that relay's page
-        location.assign(text.trim());
+        // The browser is the relay's page: a link of another relay opens that relay's page, rebuilt from the checked
+        // parts (the raw text could be a javascript: URL that only looks like a host with a port)
+        location.assign(`${link.address}/#${link.params}`);
         return;
     }
     el.loginForm.requestSubmit();
@@ -392,8 +393,8 @@ export async function scanToSignIn() {
     if (bundled) el.loginRelay.value = text.trim();
     else if (link.address === location.origin) await adoptPairingLink(link.params);
     else {
-        // The browser is the relay's page: a code of another relay opens that relay's page
-        location.assign(text.trim());
+        // The browser is the relay's page: a code of another relay opens that relay's page, rebuilt as above
+        location.assign(`${link.address}/#${link.params}`);
         return;
     }
     el.loginForm.requestSubmit();

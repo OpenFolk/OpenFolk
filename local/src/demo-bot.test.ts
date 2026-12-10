@@ -7,6 +7,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-demo-bot-'));
 const work = path.join(dir, 'work');
 fs.mkdirSync(work);
 process.env.DATA_DIR = path.join(dir, 'data');
+process.env.ROUTINES_FILE ??= 'off';
 process.env.ALLOWED_ROOTS = work;
 
 let failures = 0;

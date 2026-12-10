@@ -8,13 +8,14 @@ import os from 'node:os';
 import path from 'node:path';
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-todos-'));
+process.env.ROUTINES_FILE ??= 'off';
 process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-todos-claude-'));
 process.env.MACHINE_NAME = 'workstation';
 const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-todos-folder-'));
 process.env.ALLOWED_ROOTS = folder;
 const bots = await import('./bots.ts');
 const { readHistory } = await import('./history.ts');
-const { allTodos, insertTodo, loadTodos, migrateTodos, TODOS_PER_BOT } = await import('./todos.ts');
+const { allTodos, insertTodo, loadTodos, migrateTodos, plain, TODOS_PER_BOT } = await import('./todos.ts');
 const { parseTasks, readTasks } = await import('./tasks-file.ts');
 const { accountPath, writeJson } = await import('./store.ts');
 const { setLanguageSource } = await import('./i18n.ts');
@@ -55,6 +56,9 @@ check('a plain line in the chat for older apps, with the id', line?.role === 'ev
 check('the browsers get the list', frames.some((f) => f.type === 'todos' && (f.list ?? []).length === 1));
 check('a bad link: refused', (await ask({ title: 'x', steps: '', link: 'javascript:alert(1)' })).error);
 check('not in a group', (await ask({ title: 'x', steps: '' }, { chatId: 'g:team' })).error);
+const stripped = ['a <!-- b --> c', '<<!--!--', '<!<!---->->', 'x --!> y', '--!-->>'].map(plain);
+check('comment markers leave the text, also when removing one joins a new one, and "--!>"',
+    stripped.every((s) => !/<!--|--!?>/.test(s)) && stripped[0] === 'a  b  c' && stripped[3] === 'x  y', stripped);
 
 // answering wakes the bot; a blocked job goes on
 check('frame todo_resolve passes the check', checkClientFrame({ type: 'todo_resolve', id: todo.id, state: 'done', answer: 'ok' }).ok);

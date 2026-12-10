@@ -58,7 +58,7 @@ export function hookEntries(routines: Routine[], bots: Pick<Bot, 'id' | 'machine
     const out: HookEntry[] = [];
     for (const r of routines) {
         const bot = bots.find((b) => b.id === r.botId);
-        if (!r.enabled || !r.hook || !bot) continue;
+        if (!r.enabled || r.pending || !r.hook || !bot) continue;
         out.push({ hash: hookHash(r.hook.token), routineId: r.id, machine: bot.machine ?? '', wake: !!r.wake, payload: !!r.hook.payload });
     }
     return out;

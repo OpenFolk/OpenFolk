@@ -8,7 +8,7 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { parseCron } from './cron.ts';
+import { nextRun, parseCron } from './cron.ts';
 import { t } from './i18n.ts';
 import { loadSettings } from './settings.ts';
 import { accountPath, PRIVATE, readJson, setTombstone, writeJson } from './store.ts';
@@ -42,7 +42,28 @@ export function loadMissions(): Mission[] {
 }
 
 export function saveMissions(list: Mission[]): void {
-    writeJson(FILE, list);
+    // what the apps get for display only is never stored (withSchedule)
+    writeJson(FILE, list.map((m) => {
+        const c = { ...m };
+        delete c.nextCycle;
+        delete c.timeZone;
+        return c;
+    }));
+}
+
+/**
+ * For the apps: a mission of this machine with the machine's time zone, in which its cadence runs (cron.ts reads the
+ * local time), and the next cycle while it runs (#97). Missions of other machines stay as they are: only their own
+ * machine knows its zone. Never stored.
+ */
+export function withSchedule(m: Mission, machine: string, now = new Date()): Mission {
+    if (m.machine !== machine) return m;
+    const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    let next: Date | null = null;
+    if (m.cadence && ACTIVE.has(m.status) && !m.killSwitch) {
+        try { next = nextRun(m.cadence, now); } catch { /* checked when saved */ }
+    }
+    return { ...m, timeZone, ...(next ? { nextCycle: next.toISOString() } : {}) };
 }
 
 export function findMission(id: string): Mission | undefined {

@@ -4,7 +4,6 @@
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'">
 <title data-i18n="setupTitle">Set up OpenFolk</title>
-<link rel="stylesheet" href="folders-ui.css">
 <style>
     /* The same card as the sign-in of the web app (webapp/chat.css, .start-card): one way in at the top, the rest below */
     /* Colors of the web app (webapp/chat.css :root), so the window does not change color after the sign-in */
@@ -34,23 +33,25 @@
     .error { color: var(--error); font-size: 13px; overflow-wrap: anywhere; }
     .error:empty { display: none; }
     .warn { padding: 10px 12px; border-radius: 10px; border: 1px solid var(--error); background: rgba(241, 92, 109, .12); color: var(--text); font-size: 13px; }
-    .folders-setup { font-size: 13px; }
-    /* The folder rows like the selects and fields of the page: same height, size and ground */
-    .folders-setup .folder-list li { min-height: 48px; padding: 5px 6px 5px 12px; background: var(--field); }
-    .folders-setup .folder-path { font-size: 16px; }
-    .folders-setup h2 { font-size: 13px; font-weight: 600; margin: 0 0 8px; }
+    .folders-setup { font-size: 13px; display: flex; flex-direction: column; gap: 8px; }
+    .folders-setup h2 { font-size: 13px; font-weight: 600; margin: 0; }
+    /* Step 3: one field for the folder, typed or pasted, and the button for the system's folder dialog beside it */
+    .folder-pick { display: flex; gap: 8px; }
+    .folder-pick input { flex: 1; min-width: 0; }
+    .folder-pick button { width: auto; flex: none; }
+    .warn:empty { display: none; }
     /* Steps 1 and 2 done, step 3 open below: they stay in sight, switched off */
     #choice :disabled { opacity: .55; cursor: default; filter: none; }
     #ai-way label a { color: var(--accent); margin-left: 6px; }
     #ai-way .hint:empty { display: none; }
     #ai-way .ai-off { display: none !important; }
+    #ai-hermes { display: flex; flex-direction: column; gap: 8px; }
+    code.cmd { display: block; padding: 8px 10px; border-radius: 8px; background: var(--field); border: 1px solid var(--border); font-size: 13px; user-select: all; overflow-wrap: anywhere; }
     #ai-state.done { font-weight: 600; color: var(--text); }
     #ai-code { display: flex; flex-direction: column; gap: 6px; align-items: center; }
     #ai-code a { color: var(--accent); }
     #ai-code code { font-size: 20px; letter-spacing: 2px; padding: 6px 12px; border-radius: 8px; background: var(--field); border: 1px solid var(--border); user-select: all; }
     .step-title { font-size: 17px; margin: 0; text-align: center; }
-    /* The list itself names the default folder ("default"), so the sentence about it is left out here */
-    .folders-setup .folder-default { display: none; }
     /* White behind the code in the dark theme too: scanners want dark modules on light ground */
     #qr-code { width: 220px; margin: 0 auto; padding: 6px; background: #fff; border-radius: 10px; }
     #qr-code svg { display: block; width: 100%; height: auto; }
@@ -69,7 +70,9 @@
     #steps { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--border); padding-top: 18px; margin-top: 4px; }
     #steps[hidden] { display: none; }
     /* Step 4: one line per repo, the box first */
-    #repos-way { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+    #repos-way { display: flex; flex-direction: column; gap: 8px; }
+    /* The line between steps: above step 2 (#steps), step 3 (#local-way) and step 4 (#repos-way) alike */
+    #local-way, #repos-way { border-top: 1px solid var(--border); padding-top: 18px; margin-top: 4px; }
     #repos-way[hidden] { display: none; }
     #repos { display: flex; flex-direction: column; gap: 2px; max-height: 260px; overflow-y: auto; }
     label.repo { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--text); cursor: pointer; padding: 4px 2px; }
@@ -107,6 +110,7 @@
                 <option value="claude-key" data-i18n="setupAiClaudeKey">Claude (API key)</option>
                 <option value="codex" data-i18n="setupAiCodex">Codex (ChatGPT account)</option>
                 <option value="copilot" data-i18n="setupAiCopilot">GitHub Copilot</option>
+                <option value="hermes" data-i18n="setupAiHermes">Hermes (own provider)</option>
                 <option value="free" data-i18n="setupAiFree">No provider (free models)</option>
             </select>
             <p class="hint option-hint" id="ai-hint"></p>
@@ -123,6 +127,15 @@
             </form>
             <button type="button" id="ai-try" data-ai="free" data-i18n="setupAiTry">Start for free</button>
             <p class="error" id="ai-try-error" data-ai="free"></p>
+            <!-- Hermes: no sign-in of ours, the commands for a terminal; the page checks by itself (setup.js) -->
+            <div id="ai-hermes" data-ai="hermes">
+                <p class="hint" data-i18n="setupHermesInstall">Install it once in a terminal:</p>
+                <code class="cmd">uv tool install "hermes-agent[acp,mcp]"</code>
+                <p class="hint" data-i18n="setupHermesSetup">Then choose provider, model and key there:</p>
+                <code class="cmd">hermes setup</code>
+                <p class="hint" id="ai-hermes-state"></p>
+                <button type="button" class="secondary" id="ai-hermes-check" data-i18n="setupHermesCheck">Check again</button>
+            </div>
         </section>
         <div id="steps" hidden>
         <!-- Step 2, the fork (wish of the user, 2026-12-06): set OpenFolk up anew, or bring an OpenFolk that exists to
@@ -198,7 +211,12 @@
             <div class="folders-setup">
                 <h2 data-i18n="foldersSetupSummary">Folders the bots may work in (optional)</h2>
                 <p class="hint" data-i18n="setupMachineHint">Not sure? Leave it as it is: each bot then gets a folder of its own.</p>
-                <div id="setup-folders"></div>
+                <!-- One folder (wish of the user, 2026-12-09); several, separated by ";", for whoever pastes them -->
+                <div class="folder-pick">
+                    <input id="setup-folder" type="text" autocomplete="off" spellcheck="false">
+                    <button type="button" class="secondary" id="setup-folder-pick" data-i18n="setupFolderPick">Choose …</button>
+                </div>
+                <p class="warn" id="setup-folder-warn"></p>
             </div>
             <!-- A backend of a working copy runs here already (main.js otherBackendHere, ?other=1): the window alone first -->
             <div id="other-backend" hidden>
@@ -224,7 +242,6 @@
     <p id="signing-in" class="intro" hidden data-i18n="setupSigningIn">Signing in …</p>
     <small id="info"></small>
 </main>
-<script src="folders-ui.js"></script>
 <script src="setup.js"></script>
 </body>
 </html>

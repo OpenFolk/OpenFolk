@@ -11,7 +11,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Bot, TaskBlock, TaskItem } from '../../shared/protocol.ts';
+import type { Bot, PlanItem, TaskBlock, TaskItem } from '../../shared/protocol.ts';
 import { readJson, writeJson } from './store.ts';
 
 const MAX_BYTES = 2 * 1024 * 1024;
@@ -516,4 +516,101 @@ export function tasksMtime(bot: Bot): string {
     const name = findTasksFile(bot.folder);
     if (!name) return '';
     return fs.statSync(path.join(bot.folder, name), { throwIfNoEntry: false })?.mtime.toISOString() ?? '';
+}
+
+// ------------------------------------------------------------------ plans (.claude/plans/)
+// The plans of a bot's folder are listed under "Plans" in the tab "Tasks" (wish of the user, 2026-12-10), read from the
+// folder, nothing written into the tasks.md. A plan counts as done when a "Status:" line near its top says so (done,
+// erledigt, abgeschlossen ...); "Done" on the board writes that line. A plan that is a folder shows its main file.
+
+const PLANS_DIR = '.claude/plans';
+const PLANS_MAX = 300;
+/** Lines read from a plan's top for its title and status. */
+const PLAN_HEAD = 25;
+const STATUS = /^\s*(?:[-*]\s*)?\**\s*status\s*\**\s*:\s*\**\s*(.*)$/i;
+const STATUS_DONE = /^(?:done|completed|implemented|finished|closed|obsolete|superseded|dropped|erledigt|abgeschlossen|umgesetzt|fertig|verworfen|überholt)\b/i;
+
+/** The main file of a plan that is a folder: README, plan, index, else its first `.md`; null without one. */
+function planMain(dir: string): string | null {
+    let names: string[];
+    try {
+        names = fs.readdirSync(dir).filter((n) => n.toLowerCase().endsWith('.md')).sort();
+    } catch {
+        return null;
+    }
+    return names.find((n) => /^(readme|plan|index)\.md$/i.test(n)) ?? names[0] ?? null;
+}
+
+/** Title and status from the top of a plan. */
+export function planHead(text: string, name: string): { title: string; done: boolean } {
+    const lines = text.replace(/^﻿/, '').split(/\r?\n/).slice(0, PLAN_HEAD);
+    const heading = lines.find((l) => /^#\s+\S/.test(l));
+    const title = heading ? heading.replace(/^#\s+/, '').replace(/[*_`]/g, '').trim() : name.replace(/\.md$/i, '').replace(/^\d{4}-\d{2}-\d{2}-?/, '').replace(/-/g, ' ');
+    let done = false;
+    for (const l of lines) {
+        const m = l.match(STATUS);
+        if (m) {
+            done = STATUS_DONE.test(m[1].replace(/[*_`]/g, '').trim());
+            break;
+        }
+    }
+    return { title: title.slice(0, 200) || name, done };
+}
+
+/** The plans of the bot's folder, newest first (by the date in the name, then the name). */
+export function readPlans(bot: Bot): PlanItem[] {
+    const dir = path.join(bot.folder, PLANS_DIR);
+    let entries: fs.Dirent[];
+    try {
+        entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+        return [];
+    }
+    const out: PlanItem[] = [];
+    for (const e of entries) {
+        let rel = '';
+        if (e.isFile() && e.name.toLowerCase().endsWith('.md')) rel = e.name;
+        else if (e.isDirectory() && !e.name.startsWith('.')) {
+            const main = planMain(path.join(dir, e.name));
+            if (main) rel = `${e.name}/${main}`;
+        }
+        if (!rel) continue;
+        let text = '';
+        try {
+            const fd = fs.openSync(path.join(dir, rel), 'r');
+            const buf = Buffer.alloc(8192);
+            const n = fs.readSync(fd, buf, 0, buf.length, 0);
+            fs.closeSync(fd);
+            text = buf.subarray(0, n).toString('utf8');
+        } catch {
+            continue;
+        }
+        const date = e.name.match(/^(\d{4}-\d{2}-\d{2})/)?.[1];
+        out.push({ file: `${PLANS_DIR}/${rel}`, ...planHead(text, e.name), ...(date ? { date } : {}) });
+    }
+    return out.sort((a, b) => (b.date ?? '').localeCompare(a.date ?? '') || a.file.localeCompare(b.file)).slice(0, PLANS_MAX);
+}
+
+/** The plan's text with its "Status:" line set to `mark` (replaced near the top, else put below the title). */
+export function markPlan(text: string, mark: string): string {
+    const nl = text.includes('\r\n') ? '\r\n' : '\n';
+    const lines = text.split(/\r?\n/);
+    const at = lines.slice(0, PLAN_HEAD).findIndex((l) => STATUS.test(l));
+    if (at >= 0) {
+        lines[at] = mark;
+        return lines.join(nl);
+    }
+    const h = lines.slice(0, PLAN_HEAD).findIndex((l) => /^#\s+\S/.test(l));
+    if (h < 0) return [mark, '', ...lines].join(nl);
+    lines.splice(h + 1, 0, '', mark);
+    return lines.join(nl);
+}
+
+/** Marks a plan of the bot's folder done or open again; false when there is no such plan. */
+export function markPlanFile(bot: Bot, file: string, done: boolean, marks: { done: string; open: string }): boolean {
+    const plans = path.resolve(bot.folder, PLANS_DIR);
+    const abs = path.resolve(bot.folder, file);
+    if (!abs.startsWith(plans + path.sep) || !fs.existsSync(abs)) return false;
+    writeWhole(abs, markPlan(fs.readFileSync(abs, 'utf8'), done ? marks.done : marks.open));
+    return true;
 }

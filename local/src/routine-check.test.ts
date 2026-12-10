@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-routine-check-'));
+process.env.ROUTINES_FILE ??= 'off';
 const { runCheck } = await import('./routine-check.ts');
 const { loadRoutines, runChecked, saveRoutine } = await import('./routines.ts');
 

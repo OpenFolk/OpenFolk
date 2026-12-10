@@ -21,8 +21,8 @@ export default async function ({ start, check }) {
     const h = await start({ bots: [bot('skool', 'Skool Sven'), bot('cloud', 'Cloud Carlo', { model: 'codex:gpt-6-luna' })] });
     const p = h.page;
     await h.push({ type: 'models', machine: 'desk', models: MODELS });
-    const chips = () => p.locator('[data-el=header-menu] .model-switch .chip').allTextContents();
-    const active = () => p.locator('[data-el=header-menu] .model-switch .chip.on').allTextContents();
+    const chips = () => p.locator('[data-el=header-menu] .model-switch .model-group .chip').allTextContents();
+    const active = () => p.locator('[data-el=header-menu] .model-switch .model-group .chip.on').allTextContents();
     // the switch is on the bot's page: the header opens it, the arrow leaves it
     // the model is switched at the composer's chip (the bot's page has no model since 2026-11-29)
     const page = async () => { if (await p.isHidden('.pane:not([hidden]) [data-el=header-menu]')) await p.click('.pane:not([hidden]) [data-el=chat-model]'); await h.wait(150); };
@@ -137,7 +137,7 @@ export default async function ({ start, check }) {
     await g.openChat('Anna');
     await g.page.click('.pane:not([hidden]) [data-el=chat-model]');
     await g.wait(150);
-    const on = await g.page.locator('[data-el=header-menu] .model-switch .chip').allTextContents();
-    const picked = await g.page.locator('[data-el=header-menu] .model-switch .chip.on').allTextContents();
+    const on = await g.page.locator('[data-el=header-menu] .model-switch .model-group .chip').allTextContents();
+    const picked = await g.page.locator('[data-el=header-menu] .model-switch .model-group .chip.on').allTextContents();
     check('Claude off: the switch shows the engine that runs, not "Default"', on.join('|') === 'OpenCode' && picked.join() === 'OpenCode', { on, picked });
 }

@@ -289,6 +289,16 @@ export default async function ({ start, check }) {
     await m.locator('#setup-box button', { hasText: 'Delete' }).click();
     await admin.wait(200);
     check('"Delete" in the dialog: to the relay, the dialog closed', admin.sent.some((f) => f.type === 'account_delete' && f.id === 'work') && await m.isHidden('#setup-box'));
+    // Until the relay confirms it, the row says so and offers nothing (#105); its new list takes the row away
+    check('… the row: "being deleted …", no buttons', (await rows())[2] === 'Work *: ' && (await m.textContent('#accounts-list li.account-deleting')).includes('being deleted'), await rows());
+    list.splice(1, 1);
+    await m.evaluate(() => send({ type: 'accounts' }));
+    await admin.wait(200);
+    check('… gone once the relay lists it no more', !(await rows()).some((r) => r.startsWith('Work')), await rows());
+    // Back for what follows (the customer choice needs a relay that names the reach)
+    list.splice(1, 0, { ...WORK, created: '2026-10-01T08:00:00Z', reach: 'admins' });
+    await m.evaluate(() => send({ type: 'accounts' }));
+    await admin.wait(200);
     await m.click('#accounts-join');
     await m.fill('#accounts-new-name', 'Shop');
     await m.check('#accounts-new-customer');

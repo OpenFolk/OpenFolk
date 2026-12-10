@@ -35,7 +35,23 @@ const own = dir('own');
 fs.writeFileSync(path.join(own, 'AGENTS.md'), '# Rules\n');
 fs.writeFileSync(path.join(own, 'CLAUDE.md'), 'Claude rules.\n');
 ensureClaudeBridge(own);
-check('CLAUDE.md of its own: untouched', read(own) === 'Claude rules.\n');
+check('CLAUDE.md of its own: untouched at session start', read(own) === 'Claude rules.\n');
+
+const ownTo = dir('own-to');
+fs.writeFileSync(path.join(ownTo, 'AGENTS.md'), '# Rules\n');
+fs.writeFileSync(path.join(ownTo, 'CLAUDE.md'), 'Claude rules.\r\n');
+ensureClaudeBridge(ownTo, true);
+const block = 'Claude rules.\r\n\r\n<!-- openfolk:agents -->\r\n@AGENTS.md\r\n<!-- /openfolk:agents -->\r\n';
+check('for the knowledge: CLAUDE.md of its own gets the import as a block, its line endings', read(ownTo) === block, read(ownTo));
+ensureClaudeBridge(ownTo, true);
+check('… a second time changes nothing', read(ownTo) === block);
+fs.writeFileSync(path.join(own, 'CLAUDE.md'), 'Read AGENTS.md first.\n');
+ensureClaudeBridge(own, true);
+check('… one naming AGENTS.md already stays as it is', read(own) === 'Read AGENTS.md first.\n');
+fs.rmSync(path.join(ownTo, 'AGENTS.md'));
+ensureClaudeBridge(ownTo);
+check('AGENTS.md gone: the block goes, the rest stays', read(ownTo) === 'Claude rules.\r\n', read(ownTo));
+fs.writeFileSync(path.join(own, 'CLAUDE.md'), 'Claude rules.\n');
 
 const dotClaude = dir('dot-claude');
 fs.writeFileSync(path.join(dotClaude, 'AGENTS.md'), '# Rules\n');
@@ -43,6 +59,8 @@ fs.mkdirSync(path.join(dotClaude, '.claude'));
 fs.writeFileSync(path.join(dotClaude, '.claude', 'CLAUDE.md'), 'Inside .claude.\n');
 ensureClaudeBridge(dotClaude);
 check('.claude/CLAUDE.md of its own: no second one', read(dotClaude) === null);
+ensureClaudeBridge(dotClaude, true);
+check('… for the knowledge: the import there, one folder up', read(dotClaude) === null && read(dotClaude, '.claude/CLAUDE.md') === 'Inside .claude.\n\n<!-- openfolk:agents -->\n@../AGENTS.md\n<!-- /openfolk:agents -->\n', read(dotClaude, '.claude/CLAUDE.md'));
 
 fs.rmSync(path.join(agentsOnly, 'AGENTS.md'));
 ensureClaudeBridge(agentsOnly);

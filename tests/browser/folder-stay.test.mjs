@@ -25,6 +25,19 @@ export default async function ({ start, check }) {
     await h.wait(150);
     check('the menu shows it as checked', (await p.getAttribute('#row-menu button[data-action="stay"]', 'aria-checked')) === 'true');
     check('a pin after the folder name', await p.isVisible('#chat-list li.section[data-category="kunden"] .stay-pin'));
+    // folded, the heading shows what goes on inside (#91): the working bot as a dot, nothing once it is done
+    await p.evaluate(() => { document.getElementById('row-menu').hidden = true; document.querySelector('#chat-list li.section[data-category="kunden"]').click(); });
+    await h.wait(150);
+    const mark = () => p.evaluate(() => document.querySelector('#chat-list li.section[data-category="kunden"] .dot')?.className || '');
+    check('folded with a working bot: a working dot on the heading', (await mark()) === 'dot thinking' && !(await sections()).includes('Anna'), [await mark(), await sections()]);
+    await h.push({ type: 'state', machine: 'desk', botId: 'anna', state: 'idle' });
+    await h.wait(150);
+    check('… done and read: no dot', (await mark()) === '', await mark());
+    await h.push({ type: 'state', machine: 'desk', botId: 'anna', state: 'thinking', chatId: 'anna' });
+    await p.evaluate(() => document.querySelector('#chat-list li.section[data-category="kunden"]').click());
+    await h.wait(150);
+    await p.locator('#chat-list li.section[data-category="kunden"]').click({ button: 'right' });
+    await h.wait(150);
     await p.locator('#row-menu button[data-action="stay"]').click();
     await h.wait(150);
     check('set back: it moves up again, no pin', (await sections()).startsWith('[Running now] Anna') && !(await p.isVisible('#chat-list li.section[data-category="kunden"] .stay-pin')), await sections());

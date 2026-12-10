@@ -69,6 +69,18 @@ export default async function ({ start, check }) {
     await p.click('#git-back');
     await h.wait(200);
     check('back from the overview: the settings again', await p.evaluate(() => !document.getElementById('settings').hidden && document.getElementById('git-page').hidden));
+    // On the PC the same arrow leads back (until 2026-12-08 it had none there, the way back was lost)
+    const viewport = p.viewportSize();
+    await p.setViewportSize({ width: 1400, height: 900 });
+    await h.wait(200);
+    await p.click('#settings-missions-open');
+    await h.wait(200);
+    check('PC: the overview has the arrow back', await p.isVisible('#missions-page') && await p.isVisible('#git-back'));
+    await p.click('#git-back');
+    await h.wait(200);
+    check('PC: back from the overview: the settings again', await p.evaluate(() => !document.getElementById('settings').hidden && document.getElementById('git-page').hidden));
+    if (viewport) await p.setViewportSize(viewport);
+    await h.wait(200);
     await p.click('#settings-missions-open');
     await h.wait(200);
     check('tiles: one active mission, one decision open', (await p.locator('.mission-tile').first().textContent()).startsWith('1') && (await p.locator('.mission-tile', { hasText: 'decisions open' }).textContent()).startsWith('1'));
@@ -96,6 +108,7 @@ export default async function ({ start, check }) {
         && resources.includes('Token budget') && resources.includes('18.50 / 20 $'), resources);
     check('the mission page says the profile is not allowed', (await p.textContent('.mission-facts')).includes('Not allowed: the team registers nowhere'));
     check('credentials of the mission by name', (await p.textContent('.mission-facts')).includes('ALPACA_KEY') && !(await p.textContent('.mission-facts')).includes('MAIL_PASSWORD'));
+
     check('rules: what needs approval now at level 2', (await p.textContent('.mission-facts')).includes('Outside effects') && !(await p.textContent('.mission-facts')).includes('Delegating'));
 
     await p.fill('.mission-approval input', 'Only to customers who agreed');
@@ -201,12 +214,20 @@ export default async function ({ start, check }) {
     check('the request carried an id, so a reloaded page can take the answer', /^[a-z0-9]+$/.test(asked?.id ?? ''), asked);
     await p.fill('.mission-form > label [data-field=name]', 'Trading');
     await p.check('.mission-vault input[value=v2]');
-    check('profile off by default, fields hidden', !(await p.isChecked('.mission-form [data-field=useProfile]')) && await p.isHidden('.mission-profile'));
+    check('profile off by default, no entry, fields hidden', !(await p.isChecked('.mission-form [data-field=useProfile]')) && await p.isHidden('.mission-profile-open') && await p.isHidden('.mission-profile'));
     await p.check('.mission-form [data-field=useProfile]');
-    check('… ticked: empty fields show the central profile, which they take', (await p.inputValue('.mission-form [data-field="profile.company"]')) === ''
-        && (await p.getAttribute('.mission-form [data-field="profile.company"]', 'placeholder')) === 'Flowdesk GmbH');
-    await p.fill('.mission-form [data-field="profile.contact"]', 'Marco');
-    await p.fill('.mission-form [data-field=profilePurpose]', 'data providers');
+    // ticked: an entry, the fields in the settings dialog (2026-12-10)
+    check('… ticked: an entry saying it takes the central profile', (await p.textContent('.mission-profile-open')).includes('As the central registration profile'));
+    await p.click('.mission-profile-open');
+    await h.wait(100);
+    const dlg = '#settings-dialog .mission-profile';
+    check('… the fields in the dialog; empty ones show the central profile, which they take', (await p.inputValue(`${dlg} [data-field="profile.company"]`)) === ''
+        && (await p.getAttribute(`${dlg} [data-field="profile.company"]`, 'placeholder')) === 'Flowdesk GmbH');
+    await p.fill(`${dlg} [data-field="profile.contact"]`, 'Marco');
+    await p.fill(`${dlg} [data-field=profilePurpose]`, 'data providers');
+    check('… the entry counts the field of its own', (await p.textContent('.mission-profile-open')).includes('1 fields of its own'));
+    await p.click('#settings-dialog-actions [data-close]');
+    await h.wait(100);
     await p.fill('.mission-form > label [data-field=folder]', 'C:/www/missions/trading');
     await p.fill('.mission-form > label [data-field=guardrails]', 'mode = paper\nlive = false\nmax_daily_loss_eur = 50');
     await p.click('.mission-actions button:has-text("Start mission")');
@@ -235,9 +256,35 @@ export default async function ({ start, check }) {
     check('back twice: out of Mission Control', await p.isHidden('#missions-page') || await p.isHidden('#git-page'));
     await p.click('[data-tab=settings]');
     await h.wait(300);
-    check('settings: the central registration profile with its fields', await p.isVisible('#settings-registration') && (await p.inputValue('#settings-registration-fields [data-field=company]')) === 'Flowdesk GmbH');
+    // one entry in Setup, its fields in the settings dialog (2026-12-10)
+    check('settings: the registration profile as an entry with what is filled in', await p.isHidden('#settings-registration-fields')
+        && (await p.textContent('#settings-registration-sum')) === 'Flowdesk GmbH · 2 of 11 fields filled in', await p.textContent('#settings-registration-sum'));
+    await p.click('#settings-registration-open');
+    await h.wait(100);
+    check('… the fields in the dialog', await p.isVisible('#settings-dialog #settings-registration-fields') && (await p.inputValue('#settings-registration-fields [data-field=company]')) === 'Flowdesk GmbH');
     await p.fill('#settings-registration-fields [data-field=phone]', '+49 30 1234');
     await h.wait(1000);
     const shared = h.sent.findLast((f) => f.type === 'settings_save');
     check('… saves itself after a pause, all fields', JSON.stringify(shared?.settings.registrationProfile) === '{"company":"Flowdesk GmbH","phone":"+49 30 1234","city":"Berlin"}', shared?.settings);
+    await h.close();
+
+    // On a page of its own: the cadence in words, in the time zone of the mission's machine, with the next cycle (#97); only that machine sends them
+    const z = await start({ bots: [bot('sara', 'Sara', { machine: 'desk' }), bot('max', 'Max', { machine: 'desk' })], online: ['desk'] });
+    await z.push({ type: 'missions', machine: 'desk', missions: [mission()] });
+    await z.wait(100);
+    await z.page.click('[data-tab=settings]');
+    await z.page.click('#settings-missions-open');
+    await z.wait(200);
+    await z.page.click('.mission-card[data-mission=m1]');
+    await z.wait(200);
+    const next = new Date(Date.now() + 86_400_000).toISOString();
+    await z.push({ type: 'missions', machine: 'desk', missions: [mission({ timeZone: 'Pacific/Kiritimati', nextCycle: next })] });
+    await z.wait(200);
+    const schedule = await z.page.textContent('.mission-facts');
+    check('the cadence in words with the cron text, the machine and its time zone', schedule.includes('(0 9 * * 1-5)') && schedule.includes('local time of the machine DESK (time zone Pacific/Kiritimati)'), schedule);
+    check('the next cycle, with the time of the machine where it differs', /next cycle .+\(.+ Pacific\/Kiritimati\)/.test(schedule), schedule);
+    await z.push({ type: 'missions', machine: 'other', missions: [mission()] });
+    await z.wait(200);
+    check('the list of another machine without the zone keeps it', (await z.page.textContent('.mission-facts')).includes('Pacific/Kiritimati'));
+    check('no page errors on the schedule', z.errors.length === 0, z.errors);
 }

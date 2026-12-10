@@ -16,8 +16,17 @@ import { catalogVoice, type BotVoice, type ReadAloudVoice, type SharedApiKey } f
 
 type CloudProvider = Extract<SharedApiKey, 'openai' | 'gemini' | 'elevenlabs' | 'inworld'>;
 type Provider = CloudProvider | 'local';
-/** The cloud voices in the order "auto" takes them (CLOUD_VOICES in webapp/js/read-aloud.js). */
-const CLOUD_VOICES: CloudProvider[] = ['openai', 'gemini', 'elevenlabs', 'inworld'];
+/**
+ * The cloud voices in the order "auto" takes them (CLOUD_VOICES in webapp/js/read-aloud.js). OpenAI last since
+ * 2026-12-08: its speech models end on OPENAI_SPEECH_END (#52).
+ */
+const CLOUD_VOICES: CloudProvider[] = ['gemini', 'elevenlabs', 'inworld', 'openai'];
+/**
+ * OpenAI shuts gpt-4o-mini-tts, tts-1 and tts-1-hd down on 2027-01-06 (deprecations page, notice of 2026-10-01). The
+ * named successor gpt-realtime-2.1-mini runs only over the Realtime API, not /v1/audio/speech, so from that day OpenAI
+ * reads nothing: "auto" passes it by and a choice of "OpenAI" counts as "auto". Same day in webapp/js/read-aloud.js.
+ */
+export const OPENAI_SPEECH_END = Date.parse('2027-01-06T00:00:00Z');
 
 // marin and cedar are OpenAI's recommended voices for gpt-4o-mini-tts; without a style instruction the English-centred
 // voices read German with an accent (found in the Skool project's voice tests), with it they read English words
@@ -44,11 +53,12 @@ let lastPrune = 0;
  * The provider that reads: the chosen one if its key is stored, the machine's own if chosen (whether it is set up
  * shows when it speaks), with "auto" the first stored key, else the machine's own if `local` says it is ready; else none.
  */
-export function speechProvider(choice: ReadAloudVoice = readAloudVoice(), has: (k: CloudProvider) => boolean = (k) => Boolean(apiKey(k)), local = false): Provider | null {
+export function speechProvider(choice: ReadAloudVoice = readAloudVoice(), has: (k: CloudProvider) => boolean = (k) => Boolean(apiKey(k)), local = false, now = Date.now()): Provider | null {
+    const usable = (k: CloudProvider) => has(k) && (k !== 'openai' || now < OPENAI_SPEECH_END);
     if (choice === 'device') return null;
     if (choice === 'local') return 'local';
-    if (choice === 'auto') return CLOUD_VOICES.find(has) ?? (local ? 'local' : null);
-    return has(choice) ? choice : null;
+    if (choice === 'auto' || (choice === 'openai' && now >= OPENAI_SPEECH_END)) return CLOUD_VOICES.find(usable) ?? (local ? 'local' : null);
+    return usable(choice) ? choice : null;
 }
 
 /** The cache file, as audio in base64; null when it is not there yet. */

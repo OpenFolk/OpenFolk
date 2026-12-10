@@ -39,9 +39,8 @@ export default async function ({ start, check }) {
     await h.wait(300);
     check('a tap records nothing', await p.locator('.pane [data-el=recording]').first().isHidden());
     check('a tap opens the machine\'s settings at its voice setup', await p.isVisible('#settings')
-        && await p.evaluate(() => Boolean(document.querySelector('#settings-machines details.settings-machine[data-host="desk"]')?.open))
-        && await p.isVisible('#settings-machines details[data-host="desk"] .settings-voice-setup'));
-    await p.evaluate(() => { document.getElementById('settings').hidden = true; });
+        && await p.isVisible('#settings-dialog #settings-machine-form .settings-machine[data-host="desk"] .settings-voice-setup'));
+    await p.evaluate(() => { document.getElementById('settings').hidden = true; document.getElementById('settings-dialog').hidden = true; });
 
     await h.push(machineSettings({ state: 'installing' }));
     await h.wait(200);

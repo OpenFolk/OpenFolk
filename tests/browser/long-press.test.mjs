@@ -30,8 +30,8 @@ export default async function ({ start, check }) {
     // the entries; the model and machine chips sit in rows of their own
     const entries = (sel) => p.evaluate((sel) => { const m = document.querySelector(sel); return m && !m.hidden ? [...m.querySelectorAll(':scope > button')].map((b) => b.textContent.trim() + (b.disabled ? ' (disabled)' : '')) : null; }, sel);
     const menu = () => entries('#row-menu');
-    const chips = () => p.locator('#row-menu .model-switch .chip').allTextContents();
-    const BOT = ['New chat', 'Move to a chat of its own', 'Machine sessions', 'Info, routines', 'Edit bot', 'Duplicate bot', 'Write as package', 'Mark as unread', 'Mark as favorite', 'Mute', 'Section'];
+    const chips = () => p.locator('#row-menu .model-switch .model-group .chip').allTextContents();
+    const BOT = ['New chat', 'Move to a chat of its own', 'Machine sessions', 'Info, routines', 'Duplicate bot', 'Mark as unread', 'Mark as favorite', 'Mute', 'Section'];
     const open = () => p.evaluate(() => document.getElementById('app').classList.contains('chat-open'));
 
     await hold('Skool Sven', 150);
@@ -56,7 +56,7 @@ export default async function ({ start, check }) {
     check('back closes it, the list stays', (await menu()) === null && !(await open()));
 
     await hold('PDF-Reader', 700);
-    check('sleeping bot: what needs its machine is disabled', JSON.stringify(await menu()) === JSON.stringify(BOT.map((e) => (['New chat', 'Move to a chat of its own', 'Duplicate bot', 'Write as package'].includes(e) ? e + ' (disabled)' : e))), await menu());
+    check('sleeping bot: what needs its machine is disabled', JSON.stringify(await menu()) === JSON.stringify(BOT.map((e) => (['New chat', 'Move to a chat of its own', 'Duplicate bot'].includes(e) ? e + ' (disabled)' : e))), await menu());
     await h.swipe(60, 600, 360, 600);
     await h.wait(100);
     check('swipe to the right closes it', (await menu()) === null && !(await open()));
@@ -73,11 +73,11 @@ export default async function ({ start, check }) {
     await h.wait(200);
     // The switches first, then the entries; "New chat" only in the row's menu (the page has the tabs' "+")
     const onPage = [...await entries('#info-switches'), ...await entries('#info-actions')];
-    const pageChips = await p.locator('#info-switches .model-switch .chip').allTextContents();
+    const pageChips = await p.locator('#info-switches .model-switch .model-group .chip').allTextContents();
     // the page is the info and holds the bot's settings
     // the sessions are in the panel "Chats", the section a field of the settings (wishes of the user, 2026-12-01)
-    const extra = ['New chat', 'Mark as unread', 'Info, routines', 'Edit bot', 'Machine sessions', rowEntries.find((e) => e.startsWith('Section'))];
-    check('the entries of the bot\'s page plus info and editing; the model in neither', JSON.stringify(onPage) === JSON.stringify(rowEntries.filter((e) => !extra.includes(e)))
+    const extra = ['New chat', 'Move to a chat of its own', 'Mark as unread', 'Info, routines', 'Machine sessions', rowEntries.find((e) => e.startsWith('Section'))];
+    check('the entries of the bot\'s page plus info; the model in neither', JSON.stringify(onPage) === JSON.stringify(rowEntries.filter((e) => !extra.includes(e)))
         && extra.every((e) => rowEntries.includes(e)) && pageChips.length === 0 && rowChips.length === 0, { onPage, pageChips, rowChips });
     await p.click('#info [data-page-back]');
     await h.wait(100);

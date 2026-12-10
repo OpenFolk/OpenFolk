@@ -5,6 +5,7 @@ import path from 'node:path';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-report-'));
 process.env.DATA_DIR = dir;
+process.env.ROUTINES_FILE ??= 'off';
 process.env.ALLOWED_ROOTS = dir;
 // Never the real push service of openfolk.app
 process.env.PUSH_SERVICE_URL = 'http://publisher.test';

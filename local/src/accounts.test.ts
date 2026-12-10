@@ -5,6 +5,7 @@ import path from 'node:path';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-accounts-'));
 process.env.DATA_DIR = dir;
+process.env.ROUTINES_FILE ??= 'off';
 process.env.ALLOWED_ROOTS = dir;
 // The machine's owner runs on an API key (machine settings): other accounts must never use it
 fs.writeFileSync(path.join(dir, 'machine-settings.json'), JSON.stringify({ claudeAuth: 'apikey' }));

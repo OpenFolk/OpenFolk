@@ -6,11 +6,13 @@ import os from 'node:os';
 import path from 'node:path';
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-delegation-'));
+process.env.ROUTINES_FILE ??= 'off';
 process.env.ALLOWED_ROOTS = path.resolve(import.meta.dirname, '..', '..');
 process.env.MACHINE_NAME = 'desk';
 const bots = await import('./bots.ts');
 const { readHistory } = await import('./history.ts');
 const { openJobs } = await import('./jobs.ts');
+const { saveSettings } = await import('./settings.ts');
 const { BotManager } = await import('./agent.ts');
 
 let failures = 0;
@@ -80,6 +82,13 @@ const freshTitle = bots.findConversation(fresh)!.title;
 check('busy: the result names the conversation that answered', String(runs.at(-1)!.content).includes(`you gave bot "Helper" › conversation "${freshTitle}" (${fresh})`), runs.at(-1)!.content);
 const busyReply = readHistory('chief').at(-1)!;
 check('… and so does the source chat', busyReply.fromChat === fresh && readHistory('chief').at(-2)!.text.includes(`Helper › ${freshTitle}`), readHistory('chief').slice(-2));
+// The setting jobQueue (wish of a user, 2026-12-10): the job waits in the busy bot's main chat, no new conversation
+saveSettings({ jobQueue: true });
+const convs = bots.findBot('helper')!.conversations?.length ?? 0;
+r = await m.botMessage(s(), 'helper', 'Please check the top border too', false);
+check('jobQueue: the job goes into the busy bot\'s main chat', runs.at(-2)!.chatId === 'helper' && (bots.findBot('helper')!.conversations?.length ?? 0) === convs, runs.at(-2)!.chatId);
+check('… and the sender learns it waits there', say(r).includes('Helper is busy; the job waits in its main chat'), say(r));
+saveSettings({ jobQueue: false });
 m.sessions.delete('helper');
 
 // ---- A conversation as the target, also one of the same bot

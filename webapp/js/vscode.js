@@ -3,7 +3,8 @@ import { t } from './i18n.js';
 import { el, md, node, sortMachines, state } from './core.js';
 import { codeBlocks } from './code-blocks.js';
 import { paneFor } from './panes.js';
-import { bot, clockTime, fileSize, responsibleMachine, send, shortFolder, upper } from './e2e.js';
+import { bot, clockTime, fileSize, modelOf, responsibleMachine, send, shortFolder, upper } from './e2e.js';
+import { engineOfModel } from './menus.js';
 import { renderTools, showEvent, toolRow } from './queue.js';
 import { alertDialog, confirmDialog } from './dialogs.js';
 
@@ -368,6 +369,20 @@ export function vscodeError(f, message) {
 /** The IDE a machine opens chats in, by name, when its backend says which (the machine setting); else null. */
 function ideOf(where) {
     return (where && state.backendPerMachine[where]?.ide) || null;
+}
+
+/**
+ * The label of "open in the IDE" for a chat, when its machine has an IDE set up (the backend offers the target) and
+ * the chat runs on Claude (other engines cannot be handed over); else null. For the tab's menu, the list's menu and
+ * the row's button (wish of the user, 2026-12-10).
+ */
+export function ideHandoverLabel(chatId) {
+    const b = bot(chatId);
+    const where = b && responsibleMachine(b);
+    if (!where || !state.backendPerMachine[where]?.handover?.includes('ide')) return null;
+    if (engineOfModel(modelOf(chatId)) !== 'claude') return null;
+    const ide = ideOf(where);
+    return ide ? t('vscode.showIn', { ide }) : t('vscode.showIde');
 }
 
 /** @param {'ide' | 'terminal'} target */

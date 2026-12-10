@@ -269,6 +269,12 @@ the web push key pair from the other machines, encrypted. Then sign in to Claude
 machine's token counts for its name only (`MACHINE_NAME`, otherwise the computer name), and "Log out" at the machine in
 the settings removes it and disconnects the backend at once.
 
+The link counts once. `join.mjs` therefore checks first that it can write the `.env` and the data folder, and stops
+before redeeming the link when it cannot. In a container the `.env` is often mounted read-only from the host
+(`env_file`): point `OPENFOLK_ENV_FILE` at a writable file in the volume, e.g. `OPENFOLK_ENV_FILE=/data/join.env`,
+for `npm run join` and for the backend alike. Should writing still fail after the relay took the link, the values go
+to `join.env` in the data folder (the tool names it), and only when that fails too does it print them once.
+
 By hand instead: the same `.env` values on every machine. On the first machine `npm run env` writes the values it
 generated (`E2E_KEY`, `AGENT_TOKEN`, the VAPID pair) into its `.env`; copy that `.env` before the next machine
 starts, otherwise it generates keys of its own and cannot read the others' sync. Either way several machines need a

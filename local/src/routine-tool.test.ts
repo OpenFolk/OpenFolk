@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-routine-tool-'));
+process.env.ROUTINES_FILE ??= 'off';
 process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-routine-claude-'));
 process.env.MACHINE_NAME = 'workstation';
 const folder = path.resolve(import.meta.dirname, '..', '..');

@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-codex-'));
+process.env.ROUTINES_FILE ??= 'off';
 const { CodexRun, claudeInstructions, codexInput, withoutShell } = await import('./codex.ts');
 const { BotSession, newTurn } = await import('./session.ts');
 const { needsApproval } = await import('./policy.ts');

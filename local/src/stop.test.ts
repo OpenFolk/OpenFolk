@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-stop-'));
+process.env.ROUTINES_FILE ??= 'off';
 const { BotSession, newTurn } = await import('./session.ts');
 type TurnResult = import('./session.ts').TurnResult;
 

@@ -18,8 +18,15 @@ export default async function ({ start, check }) {
     r = await tabs();
     check('… and gets it back when it shows again', r.includes('Hosting') && r.length === shown.length, r);
     const box = await p.locator('#settings-tabs').boundingBox();
-    const head = await p.locator('#settings > header.bar').boundingBox();
+    // between them only the search of the settings once the magnifier opens it (settings-search.test.mjs)
+    let head = await p.locator('#settings > .settings-bar').boundingBox();
     check('the tabs sit right below the head', box && head && Math.abs(box.y - (head.y + head.height)) <= 2, { box, head });
+    await p.click('#settings-find');
+    await h.wait(100);
+    const below = await p.locator('#settings-tabs').boundingBox();
+    head = await p.locator('#settings > .settings-search').boundingBox();
+    check('… and below its search when open', below && head && Math.abs(below.y - (head.y + head.height)) <= 2, { below, head });
+    await p.click('#settings-search-close');
 
     await p.locator('#settings-tabs .conv-tab', { hasText: 'Notifications' }).click();
     await h.wait(200);

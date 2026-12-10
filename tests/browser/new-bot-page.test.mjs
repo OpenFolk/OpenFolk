@@ -26,10 +26,10 @@ export default async function ({ start, check }) {
         !(await visible('#editor-avatar')) && !(await visible('#editor-area')) && !(await visible('#editor-machine')) && !(await visible('#editor-model'))
         && !(await visible('#editor-approval')) && !(await visible('#editor-tone')) && !(await visible('#editor-name-suggest')) && !(await visible('#editor-role-suggest')));
     check('role above name, button "Create"', await above('#editor-role', '#editor-name') && (await button()) === 'Create', await button());
-    check('the templates as role chips', (await chips('#editor-role-suggestions')).join('|') === 'Chief of Staff|Developer|Infrastructure|Social Media|Landing Pages|Product Scout|Mail', await chips('#editor-role-suggestions'));
+    check('the templates as role chips', (await chips('#editor-role-suggestions')).join('|') === 'CEO|Development|Cloud & Hosting|Sales|Support|Bookkeeping|Mail|Social Media|Website & Landing Pages|Apps|Research|Product Scout|Community', await chips('#editor-role-suggestions'));
     check('no names without a role', !(await visible('#editor-name-suggestions')));
 
-    await p.locator('#editor-role-suggestions .chip', { hasText: 'Developer' }).click();
+    await p.locator('#editor-role-suggestions .chip', { hasText: 'Development' }).click();
     const names = await chips('#editor-name-suggestions');
     check('a template chip fills the role', (await p.inputValue('#editor-role')) === 'Code, tests and reviews in one project', await p.inputValue('#editor-role'));
     check('three names with the role\'s initial, then "Others"', names.length === 4 && names.slice(0, 3).every((n) => n.startsWith('C')) && names[3] === 'Others', names);

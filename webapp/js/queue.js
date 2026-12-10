@@ -5,7 +5,7 @@ import { codeBlocks } from './code-blocks.js';
 import { fileLinks } from './file-links.js';
 import { browserAllowed, showBrowserOf } from './browser-view.js';
 import { activePane, paneFor, paneOf, panes } from './panes.js';
-import { bot, botIdOf, clockTime, colorOf, conversationTitle, duration, fileSize, fillAvatar, isGroup, isPerson, openApprovals, responsibleMachine, send, senderName, showImageLarge, upper } from './e2e.js';
+import { bot, botIdOf, clockTime, colorOf, conversationTitle, duration, fileSize, fillAvatar, isGroup, isPerson, openApprovals, pictureUrl, responsibleMachine, send, senderName, showImageLarge, upper } from './e2e.js';
 import { setLast } from './connection.js';
 import { chatStatus, renderChatList } from './list.js';
 import { machineToWake, openChat } from './chat.js';
@@ -15,6 +15,8 @@ import { isRead, renderEntry, scroll, setReply, termsAccepted, termsNeeded } fro
 import { canRecord, dictates, finishDictation, imageRequested, rec, renderUploads, startRecording, voiceBlocked } from './voice.js';
 import { dropExpected } from './read-aloud.js';
 import { sendTracked } from './outbox.js';
+import { notePauseHint, pauseHintNeeded, pauseHintShown, showPauseHint } from './pause-hint.js';
+import { markAccent } from './bot-accent.js';
 import { INLINE_IMAGE_MAX, cachedUrl, fileUrl, isMarkdown, isVideo, loadWhenVisible, showMarkdown, showVideo } from './media.js';
 
 // ---------------------------------------------------------- Queue
@@ -274,7 +276,8 @@ function appendEntry(p, e) {
     const live = messages.querySelector('.answer.live');
     if (live && bubble !== live) messages.insertBefore(bubble, live);
     approvalsToBottom(p);
-    scroll(p, true);
+    // a message the bot just read leaves the queue: followed at the end, not forced there while the user reads (#104)
+    scroll(p);
 }
 
 export function speaker(botId) {
@@ -380,7 +383,7 @@ function openImageLarge(a, gallery) {
     const here = cachedUrl(a.path);
     if (here) { showImageLarge(here, a.name, a.path, gallery); return; }
     const reachable = !a.machine || state.online.includes(a.machine);
-    showImageLarge(a.thumb || '', a.name, reachable ? a.path : '', gallery);
+    showImageLarge(pictureUrl(a.thumb), a.name, reachable ? a.path : '', gallery);
     if (!reachable) return;
     imageRequested.add(a.path);
     send({ type: 'file_get', path: a.path }, a.machine);
@@ -408,7 +411,8 @@ export function attachmentBar(list) {
         if (a.thumb || fetchInline) {
             const img = document.createElement('img');
             img.alt = a.name;
-            if (a.thumb) img.src = a.thumb;
+            // only a picture's own data: a preview from another device is no address to load from (code scanning)
+            if (a.thumb) img.src = pictureUrl(a.thumb);
             else loadWhenVisible(img, a);
             k.classList.add('image');
             k.appendChild(img);
@@ -491,6 +495,7 @@ export function liveWrap(chatId, botId) {
     const l = getLive(chatId, botId);
     if (!l.wrap || !l.wrap.isConnected) {
         l.wrap = node('div', 'answer live');
+        markAccent(l.wrap, botId);
         if (isGroup(chatId)) l.wrap.appendChild(speaker(botId));
         const p = paneFor(chatId);
         if (p) {
@@ -551,11 +556,31 @@ export function approvalsToBottom(p) {
     messages.querySelectorAll('.approval').forEach((k) => messages.appendChild(k));
 }
 
-/** A card nobody answered in time: no more buttons or fields, the backend's word that nothing happened. */
-export function expireApprovalCard(k, result) {
+/**
+ * A card nobody answered in time: no more buttons or fields, the backend's word that nothing happened. A foreign MCP
+ * tool (`a.rememberable`) keeps "next time allow always" (#58), for the tool or its whole server; the backend's answer
+ * to it comes as a second "approval_done" and replaces the line.
+ */
+export function expireApprovalCard(k, result, a = undefined) {
+    const again = k.classList.contains('expired');
     k.classList.add('expired');
-    k.querySelectorAll('.actions, .free-row, .free, .options').forEach((x) => x.remove());
+    k.classList.remove('sent');
+    k.querySelectorAll('.actions, .free-row, .free, .options, .approval-expired').forEach((x) => x.remove());
     k.appendChild(node('p', 'approval-expired', result));
+    if (again || !a?.rememberable) return;
+    const server = a.tool.split('__')[1] || '';
+    const actions = node('div', 'actions');
+    const button = (text, frame) => {
+        const b = node('button', 'btn', text);
+        b.type = 'button';
+        b.addEventListener('click', () => {
+            send({ type: 'approval_reply', id: a.id, allow: true, remember: true, ...frame }, a.machine);
+            k.classList.add('sent');
+        });
+        return b;
+    };
+    actions.append(button(t('approval.nextTimeTool'), {}), button(t('approval.nextTimeServer', { server }), { server: true }));
+    k.appendChild(actions);
 }
 
 /**
@@ -586,6 +611,7 @@ function speakable(field) {
 function approvalCard(a) {
     const k = node('div', 'approval');
     k.dataset.approval = a.id;
+    markAccent(k, a.botId);
     const head = node('div', 'approval-head');
     const av = node('div', 'avatar mini');
     fillAvatar(av, bot(a.botId), a.botId);
@@ -649,6 +675,13 @@ function approvalCard(a) {
     }
 
     k.appendChild(node('p', 'approval-what', a.summary));
+    // one warning line for the kind of risk (#58): cannot be undone, leaves this machine, changes sign-in or security
+    if (a.risk === 'irreversible' || a.risk === 'leaves' || a.risk === 'security') {
+        const warn = node('p', `approval-risk ${a.risk}`);
+        warn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.5"/></svg>';
+        warn.append(node('span', '', t(`approval.risk.${a.risk}`)));
+        k.appendChild(warn);
+    }
     if (a.detail) k.appendChild(node('pre', '', a.detail));
     // the bot's browser tool waits: a look at the page before deciding, or the step done by hand (wish of the user, 2026-12-06)
     if (typeof a.tool === 'string' && a.tool.startsWith('mcp__playwright__') && browserAllowed()) {
@@ -657,9 +690,13 @@ function approvalCard(a) {
         look.addEventListener('click', () => showBrowserOf(isGroup(a.chatId) ? a.botId : a.chatId || a.botId));
         k.appendChild(look);
     }
+    // A bot proposing new working instructions (#62) or settings it may not change alone: the text in full, "Not now"
+    // or "Apply", nothing to remember
+    const proposal = a.tool === 'openfolk_profile_proposal' || a.tool === 'openfolk_settings_proposal';
+    if (proposal) k.classList.add('proposal');
     const reason = node('input', 'free');
     reason.placeholder = t('approval.reason');
-    k.appendChild(reason);
+    if (!proposal) k.appendChild(reason);
     const actions = node('div', 'actions');
     const button = (text, cls, frame) => {
         const b = node('button', cls, text);
@@ -673,12 +710,18 @@ function approvalCard(a) {
     // A foreign MCP tool asks through the backend's policy, which only Bot.allowedTools satisfies: a rule of Claude Code
     // ("Always allow") would not stop the next card, so the choices are the tool or its whole server for this bot
     const server = a.rememberable ? (a.tool.split('__')[1] || '') : '';
+    if (proposal) {
+        actions.append(button(t('approval.notNow'), 'btn', { allow: false }), button(t('approval.apply'), 'primary', { allow: true }));
+        k.appendChild(actions);
+        return k;
+    }
     actions.append(
         button(t('approval.deny'), 'btn danger', { allow: false }),
         ...(a.rememberable ? [
             button(t('approval.alwaysBot'), 'btn', { allow: true, remember: true }),
             button(t('approval.alwaysServer', { server }), 'btn', { allow: true, remember: true, server: true }),
-        ] : [button(t('approval.alwaysAllow'), 'btn', { allow: true, always: true })]),
+        // OpenFolk's own cards (hosting, a routine's check) ask every time: nothing to allow for good
+        ] : a.tool.startsWith('openfolk_') ? [] : [button(t('approval.alwaysAllow'), 'btn', { allow: true, always: true })]),
         button(t('approval.allow'), 'primary', { allow: true }),
     );
     k.appendChild(actions);
@@ -732,8 +775,45 @@ export function saveDraft(p) {
 
 /** Puts the draft of the chat the pane shows now into its input, or empties it. @param {Pane} p */
 export function loadDraft(p) {
+    showPauseHint(p.el.pauseHint, null);
     p.el.text.value = draftOf(p.chatId);
     textHeight(p);
+    offerPauseHint(p);
+}
+
+/**
+ * A long chat after a pause: offers compacting before anything is typed, once per pause (pause-hint.js), on opening
+ * the chat and on entering its input (a chat left open through the pause). "Compact now" sends `/compact` at once;
+ * the next message waits for it.
+ * @param {Pane} p
+ */
+export function offerPauseHint(p) {
+    const chatId = p.chatId;
+    if (!chatId || !p.el.pauseHint.hidden || pauseHintShown(chatId) || !pauseHintNeeded(chatId, '')) return;
+    notePauseHint(chatId);
+    // a new pause: a compaction of before is long over
+    compacting.delete(chatId);
+    showPauseHint(p.el.pauseHint, (compact) => {
+        showPauseHint(p.el.pauseHint, null);
+        if (!compact || p.chatId !== chatId) return;
+        const b = bot(chatId);
+        sendTracked({ type: 'send', chatId, text: '/compact' }, b ? responsibleMachine(b) : undefined);
+        compacting.set(chatId, Date.now());
+    });
+}
+
+/** chat -> when "Compact now" sent `/compact`: a message typed meanwhile comes after it, not folded into it. */
+const compacting = new Map();
+/** How long after sending the compaction counts as running before the chat reports it is working. */
+const COMPACT_GRACE_MS = 10000;
+
+/** Whether the chat's compaction from the line is still to come or running. @param {string} chatId */
+function stillCompacting(chatId) {
+    const at = compacting.get(chatId);
+    if (!at) return false;
+    if (Date.now() - at < COMPACT_GRACE_MS || chatStatus(chatId).state !== 'idle') return true;
+    compacting.delete(chatId);
+    return false;
 }
 
 // ---------------------------------------------------------------- Sending, attachments
@@ -758,12 +838,16 @@ function sendAccepted(p) {
     if ((!text && p.uploads.length === 0 && !(p.replyTo && p.replyTo.forwarded)) || !chatId) return;
     // Single chat directly to the bot's machine (the attachments land there too); groups to the first one awake
     const b = bot(chatId);
+    // sending is never held up (wish of the user, 2026-12-10): the offer to compact came on opening (offerPauseHint);
+    // sent without it, it is over for this pause
+    notePauseHint(chatId);
+    showPauseHint(p.el.pauseHint, null);
     // to a bot or group: kept until its machine stored it, sent again after a dropped connection (outbox.js)
     (isPerson(chatId) ? send : sendTracked)({
         type: 'send', chatId, text,
         attachments: p.uploads.length ? p.uploads.map((u) => ({ name: u.name, type: u.type, data: u.data, thumb: u.thumb })) : undefined,
         replyTo: p.replyTo || undefined,
-        later: p.later || undefined,
+        later: p.later || stillCompacting(chatId) || undefined,
     }, b ? responsibleMachine(b) : undefined);
     p.later = false;
     dropExpected(chatId);

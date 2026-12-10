@@ -97,15 +97,27 @@ export default async function ({ start, check }) {
     await h.wait(300);
     await p.click('[data-tab=settings]');
     await h.wait(300);
+    // each machine's voice setup is in "Settings of this machine", which opens in the settings dialog (2026-12-10)
+    const voiceRows = async () => {
+        const out = [];
+        for (const b of await p.locator('#settings-machines .settings-machine-open').all()) {
+            await b.click();
+            await h.wait(100);
+            out.push(...await p.locator('#settings-machine-form .settings-voice-setup .settings-hint').allTextContents());
+            await p.click('#settings-dialog-actions [data-close]');
+            await h.wait(50);
+        }
+        return out;
+    };
     const page = await p.evaluate(() => ({
         choice: /** @type {HTMLSelectElement} */ (document.getElementById('settings-read-aloud')).value,
         options: [...document.querySelectorAll('#settings-read-aloud option')].map((o) => o.value).join(','),
-        rows: [...document.querySelectorAll('.settings-voice-setup .settings-hint')].map((x) => x.textContent),
     }));
+    page.rows = await voiceRows();
     check('settings: "local" offered and chosen', page.choice === 'local' && page.options.includes('local'), page);
-    check('settings: one machine says it reads aloud itself, the other that voice messages are not set up', page.rows.some((r) => r.includes('reads aloud itself')) && page.rows.some((r) => r.includes('Not set up')), page.rows);
+    check('settings: one machine says it reads aloud itself, the other that voice messages are not set up', page.rows.some((r) => r.includes('reads aloud too')) && page.rows.some((r) => r.includes('Not set up')), page.rows);
     await h.push(machineSettings('laptop', { state: 'ready', detail: 'C:/py/python.exe', speech: false }));
     await h.wait(200);
-    const rows = await p.evaluate(() => [...document.querySelectorAll('.settings-voice-setup .settings-hint')].map((x) => x.textContent));
+    const rows = await voiceRows();
     check('settings: a machine whose Python lacks piper-tts says so', rows.some((r) => r.includes('piper-tts')), rows);
 }

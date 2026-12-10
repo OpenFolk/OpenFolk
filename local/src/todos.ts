@@ -112,8 +112,12 @@ export function loadTodos(bots?: Bot[]): Todo[] {
 
 export class TodoError extends Error {}
 
-/** Text for the file: no comment markers, which would end or open the hidden part. */
-const plain = (s: string) => s.replace(/<!--|-->/g, '');
+/** Text for the file: no comment markers, which would end or open the hidden part. Repeated until nothing is left,
+ *  since removing one marker can join the pieces around it into a new one ("<<!--!--"); "--!>" ends a comment too. */
+export function plain(s: string): string {
+    for (let prev = ''; prev !== s;) { prev = s; s = s.replace(/<!--|--!?>/g, ''); }
+    return s;
+}
 
 /** The task's lines: marker, bold title, the comment, the steps and the link indented below. */
 function linesOf(todo: Todo): string[] {

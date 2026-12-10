@@ -5,6 +5,7 @@ import { connect } from './connection.js';
 import { desktopMachine, relayAddress, secureStore } from './platform.js';
 import { startApproval, takeApproval } from './qr-login.js';
 import { alertDialog } from './dialogs.js';
+import { figureSvg, outfitOf } from './agent-figure.js';
 
 // ================================================================ End-to-end encryption
 
@@ -196,8 +197,31 @@ export const conversation = (chatId) => {
     const b = isConversation(chatId) ? bot(chatId) : null;
     return b && (b.conversations || []).find((c) => `${b.id}~${c.id}` === chatId);
 };
+/** Whether a bot's chat is in plan mode (plan_mode; Claude only): the bot reads and plans, its plan comes as a card. */
+export const planOf = (chatId) => Boolean(isConversation(chatId) ? (conversation(chatId) || {}).plan : (bot(chatId) || {}).plan);
+/** Whether a bot's chat is in thrifty mode (thrifty_mode). */
+export const thriftyOf = (chatId) => Boolean(isConversation(chatId) ? (conversation(chatId) || {}).thrifty : (bot(chatId) || {}).thrifty);
+/** The thinking effort a bot's chat chose (chat_effort); '' = the engine's own. */
+export const effortOf = (chatId) => (isConversation(chatId) ? (conversation(chatId) || {}).effort : (bot(chatId) || {}).effort) || '';
+
+/**
+ * What a chat's model takes and runs at: the levels it offers, the chat's own choice and the one it really runs at
+ * (its own, else low in thrifty mode, else what the engine's settings or the model's own say; '' while not known yet).
+ * `own` is what the default chip names: low in thrifty mode.
+ * @returns {{ efforts: string[], chosen: string, own: string, running: string, thrifty: boolean }}
+ */
+export function effortInfo(chatId, models = modelsOfChat(chatId)) {
+    const value = modelOf(chatId);
+    const m = models.find((x) => x.value === value) || models.find((x) => x.resolvedModel === value);
+    const efforts = (m && m.efforts) || [];
+    // thrifty mode runs at low unless the chat chose a level (decided by the user, 2026-12-10)
+    const thrifty = thriftyOf(chatId) && efforts.includes('low');
+    const own = thrifty ? 'low' : (m && m.effort) || '';
+    const chosen = efforts.length ? effortOf(chatId) : '';
+    return { efforts, chosen, own, running: chosen || own, thrifty };
+}
 export const conversationTitle = (chatId) => (conversation(chatId) || {}).title || t('conversation.new');
-const OTHER_ENGINES = ['codex', 'cursor', 'copilot', 'antigravity', 'opencode', 'hermes'];
+const OTHER_ENGINES = ['codex', 'cursor', 'copilot', 'antigravity', 'opencode', 'hermes', 'langdock'];
 /**
  * Model of a chat: the conversation's, otherwise the bot's ('default' = default of the CLI). With Claude switched off
  * on the bot's machine a chat set to Claude runs on the first engine that is on (BotSession.modelChoice): that one.
@@ -247,7 +271,8 @@ export function colorOf(id) {
 
 /**
  * A profile picture as the backends store it: a data URL of an image (uploads, the set, the image model, set_avatar)
- * or an object URL. Anything else, such as a link a foreign backend or an old record carries, shows the initials.
+ * or an object URL. Anything else, such as a link a foreign backend or an old record carries, shows the initials
+ * (a bot: the agent figure).
  */
 export function pictureUrl(src) {
     return typeof src === 'string' && /^(data:image\/[a-z0-9.+-]+[;,]|blob:)/i.test(src) ? src : '';
@@ -257,8 +282,10 @@ export function pictureUrl(src) {
 export function fillAvatar(container, obj, id, zoom = false) {
     const src = pictureUrl(obj && obj.avatar);
     container.innerHTML = '';
-    container.style.background = src ? '' : colorOf(id || (obj && obj.id) || '');
+    const color = colorOf(id || (obj && obj.id) || '');
+    container.style.background = src ? '' : color;
     container.classList.toggle('zoomable', Boolean(zoom && src));
+    container.classList.remove('figure');
     container.onclick = null;
     if (src) {
         const img = document.createElement('img');
@@ -266,6 +293,10 @@ export function fillAvatar(container, obj, id, zoom = false) {
         img.alt = '';
         container.appendChild(img);
         if (zoom) container.onclick = (ev) => { ev.stopPropagation(); showImageLarge(src, obj.name); };
+    } else if (obj && (obj.agent || state.bots.includes(obj))) {
+        // A bot without a picture is the agent of the logo, in its color and dressed for its role
+        container.classList.add('figure');
+        container.innerHTML = figureSvg({ bg: color, ...outfitOf(obj) });
     } else {
         container.textContent = initials(obj ? obj.name : '');
     }
@@ -568,7 +599,8 @@ export function askHistory(chatId, limit) {
 
 /** Frames to the backends go out encrypted when there is a key (in order); relay requests in plain text. */
 export function send(frame, machine) {
-    sendOn(state.ws, mainChannel, frame, machine);
+    // every file from a machine comes in pieces where it is large, so the app can show the download (download-progress.js)
+    sendOn(state.ws, mainChannel, frame.type === 'file_get' ? { ...frame, parts: true } : frame, machine);
 }
 
 /** Like send(), over another connection with its own replay guard and, for another relay, its key (others.js). */
@@ -596,7 +628,11 @@ export function modelsOf(machine) {
 /** The models of the machine a chat's bot works on. */
 export function modelsOfChat(chatId) {
     const b = bot(chatId);
-    return modelsOf(b ? responsibleMachine(b) : null);
+    const machine = b ? responsibleMachine(b) : null;
+    const list = modelsOf(machine);
+    // the bot's folder names a Claude model of its own (settings.json there): 'default' is that one for this bot
+    const own = b && machine && (state.defaultModelsPerMachine[machine] || {})[b.id];
+    return own ? list.map((m) => (m.value === 'default' ? { ...m, resolvedModel: own } : m)) : list;
 }
 
 export function responsibleMachine(b, online = state.online) {

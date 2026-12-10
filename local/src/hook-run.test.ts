@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-hook-run-'));
+process.env.ROUTINES_FILE ??= 'off';
 process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-hook-run-claude-'));
 process.env.MACHINE_NAME = 'workstation';
 process.env.APP_URL = 'https://bot.example.org';
@@ -99,7 +100,7 @@ check('set_routine: no webhook without a schedule is refused', off.error && !!lo
 const listedTool = await use('list_routines', {});
 check('list_routines: schedule none and the webhook', listedTool.text.includes('cron: none, only the webhook') && listedTool.text.includes('webhook: POST https://bot.example.org/hook/'), listedTool.text);
 const noWebhook = await use('set_routine', { name: 'Nothing', prompt: 'x' });
-check('set_routine: a new one needs cron or webhook', noWebhook.error && noWebhook.text.includes('cron or webhook'), noWebhook.text);
+check('set_routine: a new one needs cron or webhook', noWebhook.error && noWebhook.text.includes('cron, webhook or trigger'), noWebhook.text);
 
 if (failures) {
     console.log(`\n${failures} check(s) FAILED`);

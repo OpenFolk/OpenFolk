@@ -2,6 +2,7 @@
 // with a title, a website (the backend fetches its logo) and fields, each an environment variable of the bots; a secret
 // field's value is write-only, as the API keys are: typed in, sent to a backend that is awake, never shown again. A
 // user name stays readable. A backend answers every change with the list again; the form closes when it arrives.
+import { showSaved } from './field-saved.js';
 import { el, node, state, toast } from './core.js';
 import { focusFirst } from './platform.js';
 import { locale, t } from './i18n.js';
@@ -40,7 +41,7 @@ export function receiveVault(entries) {
     if (saving) {
         saving = false;
         closeVaultForm();
-        toast(t('settings.saved'));
+        showSaved();
     }
 }
 

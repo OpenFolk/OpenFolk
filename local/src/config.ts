@@ -96,6 +96,11 @@ export const config = {
     dataDir: process.env.DATA_DIR ?? path.join(projectRoot, 'local', 'data'),
     /** Name of this machine as the relay and the wake service know it (e.g. 'workstation'). */
     machine: machineName(envVar('MACHINE_NAME', 'RECHNER') || process.env.COMPUTERNAME || os.hostname()),
+    /**
+     * Whether the routines are mirrored into the folders' routines.md (routines-file.ts); ROUTINES_FILE=off turns it off,
+     * as the test runs do, whose bots work in the repository itself. A getter, so a test can switch it.
+     */
+    get routinesFile(): boolean { return !/^(0|off|false|no)$/i.test(process.env.ROUTINES_FILE ?? ''); },
     /** Folders in which bots may be created; default is the user's home directory. */
     allowedRoots: (process.env.ALLOWED_ROOTS || os.homedir()).split(';').filter(Boolean).map((p) => path.resolve(p)),
     /** Sign-in of the sessions: the Claude Code login, or the API key stored on this machine (machine settings). */

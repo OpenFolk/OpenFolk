@@ -8,6 +8,7 @@ import path from 'node:path';
 
 const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-vault-add-bot-'));
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-vault-add-'));
+process.env.ROUTINES_FILE ??= 'off';
 process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-vault-add-claude-'));
 process.env.E2E_KEY = Buffer.alloc(32, 5).toString('base64');
 process.env.MACHINE_NAME = 'workstation';

@@ -15,8 +15,39 @@ export function loadRoutines(): Routine[] {
     return readJson<Partial<Routine>[]>('routines.json', []).map((r) => ({ updatedAt: r.lastRun ?? '', ...r }) as Routine);
 }
 
+/** Called after every save: the mirror into the folders' routines.md (routines-file.ts) hangs here. */
+let afterSave: ((list: Routine[]) => void) | null = null;
+let inAfterSave = false;
+
+export function onRoutinesSaved(fn: ((list: Routine[]) => void) | null): void {
+    afterSave = fn;
+}
+
 export function saveRoutines(list: Routine[]): void {
     writeJson('routines.json', list);
+    if (!afterSave || inAfterSave) return;
+    inAfterSave = true;
+    try {
+        afterSave(list);
+    } catch (e) {
+        console.error(`routines.md: ${(e as Error).message}`);
+    } finally {
+        inAfterSave = false;
+    }
+}
+
+/** Whether the routine may run: not while it waits for the user's approval of a change from its routines.md. */
+export const mayRun = (r: Pick<Routine, 'enabled' | 'pending'>): boolean => r.enabled && !r.pending;
+
+/** The user approved a routine that came from the folder's routines.md (new, or with a new check). */
+export function approveRoutine(id: string): boolean {
+    const list = loadRoutines();
+    const r = list.find((x) => x.id === id);
+    if (!r?.pending) return false;
+    delete r.pending;
+    r.updatedAt = new Date().toISOString();
+    saveRoutines(list);
+    return true;
 }
 
 /**
@@ -28,10 +59,13 @@ export function saveRoutine(input: RoutineInput): Routine {
     const list = loadRoutines();
     const existing = input.id ? list.find((r) => r.id === input.id) : undefined;
     const hook = input.hook === undefined ? existing?.hook : input.hook === null ? undefined : makeHook(input.hook, existing?.hook);
+    const trigger = input.trigger === undefined ? existing?.trigger : input.trigger === null ? undefined : { event: input.trigger.event, engine: input.trigger.engine };
     if (input.cron.trim()) parseCron(input.cron); // throws for an invalid expression
-    else if (!hook) throw new Error(t('routines.scheduleOrHook'));
+    else if (!hook && !trigger) throw new Error(t('routines.scheduleOrHook'));
     const model = input.model === undefined ? existing?.model : routineModel(input.botId, input.model);
     const check = input.check === undefined ? existing?.check : input.check.trim() || undefined;
+    // missing: unchanged, and for a new routine an empty session of its own (decided by the user, 2026-12-10)
+    const fresh = input.fresh ?? (existing ? existing.fresh : true);
     const routine: Routine = {
         id: existing?.id ?? randomUUID().slice(0, 8),
         botId: input.botId,
@@ -41,9 +75,13 @@ export function saveRoutine(input: RoutineInput): Routine {
         enabled: input.enabled,
         wake: input.wake || undefined,
         ...(hook ? { hook } : {}),
+        ...(trigger ? { trigger } : {}),
         model,
         ...(check ? { check } : {}),
+        ...(fresh ? { fresh: true } : {}),
         modelHintOff: existing?.modelHintOff,
+        // a save from the app or the bot does not approve what came from the file: only routine_approve does
+        ...(existing?.pending ? { pending: existing.pending } : {}),
         lastRun: existing?.lastRun,
         lastStatus: existing?.lastStatus,
         runs: existing?.runs,
@@ -99,12 +137,24 @@ export function deleteBotRoutines(botId: string): void {
  * gets an address of its own.
  */
 export function copyRoutines(fromBot: string, toBot: string): Routine[] {
-    return loadRoutines().filter((r) => r.botId === fromBot)
-        .map((r) => saveRoutine({
+    const copies = loadRoutines().filter((r) => r.botId === fromBot)
+        .map((r) => ({ from: r, copy: saveRoutine({
             id: '', botId: toBot, name: r.name, cron: r.cron, prompt: r.prompt, enabled: false, wake: r.wake, model: r.model ?? '',
             ...(r.check ? { check: r.check } : {}),
             ...(r.hook ? { hook: { payload: !!r.hook.payload, signed: !!r.hook.signed } } : {}),
-        }));
+            ...(r.trigger ? { trigger: r.trigger } : {}),
+        }) }));
+    // a copy of a routine still waiting for approval waits as well
+    const waiting = copies.filter((c) => c.from.pending);
+    if (waiting.length) {
+        const list = loadRoutines();
+        for (const c of waiting) {
+            const r = list.find((x) => x.id === c.copy.id);
+            if (r) c.copy = Object.assign(r, { pending: c.from.pending });
+        }
+        saveRoutines(list);
+    }
+    return copies.map((c) => c.copy);
 }
 
 /** "Do not suggest again" a smaller model for this routine while it runs on `model`. */
@@ -179,7 +229,7 @@ export function wakeSchedule(bots: Pick<Bot, 'id' | 'machine'>[], now = new Date
     const schedule: WakeEntry[] = [];
     for (const r of loadRoutines()) {
         const bot = bots.find((b) => b.id === r.botId);
-        if (!r.enabled || !r.wake || !bot || !r.cron.trim()) continue;
+        if (!mayRun(r) || !r.wake || !bot || !r.cron.trim()) continue;
         try {
             for (const d of runs(r.cron, now, until, 60)) {
                 schedule.push({ routineId: r.id, at: d.toISOString(), machine: bot.machine, machineOnly: !!bot.machine });
@@ -199,16 +249,24 @@ export function runRefused(id: string, error: string, at = new Date()): void {
     });
 }
 
-/** Starts the scheduler; `run` is called for every due routine. */
-export function startScheduler(run: (r: Routine) => void): NodeJS.Timeout {
+/**
+ * Starts the scheduler; `run` is called for every due routine. `tick` runs every 20 seconds before that (the look at
+ * the folders' routines.md), its errors do not stop the scheduler.
+ */
+export function startScheduler(run: (r: Routine) => void, tick?: () => void): NodeJS.Timeout {
     let lastMinute = '';
     const check = () => {
+        try {
+            tick?.();
+        } catch (e) {
+            console.error(`routines: ${(e as Error).message}`);
+        }
         const now = new Date();
         const minute = `${now.getFullYear()}-${now.getMonth()}-${now.getDate()} ${now.getHours()}:${now.getMinutes()}`;
         if (minute === lastMinute) return;
         lastMinute = minute;
         for (const r of loadRoutines()) {
-            if (!r.enabled || !r.cron.trim()) continue;
+            if (!mayRun(r) || !r.cron.trim()) continue;
             try {
                 if (parseCron(r.cron).matches(now)) run(r);
             } catch {

@@ -7,11 +7,12 @@ import os from 'node:os';
 import path from 'node:path';
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-tasks-'));
+process.env.ROUTINES_FILE ??= 'off';
 process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-tasks-claude-'));
 process.env.MACHINE_NAME = 'workstation';
 const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-tasks-folder-'));
 process.env.ALLOWED_ROOTS = folder;
-const { archiveTasks, archiveTasksFile, removeTask, blockPrio, dueOf, findTasksFile, markDoing, parseTasks, readArchive, readTasks, tickTask } = await import('./tasks-file.ts');
+const { archiveTasks, archiveTasksFile, markPlan, planHead, removeTask, blockPrio, dueOf, findTasksFile, markDoing, parseTasks, readArchive, readTasks, tickTask } = await import('./tasks-file.ts');
 const { addTodo, resolveTodo } = await import('./todos.ts');
 const bots = await import('./bots.ts');
 const { BotManager } = await import('./agent.ts');
@@ -357,6 +358,25 @@ const arc = last('tasks_archive') as { file?: string; tasks: { key: string; done
 check('tasks_archive: the tasks with their day and text', arc?.file === 'tasks-done.md' && arc.tasks[0]?.key === '#1' && arc.tasks[0].doneAt === '2020-01-15' && arc.texts['#1']?.includes('The details.') === true, arc);
 check('readArchive without a file: empty', readArchive({ ...bots.findBot('arc')!, folder: path.join(folder, 'none') }).tasks.length === 0);
 check('archiveTasksFile a second time: nothing to move', archiveTasksFile(bots.findBot('arc')!, { title: 'T', intro: 'I' }) === 0);
+// the plans of the folder (.claude/plans/), listed under "Plans" (wish of the user, 2026-12-10)
+const planDir = path.join(arcFolder, '.claude', 'plans');
+fs.mkdirSync(path.join(planDir, '2026-12-01-relay-abo'), { recursive: true });
+fs.writeFileSync(path.join(planDir, '2026-12-08-board.md'), '# Board over the tasks.md\n\nStand 2026-12-08.\n');
+fs.writeFileSync(path.join(planDir, '2026-11-02-old.md'), '# Old idea\n\n**Status:** erledigt (2026-11-20)\n');
+fs.writeFileSync(path.join(planDir, '2026-12-01-relay-abo', 'README.md'), '# Relay subscription\n');
+fs.writeFileSync(path.join(planDir, 'notes.txt'), 'not a plan');
+m.handle({ type: 'tasks_get', botId: 'arc' }, 'c1');
+const plans = (last('tasks') as unknown as { plans?: { file: string; title: string; date?: string; done: boolean }[] }).plans ?? [];
+check('plans: newest first, a folder by its main file, other files left out', plans.map((x) => x.file).join() === '.claude/plans/2026-12-08-board.md,.claude/plans/2026-12-01-relay-abo/README.md,.claude/plans/2026-11-02-old.md', plans);
+check('plans: title, date and status', plans[0].title === 'Board over the tasks.md' && plans[0].date === '2026-12-08' && !plans[0].done && plans[2].done, plans);
+check('status lines in the ways plans write them', [planHead('# A\nStatus: Entwurf\n', 'a').done, planHead('# A\n- **Status:** done\n', 'a').done, planHead('# A\nstatus: abgeschlossen am 3.12.\n', 'a').done, planHead('# A\nStand: umgesetzt\n', 'a').done].join() === 'false,true,true,false');
+check('marking: below the title, or the status line replaced', markPlan('# A\n\nText\n', 'Status: done (2026-12-10)') === '# A\n\nStatus: done (2026-12-10)\n\nText\n' && markPlan('# A\nStatus: draft\nText', 'Status: open') === '# A\nStatus: open\nText');
+check('plan_done passes the check, a path outside the plans does not', checkClientFrame({ type: 'plan_done', botId: 'arc', file: '.claude/plans/2026-12-08-board.md', done: true }).ok && !checkClientFrame({ type: 'plan_done', botId: 'arc', file: '.claude/plans/../../tasks.md', done: true }).ok && !checkClientFrame({ type: 'plan_done', botId: 'arc', file: 'tasks.md', done: true }).ok);
+m.handle({ type: 'plan_done', botId: 'arc', file: '.claude/plans/2026-12-08-board.md', done: true }, 'c1');
+const markedPlan = (last('tasks') as unknown as { plans: { file: string; done: boolean }[] }).plans.find((x) => x.file.endsWith('board.md'));
+check('plan_done: written into the plan, sent as done', markedPlan?.done === true && fs.readFileSync(path.join(planDir, '2026-12-08-board.md'), 'utf8').startsWith('# Board over the tasks.md\n\nStatus: '), fs.readFileSync(path.join(planDir, '2026-12-08-board.md'), 'utf8'));
+m.handle({ type: 'plan_done', botId: 'arc', file: '.claude/plans/2026-12-08-board.md', done: false }, 'c1');
+check('plan_done false: open again', (last('tasks') as unknown as { plans: { file: string; done: boolean }[] }).plans.find((x) => x.file.endsWith('board.md'))?.done === false);
 (m as unknown as { close: () => void }).close();
 
 fs.rmSync(folder, { recursive: true, force: true });

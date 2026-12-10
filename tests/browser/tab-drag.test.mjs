@@ -1,5 +1,5 @@
-// A bot's chat tabs: a further chat is dragged with the mouse before or after another one, the order stays on this
-// device; something unread shows as a dot at the tab's top right, the open tab too.
+// A bot's chat tabs: a further chat is dragged with the mouse before or after another one, the order goes to the bot's
+// machine (tab_order) and comes back with the bot to every device (wish of the user, 2026-12-10); something unread shows as a dot at the tab's top right, the open tab too.
 import { bot } from './harness.mjs';
 
 export default async function ({ start, check }) {
@@ -22,11 +22,17 @@ export default async function ({ start, check }) {
     await h.wait(200);
     const moved = await tabs();
     check('dragged before the first further chat', moved.split('|')[1] === last, [before, moved]);
+    const sent = h.sent.findLast((f) => f.type === 'tab_order');
+    check("the order goes to the bot's machine, by conversation id", sent?.botId === 'skool' && sent.ids.join() === moved.split('|').slice(1).map((n) => ({ One: 'a1', Two: 'a2', Three: 'a3' })[n]).join(), sent);
     await p.reload();
     await h.wait(800);
     await h.openChat('Skool');
     await h.wait(300);
     check('the order stays after a reload', (await tabs()) === moved, await tabs());
+    // another device dragged them: the bot comes with its order, this device follows
+    await p.evaluate(() => { const b = state.bots.find((x) => x.id === 'skool'); b.tabOrder = ['a3', 'a2', 'a1']; renderConversationTabs(activePane()); });
+    await h.wait(100);
+    check("the order the bot carries wins over this device's own", (await tabs()) === 'Main chat|Three|Two|One', await tabs());
     await h.push({ type: 'done', machine: 'desk', chatId: 'skool~a2', botId: 'skool', entry: { id: 'x', role: 'assistant', botId: 'skool', text: 'Hi', ts: new Date().toISOString() } });
     await h.wait(200);
     await p.mouse.move(600, 400);

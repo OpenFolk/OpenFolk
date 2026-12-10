@@ -49,7 +49,7 @@ export default async function ({ start, check }) {
     check('the header opens the bot\'s page over the full screen', info && info.x === 0 && info.width === 400 && info.height >= 850, info);
     const actions = (await p.locator('#info-actions button[data-action]').evaluateAll((bs) => bs.map((b) => b.dataset.action))).join(' ');
     check('the page: no model switch (the composer has it), the chat\'s entries', (await p.locator('#info-switches .model-switch').count()) === 0
-        && actions === 'main_to_conversation duplicate package_export favorite mute'
+        && actions === 'duplicate favorite mute'
         && (await p.evaluate(() => [...document.querySelectorAll('#info-panel > *')].pop()?.id)) === 'info-danger' && (await p.locator('#info-danger button[data-action="delete"]').count()) === 1
         && (await p.locator('#info-switches > button[data-action]').count()) === 0, actions);
     await p.click('#info [data-page-back]');

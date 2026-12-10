@@ -42,7 +42,7 @@ export default async function ({ start, check }) {
     await h.wait(200);
     check('only once', await p.evaluate(() => window.activePane().chatId === 'pdf'));
 
-    const developer = await save('Dev', 'C:/www/dev', 'Developer');
+    const developer = await save('Dev', 'C:/www/dev', 'Development');
     check('a template: role and tone from it, also with setup', developer?.setup === true && developer.bot.role.length > 0 && developer.bot.tone.length > 0, developer);
 
     await p.evaluate(() => openEditor(bot('pdf')));

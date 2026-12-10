@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-allowed-tools-'));
+process.env.ROUTINES_FILE ??= 'off';
 process.env.ALLOWED_ROOTS = path.resolve(import.meta.dirname, '..', '..');
 const bots = await import('./bots.ts');
 const { needsApproval } = await import('./policy.ts');

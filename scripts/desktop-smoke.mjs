@@ -74,8 +74,7 @@ async function quit(run) {
     // A native dialog nobody answers keeps the app open; end it so the run reports instead of hanging
     const closed = await Promise.race([run.app.close().then(() => true, () => true), new Promise((r) => setTimeout(() => r(false), 30_000))]);
     if (!closed) {
-        check('the app quits by itself', false);
-        run.app.process().kill('SIGKILL');
+        check('the app quits by itself', false);        run.app.process().kill('SIGKILL');
     }
 }
 
@@ -134,7 +133,12 @@ function showLog(run) {
 
         // Move to the relay on a server from the settings (devices block)
         await win.click('.tab[data-tab="settings"]');
-        const form = '#relay-claim-box .relay-claim';
+        // A signed-in profile without a version seen counts as updated: the release notes open by themselves; close them
+        if (await win.waitForSelector('#settings-dialog', { state: 'visible', timeout: 10_000 }).then(() => true, () => false)) await win.keyboard.press('Escape');
+        check('the release notes, opened after the update, close', await win.waitForSelector('#settings-dialog', { state: 'hidden', timeout: 10_000 }).then(() => true, () => false));
+        // The form (address and setup code) opens in the settings dialog from its button
+        await win.click('#relay-claim-open', { timeout: 30_000 });
+        const form = '#relay-claim-form .relay-claim';
         await win.waitForSelector(form, { timeout: 30_000 });
         await win.fill(`${form} input[name="address"]`, server.origin);
         await win.fill(`${form} input[name="code"]`, 'MNPQR-STUVW');

@@ -23,19 +23,19 @@ export default async function ({ start, check }) {
 
     await h.push({ type: 'totp_setup', secret: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567', uri: 'otpauth://totp/OpenFolk:test.local?secret=ABCDEFGHIJKLMNOPQRSTUVWXYZ234567&issuer=OpenFolk' });
     await h.wait(50);
-    check('QR code and the key in groups of four', await p.isVisible('#totp-box svg path') && (await p.textContent('#totp-box .totp-secret')) === 'ABCD EFGH IJKL MNOP QRST UVWX YZ23 4567');
-    await p.fill('#totp-box .totp-row input', '12');
-    await p.click('#totp-box .totp-row button');
+    check('QR code and the key in groups of four, in the settings dialog (2026-12-10)', await p.isVisible('#settings-dialog #totp-setup svg path') && (await p.textContent('#totp-setup .totp-secret')) === 'ABCD EFGH IJKL MNOP QRST UVWX YZ23 4567');
+    await p.fill('#totp-setup .totp-row input', '12');
+    await p.click('#totp-setup .totp-row button');
     await h.wait(50);
-    check('too short: said so, nothing sent', (await p.textContent('#totp-box .error')).includes('6 digits') && !h.sent.some((f) => f.type === 'totp_confirm'));
-    await p.fill('#totp-box .totp-row input', '123 456');
-    await p.click('#totp-box .totp-row button');
+    check('too short: said so, nothing sent', (await p.textContent('#totp-setup .error')).includes('6 digits') && !h.sent.some((f) => f.type === 'totp_confirm'));
+    await p.fill('#totp-setup .totp-row input', '123 456');
+    await p.click('#totp-setup .totp-row button');
     await h.wait(50);
     const confirm = h.sent.find((f) => f.type === 'totp_confirm');
     check('the code goes to the relay without spaces', confirm && confirm.code === '123456', confirm);
     await h.push({ type: 'error', request: 'totp_confirm', code: 'totp_wrong_code', message: 'Wrong code.' });
     await h.wait(50);
-    check('a wrong code: shown at the field', (await p.textContent('#totp-box .error')).includes('Wrong code'));
+    check('a wrong code: shown at the field', (await p.textContent('#totp-setup .error')).includes('Wrong code'));
 
     await h.push({ type: 'totp', active: true, available: true });
     await h.wait(50);

@@ -85,6 +85,17 @@ export const desktopUpdates = (() => {
 })();
 
 /**
+ * Opens a further window of the desktop app with the same web app (desktop/main.js newWindow); null in the browser,
+ * the mobile apps and a desktop app before this version.
+ * @type {(() => void) | null}
+ */
+export const desktopNewWindow = (() => {
+    const d = /** @type {any} */ (window).openfolkDesktop;
+    if (platformKind !== 'desktop' || !d || typeof d.newWindow !== 'function') return null;
+    return () => { void Promise.resolve(d.newWindow()).catch(() => {}); };
+})();
+
+/**
  * The names the computer the desktop app runs on may have at a relay (desktop/backend.js machineNames), best first;
  * [] in the browser, the mobile apps and a desktop app without the bridge.
  * @type {Promise<string[]>}
@@ -112,6 +123,18 @@ export const desktopAllowFolder = (() => {
     const d = /** @type {any} */ (window).openfolkDesktop;
     if (!desktopLocal || !d || typeof d.allowFolder !== 'function') return null;
     return (folder) => Promise.resolve(d.allowFolder(folder)).then((r) => r || { error: '' }, (e) => ({ error: String(e?.message || e) }));
+})();
+
+/**
+ * The system's folder dialog of the desktop app (desktop/main.js 'folder-pick'), for a folder on the computer the app
+ * runs on; resolves to the folder with '/' or '' when cancelled. Null in the browser, the mobile apps and a desktop app
+ * before this bridge: there the web app's own picker lists the machine's folders.
+ * @type {((start: string) => Promise<string>) | null}
+ */
+export const desktopPickFolder = (() => {
+    const d = /** @type {any} */ (window).openfolkDesktop;
+    if (platformKind !== 'desktop' || !d || typeof d.pickFolder !== 'function' || typeof d.machineNames !== 'function') return null;
+    return (start) => Promise.resolve(d.pickFolder(start)).then((r) => (typeof r === 'string' ? r.replaceAll('\\', '/') : ''), () => '');
 })();
 
 /** An Apple keyboard: the shortcuts take Cmd instead of Ctrl, and the overview shows the keys' symbols. */

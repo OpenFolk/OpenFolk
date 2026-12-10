@@ -7,7 +7,8 @@
    approval, a point of ask_user (a review the bot asks for), an error, or a chat that stopped short.
    Decisions of the user, 2026-12-04: .claude/plans/2026-12-04-board-ueber-tasks-md.md */
 import { el, node, state, storage } from './core.js';
-import { t, tn } from './i18n.js';
+import { locale, t, tn } from './i18n.js';
+import { openFileOf } from './files.js';
 import { bot, fillAvatar, openApprovals, responsibleMachine, send } from './e2e.js';
 import { chatStatus } from './list.js';
 import { categoryOf, sortedCategories } from './connection.js';
@@ -36,8 +37,45 @@ const SORT_KEY = 'openfolk.tasksSort';
 const DONE_SHOWN = 20;
 const OPEN_SHOWN = 30;
 
-/** '' all bots, else the bot whose tasks the page shows (for this page load). */
+/** The one bot the page shows ('' when it shows none, several or people too); follows picked and persons. */
 let filter = '';
+/**
+ * The agents and people of the filter (wish of the user, 2026-12-10: several at once, or a whole section), for this
+ * page load; both empty = everyone. A card shows when its bot is picked or it is for a picked person.
+ * @type {Set<string>}
+ */
+const picked = new Set();
+/** The picked people by name, lowercase. @type {Set<string>} */
+const persons = new Set();
+
+/** After a change of picked or persons: the one bot, if only one is picked. */
+function syncFilter() {
+    filter = picked.size === 1 && !persons.size ? [...picked][0] : '';
+}
+
+/** Runs fn as if nothing were filtered or searched (the badge, a card opened from elsewhere). @template T @param {() => T} fn @returns {T} */
+function unfiltered(fn) {
+    const keep = [new Set(picked), new Set(persons), query];
+    picked.clear();
+    persons.clear();
+    query = '';
+    syncFilter();
+    try {
+        return fn();
+    } finally {
+        for (const id of /** @type {Set<string>} */ (keep[0])) picked.add(id);
+        for (const n of /** @type {Set<string>} */ (keep[1])) persons.add(n);
+        query = /** @type {string} */ (keep[2]);
+        syncFilter();
+    }
+}
+
+/** Whether a card is in the filter: no filter, its bot picked, or it is for a picked person. @param {Card} c */
+function inFilter(c) {
+    if (!picked.size && !persons.size) return true;
+    if (c.bots.some((id) => picked.has(id))) return true;
+    return persons.size > 0 && whoOf(c).names.some((n) => persons.has(n.toLowerCase()));
+}
 /** The column on a phone, '' = the one that matters most right now. */
 let phoneCol = '';
 /** Columns showing all their cards, whether the form "New task" is open. */
@@ -55,9 +93,6 @@ const boardSort = () => (SORTS.includes(storage.get(SORT_KEY)) ? storage.get(SOR
 
 /** The board's order for every column (one order for all, wish of the user 2026-12-05); the done ones keep the file's (newest on top). */
 const sortOf = (/** @type {string} */ col) => (col === 'done' ? 'file' : boardSort());
-
-/** '' all, else the name of the person whose cards the board shows (for this page load; case does not matter). */
-let person = '';
 
 /** The signed-in person's name ("me"): a card in Review without an assignment is theirs. */
 const myName = () => state.account?.name || t('board.me');
@@ -160,8 +195,13 @@ export function openTasksPage(botId) {
     if (!el.todos.hidden) closeTodos();
     // back to the same board: the same column (phone) and the same place; another bot's board starts on top
     const other = typeof botId === 'string' && botId !== filter;
-    if (typeof botId === 'string') filter = botId;
-    if (filter && !bot(filter)) filter = '';
+    if (typeof botId === 'string') {
+        picked.clear();
+        persons.clear();
+        if (botId) picked.add(botId);
+    }
+    for (const id of picked) if (!bot(id)) picked.delete(id);
+    syncFilter();
     if (other) [phoneCol, pageScroll, bodyScroll, colScroll] = ['', 0, 0, {}];
     showPage('tasks', false);
     loadAll(true);
@@ -198,7 +238,8 @@ function groups() {
     /** @type {Map<string, string[]>} */
     const by = new Map();
     for (const b of state.bots) {
-        if (filter && b.id !== filter) continue;
+        // people picked: every folder may hold cards for them
+        if (picked.size && !persons.size && !picked.has(b.id)) continue;
         const k = `${b.machine || ''}|${String(b.folder || '').toLowerCase().replace(/[\\/]+$/, '')}`;
         by.set(k, [...(by.get(k) || []), b.id]);
     }
@@ -216,7 +257,7 @@ function cards() {
         const f = owner ? taskFiles.get(owner) : undefined;
         if (!f || !owner) continue;
         let i = 0;
-        const fits = (/** @type {Card} */ c) => matches(c.item, c.block, ids) && (!person || whoOf(c).names.some((n) => n.toLowerCase() === person));
+        const fits = (/** @type {Card} */ c) => matches(c.item, c.block, ids) && inFilter(c);
         for (const b of f.blocks) for (const x of b.tasks) {
             const c = cardOf(ids, owner, f, b, x, base + i++, todos);
             if (c && fits(c)) out.push(c);
@@ -293,12 +334,7 @@ function sorted(list, how) {
  * point stands for (an approval, an error, a stop).
  */
 export function renderTasksBadge() {
-    const [keep, words, who] = [filter, query, person];
-    filter = '';
-    query = '';
-    person = '';
-    const extra = cards().filter((c) => c.col === 'review' && !c.todo).length;
-    [filter, query, person] = [keep, words, who];
+    const extra = unfiltered(() => cards().filter((c) => c.col === 'review' && !c.todo).length);
     const n = openPoints().length + extra;
     el.tabTasksBadge.textContent = String(n);
     el.tabTasksBadge.hidden = n === 0;
@@ -314,7 +350,7 @@ export function renderTasksPage() {
     const active = document.activeElement;
     const search = searchOf();
     if (search.parentElement !== el.tasksPage) el.tasksPage.insertBefore(search, el.tasksPage.firstChild);
-    if (active && active !== search && el.tasksPage.contains(active) && /^(TEXTAREA|INPUT)$/.test(active.tagName)) {
+    if (active && active !== search && el.tasksPage.contains(active) && /^(TEXTAREA|INPUT)$/.test(active.tagName) && !(active instanceof HTMLInputElement && active.type === 'checkbox')) {
         active.addEventListener('blur', () => refreshBoard(), { once: true });
         return;
     }
@@ -403,88 +439,140 @@ function personRow(name) {
  */
 function agentPicker() {
     const box = node('div', 'agent-pick' + (pickOpen ? ' open' : ''));
-    const chosen = filter ? bot(filter) || null : null;
     const head = button('', 'agent-pick-btn tasks-filter', () => setPick(!pickOpen));
     head.setAttribute('aria-haspopup', 'listbox');
     head.setAttribute('aria-expanded', String(pickOpen));
     head.setAttribute('aria-label', t('board.filter'));
-    const chosenPerson = person ? peopleNames().find((n) => n.toLowerCase() === person) || person : '';
-    head.appendChild(chosenPerson ? personRow(chosenPerson) : agentRow(chosen));
+    head.appendChild(pickedRow());
     head.insertAdjacentHTML('beforeend', '<svg class="agent-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>');
     box.appendChild(head);
     if (!pickOpen) return box;
     const list = node('ul', 'agent-menu');
     list.setAttribute('role', 'listbox');
+    list.setAttribute('aria-multiselectable', 'true');
     list.setAttribute('aria-label', t('board.filter'));
-    /** A row for an agent ('' = all agents and people). @param {any} b */
-    const botOption = (b) => {
-        const id = b ? b.id : '';
-        const li = node('li', '');
-        const opt = button('', 'agent-option' + (id === filter && !person ? ' on' : ''), () => {
-            filter = id;
-            person = '';
-            phoneCol = '';
-            expanded.clear();
-            if (id) loadTasks(id);
+    /**
+     * A row: a tap on it shows only this one (and closes the list), its box adds it to the others or takes it out.
+     * @param {Member[]} members @param {HTMLElement} content @param {string} label @param {string} cls
+     */
+    const option = (members, content, label, cls = 'agent-option') => {
+        const li = node('li', cls === 'agent-option' ? '' : 'agent-menu-head');
+        const n = members.filter(isPicked).length;
+        const all = members.length > 0 && n === members.length && picked.size + persons.size === members.length;
+        const opt = button('', cls + (all || (!members.length && !picked.size && !persons.size) ? ' on' : ''), () => {
+            choose(members, 'only');
             setPick(false);
             (/** @type {HTMLElement | null} */ (el.tasksTools.querySelector('.agent-pick-btn')))?.focus();
         });
         opt.setAttribute('role', 'option');
-        opt.setAttribute('aria-selected', String(id === filter && !person));
-        opt.dataset.bot = id;
-        opt.appendChild(agentRow(b));
+        opt.setAttribute('aria-selected', String(members.length ? n === members.length : !picked.size && !persons.size));
+        opt.appendChild(content);
+        if (members.length < 2) opt.dataset[members[0]?.person ? 'person' : 'bot'] = members[0]?.bot || (members[0] ? label : '');
+        if (members.length) {
+            const check = /** @type {HTMLInputElement} */ (document.createElement('input'));
+            check.type = 'checkbox';
+            check.className = 'agent-check';
+            check.checked = n === members.length;
+            check.indeterminate = n > 0 && n < members.length;
+            check.setAttribute('aria-label', t('board.pickAlso', { name: label }));
+            check.addEventListener('change', () => {
+                choose(members, check.checked ? 'add' : 'remove');
+                const key = check.dataset.key || '';
+                renderTasksPage();
+                (/** @type {HTMLElement | null} */ (el.tasksTools.querySelector(`.agent-check[data-key="${CSS.escape(key)}"]`)))?.focus();
+            });
+            check.dataset.key = members.map((m) => m.bot || `p:${m.person}`).join(',') + (cls === 'agent-option' ? '' : '#section');
+            li.appendChild(check);
+        }
         li.appendChild(opt);
-        return li;
+        list.appendChild(li);
     };
-    /** A row for a person: their cards across all agents (a card in Review without "👤" is mine). @param {string} name */
-    const personOption = (name) => {
-        const li = node('li', '');
-        const on = person === name.toLowerCase();
-        const opt = button('', 'agent-option' + (on ? ' on' : ''), () => {
-            filter = '';
-            person = name.toLowerCase();
-            phoneCol = '';
-            expanded.clear();
-            setPick(false);
-            (/** @type {HTMLElement | null} */ (el.tasksTools.querySelector('.agent-pick-btn')))?.focus();
-        });
-        opt.setAttribute('role', 'option');
-        opt.setAttribute('aria-selected', String(on));
-        opt.dataset.person = name;
-        opt.appendChild(personRow(name));
-        li.appendChild(opt);
-        return li;
-    };
-    list.appendChild(botOption(null));
+    option([], agentRow(null), t('board.allBots'));
     // grouped like the chat list (wish of the user, 2026-12-07): each section with its agents and people, in the
-    // list's order, then the agents without one, then me and the people without one
+    // list's order, then the agents without one, then me and the people without one; a section's box picks all of
+    // them (wish of the user, 2026-12-10)
     const cats = sortedCategories();
     const names = peopleNames();
     const catOfName = (/** @type {string} */ n) => categoryOf(`p:${state.people.find((x) => x?.name === n)?.id || ''}`);
-    const section = (/** @type {string} */ title) => list.appendChild(node('li', 'agent-menu-head', title));
+    const botItem = (/** @type {any} */ b) => option([{ bot: b.id }], agentRow(b), b.name);
+    const personItem = (/** @type {string} */ n) => option([{ person: n.toLowerCase() }], personRow(n), n);
+    /** @param {string} title @param {Member[]} members */
+    const section = (title, members) => {
+        if (members.length) option(members, node('span', 'agent-menu-title', title), title, 'agent-menu-pick');
+        else list.appendChild(node('li', 'agent-menu-head', title));
+    };
     for (const c of cats) {
         const bots = state.bots.filter((b) => categoryOf(b.id) === c.id);
         const people = names.filter((n) => n !== myName() && catOfName(n) === c.id);
         if (!bots.length && !people.length) continue;
-        section(c.name);
-        for (const b of bots) list.appendChild(botOption(b));
-        for (const n of people) list.appendChild(personOption(n));
+        section(c.name, [...bots.map((b) => ({ bot: b.id })), ...people.map((n) => ({ person: n.toLowerCase() }))]);
+        bots.forEach(botItem);
+        people.forEach(personItem);
     }
     const restBots = state.bots.filter((b) => !categoryOf(b.id));
-    if (restBots.length && cats.length) section(t('list.unfiled'));
-    for (const b of restBots) list.appendChild(botOption(b));
-    section(t('board.people'));
-    for (const n of names.filter((n) => n === myName() || !catOfName(n))) list.appendChild(personOption(n));
+    if (restBots.length && cats.length) section(t('list.unfiled'), restBots.map((b) => ({ bot: b.id })));
+    restBots.forEach(botItem);
+    section(t('board.people'), []);
+    names.filter((n) => n === myName() || !catOfName(n)).forEach(personItem);
     // arrows move through the list
     list.addEventListener('keydown', (ev) => {
         if (ev.key !== 'ArrowDown' && ev.key !== 'ArrowUp') return;
         ev.preventDefault();
-        const all = [...list.querySelectorAll('.agent-option')];
+        const all = [...list.querySelectorAll('.agent-option, .agent-menu-pick')];
         const i = all.indexOf(/** @type {Element} */ (document.activeElement));
         /** @type {HTMLElement} */ (all[(i + (ev.key === 'ArrowDown' ? 1 : all.length - 1)) % all.length]).focus();
     });
     box.appendChild(list);
     return box;
+}
+
+/** @typedef {{ bot?: string, person?: string }} Member an agent (by id) or a person (by name, lowercase) of the filter */
+
+/** @param {Member} m */
+const isPicked = (m) => (m.bot ? picked.has(m.bot) : persons.has(m.person || ''));
+
+/**
+ * Changes the filter: only these, these too, or these no more ('only' with none = everyone).
+ * @param {Member[]} members @param {'only' | 'add' | 'remove'} how
+ */
+function choose(members, how) {
+    if (how === 'only') {
+        picked.clear();
+        persons.clear();
+    }
+    for (const m of members) {
+        const set = m.bot ? picked : persons;
+        const key = m.bot || m.person || '';
+        if (how === 'remove') set.delete(key);
+        else {
+            set.add(key);
+            if (m.bot) loadTasks(m.bot);
+        }
+    }
+    syncFilter();
+    phoneCol = '';
+    expanded.clear();
+}
+
+/** The button's row: everyone, the one agent or person, a whole section by its name, else how many with their names. */
+function pickedRow() {
+    if (!picked.size && !persons.size) return agentRow(null);
+    if (filter) return agentRow(bot(filter) || { id: filter, name: filter });
+    const people = peopleNames();
+    const nameOf = (/** @type {string} */ low) => people.find((n) => n.toLowerCase() === low) || low;
+    if (!picked.size && persons.size === 1) return personRow(nameOf([...persons][0]));
+    const labels = [...[...picked].map((id) => bot(id)?.name || id), ...[...persons].map(nameOf)];
+    const catOfName = (/** @type {string} */ n) => categoryOf(`p:${state.people.find((x) => x?.name?.toLowerCase() === n)?.id || ''}`);
+    const cat = sortedCategories().find((c) => {
+        const bots = state.bots.filter((b) => categoryOf(b.id) === c.id).map((b) => b.id);
+        const ppl = people.map((n) => n.toLowerCase()).filter((n) => n !== myName().toLowerCase() && catOfName(n) === c.id);
+        return bots.length + ppl.length === picked.size + persons.size && bots.every((id) => picked.has(id)) && ppl.every((n) => persons.has(n));
+    });
+    const row = agentRow(null);
+    /** @type {HTMLElement} */ (row.querySelector('.agent-name')).textContent = cat ? cat.name : tn('board.pickedCount', labels.length);
+    const role = row.querySelector('.agent-role') || row.querySelector('.agent-text')?.appendChild(node('span', 'agent-role', ''));
+    if (role) role.textContent = labels.join(', ');
+    return row;
 }
 
 /** The agent filter, Board / List, the order and "New task". */
@@ -602,20 +690,25 @@ function boardOf() {
     const current = phoneCol || (by.review.length ? 'review' : by.work.length ? 'work' : 'open');
     const tabs = node('nav', 'conv-tabs board-tabs');
     tabs.setAttribute('aria-label', t('board.columns'));
-    for (const col of COLS) {
+    // the plans of the folders as a fifth column, where there are any (wish of the user, 2026-12-10)
+    const plans = plansShown();
+    const cols = plans.length || plansAny() ? [...COLS, 'plans'] : COLS;
+    for (const col of cols) {
         const b = button('', 'conv-tab' + (col === current ? ' on' : ''), () => {
             phoneCol = col;
             renderTasksPage();
         });
-        b.append(node('span', '', t(`board.col.${col}`)), node('span', 'board-tab-count', String(by[col].length + (col === 'open' ? pendingNew.length : 0))));
+        const n = col === 'plans' ? plans.length : by[col].length + (col === 'open' ? pendingNew.length : 0);
+        b.append(node('span', '', t(`board.col.${col}`)), node('span', 'board-tab-count', String(n)));
         b.dataset.col = col;
         b.setAttribute('aria-pressed', String(col === current));
         tabs.appendChild(b);
     }
-    const board = node('div', 'board');
+    const board = node('div', 'board' + (cols.length > 4 ? ' with-plans' : ''));
     board.dataset.col = current;
     for (const col of COLS) board.appendChild(columnOf(col, by[col], col === current, col === 'open' ? pendingNew : []));
-    swipe(board, current);
+    if (cols.length > 4) board.appendChild(plansColumn(plans, current === 'plans'));
+    swipe(board, current, cols);
     const empty = !all.length && !pendingNew.length;
     const none = query.trim() ? (empty ? [node('p', 'empty-small', t('board.searchNone'))] : [])
         : empty && !filter ? [node('p', 'empty-small', t(state.online.length ? 'board.empty' : 'board.offline'))] : [];
@@ -634,17 +727,94 @@ function pendingAdds() {
 }
 
 /** On a phone a swipe sideways goes to the next or the previous column. @param {HTMLElement} board @param {string} current */
-function swipe(board, current) {
+function swipe(board, current, cols = COLS) {
     let x0 = 0, y0 = 0;
     board.addEventListener('touchstart', (ev) => { x0 = ev.touches[0].clientX; y0 = ev.touches[0].clientY; }, { passive: true });
     board.addEventListener('touchend', (ev) => {
         const dx = ev.changedTouches[0].clientX - x0, dy = ev.changedTouches[0].clientY - y0;
         if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
-        const i = COLS.indexOf(current) + (dx < 0 ? 1 : -1);
-        if (i < 0 || i >= COLS.length) return;
-        phoneCol = COLS[i];
+        const i = cols.indexOf(current) + (dx < 0 ? 1 : -1);
+        if (i < 0 || i >= cols.length) return;
+        phoneCol = cols[i];
         renderTasksPage();
     }, { passive: true });
+}
+
+// ---------------------------------------------------------------- Plans (.claude/plans/ of the folders)
+
+/** @typedef {{ file: string, title: string, date?: string, done: boolean }} Plan */
+/** @typedef {{ botId: string, bots: string[], plan: Plan }} PlanCard */
+
+/** Every plan of the shown folders, one per folder, newest first. @returns {PlanCard[]} */
+function allPlans() {
+    /** @type {PlanCard[]} */
+    const out = [];
+    for (const ids of groups()) {
+        const owner = ids.find((id) => taskFiles.get(id)?.plans?.length);
+        if (!owner) continue;
+        for (const plan of taskFiles.get(owner)?.plans || []) out.push({ botId: owner, bots: ids, plan });
+    }
+    return out.sort((a, b) => (b.plan.date || '').localeCompare(a.plan.date || ''));
+}
+
+/** Whether any shown folder has plans at all (the column stays while all of them are done). */
+const plansAny = () => allPlans().length > 0;
+
+/** The plans to show: the open ones, the done ones too with "Include archive"; filtered by the search. */
+function plansShown() {
+    const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+    // plans belong to no person: with people picked only those of picked agents
+    return allPlans().filter((p) => (withArchive || !p.plan.done) && (!persons.size || p.bots.some((id) => picked.has(id)))
+        && words.every((w) => [p.plan.title, p.plan.file, p.plan.date || '', ...p.bots.map((id) => bot(id)?.name || id)].join(' ').toLowerCase().includes(w)));
+}
+
+/** The column "Plans": a card per plan; a tap opens its file, "Done" marks it so in the file. @param {PlanCard[]} list @param {boolean} current */
+function plansColumn(list, current) {
+    const box = node('section', 'board-col col-plans' + (current ? ' on' : ''));
+    box.dataset.col = 'plans';
+    const head = node('div', 'board-col-head');
+    head.append(node('h3', '', t('board.col.plans')), node('span', 'board-col-count', String(list.length)));
+    box.appendChild(head);
+    const ul = node('ul', 'board-list');
+    const limit = expanded.has('plans') ? Infinity : OPEN_SHOWN;
+    for (const p of list.slice(0, limit)) ul.appendChild(planCardEl(p));
+    if (!list.length) ul.appendChild(node('li', 'board-empty', t('board.none.plans')));
+    box.appendChild(ul);
+    if (list.length > limit) box.appendChild(button(t('board.more', { n: list.length - limit }), 'link board-more', () => { expanded.add('plans'); renderTasksPage(); }));
+    return box;
+}
+
+/** @param {PlanCard} p */
+function planCardEl(p) {
+    const li = node('li', 'board-card plan-card' + (p.plan.done ? ' done' : ''));
+    li.dataset.plan = p.plan.file;
+    li.dataset.bot = p.botId;
+    const open = button('', 'board-card-head', () => {
+        closeGitPage();
+        openFileOf(p.botId, p.plan.file);
+    });
+    open.title = p.plan.file;
+    const top = node('div', 'board-card-top');
+    if (p.plan.date) {
+        const d = new Date(`${p.plan.date}T00:00:00`);
+        top.appendChild(node('span', 'task-num', d.toLocaleDateString(locale(), { day: 'numeric', month: 'numeric', ...(d.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) })));
+    }
+    open.append(top, node('div', 'board-card-title', p.plan.title));
+    if (!filter || p.bots.length > 1) {
+        const foot = agentRow(bot(p.botId) || { id: p.botId, name: p.botId });
+        foot.classList.add('board-card-agent');
+        open.appendChild(foot);
+    }
+    li.appendChild(open);
+    const mark = button(t(p.plan.done ? 'tasks.reopen' : 'tasks.done'), 'btn small plan-done', () => {
+        const b = bot(p.botId);
+        if (b) send({ type: 'plan_done', botId: p.botId, file: p.plan.file, done: !p.plan.done }, responsibleMachine(b) || undefined);
+    });
+    mark.title = t(p.plan.done ? 'board.planReopenHint' : 'board.planDoneHint');
+    const row = node('div', 'todo-actions board-actions');
+    row.appendChild(mark);
+    li.appendChild(row);
+    return li;
 }
 
 /** @param {string} col @param {Card[]} list @param {boolean} current @param {import('./todos.js').TaskChange[]} adds */
@@ -835,12 +1005,7 @@ function descriptionOf(text) {
  * its card, whatever the board filters. @param {string} botId @param {string} key
  */
 export function openTaskCard(botId, key) {
-    const [keep, words, who] = [filter, query, person];
-    filter = '';
-    query = '';
-    person = '';
-    const c = cards().find((x) => !x.archived && x.key === key && x.bots.includes(botId));
-    [filter, query, person] = [keep, words, who];
+    const c = unfiltered(() => cards().find((x) => !x.archived && x.key === key && x.bots.includes(botId)));
     if (c) openDetail(c);
 }
 
@@ -896,13 +1061,7 @@ export function closeDetail() {
 /** The card of the open details as it is now; null when it is gone (deleted, filtered away). */
 function detailCard() {
     if (!detailId) return null;
-    const [keep, words, who] = [filter, query, person];
-    filter = '';
-    query = '';
-    person = '';
-    const c = cards().find((x) => `${x.archived ? 'archive:' : ''}${x.botId}|${x.key}` === detailId || (!x.archived && x.bots.some((id) => `${id}|${x.key}` === detailId))) || null;
-    [filter, query, person] = [keep, words, who];
-    return c;
+    return unfiltered(() => cards().find((x) => `${x.archived ? 'archive:' : ''}${x.botId}|${x.key}` === detailId || (!x.archived && x.bots.some((id) => `${id}|${x.key}` === detailId))) || null);
 }
 
 /**
@@ -1123,6 +1282,16 @@ function listOf() {
             if (!query.trim()) for (const b of f.blocks) if (b.done) box.appendChild(blockOf(f, b));
             section.appendChild(box);
         }
+        out.push(section);
+    }
+    // the plans of the folders below the tasks (wish of the user, 2026-12-10)
+    const plans = plansShown();
+    if (plans.length) {
+        const section = node('section', 'tasks-list-bot tasks-plans');
+        section.appendChild(node('h3', '', t('board.col.plans')));
+        const ul = node('ul', 'board-list');
+        for (const p of plans) ul.appendChild(planCardEl(p));
+        section.appendChild(ul);
         out.push(section);
     }
     if (!out.length) out.push(node('p', 'empty-small', t(query.trim() ? 'board.searchNone' : state.online.length ? 'board.empty' : 'board.offline')));

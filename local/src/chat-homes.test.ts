@@ -6,6 +6,7 @@ import path from 'node:path';
 
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-chat-homes-')));
 process.env.DATA_DIR = path.join(tmp, 'data');
+process.env.ROUTINES_FILE ??= 'off';
 process.env.MACHINE_NAME = 'laptop';
 process.env.ALLOWED_ROOTS = tmp;
 const { chatHomeOf, folderOfChat, loadChatHomes, setChatFolder, setChatHome } = await import('./chat-homes.ts');

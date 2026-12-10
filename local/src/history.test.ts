@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-history-'));
+process.env.ROUTINES_FILE ??= 'off';
 const { readHistory, markRead, appendEntry, mergeHistory } = await import('./history.ts');
 
 let failures = 0;

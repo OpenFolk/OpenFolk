@@ -1,5 +1,5 @@
-// The tab "Knowledge" of the chat menu: the bot's page names the count and leads there; scopes as tabs, search over
-// all scopes, kinds, order by use; a fact's page with links, the facts naming it and its use; create, error, edit, delete.
+// The knowledge as a block of the bot's page (back there on the wish of the user, 2026-12-10; no tab of its own):
+// since 2026-12-10 one list grouped by who sees it (no tabs, no kind chips), search over it, order by use; a fact's page with links, the facts naming it and its use; create, error, edit, delete.
 import { bot, onceDialog } from './harness.mjs';
 
 const T = '2026-10-12T08:00:00.000Z';
@@ -46,48 +46,42 @@ export default async function ({ start, check }) {
         },
     });
     const p = h.page;
-    const tabs = () => p.evaluate(() => [...document.querySelectorAll('#knowledge-tabs .tab')].map((r) => (r.classList.contains('on') ? '*' : '') + r.textContent).join(' | '));
-    const rows = () => p.evaluate(() => [...document.querySelectorAll('#knowledge-list li')].map((l) => l.textContent).join(' | '));
+    const heads = () => p.evaluate(() => [...document.querySelectorAll('#knowledge-list li.k-section')].map((r) => r.textContent).join(' | '));
+    const rows = () => p.evaluate(() => [...document.querySelectorAll('#knowledge-list li:not(.k-section)')].map((l) => l.textContent).join(' | '));
     const names = () => p.evaluate(() => [...document.querySelectorAll('#knowledge-list li strong')].map((l) => l.textContent).join(','));
     const chips = (id) => p.evaluate((x) => [...document.querySelectorAll(`#${x} .k-chip`)].map((c) => c.textContent).join(','), id);
     const row = (name) => p.locator('#knowledge-list li', { has: p.locator('strong', { hasText: new RegExp(`^${name}$`) }) }).locator('.r-text');
 
-    // the bot's page names the count and leads to the tab
+    // a block of the bot's page, below the routines; no tab of its own in the chat menu
     await p.evaluate(() => { openChat('anna'); openInfo('anna'); });
     await h.wait(300);
-    check('the bot page has no knowledge block any more', (await p.locator('#info .knowledge-tabs').count()) === 0);
-    const line = p.locator('#info-facts .info-knowledge-open');
-    check('the bot page names the count', (await line.textContent()) === '3 facts', await line.textContent());
-    await line.click();
-    await h.wait(300);
-    check('a click there opens the tab', await p.isVisible('#knowledge') && await p.isHidden('#info'));
-    check('tab of the chat menu is on', await p.locator('#side-tabs [data-side="knowledge"].on').count() === 1);
+    const blocks = (await p.locator('#info-panel .info-block > h3').allTextContents()).map((x) => x.trim());
+    check('the bot page has the block "Knowledge" below the routines', blocks.indexOf('Knowledge') === blocks.indexOf('Routines') + 1 && await p.isVisible('#info #knowledge-list'), blocks);
+    check('no count line leading elsewhere, no tab "Knowledge"', (await p.locator('#info-facts .info-knowledge-open').count()) === 0 && (await p.locator('#side-tabs [data-side="knowledge"]').count()) === 0);
+    check('"New fact" in the block', await p.isVisible('#info #knowledge-new'));
 
-    check('tabs with count, bot active first', (await tabs()) === '*Bot 2 | Folder | Team 1 | All', await tabs());
+    check('one list, a heading per scope with facts, no tabs or kind chips', (await heads()) === 'Only this bot2 | Team chat "Team"1'
+        && (await p.locator('#knowledge-tabs, #knowledge-types').count()) === 0, await heads());
+    check('the heading explains in its tooltip who sees it', (await p.getAttribute('#knowledge-list li.k-section >> nth=1', 'title')).includes('members of the team chat'));
     check('rows with kind, description, use and backlinks', (await rows()).includes('about you') && (await rows()).includes('What the user drinks'), await rows());
     check('a fact read 3 times, mentioned once', (await row('tea').textContent()).includes('3×') && (await row('tea').textContent()).includes('↩ 1'), await row('tea').textContent());
     check('a fact never read', (await row('coffee').textContent()).includes('never'), await row('coffee').textContent());
 
-    // kinds, order
-    check('kinds of the scope only', (await chips('knowledge-types')) === 'All,about you,Note', await chips('knowledge-types'));
-    await p.locator('#knowledge-types .k-chip', { hasText: 'Note' }).click();
-    check('a kind filters', (await names()) === 'coffee', await names());
-    await p.locator('#knowledge-types .k-chip', { hasText: 'All' }).click();
-    check('the backend order by default', (await names()) === 'coffee,tea', await names());
+    // order, within each scope
+    check('the backend order by default', (await names()) === 'coffee,tea,standup', await names());
     await p.selectOption('#knowledge-sort', 'most');
-    check('most used first', (await names()) === 'tea,coffee', await names());
+    check('most used first', (await names()) === 'tea,coffee,standup', await names());
     await p.selectOption('#knowledge-sort', 'never');
-    check('never used: only those', (await names()) === 'coffee', await names());
+    check('never used: only those', (await names()) === 'coffee,standup', await names());
 
-    // search over all scopes
+    // the search narrows the one list, the headings follow
     await p.selectOption('#knowledge-sort', 'changed');
     await p.fill('#knowledge-search', 'daily');
-    check('search finds a fact of another scope and names it', (await names()) === 'standup' && (await rows()).includes('Team ·'), await rows());
-    check('tabs dimmed while searching', await p.locator('#knowledge-tabs.dim').count() === 1);
+    check('search finds a fact under its scope', (await names()) === 'standup' && (await heads()) === 'Team chat "Team"1', await heads());
     await p.fill('#knowledge-search', 'nothing like it');
     check('no hits', (await rows()) === 'Nothing found.', await rows());
     await p.fill('#knowledge-search', '');
-    check('empty search: the scope again', (await names()) === 'coffee,tea', await names());
+    check('empty search: everything again', (await names()) === 'coffee,tea,standup', await names());
 
     // the order is kept on the device, the search is not
     await p.selectOption('#knowledge-sort', 'most');
@@ -95,12 +89,10 @@ export default async function ({ start, check }) {
     await h.wait(800);
     await p.evaluate(() => openKnowledge('anna'));
     await h.wait(300);
-    check('the order is kept after a reload', (await p.inputValue('#knowledge-sort')) === 'most' && (await names()) === 'tea,coffee', await names());
+    check('the order is kept after a reload', (await p.inputValue('#knowledge-sort')) === 'most' && (await names()) === 'tea,coffee,standup', await names());
     await p.selectOption('#knowledge-sort', 'changed');
 
     // the page of a fact: links, backlinks, use
-    await p.locator('#knowledge-tabs .tab', { hasText: 'Team' }).click();
-    check('group tab shows group knowledge and hint', (await names()) === 'standup' && (await p.textContent('#knowledge-hint')).includes('members of the team chat'));
     await row('standup').click();
     check('links with a missing one, no backlinks, no use', (await chips('knowledge-links-list')) === 'tea,agenda (missing)' && await p.isHidden('#knowledge-backlinks') && await p.isHidden('#knowledge-use'),
         await chips('knowledge-links-list'));
@@ -116,15 +108,16 @@ export default async function ({ start, check }) {
     await p.locator('#knowledge-backlinks-list .k-chip', { hasText: 'standup' }).click();
     await p.locator('#knowledge-links-list .k-chip', { hasText: 'agenda' }).click();
     check('a missing link opens a new fact with its name', (await p.textContent('#knowledge-title')) === 'New fact' && (await p.inputValue('#knowledge-name')) === 'agenda'
-        && (await p.textContent('#knowledge-location')).includes('Group Team'));
+        && (await p.textContent('#knowledge-location')).includes('Team chat "Team"'));
     await p.click('#knowledge-editor [data-close]');
     await h.wait(200);
 
     // new in the folder, the name becomes a slug while typing
-    await p.locator('#knowledge-tabs .tab', { hasText: 'Folder' }).click();
-    check('empty folder', (await rows()) === 'Nothing remembered yet.', await rows());
+    // a new fact: the form asks who sees it, the bot's own scope first
     await p.click('#knowledge-new');
-    check('dialog shows the scope', (await p.textContent('#knowledge-location')).includes('Folder C:/www/anna'));
+    check('the form asks who sees it, "Only this bot" chosen', await p.isVisible('#knowledge-scope') && await p.isHidden('#knowledge-location')
+        && (await p.$eval('#knowledge-scope', (x) => x.selectedOptions[0].textContent)) === 'Only this bot');
+    await p.selectOption('#knowledge-scope', 'folder/c--www-anna');
     await p.fill('#knowledge-name', 'Deploy Steps');
     await p.dispatchEvent('#knowledge-name', 'input');
     check('name as slug', (await p.inputValue('#knowledge-name')) === 'deploy-steps', await p.inputValue('#knowledge-name'));
@@ -136,10 +129,9 @@ export default async function ({ start, check }) {
     const saved = h.sent.findLast((f) => f.type === 'knowledge_save');
     check('request with bot, location and fact', saved?.botId === 'anna' && saved.location.scope === 'folder' && saved.fact.name === 'deploy-steps'
         && saved.fact.type === 'project' && saved.oldName === undefined, saved);
-    check('dialog closed after the answer, list updated, tab stays', await p.isHidden('#knowledge-editor') && (await tabs()).includes('*Folder 1') && (await rows()).includes('deploy-steps'), await tabs());
+    check("dialog closed after the answer, the folder's heading with it", await p.isHidden('#knowledge-editor') && (await heads()).includes('All bots in this folder1') && (await rows()).includes('deploy-steps'), await heads());
 
     // duplicate name: the error stays in the dialog
-    await p.locator('#knowledge-tabs .tab', { hasText: 'Bot' }).click();
     await p.click('#knowledge-new');
     await p.fill('#knowledge-name', 'tea');
     await p.fill('#knowledge-text', 'Twice.');
@@ -151,6 +143,7 @@ export default async function ({ start, check }) {
 
     // edit and delete
     await row('tea').click();
+    check('an existing fact: no choice of who sees it', await p.isHidden('#knowledge-scope'));
     check('editing fills the dialog', (await p.inputValue('#knowledge-text')) === 'Green tea.' && await p.isVisible('#knowledge-delete'));
     check('editing: no Save button', !(await p.isVisible('#knowledge-form button[type=submit]')));
     await p.fill('#knowledge-text', 'Green tea, no sugar.');
@@ -166,11 +159,11 @@ export default async function ({ start, check }) {
     await p.click('#knowledge-delete');
     await h.wait(300);
     const deleted = h.sent.findLast((f) => f.type === 'knowledge_delete');
-    check('deleting sends location and name, list updated', deleted?.name === 'tea' && deleted.location.scope === 'bot' && (await names()) === 'coffee' && await p.isHidden('#knowledge-editor'), await rows());
+    check('deleting sends location and name, list updated', deleted?.name === 'tea' && deleted.location.scope === 'bot' && (await names()).startsWith('coffee,') && !(await names()).includes('tea') && await p.isHidden('#knowledge-editor'), await rows());
 
     // an older backend: no use, no order by use
     old = true;
-    await p.evaluate(() => { closeKnowledge(); openKnowledge('bert'); });
+    await p.evaluate(() => openKnowledge('bert'));
     await h.wait(300);
     check('older backend: no order by use, no counts', await p.isHidden('#knowledge-sort-box') && !(await rows()).includes('never'), await rows());
 }

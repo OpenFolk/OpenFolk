@@ -22,13 +22,13 @@ const p = prompt({ what: 'name', folder: '', name: '', role: 'Deployments', tone
 check('prompt: role and previous names included', p.includes('Role: Deployments') && p.includes('Deploy-Dan') && p.includes('three'));
 check('prompt: names in the chosen language', p.includes('common\nEnglish first name') && prompt({ what: 'name', folder: '', name: '', role: '', tone: '', model: 'default' }, '', 'name', 'de').includes('German first name'));
 const ap = prompt({ what: 'avatar', folder: '', name: 'Pixel', role: '', tone: '', model: 'default' }, '');
-check('prompt: avatar asks for the parts of the kit, not for SVG', ap.includes('kit') && ap.includes('ponytail') && ap.includes('headphones') && !ap.includes('viewBox'));
+check('prompt: an avatar asks for the photo description, no kit any more (2026-12-10)', ap.includes('image model') && !ap.includes('kit') && !ap.includes('ponytail'));
 check('prompt: first name and field of work as separate fields', /no hyphen/i.test(p) && /"Rudolf" with "Research"/.test(p) && !/Deploy Dave|SEO Sally/.test(p));
 check('prompt: known field of work included', prompt({ what: 'role', folder: '', name: 'Rudolf', area: 'Research', role: '', tone: '', model: 'default' }, '', 'role', 'en').includes('Field of work: Research'));
 const pf = prompt({ what: 'avatar', folder: '', name: 'Deploy Dave', role: 'Server', tone: '', model: 'default', previous: ['x'] }, '', 'photo');
 check('prompt: photo describes a person instead of SVG', pf.includes('image model') && pf.includes('attractive') && pf.includes('different person') && !pf.includes('viewBox'));
 const wish = { what: 'avatar' as const, folder: '', name: 'Ada', role: '', tone: '', model: 'default', wish: 'curly red hair, hoodie' };
-check('prompt: a wish for the picture reaches photo and SVG, not the name', prompt(wish, '', 'photo').includes('Wishes for the picture: curly red hair') && prompt(wish, '').includes('curly red hair')
+check('prompt: a wish for the picture reaches the photo, not the name', prompt(wish, '', 'photo').includes('Wishes for the picture: curly red hair') && prompt(wish, '').includes('curly red hair')
     && !prompt({ ...wish, what: 'name' }, '').includes('curly'));
 check('description: too short is an error', throws(() => descriptionFrom({ description: 'short' })));
 check('description: gets truncated', descriptionFrom({ description: 'x'.repeat(2000) }).length === 1500);
@@ -36,9 +36,7 @@ const fp = photoPrompt('A woman with red hair in a blazer.');
 check('photo prompt: person first, photo requirements after', fp.startsWith('A woman') && fp.includes('Photorealistic') && fp.includes('No text'));
 check('result avatar: photo as data URL passes', JSON.stringify(resultFrom('avatar', { image: 'data:image/jpeg;base64,/9j/4AAQ' })) === JSON.stringify({ what: 'avatar', image: 'data:image/jpeg;base64,/9j/4AAQ' }));
 check('result avatar: foreign image URL is refused', throws(() => resultFrom('avatar', { image: 'https://x/y.jpg' })));
-const parts = (resultFrom('avatar', { skin: 'deep', hair: 'black', style: 'afro', collar: 'blazer', cloth: 'navy', bg: 'sage', beard: 'none', glasses: 'round', headphones: false, earrings: true }) as { what: string; svg?: string });
-check('result avatar: the parts the model chose come back drawn by the kit', parts.what === 'avatar' && typeof parts.svg === 'string' && parts.svg.startsWith('<svg') && checkSvg(parts.svg) === parts.svg && parts.svg.includes('r="76"'));
-check('result avatar: garbage parts still give a picture (the defaults)', (resultFrom('avatar', { style: 'mohawk', nonsense: 1 }) as { svg?: string }).svg?.startsWith('<svg') === true);
+check('result avatar: without a photo it is an error, nothing drawn', throws(() => resultFrom('avatar', { skin: 'deep', style: 'afro' })) && throws(() => resultFrom('avatar', { svg: '<svg></svg>' })));
 
 const pairs = (...l: [string, string, string?][]) => ({ suggestions: l.map(([name, area, voice]) => ({ name, area, voice })) });
 check('result name: cleaned, without duplicates, at most three, field of work beside each name',

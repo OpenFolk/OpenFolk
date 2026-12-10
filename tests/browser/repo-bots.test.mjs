@@ -40,19 +40,19 @@ export default async function ({ start, check }) {
     check('ticked: the list, relative to the folder', JSON.stringify((await listed()).map((x) => x.trim())) === JSON.stringify(['agents/mail', 'agents/vertrieb', 'hub – already has Hub Hanna']), await listed());
     const boxes = p.locator('#editor-repo-bots-list input');
     check('all ticked but the one with a bot, which cannot be ticked', await boxes.nth(0).isChecked() && await boxes.nth(1).isChecked() && !(await boxes.nth(2).isChecked()) && await boxes.nth(2).isDisabled());
-    check('the folder\'s own bot becomes the Chief of Staff', (await p.inputValue('#editor-role')) === 'Coordinates the other bots' && (await p.inputValue('#editor-tone')).includes('chief of staff'), await p.inputValue('#editor-role'));
+    check('the folder\'s own bot becomes the CEO', (await p.inputValue('#editor-role')) === 'Leads the team and hands out the jobs' && (await p.inputValue('#editor-tone')).includes('CEO of my bot team'), await p.inputValue('#editor-role'));
 
     await p.uncheck('#editor-repo-bots-on');
     await h.wait(100);
-    check('unticked: list and Chief of Staff gone again', await p.isHidden('#editor-repo-bots-list') && (await p.inputValue('#editor-role')) === '');
+    check('unticked: list and CEO gone again', await p.isHidden('#editor-repo-bots-list') && (await p.inputValue('#editor-role')) === '');
     await p.check('#editor-repo-bots-on');
     await boxes.nth(1).uncheck();
     await p.fill('#editor-name', 'Chief Charlotte');
     await p.click('#editor-form button[type="submit"]');
     await h.wait(400);
     const saves = h.sent.filter((f) => f.type === 'bot_save');
-    check('saved: the chief first, then one bot per repo still ticked, each setting itself up', saves.length === 2
-        && saves[0].bot.folder === 'C:/www' && saves[0].bot.role === 'Coordinates the other bots' && saves[0].setup
+    check('saved: the CEO first, then one bot per repo still ticked, each setting itself up', saves.length === 2
+        && saves[0].bot.folder === 'C:/www' && saves[0].bot.role === 'Leads the team and hands out the jobs' && saves[0].setup
         && saves[1].bot.folder === 'C:/www/agents/mail' && saves[1].bot.name === 'mail' && saves[1].setup && saves[1].bot.machine === 'desk', saves.map((f) => [f.bot.name, f.bot.folder]));
 
     // A backend before one bot per repo: the page goes on without the box and without an error

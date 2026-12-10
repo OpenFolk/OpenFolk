@@ -10,7 +10,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 
 /** Starts main.js against a profile folder; returns what the stand-in recorded. */
 function startApp(profile, config) {
-    const state = { handlers: {}, whenReady: null, win: null, tray: null, menu: null, restarts: 0, joined: [], ai: [], aiAnswers: {}, signIns: [], appEvents: {}, webEvents: {}, protocols: [], dialogs: [], answer: 0, scripts: [] };
+    const state = { handlers: {}, whenReady: null, win: null, tray: null, menu: null, restarts: 0, joined: [], ai: [], aiAnswers: {}, signIns: [], appEvents: {}, webEvents: {}, protocols: [], dialogs: [], answer: 0, scripts: [], extras: [], focused: null };
     if (config) fs.writeFileSync(path.join(profile, 'config.json'), JSON.stringify(config));
     class Win {
         constructor(o = {}) {
@@ -24,29 +24,39 @@ function startApp(profile, config) {
             }
             this.loads = [];
             this.events = {};
+            this.webEvents = {};
             this.hidden = false;
             this.agent = '';
-            this.webContents = { userAgent: 'Mozilla/5.0 OpenFolk/0.1.2 Electron/44', setUserAgent: (a) => { this.agent = a; }, setWindowOpenHandler: () => undefined, on: (name, fn) => { state.webEvents[name] = fn; }, executeJavaScript: (code) => { state.scripts.push(code); return Promise.resolve(/localStorage/.test(code) || undefined); }, getURL: () => 'file:///setup.html' };
-            state.win = this;
+            this.options = o;
+            // A further window ("New window") while the main one is open: recorded apart, its events its own
+            const extra = Boolean(state.win && !state.win.destroyed);
+            this.webContents = {
+                userAgent: 'Mozilla/5.0 OpenFolk/0.1.2 Electron/44', setUserAgent: (a) => { this.agent = a; }, getUserAgent: () => this.agent || this.webContents.userAgent,
+                setWindowOpenHandler: () => undefined, on: (name, fn) => { if (extra) this.webEvents[name] = fn; else state.webEvents[name] = fn; },
+                executeJavaScript: (code) => { state.scripts.push(extra ? `extra:${code}` : code); return Promise.resolve(/localStorage/.test(code) || undefined); },
+                getURL: () => this.url ?? 'file:///setup.html', setZoomLevel: () => undefined,
+            };
+            if (extra) state.extras.push(this);
+            else state.win = this;
         }
         once() {}
         on(name, fn) { this.events[name] = fn; }
         loadFile(file, o) { this.loads.push({ file: path.basename(file), query: o?.query || {} }); }
-        loadURL(url) { this.loads.push({ url }); }
+        loadURL(url) { this.loads.push({ url }); this.url = url; return Promise.resolve(); }
         show() { this.hidden = false; }
         hide() { this.hidden = true; }
         focus() {}
         isMinimized() { return false; }
         isMaximized() { return false; }
         isFullScreen() { return false; }
-        getBounds() { return {}; }
+        getBounds() { return { x: 100, y: 80, width: 1100, height: 800 }; }
         isDestroyed() { return this.destroyed === true; }
         destroy() { this.destroyed = true; }
     }
     class Tray {
         constructor() { state.tray = this; this.events = {}; }
         setToolTip() {}
-        setContextMenu() {}
+        setContextMenu(m) { state.trayMenu = m; }
         on(name, fn) { this.events[name] = fn; }
     }
     const electron = {
@@ -56,8 +66,9 @@ function startApp(profile, config) {
             setAsDefaultProtocolClient: (scheme) => { state.protocols.push(scheme); return true; },
             whenReady: () => new Promise((resolve) => { state.whenReady = resolve; }),
             getLoginItemSettings: () => ({ openAtLogin: false }), setLoginItemSettings: () => undefined,
+            getAppPath: () => 'C:/app', setUserTasks: (tasks) => { state.userTasks = tasks; return true; },
         },
-        BrowserWindow: Object.assign(Win, { fromWebContents: () => null }),
+        BrowserWindow: Object.assign(Win, { fromWebContents: () => null, getFocusedWindow: () => state.focused }),
         Tray,
         Menu: { buildFromTemplate: (t) => t, setApplicationMenu: (t) => { state.menu = t; } },
         shell: { openExternal: () => undefined },
@@ -142,6 +153,11 @@ export default async function ({ check }) {
         const found = await app.handlers['find-repos'](fromSetup, [other]);
         check('main: step 4 finds the repos in the folders, two levels down, without dependencies and hidden folders', JSON.stringify(found.map((x) => x.name)) === '["acme","shop"]' && found[1].folder === shopRepo, found);
         check('main: … only for the setup page', (await app.handlers['find-repos']({ senderFrame: { url: 'https://evil.example.test/' } }, [other])).length === 0);
+        // A chosen folder that is a repo itself and holds repos (C:/www): both, itself first and marked outer
+        fs.mkdirSync(path.join(other, '.git'));
+        const nested = await app.handlers['find-repos'](fromSetup, [other]);
+        check('main: a folder that is a repo and holds repos: its repos too, itself first as outer', JSON.stringify(nested.map((x) => [x.name, Boolean(x.outer)])) === `[["${path.basename(other)}",true],["acme",false],["shop",false]]`, nested);
+        fs.rmSync(path.join(other, '.git'), { recursive: true });
         const strayRepo = path.join(home, 'Elsewhere');
         fs.mkdirSync(path.join(strayRepo, '.git'), { recursive: true });
         await app.handlers['choose-local'](fromSetup, [other], [shopRepo, strayRepo, 'relative/x', 7]);
@@ -352,11 +368,18 @@ export default async function ({ check }) {
         await app.handlers['choose-local'](fromSetup);
         await settle();
         check('main: step 1: the free models: OpenCode switched on', app.ai.at(-1) === 'on opencode' && app.restarts === restartsAtCodex + 2, app.ai);
+        app.aiAnswers.hermes = { ok: true, state: 'setup' };
+        check('main: step 1: Hermes not set up yet: said, nothing kept', (await app.handlers['ai-hermes'](fromSetup)).state === 'setup' && (await app.handlers.info(fromSetup)).engine === '');
+        app.aiAnswers.hermes = { ok: true, state: 'ready' };
+        await app.handlers['ai-hermes'](fromSetup);
+        await app.handlers['choose-local'](fromSetup);
+        await settle();
+        check('main: step 1: Hermes ready: switched on with the backend', app.ai.at(-1) === 'on hermes' && app.restarts === restartsAtCodex + 3, app.ai);
         await app.handlers['ai-try'](fromSetup);
         await app.handlers['ai-cancel'](fromSetup);
         await app.handlers['choose-local'](fromSetup);
         await settle();
-        check('main: step 1: another engine chosen (ai-cancel) drops what was kept', app.ai.at(-1) === 'on opencode' && app.restarts === restartsAtCodex + 2 && (await app.handlers.info(fromSetup)).engine === '', app.ai);
+        check('main: step 1: another engine chosen (ai-cancel) drops what was kept', app.ai.at(-1) === 'on hermes' && app.restarts === restartsAtCodex + 3 && (await app.handlers.info(fromSetup)).engine === '', app.ai);
         check('main: step 1 is only for the setup page', (await app.handlers['ai-key']({ senderFrame: { url: 'https://evil.example.test/' } }, 'sk-ant-x')).error === 'not allowed'
             && (await app.handlers['ai-status']({ senderFrame: { url: 'https://evil.example.test/' } })).ok === false);
 
@@ -415,6 +438,39 @@ export default async function ({ check }) {
         check('main: … and none takes the zoom keys', !keys.some((i) => /\+(Plus|-|=|0)$/.test(i.accelerator)), keys.map((i) => i.accelerator));
         go.find((i) => i.accelerator === 'CmdOrCtrl+B').click();
         check('main: a menu entry hands its command to the page', /CustomEvent\('openfolk:command', \{ detail: "sidebar" \}\)/.test(app.scripts.at(-1) ?? ''), app.scripts.at(-1));
+
+        // "New window": a further window of the web app, signed in like the main one (same page, without the fragment)
+        const fileItems = app.menu?.[0]?.submenu ?? [];
+        const newWin = fileItems.find((i) => i.label === 'New window');
+        check('main: the File menu offers "New window" with its keys', newWin?.accelerator === 'CmdOrCtrl+Alt+N', fileItems.map((i) => `${i.label ?? i.type} ${i.accelerator ?? ''}`));
+        app.win.url = 'openfolk://app/index.html#relay=https%3A%2F%2Fother.example.test&pair=once';
+        newWin.click();
+        const extraWin = app.extras.at(-1);
+        check('main: … opens the web app in a window of its own, without the pairing fragment', app.extras.length === 1 && extraWin.url === 'openfolk://app/index.html', app.extras.map((w) => w.url));
+        check('main: … beside the window in front, not on top of it', extraWin.options.x === 132 && extraWin.options.y === 112, extraWin.options);
+        check('main: … with the mark of the main window for the web app', extraWin.agent === app.win.webContents.getUserAgent(), extraWin.agent);
+        app.focused = extraWin;
+        go.find((i) => i.accelerator === 'CmdOrCtrl+B').click();
+        check('main: a menu command goes to the window in front', /^extra:.*detail: "sidebar"/.test(app.scripts.at(-1) ?? ''), app.scripts.at(-1));
+        app.focused = null;
+        const trayNew = app.trayMenu?.find?.((i) => i.label === 'New window');
+        check('main: the tray offers "New window" too', Boolean(trayNew), app.trayMenu?.map?.((i) => i.label));
+        if (process.platform === 'win32') {
+            const task = app.userTasks?.[0];
+            check('main: the taskbar icon offers "New window" (a task of the jump list)', task?.title === 'New window' && task.arguments.endsWith('--new-window'), app.userTasks);
+        }
+        const extrasAtTask = app.extras.length;
+        app.appEvents['second-instance']({}, ['openfolk.exe', '--new-window']);
+        check('main: … which opens a further window in the running app', app.extras.length === extrasAtTask + 1, app.extras.length);
+        const extrasAtIpc = app.extras.length;
+        await app.handlers['new-window']({ senderFrame: { url: 'https://evil.example.test/' } });
+        check('main: "New window" of the logo menu is only for the page of the app itself', app.extras.length === extrasAtIpc, app.extras.length);
+        await app.handlers['new-window'](webApp);
+        check('main: … and opens one from there', app.extras.length === extrasAtIpc + 1, app.extras.length);
+        app.win.url = 'file:///setup.html';
+        const extrasBefore = app.extras.length;
+        newWin.click();
+        check('main: … not while the main window shows the setup', app.extras.length === extrasBefore, app.extras.length);
 
         // A profile from before the folder list: its bots worked in the whole user folder, and still do after the update
         const before = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-main-before-'));

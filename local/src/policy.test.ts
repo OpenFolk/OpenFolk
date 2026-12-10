@@ -1,7 +1,7 @@
 // Tests for the approval rules:  node local/src/policy.test.ts
 import path from 'node:path';
 
-const { approvalText, needsApproval, rememberable, serverPattern, secretRead } = await import('./policy.ts');
+const { approvalRisk, approvalText, needsApproval, rememberable, serverPattern, secretRead } = await import('./policy.ts');
 const { acpTool } = await import('./acp.ts');
 
 let failures = 0;
@@ -120,6 +120,18 @@ check('shell: redirect, rm, Set-Content, sed -i and git checkout ask',
 check('shell: reading RULES.md free', !shellAsks('cat RULES.md') && !shellAsks('git diff RULES.md') && !shellAsks('Get-Content C:\\www\\RULES.md', 'PowerShell'));
 check('Read RULES.md free, a file of a similar name free', !needsApproval('never', 'Read', { file_path: path.join(folder, 'RULES.md') }, folder).ask
     && !needsApproval('never', 'Write', { file_path: path.join(folder, 'MY-RULES.md.bak') }, folder).ask && !needsApproval('never', 'Write', { file_path: path.join(folder, 'BUSINESS_RULES.md') }, folder).ask);
+
+// The warning line of a card (#58): one kind of risk per card, none for an ordinary change
+const risk = (command: string, tool = 'Bash') => approvalRisk(tool, { command }, folder);
+check('risk: deleting and resetting cannot be undone', risk('git reset --hard HEAD~1') === 'irreversible' && risk('rm -rf /tmp/x') === 'irreversible'
+    && risk('Remove-Item -Recurse C:/data', 'PowerShell') === 'irreversible' && risk('mysql -e "DROP TABLE users"') === 'irreversible');
+check('risk: push, deploy, ssh and foreign MCP leave this machine', risk('git push origin main') === 'leaves' && risk('npm run deploy') === 'leaves'
+    && risk('ssh host ls') === 'leaves' && approvalRisk('mcp__zernio__post', {}, folder) === 'leaves');
+check('risk: a force push cannot be undone', risk('git push --force origin main') === 'irreversible');
+check('risk: rights, tasks and secrets change security', risk('icacls C:/x /grant Everyone:F') === 'security' && risk('schtasks /create /tn x /tr y') === 'security'
+    && approvalRisk('Write', { file_path: path.join(folder, '.env') }, folder) === 'security');
+check('risk: none for an ordinary command or file', risk('npm test') === undefined && approvalRisk('Write', { file_path: path.join(folder, 'a.ts') }, folder) === undefined
+    && approvalRisk('Write', { file_path: path.join(folder, '.env.sample') }, folder) === undefined);
 
 if (failures) process.exit(1);
 console.log('all tests passed');

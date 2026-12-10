@@ -75,7 +75,9 @@ export default async function ({ start, check }) {
     await h.openChat('Web');
     await p.evaluate(() => openTitlePage());
     await h.wait(400);
-    check('the bot\'s page: the address read-only, with the note', await p.isVisible('#info-edit #editor-repo') && (await repo()) === WEB && (await locked()) && (await hint()).includes('DESK'), [await repo(), await locked(), await hint()]);
+    // no explanation lines on the bot's page (2026-12-08): the note is the field's mouse-over
+    check('the bot\'s page: the address read-only, the note as its mouse-over, no line', await p.isVisible('#info-edit #editor-repo') && (await repo()) === WEB && (await locked()) && (await hint()) === ''
+        && ((await p.getAttribute('#editor-repo', 'title')) || '').includes('DESK'), [await repo(), await locked(), await hint()]);
     check('no errors', h.errors.length === 0, h.errors);
     await h.close();
 }

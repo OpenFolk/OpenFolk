@@ -9,8 +9,10 @@ import { showEvent } from './queue.js';
 import { alertDialog } from './dialogs.js';
 import { rec } from './voice.js';
 
-/** The cloud voices in the order "auto" takes them, as CLOUD_VOICES in local/src/speech.ts. */
-const CLOUD_VOICES = ['openai', 'gemini', 'elevenlabs', 'inworld'];
+/** The cloud voices in the order "auto" takes them, as CLOUD_VOICES in local/src/speech.ts (OpenAI last, #52). */
+const CLOUD_VOICES = ['gemini', 'elevenlabs', 'inworld', 'openai'];
+/** OpenAI's speech models end on this day (OPENAI_SPEECH_END in local/src/speech.ts); from then it reads nothing. */
+export const OPENAI_SPEECH_END = Date.parse('2027-01-06T00:00:00Z');
 
 // Two voices: a cloud voice (the backend asks OpenAI, Gemini, ElevenLabs or Inworld with the key of the shared settings, local/src/speech.ts)
 // or the browser's speech output (on the iPhone the iOS voices). Either way the text is read in parts: some browsers
@@ -150,15 +152,18 @@ function localMachine(b) {
  * `b`: the bot read (or edited), a new one in the editor has none yet.
  * @returns {{ provider: 'openai' | 'gemini' | 'elevenlabs' | 'inworld' | 'local', machine: string } | null}
  */
-export function backendVoice(b = bot(speech.botId)) {
+export function backendVoice(b = bot(speech.botId), now = Date.now()) {
     const s = state.settings || {};
     const keys = s.apiKeys || {};
-    const choice = s.readAloud || 'auto';
+    const gone = now >= OPENAI_SPEECH_END;
+    // from the day OpenAI's speech ends, a choice of "OpenAI" counts as "auto"
+    const choice = s.readAloud === 'openai' && gone ? 'auto' : s.readAloud || 'auto';
     if (choice === 'device') return null;
     const machine = speechMachine(b);
     if (!machine) return null;
     if (choice === 'local') return { provider: 'local', machine: localMachine(b) };
-    const cloud = choice === 'auto' ? CLOUD_VOICES.find((k) => keys[k]) || '' : keys[choice] ? choice : '';
+    const usable = (k) => keys[k] && (k !== 'openai' || !gone);
+    const cloud = choice === 'auto' ? CLOUD_VOICES.find(usable) || '' : usable(choice) ? choice : '';
     if (cloud) return { provider: cloud, machine };
     // "auto" without a key: a machine that speaks itself, if any is known
     const local = state.online.find(speaksItself);

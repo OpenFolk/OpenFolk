@@ -1,0 +1,97 @@
+// Tests for a bot's base load (base-load.ts):  node local/src/base-load.test.ts
+// The measurement kept per bot, the prompt's parts in characters, MEMORY.md as far as Claude Code reads it, the folder's
+// MCP servers, the manager's hook, and that a deleted bot leaves nothing behind.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const tree = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-base-tree-'));
+const claudeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-base-claude-'));
+process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-base-data-'));
+process.env.ROUTINES_FILE ??= 'off';
+process.env.E2E_KEY = 'off';
+process.env.CLAUDE_CONFIG_DIR = claudeDir;
+process.env.ALLOWED_ROOTS = tree;
+process.env.MACHINE_NAME = 'desk';
+
+let failures = 0;
+const check = (name: string, ok: boolean, info?: unknown) => { console.log(`${ok ? 'ok    ' : 'FAILED'} ${name}${ok || info === undefined ? '' : ` (is ${JSON.stringify(info)})`}`); if (!ok) failures++; };
+
+const bots = await import('./bots.ts');
+const b = await import('./base-load.ts');
+const k = await import('./knowledge.ts');
+const { BotManager } = await import('./agent.ts');
+
+const folder = path.join(tree, 'shop');
+fs.mkdirSync(folder, { recursive: true });
+const base = { role: '', model: 'default', tone: '', avatar: '', approval: 'never' as const, machine: 'desk' };
+const shop = bots.saveBot({ ...base, id: '', name: 'Shop', folder, tone: 'Answer in short sentences.' });
+
+// ---- the measurement
+b.recordBaseLoad(shop.id, 0, 'opus');
+check('nothing kept for no tokens', b.measuredBaseLoad(shop.id) === undefined);
+b.recordBaseLoad(shop.id, 21_000, 'opus', new Date('2026-12-10T09:00:00Z'));
+b.recordBaseLoad(shop.id, 18_500, 'sonnet', new Date('2026-12-10T10:00:00Z'));
+check('the latest measurement, not a sum', JSON.stringify(b.measuredBaseLoad(shop.id)) === '{"tokens":18500,"at":"2026-12-10T10:00:00.000Z","model":"sonnet"}', b.measuredBaseLoad(shop.id));
+
+// ---- the parts
+const before = b.promptParts(bots.findBot(shop.id)!);
+check('OpenFolk\'s own lines, the rules and the instructions counted', (before.openfolk ?? 0) > 500 && (before.rules ?? 0) > 0 && before.tone === 'Answer in short sentences.'.length, before);
+// CLAUDE.md files of the folders above the temp folder (a home's .claude) may count: Claude Code reads them as well
+check('no knowledge, no memory: left out', !('knowledge' in before) && !('memory' in before), before);
+
+k.saveFact({ scope: 'bot', key: shop.id }, { name: 'deploy', type: 'project', description: 'How the shop deploys', text: 'Via git.' }, '2026-12-01T00:00:00.000Z');
+fs.writeFileSync(path.join(folder, 'CLAUDE.md'), 'Read AGENTS.md first.\n@AGENTS.md\n');
+fs.writeFileSync(path.join(folder, 'AGENTS.md'), 'x'.repeat(3000));
+const memory = path.join(b.claudeProjectDir(folder, claudeDir), 'memory');
+fs.mkdirSync(memory, { recursive: true });
+fs.writeFileSync(path.join(memory, 'MEMORY.md'), Array.from({ length: 300 }, (_, i) => `- line ${i}`).join('\n'));
+const after = b.promptParts(bots.findBot(shop.id)!);
+check('the knowledge index counted', (after.knowledge ?? 0) > 0 && (after.openfolk ?? 0) === (before.openfolk ?? 0), after);
+check('CLAUDE.md with its import', (after.instructions ?? 0) - (before.instructions ?? 0) > 3000, after);
+check('MEMORY.md only as far as Claude Code reads it', after.memory === Array.from({ length: b.MEMORY_LINES }, (_, i) => `- line ${i}`).join('\n').length, after);
+check('the project folder as Claude Code names it', path.basename(b.claudeProjectDir('C:\\www\\apps\\openfolk', claudeDir)) === 'C--www-apps-openfolk' || process.platform !== 'win32');
+const codex = b.promptParts({ ...bots.findBot(shop.id)!, model: 'codex:gpt-5.5' }, 'codex');
+check('no Claude memory for another engine', !('memory' in codex) && (codex.instructions ?? 0) > 3000, codex);
+
+// ---- servers
+fs.writeFileSync(path.join(folder, '.mcp.json'), JSON.stringify({ mcpServers: { shopify: {}, openfolk: {} } }));
+const load = b.baseLoadOf(bots.findBot(shop.id)!, ['playwright', 'chrome-devtools']);
+check('servers: OpenFolk, the browser, the folder\'s, each once', JSON.stringify(load.servers) === '["openfolk","playwright","chrome-devtools","shopify"]', load.servers);
+check('the measurement goes along', load.measured?.tokens === 18_500 && load.engine === 'claude', load);
+fs.writeFileSync(path.join(folder, '.mcp.json'), '{ not json');
+check('a broken .mcp.json: no servers of the folder', JSON.stringify(b.folderServers(folder)) === '[]');
+
+// ---- the browser tools per bot (B2)
+const saved = bots.saveBot({ ...bots.findBot(shop.id)!, browserTools: 'none' });
+check('saved with the bot', saved.browserTools === 'none');
+check('an edit without the field leaves it', bots.saveBot({ ...bots.findBot(shop.id)!, browserTools: undefined }).browserTools === 'none');
+check('an empty choice gives it back to the machine', bots.saveBot({ ...bots.findBot(shop.id)!, browserTools: '' }).browserTools === undefined);
+check('set alone, the rest stays', bots.setBrowserTools(shop.id, 'playwright').browserTools === 'playwright' && bots.findBot(shop.id)!.tone === 'Answer in short sentences.');
+check('set alone back to the machine', bots.setBrowserTools(shop.id, '').browserTools === undefined);
+const noBrowser = b.promptParts({ ...bots.findBot(shop.id)!, browserTools: 'none' }, 'claude', false);
+const withBrowser = b.promptParts(bots.findBot(shop.id)!, 'claude', true);
+check('without browser tools no paragraph about them', (withBrowser.openfolk ?? 0) > (noBrowser.openfolk ?? 0), { withBrowser: withBrowser.openfolk, noBrowser: noBrowser.openfolk });
+
+// ---- the manager's hook
+type Inner = { baseLoad: (s: { bot: { id: string } }, tokens: number, model: string) => void };
+const m = new BotManager(() => undefined) as unknown as Inner;
+m.baseLoad({ bot: { id: 'other' } }, 9000, 'default');
+check('the hook keeps the measurement', b.measuredBaseLoad('other')?.tokens === 9000);
+b.forgetBaseLoad('other');
+check('a deleted bot leaves no measurement', b.measuredBaseLoad('other') === undefined && b.measuredBaseLoad(shop.id) !== undefined);
+
+// ---- the preview of what the bot gets (wish of the user, 2026-12-10)
+fs.writeFileSync(path.join(folder, 'CLAUDE.md'), 'Use pnpm in this shop.');
+const memDir = path.join(b.claudeProjectDir(folder, claudeDir), 'memory');
+fs.mkdirSync(memDir, { recursive: true });
+fs.writeFileSync(path.join(memDir, 'MEMORY.md'), Array.from({ length: 250 }, (_, i) => `line ${i + 1}`).join('\n'));
+const preview = b.promptPreview(bots.findBot(shop.id)!);
+const part = (p: string) => preview.find((x) => x.part === p)?.text ?? '';
+check("preview: OpenFolk's part with the name, the instructions and the house rules", part('openfolk').includes('Shop') && part('openfolk').includes('Answer in short sentences.'), part('openfolk').slice(0, 200));
+check("preview: the folder's CLAUDE.md", part('instructions').includes('Use pnpm in this shop.'));
+check('preview: MEMORY.md as far as Claude Code reads it', part('memory').includes('line 200') && !part('memory').includes('line 201'));
+check('preview: on Codex no MEMORY.md', !b.promptPreview(bots.findBot(shop.id)!, 'codex').some((x) => x.part === 'memory'));
+
+console.log(failures ? `${failures} FAILED` : 'all ok');
+process.exit(failures ? 1 : 0);

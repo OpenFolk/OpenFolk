@@ -6,6 +6,7 @@ import path from 'node:path';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-job-stats-'));
 process.env.DATA_DIR = dir;
+process.env.ROUTINES_FILE ??= 'off';
 process.env.E2E_KEY = 'off';
 
 let failures = 0;

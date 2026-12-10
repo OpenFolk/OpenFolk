@@ -49,6 +49,13 @@ export default async function ({ start, check }) {
     await p.click('#chat-list li.section[data-category="kunden"]');
     await h.wait(100);
     check('unfolded again', (await sections()) === '[Kunden] PDF-Reader [No section] Cloud Carlo Anna Team', await sections());
+    // "No section" folds like the others (#91) and stays where it is, not to be dragged
+    await p.click('#chat-list li.section[data-category=""]');
+    await h.wait(100);
+    check('"No section" folds too, with its count', (await sections()) === '[Kunden] PDF-Reader [No section3]' && !(await p.getAttribute('#chat-list li.section[data-category=""]', 'draggable')), await sections());
+    await p.click('#chat-list li.section[data-category=""]');
+    await h.wait(100);
+    check('… and unfolds', (await sections()) === '[Kunden] PDF-Reader [No section] Cloud Carlo Anna Team', await sections());
     // a section folds even while one of its chats is open
     await p.evaluate(() => openChat('pdf'));
     await h.wait(200);
@@ -115,7 +122,7 @@ export default async function ({ start, check }) {
 
     // the editors
     await openMenu('#chat-list li[data-chat="cloud"]');
-    await p.locator('#row-menu button', { hasText: 'Edit bot' }).click();
+    await p.locator('#row-menu button', { hasText: 'Info, routines' }).click();
     await h.wait(200);
     const options = await p.evaluate(() => [...document.querySelectorAll('#editor-category option')].map((o) => o.value + '=' + o.textContent).join('|'));
     check('bot editor: the folders to choose from, the current one chosen', options === '=No section|extern=Extern|intern=Intern|kunden=Kundschaft' && (await p.inputValue('#editor-category')) === 'kunden', options);

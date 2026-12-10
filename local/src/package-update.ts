@@ -117,7 +117,7 @@ export async function applyUpdate(bot: Bot, plan: UpdatePlan): Promise<{ bot: Bo
     for (const s of m.secrets) {
         if (!s.required || findByName(s.name) || old.secrets.some((x) => x.name === s.name)) continue;
         todo.push(s.name);
-        addTodo({ botId: bot.id, chatId: bot.id, title: `${s.title ?? s.name}: ${s.label ?? s.name}`, steps: `- Settings › Vault: add **${s.name}** and allow it for ${bot.name}`, ...(s.url ? { link: s.url } : {}) });
+        addTodo({ botId: bot.id, chatId: bot.id, title: `${s.title ?? s.name}: ${s.label ?? s.name}`, steps: `- Setup › Vault: add **${s.name}** and allow it for ${bot.name}`, ...(s.url ? { link: s.url } : {}) });
     }
     // a text the user changed stays theirs
     const follow = <K extends 'name' | 'role' | 'tone' | 'area'>(k: K) => (bot[k] === old[k] ? m[k] : bot[k]);

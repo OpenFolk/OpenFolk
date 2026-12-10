@@ -5,6 +5,264 @@ and the project uses [Semantic Versioning](https://semver.org/) once it leaves 0
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-10
+
+### Added
+- Commands on the bot's page: "Skills, commands & connectors" lists Claude Code's slash commands (`.claude/commands`
+  of the folder, the folders above, the user and plugins) beside the skills. A play button runs a skill or command in a
+  new chat with the bot (Claude gets `/name`, Codex a sentence naming the skill); the trash can deletes commands too.
+- Thrifty mode per chat, for every engine: a chip next to "Plan" in the model switch. On, the bot gets rules that
+  spare tokens (read files selectively, hand broad searches to a subagent on a small model, limit command output, read
+  nothing twice, report briefly, suggest a new chat for a new topic) and runs at low thinking effort unless the chat
+  chose a level. A new session has the rules in its system prompt; a switch in the middle reaches the bot once with
+  the next message. The model chip says "Thrifty". New frame `thrifty_mode`, optional `Bot.thrifty` and
+  `Conversation.thrifty`.
+- Tool `get_usage` for every engine: a bot reads its own token usage of a month (sums, what started the turns,
+  routines, chats, models, base load, costliest turns, the Claude plan's windows) and, with `week`, what stood out in
+  the last 7 days against the 4 weeks before. All bots only when its user is an admin. Figures and names, no chat
+  content.
+- Weekly token report: "Set up weekly report" in the usage overview opens the routine editor filled in for the bot
+  you pick (Mondays 8:00, empty session, a small model). Its built-in check `openfolk:usage-week` runs no model in a
+  quiet week; otherwise the bot gets the findings and names at most five points, each with one suggestion.
+- A long chat after a pause offers compacting as soon as it is opened: when a Claude chat's context is large (100k
+  tokens or 60 % of the window) and its prompt cache has run out (an hour on the subscription, five minutes on an API
+  key), a line above the input offers "Compact now" or "Not needed", before anything is typed; a message typed during
+  the compaction comes after it. Sending is never held up: without an answer the message goes out as it is.
+- "New session with handover" in the menu of the context ring, for every engine: the bot writes a short note for
+  itself, the session ends, and the next message starts a new one with the note in front instead of the whole chat.
+  New frame `handover`.
+- Thinking effort per chat: the model switch has a row with the levels of the chat's model (Claude low to max, Codex
+  as its models name them). "Default" names the level that really runs: Claude's settings (an `/effort` in a terminal,
+  `effortLevel`, `modelSettings`, capped by `maxEffortLevel`) or Codex's `model_reasoning_effort`, else the model's
+  own as the engine reported it. A chosen level shows on the model chip. New frame `chat_effort`, optional
+  `Bot.effort`, `Conversation.effort`, `ModelInfo.efforts` and `ModelInfo.effort`.
+- Routines in an empty session of their own: each run of a new routine starts without the main chat's history, so
+  a daily check no longer carries a long conversation along; its messages still show in the main chat. A switch in
+  the routine editor, `fresh` in `set_routine` and "Session: empty / main chat" in `routines.md`; routines from
+  before keep the main chat. New optional `Routine.fresh`.
+- Default model of an engine in Setup: the settings of Claude and Codex under "Coding agents" have "Default model";
+  the choice is written into the engine's own settings (Claude's `settings.json`, Codex's `config.toml`), so new chats
+  on "default" and a terminal session on the machine start on it. A change made there by hand shows within 30
+  seconds. Claude offers only names without a version (Opus, Sonnet …), which run the newest model after an update;
+  without one in its settings the field shows the model Claude Code runs. Codex keeps "As Codex (now …)". Beside it
+  "Default thinking effort" (`effortLevel` in Claude's settings, `model_reasoning_effort` in Codex's config), its
+  first entry naming the level that runs without one, e.g. "As Claude Code (medium)". New frames
+  `engine_default_model` and `engine_default_effort`, `engineDefaults` and `engineEfforts` in `machine_settings`,
+  `ModelInfo.effortOwn`.
+- Jobs can wait for a busy bot: with "Let jobs for a busy bot wait in its main chat" in Setup (off by default), a
+  job from one bot to another that is working waits in that bot's main chat and runs there with what it knows,
+  instead of starting in a new conversation without it. New account setting `jobQueue`.
+- Release notes that invite reading: the highlights of a version as short cards, the full notes folded below them,
+  and a call to join the community, recommend OpenFolk or star it on GitHub, with its author, which stays at the bottom of the pop-up.
+  An unobtrusive list next to the title picks an earlier version and shows its notes instead; the section of older
+  versions below is gone. The desktop app shows them by itself on its first start after an update, once per version.
+- Usage broken down: the usage in Setup has a month picker, and per bot a folded breakdown by what started the
+  turns (messages in the chat, routines, jobs of other bots, missions, going on after the limit), per routine and
+  per chat, with the input split into new, read from the cache and written to the cache. Below, the costliest jobs
+  of the month over all bots; a tap opens the answer in its chat. Counted by the backends from now on, as the
+  engines report it.
+- Base load per bot: the usage breakdown shows what a bot carries into every turn before it does anything, measured
+  as the context of the first request of a new chat (Claude and Codex), and the parts of its system prompt in
+  characters (OpenFolk's lines, house rules, working instructions, knowledge index, the folder's CLAUDE.md and rules,
+  Claude's MEMORY.md) with its MCP servers.
+- A lighter knowledge index: the system prompt lists at most 25 facts per scope (before 60), the user's preferences
+  and ways of working always, the others by how often and how lately the bots read them, facts changed in the last
+  14 days first; descriptions are cut at 140 characters. The rest stays one `read_knowledge` away.
+- Browser tools per bot: on the bot's page, "Browser tools" gives a bot those of its machine, Playwright only or
+  none (its browser in the app stays). The usage counts the tool calls per MCP server and suggests turning them off
+  for a bot that used none this month, or keeping Playwright alone; new frame `bot_browser_tools`.
+- Routines in a file: the routines of a folder's bots also stand in `routines.md` in that folder, kept in sync both
+  ways (name, bot, schedule, trigger, model, active, wake, webhook, check, instruction; runs and webhook keys stay in
+  the backend). A new routine or a new check from the file waits for "Approve" on the bot's page before it runs.
+- The subscription's limit as a trigger: a chat whose turn ended at the Claude or Codex limit goes on by itself after
+  the reset ("Do not continue" on the line in the chat), and routines can start when the limit is reached or reset
+  (routine editor, `set_routine`, `routines.md`).
+- The favorites at the top of the chat list show a bot's field of work below its name (shortened, the whole of it on hover).
+- "Saved" right at the field: after a change in the settings or a bot's settings saves, a green check with "Saved"
+  shows next to the field's label for two seconds (a toast only where no field was changed).
+- The bot's page lists its connectors next to the skills: OpenFolk's own, the browser, those of its folder and of
+  Claude Code's user config, and the claude.ai connectors when they are on.
+- Skills on the bot's page one per row like the routines, each saying where it comes from: the bot's folder, a folder
+  above it (named), the user skills of the engine (Claude or Codex) or a plugin.
+- The knowledge on the bot's page is one list grouped by who sees it ("Only this bot", "All bots in this folder", team
+  chat, "All bots"), without the scope tabs and kind chips; a new fact asks who should see it. A new folded block "What
+  the bot gets at the start" shows the texts of a session's start: OpenFolk's part (role, house rules, working
+  instructions, knowledge index), the CLAUDE.md files and rules, on Claude also MEMORY.md (new frame `bot_prompt`).
+  A trash can on a skill's row deletes it after asking (admins; not a plugin's skill; a shared one warns that the
+  other bots lose it too).
+- The folded "CLAUDE.md of the folder" is gone from the bot's page.
+- A background task shortened to "Still running: …" shows its whole description on hover (list, chat head, status
+  line); a tap on the status line shows it there, a second tap shortens it again.
+- A bot's picture comes three ways: "Upload picture", "Choose avatar" (the logo's agent in every outfit and bot color,
+  "Automatic" first) and "Create with AI" (a photo by the image model). The drawn portraits and the drawing kit are gone;
+  without an image model's key "Create with AI" (and `make_avatar`) points to Setup › AI services instead of drawing.
+- A search at the top of the bot's page (finds blocks, fields, facts and routines like the search of Setup) and of the
+  panel "Tasks" (filters its tasks as you type). Setup in the chat menu has the same head and search field as the other
+  panels.
+- "New" in the chat list is no longer pinned to the foot of the list; it comes after the last chat.
+- "Settings" is now called "Setup" (bottom button and page, gear icon) and also opens as a tab in the chat menu
+  right of "Bot", there entirely inside the panel with the search fixed on top. The Setup search hides behind a
+  magnifier like the chat's. Sub-pages open as a pop-up from a row with a summary: coding agents (like the other AI
+  services), a machine's settings, two-factor, relay claim, keyboard shortcuts, the registration profile and a
+  mission's own profile. More tooltips instead of help text: an ⓘ on the headings and many fields of Setup, the machine
+  settings without any open help text (state lines such as "Not set up" short, the explanation in the ⓘ).
+- Claude bots know what they sign in with (the machine's subscription and its folder, an API key, Langdock or the
+  account's own sign-in): asked about a sign-out they say they sign nobody out and point to Setup › AI providers
+  instead of guessing at causes.
+- The terminal's saved commands are kept per bot now: each bot (and so its folder) has its own chips. The commands saved
+  for all bots before are the starting list of a bot until it saves or removes one of its own.
+- Desktop app: "New window" opens a further complete OpenFolk window, signed in like the first. In the File menu
+  (Ctrl+Alt+N, on the Mac in the Window menu), the tray menu, a right-click on the app's icon in the taskbar (Windows)
+  or the Dock (macOS), and the menu of the logo top left. That menu also has the app's update below a line: "Check for
+  updates", or "Restart and update to <version>" once a version is downloaded.
+- A chat into the IDE again at one click: "Open this chat in <IDE>" in the chat tab's menu and the list's menu.
+  Only where the chat's machine has an IDE set up and the chat runs on Claude; it asks first, as before.
+- Split like VS Code: "Split right" in a chat tab's menu puts that chat into a second pane next to the first, each with
+  its own row of tabs; "Move to the other side" and "Close the split" in the same menu, and an x left of the search in each head while split.
+  "To the main chat" left the tab menu. At most two side by side, only
+  where both have room; a narrower window shows the active one, a phone has no split. The split comes back after a
+  reload.
+- The order of a bot's chat tabs is the same on every device: dragged on one, it is kept with the bot on its machine
+  (new frame `tab_order`, optional field `tabOrder` of a bot) and comes along to the browser, the desktop and the
+  phone. An order dragged on a device before stays until the first drag.
+- A chat's tab is marked read or unread in its menu (right click, long press) instead of a dot that showed on hover; the
+  tab's dot only says "working", "waiting" or "unread". A double click on a conversation's tab renames it right there
+  in the browser with a mouse too, not only in the desktop app.
+- Langdock as an engine: the models of a Langdock workspace through its API, with a key in the settings of the machine
+  (AI providers, Langdock), checked with Langdock before it is stored. Claude models run on Claude Code with Langdock's
+  address, the others (GPT, Gemini …) on OpenCode with Langdock as its only provider; the Model Gateway where the
+  workspace has it, otherwise the classic API (then only Anthropic's and OpenAI's models). EU region.
+- A bot can enter in the settings what it set up itself: `set_settings` now takes every setting of the account, of the
+  machine it runs on and the relay (claim with the setup code, leave, book), `get_settings` shows them. Harmless values
+  are saved at once; approval levels, push preview, git pulls, sign-ins, engines, shutdown, folders, keys and the relay
+  first show a card with "Apply" and "Not now". Keys come from the bot's vault or a file in its folder, never as a value.
+- In the desktop app, "Choose …" for a folder on the computer the app runs on (a bot's folder, the folder for bots, the
+  knowledge folder) opens the system's folder dialog, starting at the folder set so far. The app's own picker stays for
+  the browser, the phone and folders on another machine.
+- A search at the top of the settings: it finds the blocks, fields, switches and machine sections the page shows, also
+  by the words of their hints, names the block of each hit, and a tap (or Enter) scrolls there, opens a folded section
+  on the way and lights the place up for a moment.
+- Plan mode per chat for bots on Claude: a button at the top of the model switch; while on, the composer's chip says
+  "Opus · Plan", the bot only reads and plans, and its plan comes as a card "Carry out this plan?" whatever the bot's
+  approval level. Confirming it ends plan mode and the bot carries the plan out; rejecting it with a reason keeps it
+  planning (new frame `plan_mode`, optional field `plan` of a bot and a conversation). Other engines have no plan mode.
+- Cleaner pages with a mouse: explaining hints under headings and fields fold into a small "i" after them, whose tooltip
+  is the hint's text; icon buttons without text show their label as a tooltip. Phones and tablets keep the hints as
+  text. Status lines and warnings stay visible everywhere.
+- Large downloads show how far they are: a file from the machine comes in pieces of 1 MiB (optional field `parts` of
+  `file_get`, new frame `file_part`), and a panel at the top shows its name, the share in percent and the megabytes so
+  far, for every file the app fetches (download, video, image). Older backends and apps keep sending and taking the
+  file in one frame.
+- The chat list shows what waits: a person's message you have not answered gets the hourglass and the colour of
+  "waiting for you"; a chat whose bot gave another bot a job and waits for its answer says "waiting for <name>" in a
+  quiet line. A chip with the hourglass in the head of the list counts the chats waiting for you (approvals,
+  questions, unanswered people), also on the phone, and opens the oldest of them.
+- Approval cards warn in one line about the kind of risk: "Cannot be undone" (deleting, resetting, force push, dropping
+  tables), "Leaves this computer" (push, publish, deploy, ssh, a foreign MCP tool) or "Changes sign-in or security"
+  (rights, scheduled tasks, secret files) (`approvalRisk` in `local/src/policy.ts`, optional field `risk` of an
+  approval). An expired card of a foreign MCP tool keeps "Next time allow always" for the tool or its whole server.
+- A bot that wants to replace working instructions it already has (`set_profile` with `tone`) shows a proposal card
+  with the new text first, "Not now" or "Apply", whatever its approval level; a first setup and the other fields save at
+  once as before. OpenFolk's own cards no longer offer "Always allow".
+- An accent color per bot: a line in its color on its answers and its approval cards, taken from its picture or the
+  color of its figure; per device under Setup › Appearance, on by default (`webapp/js/bot-accent.js`).
+- Mission Control: a mission's card and page show the next scheduled cycle in this device's time, with the machine's
+  time and zone beside it where they differ ("Tue 10:00 (09:00 UTC)"); its page gives the cadence in words next to the
+  cron text and says that it runs in the local time of the mission's machine, naming its time zone, and so does the
+  form's hint. Only the mission's machine sends the zone and the next cycle (new optional fields `timeZone` and
+  `nextCycle` in `Mission`, never stored), so the list of another machine keeps them (#97).
+
+### Changed
+- Thinking effort without "Default": the effort switch of a chat and the default effort in the AI coding settings mark
+  the level that really runs (from the engine's settings or the model). Tapping that level in a chat takes its own away
+  again; "Default" stays only where the machine does not know the level.
+- The bot's settings show the rules (RULES.md) inside "Way of working" instead of in a block of their own.
+- The bot's page no longer has "Move to a chat of its own"; the menu of the bot's row in the chat list keeps it.
+- The bot's page is the same whichever of its chats it is opened from: the same entries as from the main chat.
+  "Delete chat" for a further chat moved into its tab's menu (right click or long press), next to "Close chat".
+- Bots made by a bot (`create_bot`), by a mission and at setup get the level set for new bots, "never ask" too; until
+  now they got "before risky actions" instead. A bot still cannot choose "never ask" itself.
+- "Write as package" left the menus of a bot's row and page. The bot's settings show "Offer in the agent
+  marketplace" in its place, greyed out and marked as coming soon; a bot still writes itself as a package when asked.
+- The menu of a bot's row in the chat list no longer has "Edit bot": "Info, routines" opens the same page with its
+  settings.
+- Folder knowledge always points from AGENTS.md now: the first fact makes an AGENTS.md if the folder has none,
+  and its CLAUDE.md imports it (a new one with `@AGENTS.md`, one of its own gets a marked block unless it names
+  AGENTS.md already). A pointer of before in CLAUDE.md moves over; the last fact takes out only what OpenFolk wrote.
+- The knowledge is a block of the bot's page again, below the routines; the chat
+  menu has no tab "Knowledge" any more. The bot's tab and the button in the chat's head show the agent figure instead
+  of the gear.
+- Role suggestions for a new bot reworked: CEO first (instead of Chief of Staff), then Development, Cloud & Hosting,
+  Sales, Support, Bookkeeping, Mail, Social Media, Website & Landing Pages, Apps, Research, Product Scout and Community,
+  each with working instructions that ask before anything goes out.
+- Reading aloud: "Automatic" takes Gemini, ElevenLabs and Inworld before OpenAI, whose speech models end on
+  2027-01-06 without a successor for single audio files; from that day OpenAI reads nothing and a choice of "OpenAI"
+  counts as "Automatic" (`OPENAI_SPEECH_END`). The choice says until when it works.
+- The tab "Tasks" in the tab bar shows a check mark instead of the columns of a board.
+- The bot's settings page without the remaining explanations: the lines about the folder, the repository read from
+  the folder (now the field's mouse-over) and the voice of the device are gone; a new bot keeps them, and what a
+  folder check finds (clone, no push access) still shows.
+- Setup on the PC: what opens from them (adding an AI key, a person, a machine, a vault entry, a hosting, the
+  release notes …) is a dialog over them with an X again, closed by Escape or a click beside it, no longer a second
+  column next to them. On the phone it stays a page with "Back".
+- Chat list: a folded section shows next to its count what goes on inside, as one dot, the strongest first (a chat
+  waiting for you, a bot working, something unread; mostly in sections that keep their bots in place). "No section"
+  folds like the other sections and stays a built-in heading that cannot be dragged. The tooltip of "New" names the
+  shortcut for a new bot (Ctrl+N, or the one set) (#91).
+
+### Fixed
+- New bots of a mission team got no picture since the drawn portraits were removed; they get the automatic avatar now.
+- The favorites row no longer jumps back to the start a moment after scrolling it sideways.
+- Two pasted images with the same name (both "image.png") no longer overwrite each other: each attachment keeps a
+  file of its own (#100).
+- "New mission": the checkboxes for the vault and the registration profile show their label again (#101).
+- A model the machine refuses (not valid for the bot) no longer stays in the picker: the old one comes back and the
+  chat says why (#103).
+- Deleting an account: its row says "being deleted …" until the relay confirms it, then it and its sign-in on this
+  device go at once; "Edit" on an account the relay no longer knows offers to remove the sign-in instead of doing
+  nothing (#105).
+- The model button named another model than the one that ran: a chat set to the default starts without a model, and
+  Claude Code then takes the model of its settings (`/model` in a terminal, `ANTHROPIC_MODEL`, a folder's
+  `.claude/settings.json`) before its built-in default, while the app showed the built-in one. The default now
+  names the model of those settings, per machine and per bot folder; a change there is noticed within 30 seconds
+  and the chats on the default start on it with their next message.
+- Chat menu panels: the search comes first wherever there is one (Files and Vault had the path above it), and the
+  content follows the tabs closer.
+- The cloud agent finds its hosting skills again after its folder moved or it runs on another machine: a session start
+  puts back the ones missing in its folder (changed ones stay), instead of the prompt naming skills that are not there.
+- The right-click menu (and the long press) works on chats and agents found by the list's search too.
+- Saving a bot in its editor no longer drops the main chat's plan mode.
+- Mission Control on the PC: its overview, a mission and the builder had no arrow back, so from a mission there was no
+  way back to the settings; the arrow now leads to the overview and from there to the settings, as on the phone.
+- `npm run desktop:install` waited without end at "[3/4] Quitting the running app" while an app with a profile of its
+  own ran (`npm run desktop:fresh`): its `--quit` reached only the app with the usual profile. It now sends one per
+  profile of the running apps.
+- Cursor and the other engines on ACP: the context ring and its menu with "Clear context" show also when the engine
+  reports no token count (an empty ring with a dash), and "/" in the composer suggests the commands the agent
+  announced for its running session; a command sent as the first message of a new session stays at the start, the
+  bot's instructions follow it (#92).
+- Claude: after a new sign-in the bots' sessions start their process anew (a working one after its job), so the
+  connectors of the claude.ai account are there again without restarting the backend. This happens after a sign-in
+  from the app, when the machine turns from "sign in" to ready, and in a session whose turn failed on the expired
+  sign-in (#95).
+- Joining a machine with an invitation or a setup link (`npm run join`, the desktop app) no longer spends the
+  single-use link on a machine that cannot keep it: the tool first checks that it can write the `.env` and the data
+  folder and otherwise stops before redeeming it, naming `OPENFOLK_ENV_FILE` (in a container the `.env` is often
+  mounted read-only). Should writing fail after the relay took the link, the values go to `join.env` in the data
+  folder instead of being lost. The desktop app says both in its own words; `docs/running.md` describes the container
+  case (#102).
+- A chat scrolled up to read no longer jumps to the end when something arrives: another bot's answer to a job (a bot
+  handing out jobs gets several in a row), a message the bot just read leaving the queue, or the history drawn anew
+  from the machine (a reconnect asks for it). Only your own message and the arrow down go to the end; at the end the
+  chat follows as before (#104).
+
+### Security
+- Sign-in, field "Invitation link" and the scanner on the start page: a link of another relay opens that relay's page
+  rebuilt from the checked address and hash, no longer the text as typed. A text like `javascript:0//#pair=x%0a…`
+  passed the check as "https://javascript:0" and ran as a script in the relay's page (code scanning).
+- tasks.md: the title and steps of a point "@you" lose comment markers until none are left, and `--!>` too; removing
+  one could join a new one (`<<!--!--`) and break the hidden part of the line (code scanning).
+
 ## [1.2.0] - 2026-12-08
 
 ### Added
@@ -138,6 +396,9 @@ and the project uses [Semantic Versioning](https://semver.org/) once it leaves 0
 - Due dates in the tasks.md: "📅 2026-12-20" at the end of a task's first line (also read: "due 2026-12-20", "fällig
   bis 20.12.2026"); set on the card, the bot writes it. A task's own "!1" to "!4" or "P1" to "P4" outvotes its block's
   priority. The bot writes into the file in the language set in OpenFolk, or in the file's own language.
+- The plans of a bot's folder (`.claude/plans/`) stand in the tab "Tasks" under "Plans": a fifth column on the
+  board, a section in the list, newest first. A plan counts as open until a "Status:" line near its top says done;
+  "Done" on its card writes that line, "Include archive" shows the done ones too, a tap opens the file.
 - A task deleted in the app came back: its line in the file's overview stayed, and the bot took the task for lost
   and restored it from git. Deleting now takes the overview line along, and the bots are told that a task missing
   against git was removed on purpose.
@@ -145,6 +406,9 @@ and the project uses [Semantic Versioning](https://semver.org/) once it leaves 0
   coming back.
 - The board's picker is "All agents and people" and is grouped like the chat list: each section with its agents and
   people, then those in no section, then you and the other people.
+- The board's picker takes several at once: a box before each agent and person adds it to the others, the box of a
+  section picks all of its agents and people; a tap on the row still shows that one only.
+- The tasks in a bot's panel end with a block "Plans": the open plans of its folder, newest first; a tap opens the plan.
 - The result card shows the bot's full answer below it at once, no more "Full answer" to unfold.
 - Wider than a phone the board stands still and each column scrolls on its own; a redraw keeps every column where
   it was.
@@ -175,7 +439,9 @@ and the project uses [Semantic Versioning](https://semver.org/) once it leaves 0
 - The knowledge of a folder (scope "folder") lies in `knowledge/` in the folder, one Markdown file per fact with an `INDEX.md`, instead of the hidden `.openfolk/knowledge/`. The folder's `AGENTS.md` (else its `CLAUDE.md`, else a new `AGENTS.md`) gets a short marked block pointing to the index, so Claude Code, Codex, Cursor and others find it outside OpenFolk too; it goes again with the last fact. Facts at the old place move over by themselves; where `knowledge/` is a folder of the project's own, they stay at the old place.
 - Desktop app, "Allowed folders …": no "Save" button any more; adding or removing a folder saves by itself (changes in quick succession once), and the backend restarts as before once no bot is working.
 - Desktop setup in three fixed steps. Step 1, always first: "Connect a coding engine", Claude (subscription) on top and chosen, then Claude (API key), Codex, GitHub Copilot and the free models without an account. Signing in needs no backend yet; the app keeps the choice (an API key only checked, in memory) and switches it on once the backend runs, then restarts it once. An engine connected on this computer before counts as done. Step 2 shows only after step 1 and is the fork "What would you like to do?" with two large buttons, "Set up OpenFolk anew" (bots and chat on this computer) or "Bring OpenFolk to this computer" (it then asks how: "Invitation link", "QR code from the phone", "Own relay server", formerly "URL and password"); each way says whether this window only signs in or bots run here too. Step 3 follows from it: "Folders for the bots" with "Set up this computer", or the fields of the way and the folders after the sign-in. The folders lost "(optional)", the address field says "Address", the API key's button "Check and continue" instead of "Save", and the German texts say "Rechner" throughout.
-- Desktop setup, step 4 "Bots for your projects": when the folders of step 3 hold Git repos (the folder itself or subfolders down to two levels), a box per repo, all ticked, and "All"; each one ticked gets a bot named after its folder at the backend's start (`setup-bots.json`, `local/src/setup-bots.ts`), folders with a bot already are skipped. The folder button says "Choose another folder …" while the default applies and "Add another folder …" once one is chosen, in the window "Allowed folders …" too. New installations get the default folder `openfolk` in the home folder, lower case; an `OpenFolk` there already stays.
+- The chief: a new installation of its own (relay on the same machine) gets as its first bot "Chief", the lead of all bots (`settings.lead`), in the folder for bots itself (the root above the other bots' folders). Once an engine is ready it sets OpenFolk up with the user: it looks at what the setup made (bots for repos, folders), asks for experience with AI agents and the goal, keeps both as knowledge for all bots, suggests a small team and makes the bots the user agrees to (`local/src/setup-bots.ts`, `chief-setup.json`). Machines joining a relay get no chief.
+- Desktop setup, step 4 "Bots for your projects": when the folders of step 3 hold Git repos (subfolders down to two levels, and the folder itself; a chosen folder that is a repo and holds repos, like a workspace, comes first and unticked), a box per repo, all ticked, and "All"; each one ticked gets a bot named after its folder at the backend's start (`setup-bots.json`, `local/src/setup-bots.ts`), folders with a bot already are skipped. Step 3 has one field for the folder, to type or paste into, and "Choose …" for the system's folder dialog, instead of a list with "Add" and "Remove"; the window "Allowed folders …" keeps its list, its button says "Choose another folder …" while the default applies and "Add another folder …" once one is chosen. New installations get the default folder `openfolk` in the home folder, lower case; an `OpenFolk` there already stays.
+- Desktop setup, step 1: Hermes as an engine ("Hermes (own provider)"): the page shows the two commands for a terminal (`uv tool install "hermes-agent[acp,mcp]"`, `hermes setup`), checks every few seconds and with "Check again" whether Hermes is installed and has a model (`ai-setup.mjs hermes`), and goes on to step 2 once it has.
 - Sign-in page of the web app and the mobile apps in the words of the desktop setup: the list says "How do you get in?" instead of "Choose a setup method", the way "URL and password" is called "Own relay server", its field "Address" instead of "URL".
 - Desktop setup: when a backend runs on the computer already (the scheduled task "openfolk local" of a working copy, or a node process of the backend), step 3 says so and offers "Use as window only" first: the window signs in at that relay as a device, without a second backend under the same name. "Set up this computer" stays below it.
 - Desktop setup: after the phone approved the QR code (or after an invitation or a password), step 1 says it is done instead of showing its button and fields again, which looked like starting over; step 2 follows below as before.
@@ -1500,7 +1766,8 @@ Docker runs.
 - Files in the backend's data folder are written with mode 0600 (Linux and macOS). Recursive deletes go through
   `removeTree`, because `fs.rmSync` on Windows under Node 24 follows directory junctions.
 
-[Unreleased]: https://github.com/OpenFolk/OpenFolk/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/OpenFolk/OpenFolk/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/OpenFolk/OpenFolk/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/OpenFolk/OpenFolk/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/OpenFolk/OpenFolk/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/OpenFolk/OpenFolk/compare/v0.8.0...v1.0.0

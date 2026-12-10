@@ -6,7 +6,7 @@ import { bot } from './harness.mjs';
 export default async function ({ start, check }) {
     const h = await start({
         online: ['desk'],
-        bots: [bot('skool', 'Skool Sven', { machine: 'desk' })],
+        bots: [bot('skool', 'Skool Sven', { machine: 'desk' }), bot('cloud', 'Cloud Carlo', { machine: 'desk' })],
     });
     const p = h.page;
     await p.setViewportSize({ width: 1440, height: 900 });
@@ -72,12 +72,12 @@ export default async function ({ start, check }) {
     await h.wait(100);
     check('stopped: said so, run comes back', (await p.textContent('#terminal-out')).includes('Stopped.') && await p.isVisible('#terminal-run'));
 
-    // saving: into the shared settings, a chip above the field that fills it
+    // saving: per bot into the shared settings (2026-12-10), a chip above the field that fills it
     await p.fill('#terminal-input', 'git log --oneline -5');
     await p.click('#terminal-save');
     await h.wait(100);
     const save = h.sent.findLast((f) => f.type === 'settings_save');
-    check('saved into the shared settings', JSON.stringify(save?.settings) === JSON.stringify({ terminalCommands: ['git log --oneline -5'] }), save);
+    check('saved for this bot into the shared settings', JSON.stringify(save?.settings) === JSON.stringify({ terminalCommandsByBot: { skool: ['git log --oneline -5'] } }), save);
     check('a chip shows, saving it twice is off', (await p.$$eval('.term-chip-use', (n) => n.map((x) => x.textContent))).join() === 'git log --oneline -5' && await p.$eval('#terminal-save', (b) => b.disabled));
     await p.fill('#terminal-input', '');
     await p.click('.term-chip-use');
@@ -85,7 +85,22 @@ export default async function ({ start, check }) {
     await p.click('.term-chip-x');
     await h.wait(100);
     const removed = h.sent.findLast((f) => f.type === 'settings_save');
-    check('× removes it', JSON.stringify(removed.settings) === '{"terminalCommands":[]}' && (await p.$$('.term-chip')).length === 0);
+    check('× removes it', JSON.stringify(removed.settings) === '{"terminalCommandsByBot":{"skool":[]}}' && (await p.$$('.term-chip')).length === 0);
+
+    // another bot has its own: the list saved for all bots before is its start, Skool's own (empty) list stays
+    await p.evaluate(() => { state.settings = { ...state.settings, terminalCommands: ['npm test'], terminalCommandsByBot: { ...state.settings.terminalCommandsByBot, skool: ['git status'] } }; });
+    await p.evaluate(async (id) => (await import('./js/terminal.js')).openTerminal(id), 'cloud');
+    await h.wait(200);
+    const chips = () => p.$$eval('.term-chip-use', (n) => n.map((x) => x.textContent).join());
+    check('another bot: not the commands of Skool, the old list as its start', (await chips()) === 'npm test', await chips());
+    await p.fill('#terminal-input', 'make');
+    await p.click('#terminal-save');
+    await h.wait(100);
+    const own = h.sent.findLast((f) => f.type === 'settings_save');
+    check('… saving starts its own list, Skool keeps its', JSON.stringify(own.settings) === JSON.stringify({ terminalCommandsByBot: { skool: ['git status'], cloud: ['npm test', 'make'] } }), own);
+    await p.evaluate(async (id) => (await import('./js/terminal.js')).openTerminal(id), 'skool');
+    await h.wait(200);
+    check('back at Skool: its own commands', (await chips()) === 'git status', await chips());
 
     // a machine's refusal shows under the command
     await p.fill('#terminal-input', 'whoami');

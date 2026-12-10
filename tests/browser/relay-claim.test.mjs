@@ -9,18 +9,22 @@ const SETTINGS = {
 export default async function ({ start, check }) {
     const h = await start({ bots: [], online: ['desk'], device: 'test' });
     const p = h.page;
-    const step4 = '#relay-claim-box';
+    // the block holds a button, the form opens in the settings dialog (2026-12-10)
+    const step4 = '#relay-claim-form';
 
     await h.push({ type: 'setup_status', machine: 'desk', relay: 'remote', container: false, engines: { claude: 'ready' } });
     await h.push(SETTINGS);
     await h.wait(200);
     await p.evaluate(() => openSettings());
     await h.wait(300);
-    check('relay on a server: no form', !(await p.isVisible(`${step4} .relay-claim`)));
+    check('relay on a server: no form', !(await p.isVisible('#relay-claim-open')) && !(await p.isVisible(`${step4} .relay-claim`)));
 
     await h.push({ type: 'setup_status', machine: 'desk', relay: 'embedded', container: false, engines: { claude: 'ready' } });
     await h.wait(200);
-    check('embedded relay: the form in the devices block', await p.isVisible(`${step4} .relay-claim`)
+    check('embedded relay: a button in the devices block, no form yet', await p.isVisible('#relay-claim-open') && !(await p.isVisible(`${step4} .relay-claim`)));
+    await p.click('#relay-claim-open');
+    await h.wait(100);
+    check('… the form in the settings dialog', await p.isVisible(`#settings-dialog ${step4} .relay-claim`)
         && (await p.evaluate((sel) => [...document.querySelectorAll(`${sel} button`)].map((b) => b.textContent).join('|'), step4)) === 'Claim and move');
 
     await p.fill(`${step4} input[name="address"]`, 'relay.example.com');
@@ -68,6 +72,7 @@ export default async function ({ start, check }) {
     await g.wait(200);
     await q.evaluate(() => openSettings());
     await g.wait(300);
+    await q.click('#relay-claim-open');
     await q.fill(`${step4} input[name="address"]`, 'second.local');
     await q.fill(`${step4} input[name="code"]`, 'ABCDE-FGHJK');
     await q.click(`${step4} .relay-claim button`);

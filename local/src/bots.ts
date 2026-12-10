@@ -6,7 +6,7 @@ import { t } from './i18n.ts';
 import { personChat } from './people.ts';
 import { rememberable } from './policy.ts';
 import { readJson, readJsonCached, setTombstone, slug, writeJson } from './store.ts';
-import { APPROVALS, BOT_VOICES, TALK_MODEL, VOICE_CATALOG, VOICE_PROVIDERS, botIdOf, type ApprovalPolicy, type Bot, type BotInput, type BotPlace, type BotVoice, type Category, type CategoryInput, type Group, type GroupInput } from '../../shared/protocol.ts';
+import { APPROVALS, BOT_BROWSER_TOOLS, BOT_VOICES, TALK_MODEL, VOICE_CATALOG, VOICE_PROVIDERS, botIdOf, type ApprovalPolicy, type Bot, type BotBrowserTools, type BotInput, type BotPlace, type BotVoice, type EffortLevel, type Category, type CategoryInput, type Group, type GroupInput } from '../../shared/protocol.ts';
 
 const POLICIES: readonly ApprovalPolicy[] = APPROVALS;
 
@@ -159,6 +159,8 @@ export function saveBot(input: BotInput, managed?: string): Bot {
         cloudAgent: input.cloudAgent === undefined ? existing?.cloudAgent : input.cloudAgent || undefined,
         // '' = found by itself; an app without the field leaves it as it is
         website: input.website === undefined ? existing?.website : input.website.trim() || undefined,
+        // '' = what the machine has; an app without the field leaves it as it is
+        browserTools: input.browserTools === undefined ? existing?.browserTools : (BOT_BROWSER_TOOLS as readonly string[]).includes(input.browserTools) ? input.browserTools as BotBrowserTools : undefined,
         // '' takes the contact off; an app without the field leaves it as it is
         contact: input.contact === undefined || input.contact === null ? existing?.contact : (String(input.contact).trim().toLowerCase() || undefined),
         // Written down by the bot's machine (setPlace); another folder needs a new one
@@ -170,6 +172,11 @@ export function saveBot(input: BotInput, managed?: string): Bot {
         favorite: existing?.favorite || undefined,
         muted: existing?.muted || undefined,
         modelHintOff: existing?.modelHintOff,
+        // plan mode and the tabs' order are set by their own frames only; editing leaves them
+        plan: existing?.plan,
+        effort: existing?.effort,
+        thrifty: existing?.thrifty,
+        tabOrder: existing?.tabOrder,
         sessionId: existing?.sessionId,
         conversations: existing?.conversations,
         createdAt: existing?.createdAt ?? now,
@@ -223,6 +230,21 @@ export function setSessionId(id: string, sessionId: string | undefined): void {
     else sessions[id] = '';
     writeJson('sessions.json', sessions);
 }
+
+/** Forgets a session id altogether (the empty session of a routine run, freshKey). */
+export function forgetSessionId(id: string): void {
+    const sessions = loadSessions();
+    if (!(id in sessions)) return;
+    delete sessions[id];
+    writeJson('sessions.json', sessions);
+}
+
+/**
+ * Key of the empty session a routine with `fresh` runs in: its own, so the bot's main chat and its history stay out
+ * (token management, 2026-12-10). No chat has it; the run's messages go into the main chat.
+ */
+export const freshKey = (botId: string, routineId: string): string => `${botId}!routine-${routineId}`;
+export const isFreshKey = (key: string): boolean => key.includes('!routine-');
 
 export function readSessionId(id: string): string | undefined {
     return loadSessions()[id] || undefined;
@@ -375,6 +397,17 @@ export function clearMainChat(botId: string, ts: string): void {
     saveBots(bots);
 }
 
+/** The browser tools the bot gets ('' = what the machine has); the rest of the bot stays as it is. */
+export function setBrowserTools(botId: string, tools: BotBrowserTools | ''): Bot {
+    const bots = loadBots();
+    const b = botOrThrow(bots, botId);
+    if (tools) b.browserTools = tools;
+    else delete b.browserTools;
+    b.updatedAt = new Date().toISOString();
+    saveBots(bots);
+    return b;
+}
+
 /** "Do not suggest again" a smaller model for the bot while it works on `model`. */
 export function botHintOff(botId: string, model: string): Bot {
     const bots = loadBots();
@@ -406,6 +439,79 @@ export function setModel(chatId: string, model: string): Bot {
     b.updatedAt = new Date().toISOString();
     saveBots(bots);
     return b;
+}
+
+/** The order of a bot's further chats in its tabs (tab_order): their ids, only those it has; [] = the order they were made in. */
+export function setTabOrder(botId: string, ids: string[]): Bot {
+    const bots = loadBots();
+    const b = botOrThrow(bots, botId);
+    const known = new Set((b.conversations ?? []).map((c) => c.id));
+    const order = [...new Set(ids)].filter((id) => known.has(id));
+    if (order.length) b.tabOrder = order;
+    else delete b.tabOrder;
+    b.updatedAt = new Date().toISOString();
+    saveBots(bots);
+    return b;
+}
+
+/** Plan mode of a bot's main chat or one of its conversations: on, or off (the field goes). */
+export function setPlan(chatId: string, on: boolean): Bot {
+    const [botId, id] = chatId.split('~');
+    const bots = loadBots();
+    const b = botOrThrow(bots, botId);
+    const target: { plan?: boolean } | undefined = id ? b.conversations?.find((x) => x.id === id) : b;
+    if (!target) throw new Error(t('bots.conversationNotFound'));
+    if (on) target.plan = true;
+    else delete target.plan;
+    b.updatedAt = new Date().toISOString();
+    saveBots(bots);
+    return b;
+}
+
+/** Thrifty mode of a chat on or off (token management, plan C1). */
+export function setThrifty(chatId: string, on: boolean): Bot {
+    const [botId, id] = chatId.split('~');
+    const bots = loadBots();
+    const b = botOrThrow(bots, botId);
+    const target: { thrifty?: boolean } | undefined = id ? b.conversations?.find((x) => x.id === id) : b;
+    if (!target) throw new Error(t('bots.conversationNotFound'));
+    if (on) target.thrifty = true;
+    else delete target.thrifty;
+    b.updatedAt = new Date().toISOString();
+    saveBots(bots);
+    return b;
+}
+
+/** Whether a bot's chat is in thrifty mode. */
+export function thriftyOf(bot: Bot, chatId: string): boolean {
+    const [, id] = chatId.split('~');
+    return Boolean(id ? bot.conversations?.find((x) => x.id === id)?.thrifty : bot.thrifty);
+}
+
+/** Sets a chat's thinking effort; '' = the engine's own again. */
+export function setEffort(chatId: string, effort: EffortLevel | ''): Bot {
+    const [botId, id] = chatId.split('~');
+    const bots = loadBots();
+    const b = botOrThrow(bots, botId);
+    const target: { effort?: EffortLevel } | undefined = id ? b.conversations?.find((x) => x.id === id) : b;
+    if (!target) throw new Error(t('bots.conversationNotFound'));
+    if (effort) target.effort = effort;
+    else delete target.effort;
+    b.updatedAt = new Date().toISOString();
+    saveBots(bots);
+    return b;
+}
+
+/** A chat's thinking effort; undefined = the engine's own. */
+export function effortOf(bot: Bot, chatId: string): EffortLevel | undefined {
+    const [, id] = chatId.split('~');
+    return id ? bot.conversations?.find((x) => x.id === id)?.effort : bot.effort;
+}
+
+/** Whether a bot's chat is in plan mode. */
+export function planOf(bot: Bot, chatId: string): boolean {
+    const [, id] = chatId.split('~');
+    return Boolean(id ? bot.conversations?.find((x) => x.id === id)?.plan : bot.plan);
 }
 
 /** Archive or restore; the session id stays, restored it continues with the old context. */

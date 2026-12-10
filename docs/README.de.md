@@ -20,7 +20,8 @@ und die dir einen Chat auf Wunsch wieder an die IDE übergibt.
 
 Standardmäßig laufen die Bots über das **Claude Agent SDK** (Claude Code). Ein Bot oder ein einzelner
 Chat kann auch **OpenAI Codex** nutzen oder über das Agent Client Protocol (ACP) **Cursor**,
-**GitHub Copilot**, **Google Antigravity**, **OpenCode** oder **Hermes Agent**. Die Oberfläche gibt es auf **Englisch und Deutsch**; deutsche
+**GitHub Copilot**, **Google Antigravity**, **OpenCode** oder **Hermes Agent** oder die Modelle eines
+**Langdock**-Arbeitsbereichs über dessen API. Die Oberfläche gibt es auf **Englisch und Deutsch**; deutsche
 Browser bekommen automatisch Deutsch, umstellen lässt es sich in den Einstellungen.
 
 Neben dem Browser (als PWA installierbar) gibt es Desktop-Apps für Windows, Linux und macOS (Electron,
@@ -74,10 +75,11 @@ per QR-Code. Alles Weitere steht unter [Loslegen](#loslegen).
   Seite): Bild, Fachgebiet, Modell, Freigabe-Stufe, Ton, Bereich der Liste, wem er Aufträge geben darf, und die Stimme,
   die seine Antworten vorliest (ohne Wahl passend zum Namen): männlich oder weiblich und eine eigene Stimme des gerade
   lesenden Anbieters (13 von OpenAI, 30 von Gemini, 19 von ElevenLabs, Inworld und Piper je
-  Sprache) mit „Anhören“. „KI-Avatar“ öffnet dort ein Set
-  fertiger Porträts (gezeichnet, in `webapp/avatars/`), das Bildmodell steht darin als letzter Eintrag; „Vorschlag“
-  schlägt Namen (Vorname mit Aufgabenfeld in einem eigenen Feld), Rolle oder ein Profilbild vor; mit einem Gemini- oder
-  OpenAI-Schlüssel in den Einstellungen ist der Avatar ein generiertes Foto, sonst ein Porträt aus den Teilen eines Baukastens (`local/src/avatar-kit.ts`; das Modell wählt nur die Teile, nichts wird frei gezeichnet).
+  Sprache) mit „Anhören“. Das Bild kommt auf drei Wegen: „Bild hochladen“,
+  „Avatar wählen“ (der Agent des Logos in jedem Outfit und jeder Bot-Farbe, vorn „Automatisch“, das Farbe und Rolle
+  folgt) und „Mit KI erstellen“, ein Foto vom Bildmodell, das einen Gemini- oder OpenAI-Schlüssel unter Setup ›
+  KI-Dienste braucht (ohne zeigt der Knopf dorthin). „Vorschlag“ schlägt Namen (Vorname mit Aufgabenfeld in einem
+  eigenen Feld) oder eine Rolle vor.
   „Bot duplizieren“ auf seiner Seite legt eine Kopie unter neuem Namen auf demselben Rechner an: Profil, Modell,
   Freigabe-Stufe, Ordner und Bild, dazu seine Routinen pausiert; Verlauf, Wissen und weitere Chats bleiben beim
   Original. Das Feld „Ordner“ ist ein Textfeld: Der Ordner muss auf dem Rechner des Bots schon existieren und unter dessen freigegebenen Ordnern
@@ -134,6 +136,13 @@ per QR-Code. Alles Weitere steht unter [Loslegen](#loslegen).
   Läufe mit Beginn, Dauer, Status und Fehlergrund, „Im Chat zeigen“ springt zur Antwort. Der Verlauf reist mit auf die
   anderen Rechner. „Im Chat ändern“ beginnt eine Bitte im Eingabefeld; der Bot ändert oder legt seine eigenen Routinen
   selbst an (`set_routine`, mit einer Zeile im Chat), nie die eines anderen Bots.
+- **Einstellungen durch einen Bot:** Richtet ein Bot etwas für dich ein (ein Relay auf einem Server, einen Schlüssel,
+  Pushen aus einem Container), trägt er es selbst in die Einstellungen ein: `get_settings` zeigt sie, `set_settings`
+  ändert die des Kontos, die des Rechners, auf dem er läuft, und das Relay (übernehmen mit dem Setup-Code, verlassen,
+  buchen). Harmloses speichert er sofort, mit einer Zeile im Chat; Freigabestufen, Push-Vorschau, Git-Abgleich,
+  Anmeldungen, Engines, Herunterfahren, Ordner, Schlüssel und das Relay zeigen erst eine Karte mit „Übernehmen“ und
+  „Nicht jetzt“. Ein Schlüssel geht nie durch das Modell: Der Bot nennt einen Wert seines Tresors oder eine `.env`- oder
+  Schlüsseldatei in seinem Ordner. Personen, Geräte und Konten bleiben bei dir.
 - **Webhooks:** Eine Routine kann auch von außen starten: Im Editor eingeschaltet, bekommt sie eine Adresse
   `<relay>/hook/<token>` zum Kopieren, und ein POST dorthin (GitHub, Forgejo, n8n, ein Skript) startet sie, mit oder
   ohne Zeitplan. Standardmäßig erfährt der Bot nur, dass der Webhook aufgerufen wurde, und holt sich die Einzelheiten
@@ -221,7 +230,7 @@ per QR-Code. Alles Weitere steht unter [Loslegen](#loslegen).
   Markdown werden dort bearbeitet und speichern sich selbst, das Zeilenmenü legt an, benennt um, löscht und lädt hoch.
   Hat der Bot die Datei inzwischen geändert, fragt die App, bevor sie überschreibt. Auf Wunsch setzt ein Bot
   mit `set_avatar` sein eigenes Profilbild aus einem Bild in seinem Ordner (PNG, JPEG, WebP oder GIF bis 300 KB) oder
-  erzeugt eines mit `make_avatar` wie „KI-Avatar“ im Editor (Foto mit dem Schlüssel des Bildmodells, sonst gezeichnet);
+  erzeugt eines mit `make_avatar` wie „Mit KI erstellen“ im Editor (ein Foto, nur mit dem Schlüssel des Bildmodells);
   sein Chat sagt es, der Editor setzt ein anderes zurück.
 - **Wissen:** Bots sammeln Fakten mit `remember_fact` und verwandten Werkzeugen, je Bot, Ordner, Gruppe oder für alle.
   Die Fakten eines Ordners liegen im Ordner selbst, je eine Markdown-Datei unter `knowledge/` mit einer
@@ -336,7 +345,7 @@ per QR-Code. Alles Weitere steht unter [Loslegen](#loslegen).
   sendet (Standard) oder ins Eingabefeld diktiert und ob die Antwort auf eine Sprachnachricht von selbst vorgelesen wird, sobald sie fertig ist (Standard: an). Für alle Rechner: die
   KI-Dienste (API-Schlüssel von OpenAI, Google Gemini, ElevenLabs und Inworld als Liste; die letzten beiden nur zum Vorlesen), der Tresor (Zugangsdaten für die Arbeit der Bots, siehe „Sicherheit“), das Bildmodell für Profilbilder, wie der Sprachdialog läuft (in der App oder über OpenAI Realtime), die Stimme zum
   Vorlesen von Antworten (mit einem dieser Schlüssel eine Stimme
-  von OpenAI, Gemini, ElevenLabs oder Inworld in dieser Reihenfolge, sonst der Rechner des Bots, wenn dort Sprachnachrichten eingerichtet sind, sonst die des
+  von Gemini, ElevenLabs, Inworld oder OpenAI in dieser Reihenfolge, OpenAI nur bis zum Ende seiner Vorlesemodelle am 2027-01-06, sonst der Rechner des Bots, wenn dort Sprachnachrichten eingerichtet sind, sonst die des
   Geräts; bei einer Cloud-Stimme geht der Text an diesen Anbieter), Sprache der Sprachnachrichten,
   was App-Benachrichtigungen zeigen, Repos aktuell halten und der Erklärmodus (Standard aus: eingeschaltet sagt jeder
   Bot vor einer Änderung in zwei, drei Sätzen in Alltagssprache, was er vorhat und warum, danach, was anders ist und
@@ -360,6 +369,10 @@ per QR-Code. Alles Weitere steht unter [Loslegen](#loslegen).
   OpenCode nie. Hermes Agent ist ein Python-Programm (`uv tool install "hermes-agent[acp,mcp]"`, danach `hermes setup`
   für Anbieter, Modell und Schlüssel); OpenFolk gibt ihm keine Schlüssel, stellt seine Freigaben fest auf „manuell“ und
   lässt sein Gedächtnis und die Skills, die er selbst anlegt, in `~/.hermes`.
+- Optional: Langdock mit einem persönlichen API-Schlüssel oder Model-Gateway-Schlüssel aus Langdock in den
+  Einstellungen des Rechners (der Rechner fragt Langdock vor dem Speichern nach den Modellen des Arbeitsbereichs;
+  EU-Region). Claude-Modelle laufen auf Claude Code mit Langdocks Adresse und dem Schlüssel, die anderen auf OpenCode
+  mit Langdock als einzigem Anbieter; ohne Model Gateway nur die Modelle von Anthropic und OpenAI.
 - Jeder Anbieter meldet sich entweder über sein Abo oder mit einem Schlüssel an, der in den Einstellungen des Rechners
   unter „KI-Anbieter“ hinterlegt ist (OpenAI-API-Schlüssel für Codex, Cursor-API-Schlüssel, GitHub-Token mit
   Copilot-Zugriff, Gemini-API-Schlüssel für Antigravity). Schlüssel aus der Umgebung bekommt keine Engine. Dort
@@ -634,7 +647,7 @@ eingerichtet hat, besitzt das Hauptkonto; solange es kein zweites gibt, ändert 
   Relay; weitere Relays merkt er sich dort als Links.
 - **KI-Anmeldungen je Konto:** Das Hauptkonto nutzt `~/.claude` und `~/.codex` des Rechners. Jedes andere Konto meldet
   sich je Rechner einmal in einem eigenen Ordner an: Codex mit einem Code aus der Einrichtungs-Checkliste, Claude mit
-  dem Befehl, den die Checkliste zeigt (`CLAUDE_CONFIG_DIR=… claude`). Copilot, Cursor, Antigravity, OpenCode und Hermes laufen nur für
+  dem Befehl, den die Checkliste zeigt (`CLAUDE_CONFIG_DIR=… claude`). Copilot, Cursor, Antigravity, OpenCode, Hermes und Langdock laufen nur für
   das Hauptkonto, weil sie eine zweite Anmeldung nicht getrennt halten, und der API-Schlüssel eines Rechners gilt
   nur für das Hauptkonto.
 - **Was beim Besitzer bleibt:** die Einstellungen eines Rechners, Rechner herunterfahren und neu starten, die automatische Anmeldung und die

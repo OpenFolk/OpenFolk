@@ -11,18 +11,31 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadBots, loadGroups, underAllowedRoot } from './bots.ts';
+import { ensureClaudeBridge } from './claude-md.ts';
 import { t } from './i18n.ts';
 import { machineSettings } from './machine-settings.ts';
-import { accountPath, currentAccount, DEFAULT_ACCOUNT, PRIVATE, setTombstone, slug } from './store.ts';
+import { accountPath, currentAccount, DEFAULT_ACCOUNT, PRIVATE, readJson, setTombstone, slug } from './store.ts';
 import {
-    KNOWLEDGE_TYPES, type Bot, type Group, type KnowledgeFact, type KnowledgeLocation, type KnowledgeScope, type KnowledgeSection, type KnowledgeType,
+    KNOWLEDGE_TYPES, type Bot, type Group, type KnowledgeFact, type KnowledgeLocation, type KnowledgeScope, type KnowledgeSection, type KnowledgeType, type KnowledgeUse,
 } from '../../shared/protocol.ts';
+
+/** The reads per fact, kept by knowledge-use.ts (which imports this module, hence only the file's name here). */
+const USE_FILE = 'knowledge-use.json';
 
 export const MAX_TEXT = 4000;
 export const MAX_DESCRIPTION = 200;
 export const MAX_FACTS = 200;
-/** This many facts per scope appear in the system prompt (the most recently changed). */
-export const IN_PROMPT = 60;
+/**
+ * This many facts per scope appear in the system prompt (decided by the user on 2026-12-10, before 60): the user's
+ * preferences and ways of working always (PINNED_TYPES), the others ranked by indexOrder. The rest is one call away.
+ */
+export const IN_PROMPT = 25;
+/** Types that always stand in the index, however many: a correction must not drop out for being read seldom. */
+export const PINNED_TYPES: KnowledgeType[] = ['user', 'workstyle'];
+/** A fact changed within this many days counts as new and comes before the ones read often. */
+export const NEW_DAYS = 14;
+/** A description longer than this is cut in the index (the whole one is in the fact). */
+export const INDEX_DESCRIPTION = 140;
 
 const NAME = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const KEY = /^[a-z0-9][a-z0-9-]{0,119}$/;
@@ -316,13 +329,17 @@ function writeIndex(folder: string, project: string): void {
 }
 
 /**
- * The pointer to the index in the project's AGENTS.md, which the coding agents read (else in its CLAUDE.md; with
- * neither an AGENTS.md of its own): set while there are facts, taken out with the last. Only its own block changes.
+ * The pointer to the index in the project's AGENTS.md, which the coding agents read (made if missing): set while there
+ * are facts, taken out with the last. Only its own block changes. Since 2026-12-10 (wish of the user) it is always
+ * AGENTS.md, and its CLAUDE.md imports that (claude-md.ts); a pointer of before in CLAUDE.md moves over.
  */
 export function setPointer(project: string, index: string, on: boolean): void {
-    const agents = path.join(project, 'AGENTS.md');
-    const claude = path.join(project, 'CLAUDE.md');
-    const file = fs.existsSync(agents) ? agents : fs.existsSync(claude) ? claude : agents;
+    writePointer(path.join(project, 'CLAUDE.md'), index, false);
+    writePointer(path.join(project, 'AGENTS.md'), index, on);
+    ensureClaudeBridge(project, on);
+}
+
+function writePointer(file: string, index: string, on: boolean): void {
     let text = '';
     try {
         text = fs.readFileSync(file, 'utf8');
@@ -487,13 +504,38 @@ function heading(o: KnowledgeLocation, groups: Group[]): string {
     }
 }
 
-/** Index for the system prompt; empty if the bot knows nothing yet. */
-export function knowledgeIndex(bot: Bot, groups: Group[] = loadGroups()): string {
+/**
+ * The facts of one scope that go into the index, in their order, and how many stay out (plan
+ * 2026-12-10-token-management.md, B1): pinned types always; of the others, new ones first (changed within NEW_DAYS),
+ * then the ones read most, then the ones read last, then the newest; together at most IN_PROMPT unless the pinned ones
+ * alone are more. `use`: the reads by fact key (knowledge-use.ts).
+ */
+export function indexOrder(o: KnowledgeLocation, facts: KnowledgeFact[], use: Record<string, KnowledgeUse> = {}, now: Date = new Date()): { facts: KnowledgeFact[]; left: number } {
+    const pinned = facts.filter((f) => PINNED_TYPES.includes(f.type));
+    const since = new Date(now.getTime() - NEW_DAYS * 86_400_000).toISOString();
+    const isNew = (f: KnowledgeFact) => f.updatedAt >= since;
+    const u = (f: KnowledgeFact) => use[factKey(o, f.name)];
+    const others = facts.filter((f) => !PINNED_TYPES.includes(f.type)).sort((a, b) =>
+        Number(isNew(b)) - Number(isNew(a))
+        || (isNew(a) && isNew(b) ? b.updatedAt.localeCompare(a.updatedAt) : 0)
+        || (u(b)?.count ?? 0) - (u(a)?.count ?? 0)
+        || (u(b)?.last ?? '').localeCompare(u(a)?.last ?? '')
+        || b.updatedAt.localeCompare(a.updatedAt)
+        || a.name.localeCompare(b.name));
+    const room = Math.max(0, IN_PROMPT - pinned.length);
+    return { facts: [...pinned, ...others.slice(0, room)], left: Math.max(0, others.length - room) };
+}
+
+const cut = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text);
+
+/** Index for the system prompt; empty if the bot knows nothing yet. `use`: the reads by fact key (knowledge-use.ts). */
+export function knowledgeIndex(bot: Bot, groups: Group[] = loadGroups(), use: Record<string, KnowledgeUse> = readJson<Record<string, KnowledgeUse>>(USE_FILE, {})): string {
     const blocks: string[] = [];
     for (const a of knowledgeSections(bot, groups)) {
         if (!a.facts.length) continue;
-        const lines = a.facts.slice(0, IN_PROMPT).map((f) => `- ${f.name} (${f.type}): ${f.description}`);
-        if (a.facts.length > IN_PROMPT) lines.push(t('knowledge.indexMore', { count: a.facts.length - IN_PROMPT }));
+        const { facts, left } = indexOrder(a.location, a.facts, use);
+        const lines = facts.map((f) => `- ${f.name} (${f.type}): ${cut(f.description, INDEX_DESCRIPTION)}`);
+        if (left) lines.push(t('knowledge.indexMore', { count: left }));
         blocks.push(`${heading(a.location, groups)}:\n${lines.join('\n')}`);
     }
     return blocks.join('\n\n');

@@ -11,6 +11,7 @@ const wss = new WebSocketServer({ port: 0 });
 await new Promise((r) => wss.once('listening', r));
 const port = (wss.address() as { port: number }).port;
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-overlap-'));
+process.env.ROUTINES_FILE ??= 'off';
 process.env.RELAY_URL = `ws://127.0.0.1:${port}/ws/agent`;
 process.env.AGENT_TOKEN = 'test-agent-token-0123456789abcdef'; // gitleaks:allow
 process.env.MACHINE_NAME = 'nas';

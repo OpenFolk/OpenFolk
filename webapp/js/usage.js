@@ -1,13 +1,34 @@
-/* OpenFolk web app: tokens and cost per bot this month (local/src/usage.ts). Every machine counts its own turns; the
-   settings ask every machine awake and add their answers. Admins only, like the vault. */
+/* OpenFolk web app: tokens and cost per bot and month (local/src/usage.ts). Every machine counts its own turns; the
+   settings ask every machine awake and add their answers. Admins only, like the vault. Per bot a breakdown by what
+   started the turns, by routine and by chat, and over all bots the costliest turns, each opening its answer in the
+   chat (plan 2026-12-10-token-management.md, stage 1). Figures only as the engines reported them, never estimated. */
 import { el, node, state } from './core.js';
-import { t, tn } from './i18n.js';
-import { send } from './e2e.js';
+import { locale, t, tn } from './i18n.js';
+import { modelOf, modelsOfChat, responsibleMachine, send } from './e2e.js';
 import { botHintBlock } from './model-hint.js';
+import { openChat } from './chat.js';
+import { chatTitle } from './list.js';
+import { engineOfModel, modelDisplay, smallerModel } from './menus.js';
+import { openRoutineEditor, USAGE_WEEK_CHECK } from './editors.js';
 
 /** machine -> its usage of the month asked for */
 const perMachine = new Map();
+/** bot -> its base load, from the machine it runs on (base-load.ts) */
+const baseLoads = new Map();
 let month = '';
+/** Bots whose breakdown is open, kept over the re-renders while the machines answer. */
+const open = new Set();
+
+const SOURCES = ['user', 'routine', 'job', 'mission', 'resume'];
+const BASE_PARTS = ['openfolk', 'rules', 'tone', 'knowledge', 'instructions', 'memory'];
+const SUM_KEYS = ['inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'costUsd', 'turns'];
+/** Months to choose from, the current one first. */
+const MONTHS = 12;
+/** Chats shown per bot, the costliest first. */
+const CHATS_SHOWN = 5;
+const TOP_SHOWN = 10;
+/** The browser-tools hint wants this many turns of the month before it judges "not used". */
+export const BROWSER_HINT_TURNS = 20;
 
 const k = (n) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n || 0));
 
@@ -24,36 +45,237 @@ export function usageText(u) {
     return parts.join(' · ');
 }
 
+/** How heavy a turn or sum was, to rank them: as weightOf in local/src/usage.ts. */
+export function weightOf(u) {
+    if (u.costUsd) return u.costUsd * 1_000_000;
+    return (u.inputTokens || 0) + (u.outputTokens || 0) * 5 + (u.cacheWriteTokens || 0) * 1.25 + (u.cacheReadTokens || 0) * 0.1;
+}
+
+/** Adds sum `b` into `a` (both { inputTokens?, …, turns }). */
+function addInto(a, b) {
+    for (const key of SUM_KEYS) if (b && b[key]) a[key] = (a[key] || 0) + b[key];
+    return a;
+}
+
+/** Adds a record of sums (by source, chat, routine) into another. */
+function addRecord(into, from) {
+    for (const [key, s] of Object.entries(from || {})) addInto((into[key] ||= { turns: 0 }), s);
+}
+
+const thisMonth = () => new Date().toISOString().slice(0, 7);
+
+function monthLabel(m) {
+    const [y, mo] = m.split('-').map(Number);
+    return new Date(Date.UTC(y, mo - 1, 15)).toLocaleDateString(locale(), { month: 'long', year: 'numeric', timeZone: 'UTC' });
+}
+
+/** The month picker above the list, filled once. */
+function monthPicker() {
+    const pick = /** @type {HTMLSelectElement | null} */ (document.getElementById('usage-month'));
+    if (!pick) return;
+    if (!pick.options.length || pick.options[0].value !== thisMonth()) {
+        const now = new Date();
+        pick.replaceChildren(...Array.from({ length: MONTHS }, (_, i) => {
+            const m = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 15)).toISOString().slice(0, 7);
+            const o = node('option', '', monthLabel(m));
+            o.value = m;
+            return o;
+        }));
+        pick.onchange = () => ask(pick.value);
+    }
+    pick.value = month;
+}
+
+/** Asks every machine awake for the month. */
+function ask(m) {
+    perMachine.clear();
+    baseLoads.clear();
+    month = m;
+    for (const machine of state.online) send({ type: 'usage_summary', month }, machine);
+    renderUsage();
+}
+
 /** Asks every machine awake for this month. */
 export function loadUsage() {
     const admin = !state.account || state.account.admin;
     el.usageBlock.hidden = !admin;
     if (!admin) return;
-    perMachine.clear();
-    month = new Date().toISOString().slice(0, 7);
-    for (const m of state.online) send({ type: 'usage_summary', month }, m);
-    renderUsage();
+    ask(thisMonth());
 }
 
-export function receiveUsage(machine, m, usage) {
+export function receiveUsage(machine, m, usage, base) {
     if (m !== month || !usage) return;
     perMachine.set(machine || '?', usage);
+    for (const [botId, b] of Object.entries(base || {})) baseLoads.set(botId, b);
     renderUsage();
 }
 
-function renderUsage() {
+/** The machines' answers added up per bot, breakdowns included; the costliest turns over all bots. */
+export function sumUsage(machines) {
     const sum = {};
-    for (const u of perMachine.values()) {
+    let top = [];
+    for (const u of machines) {
         for (const [botId, b] of Object.entries(u.bots || {})) {
-            const s = (sum[botId] = sum[botId] || { turns: 0 });
-            for (const key of ['inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'costUsd', 'turns']) if (b[key]) s[key] = (s[key] || 0) + b[key];
+            const s = addInto((sum[botId] ||= { turns: 0 }), b);
             for (const [model, x] of Object.entries(b.models || {})) {
                 const m = ((s.models ||= {})[model] ||= { turns: 0, light: 0 });
                 m.turns += x.turns || 0;
                 m.light += x.light || 0;
             }
+            for (const part of ['by', 'chats', 'routines']) if (b[part]) addRecord((s[part] ||= {}), b[part]);
+            for (const [server, n] of Object.entries(b.servers || {})) (s.servers ||= {})[server] = (s.servers[server] || 0) + n;
+            for (const x of b.top || []) top.push({ ...x, botId });
         }
     }
+    top = top.sort((a, b) => weightOf(b.usage) - weightOf(a.usage)).slice(0, TOP_SHOWN);
+    return { bots: sum, top };
+}
+
+/** "Input 2.1k new · 40k from the cache · 8k written to the cache · output 1.2k" */
+function inputLine(u) {
+    return t('usage.input', { fresh: k(u.inputTokens || 0), read: k(u.cacheReadTokens || 0), write: k(u.cacheWriteTokens || 0), out: k(u.outputTokens || 0) });
+}
+
+/** A small table of named sums: label, figures. */
+function sumList(title, rows) {
+    const box = node('div', 'usage-part');
+    box.appendChild(node('div', 'usage-part-title', title));
+    const ul = node('ul', 'usage-rows');
+    for (const [label, s] of rows) {
+        const li = node('li');
+        li.append(node('span', 'usage-row-name', label), node('span', 'usage-row-value', usageText(s)));
+        ul.appendChild(li);
+    }
+    box.appendChild(ul);
+    return box;
+}
+
+/**
+ * The browser tools a bot of enough turns this month did not use (plan 2026-12-10-token-management.md, B2): 'none' when
+ * it used neither, 'playwright' when it used Playwright only and still has Chrome DevTools; null otherwise. Only the
+ * running month and only with the backends' server counts (an older backend sends none, so no hint).
+ */
+export function browserHint(b, u, base) {
+    if (!b || !base || !u.servers || (u.turns || 0) < BROWSER_HINT_TURNS || b.browserTools === 'none') return null;
+    const has = (name) => (base.servers || []).includes(name);
+    if (!has('playwright') && !has('chrome-devtools')) return null;
+    const pw = u.servers.playwright || 0;
+    const dt = u.servers['chrome-devtools'] || 0;
+    if (!pw && !dt) return 'none';
+    if (pw && !dt && has('chrome-devtools') && !b.browserTools) return 'playwright';
+    return null;
+}
+
+/** The hint with its button; the bot keeps everything else as it is. */
+function browserHintBlock(b, u, base) {
+    const to = month === thisMonth() ? browserHint(b, u, base) : null;
+    if (!to) return null;
+    const box = node('div', 'usage-browser-hint');
+    box.appendChild(node('span', '', t(to === 'none' ? 'usage.browserUnused' : 'usage.devtoolsUnused', { turns: u.turns })));
+    const btn = node('button', 'btn small', t(to === 'none' ? 'usage.browserOff' : 'usage.browserPlaywright'));
+    btn.type = 'button';
+    btn.addEventListener('click', () => {
+        btn.disabled = true;
+        send({ type: 'bot_browser_tools', botId: b.id, tools: to }, responsibleMachine(b));
+    });
+    box.appendChild(btn);
+    return box;
+}
+
+/**
+ * What the bot carries into every turn: the measured context of a fresh session's first request, and the parts of the
+ * system prompt in characters (never turned into tokens), with the MCP servers whose tools weigh as well.
+ */
+function baseBlock(base, b, u) {
+    const box = node('div', 'usage-part usage-base');
+    box.appendChild(node('div', 'usage-part-title', t('usage.base')));
+    const m = base.measured;
+    if (m) {
+        const when = new Date(m.at).toLocaleDateString(locale(), { day: 'numeric', month: 'short' });
+        box.appendChild(node('p', 'usage-base-measured', t('usage.baseMeasured', { tokens: k(m.tokens), date: when, model: modelDisplay(m.model, undefined, true) })));
+    } else {
+        box.appendChild(node('p', 'usage-base-measured', t('usage.baseNotMeasured')));
+    }
+    const parts = BASE_PARTS.filter((p) => base.parts && base.parts[p]).map((p) => [p, base.parts[p]]).sort((a, b) => b[1] - a[1]);
+    const total = parts.reduce((n, [, c]) => n + c, 0);
+    if (total) {
+        const ul = node('ul', 'usage-base-parts');
+        for (const [p, chars] of parts) {
+            const share = Math.round((chars / total) * 100);
+            const li = node('li');
+            li.dataset.part = p;
+            const track = node('span', 'track');
+            const fill = node('span', 'fill');
+            fill.style.width = `${Math.max(share, 1)}%`;
+            track.appendChild(fill);
+            li.append(node('span', 'usage-base-name', t(`usage.basePart.${p}`)), track, node('span', 'usage-base-value', t('usage.baseChars', { n: k(chars), share })));
+            ul.appendChild(li);
+        }
+        box.appendChild(ul);
+    }
+    if (base.servers && base.servers.length) box.appendChild(node('p', 'usage-base-servers', t('usage.baseServers', { names: base.servers.join(', ') })));
+    const hint = browserHintBlock(b, u, base);
+    if (hint) box.appendChild(hint);
+    box.appendChild(node('p', 'hint', t('usage.baseHint')));
+    return box;
+}
+
+/** The bot's breakdown, folded; null when the machines sent none (older backends). */
+function breakdown(botId, u) {
+    const base = baseLoads.get(botId);
+    if (!u.by && !u.chats && !u.routines && !base) return null;
+    const d = node('details', 'usage-detail');
+    d.open = open.has(botId);
+    d.addEventListener('toggle', () => (d.open ? open.add(botId) : open.delete(botId)));
+    d.appendChild(node('summary', '', t('usage.details')));
+    d.appendChild(node('p', 'usage-input', inputLine(u)));
+    if (base) d.appendChild(baseBlock(base, state.bots.find((x) => x.id === botId), u));
+    const by = SOURCES.filter((s) => u.by && u.by[s]).map((s) => [t(`usage.source.${s}`), u.by[s]]);
+    if (by.length) d.appendChild(sumList(t('usage.bySource'), by));
+    const routines = Object.entries(u.routines || {}).sort((a, b) => weightOf(b[1]) - weightOf(a[1]))
+        .map(([id, s]) => [(state.routines.find((r) => r.id === id) || {}).name || t('usage.routineGone'), s]);
+    if (routines.length) d.appendChild(sumList(t('usage.byRoutine'), routines));
+    const chats = Object.entries(u.chats || {}).filter(([id]) => id !== '*').sort((a, b) => weightOf(b[1]) - weightOf(a[1]));
+    const rest = { turns: 0 };
+    addInto(rest, (u.chats || {})['*']);
+    for (const [, s] of chats.slice(CHATS_SHOWN)) addInto(rest, s);
+    const shown = chats.slice(0, CHATS_SHOWN).map(([id, s]) => [chatTitle(id), s]);
+    if (rest.turns) shown.push([t('usage.otherChats'), rest]);
+    if (shown.length) d.appendChild(sumList(t('usage.byChat'), shown));
+    return d;
+}
+
+/** The costliest turns over all bots; a tap opens the answer in its chat. */
+function renderTop(top) {
+    const box = document.getElementById('settings-usage-top');
+    if (!box) return;
+    box.replaceChildren();
+    box.hidden = !top.length;
+    if (!top.length) return;
+    box.append(node('h4', '', t('usage.top')), node('p', 'hint', t('usage.topHint')));
+    const ol = node('ol', 'usage-top');
+    for (const x of top) {
+        const li = node('li');
+        const b = state.bots.find((y) => y.id === x.botId);
+        const when = new Date(x.ts).toLocaleString(locale(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+        const head = [chatTitle(x.chatId) || (b || {}).name || x.botId, when, t(`usage.source.${x.source}`)].join(' · ');
+        const facts = [tokensText(x.usage)];
+        if (x.usage.cacheWriteTokens) facts.push(t('usage.cacheWrite', { n: k(x.usage.cacheWriteTokens) }));
+        if (x.tools) facts.push(tn('usage.tools', x.tools));
+        if (x.usage.costUsd) facts.push(`US$ ${x.usage.costUsd.toFixed(2)}`);
+        const btn = node('button', 'usage-top-open');
+        btn.type = 'button';
+        btn.append(node('strong', '', head), node('span', '', facts.join(' · ')));
+        btn.addEventListener('click', () => openChat(x.chatId, x.entryId));
+        li.appendChild(btn);
+        ol.appendChild(li);
+    }
+    box.appendChild(ol);
+}
+
+function renderUsage() {
+    monthPicker();
+    const { bots: sum, top } = sumUsage(perMachine.values());
     el.usageList.replaceChildren();
     const rows = Object.entries(sum).sort((a, b) => (b[1].costUsd || 0) - (a[1].costUsd || 0) || (b[1].outputTokens || 0) - (a[1].outputTokens || 0));
     if (!rows.length) el.usageList.appendChild(node('li', 'empty-small', t('usage.none')));
@@ -63,9 +285,55 @@ function renderUsage() {
         const text = node('div', 'd-text');
         const b = state.bots.find((x) => x.id === botId);
         text.append(node('strong', '', (b || {}).name || botId), node('span', '', usageText(u)));
-        const hint = b ? botHintBlock(b, u) : null;
+        // the model hint judges the running month only
+        const hint = b && month === thisMonth() ? botHintBlock(b, u) : null;
         if (hint) text.append(hint);
+        const more = breakdown(botId, u);
+        if (more) text.append(more);
         li.appendChild(text);
         el.usageList.appendChild(li);
     }
+    renderTop(top);
+    weekReport();
+}
+
+/**
+ * A small model for the weekly report: Claude's Haiku where the machine lists it, else one step smaller than the
+ * bot's model; '' (as the bot) when its engine has no smaller one.
+ * @param {string} botId
+ */
+function reportModel(botId) {
+    const own = modelOf(botId);
+    const models = modelsOfChat(botId);
+    if (engineOfModel(own) === 'claude' && models.some((m) => m.value === 'haiku')) return 'haiku';
+    return smallerModel(own, models) || '';
+}
+
+/** "Set up the weekly report": the bots to choose from, and which already have it. */
+function weekReport() {
+    const pick = /** @type {HTMLSelectElement | null} */ (document.getElementById('usage-week-bot'));
+    const go = document.getElementById('usage-week-setup');
+    const has = document.getElementById('usage-week-has');
+    if (!pick || !go || !has) return;
+    const bots = [...state.bots].sort((a, b) => a.name.localeCompare(b.name, locale()));
+    const chosen = pick.value;
+    pick.replaceChildren(...bots.map((b) => {
+        const o = /** @type {HTMLOptionElement} */ (node('option', '', b.name));
+        o.value = b.id;
+        return o;
+    }));
+    if (bots.some((b) => b.id === chosen)) pick.value = chosen;
+    const existing = state.routines.filter((r) => r.check === USAGE_WEEK_CHECK);
+    has.hidden = !existing.length;
+    has.textContent = existing.length ? t('usage.weekHas', { bots: existing.map((r) => (state.bots.find((b) => b.id === r.botId) || {}).name || r.botId).join(', ') }) : '';
+    go.onclick = () => {
+        const botId = pick.value;
+        if (!botId) return;
+        const mine = existing.find((r) => r.botId === botId);
+        if (mine) return openRoutineEditor(mine);
+        openRoutineEditor(null, false, {
+            botId, name: t('usage.weekName'), cron: '0 8 * * 1', prompt: t('usage.weekPrompt'),
+            check: USAGE_WEEK_CHECK, fresh: true, model: reportModel(botId),
+        });
+    };
 }

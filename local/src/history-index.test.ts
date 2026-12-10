@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-history-index-'));
+process.env.ROUTINES_FILE ??= 'off';
 const { appendEntry, historyFile, markDeleted, mergeHistory, searchHistory } = await import('./history.ts');
 const { entriesAround, parseQuery, searchEntries, stem } = await import('./history-index.ts');
 

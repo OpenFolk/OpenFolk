@@ -5,6 +5,7 @@ import path from 'node:path';
 import { removeTree } from './remove-tree.ts';
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-codex-sessions-'));
+process.env.ROUTINES_FILE ??= 'off';
 const { codexEntries, codexOrigin, codexText } = await import('./codex-sessions.ts');
 type CodexTurn = import('./codex-sessions.ts').CodexTurn;
 

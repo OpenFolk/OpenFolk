@@ -27,6 +27,11 @@ export default async function ({ start, check }) {
 
     await p.keyboard.press('Control+,');
     await h.wait(300);
+    // one entry in the settings, its page in the settings dialog (2026-12-10)
+    check('the settings show one entry with the count', !(await p.isVisible('#settings-keys-list')) && /\d+ of \d+ commands have a key/.test(await p.textContent('#settings-keys-sum')), await p.textContent('#settings-keys-sum'));
+    await p.click('#settings-keys-open');
+    await h.wait(200);
+    check('a tap opens the list in the dialog', await p.isVisible('#settings-dialog #settings-keys-list'));
     check('the settings list every command, the new ones without a key', (await chip('mic')) === 'Not set' && (await chip('palette')).replace(/\s/g, '') === 'Ctrl+K', [await chip('mic'), await chip('palette')]);
     await p.click('[data-key-edit="mic"]');
     await p.keyboard.press('Control+c');
@@ -46,6 +51,9 @@ export default async function ({ start, check }) {
     await p.keyboard.press('Alt+m');
     await h.wait(100);
     check('… and the choice is kept on the device', await p.evaluate(() => JSON.parse(localStorage.getItem('openfolk-shortcuts')).mic.join(' ')) === 'alt m');
+    await p.click('#settings-dialog-actions [data-close]');
+    await h.wait(100);
+    check('closed: the entry counts the change', (await p.textContent('#settings-keys-sum')).includes('1 changed'), await p.textContent('#settings-keys-sum'));
     await p.evaluate(() => /** @type {HTMLElement} */ (document.querySelector('#settings [data-close], #settings .page-back')).click());
     await h.wait(300);
     await p.locator('body').click({ position: { x: 5, y: 5 } });

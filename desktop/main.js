@@ -145,6 +145,7 @@ const TEXTS = {
         open: 'Open OpenFolk',
         changeAddress: 'Change setup …',
         foldersMenu: 'Allowed folders …',
+        newWindow: 'New window',
         foldersTitle: 'Allowed folders',
         foldersIntro: 'Bots only work in these folders and below them. A bot with a folder outside is refused when it is saved. Changes apply by themselves.',
         foldersDefault: 'No folder chosen: bots work in their own folder {default}, not in your whole user folder.',
@@ -153,6 +154,7 @@ const TEXTS = {
         foldersWide: '{folder} is very wide: bots could work on all documents, downloads and other files in it. Better choose the folders they need.',
         foldersAdd: 'Add another folder …',
         foldersChoose: 'Choose another folder …',
+        setupFolderPick: 'Choose …',
         foldersRemove: 'Remove',
         foldersClose: 'Close',
         foldersPickTitle: 'Choose a folder for bots',
@@ -192,6 +194,12 @@ const TEXTS = {
         setupAiCodex: 'Codex (ChatGPT account)',
         setupAiCopilot: 'GitHub Copilot',
         setupAiFree: 'Without an account (free models)',
+        setupAiHermes: 'Hermes (own provider)',
+        setupHermesInstall: 'Install it once in a terminal:',
+        setupHermesSetup: 'Then choose provider, model and key there:',
+        setupHermesCheck: 'Check again',
+        setupHermesMissing: 'Hermes is not installed yet. This page checks by itself.',
+        setupHermesNotSet: 'Hermes is installed but has no model yet: run hermes setup.',
         setupAiSignIn: { claude: 'Sign in to Claude', codex: 'Sign in to Codex', copilot: 'Sign in to Copilot' },
         setupAiCode: 'Enter the code at {url}:',
         setupAiBrowser: 'Sign-in opened in the browser …',
@@ -223,6 +231,8 @@ const TEXTS = {
             setup_expired: 'The setup link is used up, revoked or expired (7 days). Ask the person who sent it for a new one.',
             too_old: 'The relay server is too old for invitations: update it first.',
             too_many: 'Too many attempts from this address; wait an hour.',
+            not_writable: 'This computer cannot write its settings, so the link was not used: {message}',
+            write_failed: 'The link was used, but the settings could not be written: {message}',
         },
         setupLinkTitle: 'Set up OpenFolk',
         setupLinkConfirm: 'Set this OpenFolk up with the link from {relay}?',
@@ -264,13 +274,14 @@ const TEXTS = {
             local: 'Bots and chat run on this computer. The phone can be added later.',
         },
         setupHelpMachine: 'Bots read and change files only in the folders allowed here and below them. With none chosen each bot works in a folder of its own under {default}.\nAllow only the folders the bots need (your project folder, say), not your whole user folder. This can be changed any time with “Allowed folders …” in the menu.',
-        setupHelpAi: 'The bots work with a coding engine, an AI model with its tools. Which one fits:\n• Claude (subscription): you have Claude Pro or Max. A fixed monthly price, use within the limits of the plan. The best choice for coding.\n• Claude (API key): paid by use in the Anthropic Console, without a subscription; the cost grows with the work.\n• Codex (ChatGPT account): you have ChatGPT Plus, Pro or Team.\n• GitHub Copilot: you have Copilot with your GitHub account.\n• Without an account: free models through OpenCode. For trying it out; they are weaker than Claude or Codex.\nYour sign-in stays on this computer. Further engines can be connected later in the app.',
+        setupHelpAi: 'The bots work with a coding engine, an AI model with its tools. Which one fits:\n• Claude (subscription): you have Claude Pro or Max. A fixed monthly price, use within the limits of the plan. The best choice for coding.\n• Claude (API key): paid by use in the Anthropic Console, without a subscription; the cost grows with the work.\n• Codex (ChatGPT account): you have ChatGPT Plus, Pro or Team.\n• GitHub Copilot: you have Copilot with your GitHub account.\n• Hermes: Hermes Agent with a provider of your choice, installed and set up in a terminal.\n• Without an account: free models through OpenCode. For trying it out; they are weaker than Claude or Codex.\nYour sign-in stays on this computer. Further engines can be connected later in the app.',
         setupAiHints: {
             claude: 'With your Claude Pro or Max subscription; the sign-in opens in the browser.',
             'claude-key': 'Paid by use; you create the key in the Anthropic Console.',
             codex: 'With your ChatGPT account (Plus, Pro, Team); you enter a code in the browser.',
             copilot: 'With your GitHub account and Copilot; you enter a code in the browser.',
             free: 'Free models through OpenCode, without an account: for trying it out, weaker than the paid ones.',
+            hermes: 'Hermes Agent with a provider of your choice (OpenRouter, OpenAI, Gemini …); it remembers and writes skills of its own. For the experienced.',
         },
         setupPassword: 'Password',
         setupFailed: 'The backend does not start ({error}). Its log: {log}',
@@ -361,6 +372,7 @@ const TEXTS = {
         open: 'OpenFolk öffnen',
         changeAddress: 'Einrichtung ändern …',
         foldersMenu: 'Freigegebene Ordner …',
+        newWindow: 'Neues Fenster',
         foldersTitle: 'Freigegebene Ordner',
         foldersIntro: 'Bots arbeiten nur in diesen Ordnern und darunter. Ein Bot mit einem Ordner außerhalb wird beim Speichern abgelehnt. Änderungen gelten von selbst.',
         foldersDefault: 'Kein Ordner gewählt: Bots arbeiten in ihrem eigenen Ordner {default}, nicht in deinem ganzen Benutzerordner.',
@@ -369,6 +381,7 @@ const TEXTS = {
         foldersWide: '{folder} ist sehr weit gefasst: Bots könnten dort an allen Dokumenten, Downloads und anderen Dateien arbeiten. Besser nur die Ordner wählen, die sie brauchen.',
         foldersAdd: 'Weiteren Ordner hinzufügen …',
         foldersChoose: 'Anderen Ordner wählen …',
+        setupFolderPick: 'Auswählen …',
         foldersRemove: 'Entfernen',
         foldersClose: 'Schließen',
         foldersPickTitle: 'Ordner für Bots wählen',
@@ -408,6 +421,12 @@ const TEXTS = {
         setupAiCodex: 'Codex (ChatGPT-Konto)',
         setupAiCopilot: 'GitHub Copilot',
         setupAiFree: 'Ohne Konto (kostenlose Modelle)',
+        setupAiHermes: 'Hermes (eigener Anbieter)',
+        setupHermesInstall: 'Einmal in einem Terminal installieren:',
+        setupHermesSetup: 'Dann dort Anbieter, Modell und Schlüssel wählen:',
+        setupHermesCheck: 'Erneut prüfen',
+        setupHermesMissing: 'Hermes ist noch nicht installiert. Die Seite prüft von selbst.',
+        setupHermesNotSet: 'Hermes ist installiert, hat aber noch kein Modell: hermes setup ausführen.',
         setupAiSignIn: { claude: 'Bei Claude anmelden', codex: 'Bei Codex anmelden', copilot: 'Bei Copilot anmelden' },
         setupAiCode: 'Den Code eingeben unter {url}:',
         setupAiBrowser: 'Anmeldung im Browser geöffnet …',
@@ -439,6 +458,8 @@ const TEXTS = {
             setup_expired: 'Der Einrichtungslink ist verbraucht, widerrufen oder abgelaufen (7 Tage). Bitte die Person, die ihn geschickt hat, um einen neuen.',
             too_old: 'Der Relay-Server ist zu alt für Einladungen: erst aktualisieren.',
             too_many: 'Zu viele Versuche von dieser Adresse; eine Stunde warten.',
+            not_writable: 'Dieser Rechner kann seine Einstellungen nicht schreiben, der Link ist deshalb nicht verbraucht: {message}',
+            write_failed: 'Der Link ist verbraucht, aber die Einstellungen ließen sich nicht schreiben: {message}',
         },
         setupLinkTitle: 'OpenFolk einrichten',
         setupLinkConfirm: 'Dieses OpenFolk mit dem Link von {relay} einrichten?',
@@ -480,13 +501,14 @@ const TEXTS = {
             local: 'Bots und Chat laufen auf diesem Rechner. Das Handy lässt sich später dazuholen.',
         },
         setupHelpMachine: 'Bots lesen und ändern Dateien nur in den hier freigegebenen Ordnern und darunter. Ohne Auswahl arbeitet jeder Bot in einem eigenen Ordner unter {default}.\nGib nur die Ordner frei, die die Bots brauchen (etwa deinen Projektordner), nicht den ganzen Benutzerordner. Ändern lässt sich das jederzeit im Menü unter „Freigegebene Ordner …“.',
-        setupHelpAi: 'Die Bots arbeiten mit einer Coding-Engine, einem KI-Modell samt Werkzeugen. Welche passt:\n• Claude (Abo): Du hast Claude Pro oder Max. Fester Monatspreis, Nutzung im Rahmen des Abos. Die beste Wahl fürs Programmieren.\n• Claude (API-Schlüssel): Bezahlung je Nutzung über die Anthropic Console, ohne Abo; die Kosten wachsen mit der Arbeit.\n• Codex (ChatGPT-Konto): Du hast ChatGPT Plus, Pro oder Team.\n• GitHub Copilot: Du hast Copilot zu deinem GitHub-Konto.\n• Ohne Konto: kostenlose Modelle über OpenCode. Zum Ausprobieren; sie sind schwächer als Claude oder Codex.\nDie Anmeldung bleibt auf diesem Rechner. Weitere Engines verbindest du später in der App.',
+        setupHelpAi: 'Die Bots arbeiten mit einer Coding-Engine, einem KI-Modell samt Werkzeugen. Welche passt:\n• Claude (Abo): Du hast Claude Pro oder Max. Fester Monatspreis, Nutzung im Rahmen des Abos. Die beste Wahl fürs Programmieren.\n• Claude (API-Schlüssel): Bezahlung je Nutzung über die Anthropic Console, ohne Abo; die Kosten wachsen mit der Arbeit.\n• Codex (ChatGPT-Konto): Du hast ChatGPT Plus, Pro oder Team.\n• GitHub Copilot: Du hast Copilot zu deinem GitHub-Konto.\n• Hermes: Hermes Agent mit einem Anbieter deiner Wahl, installiert und eingerichtet im Terminal.\n• Ohne Konto: kostenlose Modelle über OpenCode. Zum Ausprobieren; sie sind schwächer als Claude oder Codex.\nDie Anmeldung bleibt auf diesem Rechner. Weitere Engines verbindest du später in der App.',
         setupAiHints: {
             claude: 'Mit deinem Claude-Pro- oder -Max-Abo; die Anmeldung öffnet sich im Browser.',
             'claude-key': 'Bezahlung je Nutzung; den Schlüssel erstellst du in der Anthropic Console.',
             codex: 'Mit deinem ChatGPT-Konto (Plus, Pro, Team); den Code gibst du im Browser ein.',
             copilot: 'Mit deinem GitHub-Konto und Copilot; den Code gibst du im Browser ein.',
             free: 'Kostenlose Modelle über OpenCode, ohne Konto: zum Ausprobieren, schwächer als die bezahlten.',
+            hermes: 'Hermes Agent mit einem Anbieter deiner Wahl (OpenRouter, OpenAI, Gemini …); merkt sich Dinge und schreibt eigene Skills. Für Fortgeschrittene.',
         },
         setupPassword: 'Passwort',
         setupFailed: 'Das Backend startet nicht ({error}). Sein Log: {log}',
@@ -678,9 +700,16 @@ function normalizeAddress(input) {
 let shown = 0;
 
 /** The setup page (with `query`), unless another page came since `since`. */
+/** The setup or another relay in the main window: further windows would show a state that is gone, so they close. */
+function closeExtras() {
+    for (const w of extraWins) if (!w.isDestroyed()) w.destroy();
+    extraWins.clear();
+}
+
 function showSetup(query = undefined, since = shown) {
     if (!win || since !== shown) return false;
     shown++;
+    closeExtras();
     win.loadFile(SETUP, query ? { query } : undefined);
     return true;
 }
@@ -689,6 +718,7 @@ function showSetup(query = undefined, since = shown) {
 function showPage(url, since = shown) {
     if (!win || since !== shown) return null;
     shown++;
+    closeExtras();
     return Promise.resolve(win.loadURL(url));
 }
 
@@ -1114,7 +1144,7 @@ const ZOOM_MAX = 4.5;
 function setZoom(level) {
     config.zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, level));
     saveConfig();
-    for (const w of [win, foldersWin]) if (w) w.webContents.setZoomLevel(config.zoom);
+    for (const w of [win, foldersWin, ...extraWins]) if (w) w.webContents.setZoomLevel(config.zoom);
 }
 const zoomBy = (step) => setZoom((config.zoom || 0) + step);
 
@@ -1148,6 +1178,63 @@ function show() {
     if (win.isMinimized()) win.restore();
     win.show();
     win.focus();
+}
+
+/**
+ * Further windows of the web app ("New window"): the same page in the same session, so they are signed in like the
+ * main window, each with a chat list and a chat of its own. The main window stays the one for the tray, the setup,
+ * updates and setup links; these only show the web app and close for good. Notifications come through push, not per
+ * window, so a second window does not double them.
+ * @type {Set<BrowserWindow>}
+ */
+const extraWins = new Set();
+
+/** The address the main window shows the web app at, without its fragment (a pairing link works once); '' while it shows none. */
+function webAppAddress() {
+    const url = win && !win.isDestroyed() ? win.webContents.getURL() : '';
+    if (!url.startsWith(APP) && !/^https?:\/\//.test(url)) return '';
+    return url.split('#')[0];
+}
+
+/** Opens a further window of the web app beside the focused one; nothing while the main window shows the setup. */
+function newWindow() {
+    const url = webAppAddress();
+    if (!url) return show();
+    const from = BrowserWindow.getFocusedWindow() || win;
+    const b = from.getBounds();
+    const bounds = onScreen({ width: b.width, height: b.height, x: b.x + 32, y: b.y + 32 });
+    const w = new BrowserWindow({
+        ...bounds,
+        minWidth: 360,
+        minHeight: 500,
+        title: 'OpenFolk',
+        icon: path.join(__dirname, 'build', 'icon.png'),
+        backgroundColor: '#111b21',
+        autoHideMenuBar: true,
+        show: false,
+        webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: true },
+    });
+    extraWins.add(w);
+    w.on('closed', () => extraWins.delete(w));
+    w.once('ready-to-show', () => w.show());
+    watchZoom(w);
+    w.webContents.setUserAgent(win.webContents.getUserAgent());
+    w.webContents.setWindowOpenHandler(({ url: u }) => {
+        shell.openExternal(u);
+        return { action: 'deny' };
+    });
+    // Its own page only; anything else goes to the browser (a setup link belongs to the main window)
+    w.webContents.on('will-navigate', (e, u) => {
+        if (u.startsWith(APP) || u.split('#')[0] === url) return;
+        e.preventDefault();
+        const setup = setupLinkOf(u);
+        if (setup) {
+            show();
+            void openSetupLink(setup);
+        } else shell.openExternal(u);
+    });
+    void w.loadURL(url);
+    return w;
 }
 
 /** The small window for the folders bots may work in; the main window stays where it is. */
@@ -1276,6 +1363,7 @@ async function switchTask(on) {
 const trayMenu = () => Menu.buildFromTemplate([
     // "Change setup" stays in the File menu (the app menu on the Mac): rarely needed, not a tray action
     { label: t('open'), click: show },
+    { label: t('newWindow'), click: newWindow },
     ...foldersItem(),
     ...(config.mode === 'local' ? [{ label: t('pairAgain'), click: () => { show(); void pairAgain(); } }] : []),
     ...disconnectItem(),
@@ -1318,8 +1406,10 @@ const viewMenu = (label) => ({
  * The keys themselves reach the page (registerAccelerator: false), so a shortcut does not run twice; the menu shows them.
  */
 function pageCommand(command) {
-    show();
-    if (win) win.webContents.executeJavaScript(`document.dispatchEvent(new CustomEvent('openfolk:command', { detail: ${JSON.stringify(command)} }))`).catch(() => undefined);
+    const front = BrowserWindow.getFocusedWindow();
+    const target = front && extraWins.has(front) ? front : win;
+    if (target === win) show();
+    if (target) target.webContents.executeJavaScript(`document.dispatchEvent(new CustomEvent('openfolk:command', { detail: ${JSON.stringify(command)} }))`).catch(() => undefined);
 }
 
 /**
@@ -1416,6 +1506,7 @@ function createMacMenu() {
             label: t('window'),
             role: 'window',
             submenu: [
+                { label: t('newWindow'), accelerator: 'CmdOrCtrl+Alt+N', click: newWindow },
                 { role: 'minimize', label: t('minimize') },
                 { role: 'zoom', label: t('zoom') },
                 { type: 'separator' },
@@ -1427,13 +1518,30 @@ function createMacMenu() {
 }
 
 /** The application menu and the tray's: both follow the mode and the relay address, so they are rebuilt together (#60). */
+/**
+ * "New window" on a right-click on the app's icon in the taskbar (Windows: a task of the jump list, which starts the
+ * app with --new-window and so lands in second-instance) or the Dock (macOS); in the user's language, so again with
+ * every menu. Linux taskbars have no such menu Electron could fill.
+ */
+function taskbarMenus() {
+    if (process.platform === 'win32') {
+        const args = app.isPackaged ? '--new-window' : `"${app.getAppPath()}" --new-window`;
+        app.setUserTasks([{ program: process.execPath, arguments: args, iconPath: process.execPath, iconIndex: 0, title: t('newWindow'), description: t('newWindow') }]);
+    } else if (MAC && app.dock) {
+        app.dock.setMenu(Menu.buildFromTemplate([{ label: t('newWindow'), click: newWindow }]));
+    }
+}
+
 function createMenu() {
     if (tray) tray.setContextMenu(trayMenu());
+    taskbarMenus();
     if (MAC) return createMacMenu();
     Menu.setApplicationMenu(Menu.buildFromTemplate([
         {
             label: t('file'),
             submenu: [
+                { label: t('newWindow'), accelerator: 'CmdOrCtrl+Alt+N', click: newWindow },
+                { type: 'separator' },
                 { label: t('changeAddress'), click: changeAddress },
                 ...foldersItem(),
                 ...disconnectItem(),
@@ -1482,6 +1590,11 @@ if (!app.requestSingleInstanceLock() || quitRequest) {
     app.on('second-instance', (e, argv) => {
         if (argv.includes('--quit')) {
             app.quit();
+            return;
+        }
+        // The task "New window" of the taskbar's jump list
+        if (argv.includes('--new-window')) {
+            newWindow();
             return;
         }
         show();
@@ -1561,6 +1674,7 @@ if (!app.requestSingleInstanceLock() || quitRequest) {
     ipcMain.handle('update-auto', (e, on) => (fromApp(e) ? setAutoFromApp(on === true) : null));
     ipcMain.handle('update-count', (e, on) => (fromApp(e) ? setCountingFromApp(on === true) : null));
     ipcMain.handle('update-restart', (e) => { if (fromApp(e)) restartToUpdate(); });
+    ipcMain.handle('new-window', (e) => { if (fromApp(e)) newWindow(); });
     // "Allow this folder" below a bot's folder the backend refused (webapp/js/editors.js): only the app's own page, only
     // for the backend here, and only once the user said yes in a dialog of the app itself, so no page widens the
     // folders on its own. The backend reads the list by a restart, which waits for the bots.
@@ -1731,6 +1845,13 @@ if (!app.requestSingleInstanceLock() || quitRequest) {
         engineChoice = { engine: 'claude', key: key.trim() };
         return {};
     });
+    // Hermes is set up in the terminal (the page shows the commands); ready, it is the choice
+    ipcMain.handle('ai-hermes', async (e) => {
+        if (!fromSetup(e)) return { error: 'not allowed' };
+        const r = await aiSetup('hermes').done;
+        if (r.ok && r.state === 'ready') engineChoice = { engine: 'hermes' };
+        return r.ok ? { state: r.state } : { error: r.message || r.error || 'error' };
+    });
     ipcMain.handle('ai-try', (e) => {
         if (!fromSetup(e)) return { error: 'not allowed' };
         engineChoice = { engine: 'opencode' };
@@ -1807,12 +1928,17 @@ if (!app.requestSingleInstanceLock() || quitRequest) {
         if (fromSetup(e)) stopQrJoin();
     });
     ipcMain.handle('folders-info', (e) => (!fromSetup(e) ? {} : { roots: profileRoots(), home: os.homedir(), defaultRoot: DEFAULT_ROOT(), env: process.env.ALLOWED_ROOTS || '', language: language(), texts: TEXTS[language()] }));
-    ipcMain.handle('folders-pick', async (e) => {
-        if (!fromSetup(e)) return '';
+    // The setup page, and the app's own web app for a folder on this computer (a bot's folder, the folder for bots):
+    // the system's dialog instead of the web app's own picker; `start` is the folder set so far
+    const pickFolder = async (e, start) => {
         const owner = BrowserWindow.fromWebContents(e.sender) || undefined;
-        const r = await dialog.showOpenDialog(owner, { title: t('foldersPickTitle'), properties: ['openDirectory'] });
+        let defaultPath;
+        try { if (typeof start === 'string' && start && fs.statSync(start).isDirectory()) defaultPath = start; } catch { /* the dialog starts where it likes */ }
+        const r = await dialog.showOpenDialog(owner, { title: t('foldersPickTitle'), properties: ['openDirectory', 'createDirectory'], defaultPath });
         return r.canceled ? '' : r.filePaths[0] || '';
-    });
+    };
+    ipcMain.handle('folders-pick', (e, start) => (fromSetup(e) ? pickFolder(e, start) : ''));
+    ipcMain.handle('folder-pick', (e, start) => (fromApp(e) ? pickFolder(e, start) : ''));
     // Saves into the profile's .env; the running backend picks it up by a restart, which waits for the bots
     ipcMain.handle('folders-save', async (e, list) => {
         if (!fromSetup(e)) return { error: 'not allowed' };

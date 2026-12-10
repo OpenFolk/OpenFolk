@@ -117,12 +117,12 @@ export default async function ({ start, check }) {
         && !(await p.isVisible(`${step2} .welcome-engines`)));
     await h.push({
         type: 'machine_settings', machine: 'desk', anthropicKey: false, gitPushToken: false, shutdownMethod: 'script', offers: { shutdown: true, ide: true, terminal: true, voice: true },
-        settings: { disabledEngines: ['claude', 'codex', 'cursor', 'copilot', 'antigravity', 'opencode', 'hermes'] },
+        settings: { disabledEngines: ['claude', 'codex', 'cursor', 'copilot', 'antigravity', 'opencode', 'hermes', 'langdock'] },
     });
     await h.wait(100);
     const pick = `${step2} .welcome-engines`;
     check('main account: a tick per engine, none ticked, the button waits', (await p.evaluate((sel) => [...document.querySelectorAll(`${sel} input`)].map((b) => `${b.dataset.engine}:${b.checked}`).join(), pick))
-        === 'claude:false,codex:false,cursor:false,copilot:false,antigravity:false,opencode:false,hermes:false' && await p.isDisabled(`${pick} button`));
+        === 'claude:false,codex:false,cursor:false,copilot:false,antigravity:false,opencode:false,hermes:false,langdock:false' && await p.isDisabled(`${pick} button`));
     const tryButton = `${step2} .welcome-try button`;
     check('the choice offers a try without signing in, naming the training', await p.isVisible(tryButton)
         && (await p.textContent(`${step2} .welcome-try`)).includes('training'));
@@ -131,7 +131,7 @@ export default async function ({ start, check }) {
     await h.wait(100);
     const tried = h.sent.find((x) => x.type === 'machine_settings_save');
     check('… which switches on OpenCode alone, on that machine', tried?.machine === 'desk'
-        && JSON.stringify(tried.settings.disabledEngines) === '["claude","codex","cursor","copilot","antigravity","hermes"]', tried);
+        && JSON.stringify(tried.settings.disabledEngines) === '["claude","codex","cursor","copilot","antigravity","hermes","langdock"]', tried);
     await p.click(`${pick} input[data-engine="codex"]`);
     await p.click(`${pick} input[data-engine="copilot"]`);
     h.sent.length = 0;
@@ -139,7 +139,7 @@ export default async function ({ start, check }) {
     await h.wait(100);
     const picked = h.sent.find((x) => x.type === 'machine_settings_save');
     check('the button switches on the ticked engines only, on that machine', picked?.machine === 'desk'
-        && JSON.stringify(picked.settings.disabledEngines) === '["claude","cursor","antigravity","opencode","hermes"]', picked);
+        && JSON.stringify(picked.settings.disabledEngines) === '["claude","cursor","antigravity","opencode","hermes","langdock"]', picked);
     await h.push({ type: 'setup_status', machine: 'desk', relay: 'remote', container: false, engines: { codex: 'sign_in', copilot: 'sign_in' } });
     // after a tap the list waits 350 ms before it renders again
     await h.wait(500);
@@ -204,7 +204,7 @@ export default async function ({ start, check }) {
     await h.wait(100);
     const added = h.sent.find((x) => x.type === 'machine_settings_save');
     check('Claude not signed in: trying without signing in adds OpenCode to what is on', added?.machine === 'desk'
-        && JSON.stringify(added.settings.disabledEngines) === '["claude","codex","cursor","copilot","antigravity","hermes"]', added);
+        && JSON.stringify(added.settings.disabledEngines) === '["claude","codex","cursor","copilot","antigravity","hermes","langdock"]', added);
 
     // ---- OpenCode ready, Claude not: the sign-in goes and a new bot starts on OpenCode
     await h.push({ type: 'setup_status', machine: 'desk', relay: 'remote', container: false, engines: { claude: 'sign_in', opencode: 'ready' } });

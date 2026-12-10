@@ -44,11 +44,17 @@ export default async function ({ start, check }) {
     await p.click(ring);
     await h.wait(100);
     const chips = await p.locator(`${menu} .context-actions button`).allTextContents();
-    check('"Compact" and "Clear context" as chips', chips.join('|') === 'Compact|Clear context', chips);
+    check('"Compact", "New session with handover" and "Clear context" as chips', chips.join('|') === 'Compact|New session with handover|Clear context', chips);
     await p.click(`${menu} [data-action=compact]`);
     await h.wait(100);
     check('"Compact" sends /compact and closes the menu', h.sent.some((f) => f.type === 'send' && f.chatId === 'pdf' && f.text === '/compact')
         && (await p.locator(menu).isHidden()));
+    // "New session with handover": the bot writes a note, the next message starts afresh with it (every engine)
+    await p.click(ring);
+    await h.wait(100);
+    await p.click(`${menu} [data-action=handover]`);
+    await h.wait(100);
+    check('"New session with handover" sends handover', h.sent.some((f) => f.type === 'handover' && f.chatId === 'pdf') && (await p.locator(menu).isHidden()));
     // "Clear context": the figure goes at once, before the machine's frame
     await p.click(ring);
     await h.wait(100);

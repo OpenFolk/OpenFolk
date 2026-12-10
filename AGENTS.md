@@ -35,7 +35,8 @@ read, before any code. `README.md` is for people who run OpenFolk.
 - **bot**: a configured colleague: name, picture, role, tone, model, approval level, one working folder.
 - **chat**: a bot's main chat, a further conversation with a bot, or a group chat. A chat id names it.
 - **session**: the agent runtime's conversation behind a chat; one per chat, resumed by id.
-- **engine**: the runtime a session runs on (`claude`, `codex`, `cursor`, `copilot`, `antigravity`, `opencode`, `hermes`).
+- **engine**: the runtime a session runs on (`claude`, `codex`, `cursor`, `copilot`, `antigravity`, `opencode`, `hermes`,
+  `langdock`). A Langdock model of Anthropic's runs on Claude Code (`runtimeOf`), the others on OpenCode.
 - **machine**: a computer running a backend; bots exist once, each lives on one machine and works in a folder there.
 - **backend**: `local/`, the process on a machine. **relay**: `relay/`, the server in between. **web app**:
   `webapp/`. **apps**: `desktop/`, `mobile/`.

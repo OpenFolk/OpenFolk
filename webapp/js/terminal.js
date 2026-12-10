@@ -1,8 +1,10 @@
 /* OpenFolk web app: the terminal of a bot (wish of the user, 2026-11-30), a part of the column next to the chat between
    the open changes and the bot's page (side.js): a page on the phone, a panel over the chat on a tablet, a column on wide
    screens. A command runs in the bot's folder on its machine (terminal_run, local/src/terminal.ts), one at a time per
-   bot; a cd carries over to the next. Saved commands are chips above the field, kept in the account's shared settings
-   (terminalCommands), so every device and machine has them; a tap puts one into the field, nothing runs by itself.
+   bot; a cd carries over to the next. Saved commands are chips above the field, kept per bot (wish of the user,
+   2026-12-10) in the account's shared settings (terminalCommandsByBot), so every device and machine has them; a bot
+   without a list of its own starts from the list saved for all bots before. A tap puts one into the field, nothing
+   runs by itself.
    Admins only, as the backend checks. What a bot's terminal showed stays while the page lives, not on the machine. */
 import { el, node, state, toast } from './core.js';
 import { t } from './i18n.js';
@@ -189,9 +191,14 @@ function renderTerminal() {
     renderFoot();
 }
 
+/** The commands saved for the bot of the panel; without a list of its own the one of all bots from before. */
+function savedOf(botId = state.terminalBot) {
+    return (botId && state.settings?.terminalCommandsByBot?.[botId]) || state.settings?.terminalCommands || [];
+}
+
 /** The saved commands as chips: a tap fills the field, × removes one. */
 function renderSaved() {
-    const list = state.settings?.terminalCommands || [];
+    const list = savedOf();
     el.terminalSaved.hidden = !list.length;
     el.terminalSaved.replaceChildren(...list.map((c) => {
         const chip = node('span', 'term-chip');
@@ -218,7 +225,7 @@ function renderFoot() {
     const s = state.terminalBot ? sessionOf(state.terminalBot) : null;
     const running = Boolean(s?.run);
     const cmd = el.terminalInput.value.trim();
-    const saved = (state.settings?.terminalCommands || []).includes(cmd);
+    const saved = savedOf().includes(cmd);
     el.terminalRun.hidden = running;
     el.terminalRun.disabled = !cmd;
     el.terminalStop.hidden = !running;
@@ -229,16 +236,19 @@ function renderFoot() {
 
 /** @param {string[]} list */
 function saveList(list) {
-    // at once here, the machines answer with the settings
-    state.settings = { ...state.settings, terminalCommands: list };
-    chooseShared('terminalCommands', list);
+    const botId = state.terminalBot;
+    if (!botId) return;
+    // at once here, the machines answer with the settings; only this bot's list changes
+    const byBot = { ...state.settings?.terminalCommandsByBot, [botId]: list };
+    state.settings = { ...state.settings, terminalCommandsByBot: byBot };
+    chooseShared('terminalCommandsByBot', byBot);
     renderSaved();
     renderFoot();
 }
 
 function saveCommand() {
     const cmd = el.terminalInput.value.trim();
-    const list = state.settings?.terminalCommands || [];
+    const list = savedOf();
     if (!cmd || list.includes(cmd)) return;
     if (!state.online.length) { toast(t('terminal.asleep')); return; }
     if (list.length >= SAVED_MAX) { toast(t('terminal.full', { n: SAVED_MAX })); return; }

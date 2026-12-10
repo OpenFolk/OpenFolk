@@ -32,6 +32,8 @@ async function prompt(p) {
     const s = p.sessionId;
     const all = p.prompt.map((b) => (b.type === 'text' ? b.text : `[${b.type} ${b.mimeType ?? ''}]`)).join('\n');
     if (p.prompt[0]?.type === 'text' && p.prompt[0].text.startsWith('<instructions>')) text(s, '[with instructions] ');
+    // a slash command at the start runs; the instructions of a new session must come after it
+    if (p.prompt[0]?.type === 'text' && p.prompt[0].text.startsWith('/web')) text(s, `Ran web${p.prompt.slice(1).some((b) => b.text?.startsWith('<instructions>')) ? ' [instructions after]' : ''}`);
     if (all.includes('image')) text(s, all.includes('[image image/png]') ? 'Image received' : 'no image');
     if (all.includes('model')) text(s, `Model ${model}`);
     if (all.includes('command')) {
@@ -94,6 +96,8 @@ async function request(method, params) {
             // like Copilot without a login
             if (process.env.FAKE_SESSION_WITHOUT_LOGIN) throw new Error('Authentication required');
             mcpUrl = params.mcpServers.find((m) => m.type === 'http')?.url ?? '';
+            // like Cursor: the commands come as an update, here even before the answer naming the session
+            update('s-new', { sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'web', description: 'Search the web', input: { hint: 'query' } }, { name: 'not a name' }, { name: '/plan', description: 'Plan first' }] });
             return { sessionId: 's-new', ...sessionModels() };
         case 'session/load':
             if (params.sessionId === 'gone') throw new Error('Session not found');

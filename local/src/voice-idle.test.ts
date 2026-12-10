@@ -7,6 +7,7 @@ import { removeTree } from './remove-tree.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-voice-idle-'));
 process.env.DATA_DIR = dir;
+process.env.ROUTINES_FILE ??= 'off';
 const { transcriber } = await import('./voice.ts');
 const { saveMachineSettings } = await import('./machine-settings.ts');
 

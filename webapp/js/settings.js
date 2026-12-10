@@ -1,14 +1,17 @@
 /* OpenFolk web app: settings (appearance, language, autologin per machine, entry to notifications and devices). */
+import { showSaved } from './field-saved.js';
+import { resetSettingsSearch } from './settings-search.js';
 import { BACKEND_LANGUAGE_KEY, LANGUAGE_KEY, i18n, isLanguage, locale, readSetting, resolveLanguage, setLanguage, t, writeSetting } from './i18n.js';
 import { renderKeySettings } from './shortcuts.js';
-import { BUBBLE_DEFAULT, BUBBLE_KEY, PROTOCOL_VERSION, SUPPORT_MAIL, THEME_KEY, el, md, node, sortMachines, state, storage, toast } from './core.js';
-import { clockTime, e2e, send, upper } from './e2e.js';
+import { BUBBLE_DEFAULT, BUBBLE_KEY, PROTOCOL_VERSION, SUPPORT_MAIL, THEME_KEY, deviceAccounts, el, md, node, sortMachines, state, storage, toast } from './core.js';
+import { botAccentOn } from './bot-accent.js';
+import { clockTime, e2e, modelsOf, send, upper } from './e2e.js';
 import { RELAY_VERSION_SINCE, askAutologon, machineCan, relayStatus, renderMachines } from './machines.js';
 import { makeSortable, sorting } from './sortable.js';
 import { setShowAllAccounts } from './others.js';
 import { qrSvg } from './qr-login.js';
 import { layoutPanes } from './panes.js';
-import { desktopUpdates, desktopVersion, focusFirst, iosBrowserTab, relayAddress, relayHost } from './platform.js';
+import { desktopUpdates, desktopVersion, focusFirst, iosBrowserTab, platformKind, relayAddress, relayHost } from './platform.js';
 import { loadPushSettings } from './push.js';
 import { loadAccounts } from './accounts.js';
 import { relayClaimForm } from './relay-claim.js';
@@ -38,7 +41,7 @@ const savePending = new Set();
 
 /** A backend answered with its settings: if this page asked for the change, it is saved. */
 export function settingsSaved(key) {
-    if (savePending.delete(key)) toast(t('settings.saved'));
+    if (savePending.delete(key)) showSaved();
 }
 
 /** A save was refused (the error says why): no toast for it. */
@@ -62,13 +65,32 @@ export function chooseBubble(name) {
         storage.set(BUBBLE_KEY, name);
     }
     renderBubbleChoice();
-    toast(t('settings.saved'));
+    showSaved();
 }
 
+/**
+ * Setup as a panel of the chat menu (its tab "Setup", wish of the user, 2026-12-10): the same page, only in the column
+ * next to the chat (pinned) or as a panel over it, with the chat menu's tabs on top; on the phone a page with "Back".
+ */
+export function openSettingsInSide() {
+    inSideNext = true;
+    openSettings();
+}
+
+/** Set by openSettingsInSide for the one call of openSettings that follows. */
+let inSideNext = false;
+
+/** Whether Setup is open as a panel of the chat menu. */
+export const settingsInSide = () => !el.settings.hidden && el.settings.classList.contains('in-side');
+
 export function openSettings() {
+    // from the tab bar, the palette or a link: the page of its own, also when the chat menu showed it before
+    el.settings.classList.toggle('in-side', inSideNext);
+    inSideNext = false;
     // Only an iPhone or iPad in a Safari tab needs the notes on the home screen app
     for (const note of el.settings.querySelectorAll('.ios-hint')) /** @type {HTMLElement} */ (note).hidden = !iosBrowserTab();
     renderBubbleChoice();
+    /** @type {HTMLInputElement} */ (document.getElementById('settings-bot-accent')).checked = botAccentOn();
     renderPlanMeterChoice();
     renderKeySettings();
     el.settingsTheme.value = storage.get(THEME_KEY) || 'auto';
@@ -88,6 +110,7 @@ export function openSettings() {
     loadDevices();
     loadAccounts();
     jumpedTo = null;
+    resetSettingsSearch();
     el.settings.hidden = false;
     layoutPanes();
     refreshSettingsSide();
@@ -160,16 +183,46 @@ export function watchSettingsTabs() {
 
 /** The settings, scrolled to one of their blocks (notifications, devices, accounts). */
 export function openSettingsAt(block) {
-    openSettings();
+    // Setup open in the chat menu stays there
+    if (!settingsInSide()) openSettings();
     block.scrollIntoView({ block: 'start' });
 }
 
-/** The settings of one machine, opened at one of its blocks. */
+/** The settings of one machine, opened at one of its blocks (in the settings dialog while the machine is awake). */
 function openMachineSettingsAt(host, selector) {
-    openMachines.add(host);
-    openSettings();
-    const at = el.settingsMachines.querySelector(`details.settings-machine[data-host="${CSS.escape(host)}"] ${selector}`);
-    (at || el.settingsMachines).scrollIntoView({ block: 'start' });
+    openSettingsAt(el.settingsMachines);
+    if (!state.online.includes(host) || !state.machineSettings[host]) return;
+    openMachineForm(host);
+    el.machineForm.querySelector(selector)?.scrollIntoView({ block: 'start' });
+}
+
+/** The machine whose settings the dialog shows; '' while closed. */
+let machineOpen = '';
+
+/**
+ * "Settings of this machine" in the settings dialog (wish of the user, 2026-12-10: what opens from the settings is a
+ * pop-up, on the phone a page; until then a fold inside the list of machines).
+ */
+function openMachineForm(host) {
+    machineOpen = host;
+    fillMachineForm();
+    openSettingsDialog(`${t('settings.machineMore')} · ${upper(host)}`, el.machineForm);
+}
+
+function fillMachineForm() {
+    const ms = state.machineSettings[machineOpen];
+    if (ms) el.machineForm.replaceChildren(machineForm(machineOpen, ms));
+}
+
+/** A new state of the machines: the open dialog follows; a machine gone asleep closes it, a closed one is forgotten. */
+function refreshMachineForm() {
+    if (!machineOpen) return;
+    if (el.machineForm.hidden || !state.online.includes(machineOpen) || !state.machineSettings[machineOpen]) {
+        if (!el.machineForm.hidden) closeSettingsDialog(el.machineForm);
+        machineOpen = '';
+        return;
+    }
+    fillMachineForm();
 }
 
 /** At "Pushing with git" (a clone that lacked credentials leads here). */
@@ -195,8 +248,10 @@ function loadDevices() {
 function renderRelayClaim() {
     const form = relayClaimForm(renderRelayClaim);
     el.relayClaimBox.hidden = !form;
-    el.relayClaimBox.querySelector('form')?.remove();
-    if (form) el.relayClaimBox.append(form);
+    // the form lives in the settings dialog; its button in the block opens it
+    el.relayClaimForm.replaceChildren(...(form ? [form] : []));
+    if (!form && !el.relayClaimForm.hidden) closeSettingsDialog(el.relayClaimForm);
+    el.relayClaimOpen.onclick = () => openSettingsDialog(t('relayClaim.title'), el.relayClaimForm);
     for (const [box, block] of /** @type {const} */ ([[el.relayOrderBox, relayOrderBlock(renderRelayClaim)], [el.relayLeaveBox, relayLeaveBlock(renderRelayClaim)]])) {
         box.hidden = !block;
         box.querySelector('.relay-order, .relay-leave')?.remove();
@@ -212,12 +267,6 @@ export function renderSettings() {
     const joined = (state.machineTokens || []).filter((x) => !x.account).map((x) => x.machine);
     const hosts = sortMachines(new Set([...state.online, ...(st ? Object.keys(st.hosts || {}) : []), ...joined]));
     el.machineAddRow.hidden = !state.machineTokens || !state.online.length;
-    // A click opens <details> at once but fires 'toggle' a task later; a render in between would close it again
-    for (const d of el.settingsMachines.querySelectorAll('details.settings-machine')) {
-        const host = /** @type {HTMLDetailsElement} */ (d).dataset.host ?? '';
-        if (/** @type {HTMLDetailsElement} */ (d).open) openMachines.add(host);
-        else openMachines.delete(host);
-    }
     el.settingsMachines.innerHTML = '';
     if (!hosts.length) el.settingsMachines.appendChild(node('li', 'empty-small', t('settings.noMachine')));
     // the order is a shared setting: a backend must be awake to take it
@@ -256,9 +305,16 @@ export function renderSettings() {
         li.append(label, node('span', 'settings-hint', hint));
         if (joined.includes(h)) li.appendChild(machineLogout(h));
         const ms = connected ? state.machineSettings[h] : null;
-        if (ms) li.appendChild(machineForm(h, ms));
+        if (ms) {
+            const open = node('button', 'btn small settings-machine-open', t('settings.machineMore'));
+            open.type = 'button';
+            open.dataset.host = h;
+            open.addEventListener('click', () => openMachineForm(h));
+            li.appendChild(open);
+        }
         el.settingsMachines.appendChild(li);
     }
+    refreshMachineForm();
     renderAgents(hosts);
     renderSharedSettings();
     renderRelayClaim();
@@ -291,7 +347,11 @@ function saveMachineOrder(order) {
     renderMachines();
 }
 
-/** The coding agents of every machine that is awake, first in "AI services"; the machine's name only with several. */
+/**
+ * The coding agents of every machine that is awake, first in "AI services", shown like the API keys below them (wish
+ * of the user, 2026-12-10): a row per engine switched on with its sign-in and state, "Change" opens its settings in the
+ * settings dialog, "Remove" switches it off, "Add" switches on another. The machine's name only with several.
+ */
 function renderAgents(hosts) {
     const awake = hosts.filter((h) => state.online.includes(h) && state.machineSettings[h]);
     el.settingsAgents.replaceChildren();
@@ -300,9 +360,125 @@ function renderAgents(hosts) {
         const box = node('div', 'settings-agents-machine');
         box.dataset.host = h;
         if (awake.length > 1) box.appendChild(node('strong', 'settings-agents-name', upper(h)));
-        providersForm(h, state.machineSettings[h], box);
+        agentsList(h, state.machineSettings[h], box);
         el.settingsAgents.appendChild(box);
     }
+    refreshEngineForm();
+}
+
+/** Backends before the choice report neither `disabledEngines` nor `engineKeys`: then Claude alone, nothing to add or remove. */
+const engineChoice = (ms) => Array.isArray(ms.settings.disabledEngines) && Boolean(ms.engineKeys);
+
+/** The engines switched on on a machine, in the order of the settings. */
+const enginesOn = (ms) => (engineChoice(ms) ? ENGINES.filter((e) => !ms.settings.disabledEngines.includes(e)) : ['claude']);
+
+/** The second line of an engine's row: how it signs in, and whether it is ready. */
+function engineLine(host, ms, engine) {
+    const s = ms.settings;
+    const status = ((state.setupPerMachine[host] || {}).engines || {})[engine];
+    const ready = t(status === 'ready' ? 'settings.engineReady' : status === 'sign_in' ? 'settings.engineSignIn'
+        : status === 'missing' ? 'settings.engineMissing' : 'settings.engineChecking');
+    if (engine === 'opencode') return `${t('ai.engineFree')} · ${ready}`;
+    if (engine === 'hermes') return `${t('ai.engineOwnSetup')} · ${ready}`;
+    const claude = engine === 'claude';
+    const stored = engine === 'langdock' ? Boolean(ms.engineKeys?.langdock) : claude ? ms.anthropicKey : Boolean(ms.engineKeys?.[engine]);
+    const auth = engine === 'langdock' ? 'apikey' : (claude ? s.claudeAuth : (s.engineAuth || {})[engine]) || 'subscription';
+    const how = t(auth === 'both' ? 'ai.authBoth' : auth === 'apikey' ? 'ai.authKey' : 'ai.authSubscription');
+    return auth !== 'subscription' && !stored ? `${how} · ${t('ai.keyMissing')}` : `${how} · ${ready}`;
+}
+
+/** One machine's engines as a list with "Change" and "Remove" per row, "Add" below it. */
+function agentsList(host, ms, box) {
+    const choice = engineChoice(ms);
+    const on = enginesOn(ms);
+    const list = node('ul', 'device-list settings-agents-list');
+    if (!on.length) list.appendChild(node('li', 'empty-small', t('settings.providersNone')));
+    for (const engine of on) {
+        const li = node('li');
+        li.dataset.engine = engine;
+        const text = node('div', 'd-text');
+        text.append(node('strong', '', ENGINE_NAMES[engine]), node('span', '', engineLine(host, ms, engine)));
+        const actions = node('div', 'account-actions');
+        const change = node('button', 'btn small settings-engine-change', t('ai.change'));
+        change.type = 'button';
+        change.addEventListener('click', () => openEngineForm(host, engine));
+        actions.appendChild(change);
+        if (choice) {
+            const remove = node('button', 'btn small danger settings-engine-remove', t('ai.remove'));
+            remove.type = 'button';
+            remove.addEventListener('click', () => sendMachine(host, { disabledEngines: [...ms.settings.disabledEngines, engine] }));
+            actions.appendChild(remove);
+        }
+        li.append(text, actions);
+        list.appendChild(li);
+    }
+    box.appendChild(list);
+    if (choice && on.length < ENGINES.length) {
+        const row = node('div', 'actions left');
+        const add = node('button', 'btn settings-engine-add', t('ai.add'));
+        add.type = 'button';
+        add.addEventListener('click', () => openEngineForm(host, ''));
+        row.appendChild(add);
+        box.appendChild(row);
+    }
+}
+
+/** The engine whose settings the dialog shows ('' = the choice of one to add), on which machine; null while closed. */
+let engineOpen = /** @type {{ host: string, engine: string } | null} */ (null);
+
+/** Opens the settings dialog for one engine of a machine, or with an empty `engine` the choice of one to switch on. */
+function openEngineForm(host, engine) {
+    engineOpen = { host, engine };
+    fillEngineForm();
+    const several = Object.keys(state.machineSettings).filter((h) => state.online.includes(h)).length > 1;
+    const name = engine ? ENGINE_NAMES[engine] : t('ai.agentAdd');
+    openSettingsDialog(several ? `${name} · ${upper(host)}` : name, el.engineForm);
+}
+
+/** A new state of the machines: the open dialog follows; closed (its content hidden again), it is forgotten. */
+function refreshEngineForm() {
+    if (!engineOpen) return;
+    if (el.engineForm.hidden || !state.machineSettings[engineOpen.host] || !state.online.includes(engineOpen.host)) {
+        if (!el.engineForm.hidden) closeSettingsDialog(el.engineForm);
+        engineOpen = null;
+        return;
+    }
+    fillEngineForm();
+}
+
+function fillEngineForm() {
+    if (!engineOpen) return;
+    const { host, engine } = engineOpen;
+    const ms = state.machineSettings[host];
+    if (!ms) return;
+    if (engine) {
+        el.engineForm.replaceChildren(enginePart(host, ms, engine));
+        return;
+    }
+    // the choice of an engine to switch on: the ones off, then its settings in the same dialog
+    const off = ENGINES.filter((e) => !enginesOn(ms).includes(e));
+    const label = node('label', '');
+    const select = /** @type {HTMLSelectElement} */ (node('select', 'settings-engine-pick'));
+    for (const e of off) {
+        const o = /** @type {HTMLOptionElement} */ (node('option', '', ENGINE_NAMES[e]));
+        o.value = e;
+        select.appendChild(o);
+    }
+    label.append(node('span', '', t('ai.agent')), select);
+    const actions = node('div', 'actions left');
+    const add = node('button', 'primary settings-engine-confirm', t('ai.add'));
+    add.type = 'button';
+    add.disabled = !off.length;
+    add.addEventListener('click', () => {
+        const e = select.value;
+        if (!e) return;
+        sendMachine(host, { disabledEngines: ms.settings.disabledEngines.filter((x) => x !== e) });
+        engineOpen = { host, engine: e };
+        el.settingsDialogTitle.textContent = ENGINE_NAMES[e];
+        fillEngineForm();
+    });
+    actions.appendChild(add);
+    el.engineForm.replaceChildren(label, actions);
 }
 
 /**
@@ -435,52 +611,152 @@ function renderPrivacy() {
 }
 
 const RELEASES_URL = 'https://github.com/OpenFolk/OpenFolk/releases';
+/** The author's profile on GitHub, linked under the call to join in */
+const AUTHOR_URL = 'https://github.com/marco-berlin';
+const REPO_URL = 'https://github.com/OpenFolk/OpenFolk';
+const COMMUNITY_URL = 'https://www.skool.com/experten-1561';
+const SITE_URL = 'https://openfolk.app';
+/** The last version whose notes this device has shown after an update (showNotesAfterUpdate). */
+const NOTES_SEEN_KEY = 'openfolk-notes-seen';
 
-/** The notes of this version from the CHANGELOG in the app's language where there are any, the older ones folded below it. */
+/** @typedef {{ version: string, date: string, notes: string, notesDe?: string, highlights?: { title: string, text: string }[], highlightsDe?: { title: string, text: string }[] }} Release */
+
+/** A link that opens outside the app (the desktop app hands it to the system's browser). */
+function outLink(cls, text, href) {
+    const a = /** @type {HTMLAnchorElement} */ (node('a', cls, text));
+    a.href = href;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    return a;
+}
+
+/**
+ * The end of the notes: the community, recommending OpenFolk, a star on GitHub and the author (wish of the user, 2026-12-10).
+ * "Recommend" shares the site where the system can, otherwise it copies the link.
+ */
+function releaseNotesCta() {
+    const box = node('div', 'release-cta');
+    box.append(node('p', 'release-cta-title', t('about.ctaTitle')), node('p', 'release-cta-text', t('about.ctaText')));
+    const row = node('div', 'release-cta-actions');
+    const share = /** @type {HTMLButtonElement} */ (node('button', 'btn release-cta-share', t('about.ctaShare')));
+    share.type = 'button';
+    share.addEventListener('click', async () => {
+        const data = { title: 'OpenFolk', text: t('about.ctaShareText'), url: SITE_URL };
+        if (typeof navigator.share === 'function') {
+            try { await navigator.share(data); return; } catch (e) { if (/** @type {Error} */ (e)?.name === 'AbortError') return; }
+        }
+        try {
+            await navigator.clipboard.writeText(`${data.text} ${data.url}`);
+            toast(t('about.ctaCopied'));
+        } catch {
+            toast(SITE_URL, 5000);
+        }
+    });
+    row.append(outLink('primary release-cta-community', t('about.ctaCommunity'), COMMUNITY_URL), share, outLink('btn release-cta-star', t('about.ctaStar'), REPO_URL));
+    box.append(row);
+    // Who makes it, under the buttons (wish of the user, 2026-12-10: his public name)
+    const author = node('p', 'release-cta-author');
+    const [before, after = ''] = t('about.ctaAuthor').split('{name}');
+    author.append(before, outLink('', 'Marco Berlin', AUTHOR_URL), after);
+    box.append(author);
+    return box;
+}
+
+/**
+ * The notes of a version: large on top with its date, its highlights as cards, the full notes from the CHANGELOG folded
+ * below them (or open without highlights), the link to all versions. The title holds an unobtrusive list of the
+ * versions: another one replaces the whole content (wish of the user, 2026-12-10). The call to join in stays at the
+ * bottom of the pop-up, whichever version is shown.
+ */
 export function openReleaseNotes() {
     const box = el.releaseNotes;
     const current = RELEASES.find((r) => r.version === VERSION);
-    const older = RELEASES.filter((r) => r !== current);
     /** @param {string} date */
     const day = (date) => new Date(`${date}T12:00:00Z`).toLocaleDateString(locale());
-    // German from docs/CHANGELOG.de.md; a version without it shows the English notes, and the page says so once
+    // German from docs/CHANGELOG.de.md; a version without it shows the English notes, and the page says so
     const german = locale().startsWith('de');
-    /** @param {{ version: string, date: string, notes: string, notesDe?: string }} r */
+    /** @param {Release} r */
     const textOf = (r) => (german && r.notesDe) || r.notes;
-    /** @param {{ version: string, date: string, notes: string, notesDe?: string }} r @param {HTMLElement} into */
-    const notes = (r, into) => {
-        const text = node('div', 'release-notes-text');
-        text.innerHTML = md(textOf(r));
-        into.append(text);
-    };
-    const parts = [];
-    if (german && RELEASES.some((r) => !r.notesDe) && t('about.notesLanguage')) parts.push(node('p', 'hint', t('about.notesLanguage')));
-    if (current) {
-        if (current.date) parts.push(node('p', 'hint', t('about.released', { date: day(current.date) })));
-        const now = node('div', 'release-notes-current');
-        notes(current, now);
-        parts.push(now);
-    } else {
-        parts.push(node('p', 'hint', t('about.noNotes')));
-    }
-    if (older.length) {
-        parts.push(node('h4', '', t('about.older')));
-        for (const r of older) {
-            const fold = node('details', 'release-notes-older');
-            fold.append(node('summary', '', r.date ? `${r.version} · ${day(r.date)}` : r.version));
-            notes(r, fold);
-            parts.push(fold);
+    /** @param {Release} r */
+    const highlightsOf = (r) => (german && r.highlightsDe) || r.highlights || [];
+    const content = node('div', 'release-notes-content');
+    const cta = releaseNotesCta();
+    /** @param {Release | undefined} r  undefined: this version, which has no notes (a build between releases) */
+    const render = (r) => {
+        const parts = [];
+        const head = node('div', 'release-hero');
+        head.append(node('span', 'release-hero-version', r ? r.version : VERSION));
+        if (r?.date) head.append(node('span', 'release-hero-date', t('about.released', { date: day(r.date) })));
+        parts.push(head);
+        if (!r) parts.push(node('p', 'hint', t('about.noNotes')));
+        else {
+            if (german && !r.notesDe && t('about.notesLanguage')) parts.push(node('p', 'hint', t('about.notesLanguage')));
+            const now = node('div', 'release-notes-current');
+            const text = node('div', 'release-notes-text');
+            text.innerHTML = md(textOf(r));
+            now.append(text);
+            const highlights = highlightsOf(r);
+            if (highlights.length) {
+                const cards = node('div', 'release-highlights');
+                for (const h of highlights) {
+                    const card = node('div', 'release-highlight');
+                    const body = node('p', 'release-highlight-text');
+                    body.innerHTML = md(h.text);
+                    card.append(node('p', 'release-highlight-title', h.title), body);
+                    cards.append(card);
+                }
+                parts.push(cards);
+                // The full notes, for whoever wants every change
+                const all = node('details', 'release-notes-details');
+                all.append(node('summary', '', t('about.allChanges')), now);
+                parts.push(all);
+            } else parts.push(now);
         }
-    }
-    const all = node('a', 'release-notes-all', t('about.allReleases'));
-    all.href = RELEASES_URL;
-    all.target = '_blank';
-    all.rel = 'noopener noreferrer';
-    const footer = node('p', '');
-    footer.append(all);
-    parts.push(footer);
-    box.replaceChildren(...parts);
+        const footer = node('p', '');
+        footer.append(outLink('release-notes-all', t('about.allReleases'), RELEASES_URL));
+        parts.push(footer);
+        content.replaceChildren(...parts);
+    };
+    box.replaceChildren(content, cta);
+    render(current);
     openSettingsDialog(t('about.notesTitle', { version: VERSION }), box);
+    // The title: "New in OpenFolk" and the versions to choose from, this one chosen
+    const pick = /** @type {HTMLSelectElement} */ (node('select', 'release-pick'));
+    pick.setAttribute('aria-label', t('about.pickVersion'));
+    for (const v of [...(current ? [] : [VERSION]), ...RELEASES.map((r) => r.version)]) pick.append(new Option(v, v));
+    pick.value = VERSION;
+    pick.addEventListener('change', () => {
+        render(RELEASES.find((r) => r.version === pick.value));
+        el.settingsDialogBody.closest('.dialog')?.scrollTo({ top: 0 });
+    });
+    el.settingsDialogTitle.replaceChildren(`${t('about.notesTitleShort')} `, pick);
+}
+
+/** "1.10.0" after "1.9.2": compares the numbers, not the text. */
+function newer(a, b) {
+    const pa = a.split('.').map(Number);
+    const pb = b.split('.').map(Number);
+    for (let i = 0; i < 3; i++) if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0);
+    return false;
+}
+
+let notesChecked = false;
+
+/**
+ * The desktop app's first start after an update shows the notes of the new version by themselves, once per version
+ * (wish of the user, 2026-12-10). A new installation shows nothing (it remembers its version); a device that was
+ * signed in before this check existed counts as updated. Called once the app has its bots.
+ */
+export function showNotesAfterUpdate() {
+    if (notesChecked || platformKind !== 'desktop') return;
+    notesChecked = true;
+    const seen = storage.get(NOTES_SEEN_KEY);
+    storage.set(NOTES_SEEN_KEY, VERSION);
+    const updated = seen ? newer(VERSION, seen) : deviceAccounts().length > 0;
+    if (!updated || !RELEASES.some((r) => r.version === VERSION)) return;
+    // Not over a dialog or a page the user has already opened
+    if (!el.settingsDialog.hidden) return;
+    openReleaseNotes();
 }
 
 // ---------------------------------------------------------------- Machines joined by invitation
@@ -554,8 +830,6 @@ export function machineJoinError(message) {
 
 // ---------------------------------------------------------------- Settings of one machine
 
-/** Machines whose settings are unfolded, so a new state from the backend does not fold them again. */
-const openMachines = new Set();
 
 /** @param {{ anthropicKey?: string, gitPushToken?: string, engineKeys?: Record<string, string> }} [secrets] */
 function sendMachine(host, settings, secrets = {}) {
@@ -660,8 +934,8 @@ export function keyField(box, textKey, stored, onSave, disabled = false) {
 }
 
 /** The engines in the order of the settings, with ENGINE_NAMES of shared/protocol.ts. */
-const ENGINES = ['claude', 'codex', 'cursor', 'copilot', 'antigravity', 'opencode', 'hermes'];
-const ENGINE_NAMES = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor', copilot: 'Copilot', antigravity: 'Antigravity', opencode: 'OpenCode', hermes: 'Hermes' };
+const ENGINES = ['claude', 'codex', 'cursor', 'copilot', 'antigravity', 'opencode', 'hermes', 'langdock'];
+const ENGINE_NAMES = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor', copilot: 'Copilot', antigravity: 'Antigravity', opencode: 'OpenCode', hermes: 'Hermes', langdock: 'Langdock' };
 /** How to sign in to the subscription on the machine itself. */
 const SIGN_IN_COMMANDS = {
     claude: 'claude', codex: 'codex login', cursor: 'agent login', copilot: 'npx copilot login', antigravity: 'npm run acp-login -w local -- antigravity',
@@ -695,111 +969,194 @@ function fallbackRules(host, ms) {
 }
 
 /**
- * The AI providers of one machine: which engines run there and, per engine, subscription or key; the key field only
- * for the key. Backends before the choice report neither `disabledEngines` nor `engineKeys`: then Claude alone.
+ * The settings of one engine of a machine, in the settings dialog: subscription or key, the key field only for the
+ * key, how to sign in where it is missing.
  */
-function providersForm(host, ms, details) {
+function enginePart(host, ms, engine) {
     const s = ms.settings;
-    const choice = Array.isArray(s.disabledEngines) && Boolean(ms.engineKeys);
-    const off = choice ? s.disabledEngines : [];
     const statuses = (state.setupPerMachine[host] || {}).engines || {};
-    if (choice && off.length === ENGINES.length) details.appendChild(node('p', 'hint', t('settings.providersNone')));
-    for (const engine of choice ? ENGINES : ['claude']) {
-        const on = !off.includes(engine);
-        if (choice) {
-            const label = node('label', 'check settings-engine-switch');
-            const box = /** @type {HTMLInputElement} */ (node('input'));
-            box.type = 'checkbox';
-            box.checked = on;
-            box.dataset.engine = engine;
-            box.addEventListener('change', () => sendMachine(host, { disabledEngines: box.checked ? off.filter((e) => e !== engine) : [...off, engine] }));
-            label.append(box, node('strong', '', ENGINE_NAMES[engine]));
-            details.appendChild(label);
-        } else {
-            details.appendChild(node('strong', '', ENGINE_NAMES[engine]));
-        }
-        if (!on) continue;
-        const part = node('div', 'settings-engine');
-        part.dataset.engine = engine;
-        const status = statuses[engine];
-        part.appendChild(node('span', 'settings-hint', t(status === 'ready' ? 'settings.engineReady' : status === 'sign_in' ? 'settings.engineSignIn'
-            : status === 'missing' ? 'settings.engineMissing' : 'settings.engineChecking')));
-        if (engine === 'opencode') {
-            part.appendChild(node('p', 'hint', t('settings.opencodeTraining')));
-            details.appendChild(part);
-            continue;
-        }
-        if (engine === 'hermes') {
-            // No subscription or key of OpenFolk's: Hermes brings its own setup (acp.ts)
-            part.appendChild(node('p', 'hint', t('settings.hermesHint')));
-            if (status === 'missing' || status === 'sign_in') {
-                const how = node('p', 'hint', `${t(status === 'missing' ? 'settings.hermesInstall' : 'settings.hermesSetup')} `);
-                if (status === 'missing') how.append(node('code', '', HERMES_INSTALL), ' ');
-                how.appendChild(node('code', '', 'hermes setup'));
-                part.appendChild(how);
-            }
-            details.appendChild(part);
-            continue;
-        }
-        const claude = engine === 'claude';
-        const stored = claude ? ms.anthropicKey : Boolean(ms.engineKeys && ms.engineKeys[engine]);
-        const auth = (claude ? s.claudeAuth : (s.engineAuth || {})[engine]) || 'subscription';
-        const wanted = `${host}:${engine}`;
-        const mode = keyWanted.get(wanted) || auth;
-        /** The sign-in as a settings patch. */
-        const authPatch = (v) => (claude ? { claudeAuth: v } : { engineAuth: { ...s.engineAuth, [engine]: v } });
-        /** A key as the frame wants it ('' removes). */
-        const keyPatch = (v) => (claude ? { anthropicKey: v } : { engineKeys: { [engine]: v } });
-        const modes = [['subscription', `settings.authSubscription.${engine}`], ['apikey', `settings.authKey.${engine}`]];
-        // Subscription and key by rules: Claude only, from backends that know the rules
-        if (claude && typeof s.claudeKeyBudgetUsd === 'number') modes.push(['both', 'settings.authBoth']);
-        part.appendChild(selectField('settings.engineAuth', mode, modes, (v) => {
-            if (v !== 'subscription' && !stored) {
-                // The backend switches to a key only once one is stored: first the field, then both at once
-                keyWanted.set(wanted, v);
-                renderSettings();
-                return;
-            }
-            keyWanted.delete(wanted);
-            if (v === auth) renderSettings();
-            else sendMachine(host, authPatch(v));
-        }));
-        if (mode !== 'subscription') {
-            const key = node('div', 'settings-key');
-            keyField(key, `settings.engineKey.${engine}`, stored, (v) => {
-                keyWanted.delete(wanted);
-                // A key on its way switches over; without a key the machine goes back to the subscription
-                sendMachine(host, authPatch(v ? mode : 'subscription'), keyPatch(v));
-            });
-            part.append(key);
-            if (claude && auth === 'both') part.appendChild(fallbackRules(host, ms));
-        } else if (status === 'sign_in' || status === 'missing') {
-            const how = node('p', 'hint', t('settings.engineHow') + ' ');
-            how.appendChild(node('code', '', SIGN_IN_COMMANDS[engine]));
+    const part = node('div', 'settings-engine');
+    part.dataset.engine = engine;
+    const status = statuses[engine];
+    part.appendChild(node('span', 'settings-hint', t(status === 'ready' ? 'settings.engineReady' : status === 'sign_in' ? 'settings.engineSignIn'
+        : status === 'missing' ? 'settings.engineMissing' : 'settings.engineChecking')));
+    if (engine === 'opencode') {
+        part.appendChild(node('p', 'hint explain', t('settings.opencodeTraining')));
+        return part;
+    }
+    if (engine === 'langdock') {
+        // Langdock runs on its API key only: no subscription to choose, the key field always (langdock.ts)
+        const stored = Boolean(ms.engineKeys && ms.engineKeys.langdock);
+        part.appendChild(node('p', 'hint explain', t('settings.langdockHint')));
+        const key = node('div', 'settings-key');
+        keyField(key, 'settings.engineKey.langdock', stored, (v) => sendMachine(host, { engineAuth: { ...s.engineAuth, langdock: v ? 'apikey' : undefined } }, { engineKeys: { langdock: v } }));
+        part.appendChild(key);
+        return part;
+    }
+    if (engine === 'hermes') {
+        // No subscription or key of OpenFolk's: Hermes brings its own setup (acp.ts)
+        part.appendChild(node('p', 'hint explain', t('settings.hermesHint')));
+        if (status === 'missing' || status === 'sign_in') {
+            const how = node('p', 'hint', `${t(status === 'missing' ? 'settings.hermesInstall' : 'settings.hermesSetup')} `);
+            if (status === 'missing') how.append(node('code', '', HERMES_INSTALL), ' ');
+            how.appendChild(node('code', '', 'hermes setup'));
             part.appendChild(how);
         }
-        details.appendChild(part);
+        return part;
     }
+    const claude = engine === 'claude';
+    const stored = claude ? ms.anthropicKey : Boolean(ms.engineKeys && ms.engineKeys[engine]);
+    const auth = (claude ? s.claudeAuth : (s.engineAuth || {})[engine]) || 'subscription';
+    const wanted = `${host}:${engine}`;
+    const mode = keyWanted.get(wanted) || auth;
+    /** The sign-in as a settings patch. */
+    const authPatch = (v) => (claude ? { claudeAuth: v } : { engineAuth: { ...s.engineAuth, [engine]: v } });
+    /** A key as the frame wants it ('' removes). */
+    const keyPatch = (v) => (claude ? { anthropicKey: v } : { engineKeys: { [engine]: v } });
+    const modes = [['subscription', `settings.authSubscription.${engine}`], ['apikey', `settings.authKey.${engine}`]];
+    // Subscription and key by rules: Claude only, from backends that know the rules
+    if (claude && typeof s.claudeKeyBudgetUsd === 'number') modes.push(['both', 'settings.authBoth']);
+    part.appendChild(selectField('settings.engineAuth', mode, modes, (v) => {
+        if (v !== 'subscription' && !stored) {
+            // The backend switches to a key only once one is stored: first the field, then both at once
+            keyWanted.set(wanted, v);
+            renderSettings();
+            return;
+        }
+        keyWanted.delete(wanted);
+        if (v === auth) renderSettings();
+        else sendMachine(host, authPatch(v));
+    }));
+    if (mode !== 'subscription') {
+        const key = node('div', 'settings-key');
+        keyField(key, `settings.engineKey.${engine}`, stored, (v) => {
+            keyWanted.delete(wanted);
+            // A key on its way switches over; without a key the machine goes back to the subscription
+            sendMachine(host, authPatch(v ? mode : 'subscription'), keyPatch(v));
+        });
+        part.append(key);
+        if (claude && auth === 'both') part.appendChild(fallbackRules(host, ms));
+    } else if (status === 'sign_in' || status === 'missing') {
+        const how = node('p', 'hint', t('settings.engineHow') + ' ');
+        how.appendChild(node('code', '', SIGN_IN_COMMANDS[engine]));
+        part.appendChild(how);
+    }
+    const choice = defaultModelField(host, ms, engine);
+    if (choice) part.appendChild(choice);
+    return part;
+}
+
+/**
+ * The engine's default model and thinking effort on the machine (Claude, Codex): written into the engine's own settings,
+ * so the chats on "default" and a terminal session there start on them (decided by the user, 2026-12-10). Claude offers
+ * only its names without a version (opus, sonnet …), which follow the newest model after an update; without a model
+ * in its settings the field shows the one Claude Code runs. Codex has no such names: "As Codex" is its own default.
+ * Null for other engines, for backends before it, and while the machine has no models of the engine yet.
+ */
+function defaultModelField(host, ms, engine) {
+    if ((engine !== 'claude' && engine !== 'codex') || !ms.engineDefaults) return null;
+    const models = modelsOf(host);
+    const list = models.filter((m) => (engine === 'claude' ? !m.value.includes(':') && m.value !== 'default' && !ENGINE_NAMES[m.value] : m.value.startsWith('codex:')));
+    if (!list.length) return null;
+    const own = models.find((m) => m.value === (engine === 'claude' ? 'default' : 'codex'));
+    const value = (m) => (engine === 'codex' ? m.value.slice('codex:'.length) : m.value);
+    const options = list.map((m) => [value(m), m.displayName.replace(/ \(Codex\)$/, '')]);
+    let current = ms.engineDefaults[engine] || '';
+    if (engine === 'claude' && !current) {
+        // nothing in the settings: the name Claude Code's own default runs on (wish of the user, 2026-12-10)
+        current = list.find((m) => own && m.resolvedModel === own.resolvedModel)?.value || '';
+        if (!current) options.unshift(['', t('settings.defaultModelOwn.claude')]);
+    }
+    if (engine === 'codex') {
+        const now = !current && own ? list.find((m) => m.value === own.resolvedModel) : null;
+        options.unshift(['', now ? t('settings.defaultModelOwnNow.codex', { model: now.displayName.replace(/ \(Codex\)$/, '') }) : t('settings.defaultModelOwn.codex')]);
+    }
+    if (current && !options.some(([v]) => v === current)) options.push([current, current]);
+    const select = selectOf(options, current);
+    select.addEventListener('change', () => send({ type: 'engine_default_model', engine, model: select.value }, host));
+    const label = node('label', 'settings-default-model');
+    label.append(node('span', '', t('settings.defaultModel')), select);
+    const box = node('div', 'settings-default-model-box');
+    box.append(label, node('p', 'hint explain', t(`settings.defaultModelHint.${engine}`)));
+    const effort = defaultEffortField(host, ms, engine, models, engine === 'claude' ? current || 'default' : 'codex');
+    if (effort) box.append(effort);
+    return box;
+}
+
+/**
+ * The default thinking effort beside it: the levels of the default model, the one it runs at without a setting chosen
+ * (wishes of the user, 2026-12-10).
+ * @param {string} host @param {any} ms @param {'claude' | 'codex'} engine @param {any[]} models @param {string} model the default model's entry
+ */
+function defaultEffortField(host, ms, engine, models, model) {
+    if (!ms.engineEfforts) return null;
+    const entry = models.find((m) => m.value === model) || models.find((m) => m.value === (engine === 'claude' ? 'default' : 'codex'));
+    const levels = (entry && entry.efforts) || [];
+    if (!levels.length) return null;
+    let current = ms.engineEfforts[engine] || '';
+    const level = (l) => t(`model.effortLevel.${l}`);
+    // nothing set: the level the engine runs at is shown chosen, no "As Claude Code" entry (wish of the user,
+    // 2026-12-10); only when the machine does not know that level the entry stays
+    if (!current && entry.effortOwn && levels.includes(entry.effortOwn)) current = entry.effortOwn;
+    const options = levels.map((l) => [l, level(l)]);
+    if (!current) options.unshift(['', t(`settings.defaultModelOwn.${engine}`)]);
+    if (current && !levels.includes(current)) options.push([current, level(current)]);
+    const select = selectOf(options, current);
+    select.addEventListener('change', () => send({ type: 'engine_default_effort', engine, effort: select.value }, host));
+    const label = node('label', 'settings-default-effort');
+    label.append(node('span', '', t('settings.defaultEffort')), select);
+    const box = node('div', 'settings-default-effort-box');
+    box.append(label, node('p', 'hint explain', t(`settings.defaultEffortHint.${engine}`)));
+    return box;
+}
+
+/** A select of [value, text] pairs with one chosen. @param {[string, string][]} options @param {string} value */
+function selectOf(options, value) {
+    const select = /** @type {HTMLSelectElement} */ (node('select'));
+    for (const [v, text] of options) {
+        const o = /** @type {HTMLOptionElement} */ (node('option', '', text));
+        o.value = v;
+        select.appendChild(o);
+    }
+    select.value = value;
+    return select;
+}
+
+/**
+ * A heading with its explanation as a tooltip (the "i" of tooltip.js, wish of the user, 2026-12-10).
+ * @param {string} tag @param {string} textKey @param {string} tipKey
+ */
+function tipHead(tag, textKey, tipKey) {
+    const h = node(tag, '', t(textKey));
+    h.dataset.tip = t(tipKey);
+    return h;
+}
+
+/** A field made by the helpers above with an explanation on its label's words. @param {HTMLElement} field @param {string} tipKey */
+function withTip(field, tipKey) {
+    const words = /** @type {HTMLElement | null} */ (field.querySelector(':scope > span'));
+    if (words) words.dataset.tip = t(tipKey);
+    return field;
 }
 
 /** Shutting down, handing chats over, the git token and voice messages of one machine; its coding agents are on top (renderAgents). */
 function machineForm(host, ms) {
     const s = ms.settings;
     const set = (patch) => sendMachine(host, patch);
-    const details = /** @type {HTMLDetailsElement} */ (node('details', 'settings-machine'));
+    const details = node('div', 'settings-machine');
     details.dataset.host = host;
-    details.open = openMachines.has(host);
-    details.addEventListener('toggle', () => { if (details.open) openMachines.add(host); else openMachines.delete(host); });
-    details.appendChild(node('summary', '', t('settings.machineMore')));
 
     // Older backends do not know the folder for bots. The allowed folders are only shown: they change at the machine
     // itself (the desktop app's tray, ALLOWED_ROOTS), the default folder for new bots is one inside them (#62).
     if ('botFolder' in s) {
-        details.appendChild(node('h4', '', t('settings.botFolder')));
+        details.appendChild(tipHead('h4', 'settings.botFolder', 'settings.botFolderTip'));
         if (ms.roots?.length) {
             const roots = node('div', 'settings-roots');
-            roots.append(node('span', '', t('settings.allowedFolders')), ...ms.roots.map((r) => node('code', '', r)));
-            details.append(roots, node('p', 'hint', t('settings.allowedFoldersHow')));
+            const words = node('span', '', t('settings.allowedFolders'));
+            // how they change, as its tooltip (wish of the user, 2026-12-10: no hint text in the machine's settings)
+            words.dataset.tip = t('settings.allowedFoldersHow');
+            roots.append(words, ...ms.roots.map((r) => node('code', '', r)));
+            details.appendChild(roots);
         }
         const folderField = textField('settings.botFolderField', s.botFolder, (v) => set({ botFolder: v }));
         /** @type {HTMLInputElement} */ (folderField.querySelector('input')).placeholder = ms.roots?.[0] || '';
@@ -814,7 +1171,7 @@ function machineForm(host, ms) {
 
     // The knowledge of all bots as Markdown in a repo of the user's (knowledge.ts allKnowledgeFolder); older backends lack it
     if ('knowledgeFolder' in s) {
-        details.append(node('h4', '', t('settings.knowledgeFolder')), node('p', 'hint', t('settings.knowledgeFolderHint')));
+        details.append(node('h4', '', t('settings.knowledgeFolder')), node('p', 'hint explain', t('settings.knowledgeFolderHint')));
         const field = textField('settings.knowledgeFolderField', s.knowledgeFolder, (v) => set({ knowledgeFolder: v }));
         /** @type {HTMLInputElement} */ (field.querySelector('input')).placeholder = t('settings.knowledgeFolderNone');
         const choose = node('button', 'btn small', t('settings.botFolderChoose'));
@@ -826,14 +1183,14 @@ function machineForm(host, ms) {
         details.appendChild(row);
     }
 
-    details.appendChild(node('h4', '', t('settings.shutdown')));
+    details.appendChild(tipHead('h4', 'settings.shutdown', 'settings.shutdownTip'));
     const noShutdown = !ms.offers.shutdown;
     details.appendChild(checkField('settings.shutdownAllowed', s.shutdown && !noShutdown, (v) => set({ shutdown: v }), noShutdown));
-    if (noShutdown) details.appendChild(node('p', 'hint', t('settings.shutdownUnavailable')));
+    if (noShutdown) details.appendChild(node('p', 'hint explain', t('settings.shutdownUnavailable')));
     const off = noShutdown || !s.shutdown;
     details.appendChild(numberField('settings.shutdownDelay', s.shutdownDelaySeconds, 3600, (v) => set({ shutdownDelaySeconds: v }), off));
-    details.appendChild(selectField('settings.afterWake', s.afterWake, [['ifIdle', 'settings.afterWakeIfIdle'], ['always', 'settings.afterWakeAlways'], ['never', 'settings.afterWakeNever']],
-        (v) => set({ afterWake: v }), off));
+    details.appendChild(withTip(selectField('settings.afterWake', s.afterWake, [['ifIdle', 'settings.afterWakeIfIdle'], ['always', 'settings.afterWakeAlways'], ['never', 'settings.afterWakeNever']],
+        (v) => set({ afterWake: v }), off), 'settings.afterWakeTip'));
     const afterOff = off || s.afterWake === 'never';
     details.appendChild(numberField('settings.afterWakeSeconds', s.afterWakeSeconds, 3600, (v) => set({ afterWakeSeconds: v }), afterOff));
     details.appendChild(numberField('settings.afterWakeWait', s.afterWakeWaitMinutes, 1440, (v) => set({ afterWakeWaitMinutes: v }), afterOff));
@@ -841,19 +1198,19 @@ function machineForm(host, ms) {
 
     // Older backends do not know the switch; their sessions get the connectors anyway
     if ('claudeAiConnectors' in s) {
-        details.appendChild(node('h4', '', t('settings.connectors')));
+        details.appendChild(tipHead('h4', 'settings.connectors', 'settings.connectorsTip'));
         details.appendChild(checkField('settings.claudeAiConnectors', s.claudeAiConnectors, (v) => set({ claudeAiConnectors: v })));
     }
     // The bots' browser (tab "Browser"): only where the backend knows it; locked without a browser on the machine
     if ('botBrowser' in s) {
         details.appendChild(node('h4', '', t('browser.title')));
         details.appendChild(checkField('settings.botBrowser', s.botBrowser && ms.offers.browser !== false, (v) => set({ botBrowser: v }), ms.offers.browser === false));
-        details.appendChild(node('p', 'hint', t(ms.offers.browser === false ? 'browser.noneHere' : 'settings.botBrowserHint')));
+        details.appendChild(node('p', ms.offers.browser === false ? 'hint' : 'hint explain', t(ms.offers.browser === false ? 'browser.noneHere' : 'settings.botBrowserHint')));
         // Playwright and Chrome DevTools for every engine, set up like the voice messages (wish of the user, 2026-12-06)
         if (ms.browserAutomation && ms.offers.browser !== false) details.appendChild(automationSetupRow(host, ms.browserAutomation, Boolean(s.botBrowser)));
     }
 
-    details.appendChild(node('h4', '', t('settings.handover')));
+    details.appendChild(tipHead('h4', 'settings.handover', 'settings.handoverTip'));
     details.appendChild(checkField('settings.handoverIde', s.handoverIde && ms.offers.ide, (v) => set({ handoverIde: v }), !ms.offers.ide));
     // Which IDE: a choice among the ones the backend knows; older backends do not know it. An own command in the
     // .env wins, then the choice is shown locked with the reason
@@ -861,11 +1218,11 @@ function machineForm(host, ms) {
         const fromEnv = Boolean(ms.offers.ideFromEnv);
         details.appendChild(selectField('settings.handoverIdeApp', s.handoverIdeApp, HANDOVER_IDES.map((ide) => [ide, `settings.ide.${ide}`]),
             (v) => set({ handoverIdeApp: v }), !ms.offers.ide || !s.handoverIde || fromEnv));
-        if (fromEnv) details.appendChild(node('p', 'hint', t('settings.handoverIdeFromEnv')));
+        if (fromEnv) details.appendChild(node('p', 'hint explain', t('settings.handoverIdeFromEnv')));
     }
     details.appendChild(checkField('settings.handoverTerminal', s.handoverTerminal && ms.offers.terminal, (v) => set({ handoverTerminal: v }), !ms.offers.terminal));
 
-    details.appendChild(node('h4', 'settings-git', t('settings.git')));
+    details.appendChild(tipHead('h4', 'settings.git', 'settings.gitTip')).classList.add('settings-git');
     // An address is cut down to its host here already: older backends refuse anything else
     const hostField = textField('settings.gitPushHost', s.gitPushHost, (v) => {
         const host = gitHostOf(v);
@@ -878,13 +1235,13 @@ function machineForm(host, ms) {
     keyField(gitKey, 'settings.gitPushToken', ms.gitPushToken, (v) => sendMachine(host, {}, { gitPushToken: v }));
     details.appendChild(gitKey);
 
-    details.appendChild(node('h4', '', t('settings.voice')));
+    details.appendChild(tipHead('h4', 'settings.voice', 'settings.voiceTip'));
     if (ms.voice) details.appendChild(voiceSetupRow(host, ms.voice));
-    details.appendChild(selectField('settings.voiceModel', s.voiceModel, [['', 'settings.voiceModelAuto'], ['large-v3-turbo', 'settings.voiceModelLarge'],
-        ['medium', 'settings.voiceModelMedium'], ['small', 'settings.voiceModelSmall'], ['base', 'settings.voiceModelBase']], (v) => set({ voiceModel: v })));
+    details.appendChild(withTip(selectField('settings.voiceModel', s.voiceModel, [['', 'settings.voiceModelAuto'], ['large-v3-turbo', 'settings.voiceModelLarge'],
+        ['medium', 'settings.voiceModelMedium'], ['small', 'settings.voiceModelSmall'], ['base', 'settings.voiceModelBase']], (v) => set({ voiceModel: v })), 'settings.voiceModelTip'));
     details.appendChild(selectField('settings.voiceDevice', s.voiceDevice, [['auto', 'settings.voiceDeviceAuto'], ['cuda', 'settings.voiceDeviceCuda'], ['cpu', 'settings.voiceDeviceCpu']],
         (v) => set({ voiceDevice: v })));
-    details.appendChild(checkField('settings.voicePreload', s.voicePreload, (v) => set({ voicePreload: v })));
+    details.appendChild(withTip(checkField('settings.voicePreload', s.voicePreload, (v) => set({ voicePreload: v })), 'settings.voicePreloadTip'));
     return details;
 }
 
@@ -903,7 +1260,7 @@ const MODEL_SIZES = { 'large-v3-turbo': '1.6 GB', medium: '1.5 GB', small: '0.5 
  */
 function automationSetupRow(host, a, browserOn) {
     const box = node('div', 'settings-automation');
-    box.appendChild(node('h5', '', t('settings.automation')));
+    box.appendChild(tipHead('h5', 'settings.automation', 'settings.automationTip'));
     const row = node('div', 'settings-voice-setup settings-automation-setup');
     const text = a.state === 'ready' ? t('settings.automationReady', { playwright: a.versions?.playwright || '?', devtools: a.versions?.devtools || '?' })
         : a.state === 'installing' ? t('settings.automationInstalling')
@@ -921,7 +1278,7 @@ function automationSetupRow(host, a, browserOn) {
         row.appendChild(b);
     }
     box.appendChild(row);
-    if (a.state === 'ready' && !browserOn) box.appendChild(node('p', 'hint', t('settings.automationBrowserOff')));
+    if (a.state === 'ready' && !browserOn) box.appendChild(node('p', 'hint explain', t('settings.automationBrowserOff')));
     return box;
 }
 
@@ -977,6 +1334,7 @@ export function renderSharedSettings() {
     el.settingsPushPreview.value = s.pushPreview || 'title';
     el.settingsGitPull.checked = s.gitAutoPull !== false;
     el.settingsTasksAutoTick.checked = s.tasksAutoTick !== false;
+    el.settingsJobQueue.checked = s.jobQueue === true;
     renderGitHook(s, asleep);
     renderRegistration(s.registrationProfile || {}, asleep);
     renderAiServices();
@@ -999,7 +1357,7 @@ function renderGitHook(s, asleep) {
     head.appendChild(node('span', '', t('settings.gitHook')));
     const out = [head];
     if (s.gitHookUrl) {
-        out.push(copyRow(s.gitHookUrl, 'settings.gitHookCopy'), node('p', 'hint', t('settings.gitHookHint')));
+        out.push(copyRow(s.gitHookUrl, 'settings.gitHookCopy'), node('p', 'hint explain', t('settings.gitHookHint')));
         const actions = node('div', 'todo-actions');
         const renew = node('button', 'btn small', t('settings.gitHookRenew'));
         const remove = node('button', 'btn small danger', t('settings.gitHookRemove'));
@@ -1039,6 +1397,12 @@ let registrationTimer = null;
 /** The central registration profile: saves itself after a pause; not redrawn while one of its fields is being typed in. */
 function renderRegistration(profile, asleep) {
     const box = el.settingsRegistrationFields;
+    // the entry in Setup: the company (or contact) and how many fields are filled in
+    const filled = REGISTRATION_FIELDS.filter((k) => profile[k]);
+    const sum = document.getElementById('settings-registration-sum');
+    if (sum) sum.textContent = filled.length ? t('settings.registrationSum', { name: profile.company || profile.contact || '', n: filled.length, all: REGISTRATION_FIELDS.length }).replace(/^ · /, '') : t('settings.registrationEmpty');
+    const open = /** @type {HTMLButtonElement | null} */ (document.getElementById('settings-registration-open'));
+    if (open) open.onclick = () => openSettingsDialog(t('settings.registration'), /** @type {HTMLElement} */ (document.getElementById('settings-registration-page')));
     if (box.contains(document.activeElement)) return;
     box.replaceChildren(...REGISTRATION_FIELDS.map((k) => {
         const l = node('label');
@@ -1148,14 +1512,14 @@ export function chooseShared(field, value) {
 
 /** New state from a backend (or an error): switching is finished for this machine. */
 export function autologonReported(host, ok = false) {
-    if (autologonPending.delete(host) && ok) toast(t('settings.saved'));
+    if (autologonPending.delete(host) && ok) showSaved();
     if (!el.settings.hidden) renderSettings();
 }
 
 /** The shared chat list of all accounts this device is signed in to, on or off (others.js). */
 export function chooseAllAccounts() {
     setShowAllAccounts(el.settingsAllAccounts.checked);
-    toast(t('settings.saved'));
+    showSaved();
 }
 
 // ---------------------------------------------------------------- Language
@@ -1168,7 +1532,7 @@ export function chooseLanguage(value) {
     writeSetting(LANGUAGE_KEY, isLanguage(value) ? value : '');
     if (isLanguage(value)) for (const machine of state.online) send({ type: 'language', language: value }, machine);
     if (setLanguage(resolveLanguage())) document.dispatchEvent(new Event('openfolk:language'));
-    toast(t('settings.saved'));
+    showSaved();
 }
 
 /**
@@ -1275,7 +1639,7 @@ function totpCodeRow(buttonKey, type, danger = false) {
     const go = () => {
         const code = input.value.replace(/\s/g, '');
         if (!/^\d{6}$/.test(code)) return totpError(t('totp.sixDigits'));
-        el.totpBox.querySelector('.error')?.remove();
+        totpHome().querySelector('.error')?.remove();
         send({ type, code });
     };
     b.addEventListener('click', go);
@@ -1284,8 +1648,13 @@ function totpCodeRow(buttonKey, type, danger = false) {
     return row;
 }
 
-/** State from the relay ("totp"): set up or not; nothing at all for an account that may not set it. */
+/** Where the code field is right now: the setup in the settings dialog, or the block in the settings. */
+const totpHome = () => (el.totpSetup.hidden ? el.totpBox : el.totpSetup);
+
+/** State from the relay ("totp"): set up or not; nothing at all for an account that may not set it. A setup open in the dialog is done. */
 export function renderTotp(status) {
+    if (!el.totpSetup.hidden) closeSettingsDialog(el.totpSetup);
+    el.totpSetup.replaceChildren();
     el.totpTitle.hidden = el.totpBox.hidden = !status.available;
     el.totpBox.replaceChildren();
     if (!status.available) return;
@@ -1305,26 +1674,35 @@ export function renderTotp(status) {
     el.totpBox.append(node('p', '', t('totp.offText')), actions);
 }
 
-/** The new secret: QR code for the authenticator app, the key to type in, and the confirmation with a code. */
+/**
+ * The new secret, in the settings dialog (wish of the user, 2026-12-10; until then inside the block): QR code for the
+ * authenticator app, the key to type in, and the confirmation with a code. Closing the dialog cancels nothing on the
+ * relay: the secret only counts once confirmed.
+ */
 export function renderTotpSetup(setup) {
-    el.totpBox.replaceChildren();
+    const box = el.totpSetup;
+    box.replaceChildren();
     const qr = node('div', 'pair-qr');
     if (typeof (/** @type {any} */ (window).qrcode) === 'function') qr.appendChild(qrSvg(setup.uri));
     const key = node('code', 'totp-secret', setup.secret.replace(/(.{4})/g, '$1 ').trim());
     const cancel = node('button', 'btn small', t('common.cancel'));
     cancel.type = 'button';
     cancel.addEventListener('click', () => send({ type: 'totp_status' }));
-    el.totpBox.append(node('p', '', t('totp.scan')), qr, node('p', 'hint', t('totp.typeKey')), key, node('p', '', t('totp.confirmText')),
+    box.append(node('p', '', t('totp.scan')), qr, node('p', 'hint', t('totp.typeKey')), key, node('p', '', t('totp.confirmText')),
         totpCodeRow('totp.confirm', 'totp_confirm'), cancel);
-    /** @type {HTMLInputElement | null} */ (el.totpBox.querySelector('input'))?.focus();
+    // only asked for from the open settings
+    if (el.settings.hidden) return;
+    openSettingsDialog(t('totp.title'), box, true);
+    focusFirst(/** @type {HTMLInputElement | null} */ (box.querySelector('input')));
 }
 
 export function totpError(message) {
-    el.totpBox.querySelector('.error')?.remove();
+    const home = totpHome();
+    home.querySelector('.error')?.remove();
     const p = node('p', 'error', message);
-    const row = el.totpBox.querySelector('.totp-row');
+    const row = home.querySelector('.totp-row');
     if (row) row.after(p);
-    else el.totpBox.appendChild(p);
+    else home.appendChild(p);
 }
 
 export function showE2eStatus() {

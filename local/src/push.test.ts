@@ -8,6 +8,7 @@ import path from 'node:path';
 import webpush from 'web-push';
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-push-'));
+process.env.ROUTINES_FILE ??= 'off';
 // Neither the checkout's .env nor a bot session's environment (inherited from its backend) may bring the machine's
 // APNs or FCM credentials: an app token would then go out natively instead of to the relay
 process.env.OPENFOLK_ENV_FILE = path.join(process.env.DATA_DIR, '.env');

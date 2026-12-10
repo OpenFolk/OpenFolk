@@ -37,7 +37,7 @@ function runsWithoutBackend(host) {
  * start and setup, its open repos. Only what the web app already knows; a machine that is off has only its bots.
  */
 /** Display names like ENGINE_NAMES in shared/protocol.ts (the web app has no build and does not load it). */
-const ENGINE_NAMES = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor', copilot: 'Copilot', antigravity: 'Antigravity', opencode: 'OpenCode', hermes: 'Hermes' };
+const ENGINE_NAMES = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor', copilot: 'Copilot', antigravity: 'Antigravity', opencode: 'OpenCode', hermes: 'Hermes', langdock: 'Langdock' };
 
 function machineDetails(host, connected) {
     const parts = [];

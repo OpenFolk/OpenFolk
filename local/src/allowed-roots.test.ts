@@ -7,6 +7,7 @@ import { removeTree } from './remove-tree.ts';
 
 const repo = path.resolve(import.meta.dirname, '..', '..');
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-roots-'));
+process.env.ROUTINES_FILE ??= 'off';
 process.env.ALLOWED_ROOTS = repo;
 const bots = await import('./bots.ts');
 const { BotManager } = await import('./agent.ts');

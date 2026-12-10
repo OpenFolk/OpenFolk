@@ -8,7 +8,7 @@ import { ICONS, askText, closeSettingsDialog, menuButton, openSettingsDialog } f
 import { connect, showLogin } from './connection.js';
 import { openSettingsAt, renderPairLink } from './settings.js';
 import { closeSettings } from './panes.js';
-import { bundled, canScanQr, focusFirst, parsePairingLink, scanQrCode } from './platform.js';
+import { bundled, canScanQr, desktopNewWindow, desktopUpdates, focusFirst, parsePairingLink, scanQrCode } from './platform.js';
 import { currentRelayName, goToRelay, isCurrentRelay, otherRelays, ownRelayAddress, removeRelay, renameRelay, switchRelay } from './relays.js';
 import { accountsOf, openOtherChat, showAllAccounts } from './others.js';
 import { confirmDialog } from './dialogs.js';
@@ -64,6 +64,15 @@ export function dropCurrentAccount() {
 }
 
 /** Another account's key no longer works (others.js), or the user removes it here: it leaves this device's list. */
+/** Accounts whose deletion this device sent and the relay has not confirmed yet (renderAccounts). */
+const deleting = new Set();
+
+/** The deletion of `id` is sent: its row says so until the relay's list no longer has it. */
+function markDeleting(id) {
+    deleting.add(id);
+    renderAccountList();
+}
+
 export function forgetAccount(id) {
     for (const a of deviceAccounts()) if (a.id === id && a.device !== storage.get(DEVICE_KEY)) dropListCache(a.device);
     save(deviceAccounts().filter((a) => a.id !== id || a.device === storage.get(DEVICE_KEY)));
@@ -422,20 +431,27 @@ export function renderAccountList() {
             // The way in (switch, or the invitation when not signed in here, as a link or by scanning the person's code)
             // and the settings of the account ("Edit": name, admin, reach, delete and the bots on the person's own
             // computer, setups.js)
-            if (!r.current && r.signedIn) button(t('relays.switch'), '', () => (r.own ? switchAccount(r.id) : openOtherChat(r.relay, r.id)));
+            const gone = deleting.has(r.id);
+            if (!gone && !r.current && r.signedIn) button(t('relays.switch'), '', () => (r.own ? switchAccount(r.id) : openOtherChat(r.relay, r.id)));
             // An account with a setup is invited by its setup link: it runs on the person's computer only
-            if (r.manageable && !r.signedIn) button(t('accounts.invite'), '', () => {
+            if (!gone && r.manageable && !r.signedIn) button(t('accounts.invite'), '', () => {
                 accountError('');
                 if (hasSetup(r.id)) inviteWithSetup(r);
                 else send({ type: 'account_invite', id: r.id });
             });
-            if (r.manageable && !r.signedIn && r.own && canScanQr()) button(t('accounts.scanInvite'), '', () => void scanForAccount(r));
+            if (!gone && r.manageable && !r.signedIn && r.own && canScanQr()) button(t('accounts.scanInvite'), '', () => void scanForAccount(r));
             // The own account: its name, and its password unless it is main (that one is the relay's setup)
             if (r.current && state.account) button(t('accounts.edit'), '', () => openOwnAccount());
-            if (r.manageable) button(t('accounts.edit'), '', () => {
+            // Deleted, the relay has not confirmed it yet: no buttons, the row says so (#105)
+            if (gone) {
+                li.classList.add('account-deleting');
+                text.lastElementChild.textContent = t('accounts.deleting');
+            } else if (r.manageable) button(t('accounts.edit'), '', () => {
                 const account = relayAccounts.find((a) => a.id === r.id);
                 const forget = !r.current && r.signedIn && r.own ? () => forgetAccount(r.id) : undefined;
-                if (account) openSetup(account, relayAccounts, state.account ? state.account.id : 'main', { forget });
+                // Signed in here, but the relay no longer lists it: say so instead of doing nothing (#105)
+                if (!account) void confirmDialog(t('accounts.notAtRelay', { name: r.name })).then((ok) => { if (ok && forget) forget(); });
+                else openSetup(account, relayAccounts, state.account ? state.account.id : 'main', { forget, deleting: () => markDeleting(r.id) });
             });
             // "Remove" forgets the sign-in on this device (for an account managed here it sits in "Edit"). The current
             // sign-in has none: signing out is at the bottom of the settings.
@@ -482,8 +498,63 @@ export function openAccountMenu() {
         add.dataset.accountAction = 'new';
         extra.push(add);
     }
-    el.accountMenu.replaceChildren(...entries, ...extra, manage);
+    el.accountMenu.replaceChildren(...entries, ...extra, manage, ...desktopEntries());
     el.accountMenu.hidden = false;
+}
+
+/** The desktop app's update as it last reported it, for the logo's menu; null until it has answered. */
+let appUpdate = /** @type {import('./platform.js').DesktopUpdate | null} */ (null);
+if (desktopUpdates) {
+    desktopUpdates.changes((s) => { appUpdate = s; });
+    void desktopUpdates.state().then((s) => { if (s) appUpdate = s; });
+}
+
+/**
+ * Below a line, in the desktop app only (wish of the user, 2026-12-10): "New window" and the app's update, "Check
+ * for updates" or, once a version is downloaded, "Restart and update".
+ */
+function desktopEntries() {
+    const items = [];
+    if (desktopNewWindow) {
+        const b = menuButton('windowNew', t('desktop.newWindow'));
+        b.dataset.accountAction = 'window';
+        items.push(b);
+    }
+    const s = appUpdate;
+    if (desktopUpdates && (!s || s.supported)) {
+        const ready = s?.phase === 'ready';
+        const busy = s?.phase === 'checking' || s?.phase === 'downloading';
+        const b = menuButton(ready ? 'restart' : 'download', ready ? t('desktop.updateRestart', { version: s.version }) : busy ? t(s.phase === 'checking' ? 'about.updateChecking' : 'about.updateDownloading', { version: s.version }) : t('about.updateCheck'));
+        b.dataset.accountAction = ready ? 'update-restart' : 'update-check';
+        b.disabled = busy;
+        items.push(b);
+    }
+    if (!items.length) return [];
+    const line = node('div', 'menu-sep');
+    line.setAttribute('role', 'separator');
+    return [line, ...items];
+}
+
+/** An entry of desktopEntries chosen; false when the action is none of them. */
+export function desktopMenuAction(/** @type {string | undefined} */ action) {
+    if (action === 'window' && desktopNewWindow) desktopNewWindow();
+    else if (action === 'update-restart' && desktopUpdates) desktopUpdates.restart();
+    else if (action === 'update-check' && desktopUpdates) {
+        toast(t('about.updateChecking'));
+        void desktopUpdates.check().then((s) => {
+            if (!s) return;
+            appUpdate = s;
+            const line = {
+                none: t('about.updateNone', { version: s.current }),
+                downloading: t('about.updateDownloading', { version: s.version }),
+                ready: t('about.updateReady', { version: s.version }),
+                failed: t('about.updateFailed', { reason: s.message }),
+            }[s.phase];
+            if (s.phase === 'ready') toast(line, 8000, { label: t('about.updateRestart'), run: () => desktopUpdates.restart() });
+            else if (line) toast(line, s.phase === 'failed' ? 6000 : 3500);
+        });
+    } else return false;
+    return true;
 }
 
 // ---------------------------------------------------------------- Managing (the accounts block of the settings)
@@ -546,6 +617,13 @@ export function renderAccounts(list, current) {
     }
     el.settingsSignOut.hidden = false;
     renderSignedIn();
+    // A deletion the relay has carried out: the sign-in stored on this device goes too, so the row and the entry in
+    // the account menu go at once, not only when that account's connection closes (#105)
+    for (const id of deleting) {
+        if (list.some((a) => a.id === id)) continue;
+        deleting.delete(id);
+        if (deviceAccounts().some((a) => a.id === id)) forgetAccount(id);
+    }
     relayAccounts = list;
     showCustomerChoice();
     renderAccountList();
@@ -628,7 +706,7 @@ export function showNewAccountForm(on) {
     el.inviteBox.replaceChildren();
     // On which machines the new account runs; all of them, as before the choice, until the admin unticks some
     newMachines = machinePicker(undefined, () => undefined);
-    el.accountsNewMachines.replaceChildren(...(newMachines ? [node('h4', '', t('machines.pickTitle')), node('p', 'hint', t('machines.pickHintNew')), newMachines.box] : []));
+    el.accountsNewMachines.replaceChildren(...(newMachines ? [node('h4', '', t('machines.pickTitle')), node('p', 'hint explain', t('machines.pickHintNew')), newMachines.box] : []));
     openSettingsDialog(t('accounts.joinTitle'), el.accountsNewForm, true);
     focusFirst(el.accountsNewName);
 }

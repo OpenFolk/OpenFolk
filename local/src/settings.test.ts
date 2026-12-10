@@ -5,6 +5,7 @@ import path from 'node:path';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-settings-'));
 process.env.DATA_DIR = dir;
+process.env.ROUTINES_FILE ??= 'off';
 process.env.E2E_KEY = 'off';
 
 let failures = 0;
@@ -103,12 +104,13 @@ fs.rmSync(path.join(dir, 'machine-settings.json'));
 machine.resetMachineSettingsCache();
 check('engines: Claude Code signed in already: Claude alone on', await machine.startWithoutEngines(async () => true));
 machine.resetMachineSettingsCache();
-check('… stored that way', machine.engineEnabled('claude') && !machine.noEngine() && machine.machineSettings().disabledEngines.join() === 'codex,cursor,copilot,antigravity,opencode,hermes');
+check('… stored that way', machine.engineEnabled('claude') && !machine.noEngine() && machine.machineSettings().disabledEngines.join() === 'codex,cursor,copilot,antigravity,opencode,hermes,langdock');
 // An engine added later (Hermes) starts off on a machine that stored its choice before, and stays as the user sets it
-check('new engine off where a choice was stored before it', machine.withNewEnginesOff({ disabledEngines: ['codex'] }).disabledEngines!.toString() === 'codex,hermes'
-    && machine.withNewEnginesOff({ disabledEngines: ['claude', 'codex', 'cursor', 'copilot', 'antigravity', 'opencode'] }).disabledEngines!.toString().endsWith('opencode,hermes'));
+check('new engine off where a choice was stored before it', machine.withNewEnginesOff({ disabledEngines: ['codex'] }).disabledEngines!.toString() === 'codex,hermes,langdock'
+    && machine.withNewEnginesOff({ disabledEngines: ['claude', 'codex', 'cursor', 'copilot', 'antigravity', 'opencode'] }).disabledEngines!.toString().endsWith('opencode,hermes,langdock'));
+check('… Langdock off where the file knew the engines up to Hermes', machine.withNewEnginesOff({ disabledEngines: [], knownEngines: ['claude', 'codex', 'cursor', 'copilot', 'antigravity', 'opencode', 'hermes'] }).disabledEngines!.toString() === 'langdock');
 check('… not where nothing was chosen (all on)', machine.withNewEnginesOff({}).disabledEngines === undefined);
-check('… nor once the file knows it', (machine.withNewEnginesOff({ disabledEngines: [], knownEngines: ['claude', 'codex', 'cursor', 'copilot', 'antigravity', 'opencode', 'hermes'] }).disabledEngines as unknown[]).length === 0);
+check('… nor once the file knows it', (machine.withNewEnginesOff({ disabledEngines: [], knownEngines: ['claude', 'codex', 'cursor', 'copilot', 'antigravity', 'opencode', 'hermes', 'langdock'] }).disabledEngines as unknown[]).length === 0);
 const known = JSON.parse(fs.readFileSync(path.join(dir, 'machine-settings.json'), 'utf8')) as { knownEngines?: string[] };
 check('… the file notes the engines known when saved', known.knownEngines?.includes('hermes') === true, known.knownEngines);
 fs.writeFileSync(path.join(dir, 'machine-settings.json'), JSON.stringify({ disabledEngines: ['codex'] }));

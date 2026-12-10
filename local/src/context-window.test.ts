@@ -6,6 +6,7 @@ import path from 'node:path';
 import type { ModelUsage } from '@anthropic-ai/claude-agent-sdk';
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-context-data-'));
+process.env.ROUTINES_FILE ??= 'off';
 process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-context-claude-'));
 process.env.MACHINE_NAME = 'workstation';
 process.env.ALLOWED_ROOTS = os.tmpdir();

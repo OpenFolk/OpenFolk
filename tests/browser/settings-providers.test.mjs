@@ -1,4 +1,6 @@
-// The coding agents of each machine on top of the settings, first in "AI services": a switch per engine, per engine subscription or key, the key field only
+// The coding agents of each machine on top of the settings, first in "AI services", as a list like the API keys (since
+// 2026-12-10): a row per engine switched on with its sign-in and state, "Change" opens its settings in the settings
+// dialog, "Remove" switches it off, "Add" switches on another. Per engine subscription or key, the key field only
 // for the key; switching to a key without one stored sends key and choice together. A backend before the choice
 // shows Claude alone. Claude can also run on both by rules (switch at the limit, a daily cap for the key). The image
 // model's provider decides what the AI services list says a key is used for.
@@ -23,48 +25,67 @@ export default async function ({ start, check }) {
     await p.click('[data-tab=settings]');
     await machineSettings({});
     await h.wait(100);
-    await p.click('#settings-machines details summary');
-    // A message from the backend between the click and the 'toggle' event renders the list anew
-    const reopened = await p.evaluate(async () => {
-        const d = () => document.querySelector('#settings-machines details');
-        d().querySelector('summary').click();
-        await new Promise((r) => setTimeout(r, 50));
-        d().querySelector('summary').click();
-        window.renderSettings();
-        return d().open;
-    });
-    check('opened and rendered before the toggle event: stays open', reopened);
+    // "Settings of this machine" in the settings dialog: a new state from the backend keeps it open and drawn anew
+    await p.click('#settings-machines .settings-machine-open');
+    await h.wait(100);
+    await p.evaluate(() => window.renderSettings());
+    check('machine settings in the dialog, still open after a render', await p.isVisible('#settings-dialog #settings-machine-form .settings-machine'));
+    await p.click('#settings-dialog-actions [data-close]');
+    await h.wait(100);
     const top = await p.evaluate(() => ({
         first: document.querySelector('#settings .dialog h3')?.textContent,
         agentsFirst: document.querySelector('#settings-ai h3 + h4')?.textContent,
-        inMachine: Boolean(document.querySelector('#settings-machines .settings-engine')),
+        inMachine: Boolean(document.querySelector('#settings-machines .settings-engine, #settings-machines [data-engine]')),
         name: Boolean(document.querySelector('#settings-agents .settings-agents-name')),
     }));
     check('"AI services" first, the coding agents first in it, no longer in the settings of the machine, no name with one machine',
         top.first === 'AI services' && top.agentsFirst === 'Coding agents' && !top.inMachine && !top.name, top);
-    const form = () => p.evaluate(() => {
-        const d = document.querySelector('#settings-agents');
-        const part = (e) => d.querySelector(`.settings-engine[data-engine="${e}"]`);
-        return {
-            switches: Object.fromEntries([...d.querySelectorAll('.settings-engine-switch input')].map((b) => [b.dataset.engine, { on: b.checked, locked: b.disabled }])),
-            parts: [...d.querySelectorAll('.settings-engine')].map((x) => x.dataset.engine),
-            codex: part('codex') && { auth: part('codex').querySelector('select').value, key: Boolean(part('codex').querySelector('.settings-key')), text: part('codex').textContent },
-            claudeKey: Boolean(part('claude')?.querySelector('.settings-key')),
-            opencodeSelect: Boolean(part('opencode')?.querySelector('select')),
-            opencodeHint: part('opencode')?.querySelector('.hint')?.textContent || '',
-        };
+    /** The rows of the list: engine → its second line, and whether it has "Remove". */
+    const rows = () => p.evaluate(() => Object.fromEntries([...document.querySelectorAll('#settings-agents li[data-engine]')]
+        .map((li) => [li.dataset.engine, { line: li.querySelector('.d-text span').textContent, remove: Boolean(li.querySelector('.settings-engine-remove')) }])));
+    /** Opens the settings of one engine in the dialog. */
+    const open = async (e) => { await p.click(`#settings-agents li[data-engine="${e}"] .settings-engine-change`); await h.wait(100); };
+    const part = (e) => p.evaluate((e) => {
+        const x = document.querySelector(`#settings-dialog:not([hidden]) .settings-engine[data-engine="${e}"]`);
+        return x && { auth: x.querySelector('select')?.value || '', key: Boolean(x.querySelector('.settings-key')), text: x.textContent, hint: x.querySelector('.hint')?.textContent || '' };
+    }, e);
+    const close = async () => { await p.click('#settings-dialog-actions [data-close]'); await h.wait(100); };
+    let r = await rows();
+    check('a row per engine, all on, each with "Remove"', Object.keys(r).join() === 'claude,codex,cursor,copilot,antigravity,opencode,hermes,langdock' && Object.values(r).every((x) => x.remove), r);
+    check('the row says sign-in and state', r.claude.line === 'Subscription · ready' && r.codex.line === 'Subscription · not signed in' && r.opencode.line === 'free · ready' && r.langdock.line === 'API key · key missing', r);
+    check('no settings of an engine in the list itself', !(await p.isVisible('#settings-agents .settings-engine')));
+    await open('codex');
+    let c = await part('codex');
+    check('"Change": its settings in the dialog; subscription: no key field, how to sign in', c && c.auth === 'subscription' && !c.key
+        && c.text.includes('not signed in') && c.text.includes('codex login') && (await p.textContent('#settings-dialog-title')) === 'Codex', c);
+    await close();
+    check('closed: the dialog gone', !(await p.isVisible('#settings-dialog')));
+    await open('claude');
+    check('Claude on the subscription: no key field', !(await part('claude')).key);
+    await close();
+    await open('opencode');
+    c = await part('opencode');
+    check('OpenCode: no choice of a key, hint about training', c && !c.auth && c.hint.includes('training'), c);
+    await close();
+    await open('langdock');
+    const langdock = await p.evaluate(() => {
+        const part = document.querySelector('#settings-dialog .settings-engine[data-engine="langdock"]');
+        return { select: Boolean(part?.querySelector('select')), key: Boolean(part?.querySelector('.settings-key input')), hint: part?.querySelector('.hint')?.textContent || '' };
     });
-    let f = await form();
-    check('a switch per engine, all on', Object.keys(f.switches).join() === 'claude,codex,cursor,copilot,antigravity,opencode,hermes' && Object.values(f.switches).every((s) => s.on && !s.locked), f.switches);
-    check('subscription: no key field, how to sign in where needed', f.codex.auth === 'subscription' && !f.codex.key && !f.claudeKey
-        && f.codex.text.includes('not signed in') && f.codex.text.includes('codex login'), f.codex);
-    check('OpenCode: no choice of a key', f.parts.includes('opencode') && !f.opencodeSelect);
-    check('OpenCode: hint about training', f.opencodeHint.includes('training'), f.opencodeHint);
+    check('Langdock: no subscription to choose, the key field at once', !langdock.select && langdock.key && langdock.hint.includes('Claude Code'), langdock);
+    await p.fill('.settings-engine[data-engine="langdock"] .settings-key input', 'ld-key');
+    await p.click('.settings-engine[data-engine="langdock"] .settings-key button');
+    await h.wait(100);
+    const ld = h.sent.findLast((x) => x.type === 'machine_settings_save');
+    check('… key and key mode in one frame', ld && ld.settings.engineAuth?.langdock === 'apikey' && ld.engineKeys?.langdock === 'ld-key', ld);
+    h.sent.length = 0;
+    await close();
 
+    await open('codex');
     await p.selectOption('.settings-engine[data-engine="codex"] select', 'apikey');
     await h.wait(100);
-    f = await form();
-    check('key picked without a stored one: the field shows, nothing sent yet', f.codex.auth === 'apikey' && f.codex.key && !h.sent.some((x) => x.type === 'machine_settings_save'), f.codex);
+    c = await part('codex');
+    check('key picked without a stored one: the field shows in the open dialog, nothing sent yet', c && c.auth === 'apikey' && c.key && !h.sent.some((x) => x.type === 'machine_settings_save'), c);
     await p.fill('.settings-engine[data-engine="codex"] .settings-key input', 'sk-openai');
     await p.click('.settings-engine[data-engine="codex"] .settings-key button');
     await h.wait(100);
@@ -73,35 +94,54 @@ export default async function ({ start, check }) {
 
     await machineSettings({ engineAuth: { codex: 'apikey' } }, { engineKeys: { ...NO_KEYS, codex: true } });
     await h.wait(100);
+    check('the row follows: API key', (await rows()).codex.line === 'API key · not signed in', await rows());
     await onDialog(p, (d) => d.accept());
     await p.click('.settings-engine[data-engine="codex"] .settings-key .danger');
     await h.wait(100);
     save = h.sent.findLast((x) => x.type === 'machine_settings_save');
     check('removing the key goes back to the subscription', save.settings.engineAuth?.codex === 'subscription' && save.engineKeys?.codex === '', save);
+    await close();
 
-    await p.click('.settings-engine-switch input[data-engine="cursor"]');
+    await p.click('#settings-agents li[data-engine="cursor"] .settings-engine-remove');
     await h.wait(100);
     save = h.sent.findLast((x) => x.type === 'machine_settings_save');
-    check('switching an engine off', JSON.stringify(save.settings.disabledEngines) === '["cursor"]', save);
-    await machineSettings({ disabledEngines: ['codex', 'cursor', 'copilot', 'antigravity', 'opencode', 'hermes'] });
+    check('"Remove" switches an engine off', JSON.stringify(save.settings.disabledEngines) === '["cursor"]', save);
+    await machineSettings({ disabledEngines: ['codex', 'cursor', 'copilot', 'antigravity', 'opencode', 'hermes', 'langdock'] });
     await h.wait(100);
-    f = await form();
-    check('switched off: no sign-in shown; the last engine may go too', f.parts.join() === 'claude' && !f.switches.claude.locked && !f.switches.codex.on, f);
-    await p.click('.settings-engine-switch input[data-engine="claude"]');
+    r = await rows();
+    check('switched off: no row; the last engine may go too', Object.keys(r).join() === 'claude' && r.claude.remove, r);
+    // "Add": the engines off to choose from, then the settings of the one added in the same dialog
+    await p.click('#settings-agents .settings-engine-add');
+    await h.wait(100);
+    const offered = await p.evaluate(() => [...document.querySelectorAll('#settings-dialog .settings-engine-pick option')].map((o) => o.value).join());
+    check('"Add": the engines switched off to choose from', offered === 'codex,cursor,copilot,antigravity,opencode,hermes,langdock', offered);
+    await p.selectOption('#settings-dialog .settings-engine-pick', 'copilot');
+    await p.click('#settings-dialog .settings-engine-confirm');
     await h.wait(100);
     save = h.sent.findLast((x) => x.type === 'machine_settings_save');
-    check('switching the last engine off', save.settings.disabledEngines?.length === 7, save);
-    await machineSettings({ disabledEngines: ['claude', 'codex', 'cursor', 'copilot', 'antigravity', 'opencode', 'hermes'] });
+    check('… switches it on and shows its settings', !save.settings.disabledEngines.includes('copilot') && save.settings.disabledEngines.length === 6
+        && Boolean(await part('copilot')) && (await p.textContent('#settings-dialog-title')) === 'Copilot', save);
+    await close();
+    await p.click('#settings-agents li[data-engine="claude"] .settings-engine-remove');
     await h.wait(100);
-    f = await form();
-    check('none on: every switch off, no sign-in, the hint says so', !f.parts.length && Object.values(f.switches).every((s) => !s.on)
-        && (await p.textContent('#settings-agents .hint')).includes('cannot run bots'), f);
+    save = h.sent.findLast((x) => x.type === 'machine_settings_save');
+    check('removing the last engine', save.settings.disabledEngines?.length === 8, save);
+    await machineSettings({ disabledEngines: ['claude', 'codex', 'cursor', 'copilot', 'antigravity', 'opencode', 'hermes', 'langdock'] });
+    await h.wait(100);
+    r = await rows();
+    check('none on: no row, the list says so', !Object.keys(r).length && (await p.textContent('#settings-agents .empty-small')).includes('cannot run bots'), r);
 
     // Claude on subscription and key by rules
     await machineSettings({});
     await h.wait(100);
+    await open('claude');
     const options = (e) => p.evaluate((e) => [...document.querySelectorAll(`.settings-engine[data-engine="${e}"] select option`)].map((o) => o.value).join(), e);
-    check('subscription and key by rules: offered for Claude only', (await options('claude')) === 'subscription,apikey,both' && (await options('codex')) === 'subscription,apikey');
+    const claudeOptions = await options('claude');
+    await close();
+    await open('codex');
+    check('subscription and key by rules: offered for Claude only', claudeOptions === 'subscription,apikey,both' && (await options('codex')) === 'subscription,apikey');
+    await close();
+    await open('claude');
     const sentBefore = h.sent.length;
     await p.selectOption('.settings-engine[data-engine="claude"] select', 'both');
     await h.wait(100);
@@ -128,14 +168,17 @@ export default async function ({ start, check }) {
     await h.wait(100);
     save = h.sent.findLast((x) => x.type === 'machine_settings_save');
     check('rule: a daily cap for the key', save.settings.claudeKeyBudgetUsd === 5, save);
+    await close();
 
     // a backend before the choice: Claude alone, as before
     await h.push({ type: 'machine_settings', machine: 'desk', anthropicKey: false, gitPushToken: false, shutdownMethod: 'script', offers: OFFERS,
         settings: { ...SETTINGS, engineAuth: undefined, disabledEngines: undefined, claudeFallback: undefined, claudeKeyBudgetUsd: undefined } });
     await h.wait(100);
-    f = await form();
-    check('older backend: Claude alone, no switches', f.parts.join() === 'claude' && !Object.keys(f.switches).length, f);
+    r = await rows();
+    check('older backend: Claude alone, no "Remove", no "Add"', Object.keys(r).join() === 'claude' && !r.claude.remove && !(await p.isVisible('#settings-agents .settings-engine-add')), r);
+    await open('claude');
     check('older backend: no subscription and key by rules', (await options('claude')) === 'subscription,apikey');
+    await close();
 
     // the image model decides what a stored key is used for
     await h.push({ type: 'settings', machine: 'desk', settings: { language: 'en', apiKeys: { gemini: true, openai: true }, updatedAt: '2026-10-18T10:00:00Z' } });

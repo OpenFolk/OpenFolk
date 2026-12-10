@@ -36,7 +36,7 @@ export default async function ({ start, check }) {
     await p.click('#editor-error button');
     await h.wait(300);
     check('the editor closes, the settings open with that machine unfolded', await p.isHidden('#editor') && await p.isVisible('#settings')
-        && await p.evaluate(() => Boolean(document.querySelector('#settings-machines details.settings-machine[data-host="desk"]')?.open)));
+        && await p.isVisible('#settings-dialog #settings-machine-form .settings-machine[data-host="desk"]'));
 
     answer = { ok: false, message: 'Cloning failed: Could not resolve host: git.example.com' };
     await save();

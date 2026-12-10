@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-task-stop-'));
+process.env.ROUTINES_FILE ??= 'off';
 process.env.ALLOWED_ROOTS = path.resolve(import.meta.dirname, '..', '..');
 const { BotSession } = await import('./session.ts');
 const { checkClientFrame } = await import('./frames.ts');

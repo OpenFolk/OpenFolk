@@ -9,7 +9,8 @@ import { removeTree } from './remove-tree.ts';
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 process.env.ALLOWED_ROOTS = `${path.dirname(repo)};${os.homedir()}`;
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-files-'));
-const { fileBlocked, readFile, botFile } = await import('./files.ts');
+process.env.ROUTINES_FILE ??= 'off';
+const { fileBlocked, readFile, botFile, previewOf, splitBase64 } = await import('./files.ts');
 const { config } = await import('./config.ts');
 const { isUnder, saveBot } = await import('./bots.ts');
 
@@ -71,6 +72,17 @@ try {
     removeTree(sandbox);
     removeTree(outside);
 }
+
+// A preview is a picture's own data, never an address the apps would load from elsewhere (code scanning)
+check('preview: a JPEG data URL stays', previewOf('data:image/jpeg;base64,/9j/4AAQ+x=') === 'data:image/jpeg;base64,/9j/4AAQ+x=');
+check('preview: an address, SVG, script or other text is dropped', ['https://tracker.example/p.png', 'javascript:alert(1)', 'data:image/svg+xml;base64,PHN2Zz4=', 'data:image/png;base64,abc"onerror=x', 42, undefined].every((x) => previewOf(x) === undefined));
+
+// a download in pieces: slices at multiples of 4 that join to the whole and each decode on their own
+const b64 = Buffer.from(Array.from({ length: 1000 }, (_, i) => i % 256)).toString('base64');
+const slices = splitBase64(b64, 102);
+check('pieces: join to the whole, cut at multiples of 4, each at most the size', slices.join('') === b64 && slices.slice(0, -1).every((x) => x.length === 100) && slices.length === Math.ceil(b64.length / 100));
+check('pieces: each decodes on its own', Buffer.concat(slices.map((x) => Buffer.from(x, 'base64'))).equals(Buffer.from(b64, 'base64')));
+check('pieces: an empty file is one empty piece', JSON.stringify(splitBase64('', 100)) === '[""]');
 
 if (failures) process.exit(1);
 console.log('all tests passed');

@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-vault-fields-'));
+process.env.ROUTINES_FILE ??= 'off';
 process.env.E2E_KEY = Buffer.alloc(32, 5).toString('base64');
 process.env.ALLOWED_ROOTS = path.resolve(import.meta.dirname, '..', '..');
 const { entryNames, findByName, redact, saveVaultEntry, setVaultIcon, vaultEntries, vaultEnv, vaultNames, vaultViews, VaultError } = await import('./vault.ts');

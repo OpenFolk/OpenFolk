@@ -20,6 +20,7 @@ import { closeSideExcept, renderSideButton, setPanelFoot } from './side.js';
 import { closeGitPage, openMachinesPage } from './menus.js';
 import { openTaskCard, openTasksPage, refreshBoard, renderTasksBadge } from './board.js';
 import { renderStatusBadge } from './machines.js';
+import { openFileOf } from './files.js';
 import { openMissionApproval } from './missions.js';
 
 /** @typedef {{ id: string, botId: string, chatId: string, title: string, steps: string, link?: string, blocks?: boolean, state: string, answer?: string, createdAt: string }} Todo */
@@ -358,6 +359,22 @@ export function leaveTodos() {
     if (!el.todos.hidden && !el.app.classList.contains('todos-docked')) closeTodos();
 }
 
+/** The search at the top of the panel (wish of the user, 2026-12-10): words that all have to occur in a task. */
+let panelQuery = '';
+
+/** Whether a text holds every word of the panel's search. @param {string} text */
+function panelMatch(text) {
+    const words = panelQuery.toLowerCase().split(/\s+/).filter(Boolean);
+    const hay = text.toLowerCase();
+    return words.every((w) => hay.includes(w));
+}
+
+/** Once at the start: the panel's search filters its points and tasks as one types. */
+export function setupTodosSearch() {
+    const field = /** @type {HTMLInputElement} */ (document.getElementById('todos-search'));
+    field.addEventListener('input', () => { panelQuery = field.value.trim(); renderTodoPage(); });
+}
+
 function renderTodoPage() {
     const name = isGroup(scope) ? group(scope)?.name || '' : bot(scope)?.name || botIdOf(scope);
     el.todosTitle.textContent = t('todo.forBot', { bot: name });
@@ -365,10 +382,10 @@ function renderTodoPage() {
     const active = document.activeElement;
     if (active && /^(TEXTAREA|INPUT|SELECT)$/.test(active.tagName) && el.todoList.contains(active)) return;
     // the points for the user as a list to tick off, like the tasks.md below it (wish of the user, 2026-12-02)
-    const file = isGroup(scope) || isPerson(scope) ? null : tasksSection(botIdOf(scope));
-    const mine = openOf(scope).filter((x) => !file || !inFile(x));
+    const file = isGroup(scope) || isPerson(scope) ? null : tasksSection(botIdOf(scope), true);
+    const mine = openOf(scope).filter((x) => (!file || !inFile(x)) && panelMatch(`${x.title} ${x.steps}`));
     el.todoList.replaceChildren(...(mine.length ? [todoBlock(mine, 'panel', renderTodoPage)] : []));
-    if (!mine.length && !file) el.todoList.appendChild(node('p', 'empty-small', t('todo.none')));
+    if (!mine.length && !file) el.todoList.appendChild(node('p', 'empty-small', t(panelQuery ? 'todo.noHits' : 'todo.none')));
     if (file) el.todoList.appendChild(file);
     setPanelFoot(el.todos, isGroup(scope) || isPerson(scope) ? [] : tasksFoot(botIdOf(scope)));
 }
@@ -379,7 +396,7 @@ function renderTodoPage() {
  * @typedef {{ key: string, line: number, checked: boolean, num?: number, tag?: string, marks?: string[], title: string, prio?: number, due?: string, you?: boolean, todo?: string, who?: string[], doneAt?: string }} TaskItem
  * @typedef {{ name: string, done: boolean, prio?: number, tasks: TaskItem[] }} TaskBlock
  * @typedef {{ id: string, action: string, key?: string, title?: string, block?: string, text?: string, due?: string, newTitle?: string, who?: string[] }} TaskChange
- * @typedef {{ botId: string, file?: string, blocks: TaskBlock[], pending: TaskChange[], chatId?: string, work: Record<string, string>, evaluating?: string[] }} TasksFile
+ * @typedef {{ botId: string, file?: string, blocks: TaskBlock[], pending: TaskChange[], chatId?: string, work: Record<string, string>, evaluating?: string[], plans?: { file: string, title: string, date?: string, done: boolean }[] }} TasksFile
  */
 
 /** @type {Map<string, TasksFile>} the last answer per bot (also the board's, board.js) */
@@ -399,7 +416,7 @@ export function loadTasks(botId) {
 
 export function receiveTasks(f) {
     if (!f || typeof f.botId !== 'string') return;
-    taskFiles.set(f.botId, { botId: f.botId, file: f.file, blocks: Array.isArray(f.blocks) ? f.blocks : [], pending: Array.isArray(f.pending) ? f.pending : [], chatId: f.chatId, work: f.work && typeof f.work === 'object' ? f.work : {}, evaluating: Array.isArray(f.evaluating) ? f.evaluating : [] });
+    taskFiles.set(f.botId, { botId: f.botId, file: f.file, blocks: Array.isArray(f.blocks) ? f.blocks : [], pending: Array.isArray(f.pending) ? f.pending : [], chatId: f.chatId, work: f.work && typeof f.work === 'object' ? f.work : {}, evaluating: Array.isArray(f.evaluating) ? f.evaluating : [], plans: Array.isArray(f.plans) ? f.plans : [] });
     for (const k of taskTexts.keys()) if (k.startsWith(f.botId + '|')) taskTexts.delete(k);
     if (!el.todos.hidden && !isGroup(scope) && botIdOf(scope) === f.botId) renderTodoPage();
     refreshBoard();
@@ -502,7 +519,7 @@ function button(label, cls, onClick) {
 }
 
 /** The section of the bot's tasks.md below its points; null before the first answer (an older backend never answers). */
-export function tasksSection(botId) {
+export function tasksSection(botId, searched = false) {
     const f = taskFiles.get(botId);
     if (!f) return null;
     const box = node('section', 'tasks-file');
@@ -521,8 +538,62 @@ export function tasksSection(botId) {
     }
     const open = f.blocks.filter((b) => !b.done);
     if (taskForm === botId) box.appendChild(taskFormOf(botId, open.length ? open : f.blocks));
-    for (const b of f.blocks) box.appendChild(blockOf(f, b));
+    // a search shows the blocks with a hit, unfolded, and in them only the hits (the board's search keeps its own)
+    const q = searched ? panelQuery : '';
+    const shownBlocks = q ? f.blocks.filter((b) => b.tasks.some((x) => taskMatch(x, b))) : f.blocks;
+    for (const b of shownBlocks) box.appendChild(blockOf(f, b, q ? (x) => taskMatch(x, b) : undefined));
     if (!f.blocks.length) box.appendChild(node('p', 'empty-small', t('tasks.empty')));
+    else if (!shownBlocks.length) box.appendChild(node('p', 'empty-small', t('todo.noHits')));
+    const plans = plansBlock(f, q);
+    if (plans) box.appendChild(plans);
+    return box;
+}
+
+/** Plan blocks showing all their plans (for this page load). */
+const plansAll = new Set();
+/** How many open plans a block shows before "More". */
+const PLANS_SHOWN = 10;
+
+/**
+ * The open plans of the folder (.claude/plans/) as a block "Plans" below the tasks, as on the board (wish of the user,
+ * 2026-12-10): newest first, a tap opens the plan's file. @param {TasksFile} f @param {string} q the panel's search
+ */
+function plansBlock(f, q) {
+    const open = (f.plans || []).filter((p) => !p.done && (!q || panelMatch(`${p.title} ${p.file} ${p.date || ''}`)));
+    if (!open.length) return null;
+    const id = `${f.botId}|#plans`;
+    const folded = !q && blockToggled.has(id);
+    const box = node('div', 'task-block task-plans');
+    const head = button('', 'task-block-head', () => {
+        if (blockToggled.has(id)) blockToggled.delete(id);
+        else blockToggled.add(id);
+        redrawTasks();
+    });
+    head.setAttribute('aria-expanded', String(!folded));
+    head.append(node('span', 'task-block-name', t('board.col.plans')), node('span', 'task-block-count', String(open.length)));
+    box.appendChild(head);
+    if (folded) return box;
+    const list = node('ul', 'task-items');
+    const cut = q || plansAll.has(f.botId) ? open : open.slice(0, PLANS_SHOWN);
+    for (const p of cut) {
+        const li = node('li', 'task-item plan-item');
+        li.dataset.plan = p.file;
+        const row = button('', 'task-row', () => {
+            leaveTodos();
+            closeGitPage();
+            openFileOf(f.botId, p.file);
+        });
+        row.title = p.file;
+        if (p.date) {
+            const d = new Date(`${p.date}T00:00:00`);
+            row.appendChild(node('span', 'task-num', d.toLocaleDateString(locale(), { day: 'numeric', month: 'numeric', ...(d.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) })));
+        }
+        row.appendChild(node('span', 'task-title', p.title));
+        li.appendChild(row);
+        list.appendChild(li);
+    }
+    box.appendChild(list);
+    if (open.length > cut.length) box.appendChild(button(t('board.more', { n: open.length - cut.length }), 'link board-more', () => { plansAll.add(f.botId); redrawTasks(); }));
     return box;
 }
 
@@ -576,10 +647,17 @@ function taskFormOf(botId, blocks) {
     return form;
 }
 
-/** One block of the file: its name with the number of open tasks, folded for the block of done ones. @param {TasksFile} f @param {TaskBlock} b */
-export function blockOf(f, b) {
+/** A task of the panel's search: number, title, tag, block, due date. @param {TaskItem} x @param {TaskBlock} b */
+const taskMatch = (x, b) => panelMatch([x.num ? `#${x.num}` : '', x.title, x.tag || '', b.name, x.due || ''].join(' '));
+
+/**
+ * One block of the file: its name with the number of open tasks, folded for the block of done ones; with `only` (a
+ * search) unfolded and only the tasks it lets through.
+ * @param {TasksFile} f @param {TaskBlock} b @param {(x: TaskItem) => boolean} [only]
+ */
+export function blockOf(f, b, only) {
     const id = `${f.botId}|${b.name}`;
-    const folded = b.done !== blockToggled.has(id);
+    const folded = !only && b.done !== blockToggled.has(id);
     const box = node('div', 'task-block' + (b.done ? ' done' : ''));
     const open = b.tasks.filter((x) => !x.checked).length;
     const head = button('', 'task-block-head', () => {
@@ -593,9 +671,9 @@ export function blockOf(f, b) {
     if (folded) return box;
     const list = node('ul', 'task-items');
     for (const c of f.pending) {
-        if (c.action === 'add' && c.block === b.name) list.appendChild(pendingItem(c));
+        if (c.action === 'add' && c.block === b.name && (!only || panelMatch(c.title || ''))) list.appendChild(pendingItem(c));
     }
-    for (const x of b.tasks) list.appendChild(itemOf(f, b, x));
+    for (const x of b.tasks) if (!only || only(x)) list.appendChild(itemOf(f, b, x));
     box.appendChild(list);
     return box;
 }

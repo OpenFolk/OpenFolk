@@ -1,5 +1,6 @@
 import { addUsage } from './usage.ts';
 import { orgLine } from './org-chart.ts';
+import { ensureHostingSkills } from './hosting-skills.ts';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import {
@@ -17,14 +18,16 @@ import {
 } from '@anthropic-ai/claude-agent-sdk';
 import { checkSignIn, claudeSignedIn, keyRejected, type AuthMode } from './auth.ts';
 import { config } from './config.ts';
-import { accountAuth, claudeEnv, claudeSettings, engineAvailable } from './engine-home.ts';
+import { accountAuth, claudeConfigDir, claudeEnv, claudeSettings, engineAvailable, engineHome } from './engine-home.ts';
 import { DEMO_MODEL, isDemoAccount } from './demo-limits.ts';
-import { readSessionId, roleLine, setSessionId } from './bots.ts';
+import { effortOf, isFreshKey, planOf, readSessionId, roleLine, setSessionId, thriftyOf } from './bots.ts';
 import { ACP_AGENTS, AcpRun, acpModels, type AcpAgent } from './acp.ts';
+import { claudeEnvFor as langdockClaudeEnv, defaultModel as langdockDefault, langdockModels, LangdockKeyError } from './langdock.ts';
 import type { StdioMcp } from './browser-automation.ts';
 import { claudeInstructions, CodexRun, codexBinary, codexModels, type CodexLimits, type EngineStart, type EngineTool, type EngineTarget } from './codex.ts';
 import { t } from './i18n.ts';
 import { knowledgeIndex } from './knowledge.ts';
+import { machineDefaultModel, withClaudeEfforts, withDefaultModel } from './engine-default.ts';
 import { ensureClaudeBridge } from './claude-md.ts';
 import { packagePromptLines } from './package-source.ts';
 import { personName } from './people.ts';
@@ -37,6 +40,7 @@ import { explainMode } from './settings.ts';
 import { vaultEnv, vaultNames } from './vault.ts';
 import { missionTempEnv } from './missions.ts';
 import { carryOverText, clearMoved, movedFrom } from './carry-over.ts';
+import { takeHandover } from './session-handover.ts';
 import { readVisible } from './history.ts';
 import { senderName } from './history-tools.ts';
 import { factOfPath, recordUse } from './knowledge-use.ts';
@@ -44,8 +48,8 @@ import { rulesPrompt } from './rules.ts';
 import { hardRuleCheck } from './rules-hard.ts';
 import { findTasksFile } from './tasks-file.ts';
 import {
-    ENGINE_NAMES, OTHER_ENGINES, engineModelId, engineOf, isGroup, type Attachment, type Bot, type BotState, type Engine, type EngineStatus, type EngineStatuses, type LiveTurn, type ModelInfo, type ModelWindow, type Usage, type UsageWindow,
-    type Conversation, type JobOrigin, type ToolCall, type TurnUsage,
+    ENGINE_NAMES, OTHER_ENGINES, engineModelId, engineOf, isGroup, langdockOnClaude, runtimeOf, type Attachment, type Bot, type BotState, type Engine, type EngineStatus, type EngineStatuses, type LiveTurn, type ModelInfo, type ModelWindow, type Usage, type UsageWindow,
+    type Conversation, type EffortLevel, type JobOrigin, type ToolCall, type TurnUsage,
 } from '../../shared/protocol.ts';
 
 /** Engine of a stored session id: other engines carry their prefix ('codex:…', 'cursor:…'), Claude sessions none. */
@@ -112,6 +116,8 @@ export interface Turn {
     later?: boolean;
     /** Model for this turn only (TurnSpec.model); the chat's model applies again to the next. */
     model?: string;
+    /** Going on after the subscription's limit (TurnSpec.resume). */
+    resume?: boolean;
     onDone?: (e: TurnResult) => void;
 }
 
@@ -163,6 +169,11 @@ export interface SessionHooks {
     background(s: BotSession, tasks: { id: string; description: string }[]): void;
     /** New context size of the session (0 after "New session"); `max`: the model's context window, if known. */
     context(s: BotSession, tokens: number, max?: number): void;
+    /**
+     * The first model request of a fresh session (Claude without resume, a new Codex thread): its context is what every
+     * turn carries before the bot does anything, plus that first message (base-load.ts). `model` as the session runs it.
+     */
+    baseLoad?(s: BotSession, tokens: number, model: string): void;
     /** The bot starts with the job (not for turns the CLI starts by itself). */
     started(s: BotSession, turn: Turn): void;
     /** A message of the user went into the running turn (BotSession.fold) instead of the queue. */
@@ -184,6 +195,8 @@ export interface SessionHooks {
     codexLimits(l: CodexLimits): void;
     /** Claude's guess at the user's next message after a turn the user started in `chatId`. */
     suggestion?(s: BotSession, chatId: string, text: string): void;
+    /** The effort a Claude turn without one of the chat's ran at (from its hooks), for the model the process started on. */
+    effortSeen?(s: BotSession, model: string, level: string): void;
 }
 
 /**
@@ -197,7 +210,8 @@ export async function queryModels(): Promise<{ models: ModelInfo[]; engines: Eng
         on('claude', claudeModels),
         on('codex', codexStatus),
         // Engines another account cannot have a login of its own for are not even started for it (engine-home.ts)
-        ...Object.values(ACP_AGENTS).map((a) => on(a.engine, () => (engineAvailable(a.engine) ? acpStatus(a) : Promise.resolve<EngineModels>({ engine: a.engine, models: [], status: 'missing' })))),
+        ...Object.values(ACP_AGENTS).filter((a) => a.engine !== 'langdock').map((a) => on(a.engine, () => (engineAvailable(a.engine) ? acpStatus(a) : Promise.resolve<EngineModels>({ engine: a.engine, models: [], status: 'missing' })))),
+        on('langdock', langdockStatus),
     ]);
     const all = results.filter((e): e is EngineModels => e !== null);
     return { models: all.flatMap((e) => e.models), engines: Object.fromEntries(all.map((e) => [e.engine, e.status])) };
@@ -216,8 +230,11 @@ export async function claudeModels(): Promise<EngineModels> {
     try {
         const [list, account] = await Promise.all([q.supportedModels(), q.accountInfo().catch(() => null)]);
         const signedIn = claudeSignedIn(accountAuth(), account);
-        const models = list.map((m) => ({ value: m.value, resolvedModel: m.resolvedModel ?? m.value, displayName: m.displayName }));
-        return { engine: 'claude', models, status: signedIn ? 'ready' : 'sign_in' };
+        // 'default' as the sessions really start: the model of the machine's Claude settings, if they name one (engine-default.ts)
+        const models = withDefaultModel(list.map((m) => ({ value: m.value, resolvedModel: m.resolvedModel ?? m.value, displayName: m.displayName })), machineDefaultModel());
+        // the efforts each model takes, and the one a chat without its own really runs at
+        const supported = Object.fromEntries(list.map((m) => [m.value, m.supportsEffort ? m.supportedEffortLevels : undefined]));
+        return { engine: 'claude', models: withClaudeEfforts(models, supported), status: signedIn ? 'ready' : 'sign_in' };
     } finally {
         q.close();
     }
@@ -247,6 +264,23 @@ export async function claudePlanUsage(): Promise<Pick<Usage, 'fiveHour' | 'seven
         return { fiveHour: win(l.five_hour), sevenDay: win(l.seven_day), models };
     } finally {
         q.close();
+    }
+}
+
+/**
+ * Langdock's models from its API, not from a CLI: without a key or with one Langdock refuses, the engine waits for a
+ * key ('sign_in'). Claude Code and OpenCode must be there to run them, and both come with OpenFolk.
+ */
+async function langdockStatus(): Promise<EngineModels> {
+    try {
+        const m = await langdockModels(true);
+        const first = langdockDefault(m);
+        const models: ModelInfo[] = m.models.map((x) => ({ value: `langdock:${x.id}`, resolvedModel: `langdock:${x.id}`, displayName: `${x.name} (Langdock)` }));
+        if (first) models.unshift({ value: 'langdock', resolvedModel: `langdock:${first}`, displayName: 'Langdock' });
+        return { engine: 'langdock', models, status: models.length ? 'ready' : 'sign_in' };
+    } catch (e) {
+        if (!(e instanceof LangdockKeyError)) console.log(`langdock-models: ${(e as Error).message}`);
+        return { engine: 'langdock', models: [], status: 'sign_in' };
     }
 }
 
@@ -319,13 +353,18 @@ export class BotSession {
     /** Tokens and cost the engine reported during the running turn. */
     private turnUsage: TurnUsage | undefined;
     private initReceived = false;
+    /** The model the Claude process started on (init), while no switch changed it: whose own effort the hooks show. */
+    private effortModel: string | undefined;
     /** The running CLI process continued a saved session (turnCost). */
     private resumed = false;
+    /** The next context report is the first of a fresh session: the base load (SessionHooks.baseLoad). */
+    private baseOpen = false;
     private retried = false;
     /** The model the running CLI process was started with or last switched to (undefined = its default). */
     private processModel: string | undefined;
     /** The sign-in the running CLI process was started with ('both' in the settings switches between processes). */
-    private auth: AuthMode = 'subscription';
+    /** How the running Claude process signs in: 'langdock' = a Langdock model with Langdock's address and key. */
+    private auth: AuthMode | 'langdock' = 'subscription';
     private keyRetried = false;
     /** The API refused the turn's sign-in (an expired OAuth session looks signed in at the start). */
     private signInFailed = false;
@@ -351,6 +390,8 @@ export class BotSession {
     readonly key: string;
     /** The conversation's title as the bot was last told it (system prompt or a rename note). */
     private toldTitle: string | undefined;
+    /** Whether the bot was last told thrifty mode is on (system prompt or a note before a message), as toldTitle. */
+    private toldThrifty: boolean | undefined;
     constructor(bot: Bot, hooks: SessionHooks, key: string = bot.id) {
         this.bot = bot;
         this.hooks = hooks;
@@ -545,28 +586,38 @@ export class BotSession {
         this.beginTurn(turn);
         this.hooks.started(this, turn);
         // the explain mode once more with every message: a single paragraph of the system prompt fades over a long session
-        const notes = [this.renamedNote(), explainMode() ? t('prompt.explain') : ''].filter(Boolean).join('\n\n');
+        const notes = [this.renamedNote(), this.thriftyNote(), explainMode() ? t('prompt.explain') : ''].filter(Boolean).join('\n\n');
         if (notes) turn.content = typeof turn.content === 'string' ? `${notes}\n\n${turn.content}` : [{ type: 'text', text: notes }, ...turn.content];
         const engine = this.engine;
         if (!engineAvailable(engine)) {
             this.finishTurn({ error: t('engine.notForAccount', { name: ENGINE_NAMES[engine] }) });
             return;
         }
-        const carried = this.carryOver(turn, engine);
+        const runtime = this.runtime;
+        // a fresh session after "New session with handover": the note the old one wrote goes in front (session-handover.ts)
+        const handed = this.sessionId ? '' : takeHandover(this.key);
+        if (handed) turn.content = typeof turn.content === 'string' ? `${t('prompt.handoverCarried', { text: handed })}
+
+${turn.content}` : [{ type: 'text', text: t('prompt.handoverCarried', { text: handed }) }, ...turn.content];
+        const carried = handed ? '' : this.carryOver(turn, runtime);
         if (carried) turn.content = typeof turn.content === 'string' ? `${carried}
 
 ${turn.content}` : [{ type: 'text', text: carried }, ...turn.content];
-        if (engine !== 'claude') {
+        if (runtime !== 'claude') {
             if (this.running) this.close();
-            if (this.otherEngine !== engine) {
+            if (this.otherEngine !== runtime) {
                 this.other?.close();
-                this.other = engine === 'codex' ? new CodexRun(this.engineTarget(engine)) : new AcpRun(ACP_AGENTS[engine], this.engineTarget(engine));
-                this.otherEngine = engine;
+                this.other = runtime === 'codex' ? new CodexRun(this.engineTarget(runtime)) : new AcpRun(ACP_AGENTS[runtime], this.engineTarget(runtime));
+                this.otherEngine = runtime;
             }
-            void this.other!.send(turn.content, this.engineStart(engine));
+            // a new Codex thread: its first request is the base load; the ACP engines report their context too late for it
+            this.baseOpen = runtime === 'codex' && !this.otherSessionId(runtime);
+            void this.other!.send(turn.content, this.engineStart(runtime));
             return;
         }
         if (this.other?.running) this.other.close();
+        // Between Langdock and Anthropic the process needs another address and sign-in: it starts anew, the session goes on
+        if (this.running && this.claudeAuth() !== this.auth) this.close();
         const message = this.message(turn);
         const model = this.model;
         if (!this.running || model === this.processModel) {
@@ -647,6 +698,7 @@ ${turn.content}` : [{ type: 'text', text: carried }, ...turn.content];
      */
     private whereLine(engine: Engine): string {
         const c = this.conversation;
+        if (isFreshKey(this.key)) return t('persona.routineRun', { id: this.bot.id });
         if (!c) return t('persona.mainChat', { id: this.key });
         if (engine === 'claude') this.toldTitle = c.title;
         else this.toldTitle ??= c.title;
@@ -686,6 +738,7 @@ ${turn.content}` : [{ type: 'text', text: carried }, ...turn.content];
     /** Model of this session: the conversation's, otherwise the bot's; undefined = the CLI's default. */
     get model(): string | undefined {
         const m = this.modelChoice;
+        if (langdockOnClaude(m)) return engineModelId(m);
         return m === 'default' ? undefined : m;
     }
 
@@ -699,13 +752,26 @@ ${turn.content}` : [{ type: 'text', text: carried }, ...turn.content];
         const chat = this.conversation?.model ?? this.bot.model;
         // A turn's own model (a routine's) only within the chat's engine: another would need a session of its own
         const own = this.active?.model;
-        const choice = own && engineOf(own) === engineOf(chat) ? own : chat;
+        const picked = own && engineOf(own) === engineOf(chat) ? own : chat;
+        // plain "Langdock": its first Claude model, once the list is known, so it runs where that model runs
+        const first = picked === 'langdock' ? langdockDefault() : undefined;
+        const choice = first ? `langdock:${first}` : picked;
         if (engineOf(choice) !== 'claude' || engineEnabled('claude')) return choice;
         return OTHER_ENGINES.find((e) => engineEnabled(e)) ?? choice;
     }
 
     get engine(): Engine {
         return engineOf(this.modelChoice);
+    }
+
+    /** What the session runs on: the engine, or Claude Code for a Langdock model of Anthropic's (runtimeOf). */
+    private get runtime(): Engine {
+        return runtimeOf(this.modelChoice);
+    }
+
+    /** The sign-in a Claude process for the chat's model needs now. */
+    private claudeAuth(): AuthMode | 'langdock' {
+        return langdockOnClaude(this.modelChoice) ? 'langdock' : accountAuth();
     }
 
     /**
@@ -715,29 +781,87 @@ ${turn.content}` : [{ type: 'text', text: carried }, ...turn.content];
      */
     async switchModel(): Promise<boolean> {
         const before: Engine | null = this.running ? 'claude' : this.other?.running ? this.otherEngine : this.sessionId ? engineOfSession(this.sessionId) : null;
-        if (before && before !== this.engine) {
+        if (before && before !== this.runtime) {
             this.reload();
             this.setContext(0, 0);
             return true;
         }
-        // The other engines get the model with every job
-        if (this.engine === 'claude' && this.running) {
+        // The other engines get the model with every job; Claude between Langdock and Anthropic starts anew
+        if (this.runtime === 'claude' && this.running && this.claudeAuth() !== this.auth) {
+            this.reload();
+            return false;
+        }
+        if (this.runtime === 'claude' && this.running) {
             this.processModel = this.model;
+            // the hooks' effort no longer belongs to the model the process started on
+            this.effortModel = undefined;
             await this.running.setModel(this.model);
         }
         return false;
     }
 
+    /** The chat is in plan mode (plan_mode); Claude only, the other engines run as before. */
+    get planning(): boolean {
+        return planOf(this.bot, this.key);
+    }
+
+    /**
+     * The chat's thinking effort (chat_effort); thrifty mode makes it low unless the chat chose one (decided by the user,
+     * 2026-12-10); undefined = the engine's own.
+     */
+    get effort(): EffortLevel | undefined {
+        return effortOf(this.bot, this.key) ?? (this.thrifty ? 'low' : undefined);
+    }
+
+    /** The chat is in thrifty mode (thrifty_mode); every engine. A routine's run in its own session has none. */
+    get thrifty(): boolean {
+        return !isFreshKey(this.key) && thriftyOf(this.bot, this.key);
+    }
+
+    /**
+     * The chat's lines of the system prompt: which chat it is, and the thrifty rules while the mode is on (only then:
+     * the block costs base load itself). Claude gets them anew with every start of its process, an ACP agent and
+     * Codex keep those of their first message, so there only the first counts as told.
+     */
+    private chatLines(engine: Engine): string {
+        const thrifty = this.thrifty;
+        if (engine === 'claude') this.toldThrifty = thrifty;
+        else this.toldThrifty ??= thrifty;
+        return [this.whereLine(engine), thrifty ? t('persona.thrifty') : ''].filter(Boolean).join('\n\n');
+    }
+
+    /** Thrifty mode switched since the bot was told: once in front of the next message, not before every one. */
+    private thriftyNote(): string {
+        const now = this.thrifty;
+        if (this.toldThrifty === undefined || now === this.toldThrifty) return '';
+        this.toldThrifty = now;
+        return now ? `${t('prompt.thriftyOn')}
+
+${t('persona.thrifty')}` : t('prompt.thriftyOff');
+    }
+
+    /** The effort switched: the running Claude process follows from its next request; Codex gets it with every job. */
+    async applyEffort(): Promise<void> {
+        if (this.runtime === 'claude' && this.running) await this.running.applyFlagSettings({ effortLevel: claudeEffort(this.effort) ?? null });
+    }
+
+    /** Plan mode switched (or ended by a confirmed plan): the running process follows from its next step. */
+    async applyPlanMode(): Promise<void> {
+        if (this.runtime === 'claude' && this.running) await this.running.setPermissionMode(this.planning ? 'plan' : 'default');
+    }
+
     private options(): Options {
-        const auth = accountAuth();
+        const auth = this.claudeAuth();
         this.auth = auth;
+        const model = this.model;
         this.processModel = this.model;
         return {
             cwd: this.bot.folder,
             model: this.model,
             resume: this.claudeSessionId,
-            // canUseTool decides approvals according to the bot's setting
-            permissionMode: 'default',
+            // canUseTool decides approvals according to the bot's setting; a chat in plan mode only reads and plans
+            permissionMode: this.planning ? 'plan' : 'default',
+            ...(claudeEffort(this.effort) ? { effort: claudeEffort(this.effort) } : {}),
             canUseTool: async (tool, input, opt) => {
                 const turn = this.active;
                 if (!turn) return { behavior: 'allow', updatedInput: input };
@@ -747,6 +871,13 @@ ${turn.content}` : [{ type: 'text', text: carried }, ...turn.content];
             // secrets are refused here (policy.ts)
             hooks: {
                 PreToolUse: [{
+                    // the effort the turn really runs at: no list names the model's own (engine-default.ts)
+                    hooks: [async (input) => {
+                        const level = (input as { effort?: { level?: string } }).effort?.level;
+                        if (level && !this.effort && this.effortModel) this.hooks.effortSeen?.(this, this.effortModel, level);
+                        return {};
+                    }],
+                }, {
                     matcher: 'Read|Grep|Glob|NotebookRead|Bash|PowerShell',
                     hooks: [async (input) => {
                         if (input.hook_event_name !== 'PreToolUse') return {};
@@ -794,10 +925,11 @@ ${turn.content}` : [{ type: 'text', text: carried }, ...turn.content];
             // not enough: the CLI's feature flag keeps suggestions off for SDK callers unless the env var below says on
             promptSuggestions: true,
             settingSources: ['user', 'project', 'local'],
-            systemPrompt: { type: 'preset', preset: 'claude_code', append: persona(this.bot, knowledgeIndex(this.bot), 'claude', vaultNames(this.bot.id, this.bot.folder), this.whereLine('claude'), Boolean(this.hooks.browserEnv?.(this).PLAYWRIGHT_MCP_CDP_ENDPOINT) || Boolean(this.hooks.browserTools?.(this).length)), snapshot: false },
+            systemPrompt: { type: 'preset', preset: 'claude_code', append: persona(this.bot, knowledgeIndex(this.bot), 'claude', vaultNames(this.bot.id, this.bot.folder), this.chatLines('claude'), Boolean(this.hooks.browserEnv?.(this).PLAYWRIGHT_MCP_CDP_ENDPOINT) || Boolean(this.hooks.browserTools?.(this).length)) + `\n\n${signInLine(auth)}`, snapshot: false },
             // the browser before the vault: an own PLAYWRIGHT_MCP_CDP_ENDPOINT there wins
-            env: { ...claudeEnv(auth), CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: 'true', ...this.hooks.browserEnv?.(this), ...vaultEnv(this.bot.id, this.bot.folder), ...this.hooks.hostingEnv?.(this), ...missionTempEnv(this.bot.id, this.bot.folder) },
-            settings: claudeSettings(auth),
+            env: { ...(auth === 'langdock' ? langdockClaudeEnv(model ?? '') : claudeEnv(auth)), CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: 'true', ...this.hooks.browserEnv?.(this), ...vaultEnv(this.bot.id, this.bot.folder), ...this.hooks.hostingEnv?.(this), ...missionTempEnv(this.bot.id, this.bot.folder) },
+            // Langdock: no apiKeyHelper (its key would go as x-api-key besides the bearer token) and no claude.ai connectors
+            settings: auth === 'langdock' ? { disableClaudeAiConnectors: true } : claudeSettings(auth),
             stderr: (line) => {
                 if (process.env.OPENFOLK_DEBUG) process.stderr.write(`[cli ${this.bot.id}] ${line}`);
             },
@@ -810,8 +942,9 @@ ${turn.content}` : [{ type: 'text', text: carried }, ...turn.content];
         return {
             folder: this.bot.folder,
             model: engineModelId(this.modelChoice),
+            ...(this.effort ? { effort: this.effort } : {}),
             threadId: this.otherSessionId(engine),
-            instructions: [persona(this.bot, knowledgeIndex(this.bot), engine, vaultNames(this.bot.id, this.bot.folder), this.whereLine(engine), mcp.length > 0), instructions].filter(Boolean).join('\n\n'),
+            instructions: [persona(this.bot, knowledgeIndex(this.bot), engine, vaultNames(this.bot.id, this.bot.folder), this.chatLines(engine), mcp.length > 0), instructions].filter(Boolean).join('\n\n'),
             tools: this.hooks.engineTools(this),
             mcp,
             env: { ...vaultEnv(this.bot.id, this.bot.folder), ...this.hooks.hostingEnv?.(this), ...missionTempEnv(this.bot.id, this.bot.folder) },
@@ -870,6 +1003,7 @@ ${turn.content}` : [{ type: 'text', text: carried }, ...turn.content];
 
     private newInput(): void {
         this.resumed = Boolean(this.claudeSessionId);
+        this.baseOpen = !this.resumed;
         ensureClaudeBridge(this.bot.folder);
         const q = query({ prompt: this.input(++this.generatorNr), options: this.options() });
         this.running = q;
@@ -1015,6 +1149,7 @@ ${turn.content}` : [{ type: 'text', text: carried }, ...turn.content];
                     this.setBackground(rest);
                 } else if (m.subtype === 'init' && !this.initReceived) {
                     this.initReceived = true;
+                    this.effortModel = m.model;
                     if (m.session_id !== this.sessionId) this.sessionId = m.session_id;
                     let subscription: string | null = null;
                     try {
@@ -1023,9 +1158,11 @@ ${turn.content}` : [{ type: 'text', text: carried }, ...turn.content];
                     } catch {
                         // account info is display only
                     }
-                    this.hooks.account(this, { subscription, model: m.model, version: m.claude_code_version, apiKeySource: m.apiKeySource });
-                    void this.reportModelWindows(q);
-                    const wrong = checkSignIn(this.auth, m.apiKeySource);
+                    // on Langdock: its own account line, and no plan windows of Anthropic's to ask for
+                    this.hooks.account(this, { subscription: this.auth === 'langdock' ? null : subscription, model: m.model, version: m.claude_code_version, apiKeySource: m.apiKeySource, ...(this.auth === 'langdock' ? { engine: 'langdock' as const } : {}) });
+                    if (this.auth !== 'langdock') void this.reportModelWindows(q);
+                    // Langdock's token is no API key source of the CLI's (apiKeySource 'none')
+                    const wrong = this.auth === 'langdock' ? null : checkSignIn(this.auth, m.apiKeySource);
                     if (wrong) {
                         this.hooks.error(this, turn, wrong);
                         this.discardQueue();
@@ -1033,12 +1170,12 @@ ${turn.content}` : [{ type: 'text', text: carried }, ...turn.content];
                         this.finishTurn({ error: this.auth === 'subscription' ? t('session.noSubscriptionLogin') : t('session.apiKeyInactive') });
                     }
                 } else if (m.subtype === 'api_retry') {
-                    const rejected = keyRejected(this.auth, m.error_status, m.error);
+                    const rejected = this.auth === 'langdock' ? keyRejected('apikey', m.error_status, m.error) && t('langdock.keyRefused') : keyRejected(this.auth, m.error_status, m.error);
                     if (rejected) {
                         this.hooks.error(this, turn, rejected);
                         this.discardQueue();
                         this.close();
-                        this.finishTurn({ error: t('session.apiKeyRejected') });
+                        this.finishTurn({ error: this.auth === 'langdock' ? rejected : t('session.apiKeyRejected') });
                     }
                 }
                 break;
@@ -1115,8 +1252,11 @@ ${turn.content}` : [{ type: 'text', text: carried }, ...turn.content];
                 const error = m.is_error ? (resultText || m.subtype) : undefined;
                 if (error && this.retryOnKey()) break;
                 if (this.signInFailed) {
+                    // the process ran without a valid sign-in: after the next one it must start anew, else it keeps
+                    // working without the claude.ai account's connectors (#95)
+                    this.reloadNeeded = true;
                     this.answerText = '';
-                    this.finishTurn({ error: t(this.auth === 'apikey' ? 'session.keySignInFailed' : 'session.signInExpired', { machine: config.machine.toUpperCase() }), costUsd: turnCost(m.session_id, m.total_cost_usd, this.resumed) });
+                    this.finishTurn({ error: this.auth === 'langdock' ? t('langdock.keyRefused') : t(this.auth === 'apikey' ? 'session.keySignInFailed' : 'session.signInExpired', { machine: config.machine.toUpperCase() }), costUsd: turnCost(m.session_id, m.total_cost_usd, this.resumed) });
                     break;
                 }
                 if (error && this.retryWithoutSession(m.subtype === 'success' ? error : [m.subtype, ...(m.errors ?? [])].join(': '))) break;
@@ -1143,9 +1283,14 @@ ${turn.content}` : [{ type: 'text', text: carried }, ...turn.content];
         }
     }
 
-    /** Slash commands of the running Claude process (with the MCP servers' prompts); null without one. */
+    /**
+     * Slash commands of the running Claude process (with the MCP servers' prompts), or those an ACP agent announced for
+     * its session (#92); null without either.
+     */
     commands(): Promise<SlashCommand[]> | null {
-        return this.running ? this.running.supportedCommands() : null;
+        if (this.running) return this.running.supportedCommands();
+        const announced = this.other instanceof AcpRun ? this.other.commands : null;
+        return announced ? Promise.resolve(announced) : null;
     }
 
     /** Running background tasks (subagents, shells), for the display and the restart protection. */
@@ -1168,6 +1313,10 @@ ${turn.content}` : [{ type: 'text', text: carried }, ...turn.content];
 
     /** 0 tokens clears the window as well (new session, other engine); a missing `max` keeps the known one. */
     private setContext(tokens: number, max = tokens ? this.contextMax : 0): void {
+        if (this.baseOpen && tokens > 0) {
+            this.baseOpen = false;
+            this.hooks.baseLoad?.(this, tokens, this.model ?? 'default');
+        }
         if (tokens && tokens === this.context && max === this.contextMax) return;
         this.context = tokens;
         this.contextMax = max;
@@ -1187,6 +1336,18 @@ ${turn.content}` : [{ type: 'text', text: carried }, ...turn.content];
         if (this.idleTimer) clearTimeout(this.idleTimer);
         this.idleTimer = null;
     }
+}
+
+
+/**
+ * What a Claude process signs in with, said in the prompt: asked about a sign-out, a bot named the cause wrongly by
+ * guessing (2026-12-10). With the folder of the machine's sign-in where it is the machine's own.
+ */
+export function signInLine(auth: AuthMode | 'langdock'): string {
+    if (auth === 'langdock') return t('persona.authLangdock');
+    if (auth === 'apikey') return t('persona.authKey');
+    if (engineHome('claude')) return t('persona.authOwn');
+    return t('persona.authSubscription', { dir: claudeConfigDir().replace(/\\/g, '/') });
 }
 
 /**
@@ -1222,10 +1383,19 @@ export function persona(bot: Bot, knowledge: string, engine: Engine = 'claude', 
     // the marks of the task list the app's board reads, so a bot writes "begun" the way the board knows (2026-12-06)
     const tasks = bot.folder ? findTasksFile(bot.folder) : null;
     if (tasks) lines.push('', t('persona.tasksFile', { file: tasks }));
+    // its routines stand in the folder's routines.md too (routines-file.ts, 2026-12-10)
+    if (bot.folder && fs.existsSync(`${bot.folder}/routines.md`)) lines.push('', t('persona.routinesFile', { file: 'routines.md' }));
+    // its plans stand in the tab "Tasks" too, open until their top says done (2026-12-10); also before the first plan,
+    // so the bot names the path of the plan it writes (the app links it to the file)
+    if (bot.folder) lines.push('', t('persona.plans'));
     if (vault.length) lines.push('', t('persona.vault', { names: vault.join(', ') }));
     // the bot's own browser, which the user sees in the app (bot-browser.ts); Claude sessions only
     if (browser) lines.push('', t('persona.browser'));
-    if (bot.cloudAgent) lines.push('', t('persona.cloudAgent', { skills: `${bot.folder.replace(/[\\/]+$/, '')}/.claude/skills` }));
+    if (bot.cloudAgent) {
+        // the skills the prompt names are put back where they are missing (a moved folder, another machine; 2026-12-10)
+        if (bot.folder && fs.existsSync(bot.folder)) ensureHostingSkills(bot.folder);
+        lines.push('', t('persona.cloudAgent', { skills: `${bot.folder.replace(/[\\/]+$/, '')}/.claude/skills` }));
+    }
     if (bot.package) {
         const p = packagePromptLines(bot.folder, engine);
         if (p.agentsMd) lines.push('', t('persona.packageAgentsMd'));
@@ -1320,4 +1490,9 @@ export function toolSummary(name: string, input: unknown): string {
         default:
             return shorten(JSON.stringify(i));
     }
+}
+
+/** The levels Claude takes; Codex's 'none' and 'minimal' are none of them. */
+function claudeEffort(e: EffortLevel | undefined): 'low' | 'medium' | 'high' | 'xhigh' | 'max' | undefined {
+    return e === 'low' || e === 'medium' || e === 'high' || e === 'xhigh' || e === 'max' ? e : undefined;
 }

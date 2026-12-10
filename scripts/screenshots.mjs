@@ -13,17 +13,16 @@ import { start } from '../tests/browser/harness.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = path.join(ROOT, 'docs', 'screenshots');
-const avatar = (file) => `data:image/png;base64,${fs.readFileSync(path.join(ROOT, 'webapp', 'avatars', file)).toString('base64')}`;
 
 // A fixed morning, so the times in the pictures do not depend on when they were drawn
 const DAY = '2026-11-09';
 const at = (time) => new Date(`${DAY}T${time}:00`).toISOString();
 
 const BOTS = [
-    { id: 'lena', name: 'Lena', area: 'Frontend', role: 'Shop web app', avatar: avatar('f03.png'), folder: '/work/demo-shop/web', model: 'default', approval: 'risky', tone: '', machine: 'desk' },
-    { id: 'tom', name: 'Tom', area: 'Backend', role: 'API and database', avatar: avatar('m02.png'), folder: '/work/demo-shop/api', model: 'default', approval: 'risky', tone: '', machine: 'desk' },
-    { id: 'mia', name: 'Mia', area: 'Docs', role: 'Handbook and release notes', avatar: avatar('f05.png'), folder: '/work/demo-shop/docs', model: 'default', approval: 'write', tone: '', machine: 'cloud' },
-    { id: 'ben', name: 'Ben', area: 'Ops', role: 'Server and deploys', avatar: avatar('m05.png'), folder: '/work/infra', model: 'default', approval: 'risky', tone: '', machine: 'cloud' },
+    { id: 'lena', name: 'Lena', area: 'Frontend', role: 'Shop web app', folder: '/work/demo-shop/web', model: 'default', approval: 'risky', tone: '', machine: 'desk' },
+    { id: 'tom', name: 'Tom', area: 'Backend', role: 'API and database', folder: '/work/demo-shop/api', model: 'default', approval: 'risky', tone: '', machine: 'desk' },
+    { id: 'mia', name: 'Mia', area: 'Docs', role: 'Handbook and release notes', folder: '/work/demo-shop/docs', model: 'default', approval: 'write', tone: '', machine: 'cloud' },
+    { id: 'ben', name: 'Ben', area: 'Ops', role: 'Server and deploys', folder: '/work/infra', model: 'default', approval: 'risky', tone: '', machine: 'cloud' },
 ];
 const GROUPS = [{ id: 'release', name: 'Release 1.2', avatar: '', members: ['lena', 'tom', 'mia'], createdAt: at('07:00'), updatedAt: at('07:00') }];
 

@@ -2,16 +2,17 @@
    overview of all missions, one mission (goal, team at work, tasks, approvals, metrics of its project, the log) and
    the builder, which turns a goal in plain words into a proposal the user edits before anything is made. What a
    mission is and does comes from its machine's backend (local/src/missions.ts); the page never decides for it. */
-import { t, tn } from './i18n.js';
+import { locale, t, tn } from './i18n.js';
 import { el, loadedAccount, node, relayScope, state, storage, toast } from './core.js';
 import { bot, clockTime, fillAvatar, send, upper } from './e2e.js';
 import { openChat } from './chat.js';
-import { closeGitPage, openMissionsPage } from './menus.js';
+import { closeGitPage, openMissionsPage, openSettingsDialog } from './menus.js';
 import { confirmDialog } from './dialogs.js';
 import { lineChart, shortNumber } from './chart.js';
 import { entryMissions, renderVault } from './vault.js';
 import { REGISTRATION_FIELDS, openSettings, registrationLabel } from './settings.js';
 import { refreshTeamMap } from './team-map.js';
+import { cronText } from './editors.js';
 
 /** @typedef {{ kind: 'list' } | { kind: 'detail', id: string } | { kind: 'builder' }} View */
 
@@ -108,7 +109,12 @@ function avatarOf(id, cls = 'avatar mini') {
 // ---------------------------------------------------------------- Frames
 
 export function receiveMissions(list) {
-    state.missions = list || [];
+    // Time zone and next cycle come only from a mission's own machine (#97): another machine's list keeps the known ones
+    const known = new Map((state.missions || []).map((m) => [m.id, m]));
+    state.missions = (list || []).map((m) => {
+        const old = known.get(m.id);
+        return m.timeZone || !old?.timeZone ? m : { ...m, timeZone: old.timeZone, ...(old.nextCycle ? { nextCycle: old.nextCycle } : {}) };
+    });
     renderMissionsBadge();
     refreshTeamMap();
     // the vault's list names the missions of each entry
@@ -430,6 +436,34 @@ function holdLine(m) {
     return line;
 }
 
+/**
+ * When the next cycle runs, in this device's time ("Tue 09:00"); the machine's own time with its zone follows when it
+ * differs ("Tue 10:00 (09:00 UTC)"), since the cadence runs in the machine's local time (#97).
+ */
+function cycleTime(m) {
+    const d = new Date(m.nextCycle);
+    const own = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const at = (timeZone) => d.toLocaleString(locale(), { weekday: 'short', hour: '2-digit', minute: '2-digit', ...(timeZone ? { timeZone } : {}) });
+    const here = at();
+    if (!m.timeZone || m.timeZone === own) return here;
+    try {
+        const there = at(m.timeZone);
+        return there === here ? here : `${here} (${there} ${m.timeZone})`;
+    } catch {
+        return here;
+    }
+}
+
+/** The cadence in words with the cron text, the machine's time zone and the next cycle. */
+function cadenceFact(m) {
+    const ul = node('ul');
+    const words = cronText(m.cadence);
+    ul.append(node('li', '', words === m.cadence ? m.cadence : `${words} (${m.cadence})`));
+    ul.append(node('li', 'hint', m.timeZone ? t('missions.cadenceZone', { machine: upper(m.machine), zone: m.timeZone }) : t('missions.cadenceLocal', { machine: upper(m.machine) })));
+    if (m.nextCycle && !OVER.includes(m.status)) ul.append(node('li', '', t('missions.nextCycle', { time: cycleTime(m) })));
+    return ul;
+}
+
 function missionCard(m) {
     const card = node('button', 'mission-card');
     card.type = 'button';
@@ -452,6 +486,7 @@ function missionCard(m) {
     if (running) facts.append(node('span', '', tn('missions.tasksRunning', running)));
     if (m.approvals.length && !OVER.includes(m.status)) facts.append(node('span', 'mission-warn', tn('missions.approvalsOpen', m.approvals.length)));
     if (m.loop.lastTick) facts.append(node('span', '', t('missions.lastCycle', { time: clockTime(m.loop.lastTick) })));
+    if (m.nextCycle && !OVER.includes(m.status)) facts.append(node('span', '', t('missions.nextCycle', { time: cycleTime(m) })));
     card.append(facts);
     const budget = budgetBars(m, true);
     if (budget.length) card.append(...budget);
@@ -781,7 +816,7 @@ function rulesBlock(m) {
     fact(t('missions.f.guardrails'), Object.keys(m.guardrails).length && lines(Object.entries(m.guardrails).map(([k, v]) => `${k} = ${v}`)));
     fact(t('missions.f.profile'), !m.useProfile ? t('missions.profileOff')
         : lines([...(m.profilePurpose ? [t('missions.profileFor', { purpose: m.profilePurpose })] : []), ...Object.entries(missionProfile(m)).map(([k, v]) => `${registrationLabel(k)}: ${v}`)]));
-    fact(t('missions.f.cadence'), m.cadence || t('missions.onEvents'));
+    fact(t('missions.f.cadence'), m.cadence ? cadenceFact(m) : t('missions.onEvents'));
     const creds = (state.vault || []).filter((e) => entryMissions(e).includes(m.id)).map((e) => e.name);
     fact(t('missions.f.vault'), creds.length ? lines(creds) : (m.vault || []).length ? tn('missions.vaultCount', m.vault.length) : t('missions.vaultNone'));
     fact(t('missions.f.folder'), `${m.folder} (${upper(m.machine)})`);
@@ -828,7 +863,7 @@ function renderBuilder() {
 /** Step 1: the goal in plain words. */
 function goalStep() {
     const form = node('form', 'mission-form');
-    form.append(node('p', 'hint', t('missions.builderHint')));
+    form.append(node('p', 'hint explain', t('missions.builderHint')));
     const goal = /** @type {HTMLTextAreaElement} */ (node('textarea'));
     goal.rows = 6;
     goal.required = true;
@@ -927,7 +962,7 @@ function builderForm(d) {
     const editing = Boolean(d.id);
     const started = editing && d.status !== 'draft';
     if (editing) form.dataset.mission = d.id;
-    if (!editing) form.append(node('p', 'hint', t('missions.proposalHint')));
+    if (!editing) form.append(node('p', 'hint explain', t('missions.proposalHint')));
     form.append(labelled(t('missions.f.name'), textInput(d.name, 'name')));
     const two = node('div', 'two-columns');
     two.append(labelled(t('missions.f.type'), textInput(d.type, 'type')), labelled(t('missions.f.priority'), select(Object.entries(PRIORITY_TEXT).map(([k, v]) => [k, t(v)]), d.priority, 'priority')));
@@ -979,7 +1014,7 @@ function builderForm(d) {
             lab.append(cb, node('span', '', e.name + (e.note ? ` · ${e.note}` : '')));
             box.append(lab);
         }
-        box.append(node('span', 'hint', t('missions.vaultHint')));
+        box.append(node('span', 'hint explain', t('missions.vaultHint')));
         form.append(box);
     }
     form.append(node('h3', '', t('missions.limits')));
@@ -993,7 +1028,7 @@ function builderForm(d) {
     };
     for (const r of d.approvalRules) ruleRow(r);
     const rulesField = node('div', 'mission-field');
-    rulesField.append(node('span', '', t('missions.f.rules')), rules, node('span', 'hint', t('missions.rulesHint')));
+    rulesField.append(node('span', '', t('missions.f.rules')), rules, node('span', 'hint explain', t('missions.rulesHint')));
     form.append(rulesField);
     form.append(button(t('missions.addRule'), 'btn small', () => ruleRow({ kind: '', label: '', upTo: 2 })));
     const b = d.budget || {};
@@ -1021,10 +1056,31 @@ function builderForm(d) {
     details.append(labelled(t('missions.profilePurpose'), textArea(d.profilePurpose || '', 'profilePurpose', 2, t('missions.profilePurposePlaceholder'))));
     const grid = node('div', 'two-columns mission-profile-fields');
     for (const k of REGISTRATION_FIELDS) grid.append(labelled(registrationLabel(k), textInput(own[k] || '', `profile.${k}`, { placeholder: central[k] })));
-    details.append(grid, node('p', 'hint', t('missions.profileHint')));
-    details.hidden = !use.checked;
-    use.addEventListener('change', () => { details.hidden = !use.checked; });
-    form.append(useBox, details);
+    details.append(grid, node('p', 'hint explain', t('missions.profileHint')));
+    // the fields in the settings dialog, behind an entry with what the mission uses (wish of the user, 2026-12-10); the
+    // form still reads and saves them from there (collect, profileBox)
+    details.classList.add('settings-form');
+    details.hidden = true;
+    const entry = node('button', 'settings-entry mission-profile-open');
+    entry.type = 'button';
+    const entryText = node('span', 'settings-entry-text');
+    const entrySum = node('span', '');
+    entryText.append(node('strong', '', t('missions.profileOpen')), entrySum);
+    entry.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2.2"/><path d="M5.5 16.5c.7-1.6 2-2.4 3.5-2.4s2.8.8 3.5 2.4M14.5 10h4M14.5 13.5h3"/></svg>';
+    entry.append(entryText);
+    entry.insertAdjacentHTML('beforeend', '<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>');
+    const sumUp = () => {
+        const mine = REGISTRATION_FIELDS.filter((k) => /** @type {HTMLInputElement} */ (grid.querySelector(`[data-field="profile.${k}"]`))?.value.trim()).length;
+        entrySum.textContent = mine ? t('missions.profileOwn', { n: mine }) : t('missions.profileCentral');
+    };
+    sumUp();
+    entry.hidden = !use.checked;
+    entry.addEventListener('click', () => openSettingsDialog(t('missions.f.profile'), details));
+    use.addEventListener('change', () => { entry.hidden = !use.checked; });
+    // typing in the dialog saves the mission like typing in the form
+    for (const type of ['input', 'change']) details.addEventListener(type, (ev) => { sumUp(); form.dispatchEvent(new Event(type, { bubbles: false })); void ev; });
+    /** @type {any} */ (form).profileBox = details;
+    form.append(useBox, entry, details);
     form.append(labelled(t('missions.f.folder'), textInput(d.folder, 'folder', { disabled: started, placeholder: suggestedFolder(d.name, machine) }), t('missions.folderCreateHint')));
 
     if (builder.error) form.append(node('p', 'error', builder.error));
@@ -1169,11 +1225,11 @@ function collect(form, d, quiet = false) {
     }
     const profile = {};
     for (const k of REGISTRATION_FIELDS) {
-        const value = /** @type {HTMLInputElement} */ (form.querySelector(`[data-field="profile.${k}"]`))?.value?.trim();
+        const value = /** @type {HTMLInputElement} */ ((/** @type {any} */ (form).profileBox || form).querySelector(`[data-field="profile.${k}"]`))?.value?.trim();
         if (value) profile[k] = value;
     }
     const useProfile = !!(/** @type {HTMLInputElement} */ (form.querySelector('[data-field=useProfile]'))?.checked);
-    const profilePurpose = /** @type {HTMLTextAreaElement} */ (form.querySelector('[data-field=profilePurpose]'))?.value?.trim() || '';
+    const profilePurpose = /** @type {HTMLTextAreaElement} */ ((/** @type {any} */ (form).profileBox || form).querySelector('[data-field=profilePurpose]'))?.value?.trim() || '';
     const rules = [...form.querySelectorAll('.mission-rule')].map((row) => {
         const f = (x) => /** @type {HTMLInputElement} */ (row.querySelector(`[data-field="${x}"]`)).value.trim();
         return { kind: f('kind'), label: f('label'), upTo: Number(f('upTo')) || 1 };

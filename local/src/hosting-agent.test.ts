@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-cloud-agent-'));
+process.env.ROUTINES_FILE ??= 'off';
 process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-cloud-agent-claude-'));
 process.env.E2E_KEY = Buffer.alloc(32, 4).toString('base64');
 process.env.MACHINE_NAME = 'workstation';
@@ -56,7 +57,7 @@ const early = async (name: string, args: Record<string, unknown> = {}) => {
 };
 check('set_cloud_agent: an unknown bot or nothing named is refused', (await early('set_cloud_agent', { bot: 'nobody' })).error && (await early('set_cloud_agent', {})).error && !bots.loadBots().some((x) => x.cloudAgent));
 const named = await early('set_cloud_agent', { bot: 'carlo' });
-check('set_cloud_agent: an existing bot by name, with the skills', !named.error && bots.findBot('cloud')?.cloudAgent === true && fs.existsSync(path.join(carloFolder, '.claude', 'skills', 'dns-record', 'SKILL.md')) && named.text.includes('Settings > Hosting'), named.text);
+check('set_cloud_agent: an existing bot by name, with the skills', !named.error && bots.findBot('cloud')?.cloudAgent === true && fs.existsSync(path.join(carloFolder, '.claude', 'skills', 'dns-record', 'SKILL.md')) && named.text.includes('Setup > Hosting'), named.text);
 check('set_cloud_agent: gone once there is one', (await early('set_cloud_agent', { bot: 'hub' })).text === 'no such tool' && !bots.findBot('hub')?.cloudAgent);
 
 m.handle({ type: 'hosting_agent', botId: 'hub' }, 'c1');
@@ -68,7 +69,13 @@ check('the skills are in his folder', fs.existsSync(path.join(carloFolder, '.cla
 check('his chat says so', readHistory('cloud').some((e) => e.role === 'event' && e.text.includes('hetzner-server-coolify')));
 check('the browsers get bots and hosting', frames.some((f) => f.type === 'bots') && frames.some((f) => f.type === 'hosting'));
 const carlo = bots.findBot('cloud')!;
+// a folder that lost its skills (moved, another machine): the next session start puts back what is missing, a skill
+// the bot changed stays as it is (2026-12-10)
+fs.rmSync(path.join(carloFolder, '.claude', 'skills', 'dns-record'), { recursive: true });
+fs.writeFileSync(path.join(carloFolder, '.claude', 'skills', 'health-check', 'SKILL.md'), 'changed by the bot');
 const p = persona(carlo, '');
+check('session start: a missing skill is put back, a changed one stays', fs.existsSync(path.join(carloFolder, '.claude', 'skills', 'dns-record', 'SKILL.md'))
+    && fs.readFileSync(path.join(carloFolder, '.claude', 'skills', 'health-check', 'SKILL.md'), 'utf8') === 'changed by the bot');
 check('the prompt names the skills folder and the tools', p.includes('cloud agent') && p.includes(`${carloFolder.replace(/\\/g, '/')}/.claude/skills`) && p.includes('hosting_targets'));
 check('Hugo\'s prompt does not', !persona(bots.findBot('hub')!, '').includes('cloud agent'));
 check('with the bot\'s own browser the prompt names the link that opens it, without not', persona(carlo, '', 'claude', [], '', true).includes('(#browser)') && !p.includes('#browser'));

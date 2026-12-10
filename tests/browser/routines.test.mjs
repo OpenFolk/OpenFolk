@@ -127,6 +127,17 @@ export default async function ({ start, check }) {
     await h.wait(300);
     check('a draft stays in front', (await composer()) === 'A draft\nChange the routine “Report”: ', await composer());
 
+    // a routine from the folder's routines.md that waits for approval: open by itself, the reason, "Approve" instead of "Run now"
+    routines = [...routines, { id: 'r9', botId: 'anna', name: 'From the file', cron: '0 6 * * *', prompt: 'New.', enabled: true, check: 'git status', pending: 'check', updatedAt: '' }];
+    await open(h);
+    await h.wait(200);
+    const waiting = p.locator('#info-routines li.routine', { hasText: 'From the file' });
+    check('waiting: shown as such, open, greyed', (await waiting.textContent()).includes('waits for approval') && /\bopen\b/.test(await waiting.getAttribute('class')) && /\boff\b/.test(await waiting.getAttribute('class')));
+    check('waiting: says why, no "Run now"', (await waiting.locator('.r-pending').textContent()).includes('check of this routine was changed') && (await waiting.locator('button[data-action=run]').count()) === 0);
+    await waiting.locator('button[data-action=approve]').click();
+    await h.wait(100);
+    check('"Approve" sends routine_approve', h.sent.findLast((f) => f.type === 'routine_approve')?.id === 'r9');
+
     // edit opens the editor
     await open(h);
     await p.locator('#info-routines li.routine.open', { hasText: 'Report' }).locator('button[data-action=edit]').click();
@@ -141,6 +152,22 @@ export default async function ({ start, check }) {
     await p.selectOption('#routine-model', '');
     await h.wait(200);
     check('"as the bot" sends "" to clear it', h.sent.findLast((f) => f.type === 'routine_save')?.routine.model === '');
+    // the trigger of the subscription's limit: chosen in the editor, saved with the routine, removed with null
+    check('trigger: none by default', (await p.inputValue('#routine-trigger')) === '');
+    await p.selectOption('#routine-trigger', 'claude-reset');
+    await h.wait(200);
+    const withTrigger = h.sent.findLast((f) => f.type === 'routine_save')?.routine;
+    check('trigger: saved with the routine', withTrigger?.trigger?.engine === 'claude' && withTrigger.trigger.event === 'reset', withTrigger);
+    await p.selectOption('#routine-trigger', '');
+    await h.wait(200);
+    check('trigger: "None" sends null', h.sent.findLast((f) => f.type === 'routine_save')?.routine.trigger === null);
+    await p.keyboard.press('Escape');
+    await h.wait(200);
+    routines = [...routines, { id: 'r10', botId: 'anna', name: 'After the limit', cron: '', prompt: 'Go on.', enabled: true, trigger: { event: 'reset', engine: 'claude' }, updatedAt: '' }];
+    await open(h);
+    await h.wait(200);
+    check('trigger: the row says when it starts', (await p.locator('#info-routines li.routine', { hasText: 'After the limit' }).textContent()).includes('When the Claude limit is reset'));
+
 
     // German
     const de = await start({

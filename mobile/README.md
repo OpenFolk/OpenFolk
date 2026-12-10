@@ -46,7 +46,8 @@ publish your own build, change it in all three places and set `APNS_TOPIC` accor
 
 ### Icons and splash screens
 
-`npm run assets` renders `../webapp/icons/icon.svg` into `assets/` (`scripts/make-assets.mjs`) and lets
+`npm run assets` draws the logo from `../webapp/js/agent-figure.js` into `../webapp/icons/`, the desktop app's `build/`
+and `assets/` (`scripts/make-assets.mjs`) and lets
 `@capacitor/assets` write the iOS app icon, the Android launcher icons and the splash screens (light and dark); the
 Play Store icon and feature graphic land in `store/graphics/`. Run it after a change to the logo.
 

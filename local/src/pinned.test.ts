@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-pinned-'));
+process.env.ROUTINES_FILE ??= 'off';
 const { pin, pinnedForBrowser, mergePinned, loadPinned } = await import('./pinned.ts');
 
 let failures = 0;

@@ -22,7 +22,7 @@ let relayMachines = [];
 /** What the backend last sent ("setups"). @type {SetupView[]} */
 let setups = [];
 /** The account whose setup is open and the accounts of the relay as the dialog was opened. */
-let open = /** @type {{ account: AccountRow, accounts: AccountRow[], me: string, forget?: () => void } | null} */ (null);
+let open = /** @type {{ account: AccountRow, accounts: AccountRow[], me: string, forget?: () => void, deleting?: () => void } | null} */ (null);
 /** The account whose invitation (its setup link) is being made, with its name for the dialog. */
 let inviting = /** @type {{ id: string, name: string } | null} */ (null);
 /** The bots as edited in the dialog (rendered from this, so adding and removing keep what was typed). @type {SetupBotRow[]} */
@@ -46,11 +46,12 @@ function defaultBots() {
  * @param {AccountRow} account
  * @param {AccountRow[]} accounts everyone the relay listed
  * @param {string} me the admin's own account
- * @param {{ forget?: () => void }} [hooks] `forget`: the account is signed in on this device, removing it from here
+ * @param {{ forget?: () => void, deleting?: () => void }} [hooks] `forget`: the account is signed in on this device, removing it from here;
+ *   `deleting`: told once the deletion is sent, so the list shows it until the relay confirms it
  */
 export function openSetup(account, accounts, me, hooks = {}) {
     const known = setups.find((s) => s.account === account.id);
-    open = { account, accounts, me, forget: hooks.forget };
+    open = { account, accounts, me, forget: hooks.forget, deleting: hooks.deleting };
     rows = known ? known.bots.map((b) => ({ ...b, token: '' })) : defaultBots();
     // A stored setup's bots closed; a new setup's open, they are to be filled in
     expanded = new Set(known ? [] : rows.map((r) => r.key));
@@ -435,7 +436,7 @@ function accountPart(account) {
         send({ type: 'account_update', id: account.id, machines });
         account.machines = machines ?? undefined;
     }, account.id);
-    if (picker) part.append(node('h4', '', t('machines.pickTitle')), node('p', 'hint', t('machines.pickHint', { name: account.name })), picker.box);
+    if (picker) part.append(node('h4', '', t('machines.pickTitle')), node('p', 'hint explain', t('machines.pickHint', { name: account.name })), picker.box);
     const actions = node('div', 'actions left');
     // An account set up runs on someone else's machine: it is no admin (the relay refuses it)
     if (!account.setupBy) {
@@ -468,6 +469,7 @@ function removePart(account) {
     actions.appendChild(button(t('accounts.delete'), ' small danger', async () => {
         if (!(await confirmDialog(t('accounts.deleteConfirm', { name: account.name })))) return;
         send({ type: 'account_delete', id: account.id });
+        open?.deleting?.();
         closeSetup();
     }));
     return actions;
@@ -524,7 +526,7 @@ export function showSetupLanding() {
     const page = node('div', 'start');
     const card = node('div', 'start-card');
     const icon = /** @type {HTMLImageElement} */ (node('img'));
-    icon.src = 'icons/icon.svg';
+    icon.src = 'icons/logo.svg';
     icon.alt = '';
     icon.width = icon.height = 84;
     const openApp = /** @type {HTMLAnchorElement} */ (node('a', 'primary', t('setupLanding.open')));

@@ -6,4 +6,6 @@ try {
     // color of the own messages; an unknown name has no rule and leaves the default
     const b = localStorage.getItem('openfolk-bubble');
     if (b && /^[a-z]+$/.test(b)) document.documentElement.dataset.bubble = b;
+    // the accent line per bot (bot-accent.js), on unless switched off on this device
+    if (localStorage.getItem('openfolk-bot-accent') === 'off') document.documentElement.dataset.botAccent = 'off';
 } catch { /* private mode */ }

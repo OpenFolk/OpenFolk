@@ -24,7 +24,7 @@ export default async function ({ start, check }) {
         },
     });
     const p = h.page;
-    const headings = () => p.evaluate(() => [...document.querySelectorAll('#chat-list li.section.category .name')].map((n) => n.textContent).join(','));
+    const headings = () => p.evaluate(() => [...document.querySelectorAll('#chat-list li.section.category:not(.built-in) .name')].map((n) => n.textContent).join(','));
     const sent = (type) => h.sent.filter((f) => f.type === type);
     // Drag and drop as the browser does it: one DataTransfer through dragstart, dragover and drop
     const drag = (from, to, below = false) => p.evaluate(({ from, to, below }) => {

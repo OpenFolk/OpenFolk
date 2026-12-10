@@ -10,6 +10,7 @@ import path from 'node:path';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-catalog-'));
 process.env.DATA_DIR = path.join(tmp, 'data');
+process.env.ROUTINES_FILE ??= 'off';
 process.env.CLAUDE_CONFIG_DIR = path.join(tmp, 'claude');
 process.env.ALLOWED_ROOTS = path.join(tmp, 'bots');
 process.env.MACHINE_NAME = 'workstation';

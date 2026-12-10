@@ -14,7 +14,7 @@ const $ = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
 const input = (id) => /** @type {HTMLInputElement} */ (document.getElementById(id));
 
 const RANK = { never: 0, risky: 1, write: 2, read: 3 };
-const ENGINE_NAMES = { claude: 'Claude', codex: 'Codex', cursor: 'Cursor', copilot: 'Copilot', antigravity: 'Antigravity', opencode: 'OpenCode', hermes: 'Hermes' };
+const ENGINE_NAMES = { claude: 'Claude', codex: 'Codex', cursor: 'Cursor', copilot: 'Copilot', antigravity: 'Antigravity', opencode: 'OpenCode', hermes: 'Hermes', langdock: 'Langdock' };
 
 /** The preview shown, and the machine that fetched it. */
 let shown = null;
@@ -204,7 +204,7 @@ function renderPreview(p) {
             d.append(node('summary', '', `${s.name}${s.description ? `: ${s.description}` : ''}${s.declared ? '' : ` · ${t('package.undeclared')}`}`), node('p', 'mono', s.files.join(', ')));
             return d;
         })),
-        ...section(t('package.mcp'), p.mcp.length ? [node('p', 'hint', t('package.mcpClaude')), ...p.mcp.map((m) => {
+        ...section(t('package.mcp'), p.mcp.length ? [node('p', 'hint explain', t('package.mcpClaude')), ...p.mcp.map((m) => {
             const l = node('label', 'check');
             const cb = document.createElement('input');
             cb.type = 'checkbox';

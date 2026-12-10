@@ -135,17 +135,26 @@ if (build) {
 }
 
 /**
- * The running app's main processes with their paths: OpenFolk.exe without Electron's `--type=` helpers and without a
- * script argument (the backend runs as OpenFolk.exe too, as Node, and stays when "Run without signing in" is on).
+ * The running app's main processes with their paths and profiles: OpenFolk.exe without Electron's `--type=` helpers
+ * and without a script argument (the backend runs as OpenFolk.exe too, as Node, and stays when "Run without signing
+ * in" is on). The profile comes from the helpers' --user-data-dir: an app started with a profile of its own
+ * (OPENFOLK_USER_DATA, as npm run desktop:fresh does) holds a single-instance lock of its own and hears only a --quit
+ * started with the same profile.
  */
 function runningApps() {
-    const script = "Get-CimInstance Win32_Process -Filter \"Name = 'OpenFolk.exe'\" | ForEach-Object { $_.ExecutablePath + '|' + $_.CommandLine }";
+    const script = "Get-CimInstance Win32_Process -Filter \"Name = 'OpenFolk.exe'\" | ForEach-Object { [string]$_.ProcessId + '|' + [string]$_.ParentProcessId + '|' + $_.ExecutablePath + '|' + $_.CommandLine }";
     const out = execSync(`powershell.exe -NoProfile -Command "${script.replaceAll('"', '\\"')}"`, { encoding: 'utf8' });
-    return out.split(/\r?\n/).filter(Boolean).map((line) => {
-        const [exe, ...rest] = line.split('|');
-        return { exe, cmd: rest.join('|') };
-    }).filter(({ cmd }) => !/--type=|\.(ts|mjs|js)\b/i.test(cmd));
+    const all = out.split(/\r?\n/).filter(Boolean).map((line) => {
+        const [pid, parent, exe, ...rest] = line.split('|');
+        return { pid, parent, exe, cmd: rest.join('|') };
+    });
+    return all.filter(({ cmd }) => !/--type=|\.(ts|mjs|js)\b/i.test(cmd)).map(({ pid, exe, cmd }) => {
+        const helper = all.find((p) => p.parent === pid && /--user-data-dir=/.test(p.cmd));
+        const profile = helper?.cmd.match(/--user-data-dir="([^"]+)"|--user-data-dir=(\S+)/);
+        return { exe, cmd, profile: profile ? profile[1] || profile[2] : '' };
+    });
 }
+const defaultProfile = path.join(process.env.APPDATA || '', 'OpenFolk').toLowerCase();
 
 // Quit a running app the way its tray menu does, so a working bot can finish, and wait until it is gone. Without
 // this the installer meets a running app and does not install.
@@ -165,10 +174,19 @@ if (!apps.length) {
         }
     } else {
         console.log('  it waits until no bot is working and may ask on this screen. Ctrl+C stops waiting; --now ends it at once.');
-        // ELECTRON_RUN_AS_NODE (set in VS Code's terminals) would start the app's Electron as plain Node
-        const env = { ...process.env };
-        delete env.ELECTRON_RUN_AS_NODE;
-        spawn(apps[0].exe, ['--quit'], { detached: true, stdio: 'ignore', env }).unref();
+        // One --quit per profile: an app with a profile of its own (desktop:fresh) does not hear the default one
+        const profiles = [...new Set(apps.map((a) => a.profile))];
+        for (const profile of profiles) {
+            // ELECTRON_RUN_AS_NODE (set in VS Code's terminals) would start the app's Electron as plain Node
+            const env = { ...process.env };
+            delete env.ELECTRON_RUN_AS_NODE;
+            delete env.OPENFOLK_USER_DATA;
+            if (profile && profile.toLowerCase() !== defaultProfile) {
+                env.OPENFOLK_USER_DATA = profile;
+                console.log(`  also quitting the app with the profile ${profile}`);
+            }
+            spawn(apps[0].exe, ['--quit'], { detached: true, stdio: 'ignore', env }).unref();
+        }
     }
     const stop = heartbeat("a bot is working, or the app's question waits for an answer");
     while (runningApps().length) await sleep(2000);

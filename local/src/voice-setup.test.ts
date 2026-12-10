@@ -6,6 +6,7 @@ import path from 'node:path';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-voice-'));
 process.env.DATA_DIR = dir;
+process.env.ROUTINES_FILE ??= 'off';
 // config.ts loads the machine's .env, which may set WHISPER_PYTHON again
 process.env.OPENFOLK_ENV_FILE = path.join(dir, '.env');
 delete process.env.WHISPER_PYTHON;

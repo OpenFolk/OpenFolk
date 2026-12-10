@@ -1,10 +1,7 @@
 // The Mission Builder: a goal in plain words becomes a proposal for a mission (criteria, team, milestones, risks,
 // autonomy, rules, budget), asked of the model once without tools like the bot editor's suggestions. The user edits
-// the proposal before anything is created; new team members get a portrait of the web app's own set.
+// the proposal before anything is created; new team members get the automatic avatar.
 
-import fs from 'node:fs';
-import path from 'node:path';
-import { projectRoot } from './config.ts';
 import { typedFolder } from './folders.ts';
 import { language, t } from './i18n.ts';
 import { machineSettings } from './machine-settings.ts';
@@ -162,30 +159,4 @@ export async function propose(goal: string, typed = '', model?: string): Promise
     // 'both' starts on the subscription too; only key mode bills every token
     proposal.budget = tokenBudgetFor(proposal.budget, machineSettings().claudeAuth !== 'apikey');
     return { ...proposal, ...(folder ? { folder } : {}) };
-}
-
-interface PortraitFile { file: string; voice: BotVoice }
-
-/** Portraits of the web app's set as data URLs, by voice, leaving out those already in use. */
-export function portraitFor(voice: BotVoice, used: Set<string>): string {
-    const dir = path.join(projectRoot, 'webapp', 'avatars');
-    let list: PortraitFile[] = [];
-    try {
-        list = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8')) as PortraitFile[];
-    } catch {
-        return '';
-    }
-    const fitting = list.filter((p) => p.voice === voice && /^[a-z0-9]+\.png$/.test(p.file));
-    for (const p of [...fitting, ...list.filter((x) => x.voice !== voice)]) {
-        let url: string;
-        try {
-            url = `data:image/png;base64,${fs.readFileSync(path.join(dir, p.file)).toString('base64')}`;
-        } catch {
-            continue;
-        }
-        if (used.has(url)) continue;
-        used.add(url);
-        return url;
-    }
-    return '';
 }

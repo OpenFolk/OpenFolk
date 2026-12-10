@@ -8,6 +8,7 @@ import { factKey, folderKey, knowledgeDir, readFact } from './knowledge.ts';
 import { readJson, writeJson } from './store.ts';
 import type { Bot, KnowledgeLocation, KnowledgeRef, KnowledgeUse } from '../../shared/protocol.ts';
 
+// the same file knowledge.ts reads for the order of the index
 const FILE = 'knowledge-use.json';
 /** This many of the latest reads are kept per fact. */
 export const RECENT = 10;

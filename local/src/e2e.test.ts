@@ -6,6 +6,7 @@ import path from 'node:path';
 
 process.env.E2E_KEY = crypto.randomBytes(32).toString('base64url');
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-e2e-'));
+process.env.ROUTINES_FILE ??= 'off';
 const { e2eEnabled, decrypt, encrypt, parseKey, setupE2eKey, ReplayError, REPLAY_WINDOW_MS } = await import('./e2e.ts');
 
 let failures = 0;

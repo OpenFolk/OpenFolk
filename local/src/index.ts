@@ -56,6 +56,12 @@ if (newDataDir) {
     const { startWithOwnBotFolder } = await import('./folders.ts');
     const own = startWithOwnBotFolder();
     if (own) console.log(`setup: bots without a folder of their own get one in ${own} (Settings, machine, "Default folder for new bots")`);
+    // The chief first, the lead of all bots: it sets OpenFolk up with the user once an engine is ready. Only for an
+    // installation of its own (relay embedded): a machine joining a relay serves an account that has its bots and lead,
+    // or gets them from a setup link
+    const { makeChief } = await import('./setup-bots.ts');
+    const chief = config.relay.mode === 'embedded' ? makeChief() : '';
+    if (chief) console.log(`setup: ${chief} is the first bot and the lead; it sets OpenFolk up with the user once an engine is ready`);
 }
 // Bots for the repos ticked in the desktop app's setup (step 4), once
 {

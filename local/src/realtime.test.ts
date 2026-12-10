@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-realtime-'));
+process.env.ROUTINES_FILE ??= 'off';
 const settings = await import('./settings.ts');
 const { realtimeSession, connectRealtime } = await import('./realtime.ts');
 

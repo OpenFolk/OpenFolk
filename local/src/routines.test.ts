@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-routines-'));
+process.env.ROUTINES_FILE ??= 'off';
 const { nextRun } = await import('./cron.ts');
 const { RUNS_KEPT, loadRoutines, routinesWithNextRun, runFinished, runStarted, saveRoutine, saveRoutines } = await import('./routines.ts');
 const { merge, snapshot } = await import('./sync.ts');

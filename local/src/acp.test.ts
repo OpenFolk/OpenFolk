@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-acp-'));
+process.env.ROUTINES_FILE ??= 'off';
 const { ACP_AGENTS, AcpRun, acpModels, acpTool, acpInput, ANTIGRAVITY, antigravityVersion, COPILOT, cursorVersion, OPENCODE, questionAnswers, choose } = await import('./acp.ts');
 const { handle, toolAccess } = await import('./mcp-http.ts');
 const { needsApproval } = await import('./policy.ts');
@@ -142,6 +143,7 @@ const job = async (run: InstanceType<typeof AcpRun>, text: string | Record<strin
     check('session remembered, account reported', p.threads.at(-1) === 's-new' && p.account.at(-1) === '9.9 Auto', { t: p.threads, k: p.account });
     check('context and its window from usage_update', p.context.at(-1) === 1234 && p.contextMax === 200000, p.contextMax);
     check('second message without instructions', (await job(run, 'hello')) === 'Hello world', p.text);
+    check('commands the agent announced, as the picker lists them (#92)', JSON.stringify(run.commands) === JSON.stringify([{ name: 'web', description: 'Search the web', argumentHint: 'query' }, { name: 'plan', description: 'Plan first', argumentHint: '' }]), run.commands);
 
     answer = async () => ({ behavior: 'allow', updatedInput: {}, updatedPermissions: [{}] });
     const t = await job(run, 'command');
@@ -193,7 +195,10 @@ const job = async (run: InstanceType<typeof AcpRun>, text: string | Record<strin
     const gone = new AcpRun(agent(), target);
     check('cannot resume: new session with instructions', (await job(gone, 'hello', { threadId: 'gone' })) === '[with instructions] Hello world' && p.threads.at(-1) === 's-new' && !!p.notices.at(-1)?.includes('could not be continued'), { t: p.text, h: p.notices.at(-1) });
     gone.close();
-    const without = new AcpRun(agent({ FAKE_NOT_SIGNED_IN: '1' }), target);
+    const slash = new AcpRun(agent(), target);
+    check('a slash command as the first message stays at the start, the instructions follow it', (await job(slash, '/web cats')) === 'Ran web [instructions after]', p.text);
+    slash.close();
+    const without =new AcpRun(agent({ FAKE_NOT_SIGNED_IN: '1' }), target);
     await job(without, 'hello');
     check('without login: clear message', !!p.done.at(-1)?.startsWith('Test is not signed in.') && p.done.at(-1)!.includes('Please run agent login'), p.done.at(-1));
     const early = new AcpRun({ ...agent(), signedIn: async () => false }, target);

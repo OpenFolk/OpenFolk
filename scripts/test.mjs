@@ -16,7 +16,7 @@ const failed = [];
 const t0 = Date.now();
 for (const file of files) {
     const started = Date.now();
-    const r = spawnSync(process.execPath, [path.join(dir, file)], { stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', env: { ...process.env, NODE_NO_WARNINGS: '1' } });
+    const r = spawnSync(process.execPath, [path.join(dir, file)], { stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', env: { ROUTINES_FILE: 'off', ...process.env, NODE_NO_WARNINGS: '1' } });
     const out = `${r.stdout ?? ''}${r.stderr ?? ''}`;
     const ok = r.status === 0 && !/^FAIL/m.test(out);
     const checks = (out.match(/^ok /gm) ?? []).length;

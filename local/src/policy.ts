@@ -5,7 +5,7 @@ import { isUnder } from './bots.ts';
 import { hardRuleCheck } from './rules-hard.ts';
 import { printsVaultValue, readOnlyShell, readsSecret, shellRisk } from './shell-policy.ts';
 import { t } from './i18n.ts';
-import type { ApprovalPolicy } from '../../shared/protocol.ts';
+import type { ApprovalPolicy, ApprovalRisk } from '../../shared/protocol.ts';
 
 /** Tools that only read or plan: never ask. */
 const READ_ONLY = new Set([
@@ -202,6 +202,45 @@ export function needsApproval(policy: ApprovalPolicy, tool: string, input: Recor
     // A bot that read a prepared page could otherwise fetch them without a card.
     if (foreignMcp(tool)) return { ask: true, reason: t('policy.externalService') };
     return { ask: false };
+}
+
+/** Commands whose effect cannot be undone: deleting, resetting, overwriting history. */
+const IRREVERSIBLE = [
+    /\bgit\s+(reset\s+--hard|clean|checkout\s+--|branch\s+-D|stash\s+(drop|clear)|filter-branch|push\s+.*(--force|-f)\b)/i,
+    /\b(drop|truncate)\s+(table|database|schema)\b/i, /\bdelete\s+from\b/i,
+    /\bdocker\s+(rm|rmi|system\s+prune|volume\s+rm)\b/i, /\bformat\b/i,
+    /(^|[\s;|&(])(rm|rmdir|del|erase|rd|Remove-Item)\b/i,
+];
+/** Commands that reach beyond this machine: pushing, publishing, deploying, sending, remote shells. */
+const LEAVES = [
+    /\bgit\s+push\b/i, /\b(npm|pnpm|yarn)\s+publish\b/i, /\bdeploy/i, /\bgh\s+(pr|issue|release|repo)\s+(create|comment|merge|edit|delete)\b/i,
+    /\bcurl\b.*\s(-X\s*(POST|PUT|PATCH|DELETE)|-d\b|--data\b|-F\b|--form\b)/i, /\bInvoke-(RestMethod|WebRequest)\b.*-Method\s+(Post|Put|Patch|Delete)/i,
+    /\bssh\s/i, /\bscp\s/i, /\brsync\s/i, /\bSend-MailMessage\b/i,
+];
+/** Commands that change sign-in, rights or the machine's security. */
+const SECURITY = [
+    /\bSet-ItemProperty\b.*HKLM/i, /\breg\s+(add|delete)\b/i, /\bchmod\b/i, /\bchown\b/i, /\bicacls\b/i, /\btakeown\b/i,
+    /\bschtasks\s+\/(create|delete|change)/i, /\b(Register|Unregister)-ScheduledTask\b/i, /\bnet\s+(user|localgroup)\b/i,
+    /\bnetsh\s+advfirewall\b/i, /\b(Set|New|Remove)-NetFirewallRule\b/i, /\bssh-keygen\b/i, /\b(gpg|git\s+config)\b.*\b(signingkey|credential)/i,
+];
+
+/**
+ * The kind of risk an approval card warns about in one line (wish of the user, #58): cannot be undone, leaves this
+ * machine, changes sign-in or security. Undefined when none of them fits; the card then has no warning.
+ */
+export function approvalRisk(tool: string, input: Record<string, unknown>, folder: string): ApprovalRisk | undefined {
+    if (foreignMcp(tool)) return 'leaves';
+    if (tool === 'Write' || tool === 'Edit' || tool === 'MultiEdit' || tool === 'NotebookEdit') {
+        const files = Array.isArray(input.files) ? input.files.map(String) : [String(input.file_path ?? input.notebook_path ?? '')];
+        return files.some((f) => SENSITIVE.test(f) && !TEMPLATE.test(f)) ? 'security' : undefined;
+    }
+    if (tool !== 'Bash' && tool !== 'PowerShell') return undefined;
+    const command = String(input.command ?? '');
+    const shell = shellRisk(command, folder);
+    if (shell === 'sensitiveFile' || shell === 'elevation' || shell === 'envDump' || SECURITY.some((r) => r.test(command))) return 'security';
+    if (shell === 'deleteOutside' || IRREVERSIBLE.some((r) => r.test(command))) return 'irreversible';
+    if (shell === 'remoteCode' || LEAVES.some((r) => r.test(command))) return 'leaves';
+    return undefined;
 }
 
 /** Summary and detail for the approval card. */

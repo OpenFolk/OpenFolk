@@ -40,8 +40,10 @@ export default async function ({ start, check }) {
     check('without a voice of the backend: a hint, no list', !none.choice && none.hint, none);
     await p.click('#editor .page-back, #editor [data-close]').catch(() => p.evaluate(() => window.closeDialog(document.getElementById('editor'))));
 
-    // with an OpenAI key: its 13 voices after "as the kind above"
-    await h.push({ type: 'settings', machine: 'desk', settings: { language: 'en', readAloud: 'auto', apiKeys: { openai: true, gemini: true }, updatedAt: '2026-11-10T11:00:00Z' } });
+    // with an OpenAI key: its 13 voices after "as the kind above"; OpenAI reads until 2027-01-06 (#52), so a day before it
+    // and without a Gemini key, which "auto" would take first
+    await p.evaluate(() => { Date.now = () => Date.parse('2026-12-08T12:00:00Z'); });
+    await h.push({ type: 'settings', machine: 'desk', settings: { language: 'en', readAloud: 'auto', apiKeys: { openai: true, gemini: false }, updatedAt: '2026-11-10T11:00:00Z' } });
     await openEditor();
     const openai = await shown();
     check('OpenAI key: the list of OpenAI\'s voices', openai.choice && openai.where === 'Voice with OpenAI' && openai.options.length === 14 && openai.options[0] === '' && openai.options.includes('coral'), openai);

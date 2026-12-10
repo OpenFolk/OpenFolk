@@ -40,6 +40,7 @@ export const el = {
     settings: $('settings'), settingsTabs: $('settings-tabs'), settingsAgents: $('settings-agents'), settingsPlanMeter: $('settings-plan-meter'), settingsPlanMeterNone: $('settings-plan-meter-none'),settingsTheme: /** @type {HTMLSelectElement} */ ($('settings-theme')), settingsBubble: $('settings-bubble'), settingsAutoRead: /** @type {HTMLInputElement} */ ($('settings-auto-read')), settingsDictation: /** @type {HTMLInputElement} */ ($('settings-dictation')), settingsLanguage: /** @type {HTMLSelectElement} */ ($('settings-language')),
     settingsMachines: $('settings-machines'), machineAddRow: $('machine-add-row'), machineAdd: /** @type {HTMLButtonElement} */ ($('machine-add')),
     machineJoin: $('machine-join'), settingsBots: $('settings-bots'), settingsBotsAsleep: $('settings-bots-asleep'),
+    engineForm: $('settings-engine-form'), machineForm: $('settings-machine-form'), totpSetup: $('totp-setup'), relayClaimForm: $('relay-claim-form'), relayClaimOpen: $('relay-claim-open'),
     settingsAiAsleep: $('settings-ai-asleep'), aiList: $('settings-ai-list'), aiAddRow: $('settings-ai-add-row'), aiAdd: /** @type {HTMLButtonElement} */ ($('settings-ai-add')),
     aiForm: $('settings-ai-form'), aiProvider: /** @type {HTMLSelectElement} */ ($('settings-ai-provider')), aiKey: /** @type {HTMLInputElement} */ ($('settings-ai-key')),
     aiSave: /** @type {HTMLButtonElement} */ ($('settings-ai-save')), aiCancel: /** @type {HTMLButtonElement} */ ($('settings-ai-cancel')),
@@ -55,14 +56,14 @@ export const el = {
     vaultFolderSecret: /** @type {HTMLInputElement} */ ($('vault-folder-secret')), vaultFolderError: $('vault-folder-error'), vaultFolderAdd: /** @type {HTMLButtonElement} */ ($('vault-folder-add')),
     settingsAvatarModel: /** @type {HTMLSelectElement} */ ($('settings-avatar-model')), settingsVoiceLanguage: /** @type {HTMLSelectElement} */ ($('settings-voice-language')), settingsSpeechTerms: /** @type {HTMLTextAreaElement} */ ($('settings-speech-terms')),
     settingsBotApproval: /** @type {HTMLSelectElement} */ ($('settings-bot-approval')), settingsLead: /** @type {HTMLSelectElement} */ ($('settings-lead')),settingsRegistrationFields: $('settings-registration-fields'),
-    settingsPushPreview: /** @type {HTMLSelectElement} */ ($('settings-push-preview')), settingsReadAloud: /** @type {HTMLSelectElement} */ ($('settings-read-aloud')), settingsTalkMode: /** @type {HTMLSelectElement} */ ($('settings-talk-mode')), settingsGitPull: /** @type {HTMLInputElement} */ ($('settings-git-pull')), settingsGitHook: $('settings-git-hook'), settingsTasksAutoTick: /** @type {HTMLInputElement} */ ($('settings-tasks-auto-tick')), settingsCatalog: /** @type {HTMLInputElement} */ ($('settings-catalog')), settingsExplain: /** @type {HTMLInputElement} */ ($('settings-explain')),
+    settingsPushPreview: /** @type {HTMLSelectElement} */ ($('settings-push-preview')), settingsReadAloud: /** @type {HTMLSelectElement} */ ($('settings-read-aloud')), settingsTalkMode: /** @type {HTMLSelectElement} */ ($('settings-talk-mode')), settingsGitPull: /** @type {HTMLInputElement} */ ($('settings-git-pull')), settingsGitHook: $('settings-git-hook'), settingsTasksAutoTick: /** @type {HTMLInputElement} */ ($('settings-tasks-auto-tick')), settingsJobQueue: /** @type {HTMLInputElement} */ ($('settings-job-queue')), settingsCatalog: /** @type {HTMLInputElement} */ ($('settings-catalog')), settingsExplain: /** @type {HTMLInputElement} */ ($('settings-explain')),
     keyDialog: $('key-dialog'), keyForm: /** @type {HTMLFormElement} */ ($('key-form')), keyInput: /** @type {HTMLInputElement} */ ($('key-input')), keyText: $('key-text'), keyError: $('key-error'),
     settingsDialog: $('settings-dialog'), settingsDialogTitle: $('settings-dialog-title'), settingsDialogBody: $('settings-dialog-body'), settingsDialogActions: $('settings-dialog-actions'),
     textDialog: $('text-dialog'), textForm: /** @type {HTMLFormElement} */ ($('text-form')), textInput: /** @type {HTMLInputElement} */ ($('text-input')),
     textTitle: $('text-title'), textHint: $('text-hint'), textSubmit: /** @type {HTMLButtonElement} */ ($('text-submit')),
     agentStatus: $('agent-status'), chatList: $('chat-list'), account: $('account'), usage: $('usage'),
     newBar: $('new-bar'), listNew: $('list-new'), newMenu: $('new-menu'), btnFold: /** @type {HTMLButtonElement} */ ($('btn-fold')), searchBox: $('search-box'), search: /** @type {HTMLInputElement} */ ($('search')), searchResults: $('search-results'),
-    listTools: $('list-tools'), listSort: $('list-sort'), listUnread: $('list-unread'), palette: $('palette'), paletteInput: /** @type {HTMLInputElement} */ ($('palette-input')), paletteList: $('palette-list'), paletteHint: $('palette-hint'),
+    listTools: $('list-tools'), listSort: $('list-sort'), listUnread: $('list-unread'), listWaiting: $('list-waiting'), palette: $('palette'), paletteInput: /** @type {HTMLInputElement} */ ($('palette-input')), paletteList: $('palette-list'), paletteHint: $('palette-hint'),
     docView: $('doc-view'), docTitle: $('doc-title'), docContent: $('doc-content'), docSave: /** @type {HTMLButtonElement} */ ($('doc-save')),
     shortcuts: $('shortcuts'), shortcutsList: $('shortcuts-list'), shortcutsNote: $('shortcuts-note'),
     chatEmpty: $('chat-empty'), chatSetup: $('chat-setup'), panes: $('panes'), sideTabs: $('side-tabs'), sideResize: $('side-resize'), sideTitle: $('side-title'), sidebarResize: $('sidebar-resize'),
@@ -70,11 +71,11 @@ export const el = {
     speechBar: $('speech-bar'), speechBarAuto: /** @type {HTMLButtonElement} */ ($('speech-bar-auto')), speechBarOpen: $('speech-bar-open'), speechBarWho: $('speech-bar-who'), speechBarText: $('speech-bar-text'), speechBarStop: $('speech-bar-stop'),
     speechBarPlay: $('speech-bar-play'), speechBarSeek: /** @type {HTMLInputElement} */ ($('speech-bar-seek')), speechBarElapsed: $('speech-bar-elapsed'), speechBarTotal: $('speech-bar-total'),
     editor: $('editor'), editorForm: /** @type {HTMLFormElement} */ ($('editor-form')), editorTitle: $('editor-title'), editorSaved: $('editor-saved'), editorRoleSuggestions: $('editor-role-suggestions'),
-    editorMachineField: $('editor-machine-field'), editorAvatar: $('editor-avatar'), editorImage: /** @type {HTMLInputElement} */ ($('editor-image')), editorImageRemove: /** @type {HTMLButtonElement} */ ($('editor-image-remove')),
-    editorAvatarAi: /** @type {HTMLButtonElement} */ ($('editor-avatar-ai')), avatarPicker: $('avatar-picker'), avatarGrid: $('avatar-grid'), avatarError: $('avatar-error'), avatarGenerate: /** @type {HTMLButtonElement} */ ($('avatar-generate')), editorNameSuggest: /** @type {HTMLButtonElement} */ ($('editor-name-suggest')), editorNameSuggestions: $('editor-name-suggestions'),
+    editorMachineField: $('editor-machine-field'), editorAvatar: $('editor-avatar'), editorImage: /** @type {HTMLInputElement} */ ($('editor-image')), editorAvatarChoose: /** @type {HTMLButtonElement} */ ($('editor-avatar-choose')), editorAvatarHint: $('editor-avatar-hint'),
+    editorAvatarAi: /** @type {HTMLButtonElement} */ ($('editor-avatar-ai')), avatarPicker: $('avatar-picker'), avatarGrid: $('avatar-grid'), avatarError: $('avatar-error'), editorNameSuggest: /** @type {HTMLButtonElement} */ ($('editor-name-suggest')), editorNameSuggestions: $('editor-name-suggestions'),
     editorRoleSuggest: /** @type {HTMLButtonElement} */ ($('editor-role-suggest')),
     editorName: /** @type {HTMLInputElement} */ ($('editor-name')), editorArea: /** @type {HTMLInputElement} */ ($('editor-area')), editorRole: /** @type {HTMLInputElement} */ ($('editor-role')), editorFolder: /** @type {HTMLInputElement} */ ($('editor-folder')), editorRepo: /** @type {HTMLInputElement} */ ($('editor-repo')), editorRepoHint: $('editor-repo-hint'),editorModel: /** @type {HTMLSelectElement} */ ($('editor-model')),
-    editorModelCustom: /** @type {HTMLInputElement} */ ($('editor-model-custom')), editorApproval: /** @type {HTMLSelectElement} */ ($('editor-approval')), editorTone: /** @type {HTMLTextAreaElement} */ ($('editor-tone')), editorVoice: /** @type {HTMLSelectElement} */ ($('editor-voice')), editorTalkFast: /** @type {HTMLInputElement} */ ($('editor-talk-fast')), editorWebsite: /** @type {HTMLInputElement} */ ($('editor-website')), editorVoiceChoice: $('editor-voice-choice'), editorVoiceWhere: $('editor-voice-where'),
+    editorModelCustom: /** @type {HTMLInputElement} */ ($('editor-model-custom')), editorApproval: /** @type {HTMLSelectElement} */ ($('editor-approval')), editorTone: /** @type {HTMLTextAreaElement} */ ($('editor-tone')), editorVoice: /** @type {HTMLSelectElement} */ ($('editor-voice')), editorTalkFast: /** @type {HTMLInputElement} */ ($('editor-talk-fast')), editorWebsite: /** @type {HTMLInputElement} */ ($('editor-website')), editorBrowserTools: /** @type {HTMLSelectElement} */ ($('editor-browser-tools')), editorVoiceChoice: $('editor-voice-choice'), editorVoiceWhere: $('editor-voice-where'),
     editorVoiceName: /** @type {HTMLSelectElement} */ ($('editor-voice-name')), editorVoiceListen: /** @type {HTMLButtonElement} */ ($('editor-voice-listen')), editorVoiceHint: $('editor-voice-hint'), editorCategory: /** @type {HTMLSelectElement} */ ($('editor-category')),
     editorContact: /** @type {HTMLSelectElement} */ ($('editor-contact')), editorContactBlock: $('editor-contact-block'),
     editorCanMessage: /** @type {HTMLSelectElement} */ ($('editor-can-message')), editorCanMessageBots: $('editor-can-message-bots'), editorAllowedTools: $('editor-allowed-tools'), editorError: $('editor-error'),
@@ -85,11 +86,11 @@ export const el = {
     gName: /** @type {HTMLInputElement} */ ($('group-name')), gCategory: /** @type {HTMLSelectElement} */ ($('group-category')), gMembers: $('group-members'), gError: $('group-error'),
     info: $('info'), infoAvatar: $('info-avatar'), infoName: $('info-name'), infoArea: $('info-area'), infoRole: $('info-role'), infoFacts: $('info-facts'),
     infoRoutines: $('info-routines'), infoRoutineNew: /** @type {HTMLButtonElement} */ ($('info-routine-new')), infoHookNew: /** @type {HTMLButtonElement} */ ($('info-hook-new')),
-    knowledge: $('knowledge'), knowledgeTabs: $('knowledge-tabs'), knowledgeHint: $('knowledge-hint'), knowledgeList: $('knowledge-list'), knowledgeTypes: $('knowledge-types'),
+    knowledge: $('knowledge'), knowledgeList: $('knowledge-list'),
     knowledgeSearch: /** @type {HTMLInputElement} */ ($('knowledge-search')), knowledgeSort: /** @type {HTMLSelectElement} */ ($('knowledge-sort')), knowledgeSortBox: $('knowledge-sort-box'),
     infoSwitches: $('info-switches'), infoActions: $('info-actions'), infoDanger: $('info-danger'),
     gActions: $('group-actions'),
-    infoSkills: $('info-skills'), infoClaude: $('info-claude'), infoRulesBlock: $('info-rules-block'), infoRules: $('info-rules'),infoEdit: $('info-edit'), infoSettingsTitle: $('info-settings-title'),
+    infoSkills: $('info-skills'), infoSkillList: $('info-skill-list'), infoConnectors: $('info-connectors'), infoRulesBlock: $('info-rules-block'), infoRules: $('info-rules'),infoEdit: $('info-edit'), infoSettingsTitle: $('info-settings-title'),
     changes: $('changes'), changesList: $('changes-list'),
     terminal: $('terminal'), terminalOut: $('terminal-out'), terminalSaved: $('terminal-saved'), terminalCwd: $('terminal-cwd'),
     terminalForm: /** @type {HTMLFormElement} */ ($('terminal-form')), terminalInput: /** @type {HTMLInputElement} */ ($('terminal-input')),
@@ -112,10 +113,10 @@ export const el = {
     fileRendered: $('file-rendered'), fileRenderedWrap: $('file-rendered-wrap'), fileImage: /** @type {HTMLImageElement} */ ($('file-image')), fileNotice: $('file-notice'), fileStatus: $('file-status'),
     rEditor: $('routine-editor'), rForm: /** @type {HTMLFormElement} */ ($('routine-form')), rTitle: $('routine-title'), rName: /** @type {HTMLInputElement} */ ($('routine-name')), rKind: /** @type {HTMLSelectElement} */ ($('routine-kind')),
     rTimeField: $('routine-time-field'), rTime: /** @type {HTMLInputElement} */ ($('routine-time')), rDayField: $('routine-day-field'), rDay: /** @type {HTMLSelectElement} */ ($('routine-day')),
-    rCronField: $('routine-cron-field'), rCron: /** @type {HTMLInputElement} */ ($('routine-cron')), rPrompt: /** @type {HTMLTextAreaElement} */ ($('routine-prompt')), rEnabled: /** @type {HTMLInputElement} */ ($('routine-enabled')), rWake: /** @type {HTMLInputElement} */ ($('routine-wake')),
+    rCronField: $('routine-cron-field'), rCron: /** @type {HTMLInputElement} */ ($('routine-cron')), rPrompt: /** @type {HTMLTextAreaElement} */ ($('routine-prompt')), rEnabled: /** @type {HTMLInputElement} */ ($('routine-enabled')), rWake: /** @type {HTMLInputElement} */ ($('routine-wake')), rFresh: /** @type {HTMLInputElement} */ ($('routine-fresh')),
     rHook: /** @type {HTMLInputElement} */ ($('routine-hook')), rHookBox: $('routine-hook-box'), rHookAddress: $('routine-hook-address'),
     rHookPayload: /** @type {HTMLInputElement} */ ($('routine-hook-payload')), rHookSigned: /** @type {HTMLInputElement} */ ($('routine-hook-signed')), rHookSignedField: $('routine-hook-signed-field'),
-    rModelField: $('routine-model-field'), rModel: /** @type {HTMLSelectElement} */ ($('routine-model')), rCheck: /** @type {HTMLInputElement} */ ($('routine-check')),
+    rModelField: $('routine-model-field'), rModel: /** @type {HTMLSelectElement} */ ($('routine-model')), rCheck: /** @type {HTMLInputElement} */ ($('routine-check')), rTrigger: /** @type {HTMLSelectElement} */ ($('routine-trigger')),
     rError: $('routine-error'), rDelete: /** @type {HTMLButtonElement} */ ($('routine-delete')),
     kEditor: $('knowledge-editor'), kForm: /** @type {HTMLFormElement} */ ($('knowledge-form')), kTitle: $('knowledge-title'), kLocation: $('knowledge-location'), kName: /** @type {HTMLInputElement} */ ($('knowledge-name')),
     kType: /** @type {HTMLSelectElement} */ ($('knowledge-type')), kDescription: /** @type {HTMLInputElement} */ ($('knowledge-description')), kText: /** @type {HTMLTextAreaElement} */ ($('knowledge-text')), kError: $('knowledge-error'), kDelete: /** @type {HTMLButtonElement} */ ($('knowledge-delete')),
@@ -138,14 +139,21 @@ export const el = {
 /** Bot templates for the editor; texts are dictionary keys, the folder is left to the user. */
 // The role chips of a new bot (editors.js): a tap takes the role and, unseen, working instructions (the approval level
 // is the one of the settings); whatever stays open the bot asks in its chat
+// the CEO first, then the roles of a small company's team (wish of the user, 2026-12-10)
 export const TEMPLATES = [
     { id: 'chief', name: 'template.chief.name', role: 'template.chief.role', tone: 'template.chief.tone' },
     { id: 'developer', name: 'template.developer.name', role: 'template.developer.role', tone: 'template.developer.tone' },
     { id: 'infra', name: 'template.infra.name', role: 'template.infra.role', tone: 'template.infra.tone' },
+    { id: 'sales', name: 'template.sales.name', role: 'template.sales.role', tone: 'template.sales.tone' },
+    { id: 'support', name: 'template.support.name', role: 'template.support.role', tone: 'template.support.tone' },
+    { id: 'finance', name: 'template.finance.name', role: 'template.finance.role', tone: 'template.finance.tone' },
+    { id: 'mail', name: 'template.mail.name', role: 'template.mail.role', tone: 'template.mail.tone' },
     { id: 'social', name: 'template.social.name', role: 'template.social.role', tone: 'template.social.tone' },
     { id: 'landing', name: 'template.landing.name', role: 'template.landing.role', tone: 'template.landing.tone' },
+    { id: 'app', name: 'template.app.name', role: 'template.app.role', tone: 'template.app.tone' },
+    { id: 'research', name: 'template.research.name', role: 'template.research.role', tone: 'template.research.tone' },
     { id: 'product', name: 'template.product.name', role: 'template.product.role', tone: 'template.product.tone' },
-    { id: 'mail', name: 'template.mail.name', role: 'template.mail.role', tone: 'template.mail.tone' },
+    { id: 'community', name: 'template.community.name', role: 'template.community.role', tone: 'template.community.tone' },
 ];
 
 export const COLORS = ['#d97757', '#0f9d8a', '#7c5cff', '#e0a800', '#3b82f6', '#e5487c', '#16a34a', '#a16207'];
@@ -197,6 +205,7 @@ export const state = {
     missions: [],            // the account's missions (Mission in shared/protocol.ts), from the backends
     missionDetail: {},       // mission id -> { events, metrics, metricsError } from its machine (mission_open)
     jobs: {},                // host -> the open jobs its bots gave other bots (Job in shared/protocol.ts)
+    theirTurn: {},           // person chat -> true while its last message came from the other side (#58: waits for you)
     people: [],              // whom this account can chat with [{ id, name, admin, reach }], from the backends
     peopleByMachine: {},     // machine → its last 'people' list; a picture counts if any backend knows it
     personChats: [],         // favorite, mute and deletion of the person chats [{ id, favorite, muted, cleared, updatedAt }]
@@ -210,6 +219,7 @@ export const state = {
     lastTs: {},              // chatId -> time of the last message (sorting and time in the overview)
     incoming: {},            // chatId -> time of the last incoming message (bot, job from a bot)
     context: {},             // session key (bot id or conversation chatId) -> tokens in context
+    defaultModelsPerMachine: {}, // machine -> bot id -> what 'default' resolves to in that bot's folder, where its Claude settings name a model
     contextMax: {},          // session key -> the model's context window, where the engine reported it
     suggestions: {},         // chatId -> Claude's guess at the user's next message (greyed in the empty box)
     /** "Keep its bots in the folder" just set, until the machine answered: { id, stay, until } (connection.js) */

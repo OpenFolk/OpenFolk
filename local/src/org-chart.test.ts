@@ -6,6 +6,7 @@ import path from 'node:path';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-org-'));
 process.env.DATA_DIR = dir;
+process.env.ROUTINES_FILE ??= 'off';
 process.env.E2E_KEY = 'off';
 process.env.ALLOWED_ROOTS = path.resolve(import.meta.dirname, '..', '..');
 

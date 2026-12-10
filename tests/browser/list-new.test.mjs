@@ -45,4 +45,24 @@ export default async function ({ start, check }) {
     await p.keyboard.press('Escape');
     check('no errors', h.errors.length === 0, h.errors);
     await h.close();
+
+    // A long list: "New" is not pinned, it comes only at the very end, above the tab pill (wish of the user, 2026-12-10)
+    const many = await start({ bots: Array.from({ length: 30 }, (_, i) => bot('b' + i, 'Bot ' + i)) });
+    const q = many.page;
+    await q.setViewportSize({ width: 390, height: 844 });
+    await many.wait(300);
+    const where = () => q.evaluate(() => {
+        const list = document.getElementById('chat-list');
+        const n = document.getElementById('list-new').getBoundingClientRect();
+        const tabs = document.getElementById('tab-bar')?.getBoundingClientRect();
+        return { long: list.scrollHeight > list.clientHeight + 200, inView: n.top >= 0 && n.bottom <= window.innerHeight && (!tabs || !tabs.height || n.bottom <= tabs.top + 1) };
+    });
+    const top = await where();
+    check('a long list: "New" not in sight at the top', top.long && !top.inView, top);
+    await q.evaluate(() => { const l = document.getElementById('chat-list'); l.scrollTop = l.scrollHeight; });
+    await many.wait(200);
+    const end = await where();
+    check('scrolled to the end: "New" in sight above the tab pill', end.inView, end);
+    check('its tooltip names the shortcut for a new bot', (await q.getAttribute('#new-bar [data-new="menu"]', 'title') || '').endsWith('(Bot: Ctrl + N)'), await q.getAttribute('#new-bar [data-new="menu"]', 'title'));
+    await many.close();
 }

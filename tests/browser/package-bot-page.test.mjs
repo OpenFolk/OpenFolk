@@ -1,12 +1,10 @@
-// The package entries on a bot's page: a bot not from a package can be written as one (the machine lists the files
-// first, personal facts and secret names are named, nothing is written before the user confirms; findings of the
-// secret search stop it), and a bot from a package shows its version and takes over a newer one only after the
+// The package entries on a bot's page: writing a bot as a package is no menu entry any more, its settings show "Offer in
+// the agent marketplace" greyed out as coming soon (wish of the user, 2026-12-10); a bot from a package shows its version and takes over a newer one only after the
 // user saw what it changes; a blocked update says why and sends nothing.
 import { bot, onDialog } from './harness.mjs';
 
 export default async function ({ start, check }) {
-    let exportAnswer = { ok: true, files: ['knowledge/sources.md', 'openfolk-agent.json'], facts: [{ name: 'owner', description: 'x', personal: true }], secrets: ['SEARCH_API_KEY'] };
-    let updateAnswer = { ok: true, from: 'v1.0.0', to: 'v1.1.0', changes: ['new routine: Daily (0 8 * * *)'] };
+        let updateAnswer = { ok: true, from: 'v1.0.0', to: 'v1.1.0', changes: ['new routine: Daily (0 8 * * *)'] };
     const h = await start({
         online: ['desk'],
         bots: [
@@ -14,7 +12,6 @@ export default async function ({ start, check }) {
             bot('susanne', 'Susanne', { machine: 'desk', package: { id: 'flowdesk/support', source: 'https://x/y.git', ref: 'v1.0.0', commit: 'abc', installedAt: '', publisher: { name: 'Flowdesk GmbH' }, license: 'MIT', update: 'v1.1.0' } }),
         ],
         async onSend(f, push) {
-            if (f.type === 'package_export') await push({ type: 'package_exported', machine: 'desk', botId: f.botId, ...(f.dryRun ? { dryRun: true } : {}), ...exportAnswer });
             if (f.type === 'package_update') await push({ type: 'package_updated', machine: 'desk', botId: f.botId, ...(f.dryRun ? { dryRun: true } : {}), ...updateAnswer });
         },
     });
@@ -24,18 +21,13 @@ export default async function ({ start, check }) {
 
     await p.evaluate(() => openInfo('scout'));
     await h.wait(200);
-    check('a bot not from a package: "Write as package"', await p.isVisible('#info-actions [data-action="package_export"]'));
-    await p.click('#info-actions [data-action="package_export"]');
-    await h.wait(300);
-    const exports = h.sent.filter((f) => f.type === 'package_export');
-    check('first a dry run, then the export after the confirmation', exports.length === 2 && exports[0].dryRun === true && !exports[1].dryRun, exports);
-    check('the confirmation names files, secret names and the personal facts left out', dialogs.some((m) => m.includes('openfolk-agent.json') && m.includes('SEARCH_API_KEY') && m.includes('owner')), dialogs);
-
-    exportAnswer = { ok: false, files: [], facts: [], secrets: [], findings: ['.mcp.json: value of SEARCH_API_KEY from the vault'], message: 'x' };
-    dialogs.length = 0;
-    await p.click('#info-actions [data-action="package_export"]');
-    await h.wait(300);
-    check('a finding of the secret search stops it, named', h.sent.filter((f) => f.type === 'package_export').length === 3 && dialogs.some((m) => m.includes('.mcp.json: value of SEARCH_API_KEY')), dialogs);
+    const actions = await p.$$eval('#info-actions [data-action]', (l) => l.map((x) => x.dataset.action));
+    check('a bot not from a package: no "Write as package" in its menu', !actions.includes('package_export'), actions);
+    const market = await p.$eval('#editor-market-publish', (b) => ({ disabled: b.disabled, text: b.textContent, soon: b.parentElement.querySelector('.market-soon')?.textContent }));
+    check('its settings offer the agent marketplace, greyed out and marked as coming soon', market.disabled && market.text === 'Offer in the agent marketplace' && market.soon === 'Coming soon', market);
+    await p.click('#editor-market-publish', { force: true });
+    await h.wait(200);
+    check('… a click sends nothing', !h.sent.some((f) => f.type === 'package_export'));
 
     await p.evaluate(() => openInfo('susanne'));
     await h.wait(200);

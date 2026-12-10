@@ -1,6 +1,7 @@
 // A machine whose name is cut to 32 characters right after a dash (long macOS host names): it joins with an invitation
 // and then signs in to the relay under the name the backend uses. Joining sent the cut name with the dash, the backend
-// signs in without it, and the relay, which binds the token to the name, rejected every sign-in.
+// signs in without it, and the relay, which binds the token to the name, rejected every sign-in. Before that: a .env
+// it cannot write stops joining before the single-use link is spent (#102).
 //   node local/src/join-name.test.ts
 import { spawn, type ChildProcess } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -49,7 +50,7 @@ try {
     const envFile = path.join(home, '.env');
     fs.writeFileSync(envFile, `MACHINE_NAME=${raw}\n`);
     const link = `${origin}/#join=${invite.token}&e2e=${crypto.randomBytes(32).toString('base64url')}`;
-    const joined = await new Promise<string>((resolve) => {
+    const runJoin = () => new Promise<string>((resolve) => {
         const p = spawn(process.execPath, [path.join(root, 'local', 'tools', 'join.mjs'), link], {
             env: { ...env, OPENFOLK_ENV_FILE: envFile, DATA_DIR: path.join(home, 'data'), OPENFOLK_JSON: '1' }, stdio: ['ignore', 'pipe', 'pipe'],
         });
@@ -58,6 +59,14 @@ try {
         p.stderr!.on('data', (c) => { out += c; });
         p.on('close', () => resolve(out));
     });
+    // A .env the machine cannot write (in a container mounted read-only): refused before the link is spent (#102)
+    fs.chmodSync(envFile, 0o444);
+    const refused = JSON.parse((await runJoin()).split(/\r?\n/).findLast((l) => l.trim().startsWith('{')) ?? '{}') as { ok?: boolean; error?: string; message?: string };
+    fs.chmodSync(envFile, 0o644);
+    check('a .env it cannot write: refused, naming OPENFOLK_ENV_FILE', refused.ok === false && refused.error === 'not_writable' && !!refused.message?.includes('OPENFOLK_ENV_FILE'), refused);
+    check('… and the file is untouched', fs.readFileSync(envFile, 'utf8') === `MACHINE_NAME=${raw}\n`);
+    // the same link once more, now writable: it was not used up
+    const joined = await runJoin();
     const answer = JSON.parse(joined.split(/\r?\n/).findLast((l) => l.trim().startsWith('{')) ?? '{}') as { ok?: boolean; machine?: string };
     const name = machineName(raw);
     check('joined under the name the backend uses, no dash at the end', answer.ok === true && answer.machine === name, joined);

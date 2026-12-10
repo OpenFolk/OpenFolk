@@ -6,6 +6,7 @@ import path from 'node:path';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-folders-'));
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-folders-data-'));
+process.env.ROUTINES_FILE ??= 'off';
 process.env.ALLOWED_ROOTS = root;
 const { botRoot, cloneName, cloneRepository, createFolder, inspectFolder, listFolder, needsCredentials, placeOf, planMove, prepareMove, proposeFolder, ownFolderIn, reposIn, startWithOwnBotFolder } = await import('./folders.ts');
 const { saveMachineSettings } = await import('./machine-settings.ts');

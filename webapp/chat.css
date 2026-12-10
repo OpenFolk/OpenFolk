@@ -146,6 +146,23 @@ pre { white-space: pre-wrap; word-break: break-word; }
 .app.chats-docked { grid-template-columns: var(--sidebar-width) 1fr var(--side-width, 400px); max-width: none; }
 .app.chats-docked > #chats { position: static; z-index: auto; background: none; display: flex; border-left: 1px solid var(--line); min-width: 0; min-height: 0; }
 .app.chats-docked > #chats > .dialog.panel { max-width: none; width: 100%; box-shadow: none; }
+/* Setup opened from the chat menu (settings.js openSettingsInSide, wish of the user, 2026-12-10): a panel over the chat
+   like the others, pinned a column of its own; its own title gives way to the chat menu's head, the explanations stay
+   behind their "i" */
+#settings:not(.in-side) > .settings-panel-top { display: none; }
+#settings.in-side { position: fixed; top: 0; right: 0; bottom: 0; left: auto; width: min(440px, 100%); height: var(--app-height, 100dvh); z-index: 20; display: flex; border-left: 1px solid var(--line); box-shadow: -8px 0 24px rgba(0, 0, 0, .18); }
+#settings.in-side > .settings-panel-top { flex: 0 0 auto; padding: calc(18px + env(safe-area-inset-top)) 12px 0; }
+/* the same head as the other panels (wish of the user, 2026-12-10): its line runs through to both edges */
+#settings.in-side > .settings-panel-top .side-head { margin-left: -12px; margin-right: -12px; padding-left: 12px; padding-right: 12px; }
+/* no head of its own (wish of the user, 2026-12-10): the search right below the chat menu's tabs, always there and fixed
+   like the search of the other panels (knowledge, vault); the block tabs below it, the page scrolls */
+#settings.in-side > .settings-bar, #settings.in-side #settings-search-close { display: none; }
+#settings.in-side > .settings-search[hidden] { display: flex !important; }
+#settings.in-side > .settings-search { background: none; border-bottom: 0; padding: 12px 12px 10px; }
+/* and the same search field as theirs */
+#settings.in-side > .settings-search input { border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; font-size: 15px; background: var(--bar-bg); }
+.app.setup-docked { grid-template-columns: var(--sidebar-width) 1fr var(--side-width, 400px); max-width: none; }
+.app.setup-docked > #settings.in-side { position: static; z-index: auto; width: auto; height: auto; box-shadow: none; min-width: 0; min-height: 0; }
 /* The tabs on top of the docked column (side.js): which of the three it shows */
 .side-tabs { display: flex; flex-direction: column; gap: 4px; padding: 0 0 10px; }
 /* the head of every panel: the pin left of the label, a line below */
@@ -173,6 +190,8 @@ pre { white-space: pre-wrap; word-break: break-word; }
 }
 /* in the column the head's line is the only one at the top: none below the tabs or the path (wish of the user, 2026-11-29) */
 .panel-top:has(> .side-tabs:not([hidden])) { border-bottom: 0; }
+/* below the tabs only the panel's gap: the search or the content follows close (wish of the user, 2026-12-10) */
+.panel-top:has(> .side-tabs:not([hidden])) { padding-bottom: 0; }
 /* a head that stays below the tabs (the bot's picture and name, the folder's path) keeps the same distance to them as
    the other panels' content */
 .panel-top > .side-tabs:not([hidden]) + .panel-head { margin-top: 6px; }
@@ -225,8 +244,25 @@ pre { white-space: pre-wrap; word-break: break-word; }
 .settings-side[hidden] { display: none; }
 .settings-side { display: flex; flex-direction: column; gap: 4px; padding: 0 12px 12px; background: var(--surface); overflow-y: auto; min-height: 0; }
 .settings-side > .side-head { padding: 8px 0 10px; margin: 0 -12px; padding-left: 12px; padding-right: 6px; }
-#settings.side-docked { display: grid; grid-template-columns: minmax(0, 1fr) 340px; grid-template-rows: auto auto minmax(0, 1fr); }
+#settings.side-docked { display: grid; grid-template-columns: minmax(0, 1fr) 340px; grid-template-rows: auto auto auto minmax(0, 1fr); }
+/* The search below the head (settings-search.js): the bar of the chat search (.chat-search), its hits drop down over the page */
+#settings > .settings-search { position: relative; flex: 0 0 auto; z-index: 6; }
+#settings-find[aria-pressed="true"] { color: var(--accent); }
+.settings-search-hits { position: absolute; left: 16px; right: 16px; top: calc(100% - 4px); margin: 0; padding: 4px; list-style: none; max-height: min(60vh, 460px); overflow-y: auto;
+    background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 24px rgba(0, 0, 0, .18); }
+.settings-search-hits[hidden] { display: none; }
+.settings-hit { display: flex; flex-direction: column; gap: 1px; padding: 8px 10px; border-radius: 8px; cursor: pointer; }
+.settings-hit.on, .settings-hit:hover { background: var(--hover); }
+.settings-hit.none { cursor: default; color: var(--muted); background: none; }
+.settings-hit-name { font-size: 14px; color: var(--text); }
+.settings-hit-block { font-size: 12px; color: var(--muted); }
+/* the place a hit led to lights up for a moment */
+.settings-found { animation: settings-found 1.8s ease-out; border-radius: 8px; }
+@keyframes settings-found { 0%, 35% { background: color-mix(in srgb, var(--accent) 22%, transparent); } 100% { background: transparent; } }
+@media (prefers-reduced-motion: reduce) { .settings-found { animation: none; outline: 2px solid var(--accent); } }
 #settings.side-docked > :not(.settings-side) { grid-column: 1; }
+/* the page in the last row also while the search bar is hidden (its row is then empty) */
+#settings.side-docked > .dialog { grid-row: 4; }
 #settings.side-docked > .settings-side { grid-column: 2; grid-row: 1 / -1; border-left: 1px solid var(--line); }
 #settings.side-over { position: relative; }
 #settings.side-over > .settings-side { position: absolute; top: 0; right: 0; bottom: 0; width: min(360px, 100%); z-index: 3; box-shadow: -8px 0 24px rgba(0, 0, 0, .18); border-left: 1px solid var(--line); }
@@ -250,6 +286,16 @@ pre { white-space: pre-wrap; word-break: break-word; }
     box-shadow: 0 4px 14px rgba(0, 0, 0, .22); white-space: pre-line; overflow-wrap: anywhere;
 }
 .tooltip[hidden] { display: none; }
+/* With a mouse an explaining hint folds into a small "i" after its heading or label; its text is that one's tooltip
+   (tooltip.js foldHints). Touch screens keep the hint as text. */
+.fold-hints .folded { display: none !important; }
+.fold-hints .tip-anchor::after, .fold-hints [data-tip]:not([data-tip=''])::after {
+    content: ''; display: inline-block; width: 13px; height: 13px; margin-left: 5px; vertical-align: -1px; cursor: help;
+    background: var(--muted); opacity: .75;
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9.5'/%3E%3Cpath d='M12 11v6M12 7.5v.01'/%3E%3C/svg%3E") center / contain no-repeat;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9.5'/%3E%3Cpath d='M12 11v6M12 7.5v.01'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.fold-hints .tip-anchor:hover::after, .fold-hints [data-tip]:not([data-tip='']):hover::after { opacity: 1; background: var(--accent); }
 /* With a mouse the scrollbars show only while the pointer is over what scrolls (wish of the user, 2026-12-01): thin and
    always taking their room, so nothing moves when they come; touch screens keep their own overlay bars */
 @media (hover: hover) and (pointer: fine) {
@@ -267,11 +313,11 @@ pre { white-space: pre-wrap; word-break: break-word; }
 /* The desktop apps: the docked column's left edge changes its width too, like the sidebar's right edge (start.js) */
 /* fixed at the column's edge, not a grid cell: a cell of its own would push the docked panel out of its place */
 .side-resize { display: none; position: fixed; top: 0; bottom: 0; right: calc(var(--side-width, 400px) - 4px); width: 8px; z-index: 5; cursor: col-resize; touch-action: none; }
-:root[data-platform="desktop"] .app:is(.info-docked, .files-docked, .todos-docked, .changes-docked, .terminal-docked, .browser-docked, .vault-docked, .knowledge-docked, .explain-docked, .chats-docked) > .side-resize { display: block; }
+:root[data-platform="desktop"] .app:is(.info-docked, .files-docked, .todos-docked, .changes-docked, .terminal-docked, .browser-docked, .vault-docked, .knowledge-docked, .explain-docked, .chats-docked, .setup-docked) > .side-resize { display: block; }
 /* the web app with a mouse drags both edges as well (wish of the user, 2026-11-30); a touch screen keeps the fixed widths */
 @media (hover: hover) and (pointer: fine) {
     .sidebar-resize { display: block; }
-    .app:is(.info-docked, .files-docked, .todos-docked, .changes-docked, .terminal-docked, .browser-docked, .vault-docked, .knowledge-docked, .explain-docked, .chats-docked) > .side-resize { display: block; }
+    .app:is(.info-docked, .files-docked, .todos-docked, .changes-docked, .terminal-docked, .browser-docked, .vault-docked, .knowledge-docked, .explain-docked, .chats-docked, .setup-docked) > .side-resize { display: block; }
 }
 .side-resize:hover, .side-resize:focus-visible, .side-resize.dragging { outline: none; background: linear-gradient(to right, transparent 3px, var(--accent) 3px, var(--accent) 5px, transparent 5px); }
 .sidebar-resize:hover, .sidebar-resize:focus-visible, .sidebar-resize.dragging { outline: none; background: linear-gradient(to right, transparent 3px, var(--accent) 3px, var(--accent) 5px, transparent 5px); }
@@ -283,6 +329,8 @@ pre { white-space: pre-wrap; word-break: break-word; }
 /* ---------------------------------------------------------------- The chat pane; the settings and their dialog stand beside it as columns */
 .panes { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); height: 100%; min-height: 0; }
 .pane { position: relative; }
+/* a split (two chats side by side, chat.js splitChat): a line between them */
+.pane + .pane:not([hidden]) { border-left: 1px solid var(--line); }
 
 
 .bar {
@@ -336,6 +384,9 @@ pre { white-space: pre-wrap; word-break: break-word; }
     font-weight: 600; font-size: 17px; overflow: hidden; user-select: none;
 }
 .avatar img { width: 100%; height: 100%; object-fit: cover; }
+/* A bot without a picture: the agent figure (agent-figure.js) fills the circle */
+/* stroke: the agent is drawn in fills; the outline every icon gets (svg above) does not belong to it */
+.avatar.figure > svg { width: 100%; height: 100%; display: block; stroke: none; }
 /* A short confirmation at the bottom ("Saved"), above every dialog */
 .toast {
     position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 60;
@@ -438,7 +489,7 @@ pre { white-space: pre-wrap; word-break: break-word; }
 .fav-row { list-style: none; margin: 0; padding: 0 10px; display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
 .fav-row::-webkit-scrollbar { display: none; }
 .chat-list .fav-row li.fav-tile {
-    display: flex; flex-direction: column; align-items: center; gap: 5px; flex: 0 0 76px; padding: 4px 2px 6px;
+    display: flex; flex-direction: column; align-items: center; gap: 5px; flex: 0 0 84px; padding: 4px 2px 6px;
     border: 0; border-radius: 12px;
 }
 .fav-ring { position: relative; padding: 5px; }
@@ -450,7 +501,9 @@ pre { white-space: pre-wrap; word-break: break-word; }
 /* stronger than the list's ".chat-list li[data-chat] .dot.new { position: relative }", which would push the dot below the picture */
 .chat-list .fav-tile .fav-ring .dot.new, .fav-ring .badge { position: absolute; top: 1px; right: 1px; box-shadow: 0 0 0 2px var(--bg); }
 .chat-list .fav-tile .fav-ring .dot.new { width: 13px; height: 13px; }
-.fav-name { max-width: 72px; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fav-name, .fav-area { max-width: 80px; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* the role close under the name, smaller and grey (2026-12-10) */
+.fav-area { margin-top: -4px; font-size: 11px; color: var(--muted); }
 .chat-list li.section:active { background: none; }
 .chat-list li.section.category:active { background: var(--hover); }
 .chat-list .avatar { width: 48px; height: 48px; }
@@ -460,6 +513,8 @@ pre { white-space: pre-wrap; word-break: break-word; }
 .chat-list .last { color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .chat-list .last.working { color: var(--accent); }
 .chat-list .last.waiting { color: var(--warning); font-weight: 600; }
+/* waits on another bot's answer (#58): the hourglass, but not the colour of "waits for you" */
+.chat-list .last.delegated { color: var(--muted); font-style: italic; }
 .chat-list .meta { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
 /* Every line of the meta column is 17 px high, so a row with git, queue and conversations is as high as a plain one */
 .chat-list .meta > * { height: 17px; display: flex; align-items: center; }
@@ -511,6 +566,8 @@ pre { white-space: pre-wrap; word-break: break-word; }
 .chat-list li.section.category svg.chev { width: 15px; height: 15px; flex: 0 0 auto; stroke-width: 2.4; transition: transform .15s; }
 .chat-list li.section.category.closed svg.chev { transform: rotate(-90deg); }
 .chat-list li.section.category .count { margin-left: auto; font-variant-numeric: tabular-nums; }
+/* "No section" folds like a section (#91) but stays a built-in heading: in capitals */
+.chat-list li.section.category.built-in { text-transform: uppercase; letter-spacing: .04em; font-size: 11.5px; }
 .menu-head .avatar.category-avatar { background: var(--bar-bg); color: var(--muted); }
 .menu-head .avatar.category-avatar svg { width: 22px; height: 22px; }
 /* Queue in the overview: hourglass with count */
@@ -612,6 +669,43 @@ pre { white-space: pre-wrap; word-break: break-word; }
 /* When the quota is from, and the button that asks Claude's usage endpoint now */
 .usage-refresh { display: flex; align-items: center; gap: 10px; margin-top: -4px; font-size: 12px; }
 .usage-refresh .usage-stand:empty { display: none; }
+/* The usage overview in the setup (usage.js): month, per bot a folded breakdown, the costliest turns */
+.usage-month { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-size: 13px; color: var(--muted); }
+.usage-month select { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; }
+#settings-usage-list .d-text { min-width: 0; flex: 1; }
+.usage-detail { margin-top: 6px; font-size: 12.5px; }
+.usage-detail summary { cursor: pointer; color: var(--accent); width: max-content; }
+.usage-detail .usage-input { margin: 6px 0; color: var(--muted); }
+.usage-part { margin-top: 8px; }
+.usage-part-title { font-weight: 600; margin-bottom: 2px; }
+.usage-rows { list-style: none; margin: 0; padding: 0; }
+.usage-rows li { display: flex; justify-content: space-between; gap: 12px; padding: 2px 0; border-top: 1px solid var(--line); }
+.usage-rows li:first-child { border-top: 0; }
+.usage-row-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.usage-row-value { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.usage-top-box { margin-top: 14px; }
+.usage-top-box h4 { margin: 0 0 2px; }
+.usage-top-box .hint { margin: 0 0 8px; }
+.usage-week { margin-top: 18px; }
+.usage-week h4 { margin: 0 0 2px; }
+.usage-week .hint { margin: 0 0 8px; }
+.usage-week-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.usage-week-row label { display: flex; gap: 6px; align-items: center; margin: 0; }
+.usage-top { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.usage-top-open { display: flex; flex-direction: column; gap: 2px; width: 100%; text-align: left; font: inherit; color: inherit; background: none; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; cursor: pointer; }
+.usage-top-open:hover { background: var(--hover); }
+.usage-top-open span { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.usage-base p { margin: 2px 0 6px; }
+.usage-base-measured { color: var(--text); }
+.usage-base-parts { list-style: none; margin: 0 0 6px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.usage-base-parts li { display: grid; grid-template-columns: minmax(120px, 34%) 1fr auto; gap: 8px; align-items: center; }
+.usage-base-parts .track { height: 6px; background: var(--hover); border-radius: 3px; overflow: hidden; }
+.usage-base-parts .fill { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
+.usage-base-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.usage-base-value { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.usage-base-servers, .usage-base .hint { color: var(--muted); }
+.usage-browser-hint { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; }
+@media (max-width: 600px) { .usage-rows li { flex-direction: column; gap: 0; } .usage-row-value { white-space: normal; } .usage-base-parts li { grid-template-columns: 1fr auto; } .usage-base-parts .track { grid-column: 1 / -1; grid-row: 2; } }
 /* How full the context is: a ring next to the composer's plus (menus.js fillContextRing; the list: list.js contextBadge) */
 .context-ring {
     position: relative; flex: 0 0 auto; width: 32px; height: 32px; margin: 0 2px; padding: 0; border: 0; border-radius: 50%;
@@ -687,6 +781,8 @@ pre { white-space: pre-wrap; word-break: break-word; }
 .brand-account::before { content: " · "; }
 .brand-account[hidden] { display: none; }
 .account-menu { left: 10px; right: auto; }
+/* The line above the desktop app's own entries (new window, update) */
+.menu .menu-sep { height: 1px; margin: 6px 4px; background: var(--line); }
 /* The plans in the head: a row per limit chosen in the settings, its short name, a thin bar and the share
    (list.js renderPlanMeter); a tap opens the status page */
 .plan-meter {
@@ -711,8 +807,11 @@ pre { white-space: pre-wrap; word-break: break-word; }
 /* "New …" at the end of the chat list; its menu opens above it (start.js places it) */
 .chat-list li.list-new { display: flex; justify-content: center; gap: 6px; padding: 14px 8px 10px; border: 0; background: none; cursor: default; }
 .chat-list li.list-new:hover { background: none; }
-.chat-list li.list-read-all { display: flex; justify-content: center; padding: 0 8px 14px; border: 0; background: none; cursor: default; }
-.chat-list li.list-read-all:hover { background: none; }
+/* "New" comes at the very end of the list, after scrolling all the way down; not pinned (wish of the user, 2026-12-10) */
+.chat-list li.section.category .dot { flex: 0 0 auto; }
+/* below "New": above the background it carries down to the tab pill, so the button stays reachable at the list's end */
+.chat-list li.list-read-all { display: flex; justify-content: center; padding: 0 8px 14px; border: 0; background: var(--bg); cursor: default; position: relative; z-index: 3; }
+.chat-list li.list-read-all:hover { background: var(--bg); }
 .list-read-all .link-button { border: 0; background: none; color: var(--muted); font: inherit; font-size: 13px; padding: 6px 10px; border-radius: 8px; cursor: pointer; }
 .list-read-all .link-button:hover { color: var(--text); background: var(--hover); }
 /* .btn comes later in this file and is an inline-block: the double class keeps icon and label on one line, centered */
@@ -743,9 +842,16 @@ pre { white-space: pre-wrap; word-break: break-word; }
 .model-switch { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 8px 10px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
 .model-switch:has(.model-group) { display: block; }
 .model-group + .model-group { margin-top: 10px; }
+/* plan mode at the top of the switch, and the chip in the composer while a chat plans */
+.model-switch .model-plan, .model-switch .model-thrifty { margin-bottom: 10px; }
+.model-switch .model-plan + .model-thrifty { margin-left: 6px; }
+.model-switch .model-plan svg, .model-switch .model-thrifty svg { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.model-chip.planning, .model-chip.thrifty { color: var(--accent); }
 .model-group-title { color: var(--muted); font-size: 12px; font-weight: 600; margin-bottom: 5px; }
 .model-group-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
 .menu .model-switch button.chip { width: auto; display: inline-block; padding: 5px 11px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); font-size: 13px; }
+/* icon and text on one line, centered: the rule above made it inline-block, the icon sat high and touched the text */
+.menu .model-switch button.chip.model-plan, .menu .model-switch button.chip.model-thrifty { display: inline-flex; align-items: center; gap: 6px; }
 .menu .model-switch button.chip.on { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
 .menu .machine-switch button.chip.sleeping:not(.on) { color: var(--muted); border-style: dashed; }
 
@@ -784,13 +890,8 @@ mark.search-mark.current { background: #ff9f1a; box-shadow: 0 0 0 2px #ff9f1a; }
 .conv-tab:hover:not(.on):not(:disabled) { color: var(--text); }
 .conv-tab .dot { flex: 0 0 auto; }
 /* something unread: a dot right of the name, centred in the line like the x (wish of the user, 2026-12-04; chat.js) */
-.conv-tab .conv-dot { align-items: center; justify-content: center; width: 14px; height: 14px; margin: 0 -2px 0 -4px; }
+.conv-tab .conv-dot { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; margin: 0 -2px 0 -4px; pointer-events: none; }
 .conv-tab .conv-dot .dot { width: 8px; height: 8px; }
-/* a read chat: its light dot only on hover, as the switch to mark it unread */
-.conv-tab .conv-dot.quiet { display: none; }
-@media (hover: hover) { .conv-tab:hover .conv-dot.quiet { display: inline-flex; } }
-/* a touch screen: the dot shows, it is no switch there (the long press is) */
-@media (hover: none) { .conv-tab .conv-dot { display: inline-flex; pointer-events: none; } .conv-tab .conv-dot.quiet { display: none; } }
 /* a further chat dragged over another: where it lands */
 .conv-tab.drop-before { box-shadow: inset 2px 0 0 var(--accent); }
 .conv-tab.drop-after { box-shadow: inset -2px 0 0 var(--accent); }
@@ -811,14 +912,11 @@ mark.search-mark.current { background: #ff9f1a; box-shadow: 0 0 0 2px #ff9f1a; }
        keeps its width on hover (wish of the user, 2026-12-07); a fade in the bar's colour lets the name run out below */
     .conv-tab .conv-tools { display: none; align-items: center; gap: 2px; }
     .conv-tab .conv-close { margin: 0; }
-    .conv-tab:hover .conv-tools, .conv-tab:hover .conv-dot.quiet {
+    .conv-tab:hover .conv-tools {
         position: absolute; top: 50%; transform: translateY(-50%); right: 4px;
         padding-left: 8px; background: linear-gradient(to right, transparent, var(--bar-bg) 8px);
     }
     .conv-tab:hover .conv-tools { display: inline-flex; }
-    .conv-tab:hover .conv-dot.quiet { margin: 0; width: 14px; box-sizing: content-box; }
-    .conv-tab:hover:has(.conv-tools) .conv-dot.quiet { right: 21px; padding-left: 8px; }
-    .conv-tab:hover:has(.conv-tools) .conv-tools { padding-left: 0; background: var(--bar-bg); }
 }
 /* read or unread, left of the x (chat.js readToggle): the dot of the list, a little room around it to hit */
 .read-toggle { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 4px; cursor: pointer; }
@@ -913,6 +1011,9 @@ mark.search-mark.current { background: #ff9f1a; box-shadow: 0 0 0 2px #ff9f1a; }
 .working-line .duration { color: var(--muted); }
 .working-line.waiting { color: var(--warning); }
 .working-line.background { color: var(--muted); font-style: italic; }
+/* a shortened background task: a tap shows the whole of it in the line, wrapped (wish of the user, 2026-12-10) */
+.working-line [data-el="working-text"].expandable { cursor: pointer; }
+.working-line [data-el="working-text"].expanded { white-space: normal; overflow-wrap: anywhere; }
 .working-line .stop {
     /* right behind the text, not on the right above send/microphone */
     margin-left: 10px; display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--danger); color: var(--danger);
@@ -921,6 +1022,15 @@ mark.search-mark.current { background: #ff9f1a; box-shadow: 0 0 0 2px #ff9f1a; }
 .working-line .stop svg { width: 12px; height: 12px; fill: currentColor; stroke: none; }
 .working-line .stop:active { background: var(--danger); color: #fff; }
 /* Loading bar when opening a chat: runs until the history is there */
+/* A large file on its way from the machine (download-progress.js): name, share and a bar, at the top over everything */
+.download-progress { position: fixed; top: calc(env(safe-area-inset-top) + 10px); left: 50%; transform: translateX(-50%); z-index: 200;
+    width: min(360px, calc(100vw - 24px)); display: flex; flex-direction: column; gap: 10px; padding: 10px 14px; border-radius: 14px;
+    background: var(--surface); border: 1px solid var(--line); box-shadow: 0 6px 20px rgba(0, 0, 0, .16); font-size: 13px; color: var(--text); }
+.download-head { display: flex; gap: 10px; justify-content: space-between; margin-bottom: 6px; }
+.download-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.download-share { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+.download-track { height: 5px; border-radius: 3px; overflow: hidden; background: color-mix(in srgb, var(--accent) 20%, transparent); }
+.download-fill { height: 100%; background: var(--accent); border-radius: 3px; transition: width .2s ease-out; }
 .loading-bar { position: absolute; top: 0; left: 0; right: 0; height: 3px; z-index: 4; overflow: hidden; background: color-mix(in srgb, var(--accent) 20%, transparent); }
 .loading-bar::before { content: ''; position: absolute; top: 0; bottom: 0; width: 40%; background: var(--accent); animation: loading 1.1s ease-in-out infinite; }
 @keyframes loading { 0% { left: -40%; } 100% { left: 100%; } }
@@ -1126,8 +1236,19 @@ mark.search-mark.current { background: #ff9f1a; box-shadow: 0 0 0 2px #ff9f1a; }
     display: flex; flex-direction: column; gap: 8px; box-shadow: 0 4px 16px rgba(0, 0, 0, .12);
 }
 .approval.sent { opacity: .5; pointer-events: none; }
+/* The accent of a bot (bot-accent.js, #62): a line on the left of its answers and its cards, off per device */
+.answer[data-accent-bot] > .bubble.bot { box-shadow: inset 3px 0 0 var(--bot-accent); }
+.approval[data-accent-bot] { border-left: 5px solid var(--bot-accent); }
+html[data-bot-accent="off"] .answer[data-accent-bot] > .bubble.bot { box-shadow: none; }
+html[data-bot-accent="off"] .approval[data-accent-bot] { border-left: 2px solid var(--warning); }
 .approval.expired { border-color: var(--line); box-shadow: none; }
 .approval-expired { margin: 0; color: var(--muted); font-size: 13.5px; }
+/* One warning line for the kind of risk (#58), an icon so the colour is not the only sign */
+.approval-risk { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 13.5px; font-weight: 600; color: var(--warning); }
+.approval-risk svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.approval.expired .actions { margin-top: 4px; }
+/* A proposal of new working instructions (#62): the whole text readable, not a command line */
+.approval.proposal pre { white-space: pre-wrap; font-family: inherit; max-height: 40vh; overflow: auto; }
 .approval-head { display: flex; align-items: center; gap: 8px; }
 .approval-what { margin: 0; font-weight: 600; }
 .approval-browser { align-self: flex-start; margin-top: 6px; }
@@ -1149,6 +1270,10 @@ mark.search-mark.current { background: #ff9f1a; box-shadow: 0 0 0 2px #ff9f1a; }
 
 /* Input */
 /* Replying to a message: quote above the input field and at the top of the sent bubble */
+.pause-hint { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 12px 0; background: var(--bar-bg); border-top: 1px solid var(--line); font-size: 13px; }
+.pause-hint[hidden] { display: none; }
+.pause-hint-text { flex: 1 1 220px; color: var(--muted); }
+.pause-hint-buttons { display: flex; gap: 6px; }
 .reply-bar { display: flex; align-items: center; gap: 6px; padding: 6px 8px 0 12px; background: var(--bar-bg); border-top: 1px solid var(--line); }
 .reply-bar .quote { flex: 1; min-width: 0; }
 .reply-bar .round { width: 32px; height: 32px; }
@@ -1215,7 +1340,13 @@ mark.search-mark.current { background: #ff9f1a; box-shadow: 0 0 0 2px #ff9f1a; }
 /* The panel "Chats" of the column (chats.js): a bot's chats, the closed ones below */
 #chats-panel { display: flex; flex-direction: column; }
 /* the rows flush with the panel's edge like the tree's and the bot page's, no inset of their own */
-.chats-search, .files-search { flex: none; margin: 0 0 10px; }
+.chats-search, .files-search, .todos-search { flex: none; margin: 0 0 10px; }
+.todos-search input { width: 100%; box-sizing: border-box; }
+/* the search at the top of the bot's page, in its head that stays in view; its hits open below it (wish of the user, 2026-12-10) */
+.page-find { position: relative; flex: none; margin: 12px 0 14px; }
+.page-find .field-x { display: block; }
+.page-find input { width: 100%; box-sizing: border-box; }
+.page-find .settings-search-hits { left: 0; right: 0; top: calc(100% + 4px); }
 .files-search input { width: 100%; box-sizing: border-box; }
 /* a hit of the file search: the folder it lies in after its name */
 .tree-where { margin-left: 6px; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
@@ -1432,6 +1563,14 @@ button.task-row:hover { background: var(--hover, var(--bar-bg)); }
 .board-detail-assign select { width: auto; flex: 0 1 auto; font-size: 13px; padding: 5px 10px; border-radius: 8px; }
 .agent-option:hover, .agent-option:focus-visible { background: var(--bar-bg); outline: none; }
 .agent-option.on { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+/* several at once (2026-12-10): a box before each agent, person and section; a tap on the row shows that one only */
+.agent-menu > li:has(> .agent-check) { display: flex; align-items: center; }
+.agent-menu > li:not(.agent-menu-head):not(:has(> .agent-check)) { padding-left: 24px; }
+.agent-menu input.agent-check[type=checkbox] { flex: none; width: 14px; height: 14px; min-width: 14px; margin: 0 2px 0 8px; cursor: pointer; }
+.agent-menu-head:has(> .agent-check) { padding: 8px 0 2px; }
+.agent-menu-pick { flex: 1; padding: 2px 4px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; text-align: left; cursor: pointer; }
+.agent-menu-pick:hover, .agent-menu-pick:focus-visible { color: var(--text); background: var(--bar-bg); outline: none; }
+.agent-menu-pick.on { color: var(--accent); }
 @media (max-width: 760px) {
     /* on a phone the list opens in the page, below the button, not over it */
     .agent-pick { flex: 1 1 100%; }
@@ -1462,6 +1601,10 @@ button.task-row:hover { background: var(--hover, var(--bar-bg)); }
 .task-form .board-form-row > * { flex: 1 1 9em; width: auto; }
 .board-tabs { display: none; }
 .board { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; align-items: start; }
+.board.with-plans { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.plan-card .board-actions { padding: 0 10px 8px; }
+.plan-card.done .board-card-title { text-decoration: line-through; color: var(--muted); }
+.tasks-plans .board-list { gap: 6px; }
 .board-col { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--bar-bg); }
 /* The details of a task (board.js openDetail): a window over the board; on a phone a page of its own (no pop-ups there) */
 .board-detail-overlay { z-index: 30; }
@@ -1525,7 +1668,7 @@ button.task-row:hover { background: var(--hover, var(--bar-bg)); }
 .board-actions select, .board-due { font: inherit; font-size: 12.5px; max-width: 100%; }
 .board-empty { padding: 4px 2px; font-size: 12.5px; color: var(--muted); }
 .board-more { align-self: flex-start; padding: 2px; }
-@container (max-width: 900px) and (min-width: 561px) { .board { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container (max-width: 900px) and (min-width: 561px) { .board, .board.with-plans { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 /* Wider than a phone, the board stands still and each column scrolls on its own (wish of the user, 2026-12-07): the
    page does not scroll, the body takes the rest of its height, four columns side by side fill it */
 @media (min-width: 761px) {
@@ -1541,7 +1684,7 @@ button.task-row:hover { background: var(--hover, var(--bar-bg)); }
 @container (max-width: 560px) {
     .board-tabs { display: flex; margin: 0 -16px; }
     .board-tabs .board-tab-count { margin-left: 4px; color: var(--muted); font-variant-numeric: tabular-nums; }
-    .board { grid-template-columns: minmax(0, 1fr); }
+    .board, .board.with-plans { grid-template-columns: minmax(0, 1fr); }
     .board-col { padding: 0; border: 0; background: none; }
     .board-col:not(.on) { display: none; }
     .board-col-head h3, .board-col-head .board-col-count { display: none; }
@@ -1679,6 +1822,8 @@ span.vault-logo { display: inline-flex; align-items: center; justify-content: ce
 .device-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .device-list li { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
 .device-list li.current-device { border-color: var(--accent); }
+/* An account whose deletion is sent and not yet confirmed by the relay */
+.device-list li.account-deleting { opacity: .55; }
 /* The accounts list: a relay's head row, its accounts indented below it */
 .device-list li.relay-head { border: 0; border-radius: 0; padding: 10px 0 2px; margin-top: 4px; }
 .device-list li.relay-head:first-child { margin-top: 0; padding-top: 0; }
@@ -1744,6 +1889,11 @@ a.primary, a.btn { text-decoration: none; }
 /* the bot editor's line (editors.js savedLine): "Saved" with a check mark fades after two seconds, a failed save stays */
 .editor-saved > svg { width: 14px; height: 14px; margin-right: 4px; vertical-align: -2px; fill: none; stroke: currentColor; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
 .editor-saved.failed { color: var(--danger); font-weight: 600; }
+/* "Saved" at the field just changed (field-saved.js; wish of the user, 2026-12-10): a check beside its label, gone after two seconds */
+.field-saved { display: inline-flex; align-items: center; gap: 3px; margin-left: 8px; color: var(--ok); font-size: 12px; font-weight: 600; white-space: nowrap; vertical-align: middle; animation: field-saved 2.2s ease-out forwards; pointer-events: none; }
+.field-saved svg { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+@keyframes field-saved { 0% { opacity: 0; } 10%, 75% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .field-saved { animation: none; } }
 .editor-saved.fading { opacity: 0; transition: opacity .4s; }
 /* on the bot's page both sit in its head, which stays in view: the line right of the name, the error below */
 #info .panel-head > .editor-saved { min-height: 0; margin: 0; font-size: 13px; white-space: nowrap; }
@@ -1767,7 +1917,8 @@ a.primary, a.btn { text-decoration: none; }
 #editor.inline > .dialog { height: auto; max-width: none; max-height: none; padding: 0; border-radius: 0; box-shadow: none; overflow: visible; animation: none; background: none; }
 #editor.inline .editor-close, #editor.inline #editor-title, #editor.inline .page-back { display: none; }
 /* on the bot's page the model is the chip in the composer; a new bot still picks it here */
-/* the bot's page without the texts that explain its fields (wish of the user, 2026-11-29); a new bot keeps them */
+/* the bot's page without the texts that explain its fields (wish of the user, 2026-11-29, again 2026-12-08: also the
+   folder, the repository and the voice); a new bot keeps them, what a folder check found stays */
 #info .about, #info #editor-new-hint { display: none; }
 /* The bot's page in blocks (wish of the user, 2026-12-01): a heading and a card each, the same gap between all */
 #info-panel { gap: 18px; }
@@ -1803,8 +1954,9 @@ dl.facts.info-card { display: grid; }
 .about-list dd { margin: 0; overflow-wrap: anywhere; }
 .settings-block h4 { margin: 4px 0 0; font-size: 13.5px; }
 .settings-block > p:not(.hint):not(.error) { margin: 0; font-size: 13.5px; }
-.settings-machine { margin-top: 6px; }
-.settings-machine summary { cursor: pointer; font-size: 13.5px; color: var(--muted); }
+/* "Settings of this machine": a button in its row, the settings themselves in the settings dialog */
+.settings-machine-open { align-self: flex-start; margin-top: 6px; }
+.settings-machine > h4:first-child { margin-top: 0; }
 .settings-machine h4 { margin: 14px 0 4px; font-size: 13.5px; }
 .settings-machine label { display: flex; flex-direction: column; gap: 3px; margin: 6px 0; }
 .settings-machine label.check { flex-direction: row; align-items: center; }
@@ -1820,26 +1972,19 @@ dl.facts.info-card { display: grid; }
 /* The forms of "Add" live in their block and show in the settings dialog */
 .settings-form { display: flex; flex-direction: column; gap: 10px; }
 .settings-form[hidden] { display: none; }
+/* On the PC a dialog over the settings with the X at the top right (until 2026-12-08 a pane next to them);
+   on the phone a page with "Back", the X hidden there (below) */
 #settings-dialog { z-index: 30; }
-.settings-dialog-close { display: none; }
-/* Next to the settings pane (wide screens): a pane of its own like the settings, the X instead of "back" */
-#settings-dialog.docked {
-    position: static; z-index: auto; padding: 0; background: var(--surface); border-left: 1px solid var(--line);
-    align-items: stretch; justify-content: flex-start; min-width: 0; min-height: 0;
-}
-#settings-dialog.docked > .dialog {
-    position: relative; height: 100%; max-width: none; max-height: none; border-radius: 0; box-shadow: none; animation: none;
-    padding: 14px 16px; overflow-x: hidden; overflow-wrap: anywhere;
-}
-#settings-dialog.docked > .dialog > * { min-width: 0; }
-#settings-dialog.docked .page-back { display: none; }
-#settings-dialog.docked .settings-dialog-close { display: inline-flex; position: absolute; top: 8px; right: 8px; }
-#settings-dialog.docked #settings-dialog-title { padding-right: 40px; }
+/* the folder picker of "Settings of this machine" opens over the settings dialog */
+#folder-picker { z-index: 32; }
+#settings-dialog > .dialog { position: relative; overflow-wrap: anywhere; }
+.settings-dialog-close { display: inline-flex; position: absolute; top: 8px; right: 8px; }
+#settings-dialog-title { padding-right: 40px; }
 #settings-dialog-body { display: flex; flex-direction: column; gap: 12px; }
 #settings-dialog-body > .pair-box { margin-top: 0; }
-/* An engine that runs on the machine: its state and sign-in, below its switch */
-.settings-engine { padding-left: 26px; margin-bottom: 8px; }
-/* The coding agents on top of "AI services": per machine its switches and sign-ins, with several machines its name */
+/* One coding agent's settings in the settings dialog: its state and sign-in */
+.settings-engine { display: flex; flex-direction: column; gap: 8px; }
+/* The coding agents on top of "AI services": per machine a list like the API keys, with several machines its name */
 .settings-agents { display: flex; flex-direction: column; gap: 14px; }
 .settings-agents-machine { display: flex; flex-direction: column; gap: 6px; }
 .settings-agents-name { font-size: 13px; color: var(--muted); letter-spacing: .03em; }
@@ -1989,6 +2134,9 @@ dl.facts.info-card { display: grid; }
    columns: small capitals, muted. After .dialog h3, which made them 15 px before (2026-12-07) */
 .dialog.panel :is(.info-block > h3, .chats-section) { font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
 .dialog.panel .info-block > h3 { margin: 0; }
+/* the rules inside the block "Way of working" (wish of the user, 2026-12-10): a sub-heading in the case of the fields */
+.dialog.panel .info-block > #info-rules-block.in-work { margin-top: 6px; }
+.dialog.panel .info-block > #info-rules-block.in-work > h3 { text-transform: none; letter-spacing: 0; font-size: 13px; }
 .dialog.panel .chats-section { margin: 16px 8px 4px; }
 .dialog.panel .chats-section:first-child { margin-top: 4px; }
 .dialog p { margin: 0; color: var(--muted); }
@@ -2131,13 +2279,19 @@ dl.facts.info-card { display: grid; }
 .btn.danger { color: var(--danger); }
 .actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
 .avatar-picker { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-/* The set of profile pictures: round pictures in a grid, by voice */
-#avatar-grid h4 { margin: 6px 0 2px; font-size: 13.5px; color: var(--muted); }
-.avatar-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 10px; }
-.avatar-choice { border: 0; background: none; padding: 0; cursor: pointer; border-radius: 50%; }
-.avatar-choice img { display: block; width: 100%; aspect-ratio: 1; border-radius: 50%; }
-.avatar-choice:hover img, .avatar-choice:focus-visible img { box-shadow: 0 0 0 3px var(--accent); }
+/* "Choose avatar": the logo's agents, round, in a grid; "Automatic" first with a ring (wish of the user, 2026-12-10) */
+.avatar-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 10px; }
+.avatar-choice { border: 0; background: none; padding: 0; cursor: pointer; border-radius: 50%; overflow: hidden; aspect-ratio: 1; }
+.avatar-choice svg { display: block; width: 100%; height: 100%; stroke: none; }
+.avatar-choice.auto { box-shadow: inset 0 0 0 2px var(--line); }
+.avatar-colors { margin-bottom: 16px; }
+.avatar-colors .swatch { border-color: transparent; }
+/* the swatch of any other color: a rainbow until one is chosen (then its color, inline), the system's picker over it */
+.avatar-colors .swatch.own { position: relative; overflow: hidden; background: conic-gradient(#e5487c, #e0a800, #16a34a, #0f9d8a, #3b82f6, #7c5cff, #e5487c); }
+.avatar-colors .swatch.own input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
+.avatar-choice:hover, .avatar-choice:focus-visible { box-shadow: 0 0 0 3px var(--accent); }
 .avatar-choice:focus-visible { outline: none; }
+.avatar-ai-hint { flex-basis: 100%; margin: 0; }
 .with-button { display: flex; gap: 6px; align-items: stretch; }
 .with-button input { flex: 1; min-width: 0; }
 .with-button .btn { flex: 0 0 auto; white-space: nowrap; }
@@ -2158,6 +2312,17 @@ dl.facts.info-card { display: grid; }
 .routines li.routine.off { opacity: 1; }
 .routines li.routine.off .r-text { opacity: .6; }
 .r-head { display: flex; align-items: center; gap: 10px; }
+/* what the bot gets at the start: folded parts with their text (wish of the user, 2026-12-10) */
+.info-prompt > summary { cursor: pointer; font-weight: 600; }
+.info-prompt .prompt-part { margin-top: 8px; border-top: 1px solid var(--line); padding-top: 8px; }
+.info-prompt .prompt-part > summary { cursor: pointer; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.info-prompt .prompt-part pre { margin: 6px 0 0; max-height: 50vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12.5px; background: var(--bar-bg); border-radius: 8px; padding: 8px 10px; }
+/* the trash can of a skill's row (wish of the user, 2026-12-10) */
+.routines .skill-delete, .routines .skill-run { flex: none; width: 30px; height: 30px; color: var(--muted); }
+.routines .skill-delete svg, .routines .skill-run svg { width: 16px; height: 16px; }
+.routines .skill-run svg { fill: currentColor; }
+.routines .skill-run:hover { color: var(--accent); }
+.routines .skill-delete:hover { color: var(--danger); }
 .routines button.r-text { background: none; border: 0; padding: 0; margin: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
 .r-body { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
 .r-body .hint { margin: 0; }
@@ -2200,16 +2365,17 @@ input.switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2
 .rules-form select { max-width: 100%; }
 .rules-form .hint { margin: 0; }
 .rules-form .actions { display: flex; gap: 8px; justify-content: flex-end; }
-.knowledge-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
-.knowledge-tabs .tab { padding: 5px 11px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); font-size: 13px; cursor: pointer; color: inherit; }
-.knowledge-tabs .tab.on { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
-/* the tab "Knowledge" of the chat menu (knowledge.js) */
-#knowledge .knowledge-search { display: block; margin: 8px 0; }
-#knowledge .knowledge-search input { width: 100%; }
-.knowledge-tabs.dim .tab { opacity: .5; }
-#knowledge-hint { margin: 0 0 6px; }
+/* the block "Knowledge" of the bot's page (knowledge.js) */
+.info-knowledge .knowledge-search { display: block; margin: 0 0 8px; }
+.info-knowledge .knowledge-search input { width: 100%; }
+/* the heading of a scope in the one list: who sees what stands below it */
+.routines.knowledge li.k-section { display: flex; align-items: baseline; gap: 6px; margin-top: 8px; padding: 0 2px; border: 0; background: none; font-size: 12px; font-weight: 600; letter-spacing: .03em; text-transform: uppercase; color: var(--muted); cursor: help; }
+.routines.knowledge li.k-section:first-child { margin-top: 0; }
+.routines.knowledge li.k-section .k-count { font-weight: 400; }
+/* only the order is left in it, shown once uses are counted: no empty row below the search */
+.knowledge-tools:not(:has(> :not([hidden]))) { display: none; }
 .knowledge-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-bottom: 8px; }
-.knowledge-types, .k-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.k-chips { display: flex; flex-wrap: wrap; gap: 5px; }
 .knowledge-sort { display: flex; align-items: center; gap: 6px; margin-left: auto; font-size: 13px; color: var(--muted); }
 .knowledge-sort select { font-size: 13px; padding: 3px 6px; }
 .k-chip { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); padding: 2px 9px; font-size: 12.5px; color: inherit; cursor: pointer; }
@@ -2259,6 +2425,11 @@ details summary { cursor: pointer; }
     .app.chat-open:not(.tab-page) .tab-bar { display: none; }
     /* A tab like the repos and the status, not a page sliding in from the right; the X of the pane gives way to the arrow */
     #settings { position: fixed; z-index: 19; animation: none; }
+    /* from the chat menu: a page over the chat with the way back */
+    #settings.in-side { width: 100%; border-left: 0; box-shadow: none; }
+    #settings.in-side > .settings-panel-top > .page-back { display: inline-flex; }
+    #settings.in-side > .settings-panel-top { position: relative; }
+    #settings.in-side > .settings-panel-top > .side-tabs:not([hidden]) .side-head { min-height: 50px; padding-left: 44px; }
     #settings > .settings-bar .pane-close { display: none; }
     #settings > .dialog { height: auto; padding-top: 14px; padding-bottom: var(--tab-room); }
     .sidebar { border-right: 0; }
@@ -2299,7 +2470,7 @@ details summary { cursor: pointer; }
        the arrow's 40px high above its 10px padding */
     .overlay.page .panel-top:has(> .side-tabs:not([hidden])) > .page-back { position: absolute; top: calc(8px + env(safe-area-inset-top)); left: -10px; margin: 0; z-index: 1; }
     :is(#chats, #files, #vault-side, #todos, #knowledge, #changes, #terminal, #browser, #explain, #info).page .panel-top > .side-tabs:not([hidden]) .side-head { min-height: 50px; padding-left: 44px; }
-    .overlay.page .panel-head > [data-close], .overlay.page .vs-head > [data-close], .overlay.page #vs-back { display: none; }
+    .overlay.page .panel-head > [data-close], .overlay.page .vs-head > [data-close], .overlay.page #vs-back, .settings-dialog-close { display: none; }
     /* The long-press menu of the list is a page of its own, over the whole screen with a head (list.js) */
     #row-menu.menu-page {
         inset: 0; height: 100dvh; max-height: none; overscroll-behavior: contain;
@@ -2346,8 +2517,34 @@ details summary { cursor: pointer; }
 .release-notes ul { margin: 0 0 8px; padding-left: 20px; }
 .release-notes li { margin: 3px 0; line-height: 1.45; }
 .release-notes code { font-size: 12.5px; }
-.release-notes-older { margin: 4px 0; }
-.release-notes-older summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+/* The notes of this version: the number large, the highlights as cards, the full notes folded, then the call to join in */
+.release-hero { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin: 2px 0 14px; }
+.release-hero-version { font-size: 30px; font-weight: 700; letter-spacing: -.5px; color: var(--accent); line-height: 1.1; }
+.release-hero-date { color: var(--muted); font-size: 13px; }
+.release-highlights { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; margin-bottom: 14px; }
+.release-highlight { padding: 12px 14px; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 10px; background: var(--surface); }
+.release-notes .release-highlight-title { margin: 0 0 4px; font-weight: 600; font-size: 14.5px; color: var(--text); }
+.release-notes .release-highlight-text { margin: 0; color: var(--muted); font-size: 13.5px; line-height: 1.45; }
+.release-notes-details { margin: 0 0 6px; }
+.release-notes-details > summary { cursor: pointer; font-weight: 600; padding: 4px 0; color: var(--muted); }
+.release-cta { margin: 16px 0 6px; padding: 16px; border-radius: 12px; border: 1px solid var(--line); background: var(--hover); text-align: center; }
+/* The call to join in stays at the bottom of the pop-up while the notes scroll above it (2026-12-10): compact, on solid
+   ground, which also covers the padding of the pop-up below it, so no text shows through there */
+#settings-dialog .release-cta { position: sticky; bottom: 0; z-index: 1; margin: 12px 0 0; padding: 10px 12px;
+    background: linear-gradient(var(--hover), var(--hover)), var(--surface); box-shadow: 0 -10px 14px var(--surface), 0 40px 0 30px var(--surface); }
+#settings-dialog .release-cta-title { margin: 0 0 8px; font-size: 14.5px; }
+#settings-dialog .release-cta-text { display: none; }
+.release-notes .release-cta-author { margin: 8px 0 0; font-size: 12.5px; color: var(--muted); }
+.release-notes .release-cta-author a { color: inherit; }
+#settings-dialog .release-cta-actions > * { padding: 6px 12px; font-size: 13.5px; }
+/* The versions in the title: unobtrusive, like the title text with a small arrow */
+#settings-dialog-title .release-pick { width: auto; display: inline-block; vertical-align: baseline; padding: 0 2px; margin: 0; border: 0; border-radius: 6px;
+    background: transparent; color: inherit; font: inherit; cursor: pointer; }
+#settings-dialog-title .release-pick:hover, #settings-dialog-title .release-pick:focus-visible { background: var(--hover); outline: none; }
+.release-notes .release-cta-title { margin: 0 0 6px; font-size: 16px; font-weight: 700; color: var(--text); }
+.release-notes .release-cta-text { margin: 0 auto 12px; max-width: 46ch; color: var(--muted); font-size: 13.5px; line-height: 1.45; }
+.release-cta-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.release-cta-actions > * { text-decoration: none; display: inline-flex; align-items: center; font: inherit; font-weight: 600; }
 
 /* boot.js: the app did not load after several tries */
 .boot-failed {
@@ -2414,6 +2611,9 @@ kbd { font: 12px var(--mono); padding: 2px 6px; border: 1px solid var(--line); b
 .list-sort button + button { border-left: 1px solid var(--line); }
 .list-sort button svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .list-sort button[aria-checked="true"] { background: var(--accent); color: var(--accent-text); font-weight: 600; cursor: default; }
+/* How many chats wait for you (#58): the colour of "waits for you", a tap opens the first */
+.list-waiting { border-color: var(--warning); color: var(--warning); font-weight: 600; }
+.list-waiting[hidden] { display: none; }
 .list-unread[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
 .list-unread[aria-pressed="true"] svg { fill: currentColor; }
 /* fold/unfold all: an icon only, at the right end of the row */
@@ -2556,6 +2756,10 @@ button.team-group-name:hover { color: var(--text); }
 .market-actions { display: flex; flex-direction: column; align-items: stretch; gap: 7px; min-width: 200px; }
 .market-actions button:disabled { cursor: not-allowed; opacity: .6; }
 .market-actions .market-soon { align-self: center; }
+/* the bot's settings: "Offer in the agent marketplace", greyed out until it comes (wish of the user, 2026-12-10) */
+.editor-market { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.editor-market .btn[disabled] { opacity: .5; cursor: not-allowed; }
+.editor-market .hint { flex-basis: 100%; margin: 0; }
 .market-letter { background: color-mix(in srgb, var(--accent) 10%, var(--surface)); border-left: 4px solid var(--accent); border-radius: 10px; padding: 12px 16px; font-size: 14px; }
 .market-letter p { margin: 0; }
 .market-letter p + p { margin-top: 6px; }
@@ -2587,7 +2791,7 @@ button.team-group-name:hover { color: var(--text); }
 .missions-page h3 { margin: 0 0 2px; font-size: 14px; color: var(--text); }
 .missions-page p { margin: 0; }
 .missions-page strong { color: var(--text); }
-.missions-page input:not([type=radio]), .missions-page select, .missions-page textarea {
+.missions-page input:not([type=radio]):not([type=checkbox]), .missions-page select, .missions-page textarea {
     font: inherit; color: var(--text); background: var(--bar-bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; width: 100%;
 }
 .missions-page input:focus, .missions-page textarea:focus, .missions-page select:focus { outline: 2px solid var(--accent); border-color: transparent; }
@@ -2716,7 +2920,8 @@ button.team-group-name:hover { color: var(--text); }
 /* ---- The folder tree of a bot (files.js): head and tools stay, the tree scrolls */
 #files-panel { padding-top: 0; }
 /* the path as the heading: long ones break anywhere instead of widening the panel */
-.panel-head h2.files-folder { font-size: 13px; font-weight: 400; line-height: 1.35; color: var(--muted); word-break: break-all; }
+#files-panel > h2.files-folder { margin: 0; }
+#files-panel > h2.files-folder, .panel-head h2.files-folder { font-size: 13px; font-weight: 400; line-height: 1.35; color: var(--muted); word-break: break-all; }
 /* The bar of buttons at the bottom of a panel (side.js setPanelFoot): stays in view while the panel scrolls; the panel
    gives up its bottom padding for it, or it would float above the edge */
 .dialog.panel:has(> .panel-foot) { padding-bottom: 0; }
@@ -2753,6 +2958,9 @@ button.team-group-name:hover { color: var(--text); }
 .git-page-content.file-page { padding: 0; overflow: hidden; }
 /* on wide screens the other pages are left through the tabs; a file goes back to its chat */
 #git-page[data-page="file"] #git-back { display: inline-flex; }
+/* Mission Control opens from the settings: its overview leads back there, a mission or the builder to the overview;
+   on the PC too, which had no way back before (2026-12-08) */
+#git-page[data-page="missions"] #git-back { display: inline-flex; }
 .file-actions { display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-bottom: 1px solid var(--line); }
 .file-actions .spacer { flex: 1; }
 .file-actions .btn { padding: 5px 10px; font-size: 13px; }

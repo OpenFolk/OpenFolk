@@ -6,7 +6,7 @@ import { bot } from './harness.mjs';
 
 export default async function ({ start, check }) {
     const h = await start({ bots: [bot('pdf', 'PDF-Reader')] });
-    const p = h.page;
+    let p = h.page;
     const gauge = () => p.evaluate(() => {
         const g = /** @type {HTMLElement} */ (document.querySelector('.pane:not([hidden]) [data-el=context-ring]'));
         if (!g || g.hidden) return null;
@@ -67,4 +67,22 @@ export default async function ({ start, check }) {
     await h.push({ type: 'context', botId: 'pdf', tokens: 9000 });
     await h.wait(100);
     check('the next figure without a window: an empty ring', (await gauge())?.share === 0);
+
+    // An engine that reports no figures (Cursor over ACP): the ring shows anyway, so "Clear context" stays reachable (#92)
+    await h.close();
+    const c = await start({ bots: [bot('cur', 'Cursor-Bot', { model: 'cursor:auto' })] });
+    p = c.page;
+    await c.openChat('Cursor-Bot');
+    const none = await gauge();
+    check('ACP engine without figures: an empty ring with a dash', none?.value === '–' && none.share === 0 && none.title === 'Context: not reported by the engine', none);
+    await p.click('.pane:not([hidden]) [data-el=context-ring]');
+    await c.wait(100);
+    const items = await p.evaluate(() => {
+        const m = document.querySelector('.pane:not([hidden]) [data-el=header-menu]');
+        return { info: m?.querySelector('.menu-info strong')?.textContent, actions: [...(m?.querySelectorAll('[data-action]') || [])].map((x) => x.getAttribute('data-action')) };
+    });
+    check('its menu: says there is no figure, offers "Clear context", no "Compact"', items.info === 'The engine reports no context size.' && items.actions.join() === 'restart', items);
+    await p.click('.pane:not([hidden]) [data-action=restart]');
+    await c.wait(200);
+    check('"Clear context" goes to the machine', c.sent.some((f) => f.type === 'restart' && f.botId === 'cur'), c.sent.filter((f) => f.type === 'restart'));
 }

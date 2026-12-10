@@ -9,7 +9,8 @@ and Linux the app lives in the tray, on the Mac in the Dock and the menu bar; ev
   Step 1, always first, "Connect a coding engine": the choice of one engine, Claude (subscription) on top and chosen,
   then only its button or field: Claude with the subscription (the browser opens the sign-in), Claude with an API key
   (checked with Anthropic: `ai-setup.mjs check`), Codex or GitHub Copilot with a device code (the page shows the link
-  and the code), or the free models without an account (OpenCode). Cursor and Antigravity sign in in the settings.
+  and the code), Hermes (the page shows the commands to install and set it up in a terminal and checks by
+  itself, `ai-setup.mjs hermes`), or the free models without an account (OpenCode). Cursor and Antigravity sign in in the settings.
   Signing in needs no backend; the main process keeps the choice (`engineChoice`, the key in memory only) and, once the
   backend runs and wrote its own machine settings (`backend.pid`), switches it on with `../local/tools/ai-setup.mjs`
   (`on <engine>` or `key`), restarts the backend once, which reads them at its start, and shows the web app
@@ -27,8 +28,9 @@ and Linux the app lives in the tray, on the Mac in the Dock and the menu bar; ev
   not answer, "Set up OpenFolk anew" when its backend did not start. Which link it was the main process
   decides (`join-server` in `main.js`): a setup link (this computer bound to an account) and a machine's invitation
   go on to step 3, which joins with them; an invitation into an account (a pairing link) shows that relay's page
-  signed in, as the password way does, and step 3 follows from there. The folder button says "Choose another folder
-  …" while the default folder applies (the first folder chosen replaces it) and "Add another folder …" afterwards.
+  signed in, as the password way does, and step 3 follows from there. Step 3 has one field for the folder, typed,
+  pasted or filled by "Choose …" (the system's folder dialog); several folders go in separated by ";". It starts with
+  the profile's folders or the default folder, which the main process creates itself.
   Step 4, "Bots for your projects", shows below the folders when they hold Git repos (`find-repos`: a folder that is
   one, and subfolders down to two levels, without hidden folders and dependencies, at most 40): a box per repo, all
   ticked, and "All". "Set up this computer" hands the ticked ones over; the main process writes those inside the

@@ -9,6 +9,7 @@ import { query } from '@anthropic-ai/claude-agent-sdk';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-auth-cli-'));
 process.env.DATA_DIR = dir;
+process.env.ROUTINES_FILE ??= 'off';
 process.env.ALLOWED_ROOTS = dir;
 fs.writeFileSync(path.join(dir, 'machine-settings.json'), JSON.stringify({ claudeAuth: 'apikey' }));
 fs.writeFileSync(path.join(dir, 'anthropic-key'), 'sk-ant-api03-openfolk-test-dummy');

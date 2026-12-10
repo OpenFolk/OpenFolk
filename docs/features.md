@@ -14,14 +14,21 @@ The bots sit in a list like the chats of a messenger. You see at a glance who is
 answer you have not read yet. Those two groups move to the top of the list, so the bots that need you are always the
 first thing you see.
 
+What waits for you is marked with an hourglass: an approval, a question, and also a person's message you have not
+answered yet. A chip with the hourglass at the top of the list counts these chats, on the phone too, and a tap opens
+the oldest of them. A bot that gave another bot a job and waits for its answer says "waiting for" and the name in a
+quiet line. The favorites at the top show each bot's field of work below its name.
+
 A bot keeps working when you close the app. When it is done or needs a decision, you get a notification on your phone.
 
 ## 2. Creating a bot
 
 A new bot takes a minute. "+" opens a short page that asks for a role, a name and a folder or the address of a git
-repository, nothing more. Ready-made templates stand under the role: Chief of Staff, Developer, Infrastructure, Social
-Media, Landing Pages, Product Scout and Mail. A tap takes the role along with fitting working instructions and an
-approval level.
+repository, nothing more. Ready-made templates stand under the role: CEO, Development, Cloud & Hosting, Sales,
+Support, Bookkeeping, Mail, Social Media, Website & Landing Pages, Apps, Research, Product Scout and Community. A tap
+takes the role along with fitting working instructions, which ask you before anything goes out. A new bot gets the
+approval level you set for new bots in Setup, also when another bot or a mission creates it. In the desktop app,
+"Choose …" for a folder on that computer opens the system's own folder dialog.
 
 OpenFolk suggests first names that go with the role, and you can ask for more. If you enter a repository address
 instead of a folder, the machine clones it for the bot. A bot without a project of its own, for research or
@@ -36,9 +43,19 @@ Every bot has a page of its own with everything that makes it this bot: picture,
 approval level, the section of the list it sits in, the bots it may give jobs to, and the voice that reads its answers
 aloud.
 
-For the picture there is a set of ready-made portraits. With an OpenAI or Gemini key in the settings, "AI avatar"
-generates a photo instead, and "Suggest" proposes a name, a role or a picture from what the bot's folder says about
-the project. A bot can also set or make its own picture when you ask it to in the chat.
+For the picture you upload one, choose the logo's agent in an outfit and color, or, with an OpenAI or Gemini key in
+Setup, let the image model make a photo ("Create with AI"). "Suggest" proposes a name or a role from what the bot's
+folder says about the project. A bot can also set or make its own picture when you ask it to in the chat. Without an
+image model's key, "Create with AI" points you to Setup › AI services.
+
+Each bot has an accent color, taken from its picture: a thin line in that color marks its answers and its approval
+cards, so you see at a glance who is talking. It can be switched off per device under Setup › Appearance.
+
+The page is the same from whichever of the bot's chats you open it, and a search at its top finds blocks, fields,
+facts and routines as you type. It also lists the bot's skills, commands and connectors, its routines and its
+knowledge. "What the bot gets at the start" unfolds the texts a new session begins with: OpenFolk's part (role, house
+rules, working instructions, the list of what it knows), the CLAUDE.md files and rules of its folder, and on Claude
+its MEMORY.md. So you see exactly what the bot is told before you say anything.
 
 "Duplicate bot" makes a copy under a new name with the same profile, model, folder and picture. Its routines come
 along paused; history, knowledge and further chats stay with the original.
@@ -54,6 +71,21 @@ The request appears as a card in the chat, on your phone too. You allow it once,
 or deny it with a reason the bot reads and works with. A request nobody answers is denied after 30 minutes, and the
 card stays in the chat, marked as expired. If you write a new message instead of answering, the open cards close,
 nothing that was asked happens, and your message is the bot's next instruction.
+
+A line on the card says what kind of risk it is: "Cannot be undone" (deleting, resetting, a force push, dropping
+tables), "Leaves this computer" (push, publish, deploy, SSH, a tool of an outside service) or "Changes sign-in or
+security" (rights, scheduled tasks, secret files). Even an expired card of an outside service's tool still offers
+"Next time allow always", for that tool or its whole service.
+
+Some changes always come as a proposal, whatever the bot's approval level. A bot that wants to replace working
+instructions it already has shows the new text first, with "Apply" and "Not now". A bot can also enter into Setup what
+it set up itself, say a relay or a key; harmless values are saved at once, while approval levels, sign-ins, engines,
+folders, keys and the relay first show a card with "Apply" and "Not now". Keys come from the vault or a file, never as
+text in the chat.
+
+For bots on Claude, "Plan" at the top of the model switch puts a chat in plan mode: the bot only reads and plans, the
+model chip says "Plan", and the plan comes as a card "Carry out this plan?". Confirming it ends plan mode and the bot
+sets to work; rejecting it with a reason keeps it planning.
 
 Two more levels cover the edges: one asks before every single change, the other never asks. Whatever the level, a bot
 never gets to read your secret files or keys.
@@ -124,15 +156,22 @@ bot is working on right now.
 
 Long tasks a bot starts in the background, a test run, a build, a helper agent, show in the status line above the
 input field. While only those are running, "Stop" ends them on the bot's machine after asking you. What they did so
-far stays.
+far stays. A task shortened to "Still running: …" shows its whole description when you hover over it, or with a tap
+on the status line.
 
 ## 9. Further chats and drafts
 
 One bot, several topics. Besides its main chat a bot can have further chats, each a fresh session in the same
 folder: one for the refactoring, one for the bug of the day, one for brainstorming. They appear as tabs right below
-the bot's name. A tap switches, "+" starts a new one, and a dot marks a tab that is working or has something unread. The tab "Chats" in the
-column next to the chat shows all chats of the bot at a glance, the closed ones too: a tap opens one, a closed one
-comes back with it, "New chat" at its bottom starts a new one.
+the bot's name. A tap switches, "+" starts a new one, and a dot marks a tab that is working, waiting for you or has
+something unread. The tab's menu (right click or long press) marks it read or unread, closes or deletes the chat, and a
+double click renames it. Drag the tabs into the order you like; the order is kept with the bot and is the same on
+every device. The tab "Chats" in the column next to the chat shows all chats of the bot at a glance, the closed ones
+too: a tap opens one, a closed one comes back with it, "New chat" at its bottom starts a new one.
+
+On a wide screen two chats fit side by side, as in VS Code: "Split right" in a tab's menu puts that chat into a second
+pane next to the first, each with its own row of tabs. "Move to the other side" and "Close the split" sit in the same
+menu. A narrower window shows the active pane, a phone has no split, and the split comes back after a reload.
 
 Text you typed and did not send stays with its chat. Look into another chat and come back, and the text is there
 again, also after a reload. The list shows "Draft: …" for such a chat, so you do not forget the half-written
@@ -152,7 +191,8 @@ deploy goes from the developer to the infrastructure bot and back without you pa
 With ten or twenty bots the list needs order. "+" → "New section" adds a section to the list, a heading of your own
 (not a folder on the disk; that is the bot's working folder); bots and team chats go in from their menu or by dragging
 them onto the section's heading. A tap on the heading folds the section, and sections can be renamed, moved and
-deleted. A section's name is shown as you typed it.
+deleted. A section's name is shown as you typed it. A folded section shows next to its count, as one dot, what goes on
+inside: a chat waiting for you, a bot working or something unread. "No section" folds like the others.
 
 Bots that are working or have an unread answer move to the top of the list, whatever section they are in. For a
 section where that is not wanted, "Keep its bots in the section" leaves them where they are.
@@ -161,7 +201,7 @@ You can also just ask a bot to tidy up: it sorts bots and team chats into sectio
 chat what it moved. Sections are the same on all your devices.
 
 The tab "Agents" at the bottom, under "Team", draws the same bots as an organisation chart: you on top, below you the bot that leads all
-bots (Settings › Bots) and, side by side with it, every running mission with its own lead and team; the sections hang
+bots (Setup › Bots) and, side by side with it, every running mission with its own lead and team; the sections hang
 under the lead of all bots, each with its lead above its bots ("Lead …" in the section's menu, or a tap on its name in
 the map). A ring around a picture shows who is working or waiting for an approval. A tap opens the chat, a long press
 the bot's menu, where "Move to …" puts it into another section (with a mouse, drag it onto the section); zoom with two
@@ -179,10 +219,14 @@ chats, say from brainstorming to coding.
 
 The asking bot does not block. The result comes back into the chat that gave the job by itself, however long
 it takes; the bot carries on with it there, and you get a notification. A bar above the input field shows whom the
-chat is waiting for and since when, with "Stop waiting" and "Cancel job".
+chat is waiting for and since when, with "Stop waiting" and "Cancel job"; the list says "waiting for" and the
+other bot's name.
 
 Open jobs survive a restart. A job for a sleeping machine goes out when it wakes. Loops are refused, and in every
 bot's settings you decide whom it may give jobs to: everyone, selected bots or nobody.
+
+Is the other bot busy, the job opens a new conversation of it by default. With "Let jobs for a busy bot wait in its
+main chat" in Setup, the job waits there instead and runs once the bot is free, with what it already knows.
 
 ## 13. Missions
 
@@ -198,6 +242,9 @@ app, never by a bot.
 The mission page shows the goal, the progress, the team at work, the tasks, the decisions waiting for you, the log
 and the figures of the project as tiles, charts and tables. A kill switch stops everything until you resume.
 
+The mission's card and page show when the next cycle runs, in your device's time, and the machine's time and zone
+beside it where they differ. The schedule is given in words: it runs in the local time of the mission's machine.
+
 ## 14. Routines
 
 A routine is a prompt on a schedule: daily, on weekdays, weekly, hourly or at any interval. "Check the open pull
@@ -212,14 +259,26 @@ A routine can run on a model of its own, for example Sonnet or Haiku for a short
 works on Opus. Only models of the bot's engine can be chosen, so the routine stays in the bot's session; the bot's next
 message runs on its own model again. On an API key this saves money, on a subscription it spares the plan's limits.
 
+A new routine runs each time in an empty session of its own, without the main chat's history, so a daily check does
+not carry a long conversation along. Its messages still show in the main chat. A routine that builds on what was
+said there can run in the main chat instead ("Each run in an empty session of its own" off); routines from before
+keep the main chat.
+
 OpenFolk also suggests it, but never switches by itself. When the last five runs of a routine were short and without
 errors, the routine shows "Sonnet would likely do" with "Switch to Sonnet" and "Do not suggest again". The same for a
 bot whose answers this month were mostly short and without tools (at least 20 turns, four in five of them): in the
-usage in the settings and on its page. The suggestion is always one step smaller (Fable or Opus to Sonnet, Sonnet to
+usage in Setup and on its page. The suggestion is always one step smaller (Fable or Opus to Sonnet, Sonnet to
 Haiku, Codex to its "mini"); the other engines get none, their model lists say nothing about size.
 
 You can also ask the bot in the chat: it creates and changes its own routines, never another bot's. A routine can wake
 its machine for the run and shut it down afterwards.
+
+The routines of a folder's bots also stand in a file, `routines.md` in that folder: name, bot, schedule, trigger,
+model, check and instruction, readable and editable like any text and kept in sync both ways. A routine or a check that
+is new in the file only runs once you approve it on the bot's page.
+
+A routine can also start when the Claude or Codex subscription reaches its limit, or when the limit resets, say to
+go on with work the limit stopped.
 
 A routine can also start from outside, when something happens: a new issue on GitHub, a push to Forgejo, a form in
 n8n. Switch on "webhook" in its editor and it gets an address to copy; whatever sends a POST there starts the
@@ -238,7 +297,12 @@ few built-in ones.
 They run exactly as in the terminal, also in group chats and inside routines. So a routine can start a command you
 already wrote instead of repeating a long prompt.
 
-This is for bots on Claude; the other AI providers have no such list.
+The bot's page lists its skills and commands one per row, with where each comes from: the bot's folder, a folder
+above it, your own skills of the engine or a plugin. A play button runs one in a new chat with the bot, a trash can
+deletes it after asking (not a plugin's; a shared one warns that the other bots lose it too). Skills of Codex show
+there as well, and its play button asks Codex for the skill in a sentence.
+
+The "/" list in the chat is for bots on Claude, and for Cursor and the other agents that announce their commands for a running session.
 
 ## 16. Files, pictures and videos
 
@@ -254,6 +318,9 @@ show, other files download. New file, new folder, upload, rename and delete sit 
 tree hides `.git`, `node_modules` and secret files, and a file the bot changed since you opened it is not overwritten
 without asking.
 
+A large file shows how far it is: a panel at the top names it, with the share in percent and the megabytes so far,
+for downloads, videos and images alike.
+
 Files travel end-to-end encrypted, up to 20 MB each. Secret files and keys are never handed out, whoever asks.
 
 ## 17. Knowledge
@@ -265,15 +332,20 @@ Cursor or any other tool reads them, also outside OpenFolk, and git takes them a
 folder for the knowledge of all bots in the settings of a machine, say the folder above all your projects, and what
 everyone knows lies there as Markdown too; your machines keep syncing it, so no bot loses anything.
 
-The tab "Knowledge" in the chat menu shows everything a bot knows, searchable across all scopes and sorted by when a
-fact was last changed or last used, or by how often. Facts point to each other with `[[name]]`, as in Obsidian, and
+The block "Knowledge" on the bot's page, below its routines, shows everything a bot knows in one list, grouped by who
+sees it: "Only this bot", "All bots in this folder", a team chat, "All bots". A new fact asks who should see it. The
+list is searchable and sorted by when a fact was last changed or last used, or by how often. Facts point to each other with `[[name]]`, as in Obsidian, and
 each fact's page shows what it links to, which facts mention it and which bot read it when. So you see what your bots
 actually use, and which facts nobody has needed in weeks.
+
+A bot does not carry all of it into every session. Its start lists at most 25 facts per scope: your preferences and
+ways of working always, the others by how often and how lately the bots read them, recent changes first. The rest is
+one look-up away, so a growing knowledge does not make every message more expensive.
 
 Your own rules, such as what counts as personal data, what never leaves the house and what needs your go-ahead, go
 into a file `RULES.md`. OpenFolk reads it from a bot's folder and from every folder above it and gives it to the bot
 in full, on every engine: one file at the top of your projects holds for all bots below, a project adds its own. The
-bot's page shows which files hold for it. Without a file, a short set of basic rules holds. "Create rules" on the
+bot's page shows which files hold for it, under "Way of working". Without a file, a short set of basic rules holds. "Create rules" on the
 bot's page writes a first `RULES.md` from templates (security, privacy, acting outside, AI labelling), into the bot's
 folder or, for admins, a folder above it; after that it is your file. A bot changes a `RULES.md` only with your
 approval, whatever its approval level.
@@ -322,8 +394,10 @@ Every answer can be read aloud, from the message's menu or by itself when you as
 a bot usable while cooking, driving or walking.
 
 You choose where the voice comes from. The bot's machine reads free and offline, with a male and a female voice per
-language. With a key from OpenAI, Gemini, ElevenLabs or Inworld the voices sound more natural; the text then goes
-to that provider. Every bot can have its own voice, with "Listen" for a sample.
+language. With a key from Gemini, ElevenLabs, Inworld or OpenAI the voices sound more natural; the text then goes
+to that provider. "Automatic" takes them in that order. OpenAI ends its speech models for single audio files on
+2027-01-06; from then on a choice of OpenAI counts as "Automatic", and the choice says until when it works. Every bot
+can have its own voice, with "Listen" for a sample.
 
 ## 21. Voice conversation
 
@@ -362,7 +436,9 @@ click beside it closes it again. Pin it with the pin on its top and it becomes a
 it stays while you write, follows whichever chat you open, and its tabs or the icons in the chat's head switch
 between them, so the bot's settings, files and open points are always one look away. The first tab, "Chats",
 lists the bot's main chat and its further chats, the closed ones too: a tap opens one or brings a closed one back,
-and "New chat" at its bottom starts another.
+and "New chat" at its bottom starts another. The tab "Bot", with the agent figure, opens the bot's page; "Setup",
+right beside it, opens Setup inside the panel, with its search on top. The panel "Tasks" has a search that filters
+the tasks as you type.
 
 A second tap on the icon in the chat's head folds the pinned column away when you want the room; a tap brings it back. The app
 remembers pin and choice on the device. On a tablet the three open as a panel over the chat, on the phone as a page.
@@ -370,7 +446,7 @@ remembers pin and choice on the device. On a tablet the three open as a panel ov
 Its tab "Terminal" gives an admin a command line in the bot's folder on its machine, for a quick `git status` or
 `npm test` without asking the bot. The output streams in, a stop button ends a long command, and a `cd` carries over
 to the next one. Commands you need often are saved with one tap and come back as chips above the field, on every
-device.
+device; each bot keeps its own chips, fitting its folder.
 
 Its tab "Browser" shows the bot's browser, live from its machine. When a bot gets stuck at a sign-in, a two-factor
 code or a captcha, you open the tab, tap into the page and type, also on the phone: a field below the picture takes
@@ -385,16 +461,21 @@ brings it back. So you look at the very page the bot works on, and its tests run
 ## 25. Command palette and shortcuts
 
 Ctrl+K (Cmd+K on a Mac) opens a palette over everything: bots, groups, people, chats, routines, the sections
-of the settings, and actions such as "new bot" or waking a machine that is off. It also finds messages and attached
+of Setup, and actions such as "new bot" or waking a machine that is off. It also finds messages and attached
 files, and a hit opens the chat at that message.
 
 For everything you do often there is a key: new bot, search in the chat, jump to the n-th chat, back and forward
-through the chats you opened, send from anywhere. Ctrl+/ shows them all. In the settings you can give any command a key
+through the chats you opened, send from anywhere. Ctrl+/ shows them all. In Setup you can give any command a key
 of your own, the microphone, stopping a bot or reading an answer aloud too; a key that is taken already moves over
 with a note.
 
 The search above the list does the same on every screen: one field finds agents, messages, files and routines at
 once, grouped by kind, the agents first.
+
+Setup, behind the gear at the bottom, has a search of its own behind the magnifier: it finds blocks, fields, switches
+and machines, also by the words of their hints, names the block of each hit, and a tap scrolls there, unfolds what is
+folded and lights the place up for a moment. With a mouse, explanations sit in a small "i" next to headings and fields
+and show as a tooltip; phones and tablets keep them as text.
 
 ## 26. Open changes
 
@@ -410,11 +491,11 @@ Nothing is more annoying than a bot that builds on yesterday's code. OpenFolk fe
 when it starts, after a machine wakes, every quarter of an hour, when another of your machines pushes from the
 app, and right before a bot starts a job. A repository moves forward to the newest state even with open changes, as
 long as the new commits touch other files. Give GitHub, Forgejo or GitLab the address under "Webhook for pushes" in
-the settings, and your machines pull the moment someone pushes.
+Setup, and your machines pull the moment someone pushes.
 
 It is careful about it: it never merges, rebases or resets, and it leaves a repository alone while a bot is working
 in it. What it could not take over shows under "Open changes" with the reason, and once as an alert in the status
-tab, with a button that has the bot bring the repository up to date. A switch in the settings turns it off.
+tab, with a button that has the bot bring the repository up to date. A switch in Setup turns it off.
 
 ## 28. VS Code and terminal
 
@@ -423,7 +504,8 @@ OpenFolk lists the sessions you ran there. You can follow them live and continue
 with its full context. You start something at the desk and carry on from the sofa.
 
 The other way round works too: "Open this chat in the IDE" or "in a terminal" hands a chat's session to its machine,
-and you continue there with the keyboard.
+and you continue there with the keyboard. For a chat on Claude whose machine has an IDE set up, the menu of the chat's
+tab and of its row in the list offer it in one click, named after the IDE, and ask first.
 
 ## 29. Several machines
 
@@ -431,7 +513,7 @@ The PC in the office, the laptop, a server. OpenFolk runs on each of them, and y
 Every bot lives on one machine and works in a folder there.
 
 While a machine sleeps, its bots sleep, and the app offers to wake it. The "Status" tab shows every machine with its
-bots and what is running there. Adding a machine is a link or a QR code from the settings.
+bots and what is running there. Adding a machine is a link or a QR code from Setup.
 
 ## 30. Moving a bot
 
@@ -460,6 +542,33 @@ and buttons to wake or shut down a machine.
 It also shows how much of your subscription is used, the five-hour and the weekly window, and when each resets. So
 you know before a long job whether there is room for it. A notification tells you when a limit is reached.
 
+The usage in Setup (admins) shows tokens and cost per bot and month, added up over the machines awake, with a picker
+for earlier months. Each bot unfolds into what started its turns (messages in the chat, routines, jobs of other bots,
+missions, going on after the limit), its routines and
+its largest chats, with the input split into new, read from the cache and written to the cache. Below stand the
+month's costliest jobs; a tap opens the answer in its chat. Figures only as the engines report them, never estimated.
+The breakdown also shows the bot's base load: what every turn carries before the bot does anything, measured on the
+first job of a new chat (Claude and Codex), split into the parts of its system prompt in characters, with the MCP
+servers whose tools weigh as well. It shows where a bot gets lighter: a long knowledge index, a big CLAUDE.md.
+A bot that works no web pages can do without the browser tools (bot page, "Browser tools"); the usage suggests it
+when a bot used none in a month.
+
+Every message carries the chat so far; the engine keeps it in a cache for a while (Claude: an hour on the
+subscription, five minutes on an API key), after that it is read in anew at full price. When you open a long Claude
+chat after such a pause, a line above the input offers "Compact now" before you type. The menu of
+the context ring also has "New session with handover", for every engine: the bot writes itself a short note (goal,
+state, open points, files), and your next message starts a new session with it instead of the whole chat. The history
+stays visible.
+
+"Thrifty" next to "Plan" in the model switch puts a chat in thrifty mode, on any engine: the bot reads files
+selectively, keeps command output short, reports briefly, suggests a new chat for a new topic, and thinks at a low
+level unless you chose one. The model chip says so while it is on.
+
+Every bot can read its own usage with the tool `get_usage` (an admin's bots all bots' usage), figures and names only.
+"Set up weekly report" in the usage overview makes a routine for a bot you pick: every Monday at 8:00, in an empty
+session on a small model, it names at most five things that stood out in the week, each with a suggestion. In a
+quiet week a check without AI skips the run, so it costs nothing. Changing things stays with you.
+
 Where a routine or a bot keeps doing light work on a big model, the app suggests the next smaller one ("Sonnet
 would likely do"), with what it would spare. It never switches by itself: you choose, or tell it not to suggest
 again. When the backend runs outdated code, the status page offers a restart that waits until no bot is working;
@@ -469,8 +578,23 @@ version; when the relay is older than the app or a backend, the status page says
 ## 33. AI providers
 
 Bots run on Claude Code by default. A bot, or a single chat, can also use OpenAI Codex, Cursor, GitHub
-Copilot, Google Antigravity, OpenCode or Hermes Agent, which writes its own skills as it learns. You choose the model per bot, so the infrastructure bot can run on something
+Copilot, Google Antigravity, OpenCode, Hermes Agent, which writes its own skills as it learns, or the models of your Langdock workspace. You choose the model per bot, so the infrastructure bot can run on something
 other than the developer.
+
+The default model of Claude and Codex is set in Setup, in the engine's settings under "Coding agents". It is
+written into the engine's own settings, so a terminal on the machine starts on it too, and a bot on "default" shows
+the model that really runs. Claude's names carry no version, so after an update the newest Opus or Sonnet runs.
+Beside it you set the default thinking effort for every chat that chose none; its first entry names the level the
+model takes by itself.
+
+In the model switch a chat can also choose how much the model thinks (Claude and Codex). Less thinking is quicker
+and spends fewer tokens, more helps with hard problems. The switch marks the level that really runs, from the
+engine's settings or the model's own, and a chosen level shows on the model chip; tapping the marked level again
+takes the chat's own choice away.
+
+Langdock brings the models of your Langdock workspace, with a key in the machine's settings under AI providers that is
+checked with Langdock before it is stored. Claude models run on Claude Code, the others, such as GPT or Gemini, on
+OpenCode, both through Langdock in its EU region.
 
 Every provider signs in with your own subscription or your own key, on your own machine. OpenFolk never sees those
 logins and does not sell tokens. To try it without any account, OpenCode's free models need no sign-in.
@@ -482,6 +606,9 @@ until it reports its limit and then carry on with the API key until the limit re
 
 The job that hit the limit runs again on the key, so a long task does not die at three in the morning because the
 weekly window is full.
+
+A chat whose job stopped at the Claude or Codex limit goes on by itself once the limit resets. A
+line in the chat says so, with "Do not continue" if you would rather it waited for you.
 
 The subscription also works on a server without a screen: "Sign in to Claude" in the first steps shows Anthropic's
 sign-in page in the app, on the phone too. You sign in there, and OpenFolk never sees a code or a token.
@@ -527,7 +654,7 @@ between installations to see who is waiting for you.
 ## 39. The vault
 
 Bots need credentials for their work: the API token of the hosting provider, the password of a mail account. Those
-do not belong in a chat. They go into the vault in the settings, which works like a password manager: an entry per
+do not belong in a chat. They go into the vault in Setup, which works like a password manager: an entry per
 service with a title, its website (the app shows the site's logo next to it), fields such as user name and password,
 more as needed, and the bots that may use it.
 
@@ -535,7 +662,7 @@ Every field is an environment variable a bot uses by its name without ever seein
 readable; a secret field (a password, a token) is never shown in the app again, only replaced or deleted, and it is blacked out of everything a bot says and does, so it cannot end up in an answer or in
 the history. On disk the vault is encrypted.
 
-Each bot folder has a vault of its own: its `.env`. The settings list every folder; its page shows the variables of
+Each bot folder has a vault of its own: its `.env`. Setup lists every folder; its page shows the variables of
 the file and writes every change straight into it, so the project's own scripts and the bots always see the same.
 If there is no `.env` yet, the first variable creates it and keeps it out of git.
 
@@ -566,6 +693,10 @@ second factor (TOTP) can be switched on.
 The services connected to your Claude account, such as Gmail or Drive, are powerful, and not every bot should reach
 them. They stay out of the bots' sessions until you let them in, per machine, in its settings.
 
+The bot's page lists the connectors it has: OpenFolk's own, the browser, those of its folder and of your Claude Code
+settings, and the ones of your Claude account when they are let in. The browser tools can be set per bot: those of its
+machine, Playwright only, or none.
+
 Tools you set up yourself for a project keep working as before. Each call to an external service asks for approval
 first in the default level, and "always for this bot" remembers your answer.
 
@@ -587,6 +718,13 @@ without a terminal, and updates itself: you see the download's progress, and "Re
 instead of going quiet. "Later" means later, the update waits for the next start. A bot folder outside the folders
 the app may use gets a button to allow it. The mobile apps add native notifications and keep the key in the phone's
 secure storage.
+
+"New window" opens a further complete OpenFolk window, signed in like the first: from the File menu (Ctrl+Alt+N), the
+tray, a right click on the app's icon in the taskbar or the Dock, or the menu of the logo top left. That menu also
+checks for updates, or offers "Restart and update" once a new version is downloaded.
+
+After an update the desktop app shows what is new, once per version: the highlights as short cards, the full notes
+folded below them. A list next to the title shows the notes of an earlier version.
 
 The interface is available in English and German.
 
@@ -619,8 +757,9 @@ welcome there.
 
 A bot you built can go to someone else as a package: a git repository with its instructions (`AGENTS.md`), its
 skills, its knowledge, its routines and one file, `openfolk-agent.json`, that names its publisher, its license and the
-access data it needs, without their values. "Write as package" on the bot's page puts that file into its folder;
-publishing is a commit and a tag such as `v1.0.0`.
+access data it needs, without their values. Ask the bot to write itself as a package and it puts that file into its
+folder; publishing is a commit and a tag such as `v1.0.0`. "Offer in the agent marketplace" in the bot's settings
+follows with the marketplace.
 
 Installing works the other way round: "Install from a package…" in the new-bot page takes the repository's address
 (and a token for a private one). Before anything is installed you see what the package brings and may do: its working
@@ -633,4 +772,4 @@ A newer version shows at the bot with what it changes; it is taken over only whe
 Above the address field the page lists the catalog of checked agents: agents of OpenFolk, each looked at in the exact
 version that is installed. A tap shows the same preview, marked "Checked"; should the version in the repository have
 changed since, it is refused instead of installed. A package by an address of your own is marked "Not checked". The
-catalog can be switched off in the settings.
+catalog can be switched off in Setup.

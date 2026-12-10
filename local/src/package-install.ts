@@ -184,7 +184,7 @@ export async function installPackage(p: StagedPackage, input: PackageInstallInpu
             todo.push(s.name);
             addTodo({
                 botId: bot.id, chatId: bot.id, title: `${s.title ?? s.name}: ${s.label ?? s.name}`,
-                steps: [`- Settings › Vault: add **${s.name}** and allow it for ${bot.name}`, ...(s.help ? [`- ${s.help}`] : [])].join('\n'), ...(s.url ? { link: s.url } : {}),
+                steps: [`- Setup › Vault: add **${s.name}** and allow it for ${bot.name}`, ...(s.help ? [`- ${s.help}`] : [])].join('\n'), ...(s.url ? { link: s.url } : {}),
             });
         }
     }

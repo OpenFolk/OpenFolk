@@ -8,11 +8,13 @@
 //   node local/tools/ai-setup.mjs device X Codex or Copilot with a device code: {"state":"code","url":…,"code":…} … done
 //   node local/tools/ai-setup.mjs check    the key on stdin, only checked: {"ok":true} | {"ok":false,"error":…}
 //   node local/tools/ai-setup.mjs key      the key on stdin, checked and saved; {"ok":true} | {"ok":false,"error":"invalid"|"forbidden"}
+//   node local/tools/ai-setup.mjs hermes   Hermes Agent, set up in the terminal: {"ok":true,"state":"missing"|"setup"|"ready"}
 //   node local/tools/ai-setup.mjs on X     engine X the only one on (claude: with the subscription); {"ok":true}
 //
 // key and on write the machine settings: the app runs them only once the backend has written its own at its first
 // start (backend.pid), and restarts it afterwards, as it caches them. claude and device only sign in; `on` follows.
 import { checkAnthropicKey } from '../src/anthropic-key.ts';
+import { hermesBinary, hermesConfigured, hermesHome } from '../src/acp.ts';
 import { startClaudeLogin, startDeviceLogin } from '../src/engine-login.ts';
 import { machineSettings, saveAnthropicKey, saveMachineSettings } from '../src/machine-settings.ts';
 import { inAccount, ownerAccount, readJson } from '../src/store.ts';
@@ -62,12 +64,17 @@ await inAccount(ownerAccount(), async () => {
         saveAnthropicKey(key);
         switchOn('claude', { claudeAuth: 'apikey' });
         say({ ok: true, checked: result === 'ok' });
-    } else if (command === 'on' && ['claude', 'codex', 'copilot', 'opencode'].includes(process.argv[3])) {
+    } else if (command === 'hermes') {
+        // No sign-in of ours: installed with uv and set up with `hermes setup` in a terminal; this only looks
+        let installed = true;
+        try { hermesBinary(); } catch { installed = false; }
+        say({ ok: true, state: !installed ? 'missing' : hermesConfigured(hermesHome()) ? 'ready' : 'setup' });
+    } else if (command === 'on' && ['claude', 'codex', 'copilot', 'opencode', 'hermes'].includes(process.argv[3])) {
         const engine = process.argv[3];
         switchOn(engine, engine === 'claude' && machineSettings().claudeAuth === 'apikey' ? { claudeAuth: 'subscription' } : {});
         say({ ok: true });
     } else {
-        console.error('Usage: node local/tools/ai-setup.mjs status | claude | device codex|copilot | check | key | on claude|codex|copilot|opencode');
+        console.error('Usage: node local/tools/ai-setup.mjs status | claude | device codex|copilot | check | key | hermes | on claude|codex|copilot|opencode|hermes');
         process.exitCode = 2;
     }
 });

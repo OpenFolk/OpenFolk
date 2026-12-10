@@ -9,6 +9,7 @@ const home = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-handover-'));
 process.env.USERPROFILE = home;
 process.env.HOME = home;
 process.env.DATA_DIR = path.join(home, 'data');
+process.env.ROUTINES_FILE ??= 'off';
 const { desktopAppAlive, handoverCommand, handoverIdeName, handoverTargets, handoverJobs, handOverByJob, ideFromEnv, runHandover, signInCommand } = await import('./handover.ts');
 const { saveMachineSettings } = await import('./machine-settings.ts');
 

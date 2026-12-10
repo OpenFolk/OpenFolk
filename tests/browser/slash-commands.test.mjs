@@ -1,5 +1,6 @@
 // Slash commands: "/" at the start of a message in a bot's chat asks the bot's machine for Claude Code's commands
-// and offers them like the @ mentions. None in groups and for other engines; an older backend's error stays quiet.
+// and offers them like the @ mentions. None in groups and for Codex (engines on ACP list what their agent announced,
+// #92); an older backend's error stays quiet.
 import { bot } from './harness.mjs';
 
 const COMMANDS = [
@@ -64,7 +65,7 @@ export default async function ({ start, check }) {
     await h.openChat('Codex Cora');
     await p.type(input, '/');
     await h.wait(150);
-    check('other engine: no request, no list', requests().length === 1 && (await rows()).length === 0, requests());
+    check('Codex: no request, no list', requests().length === 1 && (await rows()).length === 0, requests());
 
     // an older backend does not know the frame: no list, no error in the chat
     answer = false;

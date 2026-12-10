@@ -82,7 +82,7 @@ export default async function ({ start, check }) {
     // switching the webhook off without a schedule: refused in the editor
     await p.uncheck('#routine-hook');
     await h.wait(200);
-    check('no schedule and no webhook: the editor says what is missing', await p.isVisible('#routine-error') && (await p.textContent('#routine-error')) === 'Choose a schedule or switch on the webhook.');
+    check('no schedule and no webhook: the editor says what is missing', await p.isVisible('#routine-error') && (await p.textContent('#routine-error')) === 'Choose a schedule or a trigger, or switch on the webhook.', await p.textContent('#routine-error'));
     check('and sends nothing without a hook', !h.sent.some((f) => f.type === 'routine_save' && f.routine.hook === null && f.routine.cron === ''));
 
     // a new routine with a schedule and the webhook: the address comes after saving

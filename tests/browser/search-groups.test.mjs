@@ -26,6 +26,12 @@ export default async function ({ start, check }) {
     check('the kinds in their order, the agents first', groups.join('|') === 'Agents|Messages|Files|Routines', groups);
     const row = await p.evaluate(() => { const li = document.querySelector('#search-results li[data-chat="skool"]'); return li && { avatar: !!li.querySelector('.avatar'), name: li.querySelector('.name')?.textContent }; });
     check('an agent in the full row of the list', row && row.avatar && row.name === 'Skool Sven · Test', row);
+    // a right click on a found agent opens the same menu as in the list (2026-12-10)
+    await p.click('#search-results li[data-chat="skool"]', { button: 'right' });
+    await h.wait(150);
+    const menu = await p.evaluate(() => { const m = document.getElementById('row-menu'); return { open: !m.hidden, chat: m.dataset.chat, items: m.querySelectorAll('[data-action]').length }; });
+    check('right click on a found agent: its menu', menu.open && menu.chat === 'skool' && menu.items > 3, menu);
+    await p.evaluate(() => { document.getElementById('row-menu').hidden = true; });
     await p.click('#search-results li[data-chat="skool"]');
     await h.wait(300);
     check('a click opens its chat', (await p.evaluate(() => activePane().chatId)) === 'skool');

@@ -1,5 +1,6 @@
 // The desktop app: a double click on a conversation's tab makes its name a field in the tab, no dialog; Enter saves,
-// Escape keeps the old name. The browser keeps the long press and the menu only.
+// Escape keeps the old name. Since 2026-12-10 the browser with a mouse too (wish of the user); a touch screen keeps the
+// long press and the menu.
 import { bot } from './harness.mjs';
 
 /** Runs in the page before the app: the user agent of the Electron shell. */
@@ -46,6 +47,6 @@ export default async function ({ start, check }) {
     await web.openChat('Skool');
     await web.page.dblclick(TAB);
     await web.wait(100);
-    check('browser: a double click changes nothing', !(await web.page.$(`${TAB} input`)));
+    check('browser with a mouse: a double click renames too', Boolean(await web.page.$(`${TAB} input`)));
     await web.close();
 }

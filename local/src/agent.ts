@@ -19,7 +19,7 @@ import { appUrl, newMachineInvite, newPairingLink, newSetupLink, pairingSvg, pai
 import { applySetup, deleteSetup, freshen, loadSetups, saveSetup, setupMessage, setupPictures, setupViews } from './setups.ts';
 import { startClaudeLogin, startDeviceLogin } from './engine-login.ts';
 import { SIGN_IN_VIEW, startViewLogin, viewLoginBrowser, viewLoginPossible } from './claude-view-login.ts';
-import { claudeSignInCommand, engineAvailable, engineEnv } from './engine-home.ts';
+import { accountAuth, claudeSignInCommand, engineAvailable, engineEnv } from './engine-home.ts';
 import { runTerminal, type TerminalRun } from './terminal.ts';
 import { bringToFront, browserOnDesktop, browserSecret, findBrowser, needsHeadless, onBrowserExit, profileOfSecret, startBotBrowser, stopBotBrowser, windowsShown } from './bot-browser.ts';
 import { openBrowserView, type BrowserView } from './browser-view.ts';
@@ -36,8 +36,8 @@ import { demoDailyLimit, demoMessageAllowed } from './demo-limits.ts';
 import { allPeople, canReach, clearPersonChat, contactsOf, dropPersonCategory, isBlocked, loadPersonChats, personName, setPersonCategory, setPersonFlag } from './people.ts';
 import {
     archiveConversation, botSessionIds, clearMainChat, createConversation, createReviewConversation, isReviewConversation, isTalkConversation, talkConversation, tasksConversation, taskWorkConversation, deleteBot, deleteGroup, findBot, findConversation, findGroup, isMuted, isUnder, loadBots, loadGroups, mayMessage,
-    readSessionId, refusalOf, removeConversation, renameConversation, roleLine, saveBot, duplicateBot, saveBots, saveGroup, saveCategory, deleteCategory, setCategory, loadCategories, orderCategories, allowTool, setFavorite, setModel, setMuted, setPlace, setSessionId, underAllowedRoot,
-    checkFolder, botHintOff,
+    readSessionId, refusalOf, removeConversation, renameConversation, roleLine, saveBot, duplicateBot, saveBots, saveGroup, saveCategory, deleteCategory, setCategory, loadCategories, orderCategories, allowTool, setFavorite, setModel, setMuted, planOf, setPlan, setTabOrder, setPlace, setSessionId, forgetSessionId, freshKey, isFreshKey, setEffort, setThrifty, underAllowedRoot,
+    checkFolder, botHintOff, setBrowserTools,
 } from './bots.ts';
 import { autologon, canAutologon, type AutologonState } from './autologon.ts';
 import { BACKEND_VERSION, config } from './config.ts';
@@ -52,7 +52,7 @@ import {
     appendEntry, countEntries, deleteHistory, dropUntil, markDeleted, markDiscarded, markLiked, markMoved, markRead, readEntry, readHistory, readVisible, searchHistory, toolOutput,
     withoutToolOutput,
 } from './history.ts';
-import { claudeMdExcerpt, readFile, saveUploads, skillsFor } from './files.ts';
+import { claudeMdExcerpt, FILE_PART, readFile, saveUploads, connectorsFor, deleteSkill, skillsFor, skillsOf, splitBase64 } from './files.ts';
 import { createEntry, deleteEntry, findFiles, listDir, parentOf, readText, renameEntry, uploadFiles, writeText } from './file-tree.ts';
 import { locale, t } from './i18n.ts';
 import {
@@ -61,31 +61,36 @@ import {
 import { renameLinks } from './knowledge-links.ts';
 import { forgetUse, moveUse } from './knowledge-use.ts';
 import { knowledgeView } from './knowledge-view.ts';
-import type { CodexLimits, EngineTool } from './codex.ts';
-import { approvalText, needsApproval, rememberable, reviewApproval, serverPattern } from './policy.ts';
+import { codexHome, type CodexLimits, type EngineTool } from './codex.ts';
+import { approvalRisk, approvalText, needsApproval, rememberable, reviewApproval, serverPattern } from './policy.ts';
 import { catalogEntry, catalogUrl, loadCatalog } from './catalog.ts';
-import { apiKey, botApproval, botSettingsInput, gitAutoPull, loadSettings, saveGitHook, tasksAutoTick, promptSettings, saveApiKeys, saveLanguage, saveSettings, settingsForBrowser, speechTerms, talkMode, voiceLanguage } from './settings.ts';
+import { botSettingsChange, isEngineKey, isSharedKey, secretValue, type SecretName, type SecretRef } from './settings-bot.ts';
+import { apiKey, botApproval, gitAutoPull, jobQueue, loadSettings, saveGitHook, tasksAutoTick, promptSettings, saveApiKeys, saveLanguage, saveSettings, settingsForBrowser, speechTerms, talkMode, voiceLanguage } from './settings.ts';
 import { explainMode } from './settings.ts';
+import { takeChiefSetup } from './setup-bots.ts';
 import { connectRealtime, realtimeSession } from './realtime.ts';
 import { claudeOnKey, keyFallbackState, onKeyFallbackChange, resetKeyFallback, subscriptionLimit } from './key-fallback.ts';
 import { checkAnthropicKey } from './anthropic-key.ts';
+import { fetchModels as fetchLangdockModels, LangdockKeyError } from './langdock.ts';
 import {
     anthropicKey, applyGitPush, engineEnabled, engineKey, gitPushToken, machineSettings, noEngine, saveAnthropicKey, saveEngineKey, saveGitPushToken, saveMachineSettings,
 } from './machine-settings.ts';
 import { CodexWatcher, codexTitle, forkCodexThread, lastCodexEntries, listCodexSessions, stopCodexSessions } from './codex-sessions.ts';
 import type { ChatHome, TaskChange, VscodeSession } from '../../shared/protocol.ts';
 import { chatHomeOf } from './chat-homes.ts';
-import { archiveTasksFile, readArchive, readTasks, removeTaskFile, markDoingFile, tasksMtime, tickTaskFile, today } from './tasks-file.ts';
+import { archiveTasksFile, markPlanFile, readArchive, readPlans, readTasks, removeTaskFile, markDoingFile, tasksMtime, tickTaskFile, today } from './tasks-file.ts';
 import { checkClientFrame } from './frames.ts';
 import { noteDeviceSeen } from './first-device.ts';
 import {
     adoptVapid, attention, publicKey, pushChannels, pushService, pushServiceUrl, pushSettings, removeSubscriptions, savePushSettings, saveSubscription, sendPush, vapidKeys,
     type Presence, type PushMessage,
 } from './push.ts';
-import { runCheck } from './routine-check.ts';
+import { CHECK_OUTPUT_MAX, runCheck, type CheckResult } from './routine-check.ts';
 import { createRules, rulesFiles, rulesPlaces } from './rules.ts';
 import { hardRulesOf } from './rules-hard.ts';
-import { copyRoutines, deleteBotRoutines, deleteRoutine, loadRoutines, routineHintOff, routinesWithNextRun, runChecked, runFinished, runModel, runRefused, runStarted, saveRoutine, startScheduler, wakeSchedule } from './routines.ts';
+import { ROUTINES_FILE, syncRoutineFiles, type RoutineFilesResult } from './routines-file.ts';
+import { RESUME_TRIES, dropResume, dueLimits, limitReached, queueResume } from './limits.ts';
+import { approveRoutine, mayRun, copyRoutines, deleteBotRoutines, deleteRoutine, loadRoutines, routineHintOff, routinesWithNextRun, runChecked, runFinished, runModel, runRefused, runStarted, saveRoutine, startScheduler, wakeSchedule } from './routines.ts';
 import { callText, GIT_HOOK_ID, gitHookEntries, hookEntries, hookHash, HookQueue, hookUrl, newHookToken, refusal, type HookRun } from './hooks.ts';
 import {
     BotSession, claudeModels, claudePlanUsage, newTurn, queryModels, type AccountInfo, type RateLimitInfo, type SessionHooks, type Turn, type TurnResult,
@@ -96,8 +101,12 @@ import { applyWork, packWork, pendingWork, scheduleWork, stashWork, WorkReceiver
 import { accountPath, currentAccount, DEFAULT_ACCOUNT, machineBinding, ownerAccount, PRIVATE, readJson, readMachineJson, writeJson, writeMachineJson } from './store.ts';
 import { cleanResult, fallbackText, matchChecks } from './result-card.ts';
 import { speechPrompt } from './speech-terms.ts';
-import { monthOf, recordUsage, usageOf } from './usage.ts';
+import { storeNames, usageReport, USAGE_WEEK_CHECK, WEIGHT_NOTE, weekCompare } from './usage-report.ts';
+import { monthOf, recordUsage, serverCalls, usageOf, usageSource } from './usage.ts';
+import { baseLoadOf, forgetBaseLoad, promptPreview, recordBaseLoad } from './base-load.ts';
+import { claudeDefaultModel, claudeSettingsEffort, claudeSettingsEffortLevel, noteSeenEffort, setClaudeSettingsEffort, setCodexConfigEffort, seenEffort, codexConfigEffort, claudeSettingsModel, codexConfigModel, machineDefaultModel, resolveSettingsModel, setClaudeSettingsModel, setCodexConfigModel } from './engine-default.ts';
 import { addTodo, loadTodos, migrateTodos, resolveTodo } from './todos.ts';
+import { saveHandover } from './session-handover.ts';
 import { installPackage, previewOf } from './package-install.ts';
 import { cleanStaging, dropStaging, PackageError, stagePackage, type StagedPackage } from './package-source.ts';
 import { planExport, scanPackage, writeExport } from './package-export.ts';
@@ -116,27 +125,27 @@ import { avatarDataUrl, suggest } from './suggestions.ts';
 import { synthesize } from './speech.ts';
 import { transcriber } from './voice.ts';
 import { onVoiceStatusChange, setupVoice, voiceStatus } from './voice-setup.ts';
-import { automationServers, automationStatus, setupAutomation, type StdioMcp } from './browser-automation.ts';
+import { automationServers, automationStatus, botBrowserServers, setupAutomation, type StdioMcp } from './browser-automation.ts';
 import { isInside, MAX_ENTRIES, MAX_LIST, projectDir, listMachineSessions, listVscodeSessions, showSessionToIde, transcriptStoreError, transcriptPath, Watcher } from './vscode.ts';
 import { availableTemplate, desktopAppRunning, handOver, handoverIdeName, handoverTargets, hasDesktop, ideFromEnv, launchOnDesktop, openSignInTerminal, signInCommand } from './handover.ts';
 import { bookedRelayAccount, forgetRelayAccount, keepRelayAccount, keptRelayAccount, relayOrders, relayShopUrl } from './relay-order.ts';
 import { claimRelay, leaveRelay, relayLeavable } from './relay-switch.ts';
 
 import {
-    botIdOf, isConversation, isGroup, isPerson, personOf, modelDisplayName, modelFullName, engineOf, LIGHT_OUTPUT_TOKENS, OTHER_ENGINES, ENGINE_NAMES, KEY_ENGINES, MIN_CLIENT_PROTOCOL, PROTOCOL_VERSION, type ModelInfo, type ResultCard, type Todo, type HostingTarget,
+    botIdOf, isConversation, isGroup, isPerson, personOf, modelDisplayName, modelFullName, engineOf, LIGHT_OUTPUT_TOKENS, OTHER_ENGINES, ENGINE_NAMES, KEY_ENGINES, SHARED_API_KEYS, MIN_CLIENT_PROTOCOL, PROTOCOL_VERSION, type ModelInfo, type ResultCard, type Todo, type HostingTarget,
     FORWARD_TEXT_MAX, QUOTE_TEXT_MAX, REGISTRATION_FIELDS,
     type KnowledgeLocation, type BotInfo, type EngineStatuses, type HandoverTarget,
     type AgentFrame, type PackageInstallInput, type Approval, type ApprovalPolicy, type PushKind, type Attachment, type Bot, type BotState, type ClientFrame, type GitRepo, type Group,
-    type HistoryEntry, type PushGap, type RelayOrderView, type LiveTurn, type NativePushSubscription, type PeerData, type Question, type Routine, type TurnSpec, type UploadInput, type Usage, type WakeEntry, type HookEntry, type AgentInbound, type Quote, type ReportReason,
-    type JobOrigin, type TurnResultData,
+    type HistoryEntry, type PushGap, type RelayOrderView, type LiveTurn, type NativePushSubscription, type PeerData, type Question, type Routine, type RoutineTrigger, type LimitEngine, type TurnSpec, type UploadInput, type Usage, type WakeEntry, type HookEntry, type AgentInbound, type Quote, type ReportReason,
+    type JobOrigin, type TurnResultData, type BaseLoad, type DefaultModelEngine, type EffortLevel,
 } from '../../shared/protocol.ts';
 import { addJob, closeJob, endedHere, keepResult, openJobs, dropResult, findJob, resultsFor, startedHere, takeInterrupted, updateJob, waitsForJob, type StoredJob } from './jobs.ts';
 import { jobStats } from './job-stats.ts';
 import { orgLine } from './org-chart.ts';
 import { inTeam, MissionControl, type MissionHost } from './mission-control.ts';
-import { MAX_TEAM, portraitFor, propose } from './mission-builder.ts';
+import { MAX_TEAM, propose } from './mission-builder.ts';
 import {
-    addMission, appendEvent, changeMission, cleanInput, cleanProfile, deleteMission, findMission, folderTaken, loadMissions, newId, readEvents, readMetrics, TERMINAL, writeGuardrails,
+    addMission, appendEvent, changeMission, cleanInput, cleanProfile, deleteMission, findMission, folderTaken, loadMissions, newId, readEvents, readMetrics, TERMINAL, withSchedule, writeGuardrails,
 } from './missions.ts';
 import type { Mission, MissionInput, MissionTeamInput } from '../../shared/protocol.ts';
 
@@ -217,7 +226,11 @@ const GATE_TOOL = 'openfolk_hosting';
 /** The card for a routine's check a bot sets: the command runs later without an approval, so the user approves it now. */
 const ROUTINE_CHECK_TOOL = 'openfolk_routine_check';
 /** Approvals the backend asks for itself, whatever the bot's level; their input carries summary and detail. */
-const OWN_CARDS = new Set([GATE_TOOL, ROUTINE_CHECK_TOOL]);
+/** The card of set_profile when it would replace working instructions the bot already has (#62): "Apply" / "Not now". */
+const PROFILE_PROPOSAL_TOOL = 'openfolk_profile_proposal';
+/** The card of set_settings for what is not harmless (settings-bot.ts): "Apply" / "Not now". */
+const SETTINGS_PROPOSAL_TOOL = 'openfolk_settings_proposal';
+const OWN_CARDS = new Set([GATE_TOOL, ROUTINE_CHECK_TOOL, PROFILE_PROPOSAL_TOOL, SETTINGS_PROPOSAL_TOOL]);
 
 /**
  * Time of a like given here: now, but always after the entry's last one, so taking a like back within the same
@@ -240,6 +253,7 @@ export class BotManager implements SessionHooks {
     private claudeAccount: AccountInfo | null = null;
     /** machine_settings_save frames whose Anthropic key Anthropic accepted or could not judge. */
     private keysChecked = new WeakSet<ClientFrame>();
+    private langdockChecked = new WeakSet<ClientFrame>();
     /** Accounts of the other engines (Codex, Cursor), once one of them ran */
     private otherAccounts = new Map<string, AccountInfo>();
     /** Which engines can run on this machine (setup checklist); from the last model query, kept across restarts. */
@@ -309,8 +323,15 @@ export class BotManager implements SessionHooks {
             else this.wakeRoutineDone(id);
         },
     });
+    /** set_settings sends a frame like the app under a client id of its own; what answers it comes here, not to a browser. */
+    private botClients = new Map<string, (frame: AgentFrame, toIt: boolean) => void>();
     constructor(send: Sender, peer: PeerSender = () => undefined, sendWakeSchedule: WakeScheduleSender = () => undefined, sendHooks: HooksSender = () => undefined) {
-        this.send = send;
+        this.send = (frame, cid) => {
+            const own = cid ? this.botClients.get(cid) : undefined;
+            if (own) return own(frame, true);
+            for (const listen of this.botClients.values()) listen(frame, false);
+            send(frame, cid);
+        };
         this.peer = peer;
         this.sendWakeSchedule = sendWakeSchedule;
         this.sendHooks = sendHooks;
@@ -337,7 +358,12 @@ export class BotManager implements SessionHooks {
             // Only the responsible machine runs the routine
             const bot = findBot(r.botId);
             if (bot && responsibleMachine(bot, this.online) === config.machine) this.runRoutine(r);
+        }, () => {
+            this.routineFilesChanged(syncRoutineFiles());
+            this.limitTick();
         });
+        // every save mirrors the routines into the folders' routines.md as well (routines-file.ts, in the saver's account)
+        this.routineFilesChanged(syncRoutineFiles());
         this.reportWakeSchedule();
         this.refreshModels();
         this.seedDemoBot();
@@ -374,11 +400,107 @@ export class BotManager implements SessionHooks {
         }, 60_000);
         every(() => this.sendBackendStatus(), 30_000);
         every(() => this.checkFolderEnvs(), 30_000);
+        every(() => this.checkDefaultModel(), 30_000);
         this.checkPushSoon(10_000);
         every(() => this.checkPushSoon(0), 3600_000);
         // Agent packages: newer versions and the weekly measurement (only with consent), once a day
         this.intervals.push(setTimeout(() => void this.packagesDaily(), 5 * 60_000).unref());
         every(() => void this.packagesDaily(), 24 * 3600_000);
+    }
+
+    /**
+     * After a new Claude sign-in: every session's process starts anew before its next message (a working one after its
+     * job), resuming its session. The connectors of the claude.ai account come only with a process started signed in;
+     * the old ones kept running without them until the backend restarted (#95).
+     */
+    private claudeSignedIn(): void {
+        let n = 0;
+        for (const s of this.sessions.values()) {
+            s.reload();
+            n++;
+        }
+        if (n) console.log(`claude: signed in again, ${n} session(s) start anew`);
+    }
+
+    /** The default models the engines' own settings name here (engine-default.ts). */
+    private engineDefaults(): Partial<Record<DefaultModelEngine, string>> {
+        const claude = claudeSettingsModel();
+        const codex = codexConfigModel(codexHome());
+        return { ...(claude ? { claude } : {}), ...(codex ? { codex } : {}) };
+    }
+
+    /** The default efforts the engines' own settings name here (engine-default.ts). */
+    private engineEfforts(): Partial<Record<DefaultModelEngine, EffortLevel>> {
+        const claude = claudeSettingsEffortLevel();
+        const codex = codexConfigEffort(codexHome());
+        return { ...(claude ? { claude } : {}), ...(codex ? { codex } : {}) };
+    }
+
+    /** The engines' defaults as last seen, to notice a `/model` in a terminal or a change of config.toml. */
+    private seenDefaultModel: string | undefined;
+    /** config.toml's model_reasoning_effort at the last look (checkEfforts). */
+    private seenCodexEffort: string | undefined;
+
+    /**
+     * The Claude settings name another model than before: the list's 'default' follows, and the sessions set to
+     * 'default' start anew before their next message (resuming), as a terminal session started now would run on it.
+     */
+    private checkDefaultModel(): void {
+        this.checkEfforts();
+        const now = `${machineDefaultModel() ?? ''}|${codexConfigModel(codexHome()) ?? ''}`;
+        // the first look only notes it: the list asked at the start has it already
+        if (this.seenDefaultModel === undefined) this.seenDefaultModel = now;
+        if (now === this.seenDefaultModel) return;
+        const [claudeWas, codexWas] = this.seenDefaultModel.split('|');
+        const [claude, codex] = now.split('|');
+        console.log(`engines: default model now claude ${claude || 'built-in'}, codex ${codex || 'built-in'}`);
+        this.seenDefaultModel = now;
+        for (const s of this.sessions.values()) {
+            if ((claude !== claudeWas && s.engine === 'claude' && !s.model) || (codex !== codexWas && s.engine === 'codex' && s.model === 'codex')) s.reload();
+        }
+        this.refreshModels();
+        this.sendMachineSettings();
+    }
+
+    /**
+     * The efforts the lists name as what really runs follow the engines' settings (an /effort in a terminal, an edited
+     * config.toml), as checkDefaultModel does for the model: Claude's are worked out here, Codex's need its list again.
+     */
+    private checkEfforts(): void {
+        const codex = codexConfigEffort(codexHome()) ?? '';
+        const codexChanged = this.seenCodexEffort !== undefined && codex !== this.seenCodexEffort;
+        this.seenCodexEffort = codex;
+        if (codexChanged) {
+            this.refreshModels();
+            return;
+        }
+        const models = readJson<ModelInfo[]>('models.json', []);
+        let changed = false;
+        const next = models.map((m) => {
+            if (!m.efforts?.length || engineOf(m.value) !== 'claude') return m;
+            const own = seenEffort(m.resolvedModel);
+            const effort = claudeSettingsEffort([m.value, m.resolvedModel]) ?? own;
+            if (effort === m.effort && own === m.effortOwn) return m;
+            changed = true;
+            const { effort: _old, effortOwn: _own, ...rest } = m;
+            return { ...rest, ...(effort ? { effort } : {}), ...(own ? { effortOwn: own } : {}) };
+        });
+        if (!changed) return;
+        writeJson('models.json', next);
+        this.send({ type: 'models', models: next });
+    }
+
+    /** Bots here whose folder's Claude settings name a model other than the machine's: what 'default' is for them. */
+    private folderDefaultModels(): Record<string, string> {
+        const machine = machineDefaultModel();
+        const models = readJson<ModelInfo[]>('models.json', []);
+        const out: Record<string, string> = {};
+        for (const b of loadBots()) {
+            if (b.machine !== config.machine || !b.folder) continue;
+            const own = claudeDefaultModel(b.folder);
+            if (own && own !== machine) out[b.id] = resolveSettingsModel(models, own);
+        }
+        return out;
     }
 
     /** Models and engine states again (on start, after a sign-in); to all browsers. */
@@ -387,6 +509,8 @@ export class BotManager implements SessionHooks {
             ({ models, engines }) => {
                 writeJson('models.json', models);
                 this.send({ type: 'models', models });
+                // Signed in again (in a terminal, noticed by the check every 30 s): the sessions start anew (#95)
+                if (engines.claude === 'ready' && this.engines.claude && this.engines.claude !== 'ready') this.claudeSignedIn();
                 if (engines.claude === 'sign_in' && !this.claudeHintShown) {
                     this.claudeHintShown = true;
                     // Every account has a sign-in of its own: the log says whose is missing and how to make it
@@ -396,6 +520,7 @@ export class BotManager implements SessionHooks {
                 this.engines = engines;
                 writeJson('engines.json', engines);
                 this.sendSetupStatus();
+                if (Object.values(engines).includes('ready')) this.startChiefSetup();
             },
             (e) => console.log(`models: ${(e as Error).message}`),
         );
@@ -513,9 +638,11 @@ export class BotManager implements SessionHooks {
 
     // ------------------------------------------------------------------ Sessions
 
-    /** Session for a chat: its own per conversation, otherwise (main chat, groups) the bot's. */
-    private session(bot: Bot, chatId: string = bot.id): BotSession {
-        const key = chatId.startsWith(`${bot.id}~`) ? chatId : bot.id;
+    /**
+     * Session for a chat: its own per conversation, otherwise (main chat, groups) the bot's. `key` names another one, as
+     * the empty session of a routine run (freshKey).
+     */
+    private session(bot: Bot, chatId: string = bot.id, key: string = chatId.startsWith(`${bot.id}~`) ? chatId : bot.id): BotSession {
         let s = this.sessions.get(key);
         if (s) {
             s.bot = bot;
@@ -534,6 +661,12 @@ export class BotManager implements SessionHooks {
     private endSession(key: string): void {
         this.sessions.get(key)?.close();
         this.sessions.delete(key);
+    }
+
+    /** Ends the empty session of a routine run and forgets its id, so that the next run starts empty as well. */
+    private endFresh(key: string): void {
+        this.endSession(key);
+        forgetSessionId(key);
     }
 
     /** What busy() sees, for the app while a restart waits: the bots working and the open approvals. */
@@ -656,7 +789,7 @@ export class BotManager implements SessionHooks {
             for (const s of this.sessionsOf(bot.id)) {
                 s.bot = bot;
                 // Persona, folder or model changed: restart the process (context stays, except for another folder)
-                if (old.folder !== bot.folder || old.model !== bot.model || old.tone !== bot.tone || old.name !== bot.name || old.area !== bot.area || old.role !== bot.role || old.cloudAgent !== bot.cloudAgent) s.reload();
+                if (old.folder !== bot.folder || old.model !== bot.model || old.tone !== bot.tone || old.name !== bot.name || old.area !== bot.area || old.role !== bot.role || old.cloudAgent !== bot.cloudAgent || old.browserTools !== bot.browserTools) s.reload();
             }
         }
         this.sendBots();
@@ -729,7 +862,7 @@ export class BotManager implements SessionHooks {
         }
         this.send({
             type: 'bots', bots: loadBots(), groups: loadGroups(), categories: loadCategories(), states: this.states(), activity: this.activity(), activeChats: this.activeChats(),
-            approvals: [...this.approvals.values()].map((f) => f.approval), ...contextFrames(),
+            approvals: [...this.approvals.values()].map((f) => f.approval), ...contextFrames(), defaultModels: this.folderDefaultModels(),
             background: Object.fromEntries([...this.sessions].filter(([, s]) => s.backgroundTasks.length).map(([k, s]) => [k, s.backgroundTasks])),
             queues: Object.fromEntries([...this.sessions].filter(([, s]) => s.waiting() > 0).map(([k, s]) => [k, s.waitingPerChat()])),
         }, cid);
@@ -748,6 +881,21 @@ export class BotManager implements SessionHooks {
             this.sendBots();
             this.shareConfig();
         }, (e: Error) => console.log(`title for ${chatId}: ${e.message}`));
+    }
+
+    /**
+     * What the look at the folders' routines.md brought in (routines-file.ts): changed routines go to the browsers and the
+     * other machines, sections it could not take to the chat of the folder's bot, so the user learns why.
+     */
+    private routineFilesChanged(r: RoutineFilesResult): void {
+        for (const p of r.problems) {
+            const bot = findBot(p.botId);
+            if (!bot) continue;
+            this.entry(bot.id, { role: 'event', ts: new Date().toISOString(), text: t('events.routinesFileProblem', { file: ROUTINES_FILE, problems: p.texts.join('; ') }) });
+        }
+        if (!r.changed) return;
+        this.sendRoutines();
+        this.shareConfig();
     }
 
     private sendRoutines(cid?: string): void {
@@ -777,6 +925,8 @@ export class BotManager implements SessionHooks {
         void voiceStatus().then((voice) => this.send({
             type: 'machine_settings', settings: machineSettings(), anthropicKey: Boolean(anthropicKey()), gitPushToken: Boolean(gitPushToken()),
             engineKeys: Object.fromEntries(KEY_ENGINES.map((e) => [e, Boolean(engineKey(e))])), shutdownMethod: available, voice,
+            engineDefaults: this.engineDefaults(),
+            engineEfforts: this.engineEfforts(),
             browserAutomation: automationStatus(),
             roots: config.allowedRoots.map((r) => r.replace(/\\/g, '/')),
             ...(machineSettings().claudeAuth === 'both' ? { keyFallback: keyFallbackState() } : {}),
@@ -910,6 +1060,7 @@ export class BotManager implements SessionHooks {
         };
         if (!r?.hook || hookHash(r.hook.token) !== f.hash) return done('unknown address, ignored');
         if (!r.enabled) return done('routine paused, ignored');
+        if (r.pending) return done('routine waits for approval, ignored');
         if (!bot || (bot.machine && bot.machine !== config.machine)) return done(`bot is on ${bot?.machine ?? '?'}, ignored`);
         const refused = refusal(r.hook, f.call);
         if (refused) {
@@ -1169,7 +1320,12 @@ export class BotManager implements SessionHooks {
             onDone?.({ text: '', tools: [], attachments: [], durationMs: 0, costUsd: 0, error: text });
             return;
         }
-        const go = () => this.session(bot, turn.chatId).send(newTurn({ ...turn, onDone }));
+        // A routine with `fresh` runs in an empty session of its own, which ends with the run: the next starts empty again
+        const key = turn.fresh && turn.routineId ? freshKey(bot.id, turn.routineId) : undefined;
+        // a run cut off by a restart left its id behind: the next one starts empty all the same
+        if (key && !this.sessions.has(key)) forgetSessionId(key);
+        const finish = key ? (e: TurnResult) => { this.endFresh(key); onDone?.(e); } : onDone;
+        const go = () => this.session(bot, turn.chatId, key).send(newTurn({ ...turn, onDone: finish }));
         // The bot works on what is upstream (a support bot of a setup with its own rule, freshen)
         const pull = this.freshenBeforeTurn(bot, turn.chatId);
         if (pull) void pull.then(go);
@@ -1768,6 +1924,21 @@ export class BotManager implements SessionHooks {
                         });
                         break;
                     }
+                    // A new Langdock key the same way: Langdock lists its models only for a key it takes
+                    if (frame.engineKeys?.langdock && !this.langdockChecked.has(frame)) {
+                        void fetchLangdockModels(frame.engineKeys.langdock).then(() => 'ok', (e: Error) => (e instanceof LangdockKeyError ? 'refused' : 'unknown')).then((result) => {
+                            if (result === 'refused') {
+                                console.log('machine settings: Langdock refused the key, not stored');
+                                this.send({ type: 'error', request: frame.type, message: t('langdock.keyRefused') }, cid);
+                                this.sendMachineSettings(cid);
+                                return;
+                            }
+                            if (result === 'unknown') console.log('machine settings: the Langdock key could not be checked, stored anyway');
+                            this.langdockChecked.add(frame);
+                            this.handle(frame, cid);
+                        });
+                        break;
+                    }
                     if (frame.anthropicKey !== undefined) saveAnthropicKey(frame.anthropicKey);
                     if (frame.gitPushToken !== undefined) saveGitPushToken(frame.gitPushToken);
                     const engineKeys = KEY_ENGINES.filter((e) => frame.engineKeys?.[e] !== undefined);
@@ -2075,7 +2246,14 @@ export class BotManager implements SessionHooks {
                     if (isGroup(frame.chatId)) throw new Error(t('errors.groupOwnModel'));
                     const old = loadBots().find((b) => b.id === botIdOf(frame.chatId));
                     const before = old ? engineOf(old.conversations?.find((c) => `${old.id}~${c.id}` === frame.chatId)?.model ?? old.model) : undefined;
-                    const bot = setModel(frame.chatId, String(frame.model ?? ''));
+                    let bot: Bot;
+                    try {
+                        bot = setModel(frame.chatId, String(frame.model ?? ''));
+                    } catch (e) {
+                        // Named, so the app puts the old model back in the picker (#103)
+                        this.send({ type: 'error', request: 'model', chatId: frame.chatId, message: (e as Error).message }, cid);
+                        break;
+                    }
                     // Conversations without their own model follow the bot; the others keep theirs
                     for (const s of this.sessionsOf(bot.id)) {
                         s.bot = bot;
@@ -2084,6 +2262,57 @@ export class BotManager implements SessionHooks {
                     const engine = engineOf(String(frame.model ?? ''));
                     const change = before && before !== engine ? t('events.engineChange', { engine: ENGINE_NAMES[engine] }) : '';
                     this.entry(frame.chatId, { role: 'event', text: t('events.model', { model: modelFullName(frame.model, readJson<ModelInfo[]>('models.json', [])), change }), ts: new Date().toISOString() });
+                    this.sendBots();
+                    this.shareConfig();
+                    break;
+                }
+                case 'tab_order': {
+                    const bot = setTabOrder(frame.botId, frame.ids);
+                    for (const s of this.sessionsOf(bot.id)) s.bot = bot;
+                    this.sendBots();
+                    this.shareConfig();
+                    break;
+                }
+                case 'thrifty_mode': {
+                    if (isGroup(frame.chatId) || isPerson(frame.chatId)) throw new Error(t('errors.planBotsOnly'));
+                    const bot = setThrifty(frame.chatId, frame.on);
+                    for (const s of this.sessionsOf(bot.id)) {
+                        s.bot = bot;
+                        // its rules reach the bot with the next message (thriftyNote); the effort follows at once
+                        if (s.key === frame.chatId) void s.applyEffort().catch((e: Error) => console.log(`thrifty ${s.key}: ${e.message}`));
+                    }
+                    this.entry(frame.chatId, { role: 'event', text: t(frame.on ? 'events.thriftyOn' : 'events.thriftyOff'), ts: new Date().toISOString() });
+                    this.sendBots();
+                    this.shareConfig();
+                    break;
+                }
+                case 'handover': {
+                    if (isGroup(frame.chatId) || isPerson(frame.chatId)) throw new Error(t('errors.planBotsOnly'));
+                    const bot = findBot(botIdOf(frame.chatId));
+                    if (!bot) throw new Error(t('bots.botNotFound'));
+                    this.handover(bot, frame.chatId);
+                    break;
+                }
+                case 'chat_effort': {
+                    if (isGroup(frame.chatId) || isPerson(frame.chatId)) throw new Error(t('errors.planBotsOnly'));
+                    const bot = setEffort(frame.chatId, frame.effort);
+                    for (const s of this.sessionsOf(bot.id)) {
+                        s.bot = bot;
+                        if (s.key === frame.chatId) void s.applyEffort().catch((e: Error) => console.log(`effort ${s.key}: ${e.message}`));
+                    }
+                    this.entry(frame.chatId, { role: 'event', text: frame.effort ? t('events.effortSet', { effort: frame.effort }) : t('events.effortOwn'), ts: new Date().toISOString() });
+                    this.sendBots();
+                    this.shareConfig();
+                    break;
+                }
+                case 'plan_mode': {
+                    if (isGroup(frame.chatId) || isPerson(frame.chatId)) throw new Error(t('errors.planBotsOnly'));
+                    const bot = setPlan(frame.chatId, frame.on);
+                    for (const s of this.sessionsOf(bot.id)) {
+                        s.bot = bot;
+                        if (s.key === frame.chatId) void s.applyPlanMode().catch((e: Error) => console.log(`plan ${s.key}: ${e.message}`));
+                    }
+                    this.entry(frame.chatId, { role: 'event', text: t(frame.on ? 'events.planOn' : 'events.planOff'), ts: new Date().toISOString() });
                     this.sendBots();
                     this.shareConfig();
                     break;
@@ -2127,9 +2356,11 @@ export class BotManager implements SessionHooks {
                 case 'commands': {
                     const bot = findBot(frame.botId);
                     if (!bot) throw new Error(t('bots.botNotFound'));
-                    // a running session also knows the MCP servers' prompts; otherwise a short start of the CLI
+                    // a running session also knows the MCP servers' prompts; otherwise a short start of the CLI. Another
+                    // engine's commands come only from its running session (ACP announces them there, #92): none before
                     const running = this.sessionsOf(bot.id).map((s) => s.commands()).find((c) => c !== null);
-                    (running ?? folderCommands(bot.folder)).then(
+                    const claude = engineOf(bot.model) === 'claude';
+                    (running ?? (claude ? folderCommands(bot.folder) : Promise.resolve([]))).then(
                         (list) => this.send({ type: 'commands', botId: bot.id, commands: chatCommands(list) }, cid),
                         (e) => this.send({ type: 'error', request: 'commands', message: (e as Error).message }, cid),
                     );
@@ -2290,16 +2521,61 @@ export class BotManager implements SessionHooks {
                     }
                     this.shareConfig();
                     break;
+                case 'engine_default_model': {
+                    // the engines' settings of this machine belong to its owner's account
+                    if (this.accountId !== ownerAccount() || !this.mayVault()) throw new Error(t('vault.adminOnly'));
+                    if (frame.engine === 'claude') setClaudeSettingsModel(frame.model);
+                    else setCodexConfigModel(codexHome(), frame.model);
+                    console.log(`engines: default model of ${frame.engine} set to ${frame.model || 'its built-in one'}`);
+                    this.checkDefaultModel();
+                    this.sendMachineSettings(cid);
+                    break;
+                }
+                case 'engine_default_effort': {
+                    if (this.accountId !== ownerAccount() || !this.mayVault()) throw new Error(t('vault.adminOnly'));
+                    if (frame.engine === 'claude') setClaudeSettingsEffort(frame.effort);
+                    else setCodexConfigEffort(codexHome(), frame.effort);
+                    console.log(`engines: default effort of ${frame.engine} set to ${frame.effort || 'the model’s own'}`);
+                    // a running session read the settings at its start: those without a chat's own effort start anew
+                    for (const s of this.sessions.values()) if (s.engine === frame.engine && !s.effort) s.reload();
+                    if (frame.engine === 'claude') this.checkEfforts();
+                    else this.refreshModels();
+                    this.sendMachineSettings(cid);
+                    break;
+                }
+                case 'bot_browser_tools': {
+                    const old = findBot(frame.botId);
+                    if (old?.managed) throw new Error(t('setup.managedBot', { name: old.name }));
+                    this.botSaved(old, setBrowserTools(frame.botId, frame.tools));
+                    break;
+                }
                 case 'routine_run': {
                     const r = loadRoutines().find((x) => x.id === frame.id);
                     if (!r) throw new Error(t('errors.routineNotFound'));
+                    if (r.pending) throw new Error(t('routines.pendingNoRun'));
                     this.runRoutine(r);
                     break;
                 }
+                case 'routine_approve':
+                    if (!approveRoutine(frame.id)) throw new Error(t('errors.routineNotFound'));
+                    this.sendRoutines();
+                    this.shareConfig();
+                    break;
+                case 'limit_resume_cancel':
+                    if (dropResume(frame.chatId)) this.entry(frame.chatId, { role: 'event', text: t('events.limitResumeCancelled'), ts: new Date().toISOString() });
+                    break;
                 case 'bot_info': {
                     const bot = findBot(frame.botId);
                     if (!bot) throw new Error(t('bots.botNotFound'));
                     this.send({ type: 'bot_info', botId: bot.id, info: this.botInfo(bot) }, cid);
+                    break;
+                }
+                case 'bot_prompt': {
+                    const bot = findBot(frame.botId);
+                    if (!bot) throw new Error(t('bots.botNotFound'));
+                    const url = this.browserUrl(bot.id);
+                    const browser = Boolean(url) && botBrowserServers(bot, automationServers(url, '')).length > 0;
+                    this.send({ type: 'bot_prompt', botId: bot.id, engine: engineOf(bot.model), parts: promptPreview(bot, engineOf(bot.model), browser) }, cid);
                     break;
                 }
                 case 'knowledge_save':
@@ -2343,6 +2619,19 @@ export class BotManager implements SessionHooks {
                     this.send({ type: 'bot_info', botId: bot.id, info: this.botInfo(bot) });
                     break;
                 }
+                case 'skill_delete': {
+                    const bot = findBot(frame.botId);
+                    if (!bot) throw new Error(t('bots.botNotFound'));
+                    try {
+                        if (!this.mayVault()) throw new Error(t('vault.adminOnly'));
+                        deleteSkill(bot.folder, engineOf(bot.model), frame.source, frame.from, frame.key, frame.kind);
+                    } catch (e) {
+                        this.send({ type: 'error', request: frame.type, message: (e as Error).message }, cid);
+                        break;
+                    }
+                    this.send({ type: 'bot_info', botId: bot.id, info: this.botInfo(bot) });
+                    break;
+                }
                 case 'rules_create': {
                     const bot = findBot(frame.botId);
                     if (!bot) throw new Error(t('bots.botNotFound'));
@@ -2370,7 +2659,10 @@ export class BotManager implements SessionHooks {
                     break;
                 case 'file_get': {
                     const d = readFile(frame.path);
-                    this.send({ type: 'file', path: frame.path, name: d.name, mime: d.mime, data: d.data }, cid);
+                    // large files in pieces, so the app can show how far the download is (#wish 2026-12-09)
+                    const parts = frame.parts ? splitBase64(d.data, FILE_PART) : [d.data];
+                    for (const data of parts.slice(0, -1)) this.send({ type: 'file_part', path: frame.path, name: d.name, size: d.data.length, data }, cid);
+                    this.send({ type: 'file', path: frame.path, name: d.name, mime: d.mime, data: parts.at(-1) ?? '', ...(parts.length > 1 ? { parts: true } : {}) }, cid);
                     break;
                 }
                 case 'speech_get':
@@ -2445,6 +2737,7 @@ export class BotManager implements SessionHooks {
                 case 'tasks_get':
                 case 'task_detail':
                 case 'tasks_archive_get':
+                case 'plan_done':
                 case 'task_change':
                 case 'task_work':
                 case 'task_doing':
@@ -2464,6 +2757,10 @@ export class BotManager implements SessionHooks {
                         if (!markDoingFile(bot, frame.key, frame.doing)) throw new Error(t('tasks.notFound'));
                         this.sendTasks(bot);
                     }
+                    else if (frame.type === 'plan_done') {
+                        if (!markPlanFile(bot, frame.file, frame.done, { done: t('plans.doneMark', { date: today() }), open: t('plans.openMark') })) throw new Error(t('plans.notFound'));
+                        this.sendTasks(bot);
+                    }
                     else if (frame.type === 'tasks_archive_get') this.send({ type: 'tasks_archive', botId: bot.id, ...readArchive(bot) }, cid);
                     else if (frame.type === 'task_detail') this.send({ type: 'task_detail', botId: bot.id, key: frame.key, text: readTasks(bot).texts.get(frame.key) ?? '' }, cid);
                     else this.taskChange(bot, frame.change);
@@ -2472,7 +2769,7 @@ export class BotManager implements SessionHooks {
                 case 'usage_summary': {
                     if (!this.mayVault()) throw new Error(t('vault.adminOnly'));
                     const month = frame.month ?? monthOf();
-                    this.send({ type: 'usage_summary', month, usage: usageOf(month) }, cid);
+                    this.send({ type: 'usage_summary', month, usage: usageOf(month), base: this.baseLoads() }, cid);
                     break;
                 }
                 case 'vault_save': {
@@ -2590,8 +2887,10 @@ export class BotManager implements SessionHooks {
                             startViewLogin((r) => {
                                 console.log(`claude sign-in: ${r.state}${r.state === 'failed' ? ` (${r.message})` : ''}`);
                                 if (r.state === 'view') this.send({ type: 'claude_sign_in', via: 'view' }, cid);
-                                else if (r.state === 'done') this.refreshModels();
-                                else failed(new Error(r.message));
+                                else if (r.state === 'done') {
+                                    this.claudeSignedIn();
+                                    this.refreshModels();
+                                } else failed(new Error(r.message));
                             });
                             return;
                         }
@@ -2604,8 +2903,10 @@ export class BotManager implements SessionHooks {
                         startClaudeLogin((r) => {
                             console.log(`claude sign-in: ${r.state}${r.state === 'failed' ? ` (${r.message})` : ''}`);
                             if (r.state === 'browser') this.send({ type: 'claude_sign_in', via: 'browser' }, cid);
-                            else if (r.state === 'done') this.refreshModels();
-                            else if (r.state === 'failed') failed(new Error(r.message));
+                            else if (r.state === 'done') {
+                                this.claudeSignedIn();
+                                this.refreshModels();
+                            } else if (r.state === 'failed') failed(new Error(r.message));
                         });
                     }).catch(failed);
                     break;
@@ -2879,9 +3180,12 @@ export class BotManager implements SessionHooks {
         const c = bot.conversations?.find((x) => x.tasks && !x.archived);
         const work = Object.fromEntries((bot.conversations ?? []).filter((x) => x.task && !x.archived).map((x) => [x.task, `${bot.id}~${x.id}`]));
         const evaluating = (bot.conversations ?? []).filter((x) => x.task && x.taskEval && !x.archived).map((x) => x.task as string);
+        // the plans of the folder, where the folder is on this machine
+        const plans = !bot.machine || bot.machine === config.machine ? readPlans(bot) : [];
         this.send({
             type: 'tasks', botId: bot.id, ...(r.file ? { file: r.file, mtime: r.mtime } : {}), blocks: r.blocks,
             pending: this.tasksPending.get(bot.id) ?? [], ...(c ? { chatId: `${bot.id}~${c.id}` } : {}), work, ...(evaluating.length ? { evaluating } : {}),
+            ...(plans.length ? { plans } : {}),
         }, cid);
     }
 
@@ -3216,7 +3520,7 @@ ${t('tasks.evaluateNote', { note: note.trim() })}` : '';
     /** hosting_targets: what the bot may use, with the gate's variable per target. */
     private hostingTargets(s: BotSession): ToolText {
         const mine = loadTargets().filter((x) => mayUse(x, s.bot.id));
-        if (!mine.length) return toolText('You may use no hosting target. The user adds one under Settings > Hosting or allows you on an existing one; ask with ask_user.', true);
+        if (!mine.length) return toolText('You may use no hosting target. The user adds one under Setup > Hosting or allows you on an existing one; ask with ask_user.', true);
         const lines = mine.map((x) => {
             const cost = runningCost(x.id);
             const l = x.limits;
@@ -3252,7 +3556,7 @@ ${t('tasks.evaluateNote', { note: note.trim() })}` : '';
         this.entry(s.currentTurn?.chatId ?? s.bot.id, { role: 'event', text: t('events.hostingAdded', { bot: s.bot.name, label: target.label }), ts: new Date().toISOString() });
         this.hostingChanged();
         void this.checkHosting(findTarget(target.id) ?? target);
-        return toolText(`Registered "${target.label}" as ${target.id}; its token is in the vault and the file is deleted. From your next turn on its address is in ${variableOf(target)}; the user sees it under Settings > Hosting and may allow other bots.`);
+        return toolText(`Registered "${target.label}" as ${target.id}; its token is in the vault and the file is deleted. From your next turn on its address is in ${variableOf(target)}; the user sees it under Setup > Hosting and may allow other bots.`);
     }
 
     /** The variables of the targets a session's bot may use: the gate's address per target. */
@@ -3438,14 +3742,14 @@ ${t('tasks.evaluateNote', { note: note.trim() })}` : '';
      * on its first question. One the user set in the vault wins (session.ts puts this before the vault's variables).
      */
     browserEnv(s: BotSession): Record<string, string> {
-        const url = this.browserUrl(s.bot.id);
+        const url = s.bot.browserTools === 'none' ? '' : this.browserUrl(s.bot.id);
         return url ? { PLAYWRIGHT_MCP_CDP_ENDPOINT: url } : {};
     }
 
     /** The browser automation set up on this machine, for every engine, at the bot's own browser (browser-automation.ts). */
     browserTools(s: BotSession): StdioMcp[] {
         const url = this.browserUrl(s.bot.id);
-        return url ? automationServers(url, path.join(config.dataDir, 'browser-automation', 'output', this.accountId, s.bot.id)) : [];
+        return url ? botBrowserServers(s.bot, automationServers(url, path.join(config.dataDir, 'browser-automation', 'output', this.accountId, s.bot.id))) : [];
     }
 
     /** The address of a bot's browser for its tools; '' while the bots' browser is off or there is none. */
@@ -3713,8 +4017,8 @@ ${frame.id}`;
         console.log(`vault: ${name} ${prepare ? 'prepared' : existing ? 'replaced' : 'added'} by ${s.bot.id}${source ? ` from ${source}` : ''}`);
         this.entry(s.currentTurn?.chatId ?? s.bot.id, { role: 'event', text: t(prepare ? 'events.vaultPrepared' : existing ? 'events.vaultReplaced' : 'events.vaultAdded', { bot: s.bot.name, name, entry: saved.title || name }), ts: new Date().toISOString() });
         this.vaultChanged();
-        if (prepare) return toolText(`Prepared ${name} in the vault, without a value. Tell the user to type the value in under Settings > Vault, entry "${saved.title || name}"; never ask for it in the chat. You have it as the environment variable ${name} from the turn after that.`);
-        return toolText(`${existing ? 'Replaced' : 'Added'} ${name} in the vault. You have it as the environment variable ${name} from your next turn on; the user shares it with other bots under Settings > Vault. Do not repeat the value anywhere.`);
+        if (prepare) return toolText(`Prepared ${name} in the vault, without a value. Tell the user to type the value in under Setup > Vault, entry "${saved.title || name}"; never ask for it in the chat. You have it as the environment variable ${name} from the turn after that.`);
+        return toolText(`${existing ? 'Replaced' : 'Added'} ${name} in the vault. You have it as the environment variable ${name} from your next turn on; the user shares it with other bots under Setup > Vault. Do not repeat the value anywhere.`);
     }
 
     /** vault_add with place "folder": the value goes into the .env of the bot's folder, the folder's vault. */
@@ -3732,7 +4036,7 @@ ${frame.id}`;
         console.log(`vault: ${name} ${prepare ? 'prepared' : had ? 'replaced' : 'added'} in ${envFile(s.bot.folder)} by ${s.bot.id}`);
         this.entry(s.currentTurn?.chatId ?? s.bot.id, { role: 'event', text: t(prepare ? 'events.vaultFolderPrepared' : had ? 'events.vaultFolderReplaced' : 'events.vaultFolderAdded', { bot: s.bot.name, name }), ts: new Date().toISOString() });
         this.folderEnvChanged(s.bot.folder);
-        if (prepare) return toolText(`Prepared ${name} in the .env of your folder, without a value. Tell the user to type the value in under Settings > Vault, in the vault of your folder; never ask for it in the chat.`);
+        if (prepare) return toolText(`Prepared ${name} in the .env of your folder, without a value. Tell the user to type the value in under Setup > Vault, in the vault of your folder; never ask for it in the chat.`);
         return toolText(`${had ? 'Replaced' : 'Added'} ${name} in the .env of your folder, its vault. You have it as the environment variable ${name} from your next turn on; the project's scripts read it from the .env. Do not repeat the value anywhere.`);
     }
 
@@ -3801,6 +4105,7 @@ ${frame.id}`;
         deleteHistory(botId);
         deleteBotRoutines(botId);
         forgetPackageBot(botId);
+        forgetBaseLoad(botId);
         // its browser and the sign-ins in its profile go with it
         const profile = this.browserProfile(botId);
         void stopBotBrowser(profile).then(() => removeTree(profile)).catch(() => undefined);
@@ -3997,6 +4302,37 @@ ${frame.id}`;
         }
     }
 
+    /**
+     * "New session with handover" (handover.ts): the bot writes a note for itself in the running session, then that
+     * session ends and the note waits for the fresh one's first job. Not while the chat works or without a session.
+     */
+    private handover(bot: Bot, chatId: string): void {
+        const s = this.sessions.get(chatId);
+        if (s && working(s)) throw new Error(t('handover.busy'));
+        if (!readSessionId(chatId) && !(chatId === bot.id && bot.sessionId)) throw new Error(t('handover.nothing'));
+        this.entry(chatId, { role: 'event', text: t('events.handoverWriting'), ts: new Date().toISOString() });
+        const prompt = t('prompt.handoverWrite');
+        this.startTurn(bot, { chatId, from: 'me', text: prompt, content: prompt }, (e) => {
+            const text = e.text.trim();
+            if (e.error || !text) {
+                this.entry(chatId, { role: 'event', text: t('events.handoverFailed'), ts: new Date().toISOString() });
+                return;
+            }
+            // not inside the session's own callback: once it is idle
+            const end = (tries: number) => {
+                const now = this.sessions.get(chatId);
+                if (now && working(now) && tries < 60) {
+                    setTimeout(() => end(tries + 1), 500);
+                    return;
+                }
+                this.restartLocally(chatId);
+                saveHandover(chatId, text);
+                this.entry(chatId, { role: 'event', text: t('events.handoverDone'), ts: new Date().toISOString() });
+            };
+            setTimeout(() => end(0), 0);
+        });
+    }
+
     /** key: bot id (main chat) or chatId of a conversation. */
     private restartLocally(key: string): void {
         const s = this.sessions.get(key);
@@ -4068,6 +4404,13 @@ ${frame.id}`;
 
     /** Runs a routine now; `hook`: the webhook calls this run answers, their content goes into the prompt. */
     private runRoutine(r: Routine, hook?: HookRun): void {
+        // a routine from the routines.md that waits for the user's approval runs in no way, not even by hand
+        if (r.pending) {
+            console.log(`routine ${r.name}: waits for approval, not run`);
+            this.hookQueue.finished(r.id);
+            if (this.wakeRoutines.has(r.id)) this.wakeRoutineDone(r.id);
+            return;
+        }
         if (!r.check) {
             this.startRoutine(r, hook);
             return;
@@ -4077,7 +4420,9 @@ ${frame.id}`;
         // The check runs first, without a model; meanwhile the routine counts as running (webhook calls wait)
         this.runningRoutines.add(r.id);
         const ts = new Date().toISOString();
-        void runCheck(r.check, bot.folder).then((c) => {
+        // the weekly report's own check runs here, without a shell (usage-report.ts)
+        const check = r.check === USAGE_WEEK_CHECK ? Promise.resolve(this.usageWeekCheck()) : runCheck(r.check, bot.folder);
+        void check.then((c) => {
             this.runningRoutines.delete(r.id);
             if ('error' in c || !c.run) {
                 const status = 'error' in c ? 'error' : 'skipped';
@@ -4092,6 +4437,19 @@ ${frame.id}`;
             }
             this.startRoutine(loadRoutines().find((x) => x.id === r.id) ?? r, hook, c.output);
         });
+    }
+
+    /**
+     * The weekly report's check: nothing stands out = exit 1 (no run, no tokens); else the findings and the figures of
+     * every bot of the machine go into the prompt.
+     */
+    private usageWeekCheck(): CheckResult {
+        const names = storeNames();
+        const found = weekCompare(new Date(), names, this.usageClaude);
+        if (!found.length) return { run: false, output: 'Nothing stands out in the last 7 days.' };
+        const report = usageReport({ botIds: null, names, base: this.baseLoads(), quota: this.usageClaude });
+        const lines = found.map((x) => `- ${x}`).join('\n');
+        return { run: true, output: `What stands out in the last 7 days against the 4 weeks before:\n${lines}\n${WEIGHT_NOTE}\n\n${report}`.slice(0, CHECK_OUTPUT_MAX) };
     }
 
     /** The run itself; `checkOutput`: what a check that found work said, goes into the prompt as data. */
@@ -4111,7 +4469,7 @@ ${frame.id}`;
         const calls = hook?.calls.length ? `\n\n${t('prompt.hookCalls')}\n\n${hook.calls.map(callText).join('\n\n')}` : '';
         const checked = checkOutput ? `\n\n${t('prompt.routineCheck')}\n\n${checkOutput}` : '';
         this.startTurn(bot, {
-            chatId: bot.id, from: `routine:${r.name}`, text: r.prompt, routineId: r.id, ...(model ? { model } : {}),
+            chatId: bot.id, from: `routine:${r.name}`, text: r.prompt, routineId: r.id, ...(model ? { model } : {}), ...(r.fresh ? { fresh: true } : {}),
             // a slash command only runs at the very start of the message
             content: isCommand(r.prompt) ? `${r.prompt}${checked}${calls}` : `${intro}\n\n${r.prompt}${checked}${calls}`,
         }, (e) => {
@@ -4128,6 +4486,16 @@ ${frame.id}`;
      * A new bot with "set up in the chat": its first turn asks the user what it is for and fills in its profile
      * (set_profile). The prompt is not a message of the user; the chat gets a line instead.
      */
+    /** The chief of a new installation sets OpenFolk up with the user, once, as soon as an engine is ready (setup-bots.ts). */
+    private startChiefSetup(): void {
+        const id = takeChiefSetup();
+        const bot = id ? findBot(id) : undefined;
+        if (!bot) return;
+        this.entry(bot.id, { role: 'event', text: t('events.chiefSetup', { name: bot.name }), ts: new Date().toISOString() });
+        const prompt = t('prompt.chiefSetup');
+        this.startTurn(bot, { chatId: bot.id, from: 'me', text: prompt, content: prompt });
+    }
+
     private startSetup(bot: Bot): void {
         this.entry(bot.id, { role: 'event', text: t('events.setup', { name: bot.name }), ts: new Date().toISOString() });
         const prompt = t('prompt.setup') + (this.asksForCloudAgent() ? ` ${t('prompt.setupCloudAgent')}` : '');
@@ -4289,11 +4657,11 @@ ${frame.id}`;
 
     /**
      * set_cloud_agent: a bot names the account's cloud agent after the user agreed (the setup asks for it): an existing
-     * bot by id or name, or a new one. Only while the account has none; moving the role stays with Settings > Hosting.
+     * bot by id or name, or a new one. Only while the account has none; moving the role stays with Setup > Hosting.
      */
     private cloudAgentFor(s: BotSession, a: { bot?: string; create?: boolean }): ToolText {
         const current = loadBots().find((b) => b.cloudAgent);
-        if (current) return toolText(`"${current.name}" (${current.id}) is the cloud agent already; the user changes that under Settings > Hosting.`, true);
+        if (current) return toolText(`"${current.name}" (${current.id}) is the cloud agent already; the user changes that under Setup > Hosting.`, true);
         const n = a.bot?.trim() ?? '';
         if (!n && !a.create) return toolText('Name a bot (id or name from list_bots) or set create.', true);
         let bot: Bot | undefined;
@@ -4305,17 +4673,63 @@ ${frame.id}`;
             return toolText((e as Error).message, true);
         }
         return toolText(`"${bot.name}" (${bot.id}) is the cloud agent now, the hosting skills are in ${bot.folder}/.claude/skills. `
-            + 'It needs a hosting target to work with (a server provider, a Coolify, a DNS provider): the user adds one under Settings > Hosting; tell them so.');
+            + 'It needs a hosting target to work with (a server provider, a Coolify, a DNS provider): the user adds one under Setup > Hosting; tell them so.');
     }
 
     // ------------------------------------------------------------------ Hooks of the sessions
 
     background(s: BotSession, tasks: { id: string; description: string }[]): void {
+        // the empty session of a routine run ends with it; no chat shows its tasks
+        if (isFreshKey(s.key)) return;
         this.send({ type: 'background', botId: s.key, tasks });
+    }
+
+    /**
+     * The effort a Claude turn ran at without one of its chat's: with none in Claude's settings either, that is the
+     * model's own, which no list names. Noted once per model; the lists of the browsers get it at once.
+     */
+    effortSeen(_s: BotSession, model: string, level: string): void {
+        if (claudeSettingsEffort([model])) return;
+        if (!noteSeenEffort(model, level)) return;
+        const models = readJson<ModelInfo[]>('models.json', []);
+        const seen = seenEffort(model);
+        let changed = false;
+        const next = models.map((m) => {
+            if (m.resolvedModel !== model || !m.efforts?.length) return m;
+            const effort = claudeSettingsEffort([m.value, m.resolvedModel]) ?? seen;
+            if (m.effort === effort && m.effortOwn === seen) return m;
+            changed = true;
+            return { ...m, ...(effort ? { effort } : {}), ...(seen ? { effortOwn: seen } : {}) };
+        });
+        if (!changed) return;
+        writeJson('models.json', next);
+        this.send({ type: 'models', models: next });
+    }
+
+    /** The first request of a fresh session: the bot's base load (base-load.ts). */
+    baseLoad(s: BotSession, tokens: number, model: string): void {
+        recordBaseLoad(s.bot.id, tokens, model);
+    }
+
+    /** The base load of the bots that run on this machine, for the usage overview. */
+    private baseLoads(): Record<string, BaseLoad> {
+        const out: Record<string, BaseLoad> = {};
+        for (const b of loadBots()) {
+            if (b.machine !== config.machine) continue;
+            try {
+                const url = this.browserUrl(b.id);
+                out[b.id] = baseLoadOf(b, url ? botBrowserServers(b, automationServers(url, '')).map((m) => m.name) : []);
+            } catch (e) {
+                console.log(`base load of ${b.id}: ${(e as Error).message}`);
+            }
+        }
+        return out;
     }
 
     /** Remember the context size per session on this machine (also across restarts) and pass it to the browsers. */
     context(s: BotSession, tokens: number, max?: number): void {
+        // a routine run's own session: the ring of the main chat stays the main chat's
+        if (isFreshKey(s.key)) return;
         // a new session: the guess belonged to the old one (the session key is the chat's id)
         if (!tokens && this.suggestions.delete(s.key)) this.send({ type: 'suggestion', chatId: s.key, text: '' });
         this.storeContext(s.key, tokens, max);
@@ -4389,7 +4803,6 @@ ${frame.id}`;
         // Routines and missions have hints of their own (or none): only the chat's work counts for the bot's model
         const own = !turn.routineId && !turn.from.startsWith('mission:') && !turn.from.startsWith('routine:');
         const light = !e.error && !e.stopped && !e.tools.length && e.usage?.outputTokens !== undefined && e.usage.outputTokens < LIGHT_OUTPUT_TOKENS;
-        recordUsage(s.bot.id, { ...e.usage, ...(e.costUsd ? { costUsd: e.costUsd } : {}) }, undefined, own ? { model: s.model ?? 'default', light } : undefined);
         const pending = this.results.get(s.key);
         this.results.delete(s.key);
         const result = pending && !e.stopped ? this.resultCard(pending, e) : undefined;
@@ -4404,9 +4817,15 @@ ${frame.id}`;
             entry = this.record(turn.chatId, entry, false);
             e.entryId = entry.id;
         }
+        // after the answer is stored: the costliest turns point at their entry
+        recordUsage(s.bot.id, { ...e.usage, ...(e.costUsd ? { costUsd: e.costUsd } : {}) }, undefined, own ? { model: s.model ?? 'default', light } : undefined, {
+            source: usageSource(turn), chatId: turn.chatId, ...(turn.routineId ? { routineId: turn.routineId } : {}), ...(e.entryId ? { entryId: e.entryId } : {}),
+            model: turn.model ?? s.model ?? 'default', tools: e.tools.length, servers: serverCalls(e.tools.map((x) => x.name)),
+        });
         if (e.stopped) this.record(turn.chatId, { role: 'event', text: isGroup(turn.chatId) ? t('events.botStopped', { bot: s.bot.name }) : t('events.stopped'), ts }, false);
         else if (e.error) this.record(turn.chatId, { role: 'event', text: t('events.botError', { bot: s.bot.name, error: e.error }), ts }, false);
         this.send({ type: 'done', chatId: turn.chatId, botId: s.bot.id, entry, durationMs: e.durationMs });
+        this.limitResume(s, turn, e);
         this.autoTick(s, turn.chatId, e);
         this.gitStatusSoon();
 
@@ -4443,13 +4862,109 @@ ${frame.id}`;
         }
     }
 
+    // ------------------------------------------------------------------ The subscription's limit (limits.ts)
+
+    /** The engine of the session's subscription when its turn `e` ended at that subscription's limit; else null. */
+    private limitEngine(s: BotSession, e: TurnResult): LimitEngine | null {
+        if (!e.error || e.stopped) return null;
+        const engine = engineOf(s.model ?? s.bot.model);
+        if (engine === 'claude') return e.subscription && this.usageClaude?.status === 'rejected' ? 'claude' : null;
+        if (engine === 'codex') return this.usageCodex?.status === 'rejected' || /usage limit|rate limit|limit reached/i.test(e.error) ? 'codex' : null;
+        return null;
+    }
+
+    /**
+     * A turn of the user's ended at the subscription's limit: the chat goes on by itself after the reset (wish of the
+     * user, 2026-12-10), with "Do not continue" on the line in the chat. Not for routines, missions, jobs of other bots
+     * and groups: they have their own ways. A turn that got through ends the waiting.
+     */
+    private limitResume(s: BotSession, turn: Turn, e: TurnResult): void {
+        const engine = this.limitEngine(s, e);
+        if (!engine) {
+            // got through, failed otherwise or was stopped: it no longer waits (nor tries again a day later)
+            if (dropResume(turn.chatId)) console.log(`limit: ${turn.chatId} no longer waits for the reset`);
+            return;
+        }
+        if (turn.from !== 'me' || turn.routineId || isGroup(turn.chatId)) return;
+        const at = queueResume(turn.chatId, s.bot.id, engine);
+        const ts = new Date().toISOString();
+        if (at === null) {
+            this.record(turn.chatId, { role: 'event', text: t('events.limitGivenUp', { tries: RESUME_TRIES }), ts }, true);
+            return;
+        }
+        const when = new Date(at * 1000);
+        const time = when.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
+        const day = when.toDateString() === new Date().toDateString() ? time : when.toLocaleString(locale(), { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+        console.log(`limit: ${turn.chatId} goes on at ${when.toISOString()}`);
+        this.record(turn.chatId, { role: 'event', text: t('events.limitResume', { bot: s.bot.name, time: day }), ts, resume: 'limit' }, true);
+    }
+
+    /** The engine reached its limit (usage, codexLimits): the routines with the trigger "limit reached" start, once. */
+    private limitHit(engine: LimitEngine, resetsAt?: number): void {
+        if (limitReached(engine, resetsAt)) this.fireTrigger('limit', engine);
+    }
+
+    /** The scheduler's look: limits over now start their routines, chats due go on. */
+    private limitTick(): void {
+        const due = dueLimits();
+        for (const engine of due.reset) {
+            console.log(`limit: the ${engine} subscription is reset`);
+            this.fireTrigger('reset', engine);
+        }
+        for (const c of due.resume) this.resumeAfterLimit(c.chatId, c.botId);
+    }
+
+    private fireTrigger(event: RoutineTrigger['event'], engine: LimitEngine): void {
+        for (const r of loadRoutines()) {
+            if (!mayRun(r) || r.trigger?.event !== event || r.trigger?.engine !== engine) continue;
+            const bot = findBot(r.botId);
+            if (!bot || responsibleMachine(bot, this.online) !== config.machine) continue;
+            console.log(`routine ${r.name}: started, the ${engine} limit was ${event === 'limit' ? 'reached' : 'reset'}`);
+            this.runRoutine(r);
+        }
+    }
+
+    /** The chat goes on after the reset, with a message of the user's that says so; not when it is gone or busy. */
+    private resumeAfterLimit(chatId: string, botId: string): void {
+        const bot = findBot(botId);
+        const gone = !bot || (isConversation(chatId) && !bot.conversations?.some((c) => `${bot.id}~${c.id}` === chatId && !c.archived));
+        const s = this.sessions.get(chatId);
+        if (gone || (s && working(s))) {
+            dropResume(chatId);
+            return;
+        }
+        const text = t('limit.resumeText');
+        const { id: entryId } = this.record(chatId, { role: 'user', text, ts: new Date().toISOString(), from: 'me' }, true);
+        console.log(`limit: ${chatId} goes on after the reset`);
+        this.startTurn(bot, { chatId, from: 'me', text, content: text, entryId, resume: true });
+    }
+
     state(s: BotSession, state: BotState, detail?: string): void {
         if (state === 'idle') this.tasksAfterTurn(s);
         // a scheduled transfer waits until the bot is done; do not end it in the session's own callback
         if (state === 'idle' && pendingTransfers()[s.bot.id]) setTimeout(() => this.checkTransfer(s.bot.id), 1000);
         if (state === 'idle' && pendingWork()[s.bot.id]) setTimeout(() => this.checkWork(s.bot.id), 1000);
-        // botId is the session key here (as in states/activity/activeChats), for conversations their chatId
-        this.send({ type: 'state', botId: s.key, state, detail: detail && redact(detail), activity: s.activity && redact(s.activity), chatId: s.currentTurn?.chatId, queue: s.waitingPerChat() });
+        const shown = this.shownSession(s);
+        if (shown === s) this.sendState(s, state, detail);
+        else this.sendState(shown, shown.state);
+    }
+
+    /**
+     * The session whose state the main chat shows: a routine run in an empty session of its own (freshKey) shows as the
+     * bot working while its main chat is idle, and the main chat's own work goes first.
+     */
+    private shownSession(s: BotSession): BotSession {
+        const main = this.sessions.get(s.bot.id);
+        if (!isFreshKey(s.key) && s !== main) return s;
+        if (main && working(main)) return main;
+        return this.sessionsOf(s.bot.id).find((x) => isFreshKey(x.key) && working(x)) ?? main ?? s;
+    }
+
+    private sendState(s: BotSession, state: BotState, detail?: string): void {
+        // botId is the session key here (as in states/activity/activeChats), for conversations their chatId; a routine
+        // run's own session counts as the main chat
+        const botId = isFreshKey(s.key) ? s.bot.id : s.key;
+        this.send({ type: 'state', botId, state, detail: detail && redact(detail), activity: s.activity && redact(s.activity), chatId: s.currentTurn?.chatId, queue: s.waitingPerChat() });
     }
 
     error(s: BotSession, turn: Turn | null, message: string): void {
@@ -4521,6 +5036,7 @@ ${frame.id}`;
         this.send({ type: 'usage', usage: this.usageClaude });
         // The subscription's limit is the machine owner's; another account's does not move the owner's sessions
         if (this.accountId === ownerAccount()) subscriptionLimit(info.status, info.resetsAt);
+        if (info.status === 'rejected') this.limitHit('claude', info.resetsAt);
         if (info.status === 'rejected' && !this.limitReported) {
             this.limitReported = true;
             const until = info.resetsAt ? new Date(info.resetsAt * 1000).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' }) : t('push.later');
@@ -4543,6 +5059,7 @@ ${frame.id}`;
         const resetsAt = status === 'rejected' ? Math.max(...full.map((w) => w!.resetsAt ?? 0), 0) || fiveHour?.resetsAt : undefined;
         this.usageCodex = { status, fiveHour, sevenDay, resetsAt, updatedAt: new Date().toISOString() };
         this.send({ type: 'usage', usage: this.usageCodex, engine: 'codex' });
+        if (status === 'rejected') this.limitHit('codex', resetsAt);
         if (status === 'rejected' && !this.limitReportedCodex) {
             this.limitReportedCodex = true;
             const until = resetsAt ? new Date(resetsAt * 1000).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' }) : t('push.later');
@@ -4557,8 +5074,10 @@ ${frame.id}`;
     // ------------------------------------------------------------------ Approvals
 
     approval(s: BotSession, turn: Turn, toolName: string, input: Record<string, unknown>, signal: AbortSignal, suggestions?: PermissionUpdate[]): Promise<PermissionResult> {
+        // a chat in plan mode: the finished plan comes as a card to confirm, whatever the bot's level
+        const planCard = toolName === 'ExitPlanMode' && planOf(s.bot, turn.chatId);
         // the hosting gate decides itself that a card is needed, whatever the bot's level
-        const e = OWN_CARDS.has(toolName) ? { ask: true, deny: false, reason: '' }
+        const e = OWN_CARDS.has(toolName) || planCard ? { ask: true, deny: false, reason: '' }
             // a second opinion only reads, whatever the bot's level
             : isReviewConversation(turn.chatId) ? reviewApproval(toolName, input, s.bot.folder, vaultNames(s.bot.id, s.bot.folder))
                 : needsApproval(this.effectivePolicy(s.bot, turn), toolName, input, s.bot.folder, s.bot.allowedTools, vaultNames(s.bot.id, s.bot.folder));
@@ -4566,7 +5085,8 @@ ${frame.id}`;
         if (!e.ask) return Promise.resolve({ behavior: 'allow', updatedInput: input });
 
         const isQuestion = toolName === 'AskUserQuestion';
-        const texts = OWN_CARDS.has(toolName) ? { summary: String(input.summary ?? ''), detail: String(input.detail ?? '') } : approvalText(toolName, input);
+        const texts = planCard ? { summary: t('approval.planSummary'), detail: String(input.plan ?? '') }
+            : OWN_CARDS.has(toolName) ? { summary: String(input.summary ?? ''), detail: String(input.detail ?? '') } : approvalText(toolName, input);
         texts.summary = redact(texts.summary);
         texts.detail = redact(texts.detail);
         const approval: Approval = {
@@ -4580,7 +5100,8 @@ ${frame.id}`;
             questions: isQuestion ? questionsFrom(input) : undefined,
             ts: new Date().toISOString(),
             machine: config.machine,
-            rememberable: !isQuestion && rememberable(toolName) || undefined,
+            rememberable: !isQuestion && !planCard && rememberable(toolName) || undefined,
+            risk: isQuestion || planCard || OWN_CARDS.has(toolName) ? undefined : approvalRisk(toolName, input, s.bot.folder),
         };
 
         return new Promise<PermissionResult>((resolve) => {
@@ -4592,6 +5113,8 @@ ${frame.id}`;
                 finished = true;
                 clearTimeout(timer);
                 this.approvals.delete(approval.id);
+                // an expired card of a tool that can be allowed for good keeps that choice for later (#58)
+                if (expired && approval.rememberable) this.keepExpired(approval);
                 this.send({ type: 'approval_done', id: approval.id, chatId: approval.chatId, result: text, ...(expired ? { expired } : {}) });
                 const symbol = r.behavior === 'allow' ? '✓' : '✗';
                 this.record(approval.chatId, { role: 'event', text: `${symbol} ${s.bot.name}: ${approval.summary} – ${text}`, ts: new Date().toISOString() }, false);
@@ -4639,8 +5162,29 @@ ${frame.id}`;
         }
     }
 
+    /** Expired cards of tools that can be allowed for good, by id: "next time allow always" still works on them. */
+    private readonly expiredApprovals = new Map<string, Approval>();
+
+    private keepExpired(approval: Approval): void {
+        this.expiredApprovals.set(approval.id, approval);
+        // a day is enough; the card itself only lives in the open page
+        setTimeout(() => this.expiredApprovals.delete(approval.id), 24 * 3600_000).unref?.();
+    }
+
     private answerApproval(f: Extract<ClientFrame, { type: 'approval_reply' }>): void {
         const open = this.approvals.get(f.id);
+        const expired = open ? undefined : this.expiredApprovals.get(f.id);
+        if (expired && f.allow && f.remember) {
+            // nothing waits any more: only the choice for the next time
+            this.expiredApprovals.delete(f.id);
+            const bot = allowTool(expired.botId, f.server ? serverPattern(expired.tool) : expired.tool);
+            for (const s of this.sessionsOf(bot.id)) s.bot = bot;
+            this.sendBots();
+            this.shareConfig();
+            const text = t(f.server ? 'approval.nextTimeServer' : 'approval.nextTimeTool', { server: expired.tool.split('__')[1] ?? '' });
+            this.send({ type: 'approval_done', id: expired.id, chatId: expired.chatId, result: text, expired: true });
+            return;
+        }
         if (!open) throw new Error(t('errors.approvalDone'));
         const { approval, input, suggestions } = open;
         if (!f.allow) {
@@ -4651,6 +5195,15 @@ ${frame.id}`;
         if (approval.kind === 'question') {
             const answers = f.answers ?? {};
             open.settle({ behavior: 'allow', updatedInput: { ...input, answers } }, Object.values(answers).join(' · ') || t('approval.answered'));
+            return;
+        }
+        // the plan confirmed: the chat leaves plan mode and the bot carries the plan out
+        if (approval.tool === 'ExitPlanMode' && planOf(open.session.bot, approval.chatId)) {
+            const bot = setPlan(approval.chatId, false);
+            for (const s of this.sessionsOf(bot.id)) s.bot = bot;
+            this.sendBots();
+            this.shareConfig();
+            open.settle({ behavior: 'allow', updatedInput: input, updatedPermissions: [{ type: 'setMode', mode: 'default', destination: 'session' }] }, t('approval.planAccepted'));
             return;
         }
         if (f.remember && approval.rememberable) {
@@ -4685,9 +5238,19 @@ ${frame.id}`;
         busy: (chatId) => !!this.sessions.get(chatId)?.currentTurn,
         handOver: (s, summary) => this.handOverToPerson(s, summary),
         setAvatar: (s, avatar) => this.setOwnAvatar(s, avatar),
-        setProfile: (s, profile) => this.setOwnProfile(s, profile),
+        setProfile: (s, profile) => this.setOwnProfileProposed(s, profile),
         exportPackage: (s, a) => this.exportPackage(s, a),
         setSettings: (s, args) => this.setSharedSettings(s, args),
+        getSettings: () => this.settingsText(),
+        usage: (s, a) => {
+            if (a.all && !this.mayVault()) return toolText('Only an admin’s bots see every bot’s usage; without all you get your own.', true);
+            const names = storeNames();
+            const text = usageReport({ botIds: a.all ? null : [s.bot.id], month: a.month, names, base: this.baseLoads(), quota: this.usageClaude });
+            if (!a.week) return toolText(text);
+            const week = weekCompare(new Date(), names, this.usageClaude);
+            const lines = week.length ? week.map((x) => `- ${x}`).join('\n') : '- nothing stands out';
+            return toolText(`${text}\n\nLast 7 days against the 4 weeks before:\n${lines}${week.length ? `\n${WEIGHT_NOTE}` : ''}`);
+        },
         setRoutine: (s, change) => (change.check !== undefined ? this.setOwnRoutineChecked(s, change) : this.setOwnRoutine(s, change)),
         createBot: (s, bot) => this.createBotFor(s, bot),
         listFolders: () => toolText(foldersText()),
@@ -4759,6 +5322,25 @@ ${frame.id}`;
      * set_profile: only the bot's own name, field of work, role and working instructions; empty fields stay. Saved
      * like a save from the editor, so the sessions restart with the new persona after this turn.
      */
+    /**
+     * set_profile that would replace working instructions the bot already has: a proposal card first, whatever the
+     * bot's level (#62, after Grok's suggestion card); "Apply" saves the whole call, "Not now" nothing. Setting up an
+     * empty profile (a new bot's first start) and the other fields alone save at once, as before.
+     */
+    private async setOwnProfileProposed(s: BotSession, p: BotProfile): Promise<ToolText> {
+        const b = loadBots().find((x) => x.id === s.bot.id);
+        const tone = p.tone?.trim();
+        if (!b || !tone || !b.tone?.trim() || tone === b.tone.trim()) return this.setOwnProfile(s, p);
+        const turn = s.currentTurn;
+        if (!turn) return toolText('Not set: new working instructions need the approval of the user, and there is no turn to ask in.', true);
+        const r = await this.approval(s, turn, PROFILE_PROPOSAL_TOOL, {
+            summary: t('approval.profileProposal', { name: b.name }),
+            detail: tone,
+        }, new AbortController().signal);
+        if (r.behavior !== 'allow') return toolText(`Not set: the user kept your working instructions as they are${r.message ? ` (${r.message})` : ''}. Do not propose it again in this chat unless the user brings it up.`, true);
+        return this.setOwnProfile(s, p);
+    }
+
     private setOwnProfile(s: BotSession, p: BotProfile): ToolText {
         const bots = loadBots();
         const b = bots.find((x) => x.id === s.bot.id);
@@ -4786,31 +5368,134 @@ ${frame.id}`;
     }
 
     /**
-     * set_settings: saved like a settings_save from the app (new updatedAt, to the browsers and every machine). A
-     * value of the vault is blacked out before it is stored: the settings travel unencrypted and reach every browser.
+     * A frame as if the app sent it, under a client id of the bot's (botClients): an error to it ends it, so does the
+     * first frame `done` takes; without either it ends after `waitMs` (0: at once, for frames handled synchronously).
      */
-    private setSharedSettings(s: BotSession, args: Record<string, unknown>): ToolText {
-        const change = botSettingsInput(args);
+    private asApp(frame: ClientFrame, done: (f: AgentFrame, toIt: boolean) => boolean, waitMs: number): Promise<{ error?: string; frame?: AgentFrame; timedOut?: boolean }> {
+        const cid = `bot-settings-${randomUUID()}`;
+        return new Promise((resolve) => {
+            let over = false;
+            let timer: NodeJS.Timeout | undefined;
+            const finish = (r: { error?: string; frame?: AgentFrame; timedOut?: boolean }) => {
+                if (over) return;
+                over = true;
+                clearTimeout(timer);
+                this.botClients.delete(cid);
+                resolve(r);
+            };
+            this.botClients.set(cid, (f, toIt) => {
+                if (toIt && f.type === 'error') finish({ error: f.message });
+                else if (done(f, toIt)) finish({ frame: f });
+            });
+            this.handle(frame, cid);
+            if (!over) timer = setTimeout(() => finish({ timedOut: waitMs > 0 }), waitMs);
+        });
+    }
+
+    /**
+     * set_settings (settings-bot.ts): the account's settings, this machine's and its relay, each saved the way the app
+     * saves it. What is not harmless waits for "Apply" on a card, never in a chat with a person outside the account.
+     * Keys come from the bot's vault or folder and never pass the model; any other text is blacked out before it is
+     * stored: the settings travel unencrypted and reach every browser.
+     */
+    private async setSharedSettings(s: BotSession, args: Record<string, unknown>): Promise<ToolText> {
+        const change = botSettingsChange(args);
         if (typeof change === 'string') return toolText(change, true);
-        const { input, fields } = change;
-        if (input.registrationProfile) input.registrationProfile = Object.fromEntries(Object.entries(input.registrationProfile).map(([k, v]) => [k, redact(v)]));
-        if (input.speechTerms) input.speechTerms = input.speechTerms.map(redact);
-        const saved = saveSettings(input);
-        console.log(`settings by ${s.bot.name}: ${fields.join(', ')}`);
-        const set = REGISTRATION_FIELDS.filter((k) => saved.registrationProfile?.[k]);
-        const profile = set.map((k) => `${k}: ${saved.registrationProfile![k]}`);
-        const lines = [
-            ...(fields.includes('registration_profile') ? [t('events.registrationProfile', { name: s.bot.name, what: set.map((k) => saved.registrationProfile![k]).join(', ') || t('events.registrationEmpty') })] : []),
-            ...(fields.includes('speech_terms') ? [t('events.speechTerms', { name: s.bot.name, what: saved.speechTerms?.join(', ') || t('events.registrationEmpty') })] : []),
+        const secrets: Partial<Record<SecretName, string>> = {};
+        const vault = vaultEnv(s.bot.id, s.bot.folder);
+        for (const [name, ref] of Object.entries(change.secrets) as [SecretName, SecretRef][]) {
+            const r = secretValue(ref, s.bot.folder, vault);
+            if ('error' in r) return toolText(`Nothing set: secrets.${name}: ${r.error}`, true);
+            secrets[name] = r.value;
+        }
+        const turn = s.currentTurn;
+        const chatId = turn?.chatId ?? s.bot.id;
+        const { account } = change;
+        if (account.registrationProfile) account.registrationProfile = Object.fromEntries(Object.entries(account.registrationProfile).map(([k, v]) => [k, redact(v)]));
+        if (account.speechTerms) account.speechTerms = account.speechTerms.map(redact);
+        if (account.terminalCommands) account.terminalCommands = account.terminalCommands.map(redact);
+        const shown = [
+            ...change.lines.map(redact),
+            ...(account.registrationProfile ? [`registrationProfile: ${REGISTRATION_FIELDS.filter((k) => account.registrationProfile![k]).map((k) => `${k} ${account.registrationProfile![k]}`).join(', ') || '""'}`] : []),
+            ...(account.speechTerms ? [`speechTerms: ${account.speechTerms.join(', ') || '""'}`] : []),
         ];
-        const now = new Date().toISOString();
-        for (const text of lines) this.entry(s.currentTurn?.chatId ?? s.bot.id, { role: 'event', text, ts: now });
-        this.settingsChanged();
-        this.shareConfig();
+        if (change.card) {
+            if (!turn || isPerson(chatId)) return toolText('Not set: these settings need the approval of the user on a card, which only a chat with the user can show.', true);
+            const r = await this.approval(s, turn, SETTINGS_PROPOSAL_TOOL, { summary: t('approval.settingsProposal', { name: s.bot.name }), detail: shown.join('\n') }, new AbortController().signal);
+            if (r.behavior !== 'allow') return toolText(`Not set: the user did not apply it${r.message ? ` (${r.message})` : ''}. Do not propose it again in this chat unless the user brings it up.`, true);
+        }
+        const done: string[] = [];
+        const failed: string[] = [];
+
+        const apiKeys = Object.fromEntries((Object.keys(secrets) as SecretName[]).filter(isSharedKey).map((k) => [k, secrets[k]!]));
+        if (Object.keys(account).length || Object.keys(apiKeys).length) {
+            const r = await this.asApp({ type: 'settings_save', settings: account, ...(Object.keys(apiKeys).length ? { apiKeys } : {}) }, () => false, 0);
+            if (r.error) failed.push(`account: ${r.error}`);
+            else done.push('account');
+        }
+        const engineKeys = Object.fromEntries((Object.keys(secrets) as SecretName[]).filter(isEngineKey).map((k) => [k, secrets[k]!]));
+        if (Object.keys(change.machine).length || secrets.anthropic !== undefined || secrets.git_push !== undefined || Object.keys(engineKeys).length) {
+            const r = await this.asApp({
+                type: 'machine_settings_save', settings: change.machine,
+                ...(secrets.anthropic !== undefined ? { anthropicKey: secrets.anthropic } : {}),
+                ...(secrets.git_push !== undefined ? { gitPushToken: secrets.git_push } : {}),
+                ...(Object.keys(engineKeys).length ? { engineKeys } : {}),
+            }, (f, toIt) => !toIt && f.type === 'machine_settings', 60_000);
+            if (r.error) failed.push(`machine ${config.machine.toUpperCase()}: ${r.error}`);
+            else if (r.timedOut) failed.push(`machine ${config.machine.toUpperCase()}: no answer within a minute; get_settings shows whether it was saved`);
+            else done.push(`machine ${config.machine.toUpperCase()}`);
+        }
+        // the relay last: claiming or leaving moves this backend, the rest is saved by then
+        if (change.relay && !failed.length) {
+            const rel = change.relay;
+            const r = rel.action === 'claim'
+                ? await this.asApp({ type: 'relay_claim', address: rel.address, code: rel.code }, (f, toIt) => toIt && f.type === 'relay_claimed', 60_000)
+                : rel.action === 'leave'
+                    ? await this.asApp({ type: 'relay_leave' }, (f, toIt) => toIt && f.type === 'relay_left', 60_000)
+                    : rel.action === 'order'
+                        ? await this.asApp({ type: 'relay_order', action: 'start', locale: loadSettings().language }, (f, toIt) => !toIt && f.type === 'setup_status', 60_000)
+                        : await this.asApp({ type: 'relay_order', action: 'cancel' }, () => false, 3000);
+            // the pairing link at the new relay goes to the user's devices as from the app, never into the chat
+            if (r.frame?.type === 'relay_claimed' || r.frame?.type === 'relay_left') this.send(r.frame);
+            if (r.error) failed.push(`relay: ${r.error}`);
+            else if (r.timedOut && rel.action !== 'cancel_order') failed.push('relay: no answer within a minute');
+            else done.push(rel.action === 'claim' ? `relay ${rel.address} claimed; this machine moves there now, the app shows the link to sign the user's device in there`
+                : rel.action === 'leave' ? 'relay left; this machine is back on the relay inside the backend, the app shows the link'
+                    : rel.action === 'order' ? 'relay ordered; the app shows the user the checkout to pay, the relay is claimed by itself once paid'
+                        : 'booking cancelled');
+        }
+        console.log(`settings by ${s.bot.name}: ${done.join(', ') || 'nothing'}${failed.length ? ` (failed: ${failed.length})` : ''}`);
+        if (done.length) this.entry(chatId, { role: 'event', text: t('events.settingsByBot', { name: s.bot.name, what: shown.join('; ') }), ts: new Date().toISOString() });
+        const saved = loadSettings();
+        const profile = REGISTRATION_FIELDS.filter((k) => saved.registrationProfile?.[k]).map((k) => `${k}: ${saved.registrationProfile![k]}`);
         return toolText([
-            ...(fields.includes('registration_profile') ? [`Registration profile now: ${profile.join('; ') || 'empty'}`] : []),
-            ...(fields.includes('speech_terms') ? [`Speech terms now: ${saved.speechTerms?.join(', ') || 'none'}`] : []),
-        ].join('\n') + '\nSaved for every machine of the account; the user sees it in the settings at once.');
+            ...(done.length ? [`Saved: ${done.join('; ')}.`] : []),
+            ...failed.map((f) => `Not saved: ${f}`),
+            ...(change.fields.includes('registration_profile') ? [`Registration profile now: ${profile.join('; ') || 'empty'}`] : []),
+            ...(change.fields.includes('speech_terms') ? [`Speech terms now: ${saved.speechTerms?.join(', ') || 'none'}`] : []),
+            ...(done.length ? ['The user sees it in the settings at once.'] : []),
+        ].join('\n'), failed.length > 0 && !done.length);
+    }
+
+    /** get_settings: what set_settings can change, as it is now; of keys only whether one is stored. */
+    private settingsText(): ToolText {
+        const a = settingsForBrowser();
+        const { apiKeys, updatedAt: _u, gitHook, gitHookUrl: _h, ...account } = a;
+        const main = this.accountId === ownerAccount();
+        const m = machineSettings();
+        return toolText([
+            `Account (every machine): ${JSON.stringify(account)}`,
+            `Webhook for pushes: ${gitHook ? 'set up' : 'none'} (the user makes it in the settings).`,
+            `Keys of the account: ${SHARED_API_KEYS.map((k) => `${k} ${apiKeys?.[k] ? 'stored' : 'none'}`).join(', ')}`,
+            ...(main ? [
+                `Machine ${config.machine.toUpperCase()} (the one you run on): ${JSON.stringify(m)}`,
+                `Keys of this machine: anthropic ${anthropicKey() ? 'stored' : 'none'}, git_push ${gitPushToken() ? 'stored' : 'none'}, ${KEY_ENGINES.map((e) => `${e} ${engineKey(e) ? 'stored' : 'none'}`).join(', ')}`,
+                `Relay: ${config.relay.mode === 'remote' ? config.relayUrl : 'the one inside this backend'}${relayLeavable() ? ' (claimed from the app, can be left)' : ''}`,
+            ] : ['This machine and its relay belong to another account of it; you cannot change them.']),
+            'Directly saved: language, avatarModel, voiceLanguage, speechTerms, tasksAutoTick, jobQueue, readAloud, talkMode, explain, catalog, registrationProfile, machineOrder, lead; '
+            + 'on the machine idleMinutes, handover*, voice*, shutdownDelaySeconds, afterWakeSeconds, afterWakeWaitMinutes, botBrowser. Everything else, keys and the relay need the user\'s "Apply" on a card.',
+            'Settings of other machines: give a bot running there the job. People, devices and accounts stay with the user.',
+        ].join('\n'));
     }
 
     /**
@@ -4845,7 +5530,7 @@ ${frame.id}`;
         try {
             bot = saveBot({
                 id: '', name, folder: n.folder.trim(), area: n.area?.trim() || undefined, role: n.role?.trim() ?? '', tone: n.tone?.trim() ?? '',
-                model: 'default', avatar: '', approval: n.approval ?? (botApproval() === 'never' ? 'risky' : botApproval()), machine: config.machine,
+                model: 'default', avatar: '', approval: n.approval ?? botApproval(), machine: config.machine,
             });
         } catch (e) {
             return toolText((e as Error).message, true);
@@ -4939,9 +5624,12 @@ ${t('approval.routineCheckDetail', { folder: s.bot.folder })}`,
         // a new command only with the user's approval (setOwnRoutineChecked); removing one needs none
         const asked = c.check?.trim();
         const check = asked === undefined || (asked && asked !== r?.check && !checkApproved) ? undefined : asked;
-        if (!r && ((!cron && !c.webhook) || !prompt)) {
+        const triggerAsked = c.trigger?.trim();
+        const trigger = triggerAsked === undefined ? undefined : triggerAsked === '' ? null
+            : (() => { const [engine, event] = triggerAsked.split('-'); return { engine, event } as RoutineTrigger; })();
+        if (!r && ((!cron && !c.webhook && !trigger) || !prompt)) {
             const names = own.map((x) => `"${x.name}"`).join(', ');
-            return toolText(`You have no routine "${name}"${names ? ` (yours: ${names})` : ''}. A new one needs a prompt and cron or webhook.`, true);
+            return toolText(`You have no routine "${name}"${names ? ` (yours: ${names})` : ''}. A new one needs a prompt and cron, webhook or trigger.`, true);
         }
         const hook = c.webhook === false ? null : c.webhook || (r?.hook && c.webhook_content !== undefined) ? { payload: c.webhook_content } : undefined;
         const what: string[] = [];
@@ -4954,15 +5642,19 @@ ${t('approval.routineCheckDetail', { folder: s.bot.folder })}`,
             if (prompt && prompt !== r.prompt) what.push(t('events.routinePrompt'));
             if (c.enabled !== undefined && c.enabled !== r.enabled) what.push(t(c.enabled ? 'events.routineResumed' : 'events.routinePaused'));
             if (model !== undefined && model !== (r.model ?? '')) what.push(model ? t('events.routineModel', { model }) : t('events.routineModelBot'));
+            if (c.fresh !== undefined && c.fresh !== !!r.fresh) what.push(t(c.fresh ? 'events.routineFresh' : 'events.routineMainChat'));
             if (check !== undefined && check !== (r.check ?? '')) what.push(check ? t('events.routineCheck', { check }) : t('events.routineCheckOff'));
+            if (trigger !== undefined && JSON.stringify(trigger ?? null) !== JSON.stringify(r.trigger ? { engine: r.trigger.engine, event: r.trigger.event } : null)) what.push(trigger ? t('events.routineTrigger', { trigger: triggerAsked! }) : t('events.routineTriggerOff'));
             if (!what.length) return toolText('Nothing to set: every field was empty or unchanged.', true);
         }
         let saved: Routine;
         try {
             saved = saveRoutine({
-                id: r?.id ?? '', botId: s.bot.id, name: newName ?? r?.name ?? name, cron: cron ?? r!.cron, prompt: prompt ?? r!.prompt,
+                id: r?.id ?? '', botId: s.bot.id, name: newName ?? r?.name ?? name, cron: cron ?? r?.cron ?? '', prompt: prompt ?? r!.prompt,
                 enabled: c.enabled ?? r?.enabled ?? true, wake: r?.wake, ...(model !== undefined ? { model } : {}), ...(hook !== undefined ? { hook } : {}),
                 ...(check !== undefined ? { check } : {}),
+                ...(trigger !== undefined ? { trigger } : {}),
+                ...(c.fresh !== undefined ? { fresh: c.fresh } : {}),
             });
         } catch (e) {
             return toolText(`Not saved: ${(e as Error).message}`, true);
@@ -4994,7 +5686,10 @@ ${t('approval.routineCheckDetail', { folder: s.bot.folder })}`,
 
     private botInfo(bot: Bot): BotInfo {
         return {
-            skills: skillsFor(bot.folder), claudeMd: claudeMdExcerpt(bot.folder), rules: rulesFiles(bot.folder), rulesPlaces: rulesPlaces(bot.folder), ...hardRulesOf(bot.folder), knowledge: knowledgeView(bot),
+            skills: skillsFor(bot.folder),
+            skillList: skillsOf(bot.folder, engineOf(bot.model)),
+            connectors: connectorsFor(bot.folder, { browser: Boolean(this.browserUrl(bot.id)), claudeAi: machineSettings().claudeAiConnectors && accountAuth() === 'subscription' }),
+            claudeMd: claudeMdExcerpt(bot.folder), rules: rulesFiles(bot.folder), rulesPlaces: rulesPlaces(bot.folder), ...hardRulesOf(bot.folder), knowledge: knowledgeView(bot),
             ...(usageOf().bots[bot.id] ? { usage: usageOf().bots[bot.id] } : {}), routines: loadRoutines().filter((r) => r.botId === bot.id), sessionId: bot.sessionId, messages: countEntries(bot.id),
         };
     }
@@ -5050,11 +5745,14 @@ ${t('approval.routineCheckDetail', { folder: s.bot.folder })}`,
             this.nameConversation(chatId, job, targetBot.id === s.bot.id ? '' : `${s.bot.name}: `);
             where = ` (in a new conversation, ${chatId})`;
         } else if (!chatId) {
-            // A bot that works, has a queue or waits for a job of its own gets the job in a conversation of its own
+            // A bot that works, has a queue or waits for a job of its own gets the job in a conversation of its own; with
+            // the setting jobQueue it waits in the main chat instead and runs there with what the bot knows
             const main = this.sessions.get(targetBot.id);
             const busy = (machine === config.machine && !!main && (!!main.currentTurn || main.waiting() > 0)) || waitsForJob(targetBot.id);
             chatId = targetBot.id;
-            if (busy) {
+            if (busy && jobQueue()) {
+                where = ` (${targetBot.name} is busy; the job waits in its main chat and runs there once it is free)`;
+            } else if (busy) {
                 chatId = createConversation(targetBot.id);
                 this.nameConversation(chatId, job, `${s.bot.name}: `);
                 where = ` (${targetBot.name} was busy, so in a conversation of its own, ${chatId})`;
@@ -5525,7 +6223,8 @@ ${t('approval.routineCheckDetail', { folder: s.bot.folder })}`,
     private readonly missions = new MissionControl(this.missionHost);
 
     private sendMissions(cid?: string): void {
-        this.send({ type: 'missions', missions: loadMissions() }, cid);
+        const now = new Date();
+        this.send({ type: 'missions', missions: loadMissions().map((m) => withSchedule(m, config.machine, now)) }, cid);
     }
 
     private sendMissionDetail(id: string, cid: string): void {
@@ -5597,11 +6296,10 @@ ${t('approval.routineCheckDetail', { folder: s.bot.folder })}`,
             if (!b) throw new Error(t('bots.botNotFound'));
             if (b.machine !== config.machine) throw new Error(t('missions.botElsewhere', { bot: b.name, machine: b.machine.toUpperCase() }));
         }
-        const used = new Set(loadBots().map((b) => b.avatar).filter(Boolean));
         const made: Bot[] = [];
         const members = team.map((x) => {
             if (x.botId) return { botId: x.botId, role: x.role.trim() || findBot(x.botId)!.role, supervisor: !!x.supervisor };
-            const bot = this.makeTeamBot(folder, x, used);
+            const bot = this.makeTeamBot(folder, x);
             made.push(bot);
             return { botId: bot.id, role: bot.role, supervisor: !!x.supervisor };
         });
@@ -5662,12 +6360,14 @@ ${t('approval.routineCheckDetail', { folder: s.bot.folder })}`,
         return mission;
     }
 
-    /** A new bot of a mission's team: in the mission's folder, with a portrait of the set, at the level new bots get. */
-    private makeTeamBot(folder: string, x: MissionTeamInput, used: Set<string>): Bot {
-        const approval = botApproval() === 'never' ? 'risky' : botApproval();
+    /**
+     * A new bot of a mission's team: in the mission's folder, at the level new bots get, with the automatic avatar (the
+     * logo's agent in its own outfit; the set of drawn portraits is gone since 2026-12-10).
+     */
+    private makeTeamBot(folder: string, x: MissionTeamInput): Bot {
         return saveBot({
             id: '', name: x.name.trim(), area: x.area?.trim() || undefined, role: x.role.trim(), tone: x.tone?.trim() ?? '', folder, model: 'default',
-            avatar: portraitFor(x.voice ?? 'female', used), approval, machine: config.machine, voice: x.voice,
+            avatar: '', approval: botApproval(), machine: config.machine, voice: x.voice,
         });
     }
 
@@ -5697,7 +6397,7 @@ ${t('approval.routineCheckDetail', { folder: s.bot.folder })}`,
         if (loadBots().some((b) => b.name.toLowerCase() === name.toLowerCase())) return { error: `There is a bot "${name}" already; choose another name.` };
         let bot: Bot;
         try {
-            bot = this.makeTeamBot(m.folder, x, new Set(loadBots().map((b) => b.avatar).filter(Boolean)));
+            bot = this.makeTeamBot(m.folder, x);
         } catch (e) {
             return { error: (e as Error).message };
         }

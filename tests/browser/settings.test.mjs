@@ -132,7 +132,7 @@ export default async function ({ start, check }) {
     check('… "Remove" asks for none', h.sent.findLast((f) => f.type === 'git_hook')?.action === 'remove');
 
     // settings of one machine: only once its backend reported them, changes only to that machine
-    const form = () => p.evaluate(() => [...document.querySelectorAll('#settings-machines li')].map((li) => [li.querySelector('strong').textContent.toLowerCase(), Boolean(li.querySelector('details'))]));
+    const form = () => p.evaluate(() => [...document.querySelectorAll('#settings-machines li')].map((li) => [li.querySelector('strong').textContent.toLowerCase(), Boolean(li.querySelector('.settings-machine-open'))]));
     check('no machine settings before a backend reports them', (await form()).every(([, has]) => !has), await form());
     await h.push({
         type: 'machine_settings', machine: 'desk', anthropicKey: false, shutdownMethod: 'script', offers: { shutdown: true, ide: true, terminal: false, voice: true },
@@ -141,15 +141,18 @@ export default async function ({ start, check }) {
     });
     await h.wait(100);
     check('DESK has its settings, WORKSTATION not', JSON.stringify(await form()) === JSON.stringify([['desk', true], ['laptop', false], ['workstation', false]]), await form());
-    await p.click('#settings-machines details summary');
+    // "Settings of this machine": a button in its row, the settings in the settings dialog (2026-12-10)
+    await p.click('#settings-machines .settings-machine-open[data-host="desk"]');
+    await h.wait(100);
+    check('the machine settings open in the dialog', await p.isVisible('#settings-dialog #settings-machine-form .settings-machine'));
     const deskForm = await p.evaluate(() => {
-        const d = document.querySelector('#settings-machines details');
+        const d = document.querySelector('#settings-machine-form .settings-machine');
         const box = (text) => [...d.querySelectorAll('label.check')].find((l) => l.textContent.includes(text)).querySelector('input');
         return { terminal: box('terminal').checked, terminalLocked: box('terminal').disabled, ide: box('IDE').checked };
     });
     check('a target the machine does not offer is off and locked', !deskForm.terminal && deskForm.terminalLocked && deskForm.ide, deskForm);
     await p.evaluate(() => {
-        const d = document.querySelector('#settings-machines details');
+        const d = document.querySelector('#settings-machine-form .settings-machine');
         [...d.querySelectorAll('label.check')].find((l) => l.textContent.includes('shut down')).querySelector('input').click();
     });
     await h.wait(100);
@@ -158,7 +161,7 @@ export default async function ({ start, check }) {
 
     // claude.ai connectors: no switch from a backend that does not know it, off by default, a click lets them in
     const connectorBox = () => p.evaluate(() => {
-        const label = [...document.querySelectorAll('#settings-machines details label.check')].find((l) => l.textContent.includes('connectors'));
+        const label = [...document.querySelectorAll('#settings-machine-form label.check')].find((l) => l.textContent.includes('connectors'));
         return label ? label.querySelector('input').checked : null;
     });
     check('older backend: no connector switch', (await connectorBox()) === null);
@@ -169,14 +172,14 @@ export default async function ({ start, check }) {
     });
     await h.wait(100);
     check('connector switch shown, off', (await connectorBox()) === false);
-    await p.evaluate(() => [...document.querySelectorAll('#settings-machines details label.check')].find((l) => l.textContent.includes('connectors')).querySelector('input').click());
+    await p.evaluate(() => [...document.querySelectorAll('#settings-machine-form label.check')].find((l) => l.textContent.includes('connectors')).querySelector('input').click());
     await h.wait(100);
     const connectorSave = h.sent.findLast((f) => f.type === 'machine_settings_save');
     check('switching connectors on goes to that machine', connectorSave?.machine === 'desk' && connectorSave.settings.claudeAiConnectors === true, connectorSave);
 
     // the IDE "Open in the IDE" opens: a choice from a backend that knows it, locked when the .env sets its own command
     const ideSelect = () => p.evaluate(() => {
-        const label = [...document.querySelectorAll('#settings-machines details label')].find((l) => l.querySelector('select') && l.firstChild.textContent === 'IDE');
+        const label = [...document.querySelectorAll('#settings-machine-form label')].find((l) => l.querySelector('select') && l.firstChild.textContent === 'IDE');
         const s = label && label.querySelector('select');
         return s ? { value: s.value, options: [...s.options].map((o) => o.textContent), disabled: s.disabled, hint: label.nextElementSibling?.classList.contains('hint') ? label.nextElementSibling.textContent : '' } : null;
     });
@@ -188,7 +191,7 @@ export default async function ({ start, check }) {
     let ide = await ideSelect();
     check('the IDE choice: VS Code and the forks, VS Code chosen', ide && ide.value === 'vscode' && !ide.disabled && ide.options.join('|') === 'VS Code|Cursor|Windsurf|VS Code Insiders|VSCodium' && !ide.hint, ide);
     await p.evaluate(() => {
-        const s = [...document.querySelectorAll('#settings-machines details label')].find((l) => l.querySelector('select') && l.firstChild.textContent === 'IDE').querySelector('select');
+        const s = [...document.querySelectorAll('#settings-machine-form label')].find((l) => l.querySelector('select') && l.firstChild.textContent === 'IDE').querySelector('select');
         s.value = 'cursor';
         s.dispatchEvent(new Event('change'));
     });
@@ -208,7 +211,7 @@ export default async function ({ start, check }) {
             handoverIde: true, handoverTerminal: true, voiceModel: '', voiceDevice: 'auto', voicePreload: true, gitPushUser: '', gitPushHost: '' },
     });
     await h.wait(100);
-    await p.click('#settings-machines .settings-voice-setup button');
+    await p.click('#settings-machine-form .settings-voice-setup button');
     await h.wait(100);
     const setup = h.sent.find((f) => f.type === 'voice_setup');
     check('voice setup goes to that machine', setup && setup.machine === 'desk', setup);
@@ -218,14 +221,14 @@ export default async function ({ start, check }) {
             handoverIde: true, handoverTerminal: true, voiceModel: '', voiceDevice: 'auto', voicePreload: true, gitPushUser: 'bot', gitPushHost: 'git.example.test' } });
     await h.wait(100);
     const after = await p.evaluate(() => ({
-        voice: document.querySelector('#settings-machines .settings-voice-setup').textContent,
-        token: [...document.querySelectorAll('#settings-machines .settings-key')].map((b) => b.querySelector('.settings-hint').textContent),
+        voice: document.querySelector('#settings-machine-form .settings-voice-setup').textContent,
+        token: [...document.querySelectorAll('#settings-machine-form .settings-key')].map((b) => b.querySelector('.settings-hint').textContent),
     }));
     check('without Python: says what is missing, offers to try again', after.voice.includes('Python 3.9') && after.voice.includes('Try again'), after);
     check('git token stored; with the subscription no field for an Anthropic key', after.token.join() === 'stored', after);
     // The git host typed as an address: the field and the frame carry the host only (older backends refuse the rest)
     const hostTyped = await p.evaluate(() => {
-        const label = [...document.querySelectorAll('#settings-machines label')].find((l) => l.querySelector('span')?.textContent === 'Git host');
+        const label = [...document.querySelectorAll('#settings-machine-form label')].find((l) => l.querySelector('span')?.textContent === 'Git host');
         const input = label?.querySelector('input');
         if (!input) return null;
         input.value = 'https://Git.Example.com/team/repo.git';
@@ -238,7 +241,7 @@ export default async function ({ start, check }) {
 
     // The folder for bots: none from an older backend; empty shows the first allowed folder, a change goes to that machine
     const botFolder = () => p.evaluate(() => {
-        const label = [...document.querySelectorAll('#settings-machines label')].find((l) => l.querySelector('span')?.textContent === 'Folder');
+        const label = [...document.querySelectorAll('#settings-machine-form label')].find((l) => l.querySelector('span')?.textContent === 'Folder');
         return label ? { value: label.querySelector('input').value, placeholder: label.querySelector('input').placeholder } : null;
     });
     check('older backend: no folder for bots', (await botFolder()) === null);
@@ -250,17 +253,17 @@ export default async function ({ start, check }) {
     const folderShown = await botFolder();
     check('folder for bots: empty, the first allowed folder as placeholder', folderShown?.value === '' && folderShown.placeholder === 'D:/work', folderShown);
     await p.evaluate(() => {
-        const input = [...document.querySelectorAll('#settings-machines label')].find((l) => l.querySelector('span')?.textContent === 'Folder').querySelector('input');
+        const input = [...document.querySelectorAll('#settings-machine-form label')].find((l) => l.querySelector('span')?.textContent === 'Folder').querySelector('input');
         input.value = 'D:/work/OpenFolk';
         input.dispatchEvent(new Event('change'));
     });
     await h.wait(50);
     const folderSaved = h.sent.findLast((f) => f.type === 'machine_settings_save' && f.settings && 'botFolder' in f.settings);
     check('folder for bots goes to that machine', folderSaved?.machine === 'desk' && folderSaved.settings.botFolder === 'D:/work/OpenFolk', folderSaved);
-    const roots = await p.locator('#settings-machines .settings-roots code').allTextContents();
+    const roots = await p.locator('#settings-machine-form .settings-roots code').allTextContents();
     check('the allowed folders are listed above the default folder', roots.join() === 'D:/work,E:/more', roots);
     // the default folder from the folder picker of that machine (#62)
-    await p.locator('#settings-machines .settings-folder button').click();
+    await p.locator('#settings-machine-form .settings-folder button').click();
     await h.wait(50);
     const listAsked = h.sent.findLast((f) => f.type === 'folder_list');
     check('"Choose …" lists the folders of that machine', listAsked?.machine === 'desk' && await p.isVisible('#folder-picker'), listAsked);
@@ -272,13 +275,13 @@ export default async function ({ start, check }) {
     check('the chosen folder is the new default folder', picked?.machine === 'desk' && picked.settings.botFolder === 'E:/more' && await p.isHidden('#folder-picker'), picked);
 
     // The folder for the knowledge of all bots: none from that older backend; empty = the data folder; a change goes to that machine
-    check('older backend: no knowledge folder', (await p.locator('#settings-machines .settings-knowledge-folder').count()) === 0);
+    check('older backend: no knowledge folder', (await p.locator('#settings-machine-form .settings-knowledge-folder').count()) === 0);
     await h.push({ type: 'machine_settings', machine: 'desk', anthropicKey: false, gitPushToken: true, shutdownMethod: 'script', roots: ['D:/work'],
         offers: { shutdown: true, ide: true, terminal: false, voice: true },
         settings: { claudeAuth: 'subscription', shutdown: false, shutdownDelaySeconds: 60, afterWake: 'ifIdle', afterWakeSeconds: 300, afterWakeWaitMinutes: 60, idleMinutes: 15,
             handoverIde: true, handoverTerminal: true, voiceModel: '', voiceDevice: 'auto', voicePreload: true, gitPushUser: '', gitPushHost: '', botFolder: '', knowledgeFolder: '' } });
     await h.wait(100);
-    const kInput = p.locator('#settings-machines .settings-knowledge-folder input');
+    const kInput = p.locator('#settings-machine-form .settings-knowledge-folder input');
     check('knowledge folder: empty, the data folder named as placeholder', (await kInput.inputValue()) === '' && (await kInput.getAttribute('placeholder')) === 'Data folder of OpenFolk');
     await kInput.fill('D:/work');
     await kInput.dispatchEvent('change');
@@ -292,9 +295,9 @@ export default async function ({ start, check }) {
         settings: { claudeAuth: 'subscription', shutdown: false, shutdownDelaySeconds: 60, afterWake: 'ifIdle', afterWakeSeconds: 300, afterWakeWaitMinutes: 60, idleMinutes: 15,
             handoverIde: true, handoverTerminal: true, voiceModel: '', voiceDevice: 'auto', voicePreload: true, gitPushUser: 'bot', gitPushHost: 'git.example.com' } });
     await h.wait(100);
-    const loading = await p.textContent('#settings-machines .settings-voice-setup');
+    const loading = await p.textContent('#settings-machine-form .settings-voice-setup');
     check('voice setup: the speech model is loading, with its size, no button meanwhile', loading.includes('large-turbo') && !loading.includes('v3') && loading.includes('1.6 GB')
-        && !(await p.locator('#settings-machines .settings-voice-setup button').count()), loading);
+        && !(await p.locator('#settings-machine-form .settings-voice-setup button').count()), loading);
 
     // browser automation under "Browser" (wish of the user, 2026-12-06): set up like the voice messages, for that machine
     const withBrowser = (browserAutomation, botBrowser) => h.push({ type: 'machine_settings', machine: 'desk', anthropicKey: false, gitPushToken: true, shutdownMethod: 'script',
@@ -302,15 +305,16 @@ export default async function ({ start, check }) {
         settings: { claudeAuth: 'subscription', shutdown: false, shutdownDelaySeconds: 60, afterWake: 'ifIdle', afterWakeSeconds: 300, afterWakeWaitMinutes: 60, idleMinutes: 15,
             handoverIde: true, handoverTerminal: true, voiceModel: '', voiceDevice: 'auto', voicePreload: true, gitPushUser: 'bot', gitPushHost: 'git.example.com', botBrowser } });
     const automation = () => p.evaluate(() => {
-        const box = document.querySelector('#settings-machines .settings-automation');
-        return box ? { text: box.textContent, buttons: [...box.querySelectorAll('button')].map((b) => b.textContent) } : null;
+        const box = document.querySelector('#settings-machine-form .settings-automation');
+        // what it brings is the heading's tooltip (wish of the user, 2026-12-10), the line only says the state
+        return box ? { text: box.textContent, tip: /** @type {HTMLElement} */ (box.querySelector('h5'))?.dataset.tip || '', buttons: [...box.querySelectorAll('button')].map((b) => b.textContent) } : null;
     });
     await withBrowser({ state: 'missing' }, true);
     await h.wait(100);
     const missing = await automation();
-    check('browser automation not set up: says what it brings, the button', missing?.text.includes('Browser automation') && missing.text.includes('Chrome DevTools')
+    check('browser automation not set up: says what it brings, the button', missing?.text.includes('Browser automation') && missing.text.includes('Not set up') && missing.tip.includes('Chrome DevTools')
         && JSON.stringify(missing.buttons) === '["Set up browser automation"]', missing);
-    await p.click('#settings-machines .settings-automation button');
+    await p.click('#settings-machine-form .settings-automation button');
     await h.wait(100);
     const autoSetup = h.sent.filter((f) => f.type === 'browser_automation_setup');
     check('… the setup goes to that machine', autoSetup.length === 1 && autoSetup[0].machine === 'desk', autoSetup);
@@ -326,6 +330,9 @@ export default async function ({ start, check }) {
     await h.wait(100);
     const noNpm = await automation();
     check('without npm: says what is missing, offers to try again', noNpm?.text.includes('Node.js with npm') && noNpm.buttons.includes('Try again'), noNpm);
+
+    await p.click('#settings-dialog-actions [data-close]');
+    await h.wait(100);
 
     // machines joined by invitation (main account): the relay is asked when the page opens
     check('the relay is asked for the joined machines', h.sent.some((f) => f.type === 'machine_tokens'));

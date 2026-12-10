@@ -27,3 +27,24 @@ export function installHostingSkills(folder: string, dir = SKILLS_DIR): string[]
     }
     return names;
 }
+
+/**
+ * Puts back the shipped skills the folder lacks; those there stay as they are (the bot or the user may have changed
+ * them). For the cloud agent at the start of every session: its folder may have moved, or it runs on another machine
+ * now, and the prompt names the skills as being there (a bot found none, 2026-12-10). Returns the names put back.
+ */
+export function ensureHostingSkills(folder: string, dir = SKILLS_DIR): string[] {
+    const missing = shippedSkills(dir).filter((name) => !fs.existsSync(path.join(folder, '.claude', 'skills', name, 'SKILL.md')));
+    for (const name of missing) {
+        try {
+            const to = path.join(folder, '.claude', 'skills', name);
+            fs.mkdirSync(to, { recursive: true });
+            for (const f of fs.readdirSync(path.join(dir, name))) {
+                if (!fs.existsSync(path.join(to, f))) fs.copyFileSync(path.join(dir, name, f), path.join(to, f));
+            }
+        } catch (err) {
+            console.warn(`hosting: skill ${name} not put into ${folder}: ${(err as Error).message}`);
+        }
+    }
+    return missing;
+}

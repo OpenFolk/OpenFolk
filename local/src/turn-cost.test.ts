@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-cost-'));
+process.env.ROUTINES_FILE ??= 'off';
 const { turnCost } = await import('./session.ts');
 
 let failures = 0;

@@ -4,13 +4,13 @@ import { missionsBack } from './missions.js';
 import { marketBack } from './market.js';
 import { t } from './i18n.js';
 import { $, el, node, state, closest, TAB_ORDER_KEY, storage } from './core.js';
-import { activePane, closeSettings, layoutPanes, paneFor, paneOf, panes, savePanes, setActivePane } from './panes.js';
-import { askHistory, bot, conversationTitle, fillAvatar, group, isConversation, isGroup, isPerson, modelOf, modelsOfChat, person, responsibleMachine, send, senderName, upper, clockTime } from './e2e.js';
-import { backgroundOf, backgroundText, chatStatus, closeChatSearch, latest, renderChatList, revealInList } from './list.js';
+import { MAX_PANES, activePane, canSplit, closeSettings, createPane, layoutPanes, paneFor, paneOf, panes, removePane, savePanes, setActivePane } from './panes.js';
+import { askHistory, bot, conversationTitle, fillAvatar, group, isConversation, isGroup, isPerson, modelOf, modelsOfChat, person, planOf, effortInfo, thriftyOf, responsibleMachine, send, senderName, upper, clockTime } from './e2e.js';
+import { backgroundOf, backgroundText, backgroundTitle, chatStatus, closeChatSearch, latest, renderChatList, revealInList } from './list.js';
 import { renderMembers } from './machines.js';
 import { closeMention, isUnread, markSeen, renderHistory, renderReadDots, renderPinned, setReply } from './chat-features.js';
 import { rec, renderUploads, stopRecording } from './voice.js';
-import { chooseMachine, closeGitPage, fillContextRing, gitPageFromChat, machineHosts, modelDisplay, renderInfoChat, gitCountOf, gitCountLabel } from './menus.js';
+import { chooseMachine, closeGitPage, engineOfModel, fillContextRing, gitPageFromChat, machineHosts, modelDisplay, renderInfoChat, gitCountOf, gitCountLabel } from './menus.js';
 import { allChats, conversationsOf, isBlocked } from './connection.js';
 import { composerButtons, draftOf, loadDraft, saveDraft } from './queue.js';
 import { hasPending } from './outbox.js';
@@ -80,6 +80,40 @@ export function openChat(id, jumpTo, searchWord, target) {
     loadingBar(p, true);
     askHistory(id, jumpTo ? 5000 : undefined);
     layoutPanes();
+    savePanes();
+    paneActivated();
+}
+
+/**
+ * "Split" in a tab's menu (wish of the user, 2026-12-10, like VS Code): the chat goes into the other pane next to `from`,
+ * which is made where there is none yet. A chat shows in one pane only: when it was the one open in `from`, that pane
+ * moves on to another chat of the bot (its main chat, else its first further one); without one the chat just moves.
+ * @param {string} id @param {Pane} from
+ */
+export function splitChat(id, from) {
+    if (!canSplit()) return;
+    const other = panes.find((x) => x !== from) || (panes.length < MAX_PANES ? createPane() : null);
+    if (!other) return;
+    if (from.chatId === id) {
+        const b = bot(id);
+        const alt = b ? [b.id, ...tabOrder(b)].find((cid) => cid !== id && !paneFor(cid)) : null;
+        if (alt) openChat(alt, undefined, undefined, from);
+        else {
+            saveDraft(from);
+            from.chatId = null;
+        }
+    }
+    openChat(id, undefined, undefined, other);
+    // a pane left without a chat goes: the split becomes one chat again
+    if (!from.chatId) closeSplit(from);
+}
+
+/** "Close the split" in a tab's menu: this pane goes, the other one stays with its chat. @param {Pane} p */
+export function closeSplit(p) {
+    if (panes.length < 2) return;
+    if (p.chatId) saveDraft(p);
+    if (rec.pane === p) stopRecording(false);
+    removePane(p);
     savePanes();
     paneActivated();
 }
@@ -159,6 +193,17 @@ function renderWorking() {
     workingTick();
 }
 
+/** Chats whose line of a background task shows the whole description (tapped open). */
+const expandedTasks = new Set();
+
+/** A tap on the shortened line of a background task: the whole of it, a second tap short again. @param {Pane} p */
+export function toggleTaskLine(p) {
+    if (!p.chatId || !p.el.workingText.classList.contains('expandable')) return;
+    if (expandedTasks.has(p.chatId)) expandedTasks.delete(p.chatId);
+    else expandedTasks.add(p.chatId);
+    renderWorkingIn(p);
+}
+
 /** @param {Pane} p @returns {boolean} whether the line animates */
 function renderWorkingIn(p) {
     const id = p.chatId;
@@ -175,7 +220,14 @@ function renderWorkingIn(p) {
     p.el.btnStopTasks.hidden = !behind.length;
     if (!running) {
         p.el.workingStar.textContent = '';
-        p.el.workingText.textContent = waiting ? t('status.waitingForYouLine') : behind.length ? backgroundText(behind) : '';
+        // a shortened task: the whole of it on hover, and a tap shows it in the line (wish of the user, 2026-12-10)
+        const short = behind.length ? backgroundText(behind) : '';
+        const long = behind.length ? backgroundText(behind, true) : '';
+        const more = Boolean(short) && long !== short;
+        p.el.workingText.textContent = waiting ? t('status.waitingForYouLine') : more && expandedTasks.has(id) ? long : short;
+        p.el.workingText.title = !waiting && behind.length ? backgroundTitle(behind) : '';
+        p.el.workingText.classList.toggle('expandable', !waiting && more);
+        p.el.workingText.classList.toggle('expanded', !waiting && more && expandedTasks.has(id));
         return false;
     }
     if (!work.since[id]) work.since[id] = Date.now();
@@ -230,6 +282,7 @@ function dropIfEmpty(id) {
     if (!id || !isConversation(id) || paneFor(id)) return;
     const b = bot(id);
     const machine = b ? responsibleMachine(b) : null;
+    if (!b || !(b.conversations || []).some((c) => `${b.id}~${c.id}` === id)) return;
     if (!machine || !Array.isArray(state.history[id]) || state.history[id].length || state.lastTs[id]) return;
     if (draftOf(id).trim() || hasPending(id) || chatStatus(id).state !== 'idle' || backgroundOf(id).length) return;
     send({ type: 'conversation_delete', chatId: id }, machine);
@@ -458,7 +511,8 @@ function loadTabOrder() {
  * a chat leaves its tab where it was; the list and the panel "Chats" keep that order (orderedChats).
  */
 function tabOrder(b) {
-    const chosen = loadTabOrder()[b.id];
+    // the order kept with the bot, the same on every device (wish of the user, 2026-12-10); a device's own from before
+    const chosen = Array.isArray(b.tabOrder) && b.tabOrder.length ? b.tabOrder.map((id) => `${b.id}~${id}`) : loadTabOrder()[b.id];
     const auto = conversationsOf(b);
     if (!Array.isArray(chosen) || !chosen.length) return auto;
     const kept = chosen.filter((cid) => auto.includes(cid));
@@ -521,14 +575,19 @@ export function setupTabDrag() {
     });
 }
 
-/** Puts the tab of `dragged` before or after the one of `onto` and keeps that order on this device. */
+/**
+ * Puts the tab of `dragged` before or after the one of `onto`: kept with the bot on its machine, which shares it with
+ * every device; shown here at once. An older backend that does not know tab_order keeps it on this device as before.
+ */
 function placeTab(b, dragged, onto, behind) {
     const order = tabOrder(b).filter((cid) => cid !== dragged);
     const at = order.indexOf(onto) + (behind ? 1 : 0);
     order.splice(at, 0, dragged);
+    b.tabOrder = order.map((cid) => cid.slice(b.id.length + 1));
     const all = loadTabOrder();
     all[b.id] = order;
     storage.set(TAB_ORDER_KEY, JSON.stringify(all));
+    send({ type: 'tab_order', botId: b.id, ids: b.tabOrder }, responsibleMachine(b) || undefined);
     for (const p of panes) if (p.chatId && bot(p.chatId)?.id === b.id) renderConversationTabs(p);
 }
 
@@ -624,15 +683,15 @@ export function renderConversationTabs(p) {
         k.dataset.chat = cid;
         k.setAttribute('role', 'tab');
         k.setAttribute('aria-selected', String(on));
-        // one dot at the top right of the name (wish of the user, 2026-12-02: never several): working or waiting where the
-        // tab is not open, else unread, else (with a mouse, on hover) the light dot of a read chat; a click switches read
-        // and unread
+        // one dot after the name (wish of the user, 2026-12-02: never several): working or waiting where the tab is not
+        // open, else unread; only a sign, read and unread are switched in the tab's menu (wish of the user, 2026-12-10)
         const st = chatStatus(cid).state;
         const busy = cid !== id && (st === 'thinking' || st === 'waiting' || backgroundOf(cid).length);
-        const dot = readToggle(cid, 'conv-dot');
-        if (busy) /** @type {HTMLElement} */ (dot.firstElementChild).className = 'dot ' + (st === 'waiting' ? 'waiting' : 'thinking');
-        dot.classList.toggle('quiet', !busy && !isUnread(cid));
-        k.firstElementChild?.after(dot);
+        if (busy || isUnread(cid)) {
+            const dot = node('span', 'conv-dot');
+            dot.appendChild(node('i', 'dot ' + (busy ? (st === 'waiting' ? 'waiting' : 'thinking') : 'new')));
+            k.firstElementChild?.after(dot);
+        }
         // a further chat moves with the mouse; the main chat stays first
         if (cid !== b.id && FINE.matches) k.draggable = true;
         // with a mouse, on hover: the x that closes a conversation (it goes to the archive, from where it comes back); the
@@ -711,6 +770,8 @@ export function renderChatHeader(p) {
         : st === 'thinking' ? activity
             : behind.length ? backgroundText(behind)
             : g ? g.members.map((m) => senderName(m)).join(', ') : doneLine(id);
+    // a shortened background task: the whole of it on hover
+    p.el.chatSub.title = st !== 'waiting' && st !== 'thinking' && behind.length ? backgroundTitle(behind) : '';
     p.el.chatSub.classList.remove('with-gauge');
     p.el.chatSettings.hidden = false;
     p.el.chatSettings.title = p.el.chatSettings.ariaLabel = t(g ? 'header.groupSettings' : 'header.botSettings');
@@ -721,8 +782,19 @@ export function renderChatHeader(p) {
     p.el.chatModel.hidden = !b;
     // the chip without the version, to save room; the open switch names it in full (wish of the user, 2026-12-02)
     if (b) {
-        p.el.chatModel.textContent = modelDisplay(modelOf(id), modelsOfChat(id));
-        p.el.chatModel.title = `${modelDisplay(modelOf(id), modelsOfChat(id), true)} · ${t('header.switchModel')}`;
+        // in plan mode the chip says so: "Opus · Plan" (wish of the user, 2026-12-09)
+        const plan = planOf(id) && engineOfModel(modelOf(id)) === 'claude';
+        p.el.chatModel.textContent = modelDisplay(modelOf(id), modelsOfChat(id)) + (plan ? ` · ${t('model.plan')}` : '');
+        p.el.chatModel.classList.toggle('planning', plan);
+        // the effort it really runs at, also without one of the chat's (wish of the user, 2026-12-10); on the chip only a chosen one
+        const effort = effortInfo(id);
+        const thrifty = thriftyOf(id);
+        if (effort.chosen) p.el.chatModel.textContent += ` · ${t(`model.effortLevel.${effort.chosen}`)}`;
+        if (thrifty) p.el.chatModel.textContent += ` · ${t('model.thrifty')}`;
+        p.el.chatModel.classList.toggle('thrifty', thrifty);
+        const effortText = (thrifty ? ` · ${t('model.thrifty')}` : '') + (effort.running
+            ? ` · ${t('model.effortIs', { effort: t(`model.effortLevel.${effort.running}`) })}${effort.chosen ? '' : ` (${t(effort.thrifty ? 'model.thrifty' : 'model.effortDefault')})`}` : '');
+        p.el.chatModel.title = `${modelDisplay(modelOf(id), modelsOfChat(id), true)}${plan ? ` · ${t('model.planMode')}` : ''}${effortText} · ${t('header.switchModel')}`;
     }
     // the machine next to it, only where there is more than one to choose
     p.el.chatMachine.hidden = !b || machineHosts(b).length < 2;

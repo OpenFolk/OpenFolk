@@ -11,6 +11,7 @@ import { removeTree } from './remove-tree.ts';
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-relay-order-'));
 process.env.DATA_DIR = path.join(home, 'data');
+process.env.ROUTINES_FILE ??= 'off';
 process.env.OPENFOLK_ENV_FILE = path.join(home, '.env');
 fs.mkdirSync(process.env.DATA_DIR, { recursive: true });
 fs.writeFileSync(process.env.OPENFOLK_ENV_FILE, 'MACHINE_NAME=order-test\n');

@@ -1,19 +1,20 @@
-/* OpenFolk web app: the tab "Knowledge" of the chat menu (wish of the user, 2026-12-08, Obsidian as the model; until
-   then a block of the bot's page). A bot's facts by scope, searched over all scopes, filtered by kind, sorted by change
-   or by use; the page of a fact shows its [[links]], the facts naming it and which bot read it when. Links and use are
+/* OpenFolk web app: the block "Knowledge" of the bot's page (Obsidian as the model, 2026-12-08). Since 2026-12-10 (wish
+   of the user) one list of everything the bot gets, grouped by who sees it, without tabs and kind chips; searched over
+   all of it, sorted by change or by use; the page of a fact shows its [[links]], the facts naming it and which bot read it when. Links and use are
    worked out by the backend (knowledge-view.ts); an older backend sends neither, and the list goes without them. */
 import { locale, t } from './i18n.js';
 import { focusFirst } from './platform.js';
 import { KNOWLEDGE_KEY, el, node, state, storage } from './core.js';
 import { layoutPanes } from './panes.js';
-import { bot, group, responsibleMachine, send } from './e2e.js';
+import { openInfo } from './editors.js';
+import { bot, group } from './e2e.js';
 import { openChat } from './chat.js';
 import { closeDialog } from './menus.js';
-import { closeSideExcept, setPanelFoot } from './side.js';
 import { alertDialog } from './dialogs.js';
 import { autosaved, flushAutosave } from './autosave.js';
 
-const TABS = { bot: 'knowledge.tab.bot', folder: 'knowledge.tab.folder', group: 'knowledge.tab.group', all: 'knowledge.tab.all' };
+/** The heading of each group: who sees what stands below it. */
+const HEADS = { bot: 'knowledge.head.bot', folder: 'knowledge.head.folder', group: 'knowledge.head.group', all: 'knowledge.head.all' };
 const HINTS = { bot: 'knowledge.hint.bot', folder: 'knowledge.hint.folder', group: 'knowledge.hint.group', all: 'knowledge.hint.all' };
 const TYPES = { user: 'knowledge.type.user', workstyle: 'knowledge.type.workstyle', project: 'knowledge.type.project', reference: 'knowledge.type.reference', note: 'knowledge.type.note' };
 const SORTS = ['changed', 'used', 'most', 'never'];
@@ -22,22 +23,20 @@ const RECENT_SHOWN = 5;
 
 /** The scopes of the bot the tab shows, as its machine sent them; null while they load. */
 let sections = null;
-/** The scope chosen, 'scope/key'. */
-let tab = '';
 /** What the search field holds; not kept on the device. */
 let query = '';
 
-/** Kind and order chosen, kept on this device. @returns {{ type: string, sort: string }} */
+/** The order chosen, kept on this device. @returns {{ sort: string }} */
 function choice() {
     try {
         const c = JSON.parse(storage.get(KNOWLEDGE_KEY) || '{}');
-        return { type: typeof c.type === 'string' && TYPES[c.type] ? c.type : '', sort: SORTS.includes(c.sort) ? c.sort : 'changed' };
+        return { sort: SORTS.includes(c.sort) ? c.sort : 'changed' };
     } catch {
-        return { type: '', sort: 'changed' };
+        return { sort: 'changed' };
     }
 }
 
-function choose(change) {
+function choose(/** @type {{ sort?: string }} */ change) {
     storage.set(KNOWLEDGE_KEY, JSON.stringify({ ...choice(), ...change }));
     renderKnowledge();
 }
@@ -50,37 +49,41 @@ export function knowledgeBot() {
     return bot(state.knowledgeBot || '');
 }
 
-/** The chosen scope, else the first. */
+/** Where a new fact goes unless its form says otherwise: the bot's own scope, else the first. */
 export function knowledgeSection() {
     const list = sections || [];
-    return list.find((s) => keyOf(s.location) === tab) || list[0] || null;
+    return list.find((s) => s.location.scope === 'bot') || list[0] || null;
 }
 
-/** Whether the tab shows the knowledge of this chat's bot. */
+/** Whether the bot's page shows the knowledge of this chat's bot. */
 export function knowledgeOpenFor(chatId) {
     const b = bot(chatId);
-    return Boolean(b) && !el.knowledge.hidden && state.knowledgeBot === b.id;
+    return Boolean(b) && !el.info.hidden && state.knowledgeBot === b.id;
 }
 
-/** Opens the tab for a chat's bot and asks its machine for the knowledge as it is. */
-export function openKnowledge(chatId) {
-    const b = bot(chatId);
-    if (!b) return;
-    closeSideExcept('knowledge');
-    if (state.knowledgeBot !== b.id) {
+/**
+ * The bot's page opened (editors.js openInfo): its block "Knowledge" shows this bot, loading until its machine
+ * answers the page's bot_info.
+ */
+export function showKnowledgeOf(botId) {
+    if (state.knowledgeBot !== botId) {
         sections = null;
-        tab = '';
         query = '';
         el.knowledgeSearch.value = '';
     }
-    state.knowledgeBot = b.id;
-    el.knowledge.hidden = false;
+    state.knowledgeBot = botId;
     renderKnowledge();
-    send({ type: 'bot_info', botId: b.id }, responsibleMachine(b) || undefined);
-    layoutPanes();
 }
 
-/** Closes the tab (closeDialog(el.knowledge) lands here). */
+/** The knowledge of a chat's bot: its page, scrolled to the block (the palette, the shortcut). */
+export function openKnowledge(chatId) {
+    const b = bot(chatId);
+    if (!b) return;
+    openInfo(chatId);
+    document.getElementById('info-knowledge')?.scrollIntoView({ block: 'start' });
+}
+
+/** Nothing of its own to close any more: the bot's page closes as a whole. */
 export function closeKnowledge() {
     el.knowledge.hidden = true;
     layoutPanes();
@@ -106,21 +109,21 @@ function knowsUse() {
 }
 
 /**
- * What the list shows: every scope while searching (each word must occur), else the chosen one; filtered by kind and
- * sorted as chosen. 'never' is a filter too: only facts nobody read, the oldest first.
- * @param {any[]} all @param {any} active @param {{ query: string, type: string, sort: string }} o
- * @returns {{ section: any, fact: any }[]}
+ * What the list shows: every scope, each word of the search must occur, sorted as chosen within each scope. 'never' is
+ * a filter too: only facts nobody read, the oldest first.
+ * @param {any[]} all @param {{ query: string, sort: string }} o
+ * @returns {{ section: any, facts: any[] }[]}
  */
-export function knowledgeRows(all, active, o) {
+export function knowledgeGroups(all, o) {
     const words = o.query.toLowerCase().split(/\s+/).filter(Boolean);
-    let rows = (words.length ? all : active ? [active] : []).flatMap((s) => s.facts.map((f) => ({ section: s, fact: f })));
-    if (words.length) rows = rows.filter(({ fact: f }) => words.every((w) => `${f.name}\n${f.description}\n${f.text}`.toLowerCase().includes(w)));
-    if (o.type) rows = rows.filter(({ fact }) => fact.type === o.type);
     const last = (f) => (f.use ? f.use.last : '');
-    if (o.sort === 'never') rows = rows.filter(({ fact }) => !fact.use).sort((a, b) => a.fact.updatedAt.localeCompare(b.fact.updatedAt));
-    else if (o.sort === 'used') rows.sort((a, b) => last(b.fact).localeCompare(last(a.fact)));
-    else if (o.sort === 'most') rows.sort((a, b) => (b.fact.use?.count ?? 0) - (a.fact.use?.count ?? 0));
-    return rows;
+    return all.map((section) => {
+        let facts = section.facts.filter((f) => words.every((w) => `${f.name}\n${f.description}\n${f.text}`.toLowerCase().includes(w)));
+        if (o.sort === 'never') facts = facts.filter((f) => !f.use).sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
+        else if (o.sort === 'used') facts = [...facts].sort((a, b) => last(b).localeCompare(last(a)));
+        else if (o.sort === 'most') facts = [...facts].sort((a, b) => (b.use?.count ?? 0) - (a.use?.count ?? 0));
+        return { section, facts };
+    }).filter((g) => g.facts.length);
 }
 
 function shortDate(iso) {
@@ -128,85 +131,58 @@ function shortDate(iso) {
     return isNaN(d.getTime()) ? '' : d.toLocaleDateString(locale(), { day: '2-digit', month: '2-digit', year: '2-digit' });
 }
 
-/** The tab of a scope carries the group's name for a team chat, else the kind of scope. */
-function tabName(s) {
-    return s.location.scope === 'group' ? (group('g:' + s.location.key) || {}).name || s.title : t(TABS[s.location.scope] || s.location.scope);
+/** The heading of a scope: who sees it; a team chat by its name. */
+export function scopeHead(s) {
+    const name = s.location.scope === 'group' ? (group('g:' + s.location.key) || {}).name || s.title : '';
+    return t(HEADS[s.location.scope] || s.location.scope, { name });
 }
 
 export function renderKnowledge() {
-    el.knowledgeTabs.replaceChildren();
-    el.knowledgeTypes.replaceChildren();
     el.knowledgeList.replaceChildren();
-    el.knowledgeHint.textContent = '';
-    const newFact = node('button', 'btn', t('info.addFact'));
-    newFact.type = 'button';
-    newFact.id = 'knowledge-new';
-    newFact.addEventListener('click', () => openKnowledgeEditor(knowledgeSection(), null));
-    setPanelFoot(el.knowledge, sections ? [newFact] : []);
+    // "New fact" below the list, once the knowledge is there (a button of the block, set up once)
+    const newFact = /** @type {HTMLButtonElement} */ (document.getElementById('knowledge-new'));
+    newFact.hidden = !sections;
+    if (!newFact.dataset.ready) {
+        newFact.dataset.ready = '1';
+        newFact.addEventListener('click', () => openKnowledgeEditor(knowledgeSection(), null));
+    }
     if (!sections) {
         el.knowledgeList.appendChild(node('li', 'empty-small', t('common.loading')));
         return;
     }
-    const active = knowledgeSection();
-    if (!active) return;
-    tab = keyOf(active.location);
     const searching = query.trim() !== '';
-    for (const s of sections) {
-        const k = node('button', 'tab' + (s === active && !searching ? ' on' : ''), `${tabName(s)}${s.facts.length ? ` ${s.facts.length}` : ''}`);
-        k.type = 'button';
-        k.setAttribute('role', 'tab');
-        k.setAttribute('aria-selected', String(s === active));
-        k.title = s.title;
-        k.addEventListener('click', () => {
-            tab = keyOf(s.location);
-            query = '';
-            el.knowledgeSearch.value = '';
-            renderKnowledge();
-        });
-        el.knowledgeTabs.appendChild(k);
-    }
-    el.knowledgeTabs.classList.toggle('dim', searching);
-    el.knowledgeHint.textContent = searching ? '' : t(HINTS[active.location.scope]) + (active.location.scope === 'bot' ? ' ' + t('knowledge.hint.botLearns') : '');
-
     const use = knowsUse();
-    const c = choice();
-    const sort = use ? c.sort : 'changed';
+    const sort = use ? choice().sort : 'changed';
     el.knowledgeSortBox.hidden = !use;
     el.knowledgeSort.value = sort;
-    // the kinds there are in what the list draws from; a kind chosen elsewhere that is missing here does not hide all
-    const kinds = Object.keys(TYPES).filter((type) => (searching ? sections : [active]).some((s) => s.facts.some((f) => f.type === type)));
-    const type = kinds.includes(c.type) ? c.type : '';
-    if (kinds.length > 1) {
-        for (const k of ['', ...kinds]) {
-            const chip = node('button', 'k-chip' + (k === type ? ' on' : ''), k ? typeText(k) : t('knowledge.typeAll'));
-            chip.type = 'button';
-            chip.setAttribute('aria-pressed', String(k === type));
-            chip.addEventListener('click', () => choose({ type: k }));
-            el.knowledgeTypes.appendChild(chip);
-        }
-    }
 
-    const rows = knowledgeRows(sections, active, { query, type, sort });
-    if (!rows.length) el.knowledgeList.appendChild(node('li', 'empty-small', searching || type || sort === 'never' ? t('knowledge.noHits') : t('knowledge.empty')));
-    for (const { section, fact: f } of rows) {
-        const li = node('li');
-        const text = node('button', 'r-text');
-        text.type = 'button';
-        const head = node('span', 'k-head');
-        head.append(node('strong', '', f.name));
-        if (use) {
-            if (f.backlinks?.length) {
-                const back = node('span', 'k-back', `↩ ${f.backlinks.length}`);
-                back.title = `${t('knowledge.mentionedIn')}: ${f.backlinks.map((b) => b.name).join(', ')}`;
-                head.append(back);
+    const groups = knowledgeGroups(sections, { query, sort });
+    if (!groups.length) el.knowledgeList.appendChild(node('li', 'empty-small', searching || sort === 'never' ? t('knowledge.noHits') : t('knowledge.empty')));
+    for (const { section, facts } of groups) {
+        // a heading per scope: who sees it, the explanation in its tooltip (the bot also learns by itself in its own)
+        const head = node('li', 'k-section');
+        head.append(node('span', '', scopeHead(section)), node('span', 'k-count', String(facts.length)));
+        head.title = t(HINTS[section.location.scope]) + (section.location.scope === 'bot' ? ' ' + t('knowledge.hint.botLearns') : '');
+        el.knowledgeList.appendChild(head);
+        for (const f of facts) {
+            const li = node('li');
+            const text = node('button', 'r-text');
+            text.type = 'button';
+            const top = node('span', 'k-head');
+            top.append(node('strong', '', f.name));
+            if (use) {
+                if (f.backlinks?.length) {
+                    const back = node('span', 'k-back', `↩ ${f.backlinks.length}`);
+                    back.title = `${t('knowledge.mentionedIn')}: ${f.backlinks.map((b) => b.name).join(', ')}`;
+                    top.append(back);
+                }
+                top.append(node('span', 'k-use' + (f.use ? '' : ' never'), f.use ? t('knowledge.times', { count: f.use.count }) : t('knowledge.never')));
             }
-            head.append(node('span', 'k-use' + (f.use ? '' : ' never'), f.use ? t('knowledge.times', { count: f.use.count }) : t('knowledge.never')));
+            text.append(top, node('span', '', `${typeText(f.type)} · ${shortDate(f.updatedAt)} · ${f.description}`));
+            text.addEventListener('click', () => openKnowledgeEditor(section, f));
+            li.append(text);
+            el.knowledgeList.appendChild(li);
         }
-        const where = searching ? `${tabName(section)} · ` : '';
-        text.append(head, node('span', '', `${where}${typeText(f.type)} · ${shortDate(f.updatedAt)} · ${f.description}`));
-        text.addEventListener('click', () => openKnowledgeEditor(section, f));
-        li.append(text);
-        el.knowledgeList.appendChild(li);
     }
 }
 
@@ -230,7 +206,17 @@ export function openKnowledgeEditor(section, f, preset = {}) {
     state.knowledgeSection = section;
     state.knowledgeFact = f || null;
     el.kTitle.textContent = f ? t('knowledge.editFact') : t('knowledge.newFact');
-    el.kLocation.textContent = `${section.title}: ${t(HINTS[section.location.scope])}`;
+    el.kLocation.textContent = `${scopeHead(section)}: ${t(HINTS[section.location.scope])}`;
+    // a new fact: who sees it is chosen here, as the list has no tabs any more (wish of the user, 2026-12-10)
+    const scope = /** @type {HTMLSelectElement} */ (document.getElementById('knowledge-scope'));
+    const pick = /** @type {HTMLElement} */ (scope.closest('label'));
+    pick.hidden = Boolean(f) || (sections || []).length < 2;
+    el.kLocation.hidden = !pick.hidden;
+    scope.replaceChildren(...(sections || []).map((s) => new Option(scopeHead(s), keyOf(s.location), false, s === section)));
+    scope.onchange = () => {
+        const s = (sections || []).find((x) => keyOf(x.location) === scope.value);
+        if (s) state.knowledgeSection = s;
+    };
     el.kName.value = f ? f.name : preset.name || '';
     el.kType.value = f ? f.type : 'note';
     el.kDescription.value = f ? f.description : '';

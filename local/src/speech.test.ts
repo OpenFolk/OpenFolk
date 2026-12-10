@@ -5,6 +5,7 @@ import path from 'node:path';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-speech-'));
 process.env.DATA_DIR = dir;
+process.env.ROUTINES_FILE ??= 'off';
 process.env.E2E_KEY = 'off';
 process.env.MACHINE_NAME = 'desk';
 // Not the project's .env (a WHISPER_PYTHON there would run the real Piper); a container without Python instead: the
@@ -22,8 +23,14 @@ const { speaker } = await import('./speech-local.ts');
 const { checkClientFrame } = await import('./frames.ts');
 
 const has = (...keys: string[]) => (k: string) => keys.includes(k);
-check('auto: OpenAI first, then Gemini, else the device', speechProvider('auto', has('openai', 'gemini')) === 'openai'
-    && speechProvider('auto', has('gemini')) === 'gemini' && speechProvider('auto', has()) === null);
+// OpenAI last since 2026-12-08 (#52): its speech models end on 2027-01-06
+check('auto: Gemini before OpenAI, OpenAI alone still reads, else the device', speechProvider('auto', has('openai', 'gemini')) === 'gemini'
+    && speechProvider('auto', has('openai')) === 'openai' && speechProvider('auto', has('gemini')) === 'gemini' && speechProvider('auto', has()) === null);
+const after = Date.parse('2027-01-06T12:00:00Z');
+check('from 2027-01-06: OpenAI reads nothing, "auto" passes it by', speechProvider('auto', has('openai'), false, after) === null
+    && speechProvider('auto', has('openai'), true, after) === 'local' && speechProvider('auto', has('openai', 'inworld'), false, after) === 'inworld');
+check('… and a choice of "OpenAI" counts as "auto"', speechProvider('openai', has('openai', 'gemini'), false, after) === 'gemini'
+    && speechProvider('openai', has('openai'), true, after) === 'local' && speechProvider('openai', has('openai'), false, Date.parse('2027-01-05T23:00:00Z')) === 'openai');
 check('auto: without a key the machine itself, when it speaks', speechProvider('auto', has(), true) === 'local' && speechProvider('auto', has('gemini'), true) === 'gemini');
 check('a chosen provider without its key: the device', speechProvider('gemini', has('openai')) === null && speechProvider('openai', has('openai')) === 'openai');
 check('the machine chosen: always asked, ready or not', speechProvider('local', has('openai'), false) === 'local');
@@ -62,6 +69,10 @@ check('without a key: an error, no request', error.includes('API key') && calls.
 check('frame: "local" is a valid choice', checkClientFrame({ type: 'settings_save', settings: { readAloud: 'local' } }).ok);
 
 settings.saveApiKeys({ openai: 'sk-test', gemini: 'g-test' });
+// OpenAI reads until 2027-01-06 (#52), and "auto" takes Gemini first: OpenAI chosen, on a day before the end
+const realNow = Date.now;
+Date.now = () => Date.parse('2026-12-08T12:00:00Z');
+settings.saveSettings({ readAloud: 'openai' });
 answer = () => new Response(Buffer.from('MP3DATA'));
 const first = await synthesize('Hello there.');
 const sent = calls[0];
@@ -73,6 +84,7 @@ check('the same text again comes from the cache', calls.length === 1, calls.leng
 await synthesize('Hello there.', 'male');
 check('OpenAI: a male voice is cedar, cached apart', calls.length === 2 && calls[1].body.voice === 'cedar', calls[1]?.body);
 
+Date.now = realNow;
 settings.saveSettings({ readAloud: 'gemini' });
 answer = () => Response.json({ steps: [{ type: 'user_input' }, { type: 'model_output', content: [{ type: 'text', text: 'x' }, { type: 'audio', data: Buffer.from('WAVDATA').toString('base64') }] }] });
 const g = await synthesize('Hello there.');

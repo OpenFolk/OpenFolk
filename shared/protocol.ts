@@ -27,15 +27,19 @@ export const LANGUAGES: readonly Language[] = ['en', 'de'];
  * Claude models ('default', alias or full id) or another engine: '<engine>' = its default,
  * '<engine>:<model id>' = a specific model (e.g. 'codex', 'cursor:gpt-6').
  */
-export type ModelChoice = 'default' | 'opus' | 'sonnet' | 'haiku' | 'codex' | 'cursor' | 'copilot' | 'antigravity' | 'opencode' | 'hermes' | string;
+export type ModelChoice = 'default' | 'opus' | 'sonnet' | 'haiku' | 'codex' | 'cursor' | 'copilot' | 'antigravity' | 'opencode' | 'hermes' | 'langdock' | string;
 
-/** What a session runs on: Claude Code, OpenAI Codex (app-server), Cursor, GitHub Copilot, Google Antigravity, OpenCode or Hermes Agent (all ACP). */
-export type Engine = 'claude' | 'codex' | 'cursor' | 'copilot' | 'antigravity' | 'opencode' | 'hermes';
+/**
+ * What a session runs on: Claude Code, OpenAI Codex (app-server), Cursor, GitHub Copilot, Google Antigravity, OpenCode or
+ * Hermes Agent (all ACP), or Langdock: the models of a Langdock workspace through its API, Claude models on Claude Code,
+ * the others on OpenCode (runtimeOf).
+ */
+export type Engine = 'claude' | 'codex' | 'cursor' | 'copilot' | 'antigravity' | 'opencode' | 'hermes' | 'langdock';
 
 /** Engines besides Claude, in display order. */
-export const OTHER_ENGINES = ['codex', 'cursor', 'copilot', 'antigravity', 'opencode', 'hermes'] as const;
+export const OTHER_ENGINES = ['codex', 'cursor', 'copilot', 'antigravity', 'opencode', 'hermes', 'langdock'] as const;
 
-export const ENGINE_NAMES: Record<Engine, string> = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor', copilot: 'Copilot', antigravity: 'Antigravity', opencode: 'OpenCode', hermes: 'Hermes' };
+export const ENGINE_NAMES: Record<Engine, string> = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor', copilot: 'Copilot', antigravity: 'Antigravity', opencode: 'OpenCode', hermes: 'Hermes', langdock: 'Langdock' };
 
 /** A git host the bots of a machine push to, without credentials there (setup_status). */
 export interface PushGap {
@@ -83,6 +87,19 @@ export function engineOf(model: string | undefined): Engine {
 export function engineModelId(model: string | undefined): string | undefined {
     const engine = engineOf(model);
     return engine !== 'claude' && model?.startsWith(`${engine}:`) ? model.slice(engine.length + 1) : undefined;
+}
+
+/** A Langdock model that runs on Claude Code (Anthropic's Messages API); the others run on OpenCode. */
+export function langdockOnClaude(model: string | undefined): boolean {
+    return engineOf(model) === 'langdock' && /^(anthropic\/)?claude/i.test(engineModelId(model) ?? '');
+}
+
+/**
+ * The runtime a model runs on: its engine, except a Langdock model of Anthropic's, which runs on Claude Code (with
+ * Langdock's address and key). Sessions of one runtime continue each other; a change of runtime starts a new one.
+ */
+export function runtimeOf(model: string | undefined): Engine {
+    return langdockOnClaude(model) ? 'claude' : engineOf(model);
 }
 
 /** Model id for Codex ('codex:gpt-x' → 'gpt-x'); undefined = Codex default. */
@@ -148,8 +165,22 @@ export interface Bot {
      * missing = found by itself (a dev server of the folder, a built site; bot-website.ts).
      */
     website?: string;
+    /**
+     * Which browser tools it gets (plan 2026-12-10-token-management.md, B2): 'playwright' only Playwright, 'none' none
+     * (and no paragraph about them in its prompt); missing = what the machine has set up. Their tool descriptions
+     * weigh on every turn; its browser in the app stays either way.
+     */
+    browserTools?: BotBrowserTools;
     /** Session id of the CLI on this machine (not synced; sessions are per machine). */
     sessionId?: string;
+    /** The order of its further chats in the tabs (tab_order), by conversation id; missing = the order they were made in. Shared by every device. */
+    tabOrder?: string[];
+    /** The main chat is in plan mode (plan_mode): the bot only reads and plans; its plan comes as a card to confirm. Claude only. */
+    plan?: boolean;
+    /** The main chat's thinking effort (chat_effort); missing = the engine's own. Claude and Codex. */
+    effort?: EffortLevel;
+    /** The main chat is in thrifty mode (thrifty_mode): rules that spare tokens, and low effort unless one is chosen. Every engine. */
+    thrifty?: boolean;
     /** Further conversations besides the main chat, each with its own session. */
     conversations?: Conversation[];
     /**
@@ -318,6 +349,12 @@ export interface Conversation {
     title: string;
     /** Model of this conversation; missing = the bot's. */
     model?: ModelChoice;
+    /** In plan mode (plan_mode), like Bot.plan for the main chat; each chat has its own. */
+    plan?: boolean;
+    /** Thinking effort (chat_effort), like Bot.effort for the main chat. */
+    effort?: EffortLevel;
+    /** Thrifty mode (thrifty_mode), like Bot.thrifty for the main chat. */
+    thrifty?: boolean;
     /** Archived since: hidden from the overview; history and session stay for restoring. */
     archived?: string;
     /** The bot's voice conversation (talk_start): one per bot, on TALK_MODEL, every dialog starts with fresh context. */
@@ -348,7 +385,10 @@ export interface BotPlace {
     repoPath?: string;
 }
 
-export type BotInput = Omit<Bot, 'sessionId' | 'createdAt' | 'updatedAt' | 'conversations' | 'canMessage' | 'allowedTools' | 'contact' | 'place' | 'managed'> & { canMessage?: string[] | null; allowedTools?: string[]; /** '' = none */ contact?: string | null };
+export const BOT_BROWSER_TOOLS = ['playwright', 'none'] as const;
+export type BotBrowserTools = (typeof BOT_BROWSER_TOOLS)[number];
+
+export type BotInput = Omit<Bot, 'sessionId' | 'createdAt' | 'updatedAt' | 'conversations' | 'canMessage' | 'allowedTools' | 'contact' | 'place' | 'managed' | 'browserTools'> & { canMessage?: string[] | null; allowedTools?: string[]; /** '' = none */ contact?: string | null; /** '' = what the machine has */ browserTools?: BotBrowserTools | '' };
 
 /** Bot id for a chatId (main chat or conversation). */
 export function botIdOf(chatId: string): string {
@@ -667,6 +707,11 @@ export interface SharedSettings {
     gitHookUrl?: string;
     /** Tick a task of the tasks.md off when the chat working on it ends without anything open for the user (default true). */
     tasksAutoTick?: boolean;
+    /**
+     * A job of one bot for another that is busy waits in that bot's main chat and runs there with what it knows, instead
+     * of starting in a new conversation of its own without it (wish of a user, 2026-12-10); default false.
+     */
+    jobQueue?: boolean;
     /** What Apple and Google see of an app notification (default 'title'). */
     pushPreview?: PushPreview;
     /** Voice for reading aloud (default 'auto'). */
@@ -686,8 +731,13 @@ export interface SharedSettings {
      * (Mission.supervisor). Missing = a backend before it: the lead known elsewhere stays (mergeSettings, receiveSettings).
      */
     lead?: string;
-    /** Commands saved in the terminal of the column next to the chat, for every bot (at most TERMINAL_COMMANDS_MAX). */
+    /**
+     * Commands saved in the terminal before they were kept per bot (2026-12-10): the starting list of a bot without a
+     * list of its own in terminalCommandsByBot (at most TERMINAL_COMMANDS_MAX).
+     */
     terminalCommands?: string[];
+    /** Commands saved in the terminal of the column next to the chat, per bot id (wish of the user, 2026-12-10). */
+    terminalCommandsByBot?: Record<string, string[]>;
     /** The machines in the order the user dragged them into (settings), for every list of machines; the ones missing
         follow by name (at most MACHINE_ORDER_MAX). */
     machineOrder?: string[];
@@ -697,10 +747,12 @@ export interface SharedSettings {
 }
 
 /** What a browser may change of the shared settings. */
-export type SharedSettingsInput = Partial<Pick<SharedSettings, 'language' | 'avatarModel' | 'voiceLanguage' | 'speechTerms' | 'gitAutoPull' | 'tasksAutoTick' | 'pushPreview' | 'readAloud' | 'talkMode' | 'botApproval' | 'explain' | 'catalog' | 'registrationProfile' | 'terminalCommands' | 'machineOrder' | 'lead'>>;
+export type SharedSettingsInput = Partial<Pick<SharedSettings, 'language' | 'avatarModel' | 'voiceLanguage' | 'speechTerms' | 'gitAutoPull' | 'tasksAutoTick' | 'jobQueue' | 'pushPreview' | 'readAloud' | 'talkMode' | 'botApproval' | 'explain' | 'catalog' | 'registrationProfile' | 'terminalCommands' | 'terminalCommandsByBot' | 'machineOrder' | 'lead'>>;
 
 /** How many commands the terminal keeps, and the longest one (also of "terminal_run"). */
 export const TERMINAL_COMMANDS_MAX = 50;
+/** How many bots keep saved commands of their own. */
+export const TERMINAL_BOTS_MAX = 500;
 export const TERMINAL_COMMAND_MAX = 2000;
 /** How many machines the order keeps, and the longest name. */
 export const MACHINE_ORDER_MAX = 100;
@@ -731,10 +783,11 @@ export const CLAUDE_FALLBACK = ['limit', 'warning'] as const;
 export type ClaudeFallback = (typeof CLAUDE_FALLBACK)[number];
 /**
  * Engines besides Claude that can run on a key instead of the subscription (Codex: an OpenAI API key, Cursor: a Cursor
- * API key, Copilot: a GitHub token with Copilot access, Antigravity: a Gemini API key). OpenCode and Hermes are not among
- * them: they never take keys from OpenFolk, their providers come from their own setup (acp.ts).
+ * API key, Copilot: a GitHub token with Copilot access, Antigravity: a Gemini API key). Langdock runs on its key only
+ * (mode 'apikey'). OpenCode and Hermes are not among them: they never take keys from OpenFolk, their providers come from
+ * their own setup (acp.ts).
  */
-export const KEY_ENGINES = ['codex', 'cursor', 'copilot', 'antigravity'] as const;
+export const KEY_ENGINES = ['codex', 'cursor', 'copilot', 'antigravity', 'langdock'] as const;
 export type KeyEngine = (typeof KEY_ENGINES)[number];
 
 /** Settings of one machine, kept by its backend and not synced; changed by the main account only. */
@@ -958,6 +1011,11 @@ export interface HistoryEntry {
     explain?: 'before' | 'after';
     /** event: "context cleared"; while it is the chat's last entry the app offers to undo it (restart_undo). */
     undo?: 'restart';
+    /**
+     * event: the turn ended at the subscription's limit and the chat goes on by itself after its reset; while it is the
+     * chat's last entry the app offers "Do not continue" (limit_resume_cancel).
+     */
+    resume?: 'limit';
 }
 
 /** Tokens and cost of a turn as the engine reports them; a field it does not report stays missing (never estimated). */
@@ -981,9 +1039,85 @@ export interface ModelTurns {
 /** A turn with less output than this, without tools and error, is "light": a smaller model would likely do. */
 export const LIGHT_OUTPUT_TOKENS = 800;
 
+/**
+ * What started a turn: the user ('user', also the setup prompts in their name), a routine, a job of another bot
+ * ('job', also a group's forward), a mission's cycle, or the chat going on by itself after the subscription's limit.
+ */
+export const USAGE_SOURCES = ['user', 'routine', 'job', 'mission', 'resume'] as const;
+export type UsageSource = (typeof USAGE_SOURCES)[number];
+
+/** Tokens and cost of some turns, and how many. */
+export type UsageSum = TurnUsage & { turns: number };
+
+/** One of the costliest turns of a bot in the month (local/src/usage.ts keeps USAGE_TOP of them). */
+export interface UsageTop {
+    ts: string;
+    chatId: string;
+    /** The answer's history entry; missing when the turn left none (an error without text). */
+    entryId?: string;
+    source: UsageSource;
+    model?: string;
+    usage: TurnUsage;
+    /** Number of tool calls. */
+    tools: number;
+}
+
+/** Chats per bot and month kept apart; the smaller ones beyond add up under '*'. */
+export const USAGE_CHATS = 50;
+/** Costliest turns kept per bot and month. */
+export const USAGE_TOP = 10;
+
+/** One bot's month on one machine. The breakdowns are missing on backends before them (2026-12-10). */
+export type BotUsageMonth = UsageSum & {
+    models?: Record<string, ModelTurns>;
+    /** By what started the turns. */
+    by?: Partial<Record<UsageSource, UsageSum>>;
+    /** By day of the month ('01'…'31', UTC like the month). */
+    days?: Record<string, UsageSum>;
+    /** By chat (at most USAGE_CHATS, the rest under '*'). */
+    chats?: Record<string, UsageSum>;
+    /** By routine id. */
+    routines?: Record<string, UsageSum>;
+    /** The costliest turns, costliest first. */
+    top?: UsageTop[];
+    /** Tool calls per MCP server (`mcp__<server>__…`): whether the browser tools are used at all. */
+    servers?: Record<string, number>;
+};
+
+/**
+ * The parts of a bot's system prompt OpenFolk knows the size of (local/src/base-load.ts): its own lines ('openfolk'),
+ * the house rules, the bot's working instructions, the knowledge index, the folder's CLAUDE.md files with their imports
+ * and .claude/rules ('instructions'), Claude Code's memory of the folder (MEMORY.md, Claude only).
+ */
+export const BASE_PARTS = ['openfolk', 'rules', 'tone', 'knowledge', 'instructions', 'memory'] as const;
+export type BasePart = (typeof BASE_PARTS)[number];
+
+/** One part of what a bot gets at a session's start, as text (bot_prompt; wish of the user, 2026-12-10). */
+export interface BasePreview {
+    part: BasePart;
+    text: string;
+}
+
+/**
+ * What a bot carries into every turn before it does anything (plan 2026-12-10-token-management.md, A2). `parts`: in
+ * characters, as the prompt stands now, never turned into tokens; `servers`: the MCP servers it gets, whose tool
+ * descriptions weigh too; `measured`: the context of the first request of its last fresh session (Claude, Codex),
+ * which holds that first message as well.
+ */
+export interface BaseLoad {
+    engine: Engine;
+    parts: Partial<Record<BasePart, number>>;
+    servers: string[];
+    measured?: { tokens: number; at: string; model: string };
+}
+
+/** Engines whose default model OpenFolk sets in their own settings (local/src/engine-default.ts). */
+export const DEFAULT_MODEL_ENGINES = ['claude', 'codex'] as const;
+export type DefaultModelEngine = (typeof DEFAULT_MODEL_ENGINES)[number];
+
 /** One month of one machine (local/src/usage.ts): per bot the sums and the turns counted. */
 export interface UsageMonth {
-    bots: Record<string, TurnUsage & { turns: number; models?: Record<string, ModelTurns> }>;
+    bots: Record<string, BotUsageMonth>;
 }
 
 export const HOSTING_PROVIDERS = ['hetzner', 'coolify', 'allinkl', 'github', 'forgejo', 'hetzner-dns', 'cloudflare', 'other'] as const;
@@ -1061,6 +1195,18 @@ export interface TaskItem {
 }
 
 /** A `## ` block of the tasks.md, in the order of the file; `done` for the block of finished ones. */
+/** A plan of the bot's folder (`.claude/plans/`, wish of the user 2026-12-10): listed under "Plans" in the tab "Tasks". */
+export interface PlanItem {
+    /** Path in the bot's folder, `.claude/plans/…` (a plan that is a folder: its main file). */
+    file: string;
+    /** Its first `# ` heading, else the name without the date. */
+    title: string;
+    /** `YYYY-MM-DD` from the start of its name. */
+    date?: string;
+    /** Marked "Status: done" / "Status: erledigt" near its top. */
+    done: boolean;
+}
+
 export interface TaskBlock {
     name: string;
     done: boolean;
@@ -1198,7 +1344,12 @@ export interface Approval {
     machine?: string;
     /** The card may offer "always for this bot" (a foreign MCP tool, Bot.allowedTools). */
     rememberable?: boolean;
+    /** A warning line on the card (policy.ts approvalRisk); absent for none, and from older backends. */
+    risk?: ApprovalRisk;
 }
+
+/** What an approval card warns about: cannot be undone, leaves this machine, changes sign-in or security. */
+export type ApprovalRisk = 'irreversible' | 'leaves' | 'security';
 
 export interface UsageWindow {
     /** Utilization 0..1 */
@@ -1240,6 +1391,11 @@ export interface Routine {
     /** The webhook's address, computed by the backend when it sends the list (the relay's public one); never stored. */
     hookUrl?: string;
     /**
+     * Started when an engine's subscription reaches its limit or when that limit is reset again (local/src/limits.ts),
+     * on the machine whose subscription it is; missing = not.
+     */
+    trigger?: RoutineTrigger;
+    /**
      * Model for this routine's runs only, of the bot's engine; missing = the bot's model. A model of another engine
      * (the bot changed engines since) is ignored, the run takes the bot's.
      */
@@ -1251,6 +1407,17 @@ export interface Routine {
     check?: string;
     /** "Do not suggest again" for the model the routine ran on (as Bot.modelHintOff). */
     modelHintOff?: string;
+    /**
+     * Each run starts an empty session of its own instead of the bot's main chat with its whole history (token
+     * management, 2026-12-10); the messages still show in the main chat. Missing = the main chat (routines from before
+     * it); new routines get it unless they say otherwise.
+     */
+    fresh?: boolean;
+    /**
+     * Came from the folder's routines.md as a new routine ('new') or with a new check ('check') and waits for the user's
+     * approval in the app (routine_approve); until then it runs neither by schedule, webhook, wake nor by hand.
+     */
+    pending?: 'new' | 'check';
     lastRun?: string;
     lastStatus?: 'ok' | 'error' | 'running' | 'skipped';
     /** The last runs, newest first (at most 20); travels with the routine to the other machines. */
@@ -1304,8 +1471,18 @@ export interface RoutineHookInput {
     renew?: boolean;
 }
 
-/** `check`: '' removes it, missing leaves it as it is. */
-export type RoutineInput = Omit<Routine, 'lastRun' | 'lastStatus' | 'runs' | 'nextRun' | 'updatedAt' | 'hook' | 'hookUrl'> & { hook?: RoutineHookInput | null };
+/** The engines whose subscription has limits OpenFolk learns of (5-hour and weekly windows). */
+export const LIMIT_ENGINES = ['claude', 'codex'] as const;
+export type LimitEngine = (typeof LIMIT_ENGINES)[number];
+
+/** A routine's trigger: the limit of `engine`'s subscription reached ('limit') or reset again ('reset'). */
+export interface RoutineTrigger {
+    event: 'limit' | 'reset';
+    engine: LimitEngine;
+}
+
+/** `check`: '' removes it, missing leaves it as it is; `trigger` the same with null. */
+export type RoutineInput = Omit<Routine, 'lastRun' | 'lastStatus' | 'runs' | 'nextRun' | 'updatedAt' | 'hook' | 'hookUrl' | 'trigger' | 'pending'> & { hook?: RoutineHookInput | null; trigger?: RoutineTrigger | null };
 
 /** A routine's webhook as the backends report it to the relay: the token only as its hash, no prompt. */
 export interface HookEntry {
@@ -1411,8 +1588,31 @@ export interface KnowledgeSection {
 export const RULES_BLOCKS = ['security', 'privacy', 'outside', 'ai'] as const;
 export type RulesBlock = typeof RULES_BLOCKS[number];
 
+/** A skill of the bot's page; `from` is the folder above or the plugin, `engine` the one whose user folder holds it. */
+export interface SkillEntry {
+    name: string;
+    description: string;
+    source: 'folder' | 'parent' | 'user' | 'plugin';
+    from?: string;
+    engine?: Engine;
+    /** The skill's own folder name in its skills folder, which skill_delete names; a plugin's skills have none (not deletable). */
+    key?: string;
+    /** 'command': a slash command of Claude Code (.claude/commands, key = its file below that folder); missing: a skill. */
+    kind?: 'command';
+    /** What a new chat gets to run it (files.ts runText): "/name" for Claude, a sentence for other engines. */
+    run?: string;
+}
+
 export interface BotInfo {
     skills: string[];
+    /**
+     * The skills one per row with where each comes from (files.ts skillsOf; wish of the user, 2026-12-10): the bot's
+     * folder, a folder above it (Claude Code reads them up to the repository's root), the engine's user folder or a
+     * plugin. Missing before 2026-12-10, then `skills` alone.
+     */
+    skillList?: SkillEntry[];
+    /** The connectors (MCP servers) its Claude sessions get, by name (files.ts connectorsFor); missing before 2026-12-10. */
+    connectors?: string[];
     claudeMd: string;
     /**
      * The user's RULES.md files that hold for the bot's folder, the outermost first, as they stand in its prompt
@@ -1497,7 +1697,26 @@ export interface ModelInfo {
     value: string;
     resolvedModel: string;
     displayName: string;
+    /** The thinking efforts the model takes (Claude, Codex); missing = none to choose. */
+    efforts?: EffortLevel[];
+    /**
+     * The effort it really runs at when a chat chooses none: the engine's settings (Claude's settings.json, Codex's
+     * config.toml), else the model's own as the engine reported it; missing = not known yet.
+     */
+    effort?: EffortLevel;
+    /**
+     * The level it runs at without any setting, the model's own (Claude: as a turn reported it; Codex: its list's
+     * default); for the setup's "As Claude Code (medium)". Missing = not known yet.
+     */
+    effortOwn?: EffortLevel;
 }
+
+/**
+ * Thinking effort of a chat (token management, 2026-12-10): Claude takes low … max, Codex none … xhigh; each model names
+ * those it takes (ModelInfo.efforts).
+ */
+export const EFFORT_LEVELS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
+export type EffortLevel = (typeof EFFORT_LEVELS)[number];
 
 /** Display name of the model that really runs behind a setting ('default' → e.g. "Opus"), without its version. */
 export function modelDisplayName(model: string, list: ModelInfo[]): string {
@@ -1704,6 +1923,16 @@ export type ClientFrame =
     | { type: 'conversation_rename'; chatId: string; title: string }
     /** Switch model, context stays: in the main chat the bot's, in a conversation only there. */
     | { type: 'model'; chatId: string; model: ModelChoice }
+    /** The order of a bot's further chats in its tabs (dragged on one device, the same on every other). */
+    | { type: 'tab_order'; botId: string; ids: string[] }
+    /** Plan mode of a bot's chat on or off (Claude only): the bot reads and plans, its plan comes as a card to confirm. */
+    | { type: 'plan_mode'; chatId: string; on: boolean }
+    /** Thrifty mode of a bot's chat on or off (token management, plan C1). */
+    | { type: 'thrifty_mode'; chatId: string; on: boolean }
+    /** A new session with a handover: the bot writes a note for itself, the session ends, the next job starts with it. */
+    | { type: 'handover'; chatId: string }
+    /** Thinking effort of a bot's chat; '' = the engine's own again. */
+    | { type: 'chat_effort'; chatId: string; effort: EffortLevel | '' }
     | { type: 'conversation_delete'; chatId: string }
     | { type: 'conversation_archive'; chatId: string; on: boolean }
     /**
@@ -1792,8 +2021,12 @@ export type ClientFrame =
     | { type: 'routine_save'; routine: RoutineInput }
     | { type: 'routine_delete'; id: string }
     | { type: 'routine_run'; id: string }
+    | { type: 'routine_approve'; id: string }
+    | { type: 'limit_resume_cancel'; chatId: string }
     /** "Do not suggest again" a smaller model for the bot (or its routine) on `model`; answer "bots" or "routines". */
     | { type: 'model_hint_off'; botId: string; routineId?: string; model: string }
+    /** The browser tools a bot gets (Bot.browserTools; '' = what the machine has), from the usage's hint; answer "bots". */
+    | { type: 'bot_browser_tools'; botId: string; tools: BotBrowserTools | '' }
     | { type: 'bot_info'; botId: string }
     /** Create or change a fact; `oldName` when renaming. Answer: new "bot_info" to all browsers. */
     | { type: 'knowledge_save'; botId: string; location: KnowledgeLocation; fact: Omit<KnowledgeFact, 'updatedAt'>; oldName?: string }
@@ -1803,7 +2036,8 @@ export type ClientFrame =
      */
     | { type: 'rules_create'; botId: string; folder: string; blocks: RulesBlock[] }
     | { type: 'knowledge_delete'; botId: string; location: KnowledgeLocation; name: string }
-    | { type: 'file_get'; path: string }
+    /** `parts`: the app takes a large file in pieces ("file_part", then "file" with the last one) and shows its progress. */
+    | { type: 'file_get'; path: string; parts?: boolean }
     /**
      * The folder tree of a bot (files.js): `path` is relative to the bot's folder with '/', '' is the root. The backend
      * keeps every path inside the folder and hides `.git`, `node_modules` and secret files. Answer "files_listed";
@@ -1819,6 +2053,10 @@ export type ClientFrame =
     /** Rename within the same folder; `name` is the new name. */
     | { type: 'file_rename'; botId: string; path: string; name: string }
     | { type: 'file_delete'; botId: string; path: string }
+    /** What the bot gets at the start of a session, as text: the answer is bot_prompt with its parts. */
+    | { type: 'bot_prompt'; botId: string }
+    /** Deletes one skill of the bot's list (its folder in .claude/skills), admins only (wish of the user, 2026-12-10). */
+    | { type: 'skill_delete'; botId: string; source: 'folder' | 'parent' | 'user'; from?: string; key: string; kind?: 'skill' | 'command' }
     /** `path`: the folder the files go into; a name that exists is refused unless `overwrite`. */
     | { type: 'file_upload'; botId: string; path: string; files: UploadInput[]; overwrite?: boolean }
     /** Part of a message to read aloud with the cloud voice of the shared settings; answer "speech" with the same `id`. */
@@ -1890,6 +2128,10 @@ export type ClientFrame =
      * Change the settings of the machine (`machine`), only the fields given; `anthropicKey`, `gitPushToken`, `engineKeys`:
      * a new secret, '' removes it. Answer: "machine_settings" to all browsers, an error only to the asking one.
      */
+    /** The default model of an engine on this machine, written into its own settings ('' = its built-in one); admins only; answer "machine_settings". */
+    | { type: 'engine_default_model'; engine: DefaultModelEngine; model: string }
+    /** The default thinking effort written into the engine's settings ('' removes it: the model's own). Admins only. */
+    | { type: 'engine_default_effort'; engine: DefaultModelEngine; effort: EffortLevel | '' }
     | { type: 'machine_settings_save'; settings: Partial<MachineSettings>; anthropicKey?: string; gitPushToken?: string; engineKeys?: Partial<Record<KeyEngine, string>> }
     /** Set up voice messages on the machine (`machine`): Python environment and packages; progress in "machine_settings". */
     | { type: 'voice_setup' }
@@ -1935,6 +2177,8 @@ export type ClientFrame =
     | { type: 'task_detail'; botId: string; key: string }
     /** The tasks-done.md beside the tasks.md (the ticked tasks older than 14 days), for the search; answer "tasks_archive". */
     | { type: 'tasks_archive_get'; botId: string }
+    /** Marks a plan of the bot's folder done or open again (a "Status:" line near its top); answer "tasks". */
+    | { type: 'plan_done'; botId: string; file: string; done: boolean }
     /** A change for the bot to write into its tasks.md; answer "tasks" to every browser, with the change pending. */
     | { type: 'task_change'; botId: string; change: TaskChange }
     /** Tick a task of the tasks.md off (into the block of done ones) or on again, written by the backend itself; answer "tasks" to every browser. */
@@ -2183,6 +2427,11 @@ export type AgentFrame =
         context?: Record<string, number>;
         /** The model's context window per session key, where the engine reported it; missing from backends before it */
         contextMax?: Record<string, number>;
+        /**
+         * Per bot of this machine whose folder's Claude settings name a model of their own: what its 'default' resolves
+         * to there, instead of the machine's (local/src/engine-default.ts); missing from backends before it
+         */
+        defaultModels?: Record<string, string>;
         /** Waiting jobs per session key and chat, on this machine */
         queues?: Record<string, Record<string, number>>;
         /** Running background tasks per session key */
@@ -2296,6 +2545,7 @@ export type AgentFrame =
     | { type: 'usage_refresh_failed'; message: string }
     | { type: 'routines'; routines: Routine[] }
     | { type: 'bot_info'; botId: string; info: BotInfo }
+    | { type: 'bot_prompt'; botId: string; engine: Engine; parts: BasePreview[] }
     | { type: 'bot_suggestion'; what: SuggestionRequest['what']; result?: SuggestionResult; error?: string }
     /**
      * `asked`: the folder as sent; `folder`: as this machine stores it; `remote`: its repository's origin; `push`
@@ -2338,7 +2588,13 @@ export type AgentFrame =
     /** The copy of "bot_duplicate": `id` is the new bot. */
     | { type: 'bot_duplicated'; botId: string; id: string }
     | { type: 'bot_moved'; botId: string; ok: boolean; dryRun?: boolean; folder?: string; action?: MoveAction; message?: string; refused?: FolderRefusal }
-    | { type: 'file'; path: string; name: string; mime: string; data: string }
+    /**
+     * A file the app asked for. In pieces (file_get with `parts`): "file_part" frames first, each a slice of the Base64
+     * text cut at a multiple of 4 so the slices simply join, `size` the length of the whole text; then "file" with the
+     * last slice and `parts: true`.
+     */
+    | { type: 'file'; path: string; name: string; mime: string; data: string; parts?: boolean }
+    | { type: 'file_part'; path: string; name: string; size: number; data: string }
     /** One level of a bot's folder; `truncated`: how many entries beyond the first 500 were left out. */
     | { type: 'files_listed'; botId: string; path: string; entries: FileEntry[]; truncated?: number }
     /** The hits of "files_find", shallow ones first; `truncated`: the search stopped at its limit, there may be more. */
@@ -2381,8 +2637,11 @@ export type AgentFrame =
      * only travels encrypted.
      */
     | { type: 'setup_link'; account: string; url?: string; expiresAt?: string }
-    /** This machine's usage of a month (usage.ts); the app adds the machines' answers. */
-    | { type: 'usage_summary'; month: string; usage: UsageMonth }
+    /**
+     * This machine's usage of a month (usage.ts); the app adds the machines' answers. `base`: the base load of the bots
+     * that run here (base-load.ts), missing from backends before it.
+     */
+    | { type: 'usage_summary'; month: string; usage: UsageMonth; base?: Record<string, BaseLoad> }
     /** The hosting targets, their orders and running costs (admins only; others get empty lists). `created`: the id a hosting_save of this browser made. */
     | { type: 'hosting'; targets: HostingTarget[]; orders: HostingOrder[]; costs: Record<string, { eur: number; unknown: number; count: number }>; created?: string }
     /** The account's points "for you to do" (open ones and those answered in the last week), on connect and after every change. */
@@ -2395,7 +2654,9 @@ export type AgentFrame =
         /** Tasks being implemented: key -> the conversation of that job. Missing from the first version. */
         work?: Record<string, string>;
         /** Keys of `work` whose conversation only evaluates the task so far ("Evaluate"). */
-        evaluating?: string[] }
+        evaluating?: string[];
+        /** The plans of the bot's folder, newest first; missing where the bot runs on another machine or has none. */
+        plans?: PlanItem[] }
     /** The conversation a task_work of this browser started (or the one that had it already). */
     | { type: 'task_work'; botId: string; key: string; chatId: string }
     | { type: 'task_detail'; botId: string; key: string; text: string }
@@ -2429,6 +2690,16 @@ export type AgentFrame =
         browserAutomation?: BrowserAutomationSetup;
         /** Missing from backends before keys for the other engines. */
         engineKeys?: Partial<Record<KeyEngine, boolean>>;
+        /**
+         * The default model the engines' own settings name on this machine (Claude's settings.json, Codex's config.toml);
+         * missing = their built-in one. Missing from backends before it (2026-12-10).
+         */
+        engineDefaults?: Partial<Record<DefaultModelEngine, string>>;
+        /**
+         * The default thinking effort the engines' settings name here (Claude's settings.json `effortLevel`, Codex's
+         * config.toml `model_reasoning_effort`); missing = the model's own. Missing from backends before it (2026-12-10).
+         */
+        engineEfforts?: Partial<Record<DefaultModelEngine, EffortLevel>>;
         /** The allowed folders (ALLOWED_ROOTS); the first is the folder for bots while botFolder is ''. Missing from older backends. */
         roots?: string[];
         /** Claude with 'both' only. */
@@ -2599,6 +2870,10 @@ export interface TurnSpec {
     later?: boolean;
     /** Model for this turn only (a routine's own), of the session's engine; another engine's is ignored. */
     model?: string;
+    /** The chat goes on by itself after the subscription's limit (limits.ts); counted apart in the usage. */
+    resume?: boolean;
+    /** A routine with `fresh`: runs in an empty session of its own, its messages go into `chatId` (the main chat). */
+    fresh?: boolean;
 }
 
 export interface TurnResultData {
@@ -2838,6 +3113,10 @@ export interface Mission {
     spent: MissionSpent;
     /** Cron (5 fields, local time of the machine) for scheduled cycles; '' = only on events */
     cadence: string;
+    /** From the mission's machine only, never stored: its time zone (IANA), in which the cadence runs */
+    timeZone?: string;
+    /** From the mission's machine only, never stored: the next scheduled cycle while the mission runs (ISO) */
+    nextCycle?: string;
     /** The project's limits as key and value; only the user changes them */
     guardrails: Record<string, string | number | boolean>;
     /**

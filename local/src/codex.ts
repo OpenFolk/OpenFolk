@@ -12,8 +12,9 @@ import type { PermissionResult, PermissionUpdate } from '@anthropic-ai/claude-ag
 import type { StdioMcp } from './browser-automation.ts';
 import { claudeConfigDir, engineEnv, engineKeyFor } from './engine-home.ts';
 import { t } from './i18n.ts';
+import { codexConfigEffort, codexConfigModel, codexEfforts, withCodexDefault } from './engine-default.ts';
 import { dataPath } from './store.ts';
-import type { ModelInfo, ToolCall } from '../../shared/protocol.ts';
+import type { EffortLevel, ModelInfo, ToolCall } from '../../shared/protocol.ts';
 import { RpcProcess, type Params } from './rpc.ts';
 import { toolSummary } from './session.ts';
 
@@ -62,6 +63,11 @@ export function codexEnv(base: NodeJS.ProcessEnv = process.env, keyHome = true):
     return env;
 }
 
+/** The CODEX_HOME the sessions use now (the key's own folder with a key, else the account's or ~/.codex). */
+export function codexHome(): string {
+    return codexEnv().CODEX_HOME || path.join(os.homedir(), '.codex');
+}
+
 /**
  * Tool servers for Codex as `-c` overrides of its config.toml (mcp_servers.<name>): the values are TOML, and a JSON
  * string or array of strings is valid TOML too.
@@ -95,7 +101,7 @@ export class CodexConnection extends RpcProcess {
 
     async start(): Promise<void> {
         const r = await this.call<{ userAgent: string }>('initialize', {
-            clientInfo: { name: 'openfolk', title: 'OpenFolk', version: '1.2.0' },
+            clientInfo: { name: 'openfolk', title: 'OpenFolk', version: '1.3.0' },
             // dynamic tools (thread/start.dynamicTools) are still experimental
             capabilities: { experimentalApi: true },
         });
@@ -114,12 +120,28 @@ export async function codexModels(): Promise<ModelInfo[]> {
         await v.start();
         const account = await v.call<{ account: { type: string } | null }>('account/read', { refreshToken: false });
         if (account.account?.type !== v.account) return [];
-        const r = await v.call<{ data: { id: string; displayName: string; hidden: boolean; isDefault: boolean }[] }>('model/list', {});
+        const r = await v.call<{ data: { id: string; displayName: string; hidden: boolean; isDefault: boolean; supportedReasoningEfforts?: unknown; defaultReasoningEffort?: unknown }[] }>('model/list', {});
         const visible = r.data.filter((m) => !m.hidden);
         const fallback = visible.find((m) => m.isDefault) ?? visible[0];
-        const list: ModelInfo[] = visible.map((m) => ({ value: `codex:${m.id}`, resolvedModel: `codex:${m.id}`, displayName: `${m.displayName} (Codex)` }));
+        // the efforts each model takes; without one of the chat it runs at config.toml's, else at the model's default
+        const configured = codexConfigEffort(codexHome());
+        const efforts = (m: (typeof visible)[number]): Pick<ModelInfo, 'efforts' | 'effort'> => {
+            const list = codexEfforts(m.supportedReasoningEfforts);
+            if (!list.length) return {};
+            const own = codexEfforts([m.defaultReasoningEffort])[0];
+            const effort = configured && list.includes(configured) ? configured : own;
+            return { efforts: list, ...(effort ? { effort } : {}), ...(own ? { effortOwn: own } : {}) };
+        };
+        const list: ModelInfo[] = visible.map((m) => ({ value: `codex:${m.id}`, resolvedModel: `codex:${m.id}`, displayName: `${m.displayName} (Codex)`, ...efforts(m) }));
         if (fallback) list.unshift({ value: 'codex', resolvedModel: `codex:${fallback.id}`, displayName: 'Codex' });
-        return list;
+        // 'codex' as the sessions really start: the model of its config.toml, if it names one (engine-default.ts)
+        const out = withCodexDefault(list, codexConfigModel(codexHome()));
+        // 'codex' takes the efforts of the model it points at
+        return out.map((m) => {
+            if (m.value !== 'codex') return m;
+            const target = out.find((x) => x.value === m.resolvedModel);
+            return target?.efforts ? { ...m, efforts: target.efforts, ...(target.effort ? { effort: target.effort } : {}), ...(target.effortOwn ? { effortOwn: target.effortOwn } : {}) } : m;
+        });
     } finally {
         v.stop();
     }
@@ -306,6 +328,8 @@ export interface EngineStart {
     folder: string;
     /** Model id without the engine prefix; undefined = its default */
     model?: string;
+    /** The chat's thinking effort (Codex: per job); undefined = the engine's own. The ACP engines take none. */
+    effort?: EffortLevel;
     /** Stored thread or session id to continue */
     threadId?: string;
     instructions: string;
@@ -377,6 +401,8 @@ export class CodexRun {
                 threadId: this.thread,
                 input: codexInput(content),
                 model: s.model ?? null,
+                // Codex knows no 'max'; a level the model does not take the chat cannot choose (ModelInfo.efforts)
+                effort: s.effort && s.effort !== 'max' ? s.effort : null,
             });
             this.turnId = r.turn.id;
         } catch (e) {

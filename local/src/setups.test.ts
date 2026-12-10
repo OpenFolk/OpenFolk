@@ -13,6 +13,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-setups-'));
 const bots = path.join(dir, 'bots');
 fs.mkdirSync(bots);
 process.env.DATA_DIR = path.join(dir, 'data');
+process.env.ROUTINES_FILE ??= 'off';
 process.env.ALLOWED_ROOTS = bots;
 process.env.MACHINE_NAME = 'laptop';
 

@@ -19,8 +19,8 @@ export default async function ({ start, check }) {
     });
     const p = h.page;
     await h.push({ type: 'models', machine: 'desk', models: MODELS });
-    const chips = () => p.locator('[data-el=header-menu] .model-switch .chip').allTextContents();
-    const active = () => p.locator('[data-el=header-menu] .model-switch .chip.on').allTextContents();
+    const chips = () => p.locator('[data-el=header-menu] .model-switch .model-group .chip').allTextContents();
+    const active = () => p.locator('[data-el=header-menu] .model-switch .model-group .chip.on').allTextContents();
     // the model is switched at the composer's chip (the bot's page has no model since 2026-11-29)
     const page = async () => { if (await p.isHidden('.pane:not([hidden]) [data-el=header-menu]')) await p.click('.pane:not([hidden]) [data-el=chat-model]'); await h.wait(150); };
     const leave = async () => { if (await p.isVisible('.pane:not([hidden]) [data-el=header-menu]')) await p.click('.pane:not([hidden]) [data-el=chat-model]'); await h.wait(150); };
@@ -33,13 +33,13 @@ export default async function ({ start, check }) {
     await page();
     check('switch without "Default", families with version, strongest on the left in any order from the machine', (await chips()).join('|') === 'Fable 5.1|Opus 5.5|Sonnet 5.5|Haiku 4.5', await chips());
     check('Opus active because the default is Opus', (await active()).join() === 'Opus 5.5');
-    check('no version in a tooltip either', !(await p.getAttribute('[data-el=header-menu] .model-switch .chip.on', 'title')));
+    check('no version in a tooltip either', !(await p.getAttribute('[data-el=header-menu] .model-switch .model-group .chip.on', 'title')));
     await page();
-    await p.locator('[data-el=header-menu] .model-switch .chip', { hasText: 'Opus' }).click();
+    await p.locator('[data-el=header-menu] .model-switch .model-group .chip', { hasText: 'Opus' }).click();
     await h.wait(100);
     check('a tap on the running model sends nothing', switches().length === 0);
     await page();
-    await p.locator('[data-el=header-menu] .model-switch .chip', { hasText: 'Fable' }).click();
+    await p.locator('[data-el=header-menu] .model-switch .model-group .chip', { hasText: 'Fable' }).click();
     await h.wait(150);
     const f = switches()[0];
     check('switch to the bot\'s machine', f && f.chatId === 'skool' && f.model === 'fable' && f.machine === 'desk', f);
@@ -56,7 +56,7 @@ export default async function ({ start, check }) {
     check('the conversation inherits the bot\'s model', (await badge()) === 'Fable / Fable 5.1', await badge());
     await page();
     await page();
-    await p.locator('[data-el=header-menu] .model-switch .chip', { hasText: 'Haiku' }).click();
+    await p.locator('[data-el=header-menu] .model-switch .model-group .chip', { hasText: 'Haiku' }).click();
     await h.wait(150);
     await leave();
     const u = switches().pop();

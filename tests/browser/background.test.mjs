@@ -23,6 +23,23 @@ export default async function ({ start, check }) {
     check('chat header shows the task', (await p.locator('[data-el=chat-sub]').textContent()) === 'Still running: Cloud agent sets up deploy');
     const line = () => p.evaluate(() => { const a = document.querySelector('[data-el=working]'); return a.hidden ? '' : document.querySelector('[data-el=working-text]').textContent + (document.querySelector('[data-el=btn-stop]').hidden ? '' : ' [Stop]'); });
     check('status line calm, without the stop of a running job', (await line()) === 'Still running: Cloud agent sets up deploy', await line());
+    // a long task, shortened (wish of the user, 2026-12-10): the whole of it as tooltip in list and line, a tap on the
+    // line shows it there, a second tap short again
+    const long = 'Wait a good 35 minutes until Skool sends the report, then summarize it';
+    await h.push({ type: 'background', machine: 'desk', botId: 'empty', tasks: [{ id: 't9', description: long }] });
+    await h.wait(150);
+    const text = () => p.textContent('[data-el=working-text]');
+    check('a long task: shortened in the line, whole in its tooltip', (await text()).endsWith('…') && (await p.getAttribute('[data-el=working-text]', 'title')) === long, await text());
+    check('… and in the tooltip of the list\'s preview', (await p.locator('#chat-list li', { hasText: 'Landing Lena' }).locator('.last').first().getAttribute('title')) === long);
+    await p.click('[data-el=working-text]');
+    await h.wait(100);
+    check('a tap shows the whole task in the line', (await text()) === `Still running: ${long}`, await text());
+    await p.click('[data-el=working-text]');
+    await h.wait(100);
+    check('a second tap: short again', (await text()).endsWith('…'), await text());
+    await h.push({ type: 'background', machine: 'desk', botId: 'empty', tasks: task });
+    await h.wait(150);
+    check('a short task cannot be tapped open', !(await p.evaluate(() => document.querySelector('[data-el=working-text]').classList.contains('expandable'))));
     // the foreground takes precedence
     await h.push({ type: 'state', machine: 'desk', botId: 'empty', state: 'thinking', chatId: 'empty', activity: 'Bash: git status' });
     await h.wait(150);

@@ -10,7 +10,7 @@ import { cleanTerms, DEFAULT_SPEECH_TERMS } from './speech-terms.ts';
 import { setLanguageSource } from './i18n.ts';
 import { currentAccount, readJson, writeJson } from './store.ts';
 import { cleanCommands } from './terminal.ts';
-import { MACHINE_NAME_MAX, MACHINE_ORDER_MAX, REGISTRATION_FIELDS, TERMINAL_COMMAND_MAX, TERMINAL_COMMANDS_MAX,
+import { MACHINE_NAME_MAX, MACHINE_ORDER_MAX, REGISTRATION_FIELDS, TERMINAL_BOTS_MAX, TERMINAL_COMMAND_MAX, TERMINAL_COMMANDS_MAX,
     APPROVALS, AVATAR_MODELS, LANGUAGES, PUSH_PREVIEWS, READ_ALOUD_VOICES, SHARED_API_KEYS, TALK_MODES, type AvatarModel, type Language, type PushPreview, type ReadAloudVoice, type SharedApiKey,
     type ApprovalPolicy, type TalkMode,
     type SharedSettings, type SharedSettingsInput, type Snapshot,
@@ -35,6 +35,7 @@ function clean(s: Partial<SharedSettings>): SharedSettings {
     if (typeof s.gitAutoPull === 'boolean') r.gitAutoPull = s.gitAutoPull;
     if (typeof s.gitHook === 'string' && GIT_HOOK_TOKEN.test(s.gitHook)) r.gitHook = s.gitHook;
     if (typeof s.tasksAutoTick === 'boolean') r.tasksAutoTick = s.tasksAutoTick;
+    if (typeof s.jobQueue === 'boolean') r.jobQueue = s.jobQueue;
     if (oneOf(PUSH_PREVIEWS, s.pushPreview)) r.pushPreview = s.pushPreview;
     if (oneOf(READ_ALOUD_VOICES, s.readAloud)) r.readAloud = s.readAloud;
     if (oneOf(TALK_MODES, s.talkMode)) r.talkMode = s.talkMode;
@@ -50,9 +51,19 @@ function clean(s: Partial<SharedSettings>): SharedSettings {
         if (Object.keys(p).length) r.registrationProfile = p;
     }
     if (Array.isArray(s.terminalCommands)) r.terminalCommands = cleanCommands(s.terminalCommands, TERMINAL_COMMANDS_MAX, TERMINAL_COMMAND_MAX);
+    if (s.terminalCommandsByBot && typeof s.terminalCommandsByBot === 'object') r.terminalCommandsByBot = cleanCommandsByBot(s.terminalCommandsByBot);
     if (Array.isArray(s.machineOrder)) r.machineOrder = cleanMachineOrder(s.machineOrder);
     // '' (removed) is kept as such: a missing field means a backend before it, whose state must not take the lead away
     if (typeof s.lead === 'string') r.lead = s.lead.trim().slice(0, 200);
+    return r;
+}
+
+/** The saved commands per bot: an empty list stays (the bot removed the starting list), at most TERMINAL_BOTS_MAX bots. */
+function cleanCommandsByBot(map: object): Record<string, string[]> {
+    const r: Record<string, string[]> = {};
+    for (const [id, list] of Object.entries(map).slice(0, TERMINAL_BOTS_MAX)) {
+        if (id && id.length <= 200 && Array.isArray(list)) r[id] = cleanCommands(list, TERMINAL_COMMANDS_MAX, TERMINAL_COMMAND_MAX);
+    }
     return r;
 }
 
@@ -108,47 +119,6 @@ export function saveSettings(input: SharedSettingsInput): SharedSettings {
     return s;
 }
 
-/**
- * What a bot may change of the shared settings with set_settings: data it would otherwise have to ask the user to
- * type. Never API keys, approval levels or what decides what reaches other people (push preview, git fast-forward).
- */
-export const BOT_SETTINGS = ['registration_profile', 'speech_terms'] as const;
-
-/**
- * The settings_save input for set_settings and the fields it touches: registration fields merge into the current
- * profile ('' clears one), speech terms replace the list. A string = refused, nothing to save. Checked here and not
- * only by the tool's schema: the other engines hand the arguments over unparsed.
- */
-export function botSettingsInput(args: Record<string, unknown>): { input: SharedSettingsInput; fields: (typeof BOT_SETTINGS)[number][] } | string {
-    const unknown = Object.keys(args).filter((k) => args[k] !== undefined && !oneOf(BOT_SETTINGS, k));
-    if (unknown.length) return `${unknown.join(', ')} cannot be set by a bot; only ${BOT_SETTINGS.join(' and ')}. The user changes everything else in the settings.`;
-    const input: SharedSettingsInput = {};
-    const fields: (typeof BOT_SETTINGS)[number][] = [];
-    const profile = args.registration_profile;
-    if (profile !== undefined) {
-        if (!profile || typeof profile !== 'object' || Array.isArray(profile)) return 'registration_profile must be an object of fields.';
-        const given = profile as Record<string, unknown>;
-        const wrong = Object.keys(given).filter((k) => !oneOf(REGISTRATION_FIELDS, k) || typeof given[k] !== 'string');
-        if (wrong.length) return `Not a field of the registration profile, or not text: ${wrong.join(', ')}. Fields: ${REGISTRATION_FIELDS.join(', ')}.`;
-        const p: Record<string, string> = { ...loadSettings().registrationProfile };
-        for (const k of REGISTRATION_FIELDS) {
-            if (!(k in given)) continue;
-            const v = (given[k] as string).trim();
-            if (v) p[k] = v.slice(0, 500);
-            else delete p[k];
-        }
-        input.registrationProfile = p;
-        fields.push('registration_profile');
-    }
-    if (args.speech_terms !== undefined) {
-        if (!Array.isArray(args.speech_terms) || args.speech_terms.some((x) => typeof x !== 'string')) return 'speech_terms must be a list of words.';
-        input.speechTerms = cleanTerms(args.speech_terms).slice(0, 40);
-        fields.push('speech_terms');
-    }
-    if (!fields.length) return `Nothing to set: give ${BOT_SETTINGS.join(' or ')}.`;
-    return { input, fields };
-}
-
 /** Take over the settings of another machine if they are newer; true = changed. */
 export function mergeSettings(other: SharedSettings | undefined): boolean {
     if (!other || typeof other.updatedAt !== 'string' || !other.updatedAt || other.updatedAt <= loadSettings().updatedAt) return false;
@@ -177,6 +147,8 @@ export const promptSettings = (): string => `${loadSettings().language}${explain
 export const gitAutoPull = (): boolean => loadSettings().gitAutoPull ?? true;
 /** A task of the tasks.md is ticked off when the chat working on it ends with nothing open for the user (on by default). */
 export const tasksAutoTick = (): boolean => loadSettings().tasksAutoTick ?? true;
+/** A job for a busy bot waits in its main chat instead of a new conversation (SharedSettings.jobQueue). */
+export const jobQueue = (): boolean => loadSettings().jobQueue ?? false;
 export const pushPreview = (): PushPreview => loadSettings().pushPreview ?? 'title';
 export const readAloudVoice = (): ReadAloudVoice => loadSettings().readAloud ?? 'auto';
 

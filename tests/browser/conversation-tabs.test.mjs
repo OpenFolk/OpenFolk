@@ -88,7 +88,7 @@ export default async function ({ start, check }) {
     await h.wait(700);
     await h.cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await h.wait(200);
-    check('long press on the last tab: to the main chat, rename, close, close all (nothing to its right)', (await menuItems())?.join('|') === 'main|rename|close|close-all' && (await open()) === 'skool', [await menuItems(), await open()]);
+    check('long press on the last tab: read/unread, rename, close, close all (nothing to its right), delete', (await menuItems())?.join('|') === 'read|rename|close|close-all|delete' && (await open()) === 'skool', [await menuItems(), await open()]);
     // on the phone a small menu at the finger, no page with a head (wish of the user, 2026-12-04)
     const inline = await p.evaluate(() => { const m = document.getElementById('row-menu'); const r = m.getBoundingClientRect(); return { page: m.classList.contains('menu-page'), head: !!m.querySelector('.menu-head'), narrow: r.width < innerWidth - 20 }; });
     check('… as a small menu at the tab, not a page', !inline.page && !inline.head && inline.narrow, inline);
@@ -105,12 +105,12 @@ export default async function ({ start, check }) {
     check('… renamed: sent and shown on the tab', renamed?.chatId === 'skool~bb22' && renamed.title === 'Documentation' && (await tabs())?.some((x) => x.startsWith('Documentation')), [renamed, await tabs()]);
     await p.locator('.pane:not([hidden]) .conv-tab', { hasText: 'Main chat' }).click({ button: 'right' });
     await h.wait(150);
-    check('right click on the main chat: only closing the others', (await menuItems())?.join('|') === 'close-right|close-all', await menuItems());
+    check('right click on the main chat: read/unread and closing the others', (await menuItems())?.join('|') === 'read|close-right|close-all', await menuItems());
     await p.keyboard.press('Escape');
     await p.mouse.click(5, 5);
     await p.locator('.pane:not([hidden]) .conv-tab', { hasText: 'Release' }).click({ button: 'right' });
     await h.wait(150);
-    check('right click on the first conversation: all five entries', (await menuItems())?.join('|') === 'main|rename|close|close-right|close-all', await menuItems());
+    check('right click on the first conversation: all six entries', (await menuItems())?.join('|') === 'read|rename|close|close-right|close-all|delete', await menuItems());
     await p.keyboard.press('Escape');
     await p.mouse.click(5, 5);
     await h.wait(100);

@@ -6,8 +6,8 @@
    fold stay on this device. Narrower, the three stay what they were: a page on the phone, a panel on a tablet. */
 import { t } from './i18n.js';
 import { SIDE_KEY, closest, el, node, state, storage } from './core.js';
-import { NARROW_PX, activePane, canDockInfo, layoutPanes, onLayout, panes, setSidePinned } from './panes.js';
-import { bot, group, isConversation, isGroup, isPerson } from './e2e.js';
+import { NARROW_PX, activePane, canDockInfo, closeSettings, layoutPanes, onLayout, panes, setSidePinned } from './panes.js';
+import { bot, group, isGroup, isPerson } from './e2e.js';
 import { closeChanges, openBotChanges, openGroupEditor, openInfo } from './editors.js';
 import { closeFiles, filesOpenFor, openFiles } from './files.js';
 import { closeTodos, openTodos } from './todos.js';
@@ -15,22 +15,23 @@ import { closeExplain, explainOpenFor, hasExplain, openExplain } from './explain
 import { closeTerminal, openTerminal, terminalAllowed, terminalOpenFor } from './terminal.js';
 import { browserAllowed, browserOpenFor, closeBrowser, openBrowser } from './browser-view.js';
 import { chatsOpenFor, closeChats, openChats } from './chats.js';
-import { closeKnowledge, knowledgeOpenFor, openKnowledge } from './knowledge.js';
 import { closeDialog } from './menus.js';
 import { closeVaultSide, mayManageVault, openVaultSide, vaultSideOpenFor } from './vault.js';
 import { conversationsOf } from './connection.js';
+import { openSettingsInSide, settingsInSide } from './settings.js';
 import { isUnread } from './chat-features.js';
 
-/** @typedef {'chats' | 'info' | 'files' | 'vault' | 'todos' | 'knowledge' | 'changes' | 'terminal' | 'browser' | 'explain'} SideView */
+/** @typedef {'chats' | 'info' | 'files' | 'vault' | 'todos' | 'changes' | 'terminal' | 'browser' | 'explain' | 'setup'} SideView */
 
 /** @type {SideView[]} */
 /** In the order of the icons in the chat's head; the bot's page last (wish of the user, 2026-11-29), the terminal after
     the open changes (wish of the user, 2026-11-30; it has no icon in the head, only its tab). The bot's chats first
     (wish of the user, 2026-11-30), only a tab as well: the tabs above the chat lead to the open ones. The vault of the
     folder after its files (wish of the user, 2026-11-30), a tab only and for those who manage the vault. The bot's
-    browser after the terminal (wish of the user, 2026-12-05), a tab only, for the same people. The bot's knowledge after
-    the tasks (wish of the user, 2026-12-08), a tab only. */
-const VIEWS = ['chats', 'files', 'vault', 'todos', 'knowledge', 'changes', 'terminal', 'browser', 'explain', 'info'];
+    browser after the terminal (wish of the user, 2026-12-05), a tab only, for the same people. The bot's knowledge is a
+    block of the bot's page again (wish of the user, 2026-12-10; 2026-12-08 to then a tab of its own). */
+const VIEWS = ['chats', 'files', 'vault', 'todos', 'changes', 'terminal', 'browser', 'explain', 'info', 'setup'];
+// Setup right of the bot's settings (wish of the user, 2026-12-10): the whole of Setup as a panel of the column
 
 /** @returns {{ view: SideView, pinned: boolean, folded: boolean }} */
 function load() {
@@ -58,7 +59,7 @@ const pinnedHere = () => side.pinned && canDockInfo();
 /** A page of the frame (status, notifications, missions; not a file of the tree, which stays next to it) or the settings. */
 function pageCovers() {
     const page = el.gitPage.hidden ? '' : el.gitPage.dataset.page;
-    return (Boolean(page) && page !== 'file') || !el.settings.hidden;
+    return (Boolean(page) && page !== 'file') || (!el.settings.hidden && !settingsInSide());
 }
 
 /**
@@ -69,20 +70,20 @@ function pageCovers() {
 function viewsOf(chatId) {
     if (!chatId) return [];
     const phone = window.innerWidth <= NARROW_PX;
-    const own = /** @type {SideView[]} */ (isGroup(chatId) ? ['todos', 'explain'] : bot(chatId) ? VIEWS : ['explain']);
+    const own = /** @type {SideView[]} */ (isGroup(chatId) ? ['todos', 'explain', 'setup'] : bot(chatId) ? VIEWS : ['explain']);
     return own.filter((v) => (v !== 'explain' || (hasExplain(chatId) && !phone))
         && (v !== 'terminal' || terminalAllowed()) && (v !== 'browser' || browserAllowed()) && (v !== 'vault' || mayManageVault()));
 }
 
 /** Which of the three shows this chat's part right now, or null. @returns {SideView | null} */
 function shownFor(chatId) {
+    if (chatId && settingsInSide() && viewsOf(chatId).includes('setup')) return 'setup';
     const b = bot(chatId);
-    if (b && !el.info.hidden && state.infoChat === (isConversation(chatId) ? chatId : b.id)) return 'info';
+    if (b && !el.info.hidden && state.infoChat === b.id) return 'info';
     if (chatsOpenFor(chatId)) return 'chats';
     if (filesOpenFor(chatId)) return 'files';
     if (vaultSideOpenFor(chatId)) return 'vault';
     if (!el.todos.hidden && el.todos.dataset.scope === chatId) return 'todos';
-    if (knowledgeOpenFor(chatId)) return 'knowledge';
     if (b && !el.changes.hidden && state.changesBot === b.id) return 'changes';
     if (terminalOpenFor(chatId)) return 'terminal';
     if (browserOpenFor(chatId)) return 'browser';
@@ -96,11 +97,11 @@ function show(view, chatId) {
     else if (view === 'chats') openChats(chatId);
     else if (view === 'files') openFiles(chatId);
     else if (view === 'vault') openVaultSide(chatId);
-    else if (view === 'knowledge') openKnowledge(chatId);
     else if (view === 'changes') openBotChanges(chatId);
     else if (view === 'terminal') openTerminal(chatId);
     else if (view === 'browser') openBrowser(chatId);
     else if (view === 'explain') openExplain(chatId);
+    else if (view === 'setup') { closeSideExcept('setup'); openSettingsInSide(); }
     else openTodos(chatId);
 }
 
@@ -111,11 +112,12 @@ const PANELS = {
     files: { node: () => el.files, close: () => closeFiles() },
     vault: { node: () => el.vaultSide, close: () => closeVaultSide() },
     todos: { node: () => el.todos, close: () => closeTodos() },
-    knowledge: { node: () => el.knowledge, close: () => closeKnowledge() },
     changes: { node: () => el.changes, close: () => closeChanges() },
     terminal: { node: () => el.terminal, close: () => closeTerminal() },
     browser: { node: () => el.browser, close: () => closeBrowser() },
     explain: { node: () => el.explain, close: () => closeExplain() },
+    // Setup's own page (from the tab bar) is no panel: only the one opened from the chat menu closes with them
+    setup: { node: () => el.settings, close: () => { if (settingsInSide()) closeSettings(); } },
 };
 
 /**

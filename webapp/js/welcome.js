@@ -9,8 +9,8 @@ import { openSignInBrowser } from './browser-view.js';
 
 /** Engines the web app can sign in with a device code (DEVICE_LOGIN_ENGINES in shared/protocol.ts). */
 const DEVICE_LOGIN = ['codex', 'copilot'];
-const ENGINES = ['claude', 'codex', 'cursor', 'copilot', 'antigravity', 'opencode', 'hermes'];
-const ENGINE_NAMES = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor', copilot: 'Copilot', antigravity: 'Antigravity', opencode: 'OpenCode', hermes: 'Hermes' };
+const ENGINES = ['claude', 'codex', 'cursor', 'copilot', 'antigravity', 'opencode', 'hermes', 'langdock'];
+const ENGINE_NAMES = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor', copilot: 'Copilot', antigravity: 'Antigravity', opencode: 'OpenCode', hermes: 'Hermes', langdock: 'Langdock' };
 /** Where the Claude Console creates API keys. */
 const CONSOLE_KEYS = 'https://platform.claude.com/settings/keys';
 /** The engines ticked in the first steps, sent together with the button: one at a time would end the step at the first. */

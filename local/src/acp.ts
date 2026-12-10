@@ -1,6 +1,7 @@
 // Connection to agents via the Agent Client Protocol (ACP, JSON-RPC over stdio): Cursor (`agent acp`), GitHub
 // Copilot (`copilot --acp`), Google Antigravity, OpenCode (`opencode acp`) and Hermes Agent (`hermes acp`). A bot runs
 // with one of them if its model is 'cursor', 'copilot', 'antigravity', 'opencode', 'hermes' or '<engine>:<model>'.
+// Langdock's models besides Claude's run on OpenCode too, with Langdock as its only provider (langdock.ts).
 // Sign-in via the respective CLI's login (subscription; OpenCode's free models need none; Hermes its own setup) or,
 // where the machine settings say so, the key stored there (Cursor, Copilot, Antigravity). Keys from the environment
 // and own providers (BYOK) are never passed on.
@@ -13,11 +14,13 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-import type { PermissionResult, PermissionUpdate } from '@anthropic-ai/claude-agent-sdk';
+import type { PermissionResult, PermissionUpdate, SlashCommand } from '@anthropic-ai/claude-agent-sdk';
 import type { ModelInfo, ToolCall } from '../../shared/protocol.ts';
 import { shellName, withoutShell, type EngineStart, type EngineTarget } from './codex.ts';
+import { isCommand } from './commands.ts';
 import { projectRoot } from './config.ts';
 import { engineKeyFor } from './engine-home.ts';
+import { KEY_VAR as LANGDOCK_KEY_VAR, knownModels as langdockKnown, langdockKey, langdockModels, opencodeConfig } from './langdock.ts';
 import { t } from './i18n.ts';
 import { toolAccess, type ToolAccess } from './mcp-http.ts';
 import { removeTree } from './remove-tree.ts';
@@ -28,7 +31,7 @@ const MAX_RESULT = 4000;
 
 /** What differs per ACP agent. */
 export interface AcpAgent {
-    engine: 'cursor' | 'copilot' | 'antigravity' | 'opencode' | 'hermes';
+    engine: 'cursor' | 'copilot' | 'antigravity' | 'opencode' | 'hermes' | 'langdock';
     name: string;
     /** Program, arguments and environment for ACP mode */
     command(): { command: string; args: string[]; env: NodeJS.ProcessEnv };
@@ -44,6 +47,8 @@ export interface AcpAgent {
     httpMcp?: boolean;
     /** Its commands always run in this shell, whatever the machine (Hermes: Git Bash on Windows too). */
     shell?: 'Bash' | 'PowerShell';
+    /** The agent's value for a model id of OpenFolk's (Langdock: 'gpt-5.2' → 'langdock/gpt-5.2'). */
+    modelValue?(id: string): string;
 }
 
 /** This long `authenticate` may take when the login is there. */
@@ -236,7 +241,8 @@ const OPENCODE_FOREIGN = /(_API_KEY|_KEY|_TOKEN|_SECRET|_PASSWORD)$|^(AWS_|AZURE
  * OpenCode's permissions: every tool asks, so session/request_permission reaches the bot's approval rules (policy.ts)
  * like with the other engines; by default OpenCode would run everything without asking.
  */
-const OPENCODE_PERMISSIONS = JSON.stringify({ permission: { edit: 'ask', bash: 'ask', webfetch: 'ask', external_directory: 'ask' } });
+const OPENCODE_PERMISSION = { permission: { edit: 'ask', bash: 'ask', webfetch: 'ask', external_directory: 'ask' } };
+const OPENCODE_PERMISSIONS = JSON.stringify(OPENCODE_PERMISSION);
 
 /** Path to OpenCode: OPENCODE_BIN, otherwise the binary from the npm dependency opencode-ai. */
 export function opencodeBinary(): string {
@@ -273,6 +279,30 @@ export const OPENCODE: AcpAgent = {
     },
     // "OpenCode/Big Pickle" → "Big Pickle"; the hint about training is in the settings where OpenCode is turned on
     modelLabel: (name) => name.replace(/^OpenCode\//, ''),
+};
+
+/**
+ * Langdock's models besides Claude's: OpenCode with Langdock as its only provider (its config, langdock.ts), the key of
+ * the machine settings in a variable of its own. Its own logins and the keys in the environment play no part.
+ * `signedIn` fetches the model list first, which the config needs.
+ */
+export const LANGDOCK: AcpAgent = {
+    engine: 'langdock',
+    name: 'Langdock',
+    notSignedIn: () => t('acp.langdockNotSignedIn'),
+    command() {
+        const env: NodeJS.ProcessEnv = {};
+        for (const [k, v] of Object.entries(process.env)) if (!OPENCODE_FOREIGN.test(k)) env[k] = v;
+        env.OPENCODE_CONFIG_CONTENT = opencodeConfig(langdockKnown(), OPENCODE_PERMISSION);
+        env[LANGDOCK_KEY_VAR] = langdockKey();
+        return { command: opencodeBinary(), args: ['acp'], env };
+    },
+    async signedIn() {
+        if (!langdockKey()) return false;
+        await langdockModels();
+        return true;
+    },
+    modelValue: (id) => `langdock/${id}`,
 };
 
 /**
@@ -344,7 +374,7 @@ export function hermesConfigured(home: string): boolean {
 }
 
 /** ACP agents per engine. */
-export const ACP_AGENTS: Record<AcpAgent['engine'], AcpAgent> = { cursor: CURSOR, copilot: COPILOT, antigravity: ANTIGRAVITY, opencode: OPENCODE, hermes: HERMES };
+export const ACP_AGENTS: Record<AcpAgent['engine'], AcpAgent> = { cursor: CURSOR, copilot: COPILOT, antigravity: ANTIGRAVITY, opencode: OPENCODE, hermes: HERMES, langdock: LANGDOCK };
 
 // ------------------------------------------------------------------ Connection
 
@@ -373,7 +403,7 @@ export class AcpConnection extends RpcProcess {
                 protocolVersion: 1,
                 // The agent handles files and terminals itself
                 clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
-                clientInfo: { name: 'openfolk', title: 'OpenFolk', version: '1.2.0' },
+                clientInfo: { name: 'openfolk', title: 'OpenFolk', version: '1.3.0' },
             }),
             new Promise<never>((_, fail) => setTimeout(() => fail(new Error(t('acp.noAnswer', { name: this.agent.name, seconds: START_MS / 1000 }))), START_MS).unref()),
         ]);
@@ -518,6 +548,8 @@ export class AcpRun {
     private calls = new Map<string, AcpToolCall>();
     private toolStart = new Map<string, number>();
     private requests = new Map<string, AbortController>();
+    /** The slash commands the agent announced for its session (available_commands_update); null before it did (#92). */
+    commands: SlashCommand[] | null = null;
 
     private agent: AcpAgent;
     private z: EngineTarget;
@@ -538,7 +570,11 @@ export class AcpRun {
             await this.setModel(s.model);
             const prompt = acpInput(content, this.v?.capable.promptCapabilities?.image !== false);
             if (this.pendingInstructions) {
-                prompt.unshift({ type: 'text', text: `<instructions>\n${this.pendingInstructions}\n</instructions>` });
+                // a slash command must stay at the very start of the prompt for the agent to run it: the instructions follow it
+                const first = prompt[0] as { type?: string; text?: string } | undefined;
+                const block = { type: 'text', text: `<instructions>\n${this.pendingInstructions}\n</instructions>` };
+                if (first?.type === 'text' && isCommand(first.text ?? '')) prompt.push(block);
+                else prompt.unshift(block);
                 this.pendingInstructions = null;
             }
             const r = await this.v!.call<{ stopReason: string }>('session/prompt', { sessionId: this.session, prompt });
@@ -647,7 +683,7 @@ export class AcpRun {
      * after one with a model of its own (a routine's).
      */
     private async setModel(wanted: string | undefined): Promise<void> {
-        const model = wanted ?? this.defaultModel;
+        const model = wanted ? this.agent.modelValue?.(wanted) ?? wanted : this.defaultModel;
         if (!model || !this.v || !this.session) return;
         if (!this.models) {
             this.z.notice(t('acp.noModelChoice', { name: this.agent.name }));
@@ -671,8 +707,14 @@ export class AcpRun {
     // ---------------------------------------------------------------- Notifications
 
     private notification(method: string, p: Params): void {
-        if (method !== 'session/update' || this.loading || p.sessionId !== this.session) return;
+        if (method !== 'session/update') return;
         const u = p.update as AcpToolCall & { sessionUpdate: string; content?: unknown; used?: number; size?: number };
+        // the commands also while the session loads or starts: the agent may announce them before its answer
+        if (u?.sessionUpdate === 'available_commands_update' && (this.loading || !this.session || p.sessionId === this.session)) {
+            this.commands = announcedCommands((u as { availableCommands?: unknown }).availableCommands);
+            return;
+        }
+        if (this.loading || p.sessionId !== this.session) return;
         switch (u.sessionUpdate) {
             case 'agent_message_chunk': {
                 const c = u.content as { type?: string; text?: string } | undefined;
@@ -874,6 +916,23 @@ export function acpResult(x: AcpToolCall): string {
         else if (r) parts.push([r.output, r.stdout, r.stderr].map(text).filter(Boolean).join('\n'));
     }
     return parts.join('\n');
+}
+
+/**
+ * The commands of an ACP update `available_commands_update` (`{ name, description, input?: { hint } }`) as the picker
+ * lists Claude's: names usable as "/name", at most 200, texts cut to a sane length.
+ */
+export function announcedCommands(list: unknown): SlashCommand[] {
+    if (!Array.isArray(list)) return [];
+    const out: SlashCommand[] = [];
+    for (const c of list.slice(0, 200) as { name?: unknown; description?: unknown; input?: { hint?: unknown } | null }[]) {
+        const name = typeof c?.name === 'string' ? c.name.replace(/^\//, '').trim() : '';
+        // the whole name must be one command word ("/name"), as isCommand() reads the start of a message
+        if (!/^[\p{L}\p{N}_][\p{L}\p{N}_:.-]*$/u.test(name)) continue;
+        const hint = c.input && typeof c.input.hint === 'string' ? c.input.hint : '';
+        out.push({ name: name.slice(0, 80), description: typeof c.description === 'string' ? c.description.slice(0, 300) : '', argumentHint: hint.slice(0, 120) });
+    }
+    return out;
 }
 
 /** Content of a job (text or Claude content blocks) as an ACP prompt; PDFs are available as a file. */

@@ -57,6 +57,7 @@ export default async function ({ check }) {
                     onAiState: (handler) => { window.__aiEvent = handler; },
                     aiKey: async (key) => { window.__ai.push(['key', key]); return window.__aiKeyAnswer || {}; },
                     aiTry: async () => { window.__ai.push('try'); return {}; },
+                    aiHermes: async () => { window.__ai.push('hermes'); return { state: window.__hermes || 'missing' }; },
                     aiCancel: async () => { window.__ai.push('cancel'); },
                 };
                 window.__qr = []; window.__joined = []; window.__passwords = []; window.__machine = []; window.__ai = []; window.__scans = []; window.__repos = ${JSON.stringify(answer.repos ?? [])};
@@ -219,7 +220,7 @@ export default async function ({ check }) {
         // The second step after a sign-in at a relay: no choice any more, this computer joins that relay
         s = await open('relay', {}, '?step=machine&method=invite');
         check('setup page: step 3 after a sign-in: every step in sight, step 2 with the method that signed in, step 3 below', await s.page.isVisible('#method-title') && await s.page.isVisible('#method')
-            && await s.page.inputValue('#method') === 'invite' && !(await s.page.isVisible('#join')) && await s.page.isVisible('#machine-title') && await s.page.isVisible('#setup-folders .folder-add')
+            && await s.page.inputValue('#method') === 'invite' && !(await s.page.isVisible('#join')) && await s.page.isVisible('#machine-title') && await s.page.isVisible('#setup-folder-pick')
             && await s.page.evaluate(() => document.getElementById('method').getBoundingClientRect().bottom <= document.getElementById('machine-title').getBoundingClientRect().top));
         await s.page.evaluate(() => { window.__machineAnswer = { error: 'The invitation is used up.' }; });
         await s.page.click('#local');
@@ -232,8 +233,20 @@ export default async function ({ check }) {
         // Step 4: the folders hold Git repos, a box for each, all ticked; none: no step 4
         s = await open('');
         await s.page.click('#fork-new');
-        check('setup page: no repos in the folders: no step 4, the button says the default is replaced', !(await s.page.isVisible('#repos-way')) && (await s.page.textContent('.folder-add')) === 'Choose another folder …'
-            && JSON.stringify(await s.page.evaluate(() => window.__scans)) === '[[]]');
+        check('setup page: step 3 is one field and "Choose …", no list, no "Add" or "Remove"', await s.page.isVisible('#setup-folder') && await s.page.isEditable('#setup-folder')
+            && await s.page.isVisible('#setup-folder-pick') && !(await s.page.$('.folder-add, .folder-remove, .folder-list')));
+        check('setup page: no repos in the folders: no step 4', !(await s.page.isVisible('#repos-way')) && JSON.stringify(await s.page.evaluate(() => window.__scans)) === '[[]]');
+        await s.page.fill('#setup-folder', 'D:/Pasted');
+        await s.page.waitForFunction(() => window.__scans.length > 1);
+        check('setup page: a folder typed or pasted: looked up for repos, handed over with "Set up this computer"', JSON.stringify(await s.page.evaluate(() => window.__scans.at(-1))) === '["D:/Pasted"]');
+        await s.page.click('#local');
+        await s.page.waitForFunction(() => window.__machine.length > 0);
+        check('setup page: … the folder of the field goes to the main process', JSON.stringify(await s.page.evaluate(() => window.__machine[0])) === '["local",["D:/Pasted"]]', await s.page.evaluate(() => window.__machine));
+        await s.context.close();
+        s = await open('', { repos: [{ folder: 'E:/Code', name: 'Code', outer: true }, { folder: 'E:/Code/shop', name: 'shop' }] });
+        await s.page.click('#fork-new');
+        await s.page.waitForSelector('#repos-way', { state: 'visible' });
+        check('setup page: a chosen folder that is a repo with repos inside: listed first, unticked, the others ticked', JSON.stringify(await s.page.$$eval('#repos input', (n) => n.map((x) => [x.value, x.checked]))) === '[["E:/Code",false],["E:/Code/shop",true]]');
         await s.context.close();
         s = await open('', { repos: [{ folder: 'E:/Code/shop', name: 'shop' }, { folder: 'E:/Code/blog', name: 'blog' }] });
         await s.page.click('#fork-new');
@@ -243,10 +256,10 @@ export default async function ({ check }) {
         await s.page.click('#repos label:nth-child(2)');
         check('setup page: … one unticked: "All" half', !(await s.page.isChecked('#repos-all')) && await s.page.evaluate(() => document.getElementById('repos-all').indeterminate));
         await s.page.evaluate(() => { window.__repos = [...window.__repos, { folder: 'E:/Code/api', name: 'api' }]; });
-        await s.page.evaluate(() => document.querySelector('#setup-folders .folder-add').click());
+        await s.page.click('#setup-folder-pick');
         await s.page.waitForFunction(() => document.querySelectorAll('#repos input').length === 3);
-        check('setup page: another folder: looked up anew, the unticked one stays unticked, the button now adds', JSON.stringify(await s.page.$$eval('#repos input', (n) => n.map((x) => x.checked))) === '[true,false,true]'
-            && (await s.page.evaluate(() => window.__scans.length)) === 2 && JSON.stringify(await s.page.evaluate(() => window.__scans[1])) === '["E:/Work"]' && (await s.page.textContent('.folder-add')) === 'Add another folder …');
+        check('setup page: another folder chosen in the dialog: in the field, looked up anew, the unticked one stays unticked', JSON.stringify(await s.page.$$eval('#repos input', (n) => n.map((x) => x.checked))) === '[true,false,true]'
+            && (await s.page.evaluate(() => window.__scans.length)) === 2 && JSON.stringify(await s.page.evaluate(() => window.__scans[1])) === '["E:/Work"]' && await s.page.inputValue('#setup-folder') === 'E:/Work');
         await s.page.click('#local');
         await s.page.waitForFunction(() => window.__machine.length > 0);
         check('setup page: "Set up this computer" hands over the repos ticked', JSON.stringify((await s.page.evaluate(() => window.__machine))[0][2]) === '["E:/Code/shop","E:/Code/api"]', await s.page.evaluate(() => window.__machine));
@@ -272,10 +285,10 @@ export default async function ({ check }) {
             && await s.page.inputValue('#ai-provider') === 'claude' && JSON.stringify(await aiShown()) === '["ai-login"]' && !(await stepsShown()) && !(await s.page.isVisible('#machine-title'))
             && await s.page.evaluate(() => document.activeElement?.id === 'ai-provider'), await aiShown());
         check('setup page: step 1: Claude on top, then Claude with a key, Codex, Copilot and the free models', JSON.stringify(await s.page.evaluate(() => [...document.querySelectorAll('#ai-provider option')].map((o) => o.value)))
-            === '["","claude","claude-key","codex","copilot","free"]');
+            === '["","claude","claude-key","codex","copilot","hermes","free"]');
         check('setup page: step 1: Claude subscription: its button and one line about it, nothing else', (await s.page.textContent('#ai-login')) === 'Sign in to Claude'
             && (await s.page.textContent('#ai-hint')) === 'With the plan.' && !(await s.page.isVisible('#help-ai'))
-            && await s.page.evaluate(() => [...document.querySelectorAll('#ai-way p:not(#ai-hint):not(.help-text)')].every((p) => !p.textContent.trim())));
+            && await s.page.evaluate(() => [...document.querySelectorAll('#ai-way p:not(#ai-hint):not(.help-text)')].every((p) => !p.offsetParent || !p.textContent.trim())));
         await s.page.click('#ai-login');
         await s.page.evaluate(() => window.__aiEvent({ state: 'browser' }));
         check('setup page: step 1: Claude signs in in the browser, said on the page', JSON.stringify((await s.page.evaluate(() => window.__ai)).at(-1)) === '["login","claude"]' && (await s.page.textContent('#ai-state')) === 'The browser shows it.');
@@ -303,6 +316,14 @@ export default async function ({ check }) {
         await s.page.click('#ai-key-form button');
         await s.page.waitForSelector('#fork-new', { state: 'visible' });
         check('setup page: step 1: a good key: step 2 follows', (await s.page.textContent('#ai-state')) === 'Connected. Now step 2.' && await s.page.isEnabled('#ai-provider'));
+        await s.page.selectOption('#ai-provider', 'hermes');
+        await s.page.waitForFunction(() => window.__ai.includes('hermes'));
+        check('setup page: step 1: Hermes: the two commands for a terminal, checked by itself, not ready yet: step 2 away', await s.page.isVisible('#ai-hermes')
+            && (await s.page.$$eval('#ai-hermes code', (n) => n.map((x) => x.textContent))).join('|') === 'uv tool install "hermes-agent[acp,mcp]"|hermes setup' && !(await s.page.isVisible('#fork-new')));
+        await s.page.evaluate(() => { window.__hermes = 'ready'; });
+        await s.page.click('#ai-hermes-check');
+        await s.page.waitForSelector('#fork-new', { state: 'visible' });
+        check('setup page: … set up in the terminal: connected, step 2 follows', (await s.page.textContent('#ai-state')) === 'Connected. Now step 2.');
         await s.page.selectOption('#ai-provider', 'free');
         check('setup page: step 1: the free models, one button', JSON.stringify(await aiShown()) === '["ai-try"]' && !(await stepsShown()), await aiShown());
         await s.page.click('#ai-try');

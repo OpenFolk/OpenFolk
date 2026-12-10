@@ -20,6 +20,7 @@ const freePort = await new Promise<number>((resolve) => {
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-relay-switch-'));
 process.env.DATA_DIR = path.join(home, 'data');
+process.env.ROUTINES_FILE ??= 'off';
 process.env.OPENFOLK_ENV_FILE = path.join(home, '.env');
 for (const k of ['RELAY_URL', 'RELAY_CLAIMED', 'AGENT_TOKEN', 'USER_PASSWORD', 'CLIENT_TOKEN', 'E2E_KEY', 'APP_URL']) delete process.env[k];
 process.env.RELAY_PORT = String(freePort);

@@ -116,8 +116,46 @@ method.addEventListener('change', () => {
 });
 applyMethod();
 
-/** The folders list of "on this computer", once the texts are there. */
-let folders = null;
+/**
+ * Step 3: one field for the folder the bots work in, typed, pasted or chosen in the system's dialog; it starts with the
+ * folders of the profile or the default folder. `get()` hands the main process the folders (several separated by
+ * ";"), none for the default folder, which the main process creates and writes itself.
+ */
+const folderInput = /** @type {HTMLInputElement} */ (document.getElementById('setup-folder'));
+const folderWarn = document.getElementById('setup-folder-warn');
+let defaultRoot = '';
+let homeFolder = '';
+let envRoots = '';
+const plainPath = (p) => p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+const folders = {
+    get: () => {
+        const list = folderInput.value.split(';').map((f) => f.trim()).filter(Boolean);
+        return list.length === 1 && plainPath(list[0]) === plainPath(defaultRoot) ? [] : list;
+    },
+};
+/** The warnings under the field: a variable that wins over the field, a folder far too wide. */
+function applyFolder() {
+    const notes = [];
+    if (envRoots) notes.push(fill(texts.foldersEnvWarn || '', { value: envRoots }));
+    for (const f of folders.get()) {
+        const p = plainPath(f);
+        if (p === plainPath(homeFolder) || p === '' || /^[a-z]:$/.test(p)) notes.push(fill(texts.foldersWide || '', { folder: f }));
+    }
+    folderWarn.textContent = notes.join(' ');
+}
+let folderTimer = 0;
+folderInput.addEventListener('input', () => {
+    applyFolder();
+    clearTimeout(folderTimer);
+    folderTimer = setTimeout(() => void scanRepos(), 500);
+});
+document.getElementById('setup-folder-pick').addEventListener('click', async () => {
+    const picked = await window.openfolkDesktop.pickFolder();
+    if (!picked) return;
+    folderInput.value = picked;
+    applyFolder();
+    void scanRepos();
+});
 
 window.openfolkDesktop.info().then((i) => {
     texts = i.texts;
@@ -126,7 +164,11 @@ window.openfolkDesktop.info().then((i) => {
     // Connected on an earlier page (before a sign-in, a refusal): step 1 shows it as done
     if (i.engine) engineConnected(i.engine === 'claude' && i.engineKey ? 'claude-key' : i.engine === 'opencode' ? 'free' : i.engine);
     else applyProvider();
-    folders = window.mountFolders(document.getElementById('setup-folders'), { roots: i.roots || [], home: i.home || '', defaultRoot: i.defaultRoot || '', env: i.envRoots || '', texts: i.texts, onChange: () => void scanRepos() });
+    defaultRoot = i.defaultRoot || '';
+    homeFolder = i.home || '';
+    envRoots = i.envRoots || '';
+    folderInput.value = (i.roots || []).length ? i.roots.join('; ') : defaultRoot;
+    applyFolder();
     void scanRepos();
     document.documentElement.lang = i.language;
     for (const el of document.querySelectorAll('[data-i18n]')) el.textContent = i.texts[el.dataset.i18n] ?? el.textContent;
@@ -180,7 +222,7 @@ document.getElementById('window-only').addEventListener('click', async (e) => {
 });
 document.getElementById('local').addEventListener('click', async (e) => {
     const button = /** @type {HTMLButtonElement} */ (e.currentTarget);
-    const list = folders ? folders.get() : undefined;
+    const list = folders.get();
     machineError.textContent = '';
     button.disabled = true;
     const repos = ticked();
@@ -200,6 +242,8 @@ const reposList = document.getElementById('repos');
 const reposAll = /** @type {HTMLInputElement} */ (document.getElementById('repos-all'));
 /** Repos the user unticked, by folder: they stay unticked when the list is looked up anew (another folder chosen). */
 const unticked = new Set();
+/** Repos the user ticked by hand: an outer one (`outer`) stays ticked when the list is looked up anew. */
+const ticks = new Set();
 /** Counts the lookups, so an older answer does not replace a newer one. */
 let scans = 0;
 
@@ -219,7 +263,7 @@ function applyAll() {
 /** Looks for repos in the folders of step 3 (the default folder while none is chosen) and shows step 4 for them. */
 async function scanRepos() {
     const scan = ++scans;
-    const found = (await window.openfolkDesktop.findRepos?.(folders ? folders.get() : [])) || [];
+    const found = (await window.openfolkDesktop.findRepos?.(folders.get())) || [];
     if (scan !== scans) return;
     reposList.textContent = '';
     for (const repo of found) {
@@ -228,10 +272,10 @@ async function scanRepos() {
         const box = document.createElement('input');
         box.type = 'checkbox';
         box.value = repo.folder;
-        box.checked = !unticked.has(repo.folder);
+        // A chosen folder that holds repos of its own starts unticked; the user's ticks win
+        box.checked = repo.outer ? ticks.has(repo.folder) : !unticked.has(repo.folder);
         box.addEventListener('change', () => {
-            if (box.checked) unticked.delete(repo.folder);
-            else unticked.add(repo.folder);
+            if (box.checked) { unticked.delete(repo.folder); ticks.add(repo.folder); } else { unticked.add(repo.folder); ticks.delete(repo.folder); }
             applyAll();
         });
         const name = document.createElement('span');
@@ -248,8 +292,7 @@ async function scanRepos() {
 reposAll.addEventListener('change', () => {
     for (const b of repoBoxes()) {
         b.checked = reposAll.checked;
-        if (b.checked) unticked.delete(b.value);
-        else unticked.add(b.value);
+        if (b.checked) { unticked.delete(b.value); ticks.add(b.value); } else { unticked.add(b.value); ticks.delete(b.value); }
     }
     applyAll();
 });
@@ -445,7 +488,8 @@ provider.addEventListener('change', () => {
     applyEngine();
     applyProvider();
     if (engineReady) aiState.textContent = texts.setupAiReady || '';
-    const first = { claude: 'ai-login', codex: 'ai-login', copilot: 'ai-login', 'claude-key': 'ai-key', free: 'ai-try' }[provider.value];
+    const first = { claude: 'ai-login', codex: 'ai-login', copilot: 'ai-login', 'claude-key': 'ai-key', free: 'ai-try', hermes: 'ai-hermes-check' }[provider.value];
+    if (provider.value === 'hermes') void watchHermes();
     if (first) document.getElementById(first).focus();
 });
 
@@ -487,6 +531,25 @@ document.getElementById('ai-key-form').addEventListener('submit', async (e) => {
         keyError.textContent = r.error;
     } else engineConnected('');
 });
+// Hermes: set up in a terminal; the page asks every few seconds while it is chosen, and on "Check again"
+const hermesState = document.getElementById('ai-hermes-state');
+let hermesWatch = 0;
+async function checkHermes() {
+    const r = await window.openfolkDesktop.aiHermes();
+    if (provider.value !== 'hermes') return false;
+    if (r && r.state === 'ready') { engineConnected(''); return true; }
+    hermesState.textContent = r && r.error ? r.error : r && r.state === 'setup' ? texts.setupHermesNotSet || '' : texts.setupHermesMissing || '';
+    return false;
+}
+async function watchHermes() {
+    const watch = ++hermesWatch;
+    for (let i = 0; i < 400 && watch === hermesWatch && provider.value === 'hermes' && !engineDone; i++) {
+        if (await checkHermes()) return;
+        await new Promise((r) => setTimeout(r, 3000));
+    }
+}
+document.getElementById('ai-hermes-check').addEventListener('click', () => void checkHermes());
+
 document.getElementById('ai-try').addEventListener('click', async () => {
     const tryError = document.getElementById('ai-try-error');
     tryError.textContent = '';

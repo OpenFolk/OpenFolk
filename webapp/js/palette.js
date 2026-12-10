@@ -3,7 +3,7 @@
 import { t } from './i18n.js';
 import { el, node, state } from './core.js';
 import { appleKeys, browserOwnsKeys } from './platform.js';
-import { comboKbd, comboText, commandOfEvent, keysOf, overviewRows, recordingKeys } from './shortcuts.js';
+import { comboKbd, comboText, commandOfEvent, keysOf, openKeyPage, overviewRows, recordingKeys } from './shortcuts.js';
 import { activePane, toggleSidebar } from './panes.js';
 import { bot, clockTime, isGroup, isPerson, responsibleMachine, send, senderName, upper } from './e2e.js';
 import { allChats } from './connection.js';
@@ -17,7 +17,7 @@ import { sendMessage } from './queue.js';
 import { canRecord, finishDictation, rec, startRecording, stopRecording, voiceBlocked } from './voice.js';
 import { autoReadOn, primeReadAloud, setAutoRead, stopReadAloud } from './read-aloud.js';
 import { closeTerminal, openTerminal, terminalAllowed, terminalOpenFor } from './terminal.js';
-import { closeKnowledge, knowledgeOpenFor, openKnowledge } from './knowledge.js';
+import { openKnowledge } from './knowledge.js';
 import { openNoticesPage } from './todos.js';
 import { openTasksPage } from './board.js';
 
@@ -385,8 +385,8 @@ export function runCommand(command) {
             return true;
         case 'knowledge':
             if (!p.chatId || !bot(p.chatId)) return false;
-            if (knowledgeOpenFor(p.chatId)) closeKnowledge();
-            else openKnowledge(p.chatId);
+            // the bot's page at its block "Knowledge" (no tab of its own since 2026-12-10)
+            openKnowledge(p.chatId);
             return true;
         case 'sidebar':
             if (!toggleSidebar()) return false;
@@ -459,9 +459,11 @@ export function openShortcuts() {
     /** @type {HTMLElement} */ (el.shortcuts.querySelector('[data-close]')).focus();
 }
 
-/** "Change" in the overview: the settings at the block of the shortcuts. */
+/** "Change" in the overview: the settings at the block of the shortcuts, its page open. */
 export function editShortcuts() {
     el.shortcuts.hidden = true;
     const block = document.getElementById('settings-keys');
-    if (block) openSettingsAt(block);
+    if (!block) return;
+    openSettingsAt(block);
+    openKeyPage();
 }

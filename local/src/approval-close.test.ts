@@ -7,6 +7,7 @@ import path from 'node:path';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-approval-close-'));
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-approval-close-data-'));
+process.env.ROUTINES_FILE ??= 'off';
 process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-approval-close-claude-'));
 process.env.MACHINE_NAME = 'workstation';
 process.env.ALLOWED_ROOTS = root;
@@ -66,6 +67,29 @@ const lateResult = await settled(late);
 const expired = frames.find((f) => f.type === 'approval_done');
 check('no answer in time: denied', lateResult?.behavior === 'deny', lateResult);
 check('… and marked as expired, saying nothing happened', expired?.expired === true && /nothing happened/.test(String(expired.result)), expired);
+check('the card of a push warns that it leaves this machine (#58)', (card?.approval as { risk?: string } | undefined)?.risk === 'leaves', card);
+
+// ---- an expired card of a foreign MCP tool: "next time allow always" still reaches the bot (#58)
+const { saveBots, findBot } = await import('./bots.ts');
+saveBots([{ id: 'poster', name: 'Poster', folder: root.replace(/\\/g, '/'), machine: 'workstation', approval: 'risky' } as never]);
+globalThis.setTimeout = ((fn: () => void, ms?: number) => {
+    if (ms === 30 * 60_000) expire = fn;
+    return realTimeout(() => undefined, 0);
+}) as typeof setTimeout;
+frames.length = 0;
+const posting = m.approval(session('poster'), { chatId: 'poster', from: 'me' }, 'mcp__zernio__post', { text: 'hi' }, new AbortController().signal);
+globalThis.setTimeout = realTimeout;
+const mcpCard = frames.find((f) => f.type === 'approval')?.approval as { id: string; rememberable?: boolean } | undefined;
+expire?.();
+await settled(posting);
+frames.length = 0;
+m.handle({ type: 'approval_reply', id: mcpCard?.id, allow: true, remember: true, server: true }, 'c1');
+const remembered = frames.find((f) => f.type === 'approval_done');
+check('expired MCP card: allowing for next time puts the server on the bot\'s list', mcpCard?.rememberable === true && (findBot('poster')?.allowedTools ?? []).includes('mcp__zernio__*'), findBot('poster')?.allowedTools);
+check('… and answers with a line for the card, still expired', remembered?.expired === true && /zernio/.test(String(remembered?.result)), remembered);
+frames.length = 0;
+m.handle({ type: 'approval_reply', id: mcpCard?.id, allow: true, remember: true }, 'c1');
+check('… only once', !frames.some((f) => f.type === 'approval_done'), frames.map((f) => f.type));
 
 try { removeTree(root); removeTree(process.env.DATA_DIR!); removeTree(process.env.CLAUDE_CONFIG_DIR!); } catch { /* left for the system's temp cleanup */ }
 if (failures) process.exit(1);

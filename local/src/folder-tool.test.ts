@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-folder-tool-'));
+process.env.ROUTINES_FILE ??= 'off';
 process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-folder-claude-'));
 process.env.MACHINE_NAME = 'workstation';
 const folder = path.resolve(import.meta.dirname, '..', '..');
@@ -80,14 +81,14 @@ check('… its setup starts in its own chat, with a line there', !!hugo && turns
 check('… and the chat of the bot that made it says so', readHistory('chief').some((e) => e.role === 'event' && e.text.includes('Hugo')));
 check('a second bot of that name: refused', (await run('create_bot', { name: 'hugo', folder })).error);
 check('a folder outside the allowed ones: refused, nothing made', (await run('create_bot', { name: 'Ida', folder: 'C:/nowhere-at-all' })).error && !bots.loadBots().some((b) => b.name === 'Ida'));
-// Without a level the one of the settings for new bots, but "never" stays the user's
+// Without a level the one of the settings for new bots, "never" too (wish of the user, 2026-12-10)
 const { saveSettings } = await import('./settings.ts');
 saveSettings({ botApproval: 'write' });
 await run('create_bot', { name: 'Jana', folder });
 check('without a level: the one of the settings for new bots', bots.loadBots().find((b) => b.name === 'Jana')?.approval === 'write');
 saveSettings({ botApproval: 'never' });
 await run('create_bot', { name: 'Kai', folder });
-check('settings on "never": a bot made by a bot still asks before risky steps', bots.loadBots().find((b) => b.name === 'Kai')?.approval === 'risky');
+check('settings on "never": a bot made by a bot gets "never" too', bots.loadBots().find((b) => b.name === 'Kai')?.approval === 'never');
 check('the approval level "never" cannot be chosen', !JSON.stringify(engineToolsFor(s as never, m.toolHost as never).find((x) => x.name === 'create_bot')?.schema).includes('"never"'));
 
 console.log(failures ? `\n${failures} FAILED` : '\nall ok');

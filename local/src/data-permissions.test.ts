@@ -7,6 +7,7 @@ import path from 'node:path';
 
 const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-perm-')), 'data');
 process.env.DATA_DIR = dir;
+process.env.ROUTINES_FILE ??= 'off';
 const { secureDataDir, writeJson, accountPath } = await import('./store.ts');
 const { appendEntry, markRead } = await import('./history.ts');
 const { saveUploads } = await import('./files.ts');
@@ -21,6 +22,11 @@ const e = appendEntry('cloud', { role: 'user', from: 'me', text: 'hi', ts: new D
 markRead('cloud', e.id!, new Date().toISOString());
 const [upload] = saveUploads('cloud', [{ name: 'a.txt', type: 'text/plain', data: Buffer.from('x').toString('base64') }]);
 const history = fs.readdirSync(accountPath('history')).map((f) => accountPath('history', f));
+// Two pasted images of the same name in one request (and so in the same second) stay two files (#100)
+const twins = saveUploads('cloud', ['one', 'two'].map((x) => ({ name: 'image.png', type: 'image/png', data: Buffer.from(x).toString('base64') })));
+check('two uploads of the same name: two files, each with its own content', twins[0].attachment.path !== twins[1].attachment.path
+    && fs.readFileSync(twins[0].attachment.path, 'utf8') === 'one' && fs.readFileSync(twins[1].attachment.path, 'utf8') === 'two'
+    && twins[1].attachment.path.endsWith('-image-2.png') && twins[1].attachment.name === 'image.png', twins.map((x) => x.attachment.path));
 
 if (process.platform === 'win32') {
     check('files written (modes are checked on Linux and macOS)', fs.existsSync(accountPath('push.json')) && history.length === 1 && fs.existsSync(upload.attachment.path));

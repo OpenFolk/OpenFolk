@@ -4,6 +4,7 @@
 import { t } from './i18n.js';
 import { node, storage, toast } from './core.js';
 import { appleKeys, browserOwnsKeys, desktopPageKeys } from './platform.js';
+import { openSettingsDialog } from './menus.js';
 
 /** A combination: modifiers (`mod` = Ctrl, Cmd on a Mac; `ctrl` = Control on a Mac; `alt`; `shift`) and one key. */
 /** @typedef {string[]} Combo */
@@ -205,7 +206,10 @@ export function overviewRows() {
 /** The command whose keys are being recorded. */
 let recording = '';
 
-/** The block in the settings: a row per command with its keys; a tap records new ones. */
+/**
+ * The block in the settings: one entry with how many commands have a key (wish of the user, 2026-12-10, like Mission
+ * Control); its page in the settings dialog a row per command with its keys, a tap records new ones.
+ */
 export function renderKeySettings() {
     const box = document.getElementById('settings-keys-list');
     if (!box) return;
@@ -251,6 +255,12 @@ export function renderKeySettings() {
         parts.push(row);
     }
     box.replaceChildren(...parts);
+    const sum = document.getElementById('settings-keys-sum');
+    if (sum) {
+        const set = ACTIONS.filter((a) => keysOf(a.id)).length;
+        const changed = Object.keys(custom).filter((id) => ACTIONS.some((a) => a.id === id)).length;
+        sum.textContent = t(changed ? 'keys.sumChanged' : 'keys.sum', { set, all: ACTIONS.length, changed });
+    }
     if (recording) /** @type {HTMLElement | null} */ (box.querySelector(`[data-key-edit="${recording}"]`))?.focus();
 }
 
@@ -283,6 +293,12 @@ function onRecordKey(/** @type {KeyboardEvent} */ ev) {
     if (taken) toast(t('keys.moved', { keys: comboText(c), action: t(`shortcuts.${taken}`) }), 4000);
 }
 
+/** The page of the shortcuts in the settings dialog (the entry in the settings, "Change" in the overview). */
+export function openKeyPage() {
+    renderKeySettings();
+    openSettingsDialog(t('keys.title'), /** @type {HTMLElement} */ (document.getElementById('settings-keys-page')));
+}
+
 /** Taps in the block: a chip starts recording (a second tap stops), × takes the keys away, the button resets. */
 export function setupKeySettings() {
     const box = document.getElementById('settings-keys-list');
@@ -311,6 +327,7 @@ export function setupKeySettings() {
             setTimeout(() => { if (/** @type {HTMLElement | null} */ (document.activeElement)?.dataset?.keyEdit !== recording) stopRecording(); }, 0);
         }
     });
+    document.getElementById('settings-keys-open')?.addEventListener('click', openKeyPage);
     document.getElementById('settings-keys-reset')?.addEventListener('click', () => {
         stopRecording();
         resetKeys();

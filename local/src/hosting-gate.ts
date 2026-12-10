@@ -98,7 +98,7 @@ export class HostingGate {
         }
         if (!api) return refuse(400, 'The target has no API address.');
         const token = this.host.token(target);
-        if (!token) return refuse(401, `The target "${target.label}" has no token yet: ask the user with ask_user to enter it on the target's page under Settings > Hosting.`);
+        if (!token) return refuse(401, `The target "${target.label}" has no token yet: ask the user with ask_user to enter it on the target's page under Setup > Hosting.`);
         const path = (m[3] ?? '/') + query;
         const method = (req.method ?? 'GET').toUpperCase();
         let body = '';
@@ -122,7 +122,7 @@ export class HostingGate {
             let detail = `${method} ${path}`;
             let ask = true;
             if (cls === 'paid' && paid) {
-                if (target.limits.paidOrders === 'never') return refuse(403, `Orders that cost are switched off for "${target.label}" (Settings > Hosting).`);
+                if (target.limits.paidOrders === 'never') return refuse(403, `Orders that cost are switched off for "${target.label}" (Setup > Hosting).`);
                 if (target.provider === 'hetzner') await this.reconcile(target, getJson);
                 const price = target.provider === 'hetzner' ? await hetznerPrice(paid, parsed, getJson) : {};
                 const running = runningCost(target.id);

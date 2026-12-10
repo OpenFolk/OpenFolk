@@ -25,6 +25,12 @@ export default async function ({ start, check }) {
     await h.wait(100);
     const shown = () => p.evaluate(() => [...document.querySelectorAll('#todo-list .task-block')].map((b) => `${b.querySelector('.task-block-name').textContent}:${b.querySelectorAll('.task-item').length}`));
     check('the blocks in the order of the file, the done ones folded', JSON.stringify(await shown()) === '["High:1","Medium:1","Done:0"]', await shown());
+    // the open plans of the folder below the tasks (wish of the user, 2026-12-10)
+    await h.push({ type: 'tasks', machine: 'desk', botId: 'hub', file: 'tasks.md', mtime: '2026-11-29T08:00:00Z', blocks, pending: [],
+        plans: [{ file: '.claude/plans/2026-12-08-board.md', title: 'Board over the tasks.md', date: '2026-12-08', done: false }, { file: '.claude/plans/2026-11-01-old.md', title: 'Old idea', date: '2026-11-01', done: true }] });
+    await h.wait(100);
+    check('the open plans as a block "Plans" below the tasks', JSON.stringify(await shown()) === '["High:1","Medium:1","Done:0","Plans:1"]'
+        && (await p.textContent('#todo-list .task-plans .task-title')) === 'Board over the tasks.md', await shown());
     check('no heading with the file\'s name, "New task" in the bar at the bottom', !(await p.$('#todo-list .tasks-head')) && await p.isVisible('#todos .panel-foot .tasks-new'));
     const row = await p.textContent('#todo-list .task-item[data-task="#65"] .task-row');
     check('number, marker, tag and title', row.includes('#65') && row.includes('🔁') && row.includes('Bots') && row.includes('Parallel work in one folder'), row);
@@ -106,4 +112,11 @@ export default async function ({ start, check }) {
     await p.click('#todo-list .tasks-file .btn');
     await h.wait(100);
     check('"Have the bot create one" asks it to', h.sent.some((f) => f.type === 'task_change' && f.change.action === 'create'));
+
+    await h.push({ type: 'tasks', machine: 'desk', botId: 'hub', file: 'tasks.md', mtime: '2026-11-29T08:00:00Z', blocks, pending: [],
+        plans: [{ file: '.claude/plans/2026-12-08-board.md', title: 'Board over the tasks.md', date: '2026-12-08', done: false }] });
+    await h.wait(100);
+    await p.click('#todo-list .task-plans .task-row');
+    await h.wait(150);
+    check('a tap on a plan opens it in the bot\'s files', h.sent.some((f) => f.type.startsWith('file') && String(f.path).replaceAll('\\', '/').endsWith('.claude/plans/2026-12-08-board.md')), h.sent.filter((f) => f.type.startsWith('file')).map((f) => f.path));
 }

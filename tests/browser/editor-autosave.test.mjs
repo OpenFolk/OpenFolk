@@ -17,6 +17,8 @@ export default async function ({ start, check }) {
     const first = saves().at(-1);
     check('after a short pause the change is saved, the editor stays open', saves().length === 1 && first.bot.role === 'Reads PDFs' && first.bot.name === 'PDF-Reader' && await p.isVisible('#editor-form'), first?.bot);
     check('… and the line says so', (await p.textContent('#editor-saved')) === 'Saved', await p.textContent('#editor-saved'));
+    const atField = await p.evaluate(() => document.getElementById('editor-role').closest('label')?.querySelector('.field-saved')?.textContent || '');
+    check('… and a check "Saved" at the field (2026-12-10)', atField === 'Saved', atField);
     const beforeChoice = saves().length;
     await p.selectOption('#editor-approval', 'write');
     await h.wait(200);
@@ -30,15 +32,15 @@ export default async function ({ start, check }) {
     await p.keyboard.press('Escape');
     await h.wait(200);
     check('closed right after typing: saved as it goes', saves().length === before + 1 && saves().at(-1).bot.name === 'PDF-Writer', saves().length - before);
-    // a picture of the ready-made set: saved at once
+    // an agent of the logo from "Choose avatar": saved at once
     await p.evaluate(() => openEditor(bot('pdf')));
     await h.wait(200);
     const beforePick = saves().length;
-    await p.click('#editor-avatar-ai');
+    await p.click('#editor-avatar-choose');
     await h.wait(400);
-    await p.locator('#avatar-grid .avatar-choice').first().click();
+    await p.locator('#avatar-grid .avatar-choice[data-outfit]').first().click();
     await h.wait(600);
-    check('a picture from "AI avatar": saved at once', saves().length === beforePick + 1 && saves().at(-1).bot.avatar.startsWith('data:image/'), saves().length - beforePick);
+    check('an agent from "Choose avatar": saved at once', saves().length === beforePick + 1 && saves().at(-1).bot.avatar.startsWith('data:image/'), saves().length - beforePick);
     await p.keyboard.press('Escape');
     await h.wait(100);
     await p.evaluate(() => openEditor(null));

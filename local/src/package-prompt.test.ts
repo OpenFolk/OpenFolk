@@ -7,6 +7,7 @@ import path from 'node:path';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-pkgprompt-'));
 process.env.DATA_DIR = path.join(tmp, 'data');
+process.env.ROUTINES_FILE ??= 'off';
 const folder = path.join(tmp, 'support').replace(/\\/g, '/');
 fs.mkdirSync(path.join(folder, '.claude', 'skills', 'triage'), { recursive: true });
 fs.writeFileSync(path.join(folder, '.claude', 'skills', 'triage', 'SKILL.md'), '---\nname: triage\ndescription: Sorts new tickets\n---\n');

@@ -100,19 +100,13 @@ export default async function ({ start, check }) {
     await p.evaluate(() => openTitlePage());
     await h.wait(100);
 
-    // the main chat into a conversation: the first entry, asked first, then to the bot's machine; no "New chat" on the
-    // page (the "+" of the tabs does that)
+    // no "Move to a chat of its own" and no "New chat" on the page (wish of the user, 2026-12-10; the "+" of the tabs
+    // makes a new chat)
     const top = (await p.locator('#info-actions > button[data-action]').evaluateAll((k) => k.map((x) => x.dataset.action)));
-    check('"Move to a conversation" first, no "New chat"', top[0] === 'main_to_conversation' && !top.includes('conversation_new'), top);
-    await p.click('#info-actions button[data-action="main_to_conversation"]');
-    await h.wait(100);
-    check('move declined: nothing sent, the page stays', !h.sent.some((f) => f.type === 'main_to_conversation') && await p.isVisible('#info'));
+    check('no "Move to a chat of its own", no "New chat"', !top.includes('main_to_conversation') && !top.includes('conversation_new'), top);
     accept = true;
     dialog = null;
-    await p.click('#info-actions button[data-action="main_to_conversation"]');
-    await h.wait(200);
-    const move = h.sent.find((f) => f.type === 'main_to_conversation');
-    check('move confirmed: to the bot\'s machine, back in the chat', dialog && dialog.kind === 'confirm' && move && move.botId === 'skool' && move.machine === 'desk' && !(await p.isVisible('#info')), { dialog, move });
+    await p.evaluate(() => closeDialog(el.info));
     await p.evaluate(() => openTitlePage());
     await h.wait(200);
     await p.click('#info [data-page-back]');

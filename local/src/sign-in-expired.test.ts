@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-signin-'));
+process.env.ROUTINES_FILE ??= 'off';
 const { BotSession, newTurn } = await import('./session.ts');
 type TurnResult = import('./session.ts').TurnResult;
 
@@ -23,7 +24,7 @@ const hooks = {
     tools: () => ({}) as never,
 };
 
-type Inner = { beginTurn(t: unknown): void; handle(q: unknown, m: unknown): Promise<void>; next(): void; answerText: string };
+type Inner = { beginTurn(t: unknown): void; handle(q: unknown, m: unknown): Promise<void>; next(): void; answerText: string; reloadNeeded: boolean };
 const fresh = () => {
     const s = new BotSession(bot, hooks as never);
     const inner = s as unknown as Inner;
@@ -49,6 +50,7 @@ const result = { type: 'result', subtype: 'success', is_error: true, result: cli
     check('expired sign-in: no separate "Answer error"', errors.length === 0, errors);
     check('expired sign-in: the CLI\'s text is no answer', e.text === '', e.text);
     check('expired sign-in: the error says how to sign in again', /sign-in on .+ has expired/.test(e.error ?? '') && (e.error ?? '').includes('/login'), e.error);
+    check('expired sign-in: the process starts anew before the next message, for the connectors (#95)', inner.reloadNeeded === true);
 }
 
 // The next turn of the same session is judged on its own
@@ -61,6 +63,7 @@ const result = { type: 'result', subtype: 'success', is_error: true, result: cli
     await inner.handle(null, { ...result, is_error: false, result: 'Done.' });
     const e = done.at(-1)!;
     check('next turn: a normal answer again', e.text === 'Done.' && !e.error, e);
+    check('a normal answer asks for no new process', !fresh().reloadNeeded);
 }
 
 // Other errors of an answer keep their message

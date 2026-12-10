@@ -8,7 +8,8 @@ import { removeTree } from './remove-tree.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-automation-'));
 process.env.DATA_DIR = dir;
-const { automationDir, automationServers, automationStatus } = await import('./browser-automation.ts');
+process.env.ROUTINES_FILE ??= 'off';
+const { automationDir, automationServers, automationStatus, botBrowserServers } = await import('./browser-automation.ts');
 const { codexMcpConfig } = await import('./codex.ts');
 
 let failures = 0;
@@ -43,6 +44,12 @@ check('Playwright at the bot\'s browser, run by the backend\'s Node', !!pw && pw
 check('Chrome DevTools: its own bin, the same browser, no statistics to Google', !!dt && dt.args[0].endsWith('chrome-devtools-mcp.js') && dt.args.join(' ').includes(`--browserUrl ${URL_}`)
     && dt.args.includes('--no-usage-statistics') && dt.args.includes('--no-performance-crux'), dt);
 check('plain Node: no Electron variable', Object.keys(pw?.env ?? {}).length === 0, pw?.env);
+
+// per bot (Bot.browserTools): all as the machine has them, Playwright only, none
+const names = (b: { browserTools?: 'playwright' | 'none' }) => botBrowserServers(b, servers).map((m) => m.name).join(',');
+check('a bot without a choice: what the machine has', names({}) === 'playwright,chrome-devtools', names({}));
+check('Playwright only', names({ browserTools: 'playwright' }) === 'playwright');
+check('none', names({ browserTools: 'none' }) === '');
 
 const c = codexMcpConfig([{ name: 'playwright', command: 'C:\\node\\node.exe', args: ['C:\\x\\cli.js', '--cdp-endpoint', URL_], env: { ELECTRON_RUN_AS_NODE: '1' } }]);
 check('Codex: command, args and env as TOML overrides', JSON.stringify(c) === JSON.stringify([

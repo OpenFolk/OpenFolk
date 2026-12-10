@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-speech-terms-'));
+process.env.ROUTINES_FILE ??= 'off';
 const { cleanTerms, DEFAULT_SPEECH_TERMS, speechPrompt, SPEECH_PROMPT_MAX } = await import('./speech-terms.ts');
 const { saveSettings, speechTerms, mergeSettings, loadSettings } = await import('./settings.ts');
 const { checkClientFrame } = await import('./frames.ts');

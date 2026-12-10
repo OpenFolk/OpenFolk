@@ -2,21 +2,23 @@
 import { t, tn } from './i18n.js';
 import { receivePackageExported, receivePackageInstalled, receiveCatalog, receivePackagePreviewed, receivePackageTelemetry, receivePackageUpdated } from './packages.js';
 import { COLLAPSED_KEY, DEVICE_KEY, SIGNED_OUT_KEY, TOKEN_KEY, el, peopleWithPictures, state, storage, toast } from './core.js';
-import { canDockInfo, paneFor, panes, rememberedChat, visibleChats } from './panes.js';
+import { activePane, canDockInfo, canSplit, paneFor, panes, rememberedChat, rememberedChats, visibleChats } from './panes.js';
 import { askForKey, askHistory, bot, botIdOf, decrypt, e2e, group, imageOriginal, isGroup, isPerson, mergeStates, plain, send, senderName, upper } from './e2e.js';
 import { jumpToEntry, listTap, renderChatList, renderSearchResult, renderPlanMeter, renderUsage, setSearchMarks, usageRefreshDone } from './list.js';
 import { cachedLast, saveListCache } from './list-cache.js';
-import { BRIEFLY_GONE_MS, closeChat, conversationCreated, keepNewChats, loadingBar, openChat, renderChatHeader, renderHeaders, updateSendAllowed } from './chat.js';
+import { BRIEFLY_GONE_MS, closeChat, splitChat, conversationCreated, keepNewChats, loadingBar, openChat, renderChatHeader, renderHeaders, updateSendAllowed } from './chat.js';
 import { BACKEND_GONE_MS, refreshMachinesPage, renderMachines, scheduleWakePoll } from './machines.js';
 import { historyUnchanged, markSeen, receiveCommands, noteIncoming, receiveSeen, renderEntry, renderHistory, renderPinned, reportFailed, reportSent, scroll, setLike, setRead } from './chat-features.js';
-import { approvalsToBottom, attachmentBar, composerButtons, dropStaleLive, expireApprovalCard, finishLiveText, getLive, isQueued, liveWrap, receiveToolOutput, renderApprovals, renderJobs, renderLiveText, renderQueue, setDeleted, setDiscarded, setMoved, setSuggestion, showEvent, toolRow } from './queue.js';
+import { approvalsToBottom, attachmentBar, composerButtons, dropStaleLive, expireApprovalCard, finishLiveText, getLive, isQueued, offerPauseHint, liveWrap, receiveToolOutput, renderApprovals, renderJobs, renderLiveText, renderQueue, setDeleted, setDiscarded, setMoved, setSuggestion, showEvent, toolRow } from './queue.js';
 import { dictationDone, dictationRefused, imageRequested, playback, removeVoicePending, startPlayback } from './voice.js';
 import { mediaArrived } from './media.js';
+import { fileDone, filePart } from './download-progress.js';
 import { bundled, connectionVia, desktopMachine, needsRelayAddress, relayAddress, saveFile, socketUrl } from './platform.js';
-import { answerFolderAsk, closeDialog, contextFull, gitError, receiveDuplicated, receiveGitChanges, receiveGitCommit, receiveGitStatus, keepArchiving, renderGitTotal, renderInfoChat } from './menus.js';
+import { answerFolderAsk, closeDialog, contextFull, gitError, modelRefused, receiveDuplicated, receiveGitChanges, receiveGitCommit, receiveGitStatus, keepArchiving, renderGitTotal, renderInfoChat } from './menus.js';
 import { previewCame, receiveChatsSessions } from './chats.js';
 import { knowledgeError, receiveKnowledge } from './knowledge.js';
 import { receiveVscodeHistory, receiveVscodeSessions, vs, vscodeError, vscodeReconnected, vscodeShown } from './vscode.js';
+import { receivePrompt } from './editors.js';
 import {
     continueMove, fillInfo, folderRequestUnknown, moveRequestFailed, openInfo, pickerFailed, receiveCloned, receiveFolderChecked, receiveFolderCreated, receiveFolderListed, receiveFolderProposed, receiveFolderReposListed, receiveMoved, refreshInfo, rulesError,
     receiveSuggestion, refreshRoutineEditor, renderRoutines, suggestButton,
@@ -26,7 +28,7 @@ import { focusMethod, renderMethods, takeDesktopPassword } from './login-method.
 import { presenceToNewMachines, presenceUnknown } from './activity.js';
 import {
     autologonReported, machineJoinError, settingsSaveFailed, settingsSaved, receiveMachineTokens, receiveSettings, renderDevices, renderMachineJoin, renderAbout, renderPairLink, renderSettings, renderTotp,
-    renderTotpSetup, totpError,
+    renderTotpSetup, showNotesAfterUpdate, totpError,
 } from './settings.js';
 import { accountError, dropCurrentAccount, newAccountFailed, receiveAccountCreated, receiveInvite, rememberAccount, renderAccountList, renderAccounts, renderChooser } from './accounts.js';
 import { receiveSetupLink, receiveSetups, setRelayMachines } from './setups.js';
@@ -379,7 +381,7 @@ function receive(f) {
             receiveNotifications(f.list, f.machine);
             break;
         case 'usage_summary':
-            receiveUsage(f.machine, f.month, f.usage);
+            receiveUsage(f.machine, f.month, f.usage, f.base);
             break;
         case 'talk_started':
             talkStarted(f);
@@ -508,7 +510,7 @@ function receive(f) {
             const r = f.machine || '?';
             state.machineSettings[r] = {
                 settings: f.settings, anthropicKey: f.anthropicKey, gitPushToken: f.gitPushToken, engineKeys: f.engineKeys, keyFallback: f.keyFallback, offers: f.offers, shutdownMethod: f.shutdownMethod, voice: f.voice,
-                roots: f.roots, browserAutomation: f.browserAutomation,
+                roots: f.roots, browserAutomation: f.browserAutomation, engineDefaults: f.engineDefaults, engineEfforts: f.engineEfforts,
             };
             settingsSaved(r);
             if (!el.settings.hidden) renderSettings();
@@ -537,6 +539,8 @@ function receive(f) {
             break;
         case 'bots':
             state.botsKnown = true;
+            // The desktop app's first start after an update: the notes of the new version, once
+            window.setTimeout(showNotesAfterUpdate, 600);
             keepArchiving(f.bots);
             keepNewChats(f.bots);
             state.bots = f.bots;
@@ -551,6 +555,7 @@ function receive(f) {
             state.categories = f.categories || [];
             Object.assign(state.context, f.context || {});
             Object.assign(state.contextMax, f.contextMax || {});
+            if (f.machine) state.defaultModelsPerMachine[f.machine] = f.defaultModels || {};
             if (f.machine) state.backgroundPerMachine[f.machine] = f.background || {};
             if (f.machine) {
                 state.perMachine[f.machine] = { states: f.states || {}, activity: f.activity || {}, activeChats: f.activeChats || {}, queues: f.queues || {} };
@@ -619,6 +624,8 @@ function receive(f) {
                     renderHistory(p, f.live);
                 }
                 loadingBar(p, false);
+                // with the history known: a long chat after a pause offers compacting (pause-hint.js)
+                offerPauseHint(p);
                 // History re-rendered: set the marks of the chat search or of the global search again
                 if (!p.el.chatSearch.hidden || p.globalSearch) setSearchMarks(p);
                 if (p.jumpTo) jumpToEntry(p);
@@ -645,7 +652,9 @@ function receive(f) {
                 } else {
                     renderEntry(p, f.entry);
                     approvalsToBottom(p);
-                    scroll(p, true);
+                    // only the user's own message goes to the end; another bot's answer to a job, arriving while the
+                    // user scrolled up to read, leaves the view where it is (#104)
+                    scroll(p, f.entry.from === 'me');
                 }
             }
             renderChatList();
@@ -684,7 +693,10 @@ function receive(f) {
             state.context[f.botId] = f.tokens;
             if (f.max) state.contextMax[f.botId] = f.max;
             else delete state.contextMax[f.botId];
-            if (paneFor(f.botId)) renderChatHeader(paneFor(f.botId));
+            if (paneFor(f.botId)) {
+                renderChatHeader(paneFor(f.botId));
+                offerPauseHint(paneFor(f.botId));
+            }
             renderInfoChat();
             // the list's mark of a full context, only when it comes or goes
             if (full !== contextFull(f.botId)) renderChatList();
@@ -901,10 +913,11 @@ function receive(f) {
             renderTodos();
             break;
         case 'approval_done': {
+            const done = state.approvals[f.id];
             delete state.approvals[f.id];
             const card = document.querySelector(`[data-approval="${f.id}"]`);
             // Expired: the card stays where the user would look for it, without its buttons, saying nothing happened
-            if (card && f.expired) expireApprovalCard(card, f.result);
+            if (card && f.expired) expireApprovalCard(card, f.result, done);
             else {
                 if (card) card.remove();
                 showEvent(`${f.result}`, false, f.chatId);
@@ -917,6 +930,8 @@ function receive(f) {
             const message = messageText(f);
             // the machine answered a message with an error: nothing to send again
             if (f.chatId && !f.request) refused(f.chatId);
+            // a model the machine did not take: the picker goes back to the old one, the message below says why
+            if (f.request === 'model') modelRefused(f.chatId);
             if (f.request === 'report' && reportFailed(message)) break;
             if (f.request === 'settings_save' || f.request === 'machine_settings_save') settingsSaveFailed();
             if (f.request === 'vault_save' || f.request === 'vault_delete') {
@@ -1108,6 +1123,8 @@ function receive(f) {
         case 'jobs':
             state.jobs[f.machine] = f.jobs || [];
             for (const p of panes) renderJobs(p);
+            // a chat waiting on another bot's answer says so in the list (#58)
+            renderChatList();
             // a running job is a dot on its line in the team map
             refreshJobLines();
             break;
@@ -1133,7 +1150,7 @@ function receive(f) {
             renderChatList();
             break;
         case 'account':
-            // Every engine reports its account separately; Codex, Cursor, Copilot, Antigravity, OpenCode and Hermes appear once a bot ran with them
+            // Every engine reports its account separately; Codex, Cursor, Copilot, Antigravity, OpenCode, Hermes and Langdock appear once a bot ran with them
             (state.accounts ||= {})[f.engine || 'claude'] = f;
             renderAccount();
             // the subscription decides which limits the head shows by default
@@ -1171,13 +1188,21 @@ function receive(f) {
             receiveKnowledge(f.botId, f.info.knowledge);
             if (state.infoBot === f.botId) fillInfo(f.info);
             break;
+        case 'bot_prompt':
+            receivePrompt(f);
+            break;
         case 'speech':
             speechAudio(f);
             break;
         case 'talk_answer':
             talkAnswerSdp(f);
             break;
+        case 'file_part':
+            filePart(f);
+            break;
         case 'file':
+            // the last piece of a file sent in pieces: the whole text from here on
+            f = fileDone(f);
             if (mediaArrived(f)) break;
             if (playback.has(f.path)) startPlayback(f);
             else if (imageRequested.delete(f.path)) imageOriginal(f);
@@ -1214,6 +1239,7 @@ export function renderAccount() {
         a.antigravity && `Antigravity ${a.antigravity.version}`,
         a.opencode && `OpenCode ${a.opencode.version}`,
         a.hermes && `Hermes ${a.hermes.version}`,
+        a.langdock && `Langdock · Claude Code ${a.langdock.version}`,
     ].filter(Boolean).join(' | ');
 }
 
@@ -1370,6 +1396,14 @@ function restorePanes() {
     const remembered = canDockInfo() ? rememberedChat() : '';
     // The people come in a frame of their own, maybe after the bots
     if (wanted && isPerson(wanted) && !allChats().includes(wanted)) state.openAfterBots = wanted;
+    // a split of the last visit comes back where it has room, also when the address names one of its two chats
+    const split = canDockInfo() ? rememberedChats().filter((c) => allChats().includes(c)) : [];
+    if (split.length > 1 && canSplit() && (!wanted || split.includes(wanted))) {
+        openChat(split[0]);
+        splitChat(split[1], activePane());
+        if (wanted) openChat(wanted);
+        return;
+    }
     if (wanted && allChats().includes(wanted)) {
         openChat(wanted);
         // Direct link ?chat=<id>&info=1 also opens the bot info
@@ -1380,6 +1414,9 @@ function restorePanes() {
 /** Preview and time of the last message of a chat for the overview (without entry: empty). */
 export function setLast(chatId, e) {
     state.last[chatId] = e ? preview(chatId, e) : '';
+    // a person chat waits for you while the other side (or a bot handing a chat over) said the last word (#58)
+    if (isPerson(chatId) && e && ((e.role === 'user' && typeof e.from === 'string' && e.from.startsWith('person:')) || (e.role === 'event' && e.from))) state.theirTurn[chatId] = true;
+    else delete state.theirTurn[chatId];
     saveListCache();
     if (e && e.ts) state.lastTs[chatId] = e.ts;
     else if (!e) delete state.lastTs[chatId];

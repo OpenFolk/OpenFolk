@@ -127,7 +127,8 @@ export default async function ({ check }) {
                 const errors = [];
                 p.on('pageerror', (e) => errors.push(e.message));
                 await p.goto(page(file));
-                await p.waitForSelector(file === 'folders.html' ? '#folders .folder-add' : '#setup-folders .folder-add', { state: 'attached' });
+                await p.waitForSelector(file === 'folders.html' ? '#folders .folder-add' : '#setup-folder-pick', { state: 'attached' });
+                if (file === 'setup.html') await p.waitForFunction(() => document.getElementById('info').textContent !== '');
                 return { p, context, errors, calls: () => p.evaluate(() => window.__calls) };
             };
             const rows = (p) => p.$$eval('.folder-path', (n) => n.map((x) => x.textContent));
@@ -183,8 +184,8 @@ export default async function ({ check }) {
             s = await open('setup.html', { roots: [], home: 'C:/Users/sven', defaultRoot: 'C:/Users/sven/OpenFolk', envRoots: '', engine: 'claude' }, { pick: 'E:/Code' });
             p = s.p;
             await p.click('#fork-new');
-            check('setup page: the way "on this computer" shows the folders unfolded, the default in the list, no explaining text', (await p.isVisible('.folders-setup h2')) && !(await p.$('details.folders-setup')) && (await p.isVisible('#setup-folders .folder-add')) && (await p.textContent('#setup-folders .folder-standard')).includes('C:/Users/sven/OpenFolk') && !(await p.isVisible('#setup-folders .folder-default')) && !(await p.$('[data-i18n="foldersSetupHint"]')));
-            await p.click('#setup-folders .folder-add');
+            check('setup page: "set up anew" shows one field with the default folder and "Choose …"', (await p.isVisible('.folders-setup h2')) && await p.inputValue('#setup-folder') === 'C:/Users/sven/OpenFolk' && (await p.isVisible('#setup-folder-pick')) && !(await p.$('[data-i18n="foldersSetupHint"]')));
+            await p.click('#setup-folder-pick');
             await p.click('#local');
             await p.waitForFunction(() => window.__calls.some((c) => c[0] === 'local'));
             check('setup page: starting on this computer hands over the chosen folders', JSON.stringify((await s.calls()).find((c) => c[0] === 'local')) === '["local",["E:/Code"]]', await s.calls());

@@ -11,6 +11,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-pkgexp-'));
 const bots = path.join(tmp, 'bots');
 fs.mkdirSync(path.join(bots, 'scout'), { recursive: true });
 process.env.DATA_DIR = path.join(tmp, 'data');
+process.env.ROUTINES_FILE ??= 'off';
 process.env.ALLOWED_ROOTS = bots;
 const { parseManifest } = await import('./agent-package.ts');
 const { looksPersonal, planExport, scanPackage, writeExport } = await import('./package-export.ts');

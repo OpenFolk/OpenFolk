@@ -29,7 +29,7 @@ export default async function ({ start, check }) {
     await h.wait(300);
     await p.click('#files-tree li[data-path="deploy.pem"] > .tree-line > .tree-row');
     await h.wait(300);
-    check('a key file reads nothing but names the vault', !h.sent.some((f) => f.type === 'file_read') && asked.includes('deploy.pem holds credentials') && asked.includes('Settings › Vault'), asked);
+    check('a key file reads nothing but names the vault', !h.sent.some((f) => f.type === 'file_read') && asked.includes('deploy.pem holds credentials') && asked.includes('Setup › Vault'), asked);
     check('"To the vault" opens the settings', await p.evaluate(() => !document.getElementById('settings').hidden));
     check('no errors', h.errors.length === 0, h.errors);
     await h.close();

@@ -1,24 +1,32 @@
 /* OpenFolk web app: bot, group and routine editors, info panel. */
+import { makePageFind } from './settings-search.js';
+import { markLastField } from './field-saved.js';
 import { tokensText, usageText } from './usage.js';
 import { botHintBlock, routineHintBlock } from './model-hint.js';
 import { locale, t, tn } from './i18n.js';
-import { desktopAllowFolder, desktopLocal, focusFirst } from './platform.js';
-import { AVATAR_EDGE, TEMPLATES, el, node, sortMachines, state, toast } from './core.js';
+import { desktopAllowFolder, desktopLocal, desktopPickFolder, focusFirst } from './platform.js';
+import { AVATAR_EDGE, COLORS, TEMPLATES, el, node, sortMachines, state, toast } from './core.js';
+import { figureSvg } from './agent-figure.js';
 import { initialOf, namesWith } from './names.js';
-import { layoutPanes, paneFor, panes } from './panes.js';
-import { bot, clockTime, duration, fillAvatar, isConversation, modelOf, modelsOf, modelsOfChat, responsibleMachine, send, upper } from './e2e.js';
-import { openChat } from './chat.js';
+import { activePane, layoutPanes, paneFor, panes } from './panes.js';
+import { bot, clockTime, colorOf, duration, fillAvatar, modelOf, modelsOf, modelsOfChat, responsibleMachine, send, upper } from './e2e.js';
+import { hereMachine, openChat, startConversation } from './chat.js';
+import { sendMessage } from './queue.js';
 import { shrinkImage } from './voice.js';
 import { backendVoice, guessVoice, previewVoice, stopPreview } from './read-aloud.js';
 import { VOICE_CATALOG } from './voices.js';
-import { chatMenuButtons, closeDialog, engineOfModel, gitOpenOf, leaveInfo, menuButton, modelDisplay, renderInfoChat, routineModels, showGitChanges } from './menus.js';
+import { ICONS, chatMenuButtons, closeDialog, engineOfModel, gitOpenOf, leaveInfo, menuButton, modelDisplay, renderInfoChat, routineModels, showGitChanges } from './menus.js';
 import { closeSideExcept } from './side.js';
 import { sortedCategories } from './connection.js';
-import { alertDialog, confirmDialog } from './dialogs.js';
-import { openGitSettings } from './settings.js';
+import { alertDialog, confirmDialog, dangerDialog } from './dialogs.js';
+import { mayManageVault } from './vault.js';
+import { openGitSettings, openSettingsAt } from './settings.js';
 import { autosaved } from './autosave.js';
 import { openFileOf } from './files.js';
-import { openKnowledge } from './knowledge.js';
+import { showKnowledgeOf } from './knowledge.js';
+
+/** The check of the weekly token report, run by the backend without a command (local/src/usage-report.ts). */
+export const USAGE_WEEK_CHECK = 'openfolk:usage-week';
 
 // ================================================================ Bot editor
 
@@ -52,14 +60,19 @@ const formOrder = [...el.editorForm.children];
  * The profile comes last (order of the user, 2026-12-05): set once, rarely touched again.
  */
 const PAGE_BLOCKS = [
-    ['info.blockWork', ['editor-approval', 'editor-folder', 'editor-repo', 'editor-repo-hint', 'editor-folder-hint', 'editor-website', 'editor-allowed-tools', 'editor-from-package']],
+    ['info.blockWork', ['editor-approval', 'editor-folder', 'editor-repo', 'editor-repo-hint', 'editor-folder-hint', 'editor-website', 'editor-browser-tools', 'editor-browser-tools-hint', 'editor-allowed-tools', 'editor-from-package']],
     ['info.blockTeam', ['editor-can-message', 'editor-can-message-bots', 'editor-contact-block']],
     ['info.blockVoice', ['editor-voice', 'editor-talk-fast', 'editor-voice-choice', 'editor-voice-hint']],
-    ['info.blockProfile', ['.avatar-picker', 'editor-name', 'editor-name-suggestions', 'editor-area', 'editor-role', 'editor-role-suggestions', 'editor-category', 'editor-tone']],
+    ['info.blockProfile', ['.avatar-picker', 'editor-name', 'editor-name-suggestions', 'editor-area', 'editor-role', 'editor-role-suggestions', 'editor-category', 'editor-tone', 'editor-market']],
 ];
+
+/** Where the block "Rules" stands on the bot's page of its own, to give it back when the settings leave the page. */
+const rulesHome = { parent: el.infoRulesBlock.parentElement, next: el.infoRulesBlock.nextElementSibling };
 
 function groupForPage(inline) {
     const form = el.editorForm;
+    // the rules go back to their own place first: the block "Way of working" they sit in is taken apart below
+    if (el.infoRulesBlock.parentElement !== rulesHome.parent) rulesHome.parent?.insertBefore(el.infoRulesBlock, rulesHome.next);
     for (const b of form.querySelectorAll(':scope > .info-block')) b.remove();
     // back into the form's own order, the blocks' wrappers gone
     for (const k of formOrder) form.appendChild(k);
@@ -75,6 +88,11 @@ function groupForPage(inline) {
         }
         const block = node('section', 'info-block');
         block.append(node('h3', '', t(title)), card);
+        // the user's rules for the folder are part of the way it works (wish of the user, 2026-12-10)
+        if (title === 'info.blockWork') {
+            el.infoRulesBlock.classList.add('in-work');
+            block.appendChild(el.infoRulesBlock);
+        }
         form.insertBefore(block, at);
         at = block.nextElementSibling;
     }
@@ -91,6 +109,8 @@ export function openEditor(b, machine, inline = false) {
         toast(t('setup.managedBot', { name: b.name }), 5000);
         return;
     }
+    // the hint about the image model's key belongs to the last tap on "Create with AI"
+    el.editorAvatarHint.hidden = true;
     // a change of the bot shown before still waiting for its pause goes first
     if (!el.editor.hidden) flushEditor();
     state.editorBot = b || null;
@@ -212,7 +232,7 @@ export function editorValues(v) {
     el.editorArea.value = v.area || '';
     el.editorRole.value = v.role || '';
     el.editorFolder.value = v.folder || '';
-    const known = ['default', 'fable', 'opus', 'sonnet', 'haiku', 'codex', 'cursor', 'copilot', 'antigravity', 'opencode', 'hermes'];
+    const known = ['default', 'fable', 'opus', 'sonnet', 'haiku', 'codex', 'cursor', 'copilot', 'antigravity', 'opencode', 'hermes', 'langdock'];
     // A new bot starts on the first machine awake
     const machine = v.machine || (v.id ? responsibleMachine(v) : '') || el.editorMachine.value || [...state.online].sort()[0] || '';
     const model = v.model || (v.id ? 'default' : newBotModel(machine));
@@ -224,6 +244,7 @@ export function editorValues(v) {
     el.editorVoice.value = v.voice || '';
     el.editorTalkFast.checked = v.talkFast !== false;
     el.editorWebsite.value = v.website || '';
+    el.editorBrowserTools.value = v.browserTools || '';
     editorVoices = { ...v.voices };
     fillCategoryOptions(el.editorCategory, v.category);
     canMessageValues(v);
@@ -242,7 +263,7 @@ function newBotModel(machine) {
     const engines = state.setupPerMachine[machine]?.engines || {};
     // Claude switched off on that machine: the first engine that is on
     const off = state.machineSettings[machine]?.settings?.disabledEngines || [];
-    const on = off.includes('claude') && ['codex', 'cursor', 'copilot', 'antigravity', 'opencode', 'hermes'].find((e) => !off.includes(e));
+    const on = off.includes('claude') && ['codex', 'cursor', 'copilot', 'antigravity', 'opencode', 'hermes', 'langdock'].find((e) => !off.includes(e));
     if (on) return on;
     return engines.claude !== 'ready' && engines.opencode === 'ready' ? 'opencode' : 'default';
 }
@@ -315,7 +336,7 @@ function allowedToolValues(v) {
         l.append(cb, document.createTextNode(` ${tool.endsWith('__*') ? t('editor.allowedServer', { server: tool.split('__')[1] }) : tool.replace(/^mcp__/, '').replace(/__/g, ' › ')}`));
         el.editorAllowedTools.appendChild(l);
     }
-    el.editorAllowedTools.appendChild(node('p', 'hint', t('editor.allowedToolsHint')));
+    el.editorAllowedTools.appendChild(node('p', 'hint about', t('editor.allowedToolsHint')));
     el.editorAllowedTools.hidden = list.length === 0;
 }
 
@@ -350,14 +371,16 @@ function machineOptions(value) {
 /** Other engines only if the chosen machine offers them (login present) or the bot already uses them (#63). */
 function engineOptions(model = state.editorBot?.model || 'default') {
     const models = modelsOf(el.editorMachine.value);
-    for (const engine of ['codex', 'cursor', 'copilot', 'antigravity', 'opencode', 'hermes']) {
+    for (const engine of ['codex', 'cursor', 'copilot', 'antigravity', 'opencode', 'hermes', 'langdock']) {
         const option = /** @type {HTMLOptionElement | null} */ (el.editorModel.querySelector(`option[value="${engine}"]`));
         if (option) option.hidden = models.length > 0 && !models.some((m) => m.value === engine) && model !== engine;
     }
 }
 
+/** The general explanation of the folder (class about: not on the bot's page); what a check found replaces it. */
 function folderHint() {
     el.editorFolderHint.textContent = t('editor.folderHint', { machine: upper(el.editorMachine.value) || '–' });
+    el.editorFolderHint.classList.add('about');
 }
 
 /**
@@ -396,6 +419,8 @@ function syncRepoLock() {
     el.editorRepo.readOnly = locked;
     el.editorRepoHint.hidden = !locked;
     el.editorRepoHint.textContent = locked ? t('editor.repoFromFolder', { machine: upper(machine) }) : '';
+    // on the bot's page the line is gone (an explanation): the field says it on mouse-over
+    el.editorRepo.title = el.editorRepoHint.textContent;
 }
 
 /** Asks the machine about the folder shortly after typing stops, not only when the field is left. */
@@ -490,7 +515,7 @@ export function receiveFolderReposListed(f) {
     el.editorRepoBotsList.hidden = !el.editorRepoBotsOn.checked;
 }
 
-/** The box ticked: the list shows and the folder's own bot takes the Chief of Staff; unticked, it drops it again. */
+/** The box ticked: the list shows and the folder's own bot becomes the CEO; unticked, it drops it again. */
 export function repoBotsToggled() {
     const on = el.editorRepoBotsOn.checked;
     el.editorRepoBotsList.hidden = !on;
@@ -539,6 +564,7 @@ export function receiveFolderProposed(f) {
     if (el.editor.hidden || f.url !== el.editorRepo.value.trim() || !f.ok || (el.editorFolder.value.trim() && !filled.folder)) return;
     el.editorFolder.value = f.folder;
     filled.folder = true;
+    el.editorFolderHint.classList.remove('about');
     el.editorFolderHint.textContent = t(f.existing ? 'editor.repoThere' : 'editor.repoClone', { machine: upper(el.editorMachine.value), folder: f.folder });
 }
 
@@ -588,6 +614,12 @@ export function pickFolderOn(machine, folder, onChoose) {
 }
 
 function showPicker(machine, folder, onChoose) {
+    // the desktop app on the bot's own machine: the system's dialog (wish of the user, 2026-12-09); the own picker only
+    // where the folders lie on another machine (browser, phone, a bot on another computer)
+    if (desktopPickFolder && machine && machine === hereMachine()) {
+        void desktopPickFolder(folder).then((picked) => { if (picked) applyFolder(picked, onChoose); });
+        return;
+    }
     picker.machine = machine;
     picker.creating = null;
     picker.onChoose = onChoose;
@@ -671,16 +703,20 @@ export function pickerFailed(message) {
 
 export function chooseFolder() {
     if (!picker.folder) return;
-    if (picker.onChoose) {
-        closeDialog(el.folderPicker);
-        picker.onChoose(picker.folder);
+    closeDialog(el.folderPicker);
+    applyFolder(picker.folder, picker.onChoose);
+}
+
+/** A folder chosen in either picker: to its caller, or into the bot editor's field. @param {string} folder @param {((folder: string) => void) | null} onChoose */
+function applyFolder(folder, onChoose) {
+    if (onChoose) {
+        onChoose(folder);
         return;
     }
-    el.editorFolder.value = picker.folder;
+    el.editorFolder.value = folder;
     queueMicrotask(() => editorChanged());
     filled.folder = false;
     syncRepoLock();
-    closeDialog(el.folderPicker);
     folderChanged();
 }
 
@@ -726,7 +762,7 @@ function saveBot(folder, to) {
             id: b ? b.id : '',
             name: el.editorName.value.trim(), area: el.editorArea.value.trim(), role: el.editorRole.value.trim(), folder,
             model, tone: el.editorTone.value.trim(), avatar: state.editorAvatar, approval: el.editorApproval.value, machine: el.editorMachine.value,
-            voice: el.editorVoice.value, voices: { ...editorVoices }, talkFast: el.editorTalkFast.checked, website: el.editorWebsite.value.trim(), category: el.editorCategory.value, canMessage: canMessageInput(), allowedTools: allowedToolsInput(), contact: contactInput(),
+            voice: el.editorVoice.value, voices: { ...editorVoices }, talkFast: el.editorTalkFast.checked, website: el.editorWebsite.value.trim(), browserTools: el.editorBrowserTools.value, category: el.editorCategory.value, canMessage: canMessageInput(), allowedTools: allowedToolsInput(), contact: contactInput(),
         },
     }, to);
     if (!b) saveRepoBots(model, to);
@@ -764,6 +800,8 @@ function savedLine(kind) {
     line.dataset.state = kind;
     line.textContent = kind ? t({ saving: 'editor.saving', saved: 'editor.saved', failed: 'editor.notSaved' }[kind]) : '';
     if (kind !== 'saved') return;
+    // the check at the field changed too (wish of the user, 2026-12-10)
+    markLastField();
     line.insertAdjacentHTML('afterbegin', SAVED_ICON);
     savedTimer = setTimeout(() => {
         line.classList.add('fading');
@@ -886,6 +924,7 @@ export function receiveCloned(f) {
     if (f.push === false) {
         let host = '';
         try { host = new URL(f.url).host; } catch { /* SSH form: never reported without push */ }
+        el.editorFolderHint.classList.remove('about');
         el.editorFolderHint.textContent = t('editor.noPush', { machine: upper(el.editorMachine.value), host });
         return;
     }
@@ -1015,64 +1054,119 @@ export function folderRequestUnknown(request, message) {
 }
 
 export function renderEditorAvatar() {
-    fillAvatar(el.editorAvatar, { name: el.editorName.value || '?', avatar: state.editorAvatar }, el.editorName.value);
+    fillAvatar(el.editorAvatar, { name: el.editorName.value || '?', avatar: state.editorAvatar, agent: true, area: el.editorArea.value, role: el.editorRole.value }, state.editorBot?.id || el.editorName.value);
 }
 
-// ---------------------------------------------------------------- The set of profile pictures
-// "AI avatar" first offers the ready-made portraits of webapp/avatars (manifest.json lists them with the voice each
-// calls for); a tap stores one like an uploaded image. The image model is the last entry of the page.
+// ---------------------------------------------------------------- Choosing a profile picture
+// Three ways (wish of the user, 2026-12-10): upload one, choose one of the logo's agents, or let the image model make a
+// photo. The choice has the colors on top (the bots' colors and any other) and shows every outfit once, in the color
+// chosen; "Automatic" first is the agent in the bot's own color and outfit, i.e. no picture of its own. Without an image
+// model's key the third way says where to add one instead of drawing.
 
-/** The manifest, fetched once per page load. */
-let avatarSet = null;
+/** The outfits of the agent: first those the roles call for (agent-figure.js outfitOf), then more to choose from. */
+const OUTFITS = /** @type {const} */ ([
+    ['fedora', 'vneck'], ['fedora', 'tie'], ['cap', 'hoodie'], ['hardhat', 'vest'], ['headset', 'crew'], ['grad', 'vneck'], ['beret', 'turtle'],
+    ['bare', 'crew'], ['bare', 'labcoat'], ['beanie', 'scarf'], ['beanie', 'hoodie'], ['bowler', 'bowtie'], ['tophat', 'bowtie'], ['chef', 'crew'],
+    ['headphones', 'hoodie'], ['fedora', 'scarf'],
+]);
 
-export async function openAvatarPicker() {
+/** The color the choice draws the agents in; on opening the bot's own. */
+let pickerColor = '';
+
+export function openAvatarPicker() {
     el.avatarError.hidden = true;
     el.avatarPicker.hidden = false;
-    if (!avatarSet) {
-        el.avatarGrid.replaceChildren(node('p', 'empty-small', t('common.loading')));
-        try {
-            const r = await fetch('avatars/manifest.json');
-            if (!r.ok) throw new Error(`HTTP ${r.status}`);
-            avatarSet = await r.json();
-        } catch (e) {
-            el.avatarGrid.replaceChildren();
-            el.avatarError.textContent = t('avatars.loadFailed', { error: e.message });
-            el.avatarError.hidden = false;
-            return;
-        }
-    }
-    const groups = [['female', t('avatars.female')], ['male', t('avatars.male')]];
-    el.avatarGrid.replaceChildren(...groups.flatMap(([voice, title]) => {
-        const grid = node('div', 'avatar-grid');
-        for (const a of avatarSet.filter((x) => x.voice === voice)) {
-            const k = node('button', 'avatar-choice');
-            k.type = 'button';
-            k.dataset.file = a.file;
-            const img = document.createElement('img');
-            img.src = `avatars/${a.file}`;
-            img.alt = '';
-            img.loading = 'lazy';
-            k.appendChild(img);
-            k.addEventListener('click', () => pickAvatar(a.file));
-            grid.appendChild(k);
-        }
-        return [node('h4', '', title), grid];
-    }));
+    pickerColor = colorOf(state.editorBot?.id || el.editorName.value);
+    drawAvatarChoice();
 }
 
-/** Takes a picture of the set over as the bot's avatar (shrunk like an upload, so it is stored the same way). */
-async function pickAvatar(file) {
+/** The colors on top, then "Automatic" and every outfit once in the color chosen. */
+function drawAvatarChoice() {
+    const tile = (/** @type {string} */ svg, /** @type {() => void} */ pick, /** @type {string} */ label) => {
+        const k = node('button', 'avatar-choice');
+        k.type = 'button';
+        k.title = label;
+        k.setAttribute('aria-label', label);
+        k.innerHTML = svg;
+        k.addEventListener('click', pick);
+        return k;
+    };
+    const colors = node('div', 'swatches avatar-colors');
+    colors.setAttribute('role', 'radiogroup');
+    colors.setAttribute('aria-label', t('avatars.color'));
+    const choose = (/** @type {string} */ c) => { pickerColor = c; drawAvatarChoice(); };
+    for (const c of COLORS) {
+        const k = node('button', 'swatch');
+        k.type = 'button';
+        k.setAttribute('role', 'radio');
+        k.setAttribute('aria-checked', String(c === pickerColor));
+        k.setAttribute('aria-label', c);
+        k.dataset.color = c;
+        k.style.background = c;
+        k.addEventListener('click', () => choose(c));
+        colors.appendChild(k);
+    }
+    // any other color: the system's color picker behind a swatch of its own, marked while its color is the one chosen
+    const own = /** @type {HTMLLabelElement} */ (node('label', 'swatch own'));
+    own.title = t('avatars.customColor');
+    own.setAttribute('aria-checked', String(!COLORS.includes(pickerColor)));
+    const input = /** @type {HTMLInputElement} */ (node('input'));
+    input.type = 'color';
+    input.value = pickerColor;
+    input.setAttribute('aria-label', t('avatars.customColor'));
+    input.addEventListener('change', () => choose(input.value));
+    own.style.background = COLORS.includes(pickerColor) ? '' : pickerColor;
+    own.appendChild(input);
+    colors.appendChild(own);
+
+    // "Automatic": the agent as the list shows it while the bot has no picture of its own
+    const auto = node('div', 'avatar large');
+    fillAvatar(auto, { name: el.editorName.value || '?', agent: true, area: el.editorArea.value, role: el.editorRole.value }, state.editorBot?.id || el.editorName.value);
+    const autoTile = tile(auto.innerHTML, () => pickAvatar(''), t('avatars.auto'));
+    autoTile.classList.add('auto');
+    autoTile.dataset.auto = '1';
+    const grid = node('div', 'avatar-grid');
+    grid.appendChild(autoTile);
+    for (const [hat, clothes] of OUTFITS) {
+        const k = tile(figureSvg({ bg: pickerColor, hat, clothes }), () => pickAvatar(figureSvg({ bg: pickerColor, hat, clothes })), t('avatars.agent'));
+        k.dataset.outfit = `${hat}-${clothes}`;
+        grid.appendChild(k);
+    }
+    el.avatarGrid.replaceChildren(colors, grid);
+}
+
+/** Takes an agent over as the bot's picture (drawn to an image like an upload, so it is stored the same way); '' = automatic. @param {string} svg */
+async function pickAvatar(svg) {
     try {
-        const r = await fetch(`avatars/${file}`);
-        if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        state.editorAvatar = await shrinkImage(await r.blob(), AVATAR_EDGE, true);
+        state.editorAvatar = svg ? await shrinkImage(new Blob([svg], { type: 'image/svg+xml' }), AVATAR_EDGE, true) : '';
         renderEditorAvatar();
         editorChanged();
         closeDialog(el.avatarPicker);
     } catch (e) {
-        el.avatarError.textContent = t('avatars.loadFailed', { error: e.message });
+        el.avatarError.textContent = t('editor.imageFailed', { error: e.message });
         el.avatarError.hidden = false;
     }
+}
+
+/** Whether a key of an image model is stored (unknown while no backend has reported its settings: then it asks). */
+function imageModelKnown() {
+    const s = state.settings;
+    if (!s) return true;
+    const keys = s.apiKeys || {};
+    return Boolean(keys.gemini || keys.openai);
+}
+
+/** "Create with AI": the image model makes a photo; without its key a hint with the way to Setup › AI services. */
+export function createAvatarWithAi() {
+    const missing = !imageModelKnown();
+    el.editorAvatarHint.hidden = !missing;
+    if (!missing) requestSuggestion('avatar');
+}
+
+/** The hint's link: Setup at its AI services. */
+export function openImageModelSetup() {
+    const block = document.getElementById('settings-ai');
+    if (block) openSettingsAt(block);
 }
 
 // Suggestions from the model: names with field of work as chips, role straight into the field, avatar as photo (data URL) or SVG portrait.
@@ -1295,6 +1389,20 @@ export function openGroupEditor(g) {
 
 const APPROVAL_LABELS = { never: 'approval.policy.never', risky: 'approval.policy.risky', write: 'approval.policy.write', read: 'approval.policy.read' };
 
+/** The search at the top of the bot's page (wish of the user, 2026-12-10): headings, fields, facts, routines and skills. */
+let infoFind = /** @type {{ close: () => void } | null} */ (null);
+
+/** Once at the start. */
+export function setupInfoFind() {
+    infoFind = makePageFind({
+        field: /** @type {HTMLInputElement} */ (document.getElementById('info-find')),
+        list: /** @type {HTMLElement} */ (document.getElementById('info-find-hits')),
+        own: '#info',
+        places: 'h3, h4, h5, legend, summary, label, dt, .routine .r-text > strong',
+        box: () => document.getElementById('info-panel'),
+    });
+}
+
 /**
  * The bot's page: on top what the ⋮ menu held (model, machine, open changes, actions) for its main chat or for the
  * conversation `chatId` names, below it the bot's facts, routines and knowledge.
@@ -1303,8 +1411,15 @@ export function openInfo(chatId) {
     const b = bot(chatId);
     if (!b) return;
     const botId = b.id;
+    // another bot's page: a search of last time does not stay, the preview of what it gets folds
+    if (state.infoBot !== botId) {
+        infoFind?.close();
+        const prompt = /** @type {HTMLDetailsElement | null} */ (document.getElementById('info-prompt'));
+        if (prompt) prompt.open = false;
+    }
     state.infoBot = botId;
-    state.infoChat = isConversation(chatId) ? chatId : botId;
+    // the same page from the main chat and from each of the bot's chats (wish of the user, 2026-12-10): it is the bot's
+    state.infoChat = botId;
     infoDrawn = infoFields(b);
     fillAvatar(el.infoAvatar, b, b.id, true);
     el.infoName.textContent = b.name;
@@ -1319,8 +1434,8 @@ export function openInfo(chatId) {
         fact(t('info.approvals'), APPROVAL_LABELS[b.approval] ? t(APPROVAL_LABELS[b.approval]) : b.approval);
     }
     state.infoKnowledge = null;
+    showKnowledgeOf(botId);
     el.infoSkills.textContent = t('common.loading');
-    el.infoClaude.textContent = '';
     el.infoRulesBlock.hidden = true;
     el.infoRules.replaceChildren();
     renderRoutines();
@@ -1392,7 +1507,7 @@ export function openBotSettings(chatId) {
         toast(t('setup.managedBot', { name: b.name }), 5000);
         return;
     }
-    if (el.info.hidden || state.infoChat !== chatId) openInfo(chatId);
+    if (el.info.hidden || state.infoChat !== b.id) openInfo(chatId);
     scrollToSettings();
 }
 
@@ -1423,22 +1538,134 @@ export function refreshInfo() {
     openInfo(state.infoChat || b.id);
 }
 
+/** The engines whose user folders hold skills. */
+const SKILL_ENGINES = { claude: 'Claude', codex: 'Codex' };
+
+/** Where a skill comes from, in words: the folder, a folder above (which), the engine's user folder, a plugin. */
+function skillSource(s) {
+    const engine = s.engine ? SKILL_ENGINES[s.engine] || s.engine : '';
+    if (s.source === 'folder') return t('info.skillFolder');
+    if (s.source === 'parent') return t('info.skillParent', { folder: s.from || '' });
+    if (s.source === 'plugin') return t('info.skillPlugin', { plugin: s.from || '', engine });
+    return t('info.skillUser', { engine });
+}
+
+/**
+ * The skills one per row like the routines (wish of the user, 2026-12-10): the name, below it where it comes from
+ * and what it is for. A backend from before sends no list: the line of names stays.
+ */
+function renderSkillList(list) {
+    el.infoSkillList.hidden = !list;
+    el.infoSkills.hidden = Boolean(list);
+    if (!list) return;
+    el.infoSkillList.replaceChildren(...(list.length ? list.map((s) => {
+        const li = node('li', 'routine skill');
+        const head = node('div', 'r-head');
+        const text = node('div', 'r-text');
+        // a command with its slash and the word for it in front of where it comes from (wish of the user, 2026-12-10)
+        const where = s.kind === 'command' ? `${t('info.command')} · ${skillSource(s)}` : skillSource(s);
+        const name = s.kind === 'command' ? `/${s.name}` : s.name;
+        text.append(node('strong', '', name), node('span', '', s.description ? `${where} · ${s.description}` : where));
+        text.title = s.description ? `${name}
+${where}
+
+${s.description}` : `${name}
+${where}`;
+        head.append(text);
+        // run it: a new chat with the bot that starts with it (wish of the user, 2026-12-10)
+        if (s.run) {
+            const run = node('button', 'round skill-run');
+            run.type = 'button';
+            run.title = run.ariaLabel = t('info.skillRun', { name });
+            run.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS.play}</svg>`;
+            run.addEventListener('click', () => runSkill(s));
+            head.append(run);
+        }
+        // a trash can to delete it, after asking (wish of the user, 2026-12-10): not a plugin's, admins only
+        if (s.key && s.source !== 'plugin' && mayManageVault()) {
+            const del = node('button', 'round skill-delete');
+            del.type = 'button';
+            del.title = del.ariaLabel = t('info.skillDelete', { name });
+            del.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS.delete}</svg>`;
+            del.addEventListener('click', () => void deleteSkillOf(s, where));
+            head.append(del);
+        }
+        li.append(head);
+        return li;
+    }) : [node('li', 'empty-small', t('info.none'))]));
+}
+
+// ---------------------------------------------------------------- What the bot gets at the start
+// Folded on the bot's page; unfolding asks the bot's machine (bot_prompt), each part folded on its own with its length.
+
+/** Unfolded: the parts of the bot shown, asked of its machine. */
+function askPrompt() {
+    const box = /** @type {HTMLDetailsElement} */ (document.getElementById('info-prompt'));
+    if (!box.open || !state.infoBot) return;
+    document.getElementById('info-prompt-parts').replaceChildren(node('p', 'empty-small', t('common.loading')));
+    send({ type: 'bot_prompt', botId: state.infoBot }, responsibleMachine(state.infoBot) || undefined);
+}
+
+/** The answer: one folded part each, OpenFolk's open. */
+export function receivePrompt(f) {
+    if (f.botId !== state.infoBot) return;
+    const box = document.getElementById('info-prompt-parts');
+    box.replaceChildren(...f.parts.map((p, i) => {
+        const d = /** @type {HTMLDetailsElement} */ (node('details', 'prompt-part'));
+        d.dataset.part = p.part;
+        d.open = i === 0;
+        const sum = node('summary');
+        sum.append(node('span', '', t(`info.promptPart.${p.part}`)), node('small', 'about', t('info.promptChars', { n: p.text.length.toLocaleString(locale()) })));
+        d.append(sum, node('pre', '', p.text));
+        return d;
+    }));
+    if (!f.parts.length) box.replaceChildren(node('p', 'empty-small', t('info.none')));
+}
+
+/** Once at the start: unfolding the block asks for the parts. */
+export function setupPromptPreview() {
+    document.getElementById('info-prompt')?.addEventListener('toggle', askPrompt);
+}
+
+/** Runs a skill or command in a new chat of the bot: the chat opens and gets its run text as the first message. */
+function runSkill(s) {
+    const b = bot(state.infoBot || '');
+    if (!b || !s.run || !responsibleMachine(b)) return;
+    leaveInfo();
+    startConversation(b);
+    const p = activePane();
+    if (!p || !p.chatId?.startsWith(`${b.id}~`)) return;
+    p.el.text.value = s.run;
+    sendMessage(p);
+}
+
+/** Asks, then has the bot's machine delete the skill's folder; its answer (bot_info) redraws the list. */
+async function deleteSkillOf(s, where) {
+    const botId = state.infoBot;
+    if (!botId) return;
+    const shared = s.source === 'parent' || s.source === 'user';
+    const ok = await dangerDialog({
+        title: t(s.kind === 'command' ? 'info.commandDeleteTitle' : 'info.skillDeleteTitle', { name: s.kind === 'command' ? `/${s.name}` : s.name }), items: [`${s.kind === 'command' ? '/' : ''}${s.name} (${where})`],
+        notes: shared ? [t('info.skillDeleteShared')] : [], action: t('info.skillDeleteAction'),
+    });
+    if (!ok || state.infoBot !== botId) return;
+    send({ type: 'skill_delete', botId, source: s.source, ...(s.from ? { from: s.from } : {}), key: s.key, ...(s.kind === 'command' ? { kind: 'command' } : {}) }, responsibleMachine(botId) || undefined);
+}
+
 export function fillInfo(info) {
     // Comes again after every change to the knowledge: append session and messages only once
     const first = !state.infoKnowledge;
     state.infoKnowledge = info.knowledge || [];
     renderRules(info);
-    if (!first) return;
-    // the knowledge itself is a tab of the chat menu (knowledge.js); the page names how much there is and leads there
-    const facts = state.infoKnowledge.reduce((n, s) => n + s.facts.length, 0);
-    const open = node('button', 'link info-knowledge-open', tn('info.knowledgeCount', facts));
-    open.type = 'button';
-    open.addEventListener('click', () => openKnowledge(state.infoChat || state.infoBot));
-    const dd = node('dd');
-    dd.append(open);
-    el.infoFacts.append(node('dt', '', t('info.knowledge')), dd);
+    // the skills again too: after one was deleted
+    if (!first) { renderSkillList(info.skillList); return; }
     el.infoSkills.textContent = info.skills.length ? info.skills.join(' · ') : t('info.none');
-    el.infoClaude.textContent = info.claudeMd || t('info.noClaudeMd');
+    renderSkillList(info.skillList);
+    // the connectors below the skills, under a word of their own
+    el.infoConnectors.hidden = !info.connectors;
+    if (info.connectors) {
+        el.infoConnectors.replaceChildren(node('strong', '', t('info.connectors')), ' ', info.connectors.length ? info.connectors.join(' · ') : t('info.none'));
+    }
     el.infoFacts.append(node('dt', '', t('info.session')), node('dd', '', info.sessionId ? info.sessionId.slice(0, 8) + '…' : t('info.noSessionYet')));
     el.infoFacts.append(node('dt', '', t('info.messages')), node('dd', '', String(info.messages)));
     if (info.usage) el.infoFacts.append(node('dt', '', t('usage.thisMonth')), node('dd', '', usageText(info.usage)));
@@ -1512,7 +1739,7 @@ function renderRules(info) {
     }
     const whereLabel = node('label', '');
     whereLabel.append(node('span', '', t('info.rulesWhere')), where);
-    form.append(whereLabel, node('p', 'hint', t('info.rulesTemplates')));
+    form.append(whereLabel, node('p', 'hint explain', t('info.rulesTemplates')));
     for (const [key, on] of RULES_BLOCKS) {
         const label = node('label', 'check');
         const input = /** @type {HTMLInputElement} */ (node('input', ''));
@@ -1631,17 +1858,20 @@ export function renderRoutines() {
     const list = state.routines.filter((r) => r.botId === state.infoBot);
     if (list.length === 0) el.infoRoutines.appendChild(node('li', 'empty-small', t('routine.none')));
     for (const r of list) {
-        const open = openRoutines.has(r.id);
-        const li = node('li', 'routine' + (r.enabled ? '' : ' off') + (open ? ' open' : ''));
+        // one waiting for approval opens by itself: the approval is the thing to do with it
+        const open = openRoutines.has(r.id) || Boolean(r.pending);
+        const li = node('li', 'routine' + (r.enabled && !r.pending ? '' : ' off') + (open ? ' open' : ''));
         li.dataset.id = r.id;
         const head = node('div', 'r-head');
         const toggle = node('button', 'r-text');
         toggle.type = 'button';
         toggle.setAttribute('aria-expanded', String(open));
         const status = r.lastStatus === 'error' ? ' ✗' : r.lastStatus === 'running' ? ' …' : r.lastStatus === 'skipped' ? ' –' : ' ✓';
-        const when = [r.cron ? cronText(r.cron) : t('routine.onlyHook')];
-        if (r.hook && r.cron) when.push(t('routine.withHook'));
-        if (!r.enabled) when.push(t('routine.paused'));
+        const when = [r.cron ? cronText(r.cron) : r.trigger ? triggerText(r.trigger) : t('routine.onlyHook')];
+        if (r.trigger && r.cron) when.push(triggerText(r.trigger));
+        if (r.hook && (r.cron || r.trigger)) when.push(t('routine.withHook'));
+        if (r.pending) when.push(t('routine.pending'));
+        else if (!r.enabled) when.push(t('routine.paused'));
         else if (r.nextRun) when.push(t('routine.next', { time: runTime(r.nextRun) }));
         if (r.lastRun) when.push(t('routine.lastRun', { time: clockTime(r.lastRun) }) + status);
         toggle.append(node('strong', '', r.name), node('span', '', when.join(' · ')));
@@ -1667,6 +1897,9 @@ export function renderRoutines() {
     }
 }
 
+/** "after the Claude limit is reset" and the like, for the routine's row. */
+const triggerText = (tr) => t(`routine.trigger.${tr.engine}${tr.event === 'reset' ? 'Reset' : 'Limit'}`);
+
 /** What an opened routine shows: instruction, actions, the last runs. */
 function routineDetails(r) {
     const body = node('div', 'r-body');
@@ -1682,7 +1915,12 @@ function routineDetails(r) {
         actions.append(k);
         return k;
     };
-    button(t('routine.runNow'), () => send({ type: 'routine_run', id: r.id })).dataset.action = 'run';
+    if (r.pending) {
+        body.insertBefore(node('p', 'hint r-pending', t(r.pending === 'check' ? 'routine.pendingCheck' : 'routine.pendingNew')), body.firstChild);
+        const approve = button(t('routine.approve'), () => send({ type: 'routine_approve', id: r.id }));
+        approve.classList.add('primary');
+        approve.dataset.action = 'approve';
+    } else button(t('routine.runNow'), () => send({ type: 'routine_run', id: r.id })).dataset.action = 'run';
     button(t('routine.edit'), () => openRoutineEditor(r)).dataset.action = 'edit';
     button(t('routine.editInChat'), () => editRoutineInChat(r)).dataset.action = 'chat';
     body.append(actions);
@@ -1748,22 +1986,35 @@ function editRoutineInChat(r) {
 
 // ================================================================ Routine editor
 
-/** `hook`: a new routine started only by its webhook (the page's "Add webhook"). */
-export function openRoutineEditor(r, hook = false) {
+/** The bot a routine in the editor belongs to: its own, a template's, else the bot whose page is open. */
+let routineBot = '';
+
+/**
+ * Opens the routine editor: `r` to change one, none for a new one; `hook`: a new routine started only by its webhook
+ * (the page's "Add webhook"). `template` fills a new one in advance (the
+ * weekly token report of the usage overview), for the bot it names.
+ * @param {import('../../shared/protocol').Routine | null} r
+ * @param {{ botId: string, name: string, cron: string, prompt: string, check?: string, fresh?: boolean, model?: string } | null} [template]
+ */
+export function openRoutineEditor(r, hook = false, template = null) {
     state.routineEdit = r || null;
+    routineBot = r ? r.botId : template ? template.botId : state.infoBot;
     el.rTitle.textContent = r ? t('routine.editTitle') : t(hook ? 'routine.newHookTitle' : 'routine.newTitle');
-    el.rName.value = r ? r.name : '';
-    el.rPrompt.value = r ? r.prompt : '';
+    el.rName.value = r ? r.name : template ? template.name : '';
+    el.rPrompt.value = r ? r.prompt : template ? template.prompt : '';
     el.rEnabled.checked = r ? r.enabled : true;
     el.rWake.checked = !!(r && r.wake);
-    el.rCheck.value = (r && r.check) || '';
+    // a new routine runs empty (decided by the user, 2026-12-10); one from before the field keeps the main chat
+    el.rFresh.checked = r ? !!r.fresh : template?.fresh ?? true;
+    el.rCheck.value = (r && r.check) || template?.check || '';
+    el.rTrigger.value = r && r.trigger ? `${r.trigger.engine}-${r.trigger.event}` : '';
     el.rHook.checked = r ? !!r.hook : hook;
     el.rHookPayload.checked = !!(r && r.hook && r.hook.payload);
     el.rHookSigned.checked = !!(r && r.hook && r.hook.signed);
-    fillRoutineModels(r);
+    fillRoutineModels(r, template?.model);
     el.rDelete.hidden = !r;
     el.rError.hidden = true;
-    const cron = r ? r.cron : hook ? '' : '30 7 * * 1-5';
+    const cron = r ? r.cron : template ? template.cron : hook ? '' : '30 7 * * 1-5';
     const m = /^(\d+) (\d+) \* \* (\*|1-5|[0-6])$/.exec(cron);
     if (m) {
         el.rKind.value = m[3] === '*' ? 'daily' : m[3] === '1-5' ? 'weekdays' : 'weekly';
@@ -1784,9 +2035,9 @@ export function openRoutineEditor(r, hook = false) {
 }
 
 /** The models of the bot's engine, "as the bot" first; a routine's model the machine does not list stays choosable. */
-function fillRoutineModels(r) {
-    const botId = r ? r.botId : state.infoBot;
-    const own = (r && r.model) || '';
+function fillRoutineModels(r, preset = '') {
+    const botId = routineBot;
+    const own = (r && r.model) || preset || '';
     const options = [['', t('routine.modelBot', { model: modelDisplay(modelOf(botId), modelsOfChat(botId), true) })],
         ...routineModels(botId, own).map((m) => [m.value, m.text])];
     el.rModel.replaceChildren(...options.map(([value, text]) => {
@@ -1799,6 +2050,10 @@ function fillRoutineModels(r) {
 
 export function routineFields() {
     const kind = el.rKind.value;
+    // the built-in check of the weekly token report needs no command in the folder (usage-report.ts)
+    const builtIn = el.rCheck.value.trim() === USAGE_WEEK_CHECK;
+    const checkHint = el.rCheck.parentElement?.querySelector('small');
+    if (checkHint) checkHint.textContent = t(builtIn ? 'routine.checkUsageWeek' : 'routine.checkHint');
     el.rTimeField.hidden = kind === 'hourly' || kind === 'cron' || kind === 'none';
     el.rDayField.hidden = kind !== 'weekly';
     el.rCronField.hidden = kind !== 'cron';
@@ -1813,14 +2068,15 @@ export function routineFields() {
  */
 export function routineFromForm(renew = false) {
     const cron = routineCron();
-    if (!cron && !el.rHook.checked) return t('routine.scheduleOrHook');
+    if (!cron && !el.rHook.checked && !el.rTrigger.value) return t('routine.scheduleOrHook');
     if (cron && cron.split(/\s+/).length !== 5) return t('routine.cronFields');
     if (!el.rName.value.trim() || !el.rPrompt.value.trim()) return '';
     const payload = el.rHookPayload.checked;
     return {
-        id: state.routineEdit ? state.routineEdit.id : '', botId: state.infoBot, name: el.rName.value.trim(), cron, prompt: el.rPrompt.value.trim(),
-        enabled: el.rEnabled.checked, wake: el.rWake.checked, model: el.rModel.value, check: el.rCheck.value.trim(),
+        id: state.routineEdit ? state.routineEdit.id : '', botId: routineBot, name: el.rName.value.trim(), cron, prompt: el.rPrompt.value.trim(),
+        enabled: el.rEnabled.checked, wake: el.rWake.checked, fresh: el.rFresh.checked, model: el.rModel.value, check: el.rCheck.value.trim(),
         hook: el.rHook.checked ? { payload, signed: payload && el.rHookSigned.checked, ...(renew ? { renew: true } : {}) } : null,
+        trigger: el.rTrigger.value ? { engine: el.rTrigger.value.split('-')[0], event: el.rTrigger.value.split('-')[1] } : null,
     };
 }
 

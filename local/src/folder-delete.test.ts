@@ -7,6 +7,7 @@ import path from 'node:path';
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-folder-delete-'));
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-folder-delete-data-'));
 process.env.DATA_DIR = data;
+process.env.ROUTINES_FILE ??= 'off';
 process.env.ALLOWED_ROOTS = root;
 process.env.MACHINE_NAME = 'desk';
 

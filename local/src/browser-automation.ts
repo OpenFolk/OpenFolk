@@ -9,7 +9,7 @@ import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { config } from './config.ts';
-import type { BrowserAutomationSetup } from '../../shared/protocol.ts';
+import type { Bot, BrowserAutomationSetup } from '../../shared/protocol.ts';
 
 const PACKAGES = { playwright: '@playwright/mcp', devtools: 'chrome-devtools-mcp' } as const;
 const INSTALL_TIMEOUT_MS = 15 * 60_000;
@@ -72,6 +72,13 @@ export function automationServers(browserUrl: string, outputDir: string): StdioM
         // no usage statistics to Google, and no page addresses to its CrUX service for performance field data
         { name: 'chrome-devtools', command: process.execPath, args: [devtools, '--browserUrl', browserUrl, '--no-usage-statistics', '--no-performance-crux'], env },
     ];
+}
+
+/** The servers a bot gets of those set up (Bot.browserTools): all, only Playwright, or none. */
+export function botBrowserServers(bot: Pick<Bot, 'browserTools'>, servers: StdioMcp[]): StdioMcp[] {
+    if (bot.browserTools === 'none') return [];
+    if (bot.browserTools === 'playwright') return servers.filter((m) => m.name === 'playwright');
+    return servers;
 }
 
 const lastLine = (text: string): string => text.split('\n').map((l) => l.trim()).findLast(Boolean)?.slice(0, 300) ?? '';

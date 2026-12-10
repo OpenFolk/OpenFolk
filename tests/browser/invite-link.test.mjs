@@ -75,6 +75,18 @@ export default async function ({ start, check }) {
     check('sign-in: a setup link in the field shows its page, not the password form', await landing.page.isVisible('text=Open in OpenFolk') && await landing.page.isHidden('#login'));
     await landing.close();
 
+    // A javascript: URL that parses as "https://javascript:0" with a pairing hash: only the checked parts are opened
+    const trap = await start({ device: null });
+    await trap.wait(300);
+    await trap.page.selectOption('#login-method', 'invite');
+    await trap.page.fill('#login-invite-link', 'javascript:0//#pair=x%0awindow.__pwned=1');
+    await trap.page.click('#login-invite-go');
+    await trap.wait(700);
+    check('sign-in: a javascript: link posing as another relay runs no script', await trap.page.evaluate(() => window.__pwned === undefined).catch(() => true));
+    // the page goes to https://javascript:0/, which Chromium refuses (unsafe port): its error page is no fault of the app
+    trap.errors.length = 0;
+    await trap.close();
+
     // ---- the admin scans the person's code from the row of their account
     const pk = devicePk();
     let box = null;

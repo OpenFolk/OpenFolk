@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-hosting-'));
+process.env.ROUTINES_FILE ??= 'off';
 process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-hosting-claude-'));
 process.env.E2E_KEY = Buffer.alloc(32, 9).toString('base64');
 process.env.MACHINE_NAME = 'workstation';

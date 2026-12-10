@@ -10,6 +10,7 @@ import dotenv from 'dotenv';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-vault-folder-'));
 process.env.DATA_DIR = path.join(root, 'data');
+process.env.ROUTINES_FILE ??= 'off';
 process.env.ALLOWED_ROOTS = root;
 const { changeEnvText, deleteFolderVar, envFile, FolderVaultError, readFolderVars, setFolderSecret, setFolderVar } = await import('./vault-folder.ts');
 const { redact, resetVaultCache, saveVaultEntry, vaultEnv, vaultNames } = await import('./vault.ts');

@@ -24,6 +24,7 @@ if (location.protocol === 'file:') {
         onAiState: (handler) => ipcRenderer.on('ai-state', (e, state) => handler(state)),
         aiKey: (key) => ipcRenderer.invoke('ai-key', key),
         aiTry: () => ipcRenderer.invoke('ai-try'),
+        aiHermes: () => ipcRenderer.invoke('ai-hermes'),
         aiCancel: () => ipcRenderer.invoke('ai-cancel'),
         info: () => ipcRenderer.invoke('info'),
     });
@@ -52,5 +53,9 @@ if (location.protocol === 'file:') {
         allowFolder: (folder) => ipcRenderer.invoke('folder-allow', folder),
         // The names this computer may have at a relay (desktop/backend.js machineNames)
         machineNames: () => ipcRenderer.invoke('machine-names'),
+        // The system's folder dialog for a folder on this computer; '' when cancelled
+        pickFolder: (start) => ipcRenderer.invoke('folder-pick', start),
+        // "New window" in the logo's menu: a further window with the same web app (main.js newWindow)
+        newWindow: () => ipcRenderer.invoke('new-window'),
     });
 }

@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-wake-schedule-'));
+process.env.ROUTINES_FILE ??= 'off';
 const { runs } = await import('./cron.ts');
 const { saveRoutine, wakeSchedule } = await import('./routines.ts');
 

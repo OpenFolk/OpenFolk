@@ -8,6 +8,7 @@ import path from 'node:path';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-pkgsrc-'));
 process.env.DATA_DIR = path.join(tmp, 'data');
+process.env.ROUTINES_FILE ??= 'off';
 const { dropStaging, stagePackage, stagingFolder, tokenFile, PackageError } = await import('./package-source.ts');
 
 let failures = 0;

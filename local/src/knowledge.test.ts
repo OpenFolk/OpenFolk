@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-knowledge-'));
+process.env.ROUTINES_FILE ??= 'off';
 // The working folders: folder knowledge lies in them
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-knowledge-folders-'));
 for (const d of ['project', 'other', 'legacy', 'docs', 'claude']) fs.mkdirSync(path.join(root, d));
@@ -189,12 +190,30 @@ k.saveFact(DOCS, { name: 'fact', description: 'A fact', text: 'x', type: 'note' 
 check('knowledge/ of the project: untouched, the fact in .openfolk/knowledge', fs.readdirSync(path.join(docs, 'knowledge')).join() === 'guide.md' && fs.existsSync(path.join(docs, '.openfolk', 'knowledge', 'fact.md')));
 check('… and the pointer names that place', fs.readFileSync(path.join(docs, 'AGENTS.md'), 'utf8').includes('`.openfolk/knowledge/INDEX.md`'));
 
-// Only a CLAUDE.md: the pointer goes there
+// Only a CLAUDE.md: the pointer goes into a new AGENTS.md, the CLAUDE.md imports it (a block at its end)
 const cl = path.join(root, 'claude');
 saved('cleo', cl);
-fs.writeFileSync(path.join(cl, 'CLAUDE.md'), 'Claude rules.\n');
-k.saveFact({ scope: 'folder', key: k.folderKey(cl) }, { name: 'x', description: 'X', text: 'x', type: 'note' });
-check('only a CLAUDE.md: the pointer there, no AGENTS.md made', fs.readFileSync(path.join(cl, 'CLAUDE.md'), 'utf8').startsWith('Claude rules.\n\n<!-- openfolk:knowledge -->') && !fs.existsSync(path.join(cl, 'AGENTS.md')));
+fs.writeFileSync(path.join(cl, 'CLAUDE.md'), 'Claude rules.\n\n<!-- openfolk:knowledge -->\nOld pointer.\n<!-- /openfolk:knowledge -->\n');
+const CL: KnowledgeLocation = { scope: 'folder', key: k.folderKey(cl) };
+const clMd = () => fs.readFileSync(path.join(cl, 'CLAUDE.md'), 'utf8');
+k.saveFact(CL, { name: 'x', description: 'X', text: 'x', type: 'note' });
+check('only a CLAUDE.md: AGENTS.md made with the pointer', fs.readFileSync(path.join(cl, 'AGENTS.md'), 'utf8').includes('`knowledge/INDEX.md`'));
+check('… the old pointer out of CLAUDE.md, the import of AGENTS.md in', clMd() === 'Claude rules.\n\n<!-- openfolk:agents -->\n@AGENTS.md\n<!-- /openfolk:agents -->\n', clMd());
+k.saveFact(CL, { name: 'y', description: 'Y', text: 'y', type: 'note' });
+check('… set once only', clMd().split('@AGENTS.md').length === 2);
+k.deleteFact(CL, 'x');
+k.deleteFact(CL, 'y');
+check('last fact gone: AGENTS.md gone, CLAUDE.md as it was before', !fs.existsSync(path.join(cl, 'AGENTS.md')) && clMd() === 'Claude rules.\n', clMd());
+
+// Neither file: AGENTS.md and a CLAUDE.md that imports it; both go with the last fact
+const none = path.join(root, 'none');
+fs.mkdirSync(none);
+saved('nora', none);
+const NONE: KnowledgeLocation = { scope: 'folder', key: k.folderKey(none) };
+k.saveFact(NONE, { name: 'x', description: 'X', text: 'x', type: 'note' });
+check('no AGENTS.md, no CLAUDE.md: CLAUDE.md imports the new AGENTS.md', fs.readFileSync(path.join(none, 'CLAUDE.md'), 'utf8') === '@AGENTS.md\n' && fs.existsSync(path.join(none, 'AGENTS.md')));
+k.deleteFact(NONE, 'x');
+check('… both gone with the last fact', !fs.existsSync(path.join(none, 'AGENTS.md')) && !fs.existsSync(path.join(none, 'CLAUDE.md')));
 
 fs.rmSync(process.env.DATA_DIR!, { recursive: true, force: true });
 fs.rmSync(root, { recursive: true, force: true });

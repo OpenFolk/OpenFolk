@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-knowledge-use-'));
+process.env.ROUTINES_FILE ??= 'off';
 // Folder knowledge is written into the working folder: never the real repository
 const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-knowledge-use-folder-'));
 process.env.ALLOWED_ROOTS = repo;

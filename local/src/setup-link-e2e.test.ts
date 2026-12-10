@@ -39,6 +39,7 @@ const E2E_KEY = crypto.randomBytes(32).toString('base64');
 // This process speaks for the browsers, so it needs the key the link carries
 process.env.E2E_KEY = E2E_KEY;
 process.env.DATA_DIR = dir('browser');
+process.env.ROUTINES_FILE ??= 'off';
 const { encrypt, decrypt } = await import('./e2e.ts');
 
 // Settings of this computer's own OpenFolk must not reach the processes

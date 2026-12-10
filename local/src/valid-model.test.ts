@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-model-'));
+process.env.ROUTINES_FILE ??= 'off';
 const { validModel } = await import('./bots.ts');
 
 let failed = 0;

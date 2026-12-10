@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-view-login-'));
+process.env.ROUTINES_FILE ??= 'off';
 const { findBrowser, startBotBrowser, stopBotBrowser } = await import('./bot-browser.ts');
 const { startViewLogin, viewLoginBrowser, viewLoginPossible } = await import('./claude-view-login.ts');
 type Report = import('./claude-view-login.ts').ViewLoginReport;

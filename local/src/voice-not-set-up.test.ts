@@ -7,6 +7,7 @@ import path from 'node:path';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-voice-none-'));
 process.env.DATA_DIR = dir;
+process.env.ROUTINES_FILE ??= 'off';
 process.env.OPENFOLK_ENV_FILE = path.join(dir, '.env');
 process.env.MACHINE_NAME = 'desk';
 delete process.env.WHISPER_PYTHON;

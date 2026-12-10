@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-pkgtel-'));
+process.env.ROUTINES_FILE ??= 'off';
 const { SEND, consent, forgetBot, noteTurn, pendingEvents, recordInstall, setConsent, weekly } = await import('./package-telemetry.ts');
 
 let failures = 0;

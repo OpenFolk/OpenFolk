@@ -19,7 +19,7 @@ export default async function ({ start, check }) {
         machines: document.querySelector('[data-tab=machines] [data-i18n]').textContent.trim(),
     }));
     let s = await texts();
-    check('German browser: German UI and <html lang="de">', s.lang === 'de' && s.settings === 'Einstellungen' && s.status === 'DESK, WORKSTATION verbunden · über test.local', s);
+    check('German browser: German UI and <html lang="de">', s.lang === 'de' && s.settings === 'Setup' && s.status === 'DESK, WORKSTATION verbunden · über test.local', s);
     check('data-i18n texts, placeholders, titles and aria labels in German', s.search === 'In allen Chats suchen' && s.searchLabel === 'In allen Chats suchen'
         && s.newTitle.startsWith('Neuer Chat') && s.empty.startsWith('Wähle links einen Bot') && s.machines === 'Status', s);
 
@@ -42,9 +42,9 @@ export default async function ({ start, check }) {
     const frames = h.sent.filter((f) => f.type === 'language');
     check('`language` frame to every machine that is awake', frames.length === 2 && frames.every((f) => f.language === 'en') && frames.map((f) => f.machine).sort().join() === 'desk,workstation', frames);
     s = await texts();
-    check('re-rendered in English without a reload', s.lang === 'en' && s.settings === 'Settings' && s.search === 'Search all chats' && s.status === 'DESK, WORKSTATION connected · via test.local'
+    check('re-rendered in English without a reload', s.lang === 'en' && s.settings === 'Setup' && s.search === 'Search all chats' && s.status === 'DESK, WORKSTATION connected · via test.local'
         && s.newTitle.startsWith('New chat') && s.machines === 'Status', s);
-    check('the open settings page is English too', (await p.textContent('#settings .settings-bar strong')) === 'Settings'
+    check('the open settings page is English too', (await p.textContent('#settings .settings-bar strong')) === 'Setup'
         && (await p.locator('#settings-language option').allTextContents()).join('|') === 'Automatic|English|Deutsch');
     check('chosen language stored on this device', await p.evaluate(() => localStorage.getItem('openfolk-language') === 'en'));
     // the X on a wide screen; on a phone the settings are a tab of their own, the tab bar leads back
@@ -64,5 +64,5 @@ export default async function ({ start, check }) {
     await g.push({ type: 'settings', machine: 'desk', settings: { language: 'en', updatedAt: new Date().toISOString() } });
     await g.wait(100);
     check('setting of the backends applies without a choice of its own', (await pg.evaluate(() => document.documentElement.lang)) === 'en'
-        && (await pg.textContent('[data-tab=settings]')).trim() === 'Settings' && await pg.evaluate(() => localStorage.getItem('openfolk-language-backend') === 'en'));
+        && (await pg.textContent('[data-tab=settings]')).trim() === 'Setup' && await pg.evaluate(() => localStorage.getItem('openfolk-language-backend') === 'en'));
 }

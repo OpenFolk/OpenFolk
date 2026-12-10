@@ -30,7 +30,11 @@ export default async function ({ start, check }) {
     await h.wait(50);
     await h.push({ type: 'totp_setup', secret: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567', uri: 'otpauth://totp/OpenFolk:test.local?secret=ABCDEFGHIJKLMNOPQRSTUVWXYZ234567&issuer=OpenFolk' });
     await h.wait(50);
-    check('second factor: the plain secret counts', await p.isVisible('#totp-box svg path'));
+    // the setup shows in the settings dialog (2026-12-10)
+    check('second factor: the plain secret counts', await p.isVisible('#settings-dialog #totp-setup svg path'));
+    await h.push({ type: 'totp', active: false, available: true });
+    await h.wait(50);
+    check('second factor: a new state closes the setup', !(await p.isVisible('#settings-dialog')) && await p.isVisible('#totp-box button'));
 
     // What stays encrypted: a bot list in plain text is still ignored
     await h.sendBots();

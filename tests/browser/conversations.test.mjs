@@ -27,7 +27,7 @@ export default async function ({ start, check }) {
     const top = (await p.locator('#info-actions > button').allTextContents()).slice(0, 2);
     check('the page of the conversation: neither "To the main chat" (in the tab menu now) nor "Rename chat" or "New chat"', !top.some((x) => x.startsWith('To the main chat') || x === 'Rename chat' || x === 'New chat'), top);
     const items = await p.locator('#info-switches button, #info-actions button').allTextContents();
-    check('the page of the conversation: its title, no "To the main chat"', (await p.locator('#info-switches .menu-info strong').first().textContent()) === 'Webstore release' && !items.includes('To the main chat of Skool Sven') && !items.includes('Rename chat'), items);
+    check('the page of the conversation: no head with title and hint, no "To the main chat"', (await p.locator('#info-switches .menu-info').count()) === 0 && !items.includes('To the main chat of Skool Sven') && !items.includes('Rename chat'), items);
     // a new chat with the "+" of the tabs (the page has no entry for it any more)
     await p.evaluate(() => closeDialog(document.getElementById('info')));
     await p.click('.pane:not([hidden]) .conv-tab.conv-new');
@@ -147,10 +147,10 @@ export default async function ({ start, check }) {
     // rename with a long press (with the mouse: right click), only for conversations
     const rowItems = () => p.locator('#row-menu button').allTextContents();
     await p.locator('#chat-list li[data-chat="skool"]').click({ button: 'right' });
-    check('bot row: no rename, but edit the bot', !(await rowItems()).includes('Rename chat') && (await rowItems()).includes('Edit bot'), await rowItems());
-    await p.locator('#row-menu button', { hasText: 'Edit bot' }).click();
+    check('bot row: no rename, no "Edit bot" (the page holds its settings)', !(await rowItems()).includes('Rename chat') && !(await rowItems()).includes('Edit bot'), await rowItems());
+    await p.locator('#row-menu button', { hasText: 'Info, routines' }).click();
     await h.wait(200);
-    check('"Edit bot" opens the bot page with its settings', await p.isVisible('#info-edit #editor-name') && (await p.inputValue('#editor-name')) === 'Skool Sven', await p.inputValue('#editor-name'));
+    check('"Info, routines" opens the bot page with its settings', await p.isVisible('#info-edit #editor-name') && (await p.inputValue('#editor-name')) === 'Skool Sven', await p.inputValue('#editor-name'));
     await p.click('#info .panel-top [data-page-back]');
     await h.wait(200);
     await p.locator('#chat-list li[data-chat="skool~aa11"]').click({ button: 'right' });

@@ -1,6 +1,6 @@
 {
   "name": "openfolk-native",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "private": true,
   "license": "AGPL-3.0-only",
   "description": "OpenFolk's own Capacitor plugin: end-to-end key in the iOS Keychain / Android Keystore, number on the app icon",

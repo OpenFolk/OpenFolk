@@ -6,6 +6,7 @@ import type { Bot } from '../../shared/protocol.ts';
 
 // Own data folder: the prompt language and the known bots would otherwise come from the machine's local/data.
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-mention-'));
+process.env.ROUTINES_FILE ??= 'off';
 const { delegationContext, mentioned, quoteContext } = await import('./agent.ts');
 
 let failures = 0;

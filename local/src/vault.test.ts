@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-vault-'));
+process.env.ROUTINES_FILE ??= 'off';
 process.env.E2E_KEY = Buffer.alloc(32, 3).toString('base64');
 const folder = path.resolve(import.meta.dirname, '..', '..');
 process.env.ALLOWED_ROOTS = folder;
@@ -58,6 +59,9 @@ inAccount('main', () => {
     const p = persona(bot, '', 'claude', vaultNames('mail'));
     check('the system prompt names the entries, not the values', p.includes('HETZNER_API_TOKEN, MAIL_PASSWORD') && !p.includes('hz-secret') && p.includes('Vault'));
     check('without entries the prompt says nothing of a vault', !persona(bot, '', 'claude', []).includes('Vault'));
+    // The rule for plans also before the first one: the bot names the path of the plan it writes, the app links it
+    const noPlans = persona({ ...bot, folder: fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-noplans-')) }, '', 'claude', []);
+    check('a folder without plans: the prompt has the rule to name a plan\'s path', noPlans.includes('.claude/plans/YYYY-MM-DD-name.md') && noPlans.includes('"Files"'));
 
     // ---- redaction
     check('a value is blacked out wherever it stands, the longest first', redact('token hz-secret-0123456789 and pw-abcdef!') === 'token [vault:HETZNER_API_TOKEN] and [vault:MAIL_PASSWORD]!');

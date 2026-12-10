@@ -5,6 +5,7 @@ import path from 'node:path';
 import type { HistoryEntry } from '../../shared/protocol.ts';
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-carry-'));
+process.env.ROUTINES_FILE ??= 'off';
 const { carryOverText, CARRY_ENTRIES, markMovedSession, movedFrom, clearMoved, workTrail } = await import('./carry-over.ts');
 
 let failures = 0;

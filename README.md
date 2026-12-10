@@ -21,7 +21,8 @@ back to the IDE when you ask.
 
 Bots run on the **Claude Agent SDK** (Claude Code) by default. A bot or a single chat can also use
 **OpenAI Codex** or, through the Agent Client Protocol (ACP), **Cursor**, **GitHub Copilot**,
-**Google Antigravity**, **OpenCode** or **Hermes Agent**. The UI is available in **English and German**.
+**Google Antigravity**, **OpenCode** or **Hermes Agent**, or the models of a **Langdock** workspace through its API.
+The UI is available in **English and German**.
 
 Besides the browser (installable as PWA) there are desktop apps for Windows, Linux and macOS (Electron,
 `desktop/`) and apps for iOS and Android (Capacitor, `mobile/`), all around the same web app.
@@ -71,14 +72,14 @@ phone with a QR code. Everything else is in [Getting started](#getting-started).
   choice. After "Create" the bot's chat opens: the bot looks at its folder, asks a few questions with options and fills
   in field of work, role and working instructions itself (`set_profile`), skipping what is already set, and offers a
   profile picture last. Everything else is in its settings (the pencil on its page): picture, field of work, model
-  (default, Opus, Sonnet, Haiku, Codex, Cursor, Copilot, Antigravity, OpenCode, Hermes or a custom id), approval level, tone,
+  (default, Opus, Sonnet, Haiku, Codex, Cursor, Copilot, Antigravity, OpenCode, Hermes, Langdock or a custom id), approval level, tone,
   section of the list, whom it may message, and the voice that reads its answers aloud (guessed from the name unless
   chosen): male or female, and a voice of its own of the provider reading right now (OpenAI's 13, Gemini's 30, ElevenLabs' 19,
-  Inworld's and Piper's per language) with "Listen" for a sample. "AI avatar" there opens a set of ready-made portraits (drawn, in
-  `webapp/avatars/`; `npm run avatar-set` redraws them) with the image model as the last entry, and "Suggest" proposes
-  names (a first name with a field of work, kept in a field of its own), a role or a profile picture from the folder's
-  README/CLAUDE.md; with a Gemini or OpenAI key in the settings the avatar is a generated photo, otherwise a portrait put
-  together from the parts of a kit (`local/src/avatar-kit.ts`; the model only chooses the parts, so nothing is drawn freehand). "Duplicate bot" on its page makes a copy under a new name on the same machine: profile, model,
+  Inworld's and Piper's per language) with "Listen" for a sample. The picture comes three ways: "Upload picture",
+  "Choose avatar" (the logo's agent in every outfit and bot color, "Automatic" first, which follows color and role) and
+  "Create with AI", a photo by the image model, which needs a Gemini or OpenAI key under Setup › AI services (without
+  one the button points there). "Suggest" proposes names (a first name with a field of work, kept in a field of its
+  own) or a role from the folder's README/CLAUDE.md. "Duplicate bot" on its page makes a copy under a new name on the same machine: profile, model,
   approval level, folder and picture, and its routines paused; history, knowledge and further chats stay with the
   original. The field "Folder" is a text field: the folder has to exist on the bot's machine and lie under that machine's
   allowed folders (`docs/running.md`, "Allowed folders"), otherwise the backend refuses it with the reason. A git
@@ -134,6 +135,12 @@ phone with a QR code. Everything else is in [Getting started](#getting-started).
   a request to the bot in the composer; the bot changes or creates its own routines itself (`set_routine`, with a
   line in the chat), never another bot's. A routine can wake its machine (`docs/running.md`, "Machine settings") and
   shut it down afterwards; that stays the user's choice.
+- **Settings by a bot.** A bot that sets something up for you (a relay on a server, a key, pushing from a container)
+  enters it in the settings itself: `get_settings` shows them, `set_settings` changes the account's, those of the
+  machine it runs on and the relay (claim with the setup code, leave, book). Harmless values are saved at once with a
+  line in the chat; approval levels, push preview, git pulls, sign-ins, engines, shutdown, folders, keys and the relay
+  show a card with "Apply" and "Not now" first. A key never passes the model: the bot names a value of its vault or a
+  `.env` or key file in its folder. People, devices and accounts stay with you.
 - **Webhooks.** A routine can also start from outside: switched on in its editor, it gets an address
   `<relay>/hook/<token>` to copy, and a POST there (GitHub, Forgejo, n8n, a script) starts it, with a schedule or
   without one. By default the bot only learns that the hook was called and fetches details itself; with "pass the
@@ -221,7 +228,7 @@ phone with a QR code. Everything else is in [Getting started](#getting-started).
   file opens in the main area, text and Markdown are edited there and save by themselves, and the row menu creates,
   renames, deletes and uploads. A file the bot changed meanwhile asks before it is overwritten. Asked to, a bot sets its own
   profile picture from an image in its folder with `set_avatar` (PNG, JPEG, WebP or GIF up to 300 KB) or makes one with
-  `make_avatar` like the editor's "AI avatar" (a photo with the image model's key, else a drawn portrait); its chat says
+  `make_avatar` like the editor's "Create with AI" (a photo, only with the image model's key); its chat says
   so, and the editor puts another one back.
 - **Knowledge.** Bots build a memory of single facts with `remember_fact` and related tools, scoped to the bot,
   its folder, a group or everyone. Only an index goes into the system prompt; the bot reads the full text on demand.
@@ -331,8 +338,8 @@ phone with a QR code. Everything else is in [Getting started](#getting-started).
 - **Settings.** Language, theme, notifications, devices and security; per device whether the microphone sends voice
   messages (the default) or dictates into the input field, and whether the answer to a voice message is read aloud
   by itself once it is done (on by default). Shared by all machines: the AI services (the API
-  keys of OpenAI, Google Gemini, ElevenLabs and Inworld as a list; the last two only read aloud), the vault (credentials for the bots' work, see "Security"), the image model for profile pictures, how the voice conversation runs (in the app or over OpenAI Realtime), the voice for reading answers aloud (with one of those keys a voice of OpenAI, Gemini,
-  ElevenLabs or Inworld, in that order, else the bot's machine where voice messages are set up, otherwise the device's own; with a cloud voice the text goes to that provider), the language of voice messages, what app
+  keys of OpenAI, Google Gemini, ElevenLabs and Inworld as a list; the last two only read aloud), the vault (credentials for the bots' work, see "Security"), the image model for profile pictures, how the voice conversation runs (in the app or over OpenAI Realtime), the voice for reading answers aloud (with one of those keys a voice of Gemini,
+  ElevenLabs, Inworld or OpenAI, in that order, OpenAI only until its speech models end on 2027-01-06, else the bot's machine where voice messages are set up, otherwise the device's own; with a cloud voice the text goes to that provider), the language of voice messages, what app
   notifications show, keeping the repos current, and the explain mode (off by default: switched on, every bot says
   before a change in two or three plain sentences what it is about to do and why, afterwards what is different and how
   to check it, and explains technical terms the first time; it still works on its own; the notes stand apart from the chat, behind a
@@ -408,7 +415,11 @@ check incoming frames with Zod (`local/src/frames.ts`) and answer malformed ones
   without login, the providers may train on the data; other providers via `npx opencode auth login`; API keys in the
   environment are never passed to it), Hermes Agent (a Python program: `uv tool install "hermes-agent[acp,mcp]"`, then
   `hermes setup` for provider, model and key; `HERMES_BIN` if it is not on the PATH; OpenFolk never hands it keys,
-  forces its approvals to "manual" and leaves its memory and the skills it writes in `~/.hermes`). An engine appears in the model list once its login is present; restart the
+  forces its approvals to "manual" and leaves its memory and the skills it writes in `~/.hermes`), Langdock (a personal
+  API key or Model Gateway key from Langdock in the settings of the machine; the machine asks Langdock for the
+  workspace's models before storing it; EU region; Claude models run on Claude Code with Langdock's address and the key,
+  the others on OpenCode with Langdock as its only provider; without the Model Gateway only Anthropic's and OpenAI's
+  models). An engine appears in the model list once its login is present; restart the
   backend afterwards. The Codex, Copilot and OpenCode CLIs come as optional npm dependencies (about 750 MB); `npm install --omit=optional` leaves them out for Claude-only use.
 - Optional: a host for the relay with HTTPS (any Docker host, e.g. Coolify, Fly, a VPS behind a reverse proxy),
   for your phone from anywhere and for several machines. Without one the relay runs inside the backend. The relay
@@ -545,7 +556,7 @@ main account; nothing changes until a second one exists.
   kept as links there.
 - **AI sign-ins per account:** the main account uses the machine's own `~/.claude` and `~/.codex`. Any other account
   signs in once per machine into its own folder: Codex with a code from the setup checklist, Claude with the command
-  the checklist shows (`CLAUDE_CONFIG_DIR=… claude`). Copilot, Cursor, Antigravity, OpenCode and Hermes serve the main account only, as
+  the checklist shows (`CLAUDE_CONFIG_DIR=… claude`). Copilot, Cursor, Antigravity, OpenCode, Hermes and Langdock serve the main account only, as
   they cannot keep a second sign-in apart, and a machine's API key is the main account's key only.
 - **What stays with the owner:** the settings of a machine, shutting machines down or restarting them, automatic sign-in and the VS Code
   sessions belong to the main account. Bots of every account work in the folders under `ALLOWED_ROOTS` of the

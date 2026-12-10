@@ -1,4 +1,4 @@
-// The bots' own tools (list_bots, list_conversations, message_bot, send_file, set_avatar, make_avatar, set_profile, set_settings, routines, folders, knowledge, history, hand_over, missions), the same for every engine: Claude gets
+// The bots' own tools (list_bots, list_conversations, message_bot, send_file, set_avatar, make_avatar, set_profile, get_settings, set_settings, routines, folders, knowledge, history, hand_over, missions), the same for every engine: Claude gets
 // them as an MCP server, the other engines as plain functions (EngineTool). What a tool needs of the bot manager
 // comes through ToolHost; this module imports only types from agent.ts.
 
@@ -30,7 +30,10 @@ const SCOPES = ['bot', 'folder', 'group', 'all'] as const;
 export type ToolText = { content: { type: 'text'; text: string }[]; isError: boolean };
 /** What a bot may set of its own profile with set_profile. The approval level stays with the user. */
 export type BotProfile = Partial<Pick<Bot, 'name' | 'area' | 'role' | 'tone' | 'website'>>;
-/** A new bot made with create_bot; the approval level is one of the asking ones, "never" stays the user's. */
+/**
+ * A new bot made with create_bot. A bot may name one of the asking levels only; without one the new bot gets the level the
+ * user set for new bots, "never" too (wish of the user, 2026-12-10).
+ */
 export interface NewBot {
     name: string;
     folder: string;
@@ -55,6 +58,10 @@ export interface RoutineChange {
     webhook_content?: boolean;
     /** Command run before each run without a model ('' = none); saved only after the user approved it on a card */
     check?: string;
+    /** "claude-limit", "claude-reset", "codex-limit", "codex-reset"; '' = none */
+    trigger?: string;
+    /** true: each run in an empty session of its own (the default of a new routine); false: in the main chat */
+    fresh?: boolean;
 }
 export const toolText = (text: string, isError = false): ToolText => ({ content: [{ type: 'text', text }], isError });
 
@@ -100,13 +107,17 @@ export interface ToolHost {
     /** Stores the bot's own profile picture (a data URL) and says so in the chat. */
     setAvatar(s: BotSession, avatar: string): ToolText;
     /** Stores what the bot sets of its own profile (empty = unchanged) and says so in the chat. */
-    setProfile(s: BotSession, profile: BotProfile): ToolText;
+    setProfile(s: BotSession, profile: BotProfile): ToolText | Promise<ToolText>;
     /** package_export: writes the bot as an agent package into its own folder (package-export.ts). */
     exportPackage(s: BotSession, a: { facts?: string[]; dry_run?: boolean }): Promise<ToolText>;
-    /** set_settings: the few shared settings a bot may change (botSettingsInput), saved like settings_save and said in the chat. */
-    setSettings(s: BotSession, args: Record<string, unknown>): ToolText;
+    /** set_settings (settings-bot.ts): account, machine, keys and relay, saved like the app saves them, what is not harmless after a card. */
+    setSettings(s: BotSession, args: Record<string, unknown>): ToolText | Promise<ToolText>;
+    /** get_settings: the settings as they are now, of keys only whether one is stored. */
+    getSettings(s: BotSession): ToolText;
     /** Creates or changes one of the bot's own routines and says so in the chat. */
     setRoutine(s: BotSession, change: RoutineChange): ToolText | Promise<ToolText>;
+    /** get_usage: a month's figures of this bot, or of all bots of the machine for an admin's (usage-report.ts). */
+    usage(s: BotSession, a: { month?: string; all?: boolean; week?: boolean }): ToolText;
     /** Makes a new bot on this machine, the way "New bot" in the app does, and starts its setup in its chat. */
     createBot(s: BotSession, bot: NewBot): ToolText;
     /** Lists the sections of the chat list with what is in them. */
@@ -142,7 +153,7 @@ export interface ToolHost {
 export function botToolServer(s: BotSession, host: ToolHost): McpServerConfig {
     return createSdkMcpServer({
         name: 'openfolk',
-        version: '1.2.0',
+        version: '1.3.0',
         // available directly, without going through the tool search
         alwaysLoad: true,
         tools: botTools(s, host),
@@ -359,7 +370,8 @@ export function botTools(s: BotSession, host: ToolHost) {
             'Sets your own profile: name, field of work, role and working instructions, and the website your browser shows '
             + 'when empty. Only when the user asks for it or agrees, e.g. when you set yourself up on your first start; the '
             + 'website also when you build or serve one for your folder. A field left out stays as it is. The chat shows '
-            + 'that you changed it, the user can change everything in your settings; the new profile applies from the next message on.',
+            + 'that you changed it, the user can change everything in your settings; the new profile applies from the next message on. '
+            + 'Replacing working instructions you already have shows the user a proposal card first (Apply / Not now) and waits for it.',
             {
                 name: z.string().max(60).optional().describe('Your name, e.g. "Rudolf"'),
                 area: z.string().max(60).optional().describe('Field of work shown with the name, e.g. "Research"'),
@@ -385,17 +397,58 @@ export function botTools(s: BotSession, host: ToolHost) {
             async (args) => host.exportPackage(s, args),
         ),
         tool(
+            'get_settings',
+            'Shows the settings as they are now: the account\'s (every machine), the machine you run on, which keys are stored (never their values) '
+            + 'and the relay. Look here before set_settings.',
+            {},
+            async () => host.getSettings(s),
+        ),
+        tool(
             'set_settings',
-            'Changes shared settings of the account, for every bot and machine: the registration profile (Settings > Registration, the business identity '
-            + 'a mission registers with) and the terms for voice messages (words the transcription should spell right). Only when the user asks for it or agrees. '
-            + 'Registration fields left out stay, "" clears one; speech_terms replaces the whole list. API keys, approval levels and everything else stay '
-            + 'with the user. The chat shows the change; the result names the profile as it is now.',
+            'Changes the settings the user has in the app, so you can enter what you set up yourself (a relay, a key, a git push): the account\'s '
+            + '(for every machine), the machine you run on, keys and the relay. Only when the user asks for it or agrees. Harmless values are saved at once; '
+            + 'approval levels, push preview, git pulls, sign-ins, engines, shutdown, folders, keys and the relay show the user a card (Apply / Not now) '
+            + 'and wait for it. Names and values as get_settings shows them. Keys never as a value: name a variable of your vault or a .env or key file '
+            + 'in your folder. Settings of another machine: give a bot running there the job. People, devices and accounts stay with the user.',
             {
                 registration_profile: z.object(Object.fromEntries(REGISTRATION_FIELDS.map((k) => [k, z.string().max(500).optional()])) as Record<(typeof REGISTRATION_FIELDS)[number], z.ZodOptional<z.ZodString>>)
-                    .optional().describe('Fields: company, contact, email, phone, street, postcode, city, state (federal state or region), country, vat_id, website'),
-                speech_terms: z.array(z.string().max(40)).max(40).optional().describe('The full list of terms, e.g. ["OpenFolk", "Coolify"]'),
+                    .optional().describe('Fields: company, contact, email, phone, street, postcode, city, state (federal state or region), country, vat_id, website; left out stays, "" clears one'),
+                speech_terms: z.array(z.string().max(40)).max(40).optional().describe('Terms for voice messages, the full list, e.g. ["OpenFolk", "Coolify"]'),
+                account: z.record(z.string(), z.unknown()).optional().describe('Account settings by name, e.g. { "language": "de", "pushPreview": "title", '
+                    + '"botApproval": "risky", "explain": true }'),
+                machine: z.record(z.string(), z.unknown()).optional().describe('Settings of the machine you run on by name, e.g. { "gitPushUser": "bot", '
+                    + '"gitPushHost": "git.example.com", "claudeAuth": "both", "voiceModel": "small" }'),
+                secrets: z.record(z.string(), z.object({
+                    vault: z.string().max(64).optional().describe('Name of a variable of your vault'),
+                    from_env: z.object({ file: z.string().max(500), key: z.string().max(100) }).optional().describe('A key of a .env file in your folder'),
+                    from_file: z.string().max(500).optional().describe('The whole content of a file in your folder'),
+                    remove: z.boolean().optional().describe('true: delete the stored key'),
+                })).optional().describe('Keys by name: anthropic, git_push, codex, cursor, copilot, antigravity, langdock (this machine), gemini, openai, '
+                    + 'elevenlabs, inworld (account; pictures and voices). Exactly one source each'),
+                relay: z.object({
+                    action: z.enum(['claim', 'leave', 'order', 'cancel_order']).describe('claim: move this machine to a relay of its own on a server with '
+                        + 'the setup code from its log; leave: back to the relay inside the backend; order: book a relay (the user pays in the checkout); '
+                        + 'cancel_order: drop an unpaid booking'),
+                    address: z.string().max(500).optional().describe('With claim: e.g. https://relay.example.com'),
+                    code: z.string().max(200).optional().describe('With claim: the setup code'),
+                }).optional(),
             },
             async (args) => host.setSettings(s, args),
+        ),
+        tool(
+            'get_usage',
+            'Your token usage as the engines reported it (never estimated): a month’s turns, input (new, from the cache, '
+            + 'into the cache), output and cost, by what started the turns, per routine and chat, your costliest turns, '
+            + 'your base load and the Claude subscription’s windows. Figures and names only, no chat content; this '
+            + 'machine’s turns. With all: every bot of the machine, only when your user is an admin. With week: what '
+            + 'stood out in the last 7 days against the 4 weeks before. Use it to suggest savings: a smaller model, an empty '
+            + 'session for a routine, browser tools off, thrifty mode, a check before a routine, compacting a chat.',
+            {
+                month: z.string().regex(/^\d{4}-\d{2}$/).optional().describe('YYYY-MM; default the current month'),
+                all: z.boolean().optional().describe('true: every bot of this machine (admins only)'),
+                week: z.boolean().optional().describe('true: add what stood out in the last 7 days'),
+            },
+            async (args) => host.usage(s, args),
         ),
         tool(
             'list_routines',
@@ -407,10 +460,11 @@ export function botTools(s: BotSession, host: ToolHost) {
         tool(
             'set_routine',
             'Creates or changes one of your own routines. Only when the user asks for it or agrees. The routine is found by '
-            + 'its name (see list_routines); a field left out stays as it is, a new routine needs a prompt and cron or webhook. '
+            + 'its name (see list_routines); a field left out stays as it is, a new routine needs a prompt and cron, webhook or trigger. '
             + 'With webhook it gets an address that starts it when called from outside (GitHub, Forgejo, a script: POST); '
             + 'the answer names the address and the signing key for the "Secret" of a GitHub or Forgejo webhook. The chat '
-            + 'shows the change, the user sees the routine on your page and can change it there.',
+            + 'shows the change, the user sees the routine on your page and can change it there. A new routine runs in an empty '
+            + 'session of its own without your chat history, so its prompt must name everything the run needs.',
             {
                 name: z.string().min(1).max(60).describe('Name of the routine to change, or of the new one'),
                 new_name: z.string().max(60).optional().describe('A new name for it'),
@@ -423,6 +477,10 @@ export function botTools(s: BotSession, host: ToolHost) {
                 webhook: z.boolean().optional().describe('true: a call to its webhook address starts it too; false: no webhook'),
                 webhook_content: z.boolean().optional()
                     .describe('true: you get what the call sent (e.g. the GitHub event), which the relay then sees; false: only that it came, you fetch details yourself'),
+                trigger: z.enum(['', 'claude-limit', 'claude-reset', 'codex-limit', 'codex-reset']).optional()
+                    .describe('Also start it when the Claude or Codex subscription of this machine reaches its limit (…-limit) or when that limit is reset again (…-reset), e.g. to go on with work the limit stopped; a routine on the engine at its limit cannot run then. "" removes it'),
+                fresh: z.boolean().optional()
+                    .describe('true (the default of a new routine): each run starts an empty session without your main chat’s history, which saves tokens; its answer still goes into your main chat. false: the run continues your main chat, for a routine that needs what was said there'),
                 check: z.string().max(1000).optional()
                     .describe('A command run in your folder before each run, without a model (no tokens): exit 0 = the run happens and the output of the command is added to your instruction, exit 1 = nothing to do, the run is skipped, else an error. For routines that mostly find nothing (a version check, new mails). The user approves the command on a card before it is saved, whatever your approval level; "" removes it'),
             },
@@ -467,7 +525,8 @@ export function botTools(s: BotSession, host: ToolHost) {
         tool(
             'make_avatar',
             'Makes your profile picture and sets it: a portrait photo by the image model when its key is in the shared settings '
-            + '(about 6 cents, up to two minutes), otherwise a drawn portrait. Only when the user asks for it or agrees. Your name '
+            + '(about 6 cents, up to two minutes); without that key it fails and the user adds one under Setup › AI services. '
+            + 'Only when the user asks for it or agrees. Your name '
             + 'and role shape the person; say what else the picture should show. The user can put another one in your settings.',
             { wish: z.string().max(600).optional().describe('What the picture should show beyond name and role, e.g. "curly red hair, hoodie, workshop"') },
             async (args) => host.makeAvatar(s, args.wish ?? ''),
@@ -488,7 +547,7 @@ export function botTools(s: BotSession, host: ToolHost) {
         // Hosting targets: every bot sees what it may use; only the cloud agent registers a new one (after a Coolify setup)
         ...(host.hostingExists?.() ? [tool(
             'hosting_targets',
-            'Lists the hosting targets you may use (Settings > Hosting): kind, provider, domain, limits, last check, running cost of the orders through OpenFolk, and the '
+            'Lists the hosting targets you may use (Setup > Hosting): kind, provider, domain, limits, last check, running cost of the orders through OpenFolk, and the '
             + 'environment variable that holds the gate\'s address for it. Call the provider\'s API at that address without any token; the gate puts it in, asks the user '
             + 'before anything costs or is deleted, and refuses what the target\'s limits forbid. The hosting skills (.claude/skills/hetzner-server-coolify, '
             + 'coolify-app-from-git, dns-record, health-check) use these addresses.',
@@ -514,7 +573,7 @@ export function botTools(s: BotSession, host: ToolHost) {
             'set_cloud_agent',
             'Makes a bot the account\'s cloud agent: the one bot that deploys apps and manages cloud servers, web hosting and domains for the user and the other '
             + 'bots. It gets the hosting skills into its folder. Only when the user agreed, and only while the account has none yet (later the user changes it '
-            + 'under Settings > Hosting). Name an existing bot, yourself included, or set create for a new bot "Cloud-Agent" with a folder of its own.',
+            + 'under Setup > Hosting). Name an existing bot, yourself included, or set create for a new bot "Cloud-Agent" with a folder of its own.',
             {
                 bot: z.string().max(60).optional().describe('Id or name of the existing bot, see list_bots'),
                 create: z.boolean().optional().describe('true: a new bot for the role instead of an existing one'),
@@ -579,7 +638,7 @@ export function botTools(s: BotSession, host: ToolHost) {
         ),
         tool(
             'vault_add',
-            'Puts a credential into the vault of the account (Settings > Vault): an API token, a password of a service. It is yours from your next turn on as the '
+            'Puts a credential into the vault of the account (Setup > Vault): an API token, a password of a service. It is yours from your next turn on as the '
             + 'environment variable of that name; the user decides in the app which other bots may use it. Take the value from a .env file or a file in your folder '
             + '(from_env, from_file) instead of reading it yourself: then it never appears in the chat. Give value only if you have it anyway. When you need a credential '
             + 'only the user has, call this without from_env, from_file and value: the entry is prepared with its name, title, label and website, and the user only types '
@@ -646,7 +705,7 @@ function routinesText(botId: string): string {
         const runs = (r.runs ?? []).slice(0, 3).map((x) => `${x.start.slice(0, 16)} ${x.status}${x.usage?.costUsd ? ` US$ ${x.usage.costUsd.toFixed(2)}` : ''}${x.error ? ` (${x.error})` : ''}`);
         return [
             `# ${r.name}`,
-            `cron: ${r.cron || 'none, only the webhook'}${r.cron ? ' (local time of the machine)' : ''} · ${r.enabled ? 'active' : 'paused'}${r.wake ? ' · wakes the machine' : ''} · model: ${r.model ?? 'yours'}`,
+            `cron: ${r.cron || (r.trigger ? 'none' : 'none, only the webhook')}${r.cron ? ' (local time of the machine)' : ''}${r.trigger ? ` · trigger: ${r.trigger.engine}-${r.trigger.event}` : ''}${r.pending ? ' · waits for the approval of the user' : ''} · ${r.enabled ? 'active' : 'paused'}${r.wake ? ' · wakes the machine' : ''} · model: ${r.model ?? 'yours'}`,
             r.hook ? hookText(r.hook) : '',
             r.nextRun ? `next run: ${r.nextRun}` : '',
             runs.length ? `last runs: ${runs.join('; ')}` : '',

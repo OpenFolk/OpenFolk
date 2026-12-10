@@ -9,6 +9,7 @@ import path from 'node:path';
 import type { HookCall } from '../../shared/protocol.ts';
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-hooks-'));
+process.env.ROUTINES_FILE ??= 'off';
 const { callText, checkSignature, hookEntries, hookHash, HookQueue, hookUrl, makeHook, refusal } = await import('./hooks.ts');
 const { copyRoutines, loadRoutines, routinesWithNextRun, runRefused, saveRoutine } = await import('./routines.ts');
 

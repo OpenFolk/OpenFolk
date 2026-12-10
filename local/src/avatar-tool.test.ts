@@ -8,6 +8,7 @@ import path from 'node:path';
 // Not in the temp folder: on Windows that lies under AppData, whose files are never handed out (files.ts)
 const folder = fs.mkdtempSync(path.join(import.meta.dirname, '..', '.avatar-tool-'));
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-avatar-tool-data-'));
+process.env.ROUTINES_FILE ??= 'off';
 process.env.ALLOWED_ROOTS = folder;
 const bots = await import('./bots.ts');
 const { readHistory } = await import('./history.ts');
