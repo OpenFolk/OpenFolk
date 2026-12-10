@@ -150,7 +150,10 @@ m.peerInbound('laptop', { kind: 'snapshot', snapshot: snap });
 check('the other machine takes it over', settings.loadSettings().registrationProfile?.company === 'Example GmbH' && settings.speechTerms().includes('Coolify'), settings.loadSettings());
 check('… and tells its browsers', sent.some((x) => x.frame.type === 'settings' && (x.frame.settings as { registrationProfile?: Record<string, string> }).registrationProfile?.city === 'Berlin'));
 
-for (const d of [process.env.DATA_DIR!, process.env.CLAUDE_CONFIG_DIR!, folder]) fs.rmSync(d, { recursive: true, force: true });
+// the bot's folder stays watched by the bot manager, which Windows answers with EBUSY: a leftover temp folder is fine
+for (const d of [process.env.DATA_DIR!, process.env.CLAUDE_CONFIG_DIR!, folder]) {
+    try { fs.rmSync(d, { recursive: true, force: true, maxRetries: 3 }); } catch { /* still in use */ }
+}
 if (failures) process.exit(1);
 console.log('all tests passed');
 // the bot manager's timers and watchers keep the process alive

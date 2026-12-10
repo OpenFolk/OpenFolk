@@ -132,10 +132,15 @@ function showLog(run) {
         check('backend log in the profile', fs.readFileSync(path.join(data, 'local.log'), 'utf8').includes('Start backend (desktop app'));
 
         // Move to the relay on a server from the settings (devices block)
+        // A signed-in profile without a version seen counts as updated: the release notes open by themselves, over the
+        // tab bar too; close them before and, should they come late, after opening Setup
+        const closeNotes = async (wait) => {
+            if (await win.waitForSelector('#settings-dialog', { state: 'visible', timeout: wait }).then(() => true, () => false)) await win.keyboard.press('Escape');
+            return win.waitForSelector('#settings-dialog', { state: 'hidden', timeout: 10_000 }).then(() => true, () => false);
+        };
+        const closedBefore = await closeNotes(10_000);
         await win.click('.tab[data-tab="settings"]');
-        // A signed-in profile without a version seen counts as updated: the release notes open by themselves; close them
-        if (await win.waitForSelector('#settings-dialog', { state: 'visible', timeout: 10_000 }).then(() => true, () => false)) await win.keyboard.press('Escape');
-        check('the release notes, opened after the update, close', await win.waitForSelector('#settings-dialog', { state: 'hidden', timeout: 10_000 }).then(() => true, () => false));
+        check('the release notes, opened after the update, close', closedBefore && await closeNotes(2_000));
         // The form (address and setup code) opens in the settings dialog from its button
         await win.click('#relay-claim-open', { timeout: 30_000 });
         const form = '#relay-claim-form .relay-claim';
