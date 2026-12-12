@@ -228,6 +228,17 @@ export default async function ({ start, check }) {
     await p.click('.board-card[data-task="#41"] .board-card-head');
     await h.wait(150);
     check('a review shows the point\'s steps and the answer', (await p.textContent('.board-detail .todo-steps strong')) === 'draft' && await p.isVisible('.board-detail textarea.todo-answer'));
+    // "Evaluate" also in review (wish of the user, 2026-12-11): asks the task's chat where it stands
+    check('in review: "Evaluate" with a field for a note', await p.isVisible('.board-detail .board-actions .board-evaluate') && await p.isVisible('.board-detail .board-evaluate-note'));
+    await p.fill('.board-detail .board-evaluate-note', 'What is missing?');
+    await p.click('.board-detail .board-evaluate');
+    await h.wait(150);
+    const evalAsked = h.sent.find((f) => f.type === 'task_work' && f.key === '#41');
+    check('Evaluate in review: sent to the backend with the note, not just the chat opened', evalAsked && evalAsked.evaluate === true && evalAsked.note === 'What is missing?', evalAsked);
+    await p.click('#tab-tasks');
+    await h.wait(200);
+    await p.click('.board-card[data-task="#41"] .board-card-head');
+    await h.wait(150);
     await p.click('.board-detail .board-actions button:has-text("Back to open")');
     await h.wait(200);
     const archived = h.sent.find((f) => f.type === 'conversation_archive');

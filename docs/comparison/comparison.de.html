@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Schaubild</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+  /* Layout: Kopf (Eyebrow, Titel, Legende) über einer weißen Karte, in der das SVG liegt. */
+  :root {
+    --bg: #f3f4f6;          /* kühles Hellgrau, Seitengrund */
+    --card: #ffffff;        /* Karte, in der das Schaubild liegt */
+    --line: #d3d7df;        /* Kartenrand, neutrale Kästen */
+    --ink: #141c2e;         /* Titel, Knoten-Titel */
+    --muted: #5f6878;       /* Untertitel, Pfeil-Labels */
+    --arrow: #3a4252;       /* neutrale Pfeile */
+    /* Vier Kategorien: Rahmenfarbe + helle Füllung. Bedeutung legt die Legende fest. */
+    --c1: #3b4bd6; --c1-fill: #eef0fc;   /* z. B. lokal */
+    --c2: #177a5a; --c2-fill: #e7f5ee;   /* z. B. Cloud */
+    --c3: #c2600d; --c3-fill: #fcf0e3;   /* z. B. Umweg / Sonderfall */
+    --c4: #9aa3b2; --c4-fill: #ffffff;   /* neutral: Quellen, Plattformen */
+    --sans: "Inter", "Segoe UI", system-ui, sans-serif;
+    --mono: "IBM Plex Mono", "Cascadia Mono", Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); }
+  body { width: 2060px; padding: 48px 56px 56px; font-family: var(--sans); color: var(--ink); }
+
+  .eyebrow { font: 500 15px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: #3f4756; margin: 0 0 22px; }
+  h1 { font: 800 64px/1.05 var(--sans); letter-spacing: -0.02em; margin: 0 0 40px; white-space: nowrap; }
+
+  .legend { display: flex; flex-wrap: wrap; gap: 14px 32px; margin: 0 0 24px; font-size: 20px; color: #3f4756; }
+  .legend span { display: inline-flex; align-items: center; gap: 12px; }
+  .legend i { width: 22px; height: 22px; border-radius: 5px; border: 2px solid var(--c4); background: var(--c4-fill); }
+  .legend .c1 i { border-color: var(--c1); background: var(--c1-fill); }
+  .legend .c2 i { border-color: var(--c2); background: var(--c2-fill); }
+  .legend .c3 i { border-color: var(--c3); background: var(--c3-fill); }
+
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 44px 40px 36px; }
+  svg { display: block; width: 100%; height: auto; }
+
+  /* SVG-Klassen (gelten für inline SVG) */
+  .section   { font: 500 15px var(--mono); letter-spacing: .14em; text-transform: uppercase; fill: #3f4756; }
+  .region    { fill: none; stroke-width: 2; stroke-dasharray: 8 6; rx: 14; }
+  .region-lb { font: 500 15px var(--mono); letter-spacing: .14em; text-transform: uppercase; }
+  .node      { stroke-width: 2; rx: 10; }
+  .node-t    { font: 700 20px var(--sans); fill: var(--ink); }
+  .node-s    { font: 400 16px var(--sans); fill: var(--muted); }
+  .node-m    { font: 400 16px var(--mono); fill: #2b3342; }
+  .arrow     { fill: none; stroke: var(--arrow); stroke-width: 2; }
+  .arrow-lb  { font: 400 15px var(--sans); fill: var(--muted); }
+  .chip      { stroke-width: 2; rx: 8; }
+  .chip-t    { font: 400 17px var(--mono); fill: #2b3342; }
+  .note      { font: 400 15px var(--sans); fill: var(--muted); }
+  .keep      { text-transform: none; } /* n8n bleibt in Versalienzeilen klein */
+  .c1 .node, .c1 .chip { stroke: var(--c1); fill: var(--c1-fill); } .c1 .region, .c1 .arrow { stroke: var(--c1); } .c1 .region-lb { fill: var(--c1); }
+  .c2 .node, .c2 .chip { stroke: var(--c2); fill: var(--c2-fill); } .c2 .region, .c2 .arrow { stroke: var(--c2); } .c2 .region-lb { fill: var(--c2); }
+  .c3 .node, .c3 .chip { stroke: var(--c3); fill: var(--c3-fill); } .c3 .region, .c3 .arrow { stroke: var(--c3); } .c3 .region-lb { fill: var(--c3); }
+  .c4 .node, .c4 .chip { stroke: var(--c4); fill: var(--c4-fill); } .c4 .region, .c4 .arrow { stroke: var(--c4); } .c4 .region-lb { fill: #6b7382; }
+  .src .node { stroke: var(--c4); fill: var(--card); } /* gleicher Grauton wie Legende c4 */
+</style>
+</head>
+<body>
+  <!-- KOPF: Eyebrow = Kontext + Stand, Titel = Thema in einer Zeile über die volle Breite. Die Aussage steht im aria-label des SVG. -->
+  <p class="eyebrow">OPENFOLK · MULTI-AGENTEN-PLATTFORMEN IM VERGLEICH · STAND 11.12.2026</p>
+  <h1>Wo deine Bots arbeiten und wer mitliest</h1>
+
+  <!-- LEGENDE: nur die Kategorien, die im Bild vorkommen. Klassen c1–c4 entsprechen den Tokens. -->
+  <div class="legend">
+    <span class="c1"><i></i>Läuft bei dir</span>
+    <span class="c2"><i></i>Läuft beim Anbieter</span>
+    <span class="c3"><i></i>Vermittlung</span>
+    <span class="c4"><i></i>Geräte, Modelle, Bedingungen</span>
+  </div>
+
+  <div class="card">
+    <svg id="d" role="img" aria-label="OpenFolk lässt die Bots auf deinen eigenen Rechnern laufen, mehrere zugleich, mit beliebigen Modellen über deine Abos; das Handy erreicht sie über ein Relay, das nur verschlüsselte Daten weiterreicht. Grok Bot, ChatGPT Workspace Agents und Claude Duet laufen in der Cloud des Anbieters mit dessen Modellen; MausBot läuft ebenfalls lokal, aber mit einem Arbeitsbereich zur Zeit.">
+      <defs>
+        <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0,0 L10,5 L0,10 z" fill="context-stroke"/>
+        </marker>
+      </defs>
+      <g id="layer"></g>
+    </svg>
+  </div>
+
+<script>
+// Zeichen-Primitive: erzeugen einheitlich gestaltetes SVG aus Koordinaten (20px-Raster einhalten).
+// cat: 'c1' | 'c2' | 'c3' | 'c4'. Alle Maße in viewBox-Einheiten.
+const R = (() => {
+  const svg = document.getElementById('d'), layer = document.getElementById('layer');
+  const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const caps = s => esc(s).replace(/n8n/gi, "<tspan class=\"keep\">n8n</tspan>"); // Versalienzeilen: n8n klein halten
+  const out = [];
+  const lines = v => Array.isArray(v) ? v : (v == null || v === '' ? [] : [v]);
+  return {
+    size(w, h) { svg.setAttribute('viewBox', `0 0 ${w} ${h}`); },
+    // Gestrichelte Region mit Beschriftung oben links.
+    region({ x, y, w, h, label, cat = 'c4' }) {
+      out.push(`<g class="${cat}"><rect class="region" x="${x}" y="${y}" width="${w}" height="${h}"/>` +
+        (label ? `<text class="region-lb" x="${x + 24}" y="${y + 34}">${caps(label)}</text>` : '') + `</g>`);
+    },
+    // Abschnittsüberschrift ohne Rahmen (z. B. QUELLEN).
+    section({ x, y, text }) { out.push(`<text class="section" x="${x}" y="${y}">${caps(text)}</text>`); },
+    // Knoten: Titel fett, darunter Untertitel (sans) oder mono-Zeilen; rows = [[links, rechts], …] für Tabellenzeilen.
+    node({ x, y, w, h, title, sub, mono, rows, cat = 'c4', src = false, inline = false }) {
+      const subs = lines(sub), monos = lines(mono), rws = rows || [];
+      let t = '';
+      if (inline) { // Titel und Mono-Text in einer Zeile (z. B. "storage/  Archiv der Originale")
+        t = `<text class="node-m" x="${x + 24}" y="${y + h / 2 + 6}">${esc(title)}</text>` +
+            (subs[0] ? `<text class="node-s" x="${x + 24 + title.length * 9.6 + 20}" y="${y + h / 2 + 6}">${esc(subs[0])}</text>` : '');
+      } else {
+        const total = 1 + subs.length + monos.length + rws.length;
+        const lh = 28, start = y + (h - total * lh) / 2 + 22;
+        t = `<text class="node-t" x="${x + 24}" y="${start}">${esc(title)}</text>`;
+        let yy = start + lh + 2;
+        for (const s of subs) { t += `<text class="node-s" x="${x + 24}" y="${yy}">${esc(s)}</text>`; yy += lh; }
+        for (const m of monos) { t += `<text class="node-m" x="${x + 24}" y="${yy}">${esc(m)}</text>`; yy += lh; }
+        for (const [l, r] of rws) {
+          t += `<text class="node-m" x="${x + 24}" y="${yy}">${esc(l)}</text>` +
+               `<text class="node-m" x="${x + w - 24}" y="${yy}" text-anchor="end">${esc(r)}</text>`; yy += lh;
+        }
+      }
+      out.push(`<g class="${cat}${src ? ' src' : ''}"><rect class="node" x="${x}" y="${y}" width="${w}" height="${h}"/>${t}</g>`);
+    },
+    // Pfeil: from → to, optional Zwischenpunkte via; label sitzt neben dem Mittelpunkt (oder bei at). both = Doppelpfeil.
+    arrow({ from, to, via = [], label, cat, at, both = false, dx = 10, dy = -8, anchor = 'start' }) {
+      const pts = [from, ...via, to];
+      const d = pts.map(p => p.join(',')).join(' ');
+      const mid = at || pts[Math.floor((pts.length - 1) / 2)].map((v, i) => (v + pts[Math.ceil((pts.length - 1) / 2)][i]) / 2);
+      out.push(`<g class="${cat || ''}"><polyline class="arrow" points="${d}" marker-end="url(#ah)"${both ? ' marker-start="url(#ah)"' : ''}/>` +
+        (label ? `<text class="arrow-lb" x="${mid[0] + dx}" y="${mid[1] + dy}" text-anchor="${anchor}">${esc(label)}</text>` : '') + `</g>`);
+    },
+    // Chip: kleiner Kasten mit zentriertem Mono-Text (Plattformen, Werkzeuge).
+    chip({ x, y, w, h = 50, text, cat = 'c4' }) {
+      out.push(`<g class="${cat}"><rect class="chip" x="${x}" y="${y}" width="${w}" height="${h}"/>` +
+        `<text class="chip-t" x="${x + w / 2}" y="${y + h / 2 + 6}" text-anchor="middle">${esc(text)}</text></g>`);
+    },
+    // Freier Hinweistext (mehrzeilig als Array).
+    note({ x, y, text, anchor = 'start' }) {
+      out.push(lines(text).map((l, i) => `<text class="note" x="${x}" y="${y + i * 22}" text-anchor="${anchor}">${esc(l)}</text>`).join(''));
+    },
+    draw() { layer.innerHTML = out.join(''); }
+  };
+})();
+
+// ===== Fünf Plattformen als Spalten: Zugang -> Vermittlung -> wo die Bots laufen -> Modelle; unten die Bedingungen.
+const COLS = [
+  { name: 'OPENFOLK', note: 'Messenger für deine Bots',
+    access: ['Handy, PC, Browser', 'iOS, Android, Web, Desktop'], a1: 'Ende-zu-Ende verschlüsselt',
+    relay: ['Relay', ['sieht nur Routing-Daten', 'speichert keine Nachrichten']], a2: 'Backend verbindet ausgehend',
+    run: ['Deine Rechner', ['PC, Laptop, Server zugleich', 'jeder Bot in deinem Ordner']], a3: 'deine Abos und Logins',
+    model: ['Jedes Modell', ['Claude, Codex, Cursor,', 'Copilot, OpenCode u. a.']],
+    terms: ['Open Source', [['Lizenz', 'AGPLv3'], ['Preis', '0 $ + deine Abos']]] },
+  { name: 'MAUSBOT', note: 'Open-Source-Projekt',
+    access: ['Handy, PC, Browser', 'iOS, Android, Web, Desktop'], a1: 'koppelt an den Host',
+    relay: ['Relay optional', ['für selbst betriebene', 'Server (--relay)']], a2: 'verbindet',
+    run: ['Desktop oder Server', ['ein Arbeitsbereich zur Zeit', 'Cloud optional ab 15 $']], a3: 'eigene Abos und Keys',
+    model: ['Viele Modelle', ['Claude Code, Codex,', 'Ollama, Gemini u. a.']],
+    terms: ['Open Source', [['Lizenz', 'Apache-2.0'], ['Preis', '0 $ lokal']]] },
+  { name: 'GROK BOT', note: 'SpaceXAI · 1.0 seit 11/2026',
+    access: ['Desktop, Handy, X', 'Slack, Teams, keine Web-App'], a1: 'Inhalte beim Anbieter',
+    cloud: ['xAI-Cloud', ['ein Rechner je Nutzer:', 'alle Bots teilen Dateien,', 'Browser und Logins']], a3: 'wählt selbst',
+    model: ['Nur Grok', ['Routing je Aufgabe,', 'keine Modellwahl']],
+    terms: ['Proprietär', [['Lizenz', 'geschlossen'], ['Preis', 'ab 30 $/Monat']]] },
+  { name: 'CHATGPT WORKSPACE AGENTS', short: true, note: 'OpenAI · seit 04/2026',
+    access: ['ChatGPT, Slack', 'Web, Desktop, Handy'], a1: 'Inhalte beim Anbieter',
+    cloud: ['OpenAI-Cloud', ['Agents laufen auf Codex', 'nur Business, Enterprise,', 'Edu']], a3: 'fest vorgegeben',
+    model: ['Nur OpenAI', ['GPT-Modelle', 'über Credits']],
+    terms: ['Proprietär', [['Lizenz', 'geschlossen'], ['Preis', 'Abo + Credits']]] },
+  { name: 'CLAUDE DUET', note: 'Anthropic · Preview seit 10/2026',
+    access: ['Claude-App', 'Warteliste, nur ein Agent'], a1: 'Inhalte beim Anbieter',
+    cloud: ['Anthropic-Cloud', ['ein proaktiver Agent', 'arbeitet weiter, wenn', 'die App zu ist']], a3: 'fest vorgegeben',
+    model: ['Nur Claude', ['Modelle des Abos', 'von Anthropic']],
+    terms: ['Proprietär', [['Lizenz', 'geschlossen'], ['Preis', 'Claude-Abo']]] },
+];
+const W = 340, GAP = 24, X0 = 30;
+R.size(X0 * 2 + COLS.length * W + (COLS.length - 1) * GAP, 960);
+COLS.forEach((c, i) => {
+  const x = X0 + i * (W + GAP), nx = x + 20, nw = W - 40, ax = x + 64;
+  R.region({ x, y: 20, w: W, h: 920, label: c.short ? 'CHATGPT AGENTS' : c.name, cat: 'c4' });
+  R.note({ x: x + 24, y: 84, text: c.note });
+  R.node({ x: nx, y: 110, w: nw, h: 90, title: c.access[0], sub: c.access[1], src: true });
+  const lb = (y, label, cat) => R.arrow({ from: [ax, y], to: [ax, y + 80], label, cat, at: [ax, y + 40], dx: 12, dy: 6 });
+  if (c.cloud) {
+    lb(200, c.a1, 'c2');
+    R.node({ x: nx, y: 280, w: nw, h: 300, title: c.cloud[0], sub: c.cloud[1], cat: 'c2' });
+  } else {
+    lb(200, c.a1, 'c3');
+    R.node({ x: nx, y: 280, w: nw, h: 100, title: c.relay[0], sub: c.relay[1], cat: 'c3' });
+    lb(380, c.a2, 'c1');
+    R.node({ x: nx, y: 460, w: nw, h: 120, title: c.run[0], sub: c.run[1], cat: 'c1' });
+  }
+  lb(580, c.a3);
+  R.node({ x: nx, y: 660, w: nw, h: 110, title: c.model[0], sub: c.model[1], cat: 'c4' });
+  R.node({ x: nx, y: 800, w: nw, h: 110, title: c.terms[0], rows: c.terms[1], cat: 'c4' });
+});
+R.draw();
+</script>
+</body>
+</html>

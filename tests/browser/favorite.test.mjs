@@ -14,7 +14,7 @@ export default async function ({ start, check }) {
     check('short swipe (40 px) changes nothing', favRequests().length === 0 && !(await open()));
     await h.swipe(z.x + 150, z.y - 30, z.x + 160, z.y + 120, 8, 20);
     check('vertical swipe changes nothing', favRequests().length === 0);
-    // pulling down opened the search box at the top: rows have moved
+    // rows may have moved with the vertical swipe
     await h.wait(300);
     z = await row('Cloud Carlo');
 

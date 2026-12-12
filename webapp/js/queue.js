@@ -15,9 +15,10 @@ import { isRead, renderEntry, scroll, setReply, termsAccepted, termsNeeded } fro
 import { canRecord, dictates, finishDictation, imageRequested, rec, renderUploads, startRecording, voiceBlocked } from './voice.js';
 import { dropExpected } from './read-aloud.js';
 import { sendTracked } from './outbox.js';
-import { notePauseHint, pauseHintNeeded, pauseHintShown, showPauseHint } from './pause-hint.js';
+import { notePauseHint, pauseHintNeeded, pauseHintShown, pauseHintTip, showPauseHint } from './pause-hint.js';
 import { markAccent } from './bot-accent.js';
 import { INLINE_IMAGE_MAX, cachedUrl, fileUrl, isMarkdown, isVideo, loadWhenVisible, showMarkdown, showVideo } from './media.js';
+import { currentTab } from './extension.js';
 
 // ---------------------------------------------------------- Queue
 // Own messages that arrive while the bot is still working are not in the history, but collapsed above the
@@ -297,6 +298,8 @@ export function toolRow(tool, finished = false, entry = null) {
     const s = node('summary');
     const name = tool.name.startsWith('mcp__') ? tool.name.split('__').slice(1).join(' › ') : tool.name;
     s.append(node('b', '', name), node('span', 'what', tool.summary));
+    // what the subagent of a running call does now (tool_progress)
+    if (running && tool.progress) s.append(node('span', 'progress', tool.progress));
     if (tool.durationMs !== undefined && tool.ok !== undefined) s.append(node('span', 'duration', duration(tool.durationMs)));
     d.appendChild(s);
     // Insert the output only when expanded: long histories have hundreds of tools, almost all stay closed
@@ -784,7 +787,7 @@ export function loadDraft(p) {
 /**
  * A long chat after a pause: offers compacting before anything is typed, once per pause (pause-hint.js), on opening
  * the chat and on entering its input (a chat left open through the pause). "Compact now" sends `/compact` at once;
- * the next message waits for it.
+ * the next message waits for it. "Clear context" starts a new session, as in the menu of the context ring.
  * @param {Pane} p
  */
 export function offerPauseHint(p) {
@@ -793,13 +796,30 @@ export function offerPauseHint(p) {
     notePauseHint(chatId);
     // a new pause: a compaction of before is long over
     compacting.delete(chatId);
-    showPauseHint(p.el.pauseHint, (compact) => {
+    showPauseHint(p.el.pauseHint, (action) => {
         showPauseHint(p.el.pauseHint, null);
-        if (!compact || p.chatId !== chatId) return;
+        if (action === 'none' || p.chatId !== chatId) return;
         const b = bot(chatId);
+        if (action === 'clear') {
+            // as "Clear context" in the menu of the context ring (menus.js chatMenuAction): a new session at once,
+            // "Undo" stands at the event in the chat
+            if (b) send({ type: 'restart', botId: b.id, chatId }, responsibleMachine(b) || undefined);
+            state.context[chatId] = 0;
+            return;
+        }
         sendTracked({ type: 'send', chatId, text: '/compact' }, b ? responsibleMachine(b) : undefined);
         compacting.set(chatId, Date.now());
-    });
+    }, pauseHintTip(chatId));
+}
+
+/**
+ * The chat goes on anyway (wish of the user, 2026-12-11): the line goes away at once, in every pane showing the chat,
+ * and stays away for this pause. Called on sending by any way (typed, spoken, from another device as its echo).
+ * @param {string} chatId
+ */
+export function dropPauseHint(chatId) {
+    notePauseHint(chatId);
+    for (const p of panes) if (p.chatId === chatId) showPauseHint(p.el.pauseHint, null);
 }
 
 /** chat -> when "Compact now" sent `/compact`: a message typed meanwhile comes after it, not folded into it. */
@@ -840,14 +860,15 @@ function sendAccepted(p) {
     const b = bot(chatId);
     // sending is never held up (wish of the user, 2026-12-10): the offer to compact came on opening (offerPauseHint);
     // sent without it, it is over for this pause
-    notePauseHint(chatId);
-    showPauseHint(p.el.pauseHint, null);
+    dropPauseHint(chatId);
     // to a bot or group: kept until its machine stored it, sent again after a dropped connection (outbox.js)
     (isPerson(chatId) ? send : sendTracked)({
         type: 'send', chatId, text,
         attachments: p.uploads.length ? p.uploads.map((u) => ({ name: u.name, type: u.type, data: u.data, thumb: u.thumb })) : undefined,
         replyTo: p.replyTo || undefined,
         later: p.later || stillCompacting(chatId) || undefined,
+        // the browser extension, to a bot that may work in the user's Chrome: the tab the message was written next to
+        tab: (b && b.userChrome && !isGroup(chatId) && currentTab()) || undefined,
     }, b ? responsibleMachine(b) : undefined);
     p.later = false;
     dropExpected(chatId);

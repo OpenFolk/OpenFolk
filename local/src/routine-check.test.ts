@@ -38,4 +38,12 @@ runChecked(r.id, '2026-12-06T05:30:00.000Z', 'error', 'check exited with 2');
 const failed = loadRoutines().find((x) => x.id === r.id)!;
 check('a failed check is an error run', failed.lastStatus === 'error' && failed.runs?.[0].error === 'check exited with 2', failed.runs?.[0]);
 
+// the note when the check finds nothing (notifySkipped): off by default, kept through saves that do not name it
+check('no note by default', !failed.notifySkipped, failed.notifySkipped);
+const noting = saveRoutine({ id: r.id, botId: 'ada', name: 'Updates', cron: '30 6 * * *', prompt: 'Update.', enabled: true, notifySkipped: true });
+const kept = saveRoutine({ id: r.id, botId: 'ada', name: 'Updates', cron: '30 6 * * *', prompt: 'Update.', enabled: false });
+check('the note is switched on and kept', noting.notifySkipped === true && kept.notifySkipped === true, kept.notifySkipped);
+const silent = saveRoutine({ id: r.id, botId: 'ada', name: 'Updates', cron: '30 6 * * *', prompt: 'Update.', enabled: true, notifySkipped: false });
+check('false switches it off', silent.notifySkipped === undefined, silent.notifySkipped);
+
 if (failures) process.exit(1);

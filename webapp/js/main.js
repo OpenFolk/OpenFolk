@@ -32,7 +32,6 @@ import './editors.js';
 import './knowledge.js';
 import './files.js';
 import './json-view.js';
-import './settings-side.js';
 import './packages.js';
 import './push.js';
 import './activity.js';

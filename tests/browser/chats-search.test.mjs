@@ -9,6 +9,7 @@ export default async function ({ start, check }) {
                 { id: 'aa11', title: 'Release 3.2', createdAt: '' },
                 { id: 'bb22', title: 'Docs', createdAt: '' },
                 { id: 'cc33', title: 'Old release notes', createdAt: '', archived: '2026-11-01T10:00:00Z' },
+                { id: 'dd44', title: 'Old plan', createdAt: '', archived: '2026-10-01T10:00:00Z' },
             ] }),
             bot('pdf', 'PDF-Reader'),
         ],
@@ -23,7 +24,7 @@ export default async function ({ start, check }) {
     await p.click('#side-tabs [data-side="chats"]');
     await h.wait(200);
     const rows = () => p.locator('#chats-list .chats-title').allTextContents();
-    check('the search field on top, all chats below', await p.isVisible('#chats-search') && (await rows()).length === 4, await rows());
+    check('the search field on top, all chats below', await p.isVisible('#chats-search') && (await rows()).length === 5, await rows());
     await p.fill('#chats-search', 'release');
     await h.wait(100);
     check('typing filters open and closed chats by title', (await rows()).join('|') === 'Release 3.2|Old release notes', await rows());
@@ -35,18 +36,20 @@ export default async function ({ start, check }) {
     await h.wait(200);
     check('Enter opens the first chat found', (await p.evaluate(() => activePane().chatId)) === 'skool~bb22');
 
-    // a closed chat: a bin on hover deletes it for good, after asking (the panel, not pinned, gave way to the chat)
+    // a closed chat: no bin in the row, unfolded a button at the bottom deletes it for good, after asking
+    // (wish of the user, 2026-12-12; the panel, not pinned, gave way to the chat)
     await p.evaluate(() => openTitlePage());
     await h.wait(200);
     await p.click('#side-tabs [data-side="chats"]');
     await h.wait(200);
     await p.fill('#chats-search', '');
     await h.wait(100);
-    const bin = '#chats-list .chats-row:has(.chats-open.closed) .chats-delete';
-    const binShown = () => p.$eval(bin, (n) => getComputedStyle(n).visibility === 'visible');
-    check('the bin only on the closed chats, hidden until hovered', (await p.locator('#chats-list .chats-delete').count()) === 1 && !(await binShown()));
     await p.hover('#chats-list .chats-row:has(.chats-open.closed)');
-    check('… shown on hover', await binShown());
+    check('no bin in any row, not even on hover', (await p.locator('#chats-list .chats-row .chats-delete').count()) === 0);
+    await p.click('#chats-list .chats-open.closed');
+    await h.wait(150);
+    const bin = '#chats-list .chats-unfold .chats-delete';
+    check('… unfolded: a button with its label below the text', ((await p.textContent(bin)) || '').trim() === 'Delete permanently');
     await p.click(bin);
     await h.wait(150);
     check('asks first, nothing sent yet', await p.isVisible('.overlay.ask') && !h.sent.some((f) => f.type === 'conversation_delete'));
@@ -54,6 +57,12 @@ export default async function ({ start, check }) {
     await h.wait(150);
     const del = h.sent.find((f) => f.type === 'conversation_delete');
     check('confirmed: deleted on the bot\'s machine', del && del.chatId === 'skool~cc33', del);
+    // "Continue" beside the bin opens a closed chat again (wish of the user, 2026-12-12)
+    await p.click('#chats-list .chats-open[data-chat="skool~dd44"]');
+    await h.wait(150);
+    await p.click('#chats-list .chats-row:has([data-chat="skool~dd44"]) + .chats-unfold .chats-resume');
+    await h.wait(150);
+    check('… "Continue" opens the chat again', h.sent.some((f) => f.type === 'conversation_archive' && f.chatId === 'skool~dd44' && f.on === false), h.sent.filter((f) => f.chatId === 'skool~dd44').map((f) => f.type));
 
     // the panel lies over the list now: switch with the app's own calls
     await p.evaluate(() => { closeDialog(document.getElementById('chats')); openChat('pdf'); });

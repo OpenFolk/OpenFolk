@@ -14,8 +14,7 @@ process.env.PUSH_SERVICE_URL = 'off';
 const folder = path.resolve(import.meta.dirname, '..', '..');
 process.env.ALLOWED_ROOTS = folder;
 const bots = await import('./bots.ts');
-const { loadNotifications, saveNotifications, NOTIFICATIONS_MAX } = await import('./notifications.ts');
-const { savePushSettings } = await import('./push.ts');
+const { addNotification, loadNotifications, saveNotifications, NOTIFICATIONS_MAX } = await import('./notifications.ts');
 const { BotManager } = await import('./agent.ts');
 const { merge, snapshot } = await import('./sync.ts');
 const { checkClientFrame } = await import('./frames.ts');
@@ -48,23 +47,18 @@ m.pushRequest({ title: 'Hugo asks', body: 'Which branch?', url: '/?chat=hub', ta
 m.pushRequest({ title: 'Anna needs you', body: 'Take over', url: '/?chat=p:anna', tag: 'p:anna' }, 'handover', 'p:anna');
 check('an answer, a request in a chat and a hand-over make no alert', loadNotifications().length === 0, loadNotifications());
 
-// A mission's approval: an alert that names the mission and the approval, also while someone watches or the chat is muted
+// A mission's approval and the machine awake make no alert either (wish of the user, 2026-12-12): the approval waits in
+// the block "Approvals" of the tab "Tasks", both come as a push
 m.handle({ type: 'presence', visible: true }, 'phone');
 m.missionHost.approvalPush({ id: 'm1', name: 'Shop launch', chatId: 'quiet' }, { id: 'a1', title: 'Send the newsletter' });
-const one = last();
-check('a mission\'s approval makes an alert with the mission and the approval in its link', one?.kind === 'approval' && one.body === 'Send the newsletter' && one.url === '/?chat=quiet&mission=m1&approval=a1'
-    && one.chatId === 'quiet' && !one.readAt && one.updatedAt === one.ts, one);
-check('the browsers get the list', frames.some((f) => f.type === 'notifications' && f.list?.some((x) => x.id === one?.id)));
 m.handle({ type: 'presence', visible: false }, 'phone');
 m.woken();
-check('the machine awake is one too, without a chat', last()?.kind === 'awake' && !last()?.chatId && last()?.url === '/');
+check('a mission\'s approval and the machine awake make no alert', loadNotifications().length === 0, loadNotifications());
 
-// A kind switched off
-const count = loadNotifications().length;
-savePushSettings({ awake: 'off' });
-m.woken();
-check('a kind switched off makes none', loadNotifications().length === count);
-savePushSettings({ awake: 'normal' });
+// A stuck repo (the only kind left) is kept and sent to the browsers
+const one = addNotification({ kind: 'git', title: 'Repo hub', body: 'Behind by 3', url: '/?chat=hub', chatId: 'hub', botId: 'hub', repo: 'C:/www/hub' });
+check('an alert is kept unread', last()?.id === one.id && !one.readAt && one.updatedAt === one.ts, one);
+m.handle({ type: 'notification_read', ids: ['n-nothing'] }, 'c1');
 
 // Read by id, through the frame
 check('frame notification_read passes the check', checkClientFrame({ type: 'notification_read', ids: [one!.id] }).ok && checkClientFrame({ type: 'notification_read', all: true }).ok);
@@ -90,7 +84,7 @@ saveNotifications([{ id: 'n-old', kind: 'done', title: 't', body: 'old', url: '/
 const kept = loadNotifications();
 check('older than a week: gone', !kept.some((x) => x.id === 'n-old'));
 check(`at most ${NOTIFICATIONS_MAX}, the newest stay`, kept.length === NOTIFICATIONS_MAX && kept.at(-1)?.id === `n-many-${NOTIFICATIONS_MAX + 19}` && !kept.some((x) => x.id === 'n-many-0'));
-m.missionHost.approvalPush({ id: 'm1', name: 'Shop launch', chatId: 'hub' }, { id: 'a2', title: 'Newest' });
+addNotification({ kind: 'git', title: 'Repo', body: 'Newest', url: '/' });
 check('a new one beyond the limit pushes out the oldest', loadNotifications().length === NOTIFICATIONS_MAX && last()?.body === 'Newest');
 
 // Sync: in the snapshot, the newer read wins, an older state does not undo it

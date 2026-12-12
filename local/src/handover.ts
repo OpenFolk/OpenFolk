@@ -14,6 +14,7 @@ import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { withoutBackendSecrets } from './engine-home.ts';
 import { t } from './i18n.ts';
 import { machineSettings } from './machine-settings.ts';
 import { HANDOVER_IDE_NAMES, type HandoverIde, type HandoverTarget } from '../../shared/protocol.ts';
@@ -149,7 +150,7 @@ export function hasDesktop(): Promise<boolean> {
  */
 export function runHandover(command: string, cwd: string, settle = SETTLE_MS): Promise<void> {
     return new Promise((resolve, reject) => {
-        const env = { ...process.env };
+        const env = withoutBackendSecrets(process.env);
         // Inherited from the desktop app's backend; with it set, VS Code and other Electron apps start as plain Node
         delete env.ELECTRON_RUN_AS_NODE;
         // Detached keeps a terminal alive through a restart of the backend; on Windows `start` and `code` detach their

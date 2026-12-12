@@ -115,6 +115,16 @@ refused (secrets, the guardrail file), a bot kept to reading stays there, and th
 status) are a different question that keeps asking. The user's own messages in a team bot's chat run under the bot's
 level, because there the user is present and the mission is not the one acting.
 
+One exception holds in every chat, also while the mission is paused: browser steps on the website of an account the
+team made itself (`mission-accounts.ts`). "Made itself" is the entry's `by`, set by `vault_store` for a new entry with
+a team member, never for the user's entry a bot replaces; entries from before `by` was kept stay out, as nothing tells
+them apart from the user's. The website is the `url` given to `vault_store`, its subdomains count. A click names no
+address, so the backend asks the bot's OpenFolk browser for its pages, and every tab must be on such a website: a bot on
+another browser (its own Playwright) keeps the card. Words, addresses and digits that look like ordering, a
+subscription, a checkout or card data keep the card too; a billing page is allowed, because spending limits live there.
+Each such account is noted in the mission's log and the chat once per half hour, so a paused mission's maintenance
+shows.
+
 ## Identity for registrations
 
 A mission carries a registration profile (`Mission.profile`, key and value in the settings): the business identity the

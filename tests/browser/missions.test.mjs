@@ -59,7 +59,8 @@ export default async function ({ start, check }) {
     await h.push({ type: 'missions', machine: 'desk', missions });
     await h.push({ type: 'vault', machine: 'desk', entries: [{ id: 'v1', name: 'ALPACA_KEY', note: 'paper', bots: [], missions: ['m1'], createdAt: now, updatedAt: now }, { id: 'v2', name: 'MAIL_PASSWORD', note: '', bots: [], createdAt: now, updatedAt: now }] });
     await h.wait(100);
-    check('the tab shows the open decision', (await p.textContent('#tab-missions-badge')) === '1' && await p.isVisible('#tab-missions-badge'));
+    // the open decision counts on "Tasks", the tab "Setup" has no badge (wish of the user, 2026-12-12)
+    check('the open decision counts on "Tasks", not on "Setup"', (await p.textContent('#tab-tasks-badge')) === '1' && await p.isVisible('#tab-tasks-badge') && !(await p.$('#tab-missions-badge')));
 
     await p.click('[data-tab=settings]'); await p.click('#settings-missions-open');
     await h.wait(200);
@@ -126,7 +127,7 @@ export default async function ({ start, check }) {
     await h.wait(200);
     check('killed: shown, the way back is "Release kill switch"', (await p.textContent('.mission-head')).includes('Kill switch on') && await p.isVisible('.mission-actions button:has-text("Release kill switch")')
         && !(await p.isVisible('.mission-actions button:has-text("Pause")')));
-    check('no decision open: the tab badge is gone', await p.isHidden('#tab-missions-badge'));
+    check('no decision open: the badge on "Tasks" is gone', await p.isHidden('#tab-tasks-badge'));
     check('why it stands still: who and the reason under the status', (await p.textContent('.mission-head .mission-hold')).includes('Stopped by Sara')
         && (await p.textContent('.mission-head .mission-hold')).includes('Drawdown limit reached'));
 

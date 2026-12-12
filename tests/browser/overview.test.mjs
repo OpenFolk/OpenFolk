@@ -33,7 +33,7 @@ export default async function ({ start, check }) {
     // tabs at the top like the settings (2026-12-04): one per block shown, a tap scrolls to it and marks it
     const tabs = () => p.evaluate(() => { const n = document.getElementById('status-tabs'); return n.hidden ? null : [...n.children].map((b) => b.textContent + (b.classList.contains('on') ? '*' : '')); });
     const shown = await tabs();
-    check('status: tabs for the blocks, the first marked while unscrolled', shown?.join('|') === 'Alerts*|Machines|Quota|Open changes', shown);
+    check('status: tabs for the blocks, the first marked while unscrolled', shown?.join('|') === 'Machines*|Quota|Open changes', shown);
     await p.locator('#status-tabs .conv-tab', { hasText: 'Quota' }).click();
     await h.wait(150);
     check('… a tap on "Quota" marks it', (await tabs())?.includes('Quota*'), await tabs());

@@ -151,6 +151,9 @@ export function clientAddress(remote: string, forwardedFor: string | string[] | 
 export function originAllowed(origin: string | undefined, ...hosts: (string | string[] | undefined)[]): boolean {
     if (!origin) return true;
     if (['capacitor://localhost', 'https://localhost', 'http://localhost', 'openfolk://app'].includes(origin)) return true;
+    // The browser extension's pages (extension/): Chrome and Edge give each extension such an origin of its id; a web
+    // page cannot claim it, and signing in still takes the account's credentials
+    if (/^chrome-extension:\/\/[a-p]{32}$/.test(origin)) return true;
     try {
         const own = new URL(origin).host;
         // Host as the proxy passes it on, or X-Forwarded-Host for a proxy that rewrites Host

@@ -53,8 +53,8 @@ export function codexBinary(): string {
  * and keeps a key login in place of the ChatGPT one, so a key gets a folder of its own (CodexConnection.start signs in
  * there): ~/.codex keeps the subscription login for switching back. Threads stay in the folder they were started in.
  */
-export function codexEnv(base: NodeJS.ProcessEnv = process.env, keyHome = true): NodeJS.ProcessEnv {
-    const env: NodeJS.ProcessEnv = engineEnv({ ...base, CODEX_MANAGED_BY_NPM: '1' });
+export function codexEnv(base: NodeJS.ProcessEnv = process.env, keyHome = true, extra: Record<string, string> = {}): NodeJS.ProcessEnv {
+    const env: NodeJS.ProcessEnv = engineEnv({ ...base, CODEX_MANAGED_BY_NPM: '1' }, extra);
     for (const k of API_KEYS) delete env[k];
     if (keyHome && engineKeyFor('codex')) {
         env.CODEX_HOME = dataPath('codex-apikey');
@@ -429,7 +429,7 @@ export class CodexRun {
     private ready(s: EngineStart): Promise<void> {
         if (this.v?.running && this.starting) return this.starting;
         this.close();
-        const v = new CodexConnection(codexEnv({ ...process.env, ...s.env }), engineKeyFor('codex'), s.mcp);
+        const v = new CodexConnection(codexEnv(process.env, true, s.env), engineKeyFor('codex'), s.mcp);
         this.v = v;
         v.onNotification = (m, p) => this.notification(m, p);
         v.onRequest = (m, p, id) => this.request(m, p, id);

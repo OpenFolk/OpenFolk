@@ -192,9 +192,9 @@ try {
     statusAnswer = { status: 200, body: { ok: true, state: 'pending' } };
     o = watch(make());
     await o.start('en');
-    statusAnswer = { status: 200, body: { ok: true, state: 'failed', message: 'For now the relay can be booked with a billing address in the EU only. The payment was refunded in full.' } };
+    statusAnswer = { status: 200, body: { ok: true, state: 'failed', message: 'The shop refused the order. The payment was refunded in full.' } };
     await o.poll();
-    check('refused by the shop: failed with its reason', o.view()?.state === 'failed' && (o.view()?.message ?? '').includes('EU only'), o.view());
+    check('refused by the shop: failed with its reason', o.view()?.state === 'failed' && (o.view()?.message ?? '').includes('refused the order'), o.view());
     await o.cancel();
 
     statusAnswer = { status: 200, body: { ok: true, state: 'pending' } };

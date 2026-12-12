@@ -7,7 +7,7 @@ import path from 'node:path';
 import type { Cdp } from './cdp.ts';
 import { connectCdp } from './cdp.ts';
 import { browserUrl, openBrowserView, type ViewOut } from './browser-view.ts';
-import { findBrowser, startBotBrowser, stopBotBrowser } from './bot-browser.ts';
+import { browserDownloads, findBrowser, startBotBrowser, stopBotBrowser } from './bot-browser.ts';
 import { removeTree } from './remove-tree.ts';
 
 let failed = 0;
@@ -114,6 +114,18 @@ listener('Target.targetDestroyed', { targetId: 'T3' });
 await wait(20);
 check('it closes: the last tab left shows', states().at(-1)?.active === 'T1' && states().at(-1)!.tabs.length === 2, states().at(-1));
 
+// a frame of a human check (Cloudflare and the like) on the page: the app is told, and again when it is gone
+listener('Target.targetCreated', { targetInfo: { targetId: 'F1', type: 'iframe', title: '', url: 'https://challenges.cloudflare.com/cdn-cgi/challenge-platform/x' } });
+await wait(20);
+const challenged = states().at(-1);
+check('a human check shows: the state says so, it is no tab', challenged?.type === 'state' && challenged.challenge === true && challenged.tabs.length === 2, challenged);
+listener('Target.targetDestroyed', { targetId: 'F1' });
+await wait(20);
+check('… gone again', !states().at(-1)?.challenge);
+listener('Target.targetCreated', { targetInfo: { targetId: 'F2', type: 'iframe', title: '', url: 'https://ads.example/frame' } });
+await wait(20);
+check('another frame is no check', !states().at(-1)?.challenge);
+
 view.close();
 await wait(150);
 check('closing stops the screencast and detaches, the browser stays', called('Page.stopScreencast').at(-1)?.[2] === 'S-T1' && called('Target.detachFromTarget').at(-1)?.[1].sessionId === 'S-T1' && called('Browser.close').length === 0 && closedSocket);
@@ -133,9 +145,22 @@ else {
         const b = await startBotBrowser(profile, { exe, headless: true });
         const real: ViewOut[] = [];
         const page = 'data:text/html,' + encodeURIComponent('<input id=f style="position:fixed;left:0;top:0;width:100vw;height:100vh;font-size:40px">');
+        const picked = path.join(root, 'picked');
+        fs.mkdirSync(picked);
+        const offered: string[] = [];
         const rv = await openBrowserView(await connectCdp(b.wsUrl), { width: 400, height: 300, shared: true, send: (f) => {
             real.push(f);
             if (f.type === 'frame') setTimeout(() => rv.ack(f.seq), 10);
+        },
+        saveFiles: (files) => files.map((x) => {
+            const to = path.join(picked, x.name);
+            fs.writeFileSync(to, Buffer.from(x.data, 'base64'));
+            return to;
+        }),
+        downloads: browserDownloads(profile),
+        offer: (file) => {
+            offered.push(file);
+            return { name: path.basename(file), path: file, size: fs.statSync(file).size, machine: 'here' };
         } });
         // data: is not offered to the user, but it keeps the test offline: navigate through the bot's own side
         const probe = await connectCdp(b.wsUrl);
@@ -154,6 +179,51 @@ else {
         await wait(300);
         const typed = await probe.call<{ result: { value: string } }>('Runtime.evaluate', { expression: 'document.getElementById("f").value', returnByValue: true }, sessionId);
         check('real browser: a click into the field, then text and a key, end up in it', typed.result.value === 'hallo!', typed.result.value);
+        const focused = real.findLast((f) => f.type === 'focus');
+        check('real browser: after the click the app hears that the focused element takes text', focused?.type === 'focus' && focused.field === 'text', focused);
+        // "@" with Option or AltGr comes from the app as text (browser-view.js altText)
+        rv.input({ kind: 'text', text: '@x.de' });
+        await wait(200);
+        await probe.call('Runtime.evaluate', { expression: 'document.getElementById("f").select()' }, sessionId);
+        rv.input({ kind: 'copy' });
+        await wait(300);
+        const copied = real.findLast((f) => f.type === 'copied');
+        check('real browser: "copy" gives the text selected in the field', copied?.type === 'copied' && copied.text === 'hallo!@x.de', copied);
+        const fields = real.findLast((f) => f.type === 'fields');
+        check('real browser: where the field to type into is, as shares of the picture', fields?.type === 'fields' && fields.rects.length === 1 && fields.rects[0][2] > 0.9 && fields.rects[0][3] > 0.9, fields);
+        // a double click selects the word under it
+        await probe.call('Runtime.evaluate', { expression: 'document.getElementById("f").value = "eins zwei"' }, sessionId);
+        await wait(600);
+        for (const clicks of [1, 2]) {
+            rv.input({ kind: 'mouse', action: 'down', x: 0.05, y: 0.5, ...(clicks > 1 ? { clicks } : {}) });
+            rv.input({ kind: 'mouse', action: 'up', x: 0.05, y: 0.5, ...(clicks > 1 ? { clicks } : {}) });
+        }
+        await wait(200);
+        rv.input({ kind: 'copy' });
+        await wait(300);
+        const word = real.findLast((f) => f.type === 'copied');
+        check('real browser: a double click selects a word', word?.type === 'copied' && word.text.trim() === 'eins', word);
+
+        // a file input: the chooser goes to the app, the file it sends lands in the input
+        await probe.call('Page.navigate', { url: 'data:text/html,' + encodeURIComponent('<input id=u type=file style="position:fixed;left:0;top:0;width:100vw;height:100vh">') }, sessionId);
+        await wait(1000);
+        rv.input({ kind: 'mouse', action: 'down', x: 0.5, y: 0.5 });
+        rv.input({ kind: 'mouse', action: 'up', x: 0.5, y: 0.5 });
+        await wait(500);
+        check('real browser: a file input asks the app for a file', real.some((f) => f.type === 'chooser' && !f.multiple));
+        rv.input({ kind: 'files', files: [{ name: 'cv.txt', type: 'text/plain', data: Buffer.from('lebenslauf').toString('base64') }] });
+        await wait(400);
+        const got = await probe.call<{ result: { value: string } }>('Runtime.evaluate', { expression: 'document.getElementById("u").files[0]?.name + ":" + document.getElementById("u").files[0]?.size', returnByValue: true }, sessionId);
+        check('real browser: … and the file sent lands in the input', got.result.value === 'cv.txt:10', got.result.value);
+
+        // a download lands in the bot's folder and is offered to the app
+        await probe.call('Page.navigate', { url: 'data:text/html,' + encodeURIComponent('<a id=d href="data:text/plain,rechnung" download="rechnung.txt" style="display:block;position:fixed;inset:0">x</a>') }, sessionId);
+        await wait(1000);
+        rv.input({ kind: 'mouse', action: 'down', x: 0.5, y: 0.5 });
+        rv.input({ kind: 'mouse', action: 'up', x: 0.5, y: 0.5 });
+        await wait(2500);
+        const dl = real.findLast((f) => f.type === 'download');
+        check('real browser: a download is offered to the app', dl?.type === 'download' && dl.file.name === 'rechnung.txt' && offered.length === 1, { dl, offered, dir: fs.readdirSync(browserDownloads(profile)) });
         rv.close();
         probe.close();
     } finally {

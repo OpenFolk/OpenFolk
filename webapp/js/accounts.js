@@ -13,7 +13,7 @@ import { currentRelayName, goToRelay, isCurrentRelay, otherRelays, ownRelayAddre
 import { accountsOf, openOtherChat, showAllAccounts } from './others.js';
 import { confirmDialog } from './dialogs.js';
 import { accountAvatarField, hasSetup, inviteWithSetup, machinePicker, openSetup, setupAccountsChanged, takeSetupLink } from './setups.js';
-import { approvalFor, approvalLink, scanForAccount } from './qr-login.js';
+import { approvalFor, approvalLink, scanForAccount, startApproval, takeApproval } from './qr-login.js';
 import { chooseMethod, focusMethod } from './login-method.js';
 
 /** The machines ticked in the form for a new account (`value`: null = all of them). @type {{ box: HTMLElement, value: () => string[] | null } | null} */
@@ -305,8 +305,15 @@ async function takeAny(text) {
         accountError(t('login.relayInvalid'));
         return;
     }
-    // The admin's form sits in the settings dialog: out of the way before the login or the other relay's page
+    // The form sits in the settings dialog: out of the way before the login or the other relay's page
     closeSettingsDialog();
+    // The code on a new device's sign-in (`#approve=…`): that device joins this account, this one stays signed in.
+    // Taken as an address it would have sent this device to the sign-in of another account.
+    if (link.params.get('approve')) {
+        if (link.address !== ownRelayAddress() || !takeApproval(link.params)) accountError(t('qr.otherRelay'));
+        else startApproval();
+        return;
+    }
     if (link.address !== ownRelayAddress()) {
         goToRelay(text);
         return;
@@ -321,14 +328,10 @@ async function takeAny(text) {
     if (state.ws) state.ws.close(); else connect();
 }
 
-/** "Add": an admin gets the form (a link to redeem, or a new person on this relay), anyone else the question for the link. */
+/** "Add account": the page with the ways in (a link or address, a scanned code; for an admin also a new person on this relay). */
 export function joinAny() {
     accountError('');
-    if (state.account && state.account.admin) {
-        showNewAccountForm(true);
-        return;
-    }
-    askText({ title: t('accounts.joinTitle'), hint: t('accounts.joinHint'), submit: t('accounts.join'), done: (text) => void takeAny(text) });
+    showNewAccountForm(true);
 }
 
 /** The link field of the form. */
@@ -393,7 +396,6 @@ function accountRows() {
 
 /** The list with its buttons, the switch for the shared list below it. */
 export function renderAccountList() {
-    el.accountsScan.hidden = !canScanQr();
     const rows = accountRows();
     const several = deviceRelays().length > 1;
     el.settingsAllAccountsField.hidden = rows.filter((r) => !r.head && r.signedIn).length < 2;
@@ -497,6 +499,12 @@ export function openAccountMenu() {
         const add = menuButton('add', t('login.newTitle'));
         add.dataset.accountAction = 'new';
         extra.push(add);
+    }
+    // One more device for this account: show a code, scan the new device's code or send a link (settings-devices)
+    if (state.signedIn) {
+        const pairEntry = menuButton('add', t('accounts.pairTitle'));
+        pairEntry.dataset.accountAction = 'device';
+        extra.push(pairEntry);
     }
     el.accountMenu.replaceChildren(...entries, ...extra, manage, ...desktopEntries());
     el.accountMenu.hidden = false;
@@ -704,11 +712,14 @@ export function showNewAccountForm(on) {
     }
     el.inviteBox.hidden = true;
     el.inviteBox.replaceChildren();
+    const admin = !!state.account && state.account.admin;
+    el.accountsNewPerson.hidden = !admin;
+    el.accountsScan.hidden = !canScanQr();
     // On which machines the new account runs; all of them, as before the choice, until the admin unticks some
-    newMachines = machinePicker(undefined, () => undefined);
+    newMachines = admin ? machinePicker(undefined, () => undefined) : null;
     el.accountsNewMachines.replaceChildren(...(newMachines ? [node('h4', '', t('machines.pickTitle')), node('p', 'hint explain', t('machines.pickHintNew')), newMachines.box] : []));
     openSettingsDialog(t('accounts.joinTitle'), el.accountsNewForm, true);
-    focusFirst(el.accountsNewName);
+    focusFirst(admin ? el.accountsNewName : el.accountsLink);
 }
 
 export function createAccount() {

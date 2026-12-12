@@ -56,7 +56,7 @@ Freigabekarten, so siehst du auf einen Blick, wer spricht. Je Gerät lässt sie 
 
 Die Seite ist dieselbe, egal aus welchem Chat des Bots du sie öffnest, und eine Suche oben findet beim Tippen Blöcke,
 Felder, Fakten und Routinen. Sie listet auch die Skills, Commands und Konnektoren des Bots, seine Routinen und sein
-Wissen. „Was der Bot zum Start bekommt“ klappt die Texte auf, mit denen eine neue Sitzung beginnt: den Teil von
+Wissen; lange Listen zeigen die ersten drei und „Weitere zeigen“, das Wissen je Gruppe. „Was der Bot zum Start bekommt“ klappt die Texte auf, mit denen eine neue Sitzung beginnt: den Teil von
 OpenFolk (Rolle, Hausregeln, Arbeitsanweisungen, die Liste dessen, was er weiß), die CLAUDE.md-Dateien und Regeln
 seines Ordners und bei Claude seine MEMORY.md. So siehst du genau, was dem Bot gesagt wird, bevor du etwas sagst.
 
@@ -118,6 +118,11 @@ Benachrichtigung willst.
 
 Du bestimmst, wie viel eine Benachrichtigung der Mobile-Apps zeigt: den Namen des Bots oder nichts als „OpenFolk“.
 
+Was auf deine Entscheidung wartet, steht oben im Reiter „Tasks“ im Block „Freigaben“: die Freigaben deiner Missionen
+und der Bots, die in ihrem Chat warten, jede mit „Erlauben“ und „Ablehnen“ direkt dort, und Repos, die ein Rechner nicht
+einfach aktualisieren konnte. Ein Tipp führt zur Mission oder zum Chat. Das Abzeichen auf „Tasks“ zählt sie zusammen mit
+deinen offenen Aufgaben; „Setup“ trägt kein Abzeichen.
+
 Alle Aufgaben stehen an einem Ort: in der tasks.md im Ordner des Bots. Was ein Bot von dir braucht, etwa einen
 Schlüssel oder eine Prüfung, ist dort ebenfalls eine Aufgabe, markiert mit „@du“ (auf Englisch „@you“). Du beantwortest
 sie auf ihrer Karte oder hakst sie einfach ab, und der Bot macht weiter.
@@ -170,12 +175,22 @@ Statuszeile über dem Eingabefeld. Laufen nur noch sie, beendet „Stopp“ sie 
 des Bots. Was sie bis dahin getan haben, bleibt. Eine auf „Läuft noch: …“ gekürzte Aufgabe zeigt beim Überfahren
 ihren ganzen Text, oder mit einem Tipp auf die Statuszeile.
 
+Ein Hilfsagent eines Claude-Bots sagt etwa alle 30 Sekunden in einer Zeile, was er gerade tut („Vergleicht die README
+mit dem Code“): in seiner Zeile, solange der Bot auf ihn wartet, in der Statuszeile, solange er im Hintergrund läuft.
+
+„Dateien auf Stand davor“ im Menü einer deiner Nachrichten im Chat eines Claude-Bots setzt die Dateien, die der Bot
+seitdem geändert hat, auf den Stand vor dieser Nachricht zurück, nachdem es gezeigt hat, welche Dateien und wie viele
+Zeilen. Das gilt für alles, was der Bot mit seinen Bearbeitungs-Werkzeugen geschrieben hat, nicht für Änderungen durch
+Shell-Befehle; der Chat selbst bleibt.
+
 ## 9. Weitere Chats und Entwürfe
 
 Ein Bot, mehrere Themen. Neben seinem Hauptchat kann ein Bot weitere Chats haben, jeder eine frische Session
 im selben Ordner: eine für das Refactoring, eine für den Fehler des Tages, eine fürs Brainstorming. Sie stehen als
 Tabs direkt unter dem Namen des Bots. Ein Tipp wechselt, „+“ beginnt einen neuen, und ein Punkt markiert einen Tab,
-der arbeitet, auf dich wartet oder etwas Ungelesenes hat. Das Menü des Tabs (Rechtsklick oder langes Drücken) markiert
+der arbeitet, auf dich wartet oder etwas Ungelesenes hat. Ein Tipp auf den Bot in der Liste öffnet seinen Hauptchat,
+solange dort etwas los ist; ist der Hauptchat ruhig, öffnet er den weiteren Chat, der gerade fertig wurde und noch
+ungelesen ist, sonst den, in dem gearbeitet wird. Das Menü des Tabs (Rechtsklick oder langes Drücken) markiert
 ihn als gelesen oder ungelesen, schließt oder löscht den Chat, und ein Doppelklick benennt ihn um. Die Tabs ziehst du
 in die Reihenfolge, die du magst; sie bleibt beim Bot und ist auf jedem Gerät dieselbe. Der Tab „Chats“ in der Spalte
 neben dem Chat zeigt alle Chats des Bots auf einen Blick, auch die geschlossenen: Ein Tipp öffnet einen, ein
@@ -416,7 +431,9 @@ jedem Messenger: Ihr seht es beide.
 
 Mikrofon halten und sagen, was du willst; der Bot bekommt es als Text. Die Aufnahme wird auf dem Rechner in Text
 umgewandelt, auf dem der Bot läuft, nicht von einem Cloud-Dienst. Die Einstellungen des Rechners richten das mit
-einem Knopf ein.
+einem Knopf ein. Ist ein anderer Rechner deines Kontos wach, dessen Spracherkennung auf einer Grafikkarte läuft,
+gibt der Rechner des Bots die Aufnahme dorthin, was viel schneller geht; schläft er oder klappt es nicht, wandelt
+der Rechner des Bots selbst um. Ein Schalter in den Einstellungen des Rechners hält die Aufnahmen auf diesem Rechner.
 
 Willst du den Text lieber sehen, bevor er rausgeht, stellst du das Mikrofon für dieses Gerät auf Diktieren: Das
 Eingabefeld bleibt beim Sprechen nutzbar, der Haken schreibt den Text an die Cursorstelle, und du schickst ihn als
@@ -463,6 +480,11 @@ Text auf, und die Zeile darunter führt zurück in den Chat, aus dem sie kam.
 Markiere die Bots, die du am meisten nutzt, als Favoriten, und fixiere die Nachrichten, zu denen du immer wieder
 zurückkommst, etwa die Entscheidung, den Befehl oder den Link. Eine fixierte Nachricht ist oben in ihrem Chat einen
 Tipp entfernt.
+
+„Markieren“ im Menü eines Chats in der Liste oder eines Reiters setzt ein Fähnchen wie im Mailprogramm: eine rote Fahne
+in seiner Zeile, und der Chat steht im Block „Markiert“ der Liste, unter den laufenden und ungelesenen, bis du die
+Markierung entfernst. Lesen lässt sie stehen. Ein markierter Chat bleibt sichtbar, wenn sein Bereich oder die
+Chats seines Bots zugeklappt sind, und beim Filter „nur ungelesene“.
 
 All das, und was du gelesen hast, ist auf jedem Gerät gleich. Liest du eine Antwort auf dem Handy, ist sie am
 Desktop gelesen; fixierst du eine Nachricht am Schreibtisch, ist sie auf dem Handy fixiert.
@@ -525,6 +547,14 @@ sind.
 
 Je Repository committest und pushst du, oder holst den neuen Stand, mit einem Tipp, auch vom Handy. Der letzte
 Schritt eines Auftrags wartet so nicht mehr, bis du wieder am Schreibtisch sitzt.
+
+Arbeitest du mit jemandem am selben Projekt? Schalte in den Einstellungen des Bots „Mit Zweigen arbeiten“ ein.
+„Eigener Zweig“ legt dann einen Git-Zweig vom aktuellen Hauptzweig an, deine offenen Änderungen kommen mit. Die
+Liste zeigt, wie weit der Hauptzweig inzwischen ist, holt seinen Stand mit einem Tipp und führt den Zweig zurück,
+wenn er fertig ist, pusht und räumt ihn weg. Habt ihr beide dieselben Zeilen geändert, wird nichts halb
+zusammengeführt: Der Knopf gibt dem Bot den Auftrag, in seinen Eingabekasten, und du schickst ihn ab. Der Bot selbst
+wechselt oder führt nie einen Zweig zusammen; so ein Befehl fragt dich. Sieht OpenFolk eine zweite Person, die in ein
+Repository committet, schlägt es einen eigenen Zweig vor, es zwingt ihn nicht auf.
 
 ## 27. Repos bleiben aktuell
 
@@ -604,7 +634,10 @@ mit API-Schlüssel fünf Minuten), danach wird er zum vollen Preis neu eingelese
 langen Claude-Chat, bietet eine Zeile über dem Eingabefeld „Jetzt komprimieren“ an, bevor du tippst. Das
 Menü des Kontext-Rings hat außerdem „Neue Sitzung mit Übergabe“, für alle Engines: Der Bot schreibt sich eine kurze
 Übergabe (Ziel, Stand, offene Punkte, Dateien), und deine nächste Nachricht beginnt damit eine neue Sitzung statt mit
-dem ganzen Chat. Der Verlauf bleibt sichtbar.
+dem ganzen Chat. Der Verlauf bleibt sichtbar. „Details“ (Claude) zeigt, was den Kontext füllt, nach Systemprompt,
+Werkzeugen, MCP-Servern, Gedächtnisdateien und Nachrichten, und listet die MCP-Server mit dem Gewicht ihrer
+Werkzeuge: einen für diesen Chat abschalten, bis er neu beginnt, oder einen fehlgeschlagenen neu verbinden, ohne den
+Chat neu zu starten.
 
 „Sparmodus“ neben „Plan“ in der Modellwahl schaltet einen Chat auf Sparen, mit jeder Engine: Der Bot liest Dateien
 gezielt, hält Ausgaben kurz, berichtet knapp, schlägt bei einem neuen Thema einen neuen Chat vor und denkt auf
@@ -833,3 +866,23 @@ Eine neuere Version zeigt sich am Bot mit dem, was sie ändert; übernommen wird
 installiert wird. Ein Tipp zeigt dieselbe Vorschau, markiert „Geprüft“; hat sich die Version im Repository seitdem
 geändert, wird sie abgelehnt statt installiert. Ein Paket über eine eigene Adresse ist „Nicht geprüft“. Der Katalog
 lässt sich im Setup abschalten.
+
+## 48. Browser-Extension
+
+Die OpenFolk-Extension für Chrome und Edge bringt die ganze App in die Seitenleiste des Browsers: alle Chats,
+Freigaben und Einstellungen neben der Seite, auf der du gerade bist. „An OpenFolk senden“ im Kontextmenü legt eine
+Seite, eine Auswahl, einen Link oder ein Bild in das Eingabefeld des offenen Chats, und „Diese Seite anhängen“ neben dem
+Feld hängt den aktuellen Tab an. Gesendet wird von dir. Die Extension verlangt keinen Zugriff auf deine Websites: Sie
+liest einen Tab nur, wenn du ihn anklickst.
+
+Ein Bot darf auch in deinem eigenen Chrome arbeiten, in dem du überall angemeldet bist: „Darf in meinem eigenen Chrome
+arbeiten“ auf seiner Seite. Den Browser bedient OpenFolk auf diesem Rechner, nicht die Extension, sobald du in Chrome
+Remote-Debugging eingeschaltet hast; die Seitenleiste zeigt, ob es an ist, und öffnet Chromes Seite dafür mit einem
+Knopf. Nachrichten aus der Seitenleiste sagen dem Bot, welchen Tab du meinst, und während er arbeitet, zeigt die Leiste
+das an, mit Stopp. Zahlungs- und Bankseiten bleiben für ihn gesperrt, und jede Website außerhalb seiner Liste fragt
+vorher. Solange der Schalter an ist, könnte auch jedes andere Programm unter deinem Konto auf diesem Rechner dieses
+Chrome steuern; die Seite des Bots sagt das.
+
+Auf einer Seite, die zu einem Eintrag deines Tresors gehört, bietet die Seitenleiste „Mit Tresor anmelden“: OpenFolk
+tippt Benutzername und Passwort selbst ins Formular, nur auf genau dieser Website, und das Passwort geht nie durch die
+Extension, die App oder das Relay. Bots melden sich genauso mit `vault_login` an, ohne das Passwort je zu sehen.

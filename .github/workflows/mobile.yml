@@ -3,7 +3,7 @@ name: Mobile apps
 # Builds the iOS and Android apps from mobile/ (Capacitor around webapp/). A push or pull request builds both
 # unsigned, to catch broken native projects early. A manual run signs them in the protected environment "store"
 # (secrets listed in .claude/plans/2026-11-22-mobile-store-release.md) and, with "upload", sends the iOS build to
-# TestFlight and the Android bundle to the internal test track as a draft. The build number is the run number of this
+# TestFlight and the Android bundle to the internal test track, released to the testers at once. The build number is the run number of this
 # workflow, so it grows with every run; the version comes from mobile/package.json.
 on:
   push:
@@ -160,8 +160,23 @@ jobs:
           path: |
             mobile/android/app/build/outputs/bundle/release/*.aab
             mobile/android/app/build/outputs/mapping/release/mapping.txt
+      # "completed" puts the build in front of the internal testers without a click in the Play Console
       - name: Upload to the internal test track
+        id: play
         if: env.SIGNED == 'true' && inputs.upload
+        continue-on-error: true
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: io.openfolk.app
+          releaseFiles: mobile/android/app/build/outputs/bundle/release/app-release.aab
+          mappingFile: mobile/android/app/build/outputs/mapping/release/mapping.txt
+          track: internal
+          status: completed
+      # Google takes only drafts while the app itself has never been published; then the release waits in the Play
+      # Console for "Roll out"
+      - name: Upload to the internal test track as a draft
+        if: env.SIGNED == 'true' && inputs.upload && steps.play.outcome == 'failure'
         uses: r0adkll/upload-google-play@v1
         with:
           serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}

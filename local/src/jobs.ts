@@ -19,7 +19,8 @@ interface Outbox {
 }
 
 /** A job as this machine keeps it: with what goes to the target, which the app does not need. */
-export type StoredJob = Job & { content: string; full: string };
+/** `routeOnArrival`: the bot's machine decides on arrival whether the job runs in the main chat (TurnSpec.routeOnArrival). */
+export type StoredJob = Job & { content: string; full: string; routeOnArrival?: boolean };
 
 interface JobStore {
     open: StoredJob[];

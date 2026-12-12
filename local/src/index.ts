@@ -28,7 +28,7 @@ const { allKnowledgeFolder, migrateFolderKnowledge, migrateNotes, moveAllKnowled
 const { machineSummary } = await import('./machine-config.ts');
 const { applyGitPush, startWithoutEngines } = await import('./machine-settings.ts');
 const { relayPush } = await import('./push.ts');
-const { appUrl, newPairingLink, openInBrowser, pairingTerminal } = await import('./pairing.ts');
+const { appUrl, internalRelayAddress, newPairingLink, openInBrowser, pairingTerminal } = await import('./pairing.ts');
 const { t } = await import('./i18n.ts');
 
 if (migrated) console.log(`migrate: data folder converted to the current format (${migrated.files.length} files, ${migrated.entries} history entries, ${migrated.facts} facts)`);
@@ -167,6 +167,8 @@ async function announcePairing(): Promise<void> {
     // Once a device of the main account was there, the code would only fill every start's log; the relay takes it
     // only while no device is signed in, and further devices come with a pairing link or a QR code
     if (firstDeviceSource === 'invalid') console.log(t('setup.firstDeviceInvalid'));
+    const internal = internalRelayAddress();
+    if (internal) console.log(t('setup.appUrlMissing', { url: internal }));
     // A code from the environment is known to its user already and stays out of the log, which may be collected elsewhere
     if (firstDeviceCode && !deviceSeen()) console.log(firstDeviceSource === 'env' ? t('setup.firstDeviceEnv', { url: appUrl() }) : t('setup.firstDeviceCode', { code: firstDeviceCode, url: appUrl() }));
     else if (firstDeviceCode) console.log(t('setup.firstDeviceHidden'));

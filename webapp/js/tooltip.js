@@ -1,12 +1,13 @@
 /* OpenFolk web app: the explanations on mouse-over (wish of the user, 2026-12-01). With a mouse every `title` shows as
    a tooltip of the app's own design instead of the browser's: while the pointer rests on an element its title moves to
    a data attribute (the browser would show its own as well) and comes back when the pointer leaves, so code that sets
-   or reads `title` keeps working. Touch screens have no mouse-over and keep everything as it is.
+   or reads `title` keeps working. Touch screens have no mouse-over: titles stay as they are there.
    Two more sources with a mouse (wish of the user, 2026-12-09: cleaner pages, the help still there): an icon button
    without text shows its `aria-label`, and an explaining hint (`.hint.explain`, `.settings-hint.explain`) folds away
    into a small "i" after the heading or label above it, whose tooltip is the hint's text. Where no heading or label
    stands above it, the hint stays as it is. A heading or label with `data-tip` (wish of the user, 2026-12-10) gets the
-   same "i" with that text, without a hint of its own: touch screens show nothing there. */
+   same "i" with that text, without a hint of its own. Touch screens (wish of the user, 2026-12-12) fold the hints the
+   same way and show the "i" too: a tap on it shows the text, the next tap anywhere hides it. */
 
 const DELAY_MS = 450;
 /** Moving on from one tooltip to the next element shows the next at once, as on the desktop. */
@@ -51,9 +52,11 @@ function place(k) {
 /** The text of an element's tooltip: its title (moved aside while shown), a folded hint, or an icon button's label. */
 function textOf(k) {
     if (k.dataset.tipText) return k.dataset.tipText;
-    if (k.dataset.tip) return k.dataset.tip;
     const hint = folded.get(k);
-    if (hint) return hint.isConnected && !hint.hidden ? (hint.textContent || '').trim() : '';
+    const hintText = hint && hint.isConnected && !hint.hidden ? (hint.textContent || '').trim() : '';
+    // a heading with a tip of its own and a hint folded into it: both, the tip first
+    if (k.dataset.tip) return hintText ? `${k.dataset.tip}\n\n${hintText}` : k.dataset.tip;
+    if (hint) return hintText;
     return k.getAttribute('aria-label') || '';
 }
 
@@ -140,14 +143,55 @@ function foldHints(root) {
     }
 }
 
+/** What carries an "i": a heading or label a hint folded into, or one with a `data-tip` of its own. */
+const TIP_ANCHOR = '.tip-anchor, [data-tip]:not([data-tip=""])';
+
+/** Whether a tap at (x, y) hit the "i" drawn after the anchor's text (a pseudo-element, so measured). @param {HTMLElement} k */
+function onIcon(k, x, y) {
+    const range = document.createRange();
+    range.selectNodeContents(k);
+    const rects = range.getClientRects();
+    const last = rects.length ? rects[rects.length - 1] : k.getBoundingClientRect();
+    return x >= last.right - 8 && x <= last.right + 36 && y >= last.top - 12 && y <= last.bottom + 12;
+}
+
+/** Touch: a tap on the "i" shows its text until the next tap; on a heading the whole heading counts. @param {MouseEvent} ev */
+function tap(ev) {
+    const el = ev.target instanceof Element ? ev.target : null;
+    const k = /** @type {HTMLElement | null} */ (el?.closest(TIP_ANCHOR) || null);
+    const whole = k?.matches('h2, h3, h4, h5, legend') && !k.closest('button, a, summary, [role="button"]');
+    const hit = k && textOf(k) && (whole || onIcon(k, ev.clientX, ev.clientY));
+    if (!hit) {
+        leave();
+        return;
+    }
+    // the "i" sits in a label or summary: the tap shows the help instead of ticking or folding
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (target === k) {
+        leave();
+        return;
+    }
+    leave();
+    target = k;
+    show(k);
+}
+
 export function setupTooltips() {
-    if (!window.matchMedia('(hover: hover) and (pointer: fine)').matches) return;
+    const mouse = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
     document.documentElement.classList.add('fold-hints');
+    if (!mouse) document.documentElement.classList.add('touch-tips');
     foldHints(document);
     // hints drawn later (settings, editors, missions …): folded in the same frame, before they show
     new MutationObserver((list) => {
         for (const m of list) for (const n of m.addedNodes) if (n instanceof HTMLElement) foldHints(n);
     }).observe(document.body, { childList: true, subtree: true });
+    if (!mouse) {
+        document.addEventListener('click', tap, true);
+        document.addEventListener('scroll', leave, true);
+        window.addEventListener('resize', leave);
+        return;
+    }
     document.addEventListener('mouseover', over);
     // leaving the window, a click, a key or scrolling ends it, as with the browser's own
     document.addEventListener('mouseout', (ev) => { if (!ev.relatedTarget) leave(); });

@@ -4,7 +4,7 @@
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { t } from './i18n.ts';
+import { t, type TextKey } from './i18n.ts';
 import { REPO } from './restart.ts';
 import type { GitRepo } from '../../shared/protocol.ts';
 
@@ -133,9 +133,183 @@ async function repoState(root: string, name: string, relPath: string, max = MAX_
     }
 }
 
-/** All repos in the folder with their state. */
-export async function listChanges(folder: string): Promise<GitRepo[]> {
-    return Promise.all((await findRepos(folder)).map(({ root, name, path: p }) => repoState(root, name, p)));
+/**
+ * All repos in the folder with their state. `branches`: the bot works with branches (Bot.branches), so each repo also
+ * says its main branch and how far the checked-out branch is from it. The number of people committing to the main
+ * branch lately comes always: it is what the hint "a branch of your own" rests on.
+ */
+export async function listChanges(folder: string, branches = false): Promise<GitRepo[]> {
+    return Promise.all((await findRepos(folder)).map(async ({ root, name, path: p }) => {
+        const r = await repoState(root, name, p);
+        return r.error ? r : { ...r, ...(await branchState(root, r.branch, branches)) };
+    }));
+}
+
+// ---- Branches by button (Bot.branches): a branch of one's own, catching up with the main branch, merging it back ----
+
+/** Recent work counts this many days back for the hint that a second person commits to the repo. */
+const PEOPLE_DAYS = 14;
+
+/** Nobody can answer a prompt of git or the credential manager from the backend. */
+const quietEnv = (): NodeJS.ProcessEnv => ({ ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' });
+
+const refExists = (root: string, ref: string) => git(root, ['rev-parse', '--verify', '--quiet', ref]).then(() => true, () => false);
+
+/**
+ * The repo's main branch: the one origin's HEAD points to, else main or master where they exist, else the branch that
+ * is checked out. `ref`: what to compare with and merge from, the remote's state where there is one.
+ */
+export async function mainBranch(root: string): Promise<{ name: string; ref: string }> {
+    let name = await git(root, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD']).then((o) => o.trim().replace(/^origin\//, ''), () => '');
+    if (!name) for (const n of ['main', 'master']) if (await refExists(root, `refs/heads/${n}`) || await refExists(root, `refs/remotes/origin/${n}`)) { name = n; break; }
+    if (!name) name = (await git(root, ['branch', '--show-current']).catch(() => '')).trim();
+    return { name, ref: (await refExists(root, `refs/remotes/origin/${name}`)) ? `origin/${name}` : name };
+}
+
+/** How many different authors committed to `ref` in the last PEOPLE_DAYS days (the bots commit as their person). */
+async function peopleOn(root: string, ref: string): Promise<number> {
+    const out = await git(root, ['log', `--since=${PEOPLE_DAYS}.days`, '--format=%ae', ref]).catch(() => '');
+    return new Set(out.split('\n').map((s) => s.trim().toLowerCase()).filter(Boolean)).size;
+}
+
+async function branchState(root: string, branch: string, branches: boolean): Promise<Pick<GitRepo, 'main' | 'behindMain' | 'aheadMain' | 'people'>> {
+    if (!branch) return {};
+    const main = await mainBranch(root).catch(() => null);
+    if (!main?.name) return {};
+    const people = await peopleOn(root, main.ref);
+    if (!branches) return people > 1 ? { people } : {};
+    const result: Pick<GitRepo, 'main' | 'behindMain' | 'aheadMain' | 'people'> = { main: main.name, ...(people > 1 ? { people } : {}) };
+    if (branch !== main.name && await refExists(root, main.ref)) {
+        const count = (range: string) => git(root, ['rev-list', '--count', range]).then((o) => Number(o.trim()) || 0, () => 0);
+        result.behindMain = await count(`HEAD..${main.ref}`);
+        result.aheadMain = await count(`${main.ref}..HEAD`);
+    }
+    return result;
+}
+
+export type BranchAction = 'create' | 'update' | 'merge' | 'leave' | 'discard';
+
+/** What a branch action did: `conflict` when git could not merge on its own (the merge is undone, nothing half stays). */
+export interface BranchOutcome {
+    ok: boolean;
+    message: string;
+    conflict?: boolean;
+}
+
+/** A name git accepts for a branch: words of the topic joined by hyphens, the person's name in front unless given. */
+async function branchName(root: string, topic: string): Promise<string> {
+    const slug = (s: string) => s.normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/ß/g, 'ss').replace(/[^a-z0-9/]+/g, '-').replace(/-*\/-*/g, '/').replace(/^[-/]+|[-/]+$/g, '').slice(0, 60);
+    let name = slug(topic);
+    if (!name) throw new Error(t('git.branch.nameMissing'));
+    if (!name.includes('/')) {
+        const person = slug((await git(root, ['config', 'user.name']).catch(() => '')).trim()).replace(/\//g, '-');
+        if (person) name = `${person}/${name}`;
+    }
+    await git(root, ['check-ref-format', '--branch', name]).catch(() => { throw new Error(t('git.branch.nameInvalid', { name })); });
+    return name;
+}
+
+/** Undo a merge git stopped in, so the repo is as before. */
+async function abortMerge(root: string): Promise<void> {
+    if (await refExists(root, 'MERGE_HEAD')) await git(root, ['merge', '--abort']).catch(() => undefined);
+}
+
+/**
+ * One of the branch buttons on a repo of the bot's folder (`repoPath` as in GitRepo):
+ * - create: a new branch from the fresh main branch, open changes go along; not tracking the main branch, so the first
+ *   push makes the branch's own counterpart (commitAndPush)
+ * - update: merge the main branch into the checked-out branch
+ * - merge: the checked-out branch into the main branch (main brought up to date first), push it, delete the branch here
+ *   and on the remote; stays on the main branch. Needs a clean working tree
+ * - leave: back to the main branch, the branch stays
+ * - discard: back to the main branch and delete the branch here and on the remote
+ * A merge git cannot do on its own is undone and reported with `conflict`; nothing is forced, reset or rebased.
+ */
+export async function branchAction(folder: string, repoPath: string, action: BranchAction, topic = ''): Promise<BranchOutcome> {
+    const repo = (await findRepos(folder)).find((r) => r.path === repoPath);
+    if (!repo) throw new Error(t('git.repoNotFound', { repo: repoPath || folder }));
+    const w = repo.root;
+    const env = quietEnv();
+    const state = parseStatus(await git(w, ['-c', 'core.quotepath=false', 'status', '--porcelain=v1', '--branch', '-z', '--untracked-files=no']), Infinity);
+    if (state.files.some((f) => /U|AA|DD/.test(f.status))) throw new Error(t('git.conflicts'));
+    // a fetch that fails (offline, no access) leaves the comparison with what is known; the push says it later
+    const hasRemote = (await git(w, ['remote']).catch(() => '')).split('\n').includes('origin');
+    if (hasRemote && action !== 'leave') await git(w, ['fetch', '--quiet', '--no-tags', 'origin'], 60000, env).catch(() => undefined);
+    const main = await mainBranch(w);
+    const current = state.branch;
+    const onMain = current === main.name;
+    const say = (key: TextKey, vars: Record<string, string | number> = {}) => `${repo.name}: ${t(key, { main: main.name, branch: current, ...vars })}`;
+    switch (action) {
+        case 'create': {
+            const name = await branchName(w, topic);
+            if (await refExists(w, `refs/heads/${name}`)) throw new Error(t('git.branch.exists', { name }));
+            const base = (await refExists(w, main.ref)) ? main.ref : 'HEAD';
+            await git(w, ['switch', '--quiet', '--no-track', '-c', name, base], 30000);
+            return { ok: true, message: `${repo.name}: ${t('git.branch.created', { name, main: main.name })}` };
+        }
+        case 'update': {
+            if (onMain) throw new Error(t('git.branch.onMain', { main: main.name }));
+            // compared by commit, not read from git's message, whose text depends on its language
+            const before = (await git(w, ['rev-parse', 'HEAD'])).trim();
+            try {
+                await git(w, ['merge', '--no-edit', main.ref], 60000, env);
+                const after = (await git(w, ['rev-parse', 'HEAD'])).trim();
+                return { ok: true, message: say(after === before ? 'git.branch.updateNone' : 'git.branch.updated') };
+            } catch {
+                await abortMerge(w);
+                return { ok: false, conflict: true, message: say('git.branch.updateConflict') };
+            }
+        }
+        case 'merge': {
+            if (onMain) throw new Error(t('git.branch.onMain', { main: main.name }));
+            if (state.files.length) throw new Error(t('git.branch.commitFirst'));
+            await git(w, ['switch', '--quiet', main.name], 30000);
+            // the local main branch first catches up with the remote; if it has commits of its own beside, nothing happens
+            if (main.ref !== main.name) {
+                try {
+                    await git(w, ['merge', '--ff-only', '--quiet', main.ref], 60000, env);
+                } catch {
+                    await git(w, ['switch', '--quiet', current]).catch(() => undefined);
+                    return { ok: false, message: say('git.branch.mainDiverged') };
+                }
+            }
+            try {
+                await git(w, ['merge', '--no-ff', '--no-edit', current], 60000, env);
+            } catch {
+                await abortMerge(w);
+                await git(w, ['switch', '--quiet', current]).catch(() => undefined);
+                return { ok: false, conflict: true, message: say('git.branch.mergeConflict') };
+            }
+            if (hasRemote) {
+                try {
+                    await git(w, ['push', '-q', 'origin', main.name], 120000, env);
+                } catch (e) {
+                    // merged here, not on the remote: the branch stays, the button "Push" of the main branch finishes it
+                    return { ok: false, message: say('git.branch.mergedNotPushed', { reason: (e as Error).message.split('\n')[0] }) };
+                }
+            }
+            await deleteBranch(w, current, hasRemote, env, false);
+            return { ok: true, message: say(hasRemote ? 'git.branch.merged' : 'git.branch.mergedLocal') };
+        }
+        case 'leave': {
+            if (onMain) return { ok: true, message: say('git.branch.alreadyMain') };
+            await git(w, ['switch', '--quiet', main.name], 30000);
+            return { ok: true, message: say('git.branch.left') };
+        }
+        case 'discard': {
+            if (onMain) throw new Error(t('git.branch.onMain', { main: main.name }));
+            if (state.files.length) throw new Error(t('git.branch.discardOpen'));
+            await git(w, ['switch', '--quiet', main.name], 30000);
+            await deleteBranch(w, current, hasRemote, env, true);
+            return { ok: true, message: say('git.branch.discarded') };
+        }
+    }
+}
+
+/** Delete a branch here and, where it has one, its counterpart on the remote; a failure there leaves it standing. */
+async function deleteBranch(root: string, name: string, hasRemote: boolean, env: NodeJS.ProcessEnv, force: boolean): Promise<void> {
+    await git(root, ['branch', force ? '-D' : '-d', name]).catch(() => undefined);
+    if (hasRemote && await refExists(root, `refs/remotes/origin/${name}`)) await git(root, ['push', '-q', 'origin', '--delete', name], 60000, env).catch(() => undefined);
 }
 
 /** Whether a repo has something open: files, unpushed or unpulled commits or an error. */

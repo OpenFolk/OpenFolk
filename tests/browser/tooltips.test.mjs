@@ -1,5 +1,6 @@
 // With a mouse an element's title shows as the app's own tooltip, not the browser's: the title is away while the
-// pointer rests on it (or the browser would show its own too) and back when it leaves. Touch screens keep the title.
+// pointer rests on it (or the browser would show its own too) and back when it leaves. Touch screens keep the title;
+// their explaining hints fold into the "i" too, which shows its text on a tap.
 import { bot } from './harness.mjs';
 
 export default async function ({ start, check }) {
@@ -54,6 +55,13 @@ export default async function ({ start, check }) {
     await p.hover('#tip-test h4');
     await h.wait(700);
     check("it follows the hint's text (a language switch)", await p.textContent('.tooltip') === 'Was es tut');
+    // a heading with a tip of its own and a hint below it (the block texts of Setup since 2026-12-12): both, tip first
+    await p.evaluate(() => { document.querySelector('#tip-test h4').dataset.tip = 'The block'; });
+    await p.mouse.move(0, 0);
+    await p.hover('#tip-test h4');
+    await h.wait(700);
+    check('tip and folded hint together', await p.textContent('.tooltip') === 'The block\n\nWas es tut');
+    await p.evaluate(() => { delete document.querySelector('#tip-test h4').dataset.tip; });
     await p.mouse.move(0, 0);
     await p.hover('#tip-test button');
     await h.wait(700);
@@ -71,18 +79,44 @@ export default async function ({ start, check }) {
     const own = await p.evaluate(() => ({ tip: document.querySelector('.tooltip').hidden ? '' : document.querySelector('.tooltip').textContent,
         icon: getComputedStyle(document.querySelector('#tip-test h4[data-tip]'), '::after').width }));
     check('a heading with data-tip: the "i", its text as the tooltip', own.tip === 'Own explanation' && own.icon === '13px', own);
-    check('the static ones are translated: Setup › Machines has its tooltip', (await p.getAttribute('[data-i18n="settings.machines"]', 'data-tip') || '').includes('machines of your account'));
+    check('the static ones are translated: Setup › Machines has its tooltip', (await p.getAttribute('[data-i18n="settings.machines"]', 'data-tip') || '').includes('machine of your account'));
     await p.screenshot({ path: 'local/tmp/tooltip-hint.png', clip: { x: 250, y: 250, width: 400, height: 200 } });
     check('no errors', h.errors.length === 0, h.errors);
     await h.close();
 
     const m = await start({ bots: [bot('skool', 'Skool Sven')] });
-    check('touch: the hints stay as text', await m.page.evaluate(() => !document.querySelector('.folded') && !document.documentElement.classList.contains('fold-hints')));
-    check('touch: no "i" after a heading with data-tip', await m.page.evaluate(() => getComputedStyle(document.querySelector('[data-i18n="settings.machines"]'), '::after').content === 'none'));
+    // touch screens (wish of the user, 2026-12-12): the hints fold into the "i" as well, a tap on it shows the text
+    const mp = m.page;
+    check('touch: the hints fold into the "i"', await mp.evaluate(() => document.documentElement.classList.contains('touch-tips') && Boolean(document.querySelector('.folded'))));
+    check('touch: the "i" after a heading with data-tip', await mp.evaluate(() => getComputedStyle(document.querySelector('[data-i18n="settings.machines"]'), '::after').width === '16px'));
+    await mp.evaluate(() => {
+        const box = document.createElement('div');
+        box.id = 'tip-touch';
+        box.style.cssText = 'position:fixed;top:120px;left:20px;z-index:99999;background:#fff;padding:10px';
+        box.innerHTML = '<label class="check"><input type="checkbox" id="tip-touch-box"> <span data-tip="Touch explanation">Option</span></label>';
+        document.body.appendChild(box);
+    });
+    const spot = await mp.evaluate(() => {
+        const s = document.querySelector('#tip-touch span');
+        const r = document.createRange();
+        r.selectNodeContents(s);
+        const last = [...r.getClientRects()].pop();
+        return { icon: { x: last.right + 12, y: last.top + last.height / 2 }, text: { x: last.left + 4, y: last.top + last.height / 2 } };
+    });
+    await mp.touchscreen.tap(spot.icon.x, spot.icon.y);
+    await m.wait(200);
+    const tapped = await mp.evaluate(() => ({ tip: document.querySelector('.tooltip:not([hidden])')?.textContent || '', ticked: document.querySelector('#tip-touch-box').checked }));
+    check('touch: a tap on the "i" shows its text and does not tick the box', tapped.tip === 'Touch explanation' && !tapped.ticked, tapped);
+    await mp.touchscreen.tap(spot.text.x, spot.text.y);
+    await m.wait(200);
+    const after = await mp.evaluate(() => ({ hidden: document.querySelector('.tooltip').hidden, ticked: document.querySelector('#tip-touch-box').checked }));
+    check('touch: the next tap hides it; a tap on the text ticks as before', after.hidden && after.ticked, after);
+    await mp.evaluate(() => document.getElementById('tip-touch').remove());
     await m.openChat('Skool');
     await m.wait(300);
-    await m.page.tap('.pane:not([hidden]) [data-el=chat-menu]');
+    await mp.tap('.pane:not([hidden]) [data-el=chat-menu]');
     await m.wait(300);
-    check('touch: no tooltip', !(await m.page.$('.tooltip')));
+    check('touch: a title shows no tooltip', !(await mp.$('.tooltip:not([hidden])')));
+    check('touch: no errors', m.errors.length === 0, m.errors);
     await m.close();
 }

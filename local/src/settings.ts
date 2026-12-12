@@ -11,8 +11,8 @@ import { setLanguageSource } from './i18n.ts';
 import { currentAccount, readJson, writeJson } from './store.ts';
 import { cleanCommands } from './terminal.ts';
 import { MACHINE_NAME_MAX, MACHINE_ORDER_MAX, REGISTRATION_FIELDS, TERMINAL_BOTS_MAX, TERMINAL_COMMAND_MAX, TERMINAL_COMMANDS_MAX,
-    APPROVALS, AVATAR_MODELS, LANGUAGES, PUSH_PREVIEWS, READ_ALOUD_VOICES, SHARED_API_KEYS, TALK_MODES, type AvatarModel, type Language, type PushPreview, type ReadAloudVoice, type SharedApiKey,
-    type ApprovalPolicy, type TalkMode,
+    APPROVALS, AVATAR_MODELS, LANGUAGES, OPENFOLK_RULES, PUSH_PREVIEWS, READ_ALOUD_VOICES, SHARED_API_KEYS, TALK_MODES, type AvatarModel, type Language, type PushPreview, type ReadAloudVoice, type SharedApiKey,
+    type ApprovalPolicy, type OpenFolkRule, type TalkMode,
     type SharedSettings, type SharedSettingsInput, type Snapshot,
 } from '../../shared/protocol.ts';
 
@@ -36,11 +36,14 @@ function clean(s: Partial<SharedSettings>): SharedSettings {
     if (typeof s.gitHook === 'string' && GIT_HOOK_TOKEN.test(s.gitHook)) r.gitHook = s.gitHook;
     if (typeof s.tasksAutoTick === 'boolean') r.tasksAutoTick = s.tasksAutoTick;
     if (typeof s.jobQueue === 'boolean') r.jobQueue = s.jobQueue;
+    if (typeof s.pauseHintTokens === 'number' && Number.isInteger(s.pauseHintTokens) && s.pauseHintTokens >= 0 && s.pauseHintTokens <= 2_000_000) r.pauseHintTokens = s.pauseHintTokens;
     if (oneOf(PUSH_PREVIEWS, s.pushPreview)) r.pushPreview = s.pushPreview;
     if (oneOf(READ_ALOUD_VOICES, s.readAloud)) r.readAloud = s.readAloud;
     if (oneOf(TALK_MODES, s.talkMode)) r.talkMode = s.talkMode;
     if (oneOf(APPROVALS, s.botApproval)) r.botApproval = s.botApproval;
     if (typeof s.explain === 'boolean') r.explain = s.explain;
+    // known names only, each once, in OpenFolk's order: the same choice gives the same prompt (promptSettings)
+    if (Array.isArray(s.rulesOff)) r.rulesOff = OPENFOLK_RULES.filter((x) => s.rulesOff!.includes(x));
     if (typeof s.catalog === 'boolean') r.catalog = s.catalog;
     if (s.registrationProfile && typeof s.registrationProfile === 'object') {
         const p: Record<string, string> = {};
@@ -142,8 +145,13 @@ export const talkMode = (): TalkMode => loadSettings().talkMode ?? 'app';
 export const botApproval = (): ApprovalPolicy => loadSettings().botApproval ?? 'risky';
 /** Explain mode: the bots' system prompt asks for plain-language notes before and after every change (off by default). */
 export const explainMode = (): boolean => loadSettings().explain ?? false;
+/** OpenFolk's recommended rules still on for the account (all unless switched off in Setup). */
+export const openfolkRules = (): OpenFolkRule[] => OPENFOLK_RULES.filter((x) => !loadSettings().rulesOff?.includes(x));
 /** What of the settings goes into the bots' system prompt, as one string: when it changes, the sessions need a new prompt. */
-export const promptSettings = (): string => `${loadSettings().language}${explainMode() ? ' explain' : ''}`;
+export const promptSettings = (): string => {
+    const off = loadSettings().rulesOff ?? [];
+    return `${loadSettings().language}${explainMode() ? ' explain' : ''}${off.length ? ` off:${off.join(',')}` : ''}`;
+};
 export const gitAutoPull = (): boolean => loadSettings().gitAutoPull ?? true;
 /** A task of the tasks.md is ticked off when the chat working on it ends with nothing open for the user (on by default). */
 export const tasksAutoTick = (): boolean => loadSettings().tasksAutoTick ?? true;

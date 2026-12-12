@@ -3,6 +3,7 @@
    the builder, which turns a goal in plain words into a proposal the user edits before anything is made. What a
    mission is and does comes from its machine's backend (local/src/missions.ts); the page never decides for it. */
 import { locale, t, tn } from './i18n.js';
+import { renderTodos } from './todos.js';
 import { el, loadedAccount, node, relayScope, state, storage, toast } from './core.js';
 import { bot, clockTime, fillAvatar, send, upper } from './e2e.js';
 import { openChat } from './chat.js';
@@ -50,6 +51,8 @@ let detailAsked = 0;
 
 const ACTIVE = ['planning', 'running', 'waiting_approval'];
 const OVER = ['completed', 'failed', 'cancelled'];
+/** The states of a mission that is over: its approvals no longer wait (todos.js). */
+export const MISSION_OVER = OVER;
 const STATUS_TEXT = {
     draft: 'missions.status.draft', planning: 'missions.status.planning', running: 'missions.status.running', waiting_approval: 'missions.status.waiting_approval',
     paused: 'missions.status.paused', blocked: 'missions.status.blocked', completed: 'missions.status.completed', failed: 'missions.status.failed', cancelled: 'missions.status.cancelled',
@@ -173,16 +176,16 @@ export function missionError(message) {
     toast(message, 5000);
 }
 
-/** The number on the tab: decisions waiting for the user in all missions. */
+/**
+ * The decisions waiting for the user in all missions: on the entry at the top of the settings, and in the block
+ * "Approvals" of the tab "Tasks" with its badge (todos.js); the tab "Setup" has no badge (wish of the user, 2026-12-12).
+ */
 export function renderMissionsBadge() {
     const n = (state.missions || []).filter((m) => !OVER.includes(m.status)).reduce((s, m) => s + (m.approvals || []).length, 0);
-    el.tabMissionsBadge.hidden = !n;
-    el.tabMissionsBadge.textContent = n ? String(n) : '';
-    el.tabMissionsBadge.title = n ? tn('missions.approvalsOpen', n) : '';
-    // the entry at the top of the settings: the same number, and how many missions run
     el.settingsMissionsBadge.hidden = !n;
-    el.settingsMissionsBadge.textContent = el.tabMissionsBadge.textContent;
-    el.settingsMissionsBadge.title = el.tabMissionsBadge.title;
+    el.settingsMissionsBadge.textContent = n ? String(n) : '';
+    el.settingsMissionsBadge.title = n ? tn('missions.approvalsOpen', n) : '';
+    renderTodos();
     const running = (state.missions || []).filter((m) => !OVER.includes(m.status)).length;
     el.settingsMissionsSum.textContent = running ? tn('missions.running', running) : t('missions.noneRunning');
 }

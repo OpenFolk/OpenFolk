@@ -24,7 +24,6 @@ export const ACTIONS = [
     { group: 'general', id: 'newGroup', keys: ['mod', 'shift', 'n'] },
     { group: 'general', id: 'status', keys: null },
     { group: 'general', id: 'tasks', keys: null },
-    { group: 'general', id: 'notices', keys: null },
     { group: 'general', id: 'autoRead', keys: null },
     { group: 'navigate', id: 'search', keys: ['mod', 'f'] },
     { group: 'navigate', id: 'previous', keys: ['alt', 'ArrowUp'] },

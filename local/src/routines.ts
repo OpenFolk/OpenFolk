@@ -66,6 +66,7 @@ export function saveRoutine(input: RoutineInput): Routine {
     const check = input.check === undefined ? existing?.check : input.check.trim() || undefined;
     // missing: unchanged, and for a new routine an empty session of its own (decided by the user, 2026-12-10)
     const fresh = input.fresh ?? (existing ? existing.fresh : true);
+    const notifySkipped = input.notifySkipped ?? existing?.notifySkipped;
     const routine: Routine = {
         id: existing?.id ?? randomUUID().slice(0, 8),
         botId: input.botId,
@@ -78,6 +79,7 @@ export function saveRoutine(input: RoutineInput): Routine {
         ...(trigger ? { trigger } : {}),
         model,
         ...(check ? { check } : {}),
+        ...(notifySkipped ? { notifySkipped: true } : {}),
         ...(fresh ? { fresh: true } : {}),
         modelHintOff: existing?.modelHintOff,
         // a save from the app or the bot does not approve what came from the file: only routine_approve does
@@ -141,6 +143,7 @@ export function copyRoutines(fromBot: string, toBot: string): Routine[] {
         .map((r) => ({ from: r, copy: saveRoutine({
             id: '', botId: toBot, name: r.name, cron: r.cron, prompt: r.prompt, enabled: false, wake: r.wake, model: r.model ?? '',
             ...(r.check ? { check: r.check } : {}),
+            ...(r.notifySkipped ? { notifySkipped: true } : {}),
             ...(r.hook ? { hook: { payload: !!r.hook.payload, signed: !!r.hook.signed } } : {}),
             ...(r.trigger ? { trigger: r.trigger } : {}),
         }) }));
@@ -188,7 +191,7 @@ export function runStarted(id: string, start: string, entryId?: string, model?: 
 }
 
 /** A run ended; with the answer's entry, if there was one, to jump to, and what it cost as far as reported. */
-export function runFinished(id: string, start: string, result: { error?: string; entryId?: string; usage?: TurnUsage; costUsd?: number; subscription?: boolean; tools?: unknown[] }, end = new Date()): void {
+export function runFinished(id: string, start: string, result: { error?: string; entryId?: string; usage?: TurnUsage; costUsd?: number; subscription?: boolean; quotaPct?: number; plan?: 'claude' | 'codex'; tools?: unknown[] }, end = new Date()): void {
     changeRoutine(id, (r) => {
         const status = result.error ? 'error' : 'ok';
         r.lastStatus = status;
@@ -201,6 +204,8 @@ export function runFinished(id: string, start: string, result: { error?: string;
         const usage: TurnUsage = { ...result.usage, ...(result.costUsd ? { costUsd: result.costUsd } : {}) };
         if (Object.keys(usage).length) run.usage = usage;
         if (result.subscription) run.subscription = true;
+        if (result.plan) run.plan = result.plan;
+        if (result.quotaPct !== undefined) run.quotaPct = result.quotaPct;
         if (result.tools) run.tools = result.tools.length;
     });
 }

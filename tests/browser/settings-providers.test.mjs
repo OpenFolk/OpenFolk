@@ -44,7 +44,13 @@ export default async function ({ start, check }) {
     const rows = () => p.evaluate(() => Object.fromEntries([...document.querySelectorAll('#settings-agents li[data-engine]')]
         .map((li) => [li.dataset.engine, { line: li.querySelector('.d-text span').textContent, remove: Boolean(li.querySelector('.settings-engine-remove')) }])));
     /** Opens the settings of one engine in the dialog. */
-    const open = async (e) => { await p.click(`#settings-agents li[data-engine="${e}"] .settings-engine-change`); await h.wait(100); };
+    const open = async (e) => {
+        // a long list shows three rows (2026-12-11): open it first when the engine is folded away
+        const more = p.locator('#settings-agents .list-more[aria-expanded="false"]');
+        if (await p.locator(`#settings-agents li.clamp-out[data-engine="${e}"]`).count() && await more.count()) await more.first().click();
+        await p.click(`#settings-agents li[data-engine="${e}"] .settings-engine-change`);
+        await h.wait(100);
+    };
     const part = (e) => p.evaluate((e) => {
         const x = document.querySelector(`#settings-dialog:not([hidden]) .settings-engine[data-engine="${e}"]`);
         return x && { auth: x.querySelector('select')?.value || '', key: Boolean(x.querySelector('.settings-key')), text: x.textContent, hint: x.querySelector('.hint')?.textContent || '' };

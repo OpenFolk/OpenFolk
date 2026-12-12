@@ -4,7 +4,8 @@
 // again (macOS excepted, see INSTALL_ON_QUIT). The install waits for guardQuit (backend.js) to let the backend end, so
 // no working bot is cut off; a small window of the app says so meanwhile, then the installer shows its own. The feed comes through openfolk.app (update.php there), straight from GitHub when
 // that does not answer. The first check of a UTC day says "X-OpenFolk-Active: <version>", which openfolk.app adds to a
-// daily total per system; the menu switches that off (update-count.json in the profile).
+// daily total per system, with "X-OpenFolk-New" on a profile's first count and "X-OpenFolk-Since" (the week of that
+// first count) for new and returning installations; the menu switches that off (update-count.json in the profile).
 'use strict';
 
 const { app, dialog, BrowserWindow, nativeTheme } = require('electron');
@@ -156,15 +157,36 @@ async function check() {
     }
 }
 
+/** Monday (UTC) of the week of `day` (YYYY-MM-DD): the cohort an installation belongs to. */
+function weekOf(day) {
+    const d = new Date(`${day}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+    return d.toISOString().slice(0, 10);
+}
+
+/**
+ * The headers of a counted check: the version; on the very first count of this profile also "New"; and the week of
+ * that first count, so openfolk.app can tell how many installations of a week are still in use (totals per week only,
+ * no identifier). Installations counted before this existed have no week and send none.
+ */
+function countHeaders(state, today) {
+    const headers = { 'X-OpenFolk-Active': app.getVersion() };
+    if (!state.day) headers['X-OpenFolk-New'] = '1';
+    const since = state.since || (state.day ? '' : weekOf(today));
+    if (since) headers['X-OpenFolk-Since'] = since;
+    return headers;
+}
+
 async function checkSources() {
     const today = new Date().toISOString().slice(0, 10);
     const state = countState();
     const count = !state.off && state.day !== today;
+    const headers = count ? countHeaders(state, today) : null;
     updater.setFeedURL(FEED);
-    updater.requestHeaders = count ? { 'X-OpenFolk-Active': app.getVersion() } : null;
+    updater.requestHeaders = headers;
     try {
         const result = await updater.checkForUpdates();
-        if (count) saveCountState({ ...state, day: today });
+        if (count) saveCountState({ ...state, day: today, ...(headers['X-OpenFolk-Since'] ? { since: headers['X-OpenFolk-Since'] } : {}) });
         return result;
     } catch (first) {
         updater.requestHeaders = null;

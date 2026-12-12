@@ -25,7 +25,8 @@ Bots run on the **Claude Agent SDK** (Claude Code) by default. A bot or a single
 The UI is available in **English and German**.
 
 Besides the browser (installable as PWA) there are desktop apps for Windows, Linux and macOS (Electron,
-`desktop/`) and apps for iOS and Android (Capacitor, `mobile/`), all around the same web app.
+`desktop/`), apps for iOS and Android (Capacitor, `mobile/`) and a browser extension for Chrome and Edge that shows
+the app in the side panel and lets a bot work in your own Chrome (`extension/`), all around the same web app.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/architecture-dark.svg">
@@ -50,7 +51,7 @@ Tailscale restricts the backend connection further (`docs/tailscale.md`).
 | Windows 10 and 11 | [Installer (.exe)](https://openfolk.app/download.php?os=windows) | Signed ("Flowdesk GmbH") |
 | macOS, Apple Silicon | [Disk image (.dmg)](https://openfolk.app/download.php?os=mac) | Signed and notarized by Apple |
 | macOS, Intel | [Disk image (.dmg)](https://openfolk.app/download.php?os=mac-intel) | Signed and notarized by Apple |
-| Linux | [AppImage](https://openfolk.app/download.php?os=linux) · [.deb](https://openfolk.app/download.php?os=linux-deb) | AppImage: `chmod +x`, needs `libfuse2` |
+| Linux | [AppImage](https://openfolk.app/download.php?os=linux) · [.deb](https://openfolk.app/download.php?os=linux-deb) | AppImage: `chmod +x` |
 
 The links always lead to the latest [release](https://github.com/OpenFolk/OpenFolk/releases), whose `SHA256SUMS`
 lists the checksum of every package (`sha256sum -c SHA256SUMS --ignore-missing`). Installed apps update themselves.
@@ -107,9 +108,10 @@ phone with a QR code. Everything else is in [Getting started](#getting-started).
   minutes), your phone stays quiet: no answers, routine results or messages, and approvals, questions and hand-overs
   only after three minutes, if nobody opened the chat or answered by then. Machine awake and usage limits arrive as
   always. "Always notify on this device" in the phone's notification settings turns this off for that phone. A
-  waiting notification lives in the backend's memory; a restart in those three minutes drops it. Every notification
-  that belongs to no chat (a mission's approval, a machine awake, a limit) also lands in the block "Alerts" on top of
-  the tab "Status", whether a device got it or not: the unread ones of the last week, their number in the tab's badge.
+  waiting notification lives in the backend's memory; a restart in those three minutes drops it. What waits for your
+  decision stands in the block "Approvals" on top of the tab "Tasks", counted in its badge: the approvals of missions
+  and of bots waiting in their chats, with allow and deny, and the repos a machine could not simply pull. There is no
+  separate list of alerts; a machine awake and a usage limit come only as a push.
   What a bot needs from you (ask_user) is a task marked `@you` (`@du` in German) in the `tasks.md` of its folder,
   made by the backend with a hidden `<!-- todo:… -->` comment; ticking it or answering it on its card wakes the bot
   with the answer, the old list `todos.json` moves into the files once. The list icon in a chat header shows the
@@ -191,7 +193,10 @@ phone with a QR code. Everything else is in [Getting started](#getting-started).
   reads its limits from `.openfolk/mission.json` (written by the backend, refused to bots, put back if changed) and
   reports figures in `.openfolk/metrics.json` (`kpis`, `series`, `tables`), which the page shows as tiles, charts and
   tables. Vault entries attached to a mission reach every team member as environment variables; what the team
-  obtains itself (accounts, mailboxes, API keys) it puts into the vault with `vault_store`, never into a chat. When it
+  obtains itself (accounts, mailboxes, API keys) it puts into the vault with `vault_store`, never into a chat. On the
+  website of such an account the team made itself, every team member works in its OpenFolk browser without approval
+  cards (signing in, settings, keys, limits), also outside a task and while the mission is paused, noted in the
+  mission's log; ordering and paying there still ask, and accounts you attached keep asking. When it
   registers somewhere it gives only the mission's registration profile (the business identity you set in Settings › Registration, or a bot sets for you with
   `set_settings`); private data,
   ID documents and payment stay your step. The frame itself the team cannot change, only propose: a finding that a
@@ -236,8 +241,11 @@ phone with a QR code. Everything else is in [Getting started](#getting-started).
   so any engine or tool can read them and git carries them between machines; whether they are committed is up to you.
   The knowledge of everyone can live the same way: with a "Folder for the knowledge of all bots" in the machine's
   settings (main account), it lies in that folder's `knowledge/`, shared with the bots working right there, and the
-  machines still sync it, so bots elsewhere keep it. Facts link to each other with `[[name]]`; the tab "Knowledge" of the chat menu searches them, shows the links both
-  ways and how often and when each fact was read.
+  machines still sync it, so bots elsewhere keep it. Facts link to each other with `[[name]]`; the block "Knowledge" of the bot's page searches them, shows the links both
+  ways and how often and when each fact was read. "Import memory" there brings over what ChatGPT, Claude or another
+  assistant knows about you: copy its prompt into a chat there, paste the answer (a JSON list of facts) back, and the
+  bot's machine reads the facts into the bot's own knowledge, without a model and without running anything in it;
+  facts that look like a key and names already taken are left out.
   With `search_history` and `read_history` bots also search the earlier messages of all chats on their machine
   (never the tools' output), so "what did we decide about the deploy?" gets answered from the chat where
   it was decided. Other knowledge (wiki, Notion, Confluence) comes in through the MCP servers you connect.
@@ -343,7 +351,10 @@ phone with a QR code. Everything else is in [Getting started](#getting-started).
   notifications show, keeping the repos current, and the explain mode (off by default: switched on, every bot says
   before a change in two or three plain sentences what it is about to do and why, afterwards what is different and how
   to check it, and explains technical terms the first time; it still works on its own; the notes stand apart from the chat, behind a
-  button in its head). Per machine (main account only): the AI providers that run there, each on its subscription or a key (first in "AI services", the top block),
+  button in its head), and OpenFolk's recommended rules (ways of working every bot gets in its system prompt, each
+  with a switch, all on by default: tick off what is done in other tasks of the tasks.md too, check whether something
+  exists before building it, mind other chats working in the same folder, estimate effort for work with AI; the user's
+  own RULES.md and instructions come first). Per machine (main account only): the AI providers that run there, each on its subscription or a key (first in "AI services", the top block),
   shutting down with its countdown and
   what happens after wake routines, automatic sign-in, "Open in the IDE / in a terminal", the speech model. A browser
   only learns whether a key is stored; keys travel to the other machines only end-to-end encrypted. What runs
@@ -372,6 +383,7 @@ openfolk/
 ├── webapp/              UI without build step (ES modules in js/, i18n/*.js, chat.css, PWA)
 ├── desktop/             desktop app (Electron) for Windows, Linux and macOS around the web app
 ├── mobile/              iOS and Android apps (Capacitor) with the web app inside
+├── extension/           browser extension (Chrome, Edge): the web app in the side panel, "Send to OpenFolk"
 ├── deploy/unraid/       Unraid template for the relay
 ├── tests/browser/       Playwright tests of the web app against a scripted relay and backend
 ├── scripts/             test runner, desktop bundle and smoke test, screenshots, a WebSocket test client
@@ -434,7 +446,7 @@ The desktop apps for Windows, Linux (AppImage, .deb) and macOS bring the backend
 their first start, sign in to Claude Code when the app asks, and that is all (`desktop/README.md`). They come from
 the [releases](https://github.com/OpenFolk/OpenFolk/releases) (direct links [above](#openfolk)) and update themselves
 from there. Their first update check
-of a day is counted anonymously on openfolk.app (a daily total per system and version, no IP, no identifier, public at
+of a day is counted anonymously on openfolk.app (daily totals per system, version and week of the first count, no IP, no identifier, public at
 [openfolk.app/update/stats.json](https://openfolk.app/update/stats.json)); "Privacy" in the settings switches that off. From source:
 
 ```sh
@@ -480,7 +492,7 @@ log file; started as a service or container it prints how to get one instead.
 Every setup keeps the same rule: the relay only passes encrypted frames through. Sessions, history and the logins
 of the AI providers stay on the machines that run the backend.
 
-**Booking a relay** is the one paid part, an offer of Flowdesk GmbH (billing address in the EU only): in the desktop
+**Booking a relay** is the one paid part, an offer of Flowdesk GmbH to businesses only, worldwide (€9 plus VAT): in the desktop
 app, Settings › Devices and security › "Book a relay". The payment page opens in the browser; once paid, the backend
 takes over a relay of its own at `<name>.relay.openfolk.app` and moves there by itself, and the app shows the QR code
 for the phone. The relay runs the same open-source image as any other and sees only routing. "Manage subscription"

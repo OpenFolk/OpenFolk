@@ -36,6 +36,14 @@ check('a device clock a few seconds behind still counts', seenSince('dora', '202
 check('chat never opened: not seen since', !seenSince('emil', T1));
 check('marked unread by hand: not seen since', !seenSince('skool', T1));
 
+// A flag set by hand is kept and passed on; a newer state without it takes it away
+applySeen({ fritz: { until: T1, flagged: true, updatedAt: '2026-10-10T11:00:00.000Z' } });
+check('a flagged chat keeps its flag', loadSeen().fritz?.flagged === true);
+applySeen({ fritz: { until: T3, updatedAt: '2026-10-10T11:00:01.000Z' } });
+check('a newer state without the flag takes it away', loadSeen().fritz?.flagged === undefined);
+applySeen({ fritz: { flagged: 'yes', updatedAt: '2026-10-10T11:00:02.000Z' } });
+check('only true counts as a flag', loadSeen().fritz?.flagged === undefined);
+
 // Sync between machines via the snapshot
 check('snapshot contains the read state', snapshot(false).seen?.skool?.updatedAt === T3);
 const result = merge({ bots: [], groups: [], routines: [], deleted: {}, push: [], seen: { anna: { until: T3, updatedAt: T3 } } });

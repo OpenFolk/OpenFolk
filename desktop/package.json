@@ -33,6 +33,7 @@
     "productName": "OpenFolk",
     "directories": { "output": "dist", "buildResources": "build" },
     "npmRebuild": false,
+    "toolsets": { "appimage": "1.0.3" },
     "files": ["main.js", "backend.js", "handover.js", "qr-join.js", "task.js", "updater.js", "window-bounds.js", "preload.js", "setup.html", "setup.js", "folders.html", "folders.js", "folders-ui.js", "folders-ui.css", "build/icon.png", "build/tray.png"],
     "extraResources": [{ "from": "build/openfolk", "to": "openfolk" }, { "from": "build/openfolk/node_modules", "to": "openfolk/node_modules" }, { "from": "task.ps1", "to": "task.ps1" }],
     "publish": [{ "provider": "github", "owner": "OpenFolk", "repo": "OpenFolk" }],

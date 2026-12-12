@@ -65,6 +65,24 @@ function present(build, notice = false) {
 }
 
 /**
+ * A dialog that shows something and only closes, its content filled (and refilled) by the caller: `fill` gets the
+ * element to fill. Resolves when it closes.
+ * @param {(body: HTMLElement) => void} fill
+ * @returns {Promise<boolean>}
+ */
+export function panelDialog(fill) {
+    return present((form) => {
+        const body = node('div', 'panel-body');
+        form.append(body);
+        fill(body);
+        const ok = node('button', 'primary', t('common.close'));
+        ok.type = 'submit';
+        form.append(actions(ok));
+        return ok;
+    }, true);
+}
+
+/**
  * Instead of confirm(): resolves true on "OK", false on "Cancel", Escape or a click beside the dialog.
  * @param {string} message
  * @param {{ ok?: string, cancel?: string, link?: { href: string, text: string } }} [o] other button labels; a link to read

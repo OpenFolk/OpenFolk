@@ -44,12 +44,111 @@ export default async function ({ start, check }) {
     const keys = h.sent.filter((f) => f.type === 'browser_view_input' && f.input.kind === 'key').map((f) => f.input);
     check('a key on the picture goes down and up', keys.length === 2 && keys[0].key === 'a' && keys[0].code === 'KeyA' && keys[1].action === 'up', keys);
 
+    // "@" with Option (Mac, iPad: Option+L) or AltGr (Windows: Ctrl+Alt+Q) is text, not a shortcut with Alt
+    const before = h.sent.length;
+    await p.$eval('#browser-pic', (pic) => {
+        for (const [key, code, ctrlKey] of [['@', 'KeyL', false], ['@', 'KeyQ', true], ['l', 'KeyL', false]]) {
+            for (const type of ['keydown', 'keyup']) pic.dispatchEvent(new KeyboardEvent(type, { key, code, altKey: true, ctrlKey, bubbles: true, cancelable: true }));
+        }
+    });
+    await h.wait(50);
+    const typed = h.sent.slice(before).filter((f) => f.type === 'browser_view_input').map((f) => f.input);
+    check('"@" with Option or AltGr goes once as text each', typed.filter((x) => x.kind === 'text').map((x) => x.text).join() === '@,@', typed);
+    check('Alt+L with its own letter stays a key with Alt', typed.filter((x) => x.kind === 'key').length === 2 && typed.find((x) => x.kind === 'key')?.modifiers === 1, typed);
+
     await p.fill('#browser-text', 'mein passwort');
     await p.press('#browser-text', 'Enter');
     await h.wait(100);
     const inputs = h.sent.filter((f) => f.type === 'browser_view_input').map((f) => f.input);
     check('text goes as a whole, then Enter as a key', inputs.at(-3)?.kind === 'text' && inputs.at(-3).text === 'mein passwort' && inputs.at(-2).key === 'Enter' && inputs.at(-2).action === 'down' && inputs.at(-1).action === 'up', inputs.slice(-3));
     check('the field is empty again', (await p.inputValue('#browser-text')) === '');
+    // typing in the field goes to the page at once, character by character
+    await p.type('#browser-text', 'a@b');
+    await h.wait(100);
+    const live = h.sent.filter((f) => f.type === 'browser_view_input').slice(-3).map((f) => f.input);
+    check('typed in the field: each character at once, as text', live.map((x) => x.kind === 'text' ? x.text : '?').join('') === 'a@b' && (await p.inputValue('#browser-text')) === '', live);
+    await p.press('#browser-text', 'Backspace');
+    await h.wait(50);
+    check('Backspace in the empty field deletes on the page', h.sent.at(-2)?.input?.key === 'Backspace' && h.sent.at(-1)?.input?.action === 'up', h.sent.at(-2));
+
+    // the page's focused field takes a password: the field here says so
+    await h.push({ type: 'browser_view_focus', machine: 'desk', botId: 'skool', id: open.id, field: 'password' });
+    await h.wait(50);
+    check('a focused password field on the page: the field here is marked', await p.$eval('#browser-type', (n) => n.classList.contains('wants'))
+        && (await p.getAttribute('#browser-text', 'placeholder')).includes('password'));
+    await h.push({ type: 'browser_view_focus', machine: 'desk', botId: 'skool', id: open.id, field: '' });
+    await h.wait(50);
+    check('… and no longer when nothing takes text', !(await p.$eval('#browser-type', (n) => n.classList.contains('wants'))));
+
+    // copy: asks the page for its selection
+    await p.click('#browser-copy');
+    await h.wait(50);
+    check('"Copy" asks the machine for the selected text', h.sent.at(-1)?.input?.kind === 'copy', h.sent.at(-1));
+    await h.push({ type: 'browser_view_copied', machine: 'desk', botId: 'skool', id: open.id, text: '482913' });
+    await h.wait(200);
+    check('… and says what it copied', ((await p.textContent('#toast').catch(() => '')) ?? '').includes('482913'), await p.textContent('#toast').catch(() => ''));
+
+    // a double click selects a word on the page: the second press counts as such
+    await p.waitForTimeout(500);
+    await p.mouse.dblclick(box.x + box.w / 2, box.y + box.h / 2);
+    await h.wait(100);
+    const dbl = h.sent.filter((f) => f.type === 'browser_view_input' && f.input.kind === 'mouse' && f.input.action !== 'move').slice(-4).map((f) => f.input);
+    check('a double click: the second down and up with clicks 2', dbl.length === 4 && !dbl[0].clicks && dbl[2].clicks === 2 && dbl[3].clicks === 2, dbl);
+
+    // iPad, iPhone: a finger tap on a field of the page opens the keyboard at once (focus inside the tap)
+    await h.push({ type: 'browser_view_fields', machine: 'desk', botId: 'skool', id: open.id, rects: [[0.1, 0.7, 0.5, 0.1]] });
+    await h.wait(50);
+    /** @param {number} fx @param {number} fy */
+    const tap = (fx, fy) => p.$eval('#browser-pic', (pic, [fx, fy]) => {
+        const r = pic.getBoundingClientRect();
+        const at = { clientX: r.left + r.width * fx, clientY: r.top + r.height * fy, pointerType: 'touch', pointerId: 7, bubbles: true, cancelable: true };
+        pic.dispatchEvent(new PointerEvent('pointerdown', at));
+        pic.dispatchEvent(new PointerEvent('pointerup', at));
+        pic.dispatchEvent(new Event('touchend', { bubbles: true }));
+        return document.activeElement?.id;
+    }, [fx, fy]);
+    await p.waitForTimeout(500);
+    check('a tap on a field of the page: the field here takes the focus (keyboard)', (await tap(0.3, 0.75)) === 'browser-text');
+    check('… and the tap went to the page as well', h.sent.findLast((f) => f.type === 'browser_view_input' && f.input.kind === 'mouse')?.input?.action === 'up');
+    await p.waitForTimeout(500);
+    check('a tap beside the fields puts the keyboard away', (await tap(0.8, 0.2)) !== 'browser-text');
+
+    // the pointer's shape follows the page
+    await h.push({ type: 'browser_view_cursor', machine: 'desk', botId: 'skool', id: open.id, cursor: 'pointer' });
+    await h.wait(50);
+    check('the pointer of the page over the picture', (await p.$eval('#browser-pic', (n) => n.style.cursor)) === 'pointer');
+
+    // the page asks for a file: picked on this device, sent to the machine
+    await h.push({ type: 'browser_view_chooser', machine: 'desk', botId: 'skool', id: open.id, multiple: false });
+    await h.wait(50);
+    check('the page asks for a file: a bar with "Choose file"', await p.isVisible('#browser-ask') && await p.isVisible('#browser-pick'));
+    await p.setInputFiles('#browser-file', { name: 'cv.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1') });
+    await h.wait(200);
+    const picked = h.sent.findLast((f) => f.type === 'browser_view_input')?.input;
+    check('… the picked file goes to the machine', picked?.kind === 'files' && picked.files[0].name === 'cv.pdf' && Buffer.from(picked.files[0].data, 'base64').toString() === '%PDF-1' && !(await p.isVisible('#browser-ask')), picked);
+
+    // a download: offered to fetch onto this device
+    await h.push({ type: 'browser_view_download', machine: 'desk', botId: 'skool', id: open.id, file: { name: 'rechnung.pdf', path: 'C:/u/browser-skool/rechnung.pdf', size: 2048, machine: 'desk' } });
+    await h.wait(50);
+    check('a download shows as a button', (await p.textContent('#browser-downloads .btn')) === 'rechnung.pdf');
+    await p.click('#browser-downloads .btn');
+    await h.wait(50);
+    check('… which fetches the file', h.sent.at(-1)?.type === 'file_get' && h.sent.at(-1).path === 'C:/u/browser-skool/rechnung.pdf', h.sent.at(-1));
+
+    // a check whether a human is there: a hint with the way out
+    await h.push({ type: 'browser_view_state', machine: 'desk', botId: 'skool', id: open.id, shared: true, active: 'T2', challenge: true, tabs: [{ id: 'T1', title: 'Old', url: 'https://old.example/' }, { id: 'T2', title: 'Login', url: 'https://login.example/in' }] });
+    await h.wait(50);
+    check('a human check on the page: a hint above the picture', await p.isVisible('#browser-hint') && (await p.textContent('#browser-hint')).includes('human'));
+    await h.push({ type: 'browser_view_state', machine: 'desk', botId: 'skool', id: open.id, shared: true, active: 'T2', tabs: [{ id: 'T1', title: 'Old', url: 'https://old.example/' }, { id: 'T2', title: 'Login', url: 'https://login.example/in' }] });
+    await h.wait(50);
+    check('… gone with the check', !(await p.isVisible('#browser-hint')));
+
+    // "Done" tells the bot in its chat
+    await p.click('#browser-done');
+    await h.wait(100);
+    const told = h.sent.findLast((f) => f.type === 'send');
+    check('"Done" sends the bot a message in its chat', told?.chatId === 'skool' && told.text.includes('go on'), told);
+
     await p.click('#browser-type [data-key=Tab]');
     await h.wait(50);
     check('the Tab button sends Tab', h.sent.at(-2)?.input?.key === 'Tab', h.sent.at(-2));
@@ -73,7 +172,7 @@ export default async function ({ start, check }) {
     check('a page opened: the hint goes', !(await p.isVisible('#browser-note')));
 
     // fit and original size, in the bar at the bottom
-    check('fit and disconnect in the bar at the bottom', (await p.$$eval('#browser .panel-foot .btn', (n) => n.map((x) => x.id))).join() === 'browser-fit,browser-disconnect');
+    check('done, fit and disconnect in the bar at the bottom', (await p.$$eval('#browser .panel-foot .btn', (n) => n.map((x) => x.id))).join() === 'browser-done,browser-fit,browser-disconnect');
     await p.click('#browser-fit');
     check('original size: the panel scrolls', !(await p.$eval('#browser-stage', (n) => n.classList.contains('fit'))));
 

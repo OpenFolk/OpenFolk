@@ -7,8 +7,8 @@ const SETTINGS = {
     claudeAuth: 'subscription', claudeFallback: 'limit', claudeKeyBudgetUsd: 0, engineAuth: {}, disabledEngines: [], shutdown: true, shutdownDelaySeconds: 60, afterWake: 'ifIdle', afterWakeSeconds: 300,
     afterWakeWaitMinutes: 60, idleMinutes: 15, handoverIde: true, handoverTerminal: true, voiceModel: '', voiceDevice: 'auto', voicePreload: true, gitPushUser: '', gitPushHost: '',
 };
-const machineSettings = (voice) => ({ type: 'machine_settings', machine: 'desk', anthropicKey: false, gitPushToken: false, engineKeys: {}, shutdownMethod: 'script',
-    offers: { shutdown: true, ide: true, terminal: true, voice: true }, settings: SETTINGS, voice });
+const machineSettings = (voice, machine = 'desk', settings = SETTINGS) => ({ type: 'machine_settings', machine, anthropicKey: false, gitPushToken: false, engineKeys: {}, shutdownMethod: 'script',
+    offers: { shutdown: true, ide: true, terminal: true, voice: true }, settings, voice });
 
 export default async function ({ start, check }) {
     const h = await start({
@@ -41,6 +41,23 @@ export default async function ({ start, check }) {
     check('a tap opens the machine\'s settings at its voice setup', await p.isVisible('#settings')
         && await p.isVisible('#settings-dialog #settings-machine-form .settings-machine[data-host="desk"] .settings-voice-setup'));
     await p.evaluate(() => { document.getElementById('settings').hidden = true; document.getElementById('settings-dialog').hidden = true; });
+
+    // another machine of the account awake with speech recognition on a graphics card takes the recording (#96)
+    await h.push({ type: 'agents', online: ['desk', 'gpu'] });
+    await h.push(machineSettings({ state: 'ready', device: 'cpu' }, 'gpu'));
+    await h.wait(200);
+    check('another machine ready, but on the processor: still greyed', await mic.evaluate((b) => b.classList.contains('unready')));
+    await h.push(machineSettings({ state: 'ready', device: 'cuda' }, 'gpu'));
+    await h.push(machineSettings({ state: 'missing' }, 'desk', { ...SETTINGS, voiceElsewhere: true }));
+    await h.wait(200);
+    check('another machine awake with a graphics card: the microphone records', !(await mic.evaluate((b) => b.classList.contains('unready'))));
+    await h.push(machineSettings({ state: 'missing' }, 'desk', { ...SETTINGS, voiceElsewhere: false }));
+    await h.wait(200);
+    check('… not when the bot\'s machine keeps its recordings', await mic.evaluate((b) => b.classList.contains('unready')));
+    await h.push(machineSettings({ state: 'missing' }, 'desk', { ...SETTINGS, voiceElsewhere: true }));
+    await h.push({ type: 'agents', online: ['desk'] });
+    await h.wait(200);
+    check('… nor when that machine sleeps', await mic.evaluate((b) => b.classList.contains('unready')));
 
     await h.push(machineSettings({ state: 'installing' }));
     await h.wait(200);

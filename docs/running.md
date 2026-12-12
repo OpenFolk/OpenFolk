@@ -156,7 +156,9 @@ In Coolify take `docker-compose.coolify.yml` instead, with the build pack *Docke
 port and has Coolify generate the setup code. Give the `relay` service your domain with port 8787
 (`https://bots.example.com:8787`) and set `APP_URL` to the same address without the port. Coolify hands every
 variable of the resource to both containers, so engine keys set there reach the relay too; enter them in the app's
-sign-in or in the terminal of `local` instead.
+sign-in or in the terminal of `local` instead. With `latest`, Coolify pulls a new image only when the resource is
+redeployed: redeploy it after a release, or set a fixed version in `OPENFOLK_RELAY_IMAGE` and `OPENFOLK_LOCAL_IMAGE`
+and raise it to update.
 
 **Updating, in this order:** the relay first, then the backends, the apps last (the desktop app updates itself,
 the mobile apps come through the stores). A newer relay serves older backends and apps; the other way round

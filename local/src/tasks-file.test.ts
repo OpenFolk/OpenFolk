@@ -276,6 +276,14 @@ check('"Implement" after it: the work starts in the same chat', turns.length ===
     && !bots.findBot('hub')?.conversations?.find((c) => c.id === evalConv?.id)?.taskEval && !((last('tasks') as unknown as { evaluating?: string[] }).evaluating ?? []).includes('#65'), ijob?.content);
 m.handle({ type: 'task_work', botId: 'hub', key: '#65' }, 'c1');
 check('"Implement" once more: no second job', turns.length === beforeEval + 2);
+// "Evaluate" on a card in progress (wish of the user, 2026-12-11): the implementing chat says where the task stands
+m.handle({ type: 'task_work', botId: 'hub', key: '#65', evaluate: true, note: 'Is the test done?' }, 'c1');
+const pjob = turns.at(-1);
+check('evaluate in progress: a job in the same chat, where it stands, the note along', turns.length === beforeEval + 3 && pjob?.chatId === `hub~${evalConv?.id}`
+    && !!pjob?.content.startsWith('Evaluate where this task stands') && pjob.content.endsWith('look at this in particular: Is the test done?')
+    && !bots.findBot('hub')?.conversations?.find((c) => c.id === evalConv?.id)?.taskEval, pjob?.content);
+(m as unknown as { autoTick: (s: unknown, chatId: string, e: unknown) => void }).autoTick({ bot: { id: 'hub' } }, `hub~${evalConv?.id}`, { tools: [] });
+check('the end of that turn does not tick the task off', readTasks(bots.findBot('hub')!).blocks.flatMap((b) => b.tasks).find((x) => x.key === '#65')?.checked === false);
 
 // the due date: a job for the bot, in the format the app reads
 check('task_change "due" passes the check, a wrong date does not', checkClientFrame({ type: 'task_change', botId: 'hub', change: { id: 'd-1', action: 'due', key: '#65', title: 'x', due: '2026-12-20' } }).ok

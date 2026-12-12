@@ -23,6 +23,17 @@ const packaged = exeAt >= 0 ? path.resolve(args[exeAt + 1]) : '';
 const repo = path.resolve(import.meta.dirname, '..');
 const appDir = path.join(repo, 'desktop');
 
+// A clean start like the CI's: run from a bot's command, the environment holds that machine's backend (its tokens,
+// name, relay, voice and shutdown scripts) and its signed-in Claude and Codex. The app's backends would take them over:
+// the machine's token is refused by the test relays, and a signed-in engine starts the first bot working, which holds
+// up every quit. So none of it reaches the apps, and the engines look at empty configs.
+for (const name of ['AGENT_TOKEN', 'CLIENT_TOKEN', 'MACHINE_NAME', 'RELAY_URL', 'RELAY_PORT', 'E2E_KEY', 'TOTP_SECRET',
+    'WHISPER_PYTHON', 'AUTOLOGON_SCRIPT', 'SHUTDOWN_SCRIPT', 'OPENFOLK_ENV_FILE', 'DATA_DIR', 'ANTHROPIC_API_KEY',
+    'ANTHROPIC_BASE_URL', 'CLAUDE_CODE_OAUTH_TOKEN', 'OPENAI_API_KEY', 'ELECTRON_RUN_AS_NODE']) delete process.env[name];
+for (const name of Object.keys(process.env)) if (/^CLAUDE_?CODE|^CLAUDE_AGENT_SDK/.test(name)) delete process.env[name];
+process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-smoke-claude-'));
+process.env.CODEX_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-smoke-codex-'));
+
 let failures = 0;
 const check = (name, ok, info) => {
     console.log(`${ok ? 'ok    ' : 'FAILED'} ${name}${ok || info === undefined ? '' : ` (is ${JSON.stringify(info)})`}`);

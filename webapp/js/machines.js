@@ -12,7 +12,6 @@ import { renderSettings } from './settings.js';
 import { confirmDialog } from './dialogs.js';
 import { setupCard, signInLost } from './welcome.js';
 import { reposBadge } from './menus.js';
-import { unreadNotices } from './todos.js';
 
 // ---------------------------------------------------------------- Machines and waking
 
@@ -143,19 +142,19 @@ function relayOutdatedText(r) {
 }
 
 /**
- * The badge of the status tab: the unread alerts (todos.js, on this page since 2026-12-04) and the repos with open
- * changes (menus.js renderGitTotal) as one number, "!" for a hint, while a machine that runs bots lost its sign-in or
- * while the relay is older than the app or a backend; the page says which and how.
+ * The badge of the status tab: the repos with open changes (menus.js renderGitTotal) as a number, "!" for a hint, while
+ * a machine that runs bots lost its sign-in or while the relay is older than the app or a backend; the page says which
+ * and how. The alerts that were counted here too are gone (wish of the user, 2026-12-12): what needs a decision is on
+ * the tab "Tasks".
  */
 export function renderStatusBadge() {
     const lost = signInLost();
     const relay = relayStatus();
     const old = Boolean(relay && relay.older);
-    const news = unreadNotices();
-    const count = news + reposBadge.count;
+    const count = reposBadge.count;
     el.tabStatusBadge.hidden = !lost && !old && !count && !reposBadge.hint;
     el.tabStatusBadge.textContent = count && !lost && !old ? String(count) : '!';
-    el.tabStatus.title = [lost ? t('status.signInLost') : '', old ? relayOutdatedText(relay) : '', news ? tn('notify.newCount', news) : '', reposBadge.title].filter(Boolean).join(' · ');
+    el.tabStatus.title = [lost ? t('status.signInLost') : '', old ? relayOutdatedText(relay) : '', reposBadge.title].filter(Boolean).join(' · ');
 }
 
 export function renderMachines() {

@@ -53,7 +53,7 @@ cards, so you see at a glance who is talking. It can be switched off per device 
 
 The page is the same from whichever of the bot's chats you open it, and a search at its top finds blocks, fields,
 facts and routines as you type. It also lists the bot's skills, commands and connectors, its routines and its
-knowledge. "What the bot gets at the start" unfolds the texts a new session begins with: OpenFolk's part (role, house
+knowledge; long lists show the first three and "Show N more", the knowledge per group. "What the bot gets at the start" unfolds the texts a new session begins with: OpenFolk's part (role, house
 rules, working instructions, the list of what it knows), the CLAUDE.md files and rules of its folder, and on Claude
 its MEMORY.md. So you see exactly what the bot is told before you say anything.
 
@@ -111,6 +111,11 @@ opened the chat or answered by then. One switch on the phone turns this off if y
 
 You decide how much a notification of the mobile apps shows: the name of the bot, or nothing but "OpenFolk".
 
+Whatever waits for your decision stands on top of the tab "Tasks" in the block "Approvals": the approvals of your
+missions and of bots waiting in their chats, each with "Allow" and "Deny" right there, and repos a machine could not
+simply bring up to date. A tap leads to the mission or the chat. The badge on "Tasks" counts them with your open tasks;
+"Setup" carries no badge.
+
 All tasks live in one place: the tasks.md in the bot's folder. What a bot needs from you, such as a token or a review,
 is a task there too, marked "@you" ("@du" in German). You answer it on its card or just tick it, and the bot goes on.
 A ticked task gets the day ("✅ 2026-12-06"); after 14 days OpenFolk moves it into a tasks-done.md beside it, by month,
@@ -159,12 +164,20 @@ input field. While only those are running, "Stop" ends them on the bot's machine
 far stays. A task shortened to "Still running: …" shows its whole description when you hover over it, or with a tap
 on the status line.
 
+A helper agent of a Claude bot says about every 30 seconds in one line what it is doing ("Comparing the README with the
+code"): in its row while the bot waits for it, in the status line while it runs in the background.
+
+"Rewind files to before this" in the menu of one of your messages in a Claude bot's chat puts the files the bot changed
+since back the way they were, after showing which files and how many lines. It covers what the bot wrote with its edit
+tools, not changes made by shell commands; the chat itself stays.
+
 ## 9. Further chats and drafts
 
 One bot, several topics. Besides its main chat a bot can have further chats, each a fresh session in the same
 folder: one for the refactoring, one for the bug of the day, one for brainstorming. They appear as tabs right below
 the bot's name. A tap switches, "+" starts a new one, and a dot marks a tab that is working, waiting for you or has
-something unread. The tab's menu (right click or long press) marks it read or unread, closes or deletes the chat, and a
+something unread. A tap on the bot in the list opens its main chat while something goes on there; when the main
+chat is quiet, it opens the further chat that just finished and is still unread, else the one working. The tab's menu (right click or long press) marks it read or unread, closes or deletes the chat, and a
 double click renames it. Drag the tabs into the order you like; the order is kept with the bot and is the same on
 every device. The tab "Chats" in the column next to the chat shows all chats of the bot at a glance, the closed ones
 too: a tap opens one, a closed one comes back with it, "New chat" at its bottom starts a new one.
@@ -382,7 +395,10 @@ it.
 ## 19. Voice messages and dictation
 
 Hold the microphone and say what you want; the bot gets it as text. The recording is transcribed on the machine that
-runs the bot, not by a cloud service. The machine's settings set this up with one button.
+runs the bot, not by a cloud service. The machine's settings set this up with one button. If another machine of your
+account is awake whose speech recognition runs on a graphics card, the bot's machine hands the recording to it, which
+is much faster; when it sleeps or fails, the bot's machine transcribes itself. A switch in the machine's settings
+keeps the recordings on that machine.
 
 If you would rather see the text before it goes out, switch the microphone to dictation for that device: the text
 field stays usable while you speak, the checkmark writes the text where the cursor was, and you send it as a normal
@@ -425,6 +441,11 @@ below it leads back to the chat it came from.
 
 Mark the bots you use most as favorites, and pin the messages you keep coming back to, such as the decision, the
 command or the link. A pinned message is one tap away at the top of its chat.
+
+"Flag" in the menu of a chat in the list, or of a tab, marks it as in a mail program: a red flag in its row, and the
+chat stands in the list's block "Flagged", below the running and unread ones, until you take the flag away. Reading
+the chat keeps it. A flagged chat stays visible when its section or its bot's chats are folded, and with the filter
+"unread only".
 
 All of it, and what you have read, is the same on every device. Read an answer on the phone and it is read on the
 desktop; pin a message at your desk and it is pinned on the phone.
@@ -484,6 +505,13 @@ pulled yet, for every repository in a bot's folder. A badge counts them.
 
 Per repository you commit and push, or pull, with one tap, from the phone too. So the last step of a job no longer
 waits until you are back at your desk.
+
+Working on a project with someone else? Switch on "Work with branches" in the bot's settings. "Branch of my own" then
+starts a git branch from the current main branch, with your open changes along. The list shows how far the main
+branch has moved on, catches up with it in one tap and merges the branch back when it is done, pushes it and tidies
+the branch away. If both of you changed the same lines, nothing is merged half: the button hands the bot the job, in
+its input field for you to send. The bot itself never switches or merges a branch; such a command asks you. When
+OpenFolk sees a second person committing to a repository, it suggests a branch of your own, it does not force one.
 
 ## 27. Repos stay current
 
@@ -558,7 +586,9 @@ subscription, five minutes on an API key), after that it is read in anew at full
 chat after such a pause, a line above the input offers "Compact now" before you type. The menu of
 the context ring also has "New session with handover", for every engine: the bot writes itself a short note (goal,
 state, open points, files), and your next message starts a new session with it instead of the whole chat. The history
-stays visible.
+stays visible. "Details" (Claude) shows what fills the context, by system prompt, tools, MCP servers, memory files and
+messages, and lists the MCP servers with what their tools weigh: switch one off for this chat until it starts afresh,
+or reconnect one that failed, without restarting the chat.
 
 "Thrifty" next to "Plan" in the model switch puts a chat in thrifty mode, on any engine: the bot reads files
 selectively, keeps command output short, reports briefly, suggests a new chat for a new topic, and thinks at a low
@@ -773,3 +803,21 @@ Above the address field the page lists the catalog of checked agents: agents of 
 version that is installed. A tap shows the same preview, marked "Checked"; should the version in the repository have
 changed since, it is refused instead of installed. A package by an address of your own is marked "Not checked". The
 catalog can be switched off in Setup.
+
+## 48. Browser extension
+
+The OpenFolk extension for Chrome and Edge puts the whole app into the browser's side panel: every chat, approval and
+setting, next to the page you are on. "Send to OpenFolk" in the context menu puts a page, a selection, a link or an
+image into the open chat's message box, and "Attach this page" next to the box adds the tab you are on. Sending stays
+with you. The extension asks for no access to your websites: it reads a tab only when you click it.
+
+A bot may also work in your own Chrome, where you are signed in everywhere: "May work in my own Chrome" on its page.
+OpenFolk on that computer drives the browser, not the extension, once you have turned on remote debugging in Chrome;
+the side panel shows whether it is on and opens Chrome's page for it with one button. Messages from the side panel tell
+the bot which tab you mean, and while it works the panel says so, with Stop. Payment and banking sites stay closed to
+it, and every website outside the bot's list asks first. While the switch is on, any program under your account on
+that computer could drive this Chrome too; the bot's page says so.
+
+On a page that belongs to an entry of your vault, the side panel offers "Sign in with the vault": OpenFolk types user
+name and password into the form itself, only on that exact website, and the password never passes the extension, the
+app or the relay. Bots sign in the same way with `vault_login`, without ever seeing the password.

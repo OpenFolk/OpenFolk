@@ -25,7 +25,9 @@ Chat kann auch **OpenAI Codex** nutzen oder über das Agent Client Protocol (ACP
 Browser bekommen automatisch Deutsch, umstellen lässt es sich in den Einstellungen.
 
 Neben dem Browser (als PWA installierbar) gibt es Desktop-Apps für Windows, Linux und macOS (Electron,
-`desktop/`) und Apps für iOS und Android (Capacitor, `mobile/`), alle um dieselbe Web-App herum.
+`desktop/`), Apps für iOS und Android (Capacitor, `mobile/`) und eine Browser-Extension für Chrome und Edge, die die
+App in der Seitenleiste zeigt und einen Bot in deinem eigenen Chrome arbeiten lässt (`extension/`), alle um dieselbe
+Web-App herum.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="architecture-dark.svg">
@@ -50,7 +52,7 @@ Optional schränkt Tailscale die Verbindung des Backends weiter ein (`docs/tails
 | Windows 10 und 11 | [Installer (.exe)](https://openfolk.app/download.php?os=windows) | Signiert („Flowdesk GmbH“) |
 | macOS, Apple Silicon | [Disk-Image (.dmg)](https://openfolk.app/download.php?os=mac) | Von Apple signiert und notarisiert |
 | macOS, Intel | [Disk-Image (.dmg)](https://openfolk.app/download.php?os=mac-intel) | Von Apple signiert und notarisiert |
-| Linux | [AppImage](https://openfolk.app/download.php?os=linux) · [.deb](https://openfolk.app/download.php?os=linux-deb) | AppImage: `chmod +x`, braucht `libfuse2` |
+| Linux | [AppImage](https://openfolk.app/download.php?os=linux) · [.deb](https://openfolk.app/download.php?os=linux-deb) | AppImage: `chmod +x` |
 
 Die Links führen immer zum neuesten [Release](https://github.com/OpenFolk/OpenFolk/releases); dessen `SHA256SUMS`
 enthält die Prüfsumme jedes Pakets (`sha256sum -c SHA256SUMS --ignore-missing`). Installierte Apps aktualisieren sich
@@ -109,9 +111,10 @@ per QR-Code. Alles Weitere steht unter [Loslegen](#loslegen).
   zwei Minuten), bleibt das Handy still: keine Antworten, Routine-Ergebnisse oder Nachrichten, und Freigaben, Rückfragen
   und Übergaben erst nach drei Minuten, wenn bis dahin niemand den Chat geöffnet oder geantwortet hat; „Rechner wach“
   und Limits kommen wie immer. „Auf diesem Gerät immer benachrichtigen“ in den Benachrichtigungen des Handys schaltet
-  das für dieses Handy ab. Jede Benachrichtigung, die zu keinem Chat gehört (Freigabe einer Mission, Rechner wach, Limit),
-  landet außerdem im Block „Meldungen“ oben im Tab „Status“, ob ein Gerät sie bekam oder nicht: die ungelesenen der
-  letzten Woche, ihre Zahl im Badge des Tabs. Was ein
+  das für dieses Handy ab. Was auf deine Entscheidung wartet, steht im Block „Freigaben“ oben im Reiter „Tasks“ und
+  zählt in seinem Badge: Freigaben der Missionen und der Bots, die in ihrem Chat warten, mit Erlauben und Ablehnen, und
+  Repos, die ein Rechner nicht einfach aktualisieren konnte. Eine eigene Liste von Meldungen gibt es nicht mehr;
+  „Rechner wach“ und Limits kommen nur als Push. Was ein
   Bot von dir braucht (ask_user), ist eine Aufgabe mit `@du` (auf Englisch `@you`) in der `tasks.md` seines Ordners,
   vom Backend mit einem versteckten Kommentar `<!-- todo:… -->` eingetragen; Abhaken oder Antworten auf ihrer Karte
   weckt den Bot mit der Antwort, die alte Liste `todos.json` zieht einmalig in die Dateien um. Das Listen-Icon im
@@ -190,7 +193,10 @@ per QR-Code. Alles Weitere steht unter [Loslegen](#loslegen).
   Fortsetzen. OpenFolk kennt kein Fachgebiet: Das Projekt liest seine Grenzen aus `.openfolk/mission.json` und meldet
   Zahlen in `.openfolk/metrics.json`, die die Missionsseite als Kacheln, Kurven und Tabellen zeigt. Tresor-Einträge
   an einer Mission bekommt jedes Teammitglied als Umgebungsvariable; was das Team selbst besorgt (Konten, Postfächer,
-  API-Schlüssel), legt es mit `vault_store` in den Tresor, nie in einen Chat. Bei Registrierungen gibt es nur das
+  API-Schlüssel), legt es mit `vault_store` in den Tresor, nie in einen Chat. Auf der Webseite eines Kontos, das das
+  Team selbst angelegt hat, arbeitet jedes Teammitglied in seinem OpenFolk-Browser ohne Freigabekarten (Anmelden,
+  Einstellungen, Schlüssel, Limits), auch außerhalb einer Aufgabe und bei pausierter Mission, vermerkt im Protokoll
+  der Mission; Bestellen und Bezahlen fragen dort weiter, ebenso Konten, die du angehängt hast. Bei Registrierungen gibt es nur das
   Registrierungsprofil der Mission an (die geschäftliche Identität, die du unter Einstellungen › Registrierung
   einträgst oder ein Bot auf deinen Wunsch mit `set_settings` setzt); Privatdaten, Ausweis und
   Zahlung bleiben dein Schritt. Den Rahmen selbst kann das Team nicht ändern, nur vorschlagen: Ein Befund, dass ein
@@ -237,8 +243,11 @@ per QR-Code. Alles Weitere steht unter [Loslegen](#loslegen).
   `INDEX.md`, auf die die `AGENTS.md` des Ordners verweist: Jede Engine und jedes Werkzeug kann sie lesen, und Git trägt sie zwischen Rechnern; ob sie committet
   werden, entscheidest du. Das Wissen für alle kann ebenso liegen: Mit einem „Ordner für das Wissen aller Bots“ in
   den Einstellungen des Rechners (Hauptkonto) steht es im `knowledge/` dieses Ordners, geteilt mit den Bots, die direkt
-  dort arbeiten, und die Rechner gleichen es weiter ab, Bots anderswo behalten es. Fakten verweisen mit `[[name]]` aufeinander; der Reiter „Wissen“ im Chat-Menü durchsucht
-  sie, zeigt die Verweise in beide Richtungen und wie oft und wann jeder Fakt gelesen wurde.
+  dort arbeiten, und die Rechner gleichen es weiter ab, Bots anderswo behalten es. Fakten verweisen mit `[[name]]` aufeinander; der Block „Wissen“ auf der Seite des Bots durchsucht
+  sie, zeigt die Verweise in beide Richtungen und wie oft und wann jeder Fakt gelesen wurde. „Wissen übernehmen“ dort
+  holt, was ChatGPT, Claude oder ein anderer Assistent über dich weiß: dessen Prompt dort in einen Chat kopieren, die
+  Antwort (eine JSON-Liste von Fakten) einfügen, und der Rechner des Bots liest die Fakten ins eigene Wissen des Bots,
+  ohne Modell und ohne darin etwas auszuführen; was nach Schlüssel aussieht und vergebene Namen bleiben draußen.
   Mit `search_history` und `read_history` durchsuchen sie außerdem den Verlauf aller Chats auf ihrem Rechner (ohne
   Werkzeugausgaben) und beantworten so Fragen nach früheren Entscheidungen. Weiteres Wissen (Wiki, Notion,
   Confluence) kommt über die MCP-Server, die du anbindest.
@@ -350,7 +359,10 @@ per QR-Code. Alles Weitere steht unter [Loslegen](#loslegen).
   was App-Benachrichtigungen zeigen, Repos aktuell halten und der Erklärmodus (Standard aus: eingeschaltet sagt jeder
   Bot vor einer Änderung in zwei, drei Sätzen in Alltagssprache, was er vorhat und warum, danach, was anders ist und
   wie man es prüft, und erklärt Fachbegriffe beim ersten Mal; er arbeitet weiter selbstständig; die Erklärungen stehen getrennt vom Chat
-  hinter einem Knopf im Chat-Kopf). Je Rechner (nur Hauptkonto): die KI-Anbieter, die dort laufen, jeder über sein Abo oder einen Schlüssel (als „Coding-Agenten“ zuerst im obersten Block „KI-Dienste“),
+  hinter einem Knopf im Chat-Kopf) und die empfohlenen Regeln von OpenFolk (Arbeitsweisen, die jeder Bot im
+  Systemprompt bekommt, je Regel ein Schalter, Standard an: Erledigtes auch in anderen Aufgaben der tasks.md abhaken,
+  vor dem Bauen nachsehen, ob es das schon gibt, auf andere Chats im selben Ordner achten, Aufwand für die Umsetzung
+  mit KI schätzen; eigene RULES.md und Arbeitsanweisungen gehen vor). Je Rechner (nur Hauptkonto): die KI-Anbieter, die dort laufen, jeder über sein Abo oder einen Schlüssel (als „Coding-Agenten“ zuerst im obersten Block „KI-Dienste“),
   Herunterfahren mit Countdown und Verhalten
   nach Weck-Routinen, Autologin, „In der IDE / im Terminal öffnen“, Sprachmodell. Ein Browser erfährt nur, ob ein
   Schlüssel hinterlegt ist; zu den anderen Rechnern reisen Schlüssel nur Ende-zu-Ende-verschlüsselt. Was Befehle
@@ -392,8 +404,8 @@ per QR-Code. Alles Weitere steht unter [Loslegen](#loslegen).
 Die Desktop-Apps für Windows, Linux (AppImage, .deb) und macOS bringen das Backend mit: beim ersten Start „Auf
 diesem Rechner starten“ wählen, bei Claude Code anmelden, wenn die App danach fragt, fertig (`desktop/README.md`,
 englisch). Sie kommen aus den [Releases](https://github.com/OpenFolk/OpenFolk/releases) und aktualisieren sich von dort
-selbst. Die erste Update-Prüfung eines Tages zählt openfolk.app anonym mit (eine Tagessumme je System und Version, ohne
-IP-Adresse und Kennung, öffentlich unter [openfolk.app/update/stats.json](https://openfolk.app/update/stats.json)); in den
+selbst. Die erste Update-Prüfung eines Tages zählt openfolk.app anonym mit (Tagessummen je System, Version und Woche der ersten
+Zählung, ohne IP-Adresse und Kennung, öffentlich unter [openfolk.app/update/stats.json](https://openfolk.app/update/stats.json)); in den
 Einstellungen unter „Datenschutz“ lässt sich das abschalten. Aus dem Quellcode:
 
 ```sh
@@ -429,7 +441,7 @@ Terminal, nie in einer Logdatei; als Dienst oder Container gestartet nennt es st
 | dasselbe ohne eigenen Server | „Relay buchen“ in der Desktop-App: ein eigenes Relay bei openfolk.app, 9 € im Monat |
 | Bots, die laufen, während die PCs aus sind | Relay und Backend zusammen auf einem Server (`docker-compose.server.yml`) |
 
-**Relay buchen** ist der einzige bezahlte Teil, ein Angebot der Flowdesk GmbH (nur mit Rechnungsanschrift in der EU):
+**Relay buchen** ist der einzige bezahlte Teil, ein Angebot der Flowdesk GmbH nur für Unternehmer, weltweit (9 € zzgl. USt.):
 in der Desktop-App unter Einstellungen › Geräte und Sicherheit › „Relay buchen“. Die Bezahlseite öffnet sich im
 Browser; nach der Zahlung übernimmt das Backend ein eigenes Relay unter `<name>.relay.openfolk.app` und zieht selbst
 um, die App zeigt den QR-Code fürs Handy. Das Relay läuft mit demselben Open-Source-Image wie jedes andere und sieht
@@ -521,7 +533,9 @@ danach verworfen. Im Terminal geht es weiter mit
 `docker compose -f docker-compose.server.yml exec -u node local claude`; `… exec -u node local npm run pair` liefert
 weiterhin einen Pairing-Link. In Coolify stattdessen `docker-compose.coolify.yml` nehmen (fertige Images, kein
 Host-Port, den Setup-Code erzeugt Coolify): dem Dienst `relay` die Domain mit Port 8787 geben und `APP_URL` auf
-dieselbe Adresse ohne Port setzen.
+dieselbe Adresse ohne Port setzen. Mit `latest` holt Coolify ein neues Image erst beim nächsten *Redeploy*: nach
+einem Release die Ressource neu bereitstellen, oder mit `OPENFOLK_RELAY_IMAGE` und `OPENFOLK_LOCAL_IMAGE` eine
+feste Version setzen und sie zum Aktualisieren anheben.
 
 **Backend als Container (Linux):** ein Rechner, der nie schläft, etwa auf dem Server neben dem Relay. Bots können
 dort wohnen und arbeiten rund um die Uhr, ihre Routinen laufen, ohne einen PC zu wecken.

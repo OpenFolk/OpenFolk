@@ -19,7 +19,7 @@ const MAX_SCAN_BYTES = 1_000_000;
 const MAX_SCAN_FILES = 2000;
 
 /** What looks like a key or a password, after the rules of secret scanners (gitleaks), kept short and specific. */
-const KEY_PATTERNS: [string, RegExp][] = [
+export const KEY_PATTERNS: [string, RegExp][] = [
     ['private key', /-----BEGIN [A-Z ]*PRIVATE KEY-----/],
     ['AWS access key', /\bAKIA[0-9A-Z]{16}\b/],
     ['GitHub token', /\b(gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{60,})\b/],

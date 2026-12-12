@@ -8,15 +8,17 @@ import { jumpToEntry, listTap, renderChatList, renderSearchResult, renderPlanMet
 import { cachedLast, saveListCache } from './list-cache.js';
 import { BRIEFLY_GONE_MS, closeChat, splitChat, conversationCreated, keepNewChats, loadingBar, openChat, renderChatHeader, renderHeaders, updateSendAllowed } from './chat.js';
 import { BACKEND_GONE_MS, refreshMachinesPage, renderMachines, scheduleWakePoll } from './machines.js';
-import { historyUnchanged, markSeen, receiveCommands, noteIncoming, receiveSeen, renderEntry, renderHistory, renderPinned, reportFailed, reportSent, scroll, setLike, setRead } from './chat-features.js';
-import { approvalsToBottom, attachmentBar, composerButtons, dropStaleLive, expireApprovalCard, finishLiveText, getLive, isQueued, offerPauseHint, liveWrap, receiveToolOutput, renderApprovals, renderJobs, renderLiveText, renderQueue, setDeleted, setDiscarded, setMoved, setSuggestion, showEvent, toolRow } from './queue.js';
+import { renderExtension, vaultLoginDone } from './extension.js';
+import { historyUnchanged, markSeen, receiveCommands, noteIncoming, receiveRewindResult, receiveSeen, renderEntry, renderHistory, renderPinned, reportFailed, reportSent, scroll, setLike, setRead } from './chat-features.js';
+import { receiveContextDetail } from './context-detail.js';
+import { approvalsToBottom, attachmentBar, composerButtons, dropStaleLive, expireApprovalCard, finishLiveText, getLive, isQueued, dropPauseHint, offerPauseHint, liveWrap, receiveToolOutput, renderApprovals, renderJobs, renderLiveText, renderQueue, setDeleted, setDiscarded, setMoved, setSuggestion, showEvent, toolRow } from './queue.js';
 import { dictationDone, dictationRefused, imageRequested, playback, removeVoicePending, startPlayback } from './voice.js';
 import { mediaArrived } from './media.js';
 import { fileDone, filePart } from './download-progress.js';
 import { bundled, connectionVia, desktopMachine, needsRelayAddress, relayAddress, saveFile, socketUrl } from './platform.js';
-import { answerFolderAsk, closeDialog, contextFull, gitError, modelRefused, receiveDuplicated, receiveGitChanges, receiveGitCommit, receiveGitStatus, keepArchiving, renderGitTotal, renderInfoChat } from './menus.js';
+import { answerFolderAsk, closeDialog, contextShare, gitError, listContextLevel, modelRefused, receiveDuplicated, receiveGitBranch, receiveGitChanges, receiveGitCommit, receiveGitStatus, keepArchiving, renderGitTotal, renderInfoChat } from './menus.js';
 import { previewCame, receiveChatsSessions } from './chats.js';
-import { knowledgeError, receiveKnowledge } from './knowledge.js';
+import { importError, knowledgeError, receiveImported, receiveKnowledge } from './knowledge.js';
 import { receiveVscodeHistory, receiveVscodeSessions, vs, vscodeError, vscodeReconnected, vscodeShown } from './vscode.js';
 import { receivePrompt } from './editors.js';
 import {
@@ -33,7 +35,7 @@ import {
 import { accountError, dropCurrentAccount, newAccountFailed, receiveAccountCreated, receiveInvite, rememberAccount, renderAccountList, renderAccounts, renderChooser } from './accounts.js';
 import { receiveSetupLink, receiveSetups, setRelayMachines } from './setups.js';
 import { receiveVault, receiveVaultFolder, renderVault, vaultError, vaultFolderError } from './vault.js';
-import { receiveUsage } from './usage.js';
+import { receiveUsage, weekReport } from './usage.js';
 import { receiveNotifications, receiveTaskDetail, receiveTaskWork, receiveTasks, receiveTasksArchive, receiveTodos, renderTodos } from './todos.js';
 import { receiveHosting, renderHosting } from './hosting.js';
 import { connectOthers } from './others.js';
@@ -50,7 +52,7 @@ import { receiveJobStats, refreshJobLines } from './team-map.js';
 import { refused, resendWaiting, stored } from './outbox.js';
 import { filesAfterTurn, filesBotsChanged, filesError, receiveFileContent, receiveFilesFound, receiveFilesListed, receiveFileWritten } from './files.js';
 import { terminalDone, terminalError, terminalOutput } from './terminal.js';
-import { browserClosed, browserError, browserFrame, browserShowFailed, browserShown, browserState } from './browser-view.js';
+import { browserChooser, browserClosed, browserCopied, browserCursor, browserDownload, browserFields, browserFocus, browserError, browserFrame, browserShowFailed, browserShown, browserState } from './browser-view.js';
 
 // ================================================================ Connection
 
@@ -381,7 +383,7 @@ function receive(f) {
             receiveNotifications(f.list, f.machine);
             break;
         case 'usage_summary':
-            receiveUsage(f.machine, f.month, f.usage, f.base);
+            receiveUsage(f.machine, f.month, f.usage, f.base, f.week);
             break;
         case 'talk_started':
             talkStarted(f);
@@ -502,10 +504,15 @@ function receive(f) {
         }
         case 'machine_capabilities': {
             const r = f.machine || '?';
-            state.capabilities[r] = { shutdown: f.shutdown, shutdownSeconds: f.shutdownSeconds, cancelShutdown: f.cancelShutdown, autologon: f.autologon, restart: f.restart };
+            state.capabilities[r] = { shutdown: f.shutdown, shutdownSeconds: f.shutdownSeconds, cancelShutdown: f.cancelShutdown, autologon: f.autologon, restart: f.restart, userChrome: f.userChrome };
             renderMachines();
+            // the browser extension's hint about the switch for the user's Chrome (extension.js)
+            renderExtension();
             break;
         }
+        case 'vault_login':
+            vaultLoginDone(f.id, f.result);
+            break;
         case 'machine_settings': {
             const r = f.machine || '?';
             state.machineSettings[r] = {
@@ -643,6 +650,8 @@ function receive(f) {
             }
             setLast(f.chatId, f.entry);
             noteIncoming(f.chatId, [f.entry]);
+            // the chat goes on: a line offering to compact after the pause is over (sent from another device, say)
+            if (f.entry.from === 'me') dropPauseHint(f.chatId);
             if (!document.hidden && visibleChats().includes(f.chatId)) markSeen(f.chatId);
             (state.history[f.chatId] = state.history[f.chatId] || []).push(f.entry);
             const p = paneFor(f.chatId);
@@ -689,7 +698,8 @@ function receive(f) {
             setSuggestion(f.chatId, f.text);
             break;
         case 'context': {
-            const full = contextFull(f.botId);
+            const shown = () => (listContextLevel(f.botId) ? Math.round((contextShare(f.botId) ?? 0) * 100) : null);
+            const before = shown();
             state.context[f.botId] = f.tokens;
             if (f.max) state.contextMax[f.botId] = f.max;
             else delete state.contextMax[f.botId];
@@ -698,8 +708,8 @@ function receive(f) {
                 offerPauseHint(paneFor(f.botId));
             }
             renderInfoChat();
-            // the list's mark of a full context, only when it comes or goes
-            if (full !== contextFull(f.botId)) renderChatList();
+            // the list's figure of the context (from 60 %): drawn anew only when it comes, goes or changes
+            if (before !== shown()) renderChatList();
             break;
         }
         case 'background': {
@@ -730,6 +740,9 @@ function receive(f) {
         case 'git_pull':
             receiveGitCommit(f);
             break;
+        case 'git_branch':
+            receiveGitBranch(f);
+            break;
         case 'git_status':
             receiveGitStatus(f);
             break;
@@ -747,6 +760,24 @@ function receive(f) {
             break;
         case 'browser_view_closed':
             browserClosed(f);
+            break;
+        case 'browser_view_focus':
+            browserFocus(f);
+            break;
+        case 'browser_view_copied':
+            browserCopied(f);
+            break;
+        case 'browser_view_fields':
+            browserFields(f);
+            break;
+        case 'browser_view_cursor':
+            browserCursor(f);
+            break;
+        case 'browser_view_chooser':
+            browserChooser(f);
+            break;
+        case 'browser_view_download':
+            browserDownload(f);
             break;
         case 'browser_shown':
             browserShown(f);
@@ -839,6 +870,27 @@ function receive(f) {
             }
             break;
         }
+        case 'tool_progress': {
+            // a subagent's line about what it does now: into the row of the call that runs it
+            const l = getLive(f.chatId, f.botId);
+            const tool = l.tools.get(f.id);
+            if (!tool || tool.ok !== undefined) break;
+            tool.progress = f.summary;
+            const row = l.rows.get(f.id);
+            if (row && row.isConnected) {
+                const fresh = toolRow(tool);
+                fresh.open = row.open;
+                l.rows.set(f.id, fresh);
+                row.replaceWith(fresh);
+            }
+            break;
+        }
+        case 'rewind_result':
+            void receiveRewindResult(f);
+            break;
+        case 'context_detail':
+            receiveContextDetail(f);
+            break;
         case 'tool_output':
             receiveToolOutput(f);
             break;
@@ -1050,6 +1102,10 @@ function receive(f) {
                 knowledgeError(message);
                 break;
             }
+            if (f.request === 'knowledge_import') {
+                importError(message);
+                break;
+            }
             if (f.request === 'bot_suggest') {
                 for (const what of Object.keys(suggestButton)) if (suggestButton[what]().disabled) receiveSuggestion({ what, error: message });
                 break;
@@ -1170,6 +1226,7 @@ function receive(f) {
             state.routines = f.routines;
             if (state.infoBot) renderRoutines();
             refreshRoutineEditor();
+            weekReport();
             break;
         case 'missions':
             receiveMissions(f.missions);
@@ -1190,6 +1247,9 @@ function receive(f) {
             break;
         case 'bot_prompt':
             receivePrompt(f);
+            break;
+        case 'knowledge_imported':
+            receiveImported(f);
             break;
         case 'speech':
             speechAudio(f);

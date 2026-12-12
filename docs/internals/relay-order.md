@@ -40,9 +40,10 @@ cancelled, the shop stops the relay at the end of the paid month and deletes it 
 subscription starts the same relay again.
 
 For a relay booked at the configured shop (its host a name under the shop's host), `setupStatus.relayAccount` points
-the settings to the shop's `/account` (the payment provider's customer portal) and `/cancel` (the cancellation form
-the law asks for, without sign-in). The legal texts are linked through the shop too (`/terms`, `/withdrawal`,
-`/privacy`), so a shop of someone else's shows its own.
+the settings to the shop's `/account` (the payment provider's customer portal) and `/cancel` (a cancellation form
+without sign-in). The legal texts are linked through the shop too (`/terms`, `/privacy`), so a shop of someone else's
+shows its own. The official shop sells to businesses only since 2026-12-12, so there is no withdrawal; its
+`/withdrawal`, still linked by older apps, leads to the terms.
 
 ## Where it is not offered
 

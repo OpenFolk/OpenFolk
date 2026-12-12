@@ -1,7 +1,7 @@
 import { addUsage } from './usage.ts';
 import { orgLine } from './org-chart.ts';
 import { ensureHostingSkills } from './hosting-skills.ts';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import {
     query,
@@ -34,9 +34,9 @@ import { personName } from './people.ts';
 import { keyTurnCost } from './key-fallback.ts';
 import { readMachineJson, writeMachineJson } from './store.ts';
 import { engineEnabled } from './machine-settings.ts';
-import { foreignMcp, guardrailWrite, needsApproval, rulesWrite, secretRead } from './policy.ts';
+import { branchAsk, foreignMcp, guardrailWrite, needsApproval, rulesWrite, secretRead } from './policy.ts';
 import { transcriptStoreError, transcriptPath } from './vscode.ts';
-import { explainMode } from './settings.ts';
+import { explainMode, openfolkRules } from './settings.ts';
 import { vaultEnv, vaultNames } from './vault.ts';
 import { missionTempEnv } from './missions.ts';
 import { carryOverText, clearMoved, movedFrom } from './carry-over.ts';
@@ -49,7 +49,7 @@ import { hardRuleCheck } from './rules-hard.ts';
 import { findTasksFile } from './tasks-file.ts';
 import {
     ENGINE_NAMES, OTHER_ENGINES, engineModelId, engineOf, isGroup, langdockOnClaude, runtimeOf, type Attachment, type Bot, type BotState, type Engine, type EngineStatus, type EngineStatuses, type LiveTurn, type ModelInfo, type ModelWindow, type Usage, type UsageWindow,
-    type Conversation, type EffortLevel, type JobOrigin, type ToolCall, type TurnUsage,
+    type Conversation, type EffortLevel, type JobOrigin, type ToolCall, type TurnUsage, type ContextDetail, type RewindResult,
 } from '../../shared/protocol.ts';
 
 /** Engine of a stored session id: other engines carry their prefix ('codex:…', 'cursor:…'), Claude sessions none. */
@@ -132,6 +132,9 @@ export interface TurnResult {
     usage?: TurnUsage;
     /** The turn ran on the Claude subscription: costUsd is at API prices, not billed. */
     subscription?: boolean;
+    /** Set by the backend when the turn ends on a plan: its share of the weekly quota (plan-share.ts); costUsd is 0 then. */
+    quotaPct?: number;
+    plan?: 'claude' | 'codex';
     error?: string;
     /** Stopped by the user: no error in the chat; requesters (bots, routines) see it as not done via `error`. */
     stopped?: boolean;
@@ -166,7 +169,7 @@ export interface SessionHooks {
      */
     browserTools?(s: BotSession): StdioMcp[];
     /** Running background tasks changed (empty = none left). */
-    background(s: BotSession, tasks: { id: string; description: string }[]): void;
+    background(s: BotSession, tasks: { id: string; description: string; summary?: string }[]): void;
     /** New context size of the session (0 after "New session"); `max`: the model's context window, if known. */
     context(s: BotSession, tokens: number, max?: number): void;
     /**
@@ -183,6 +186,8 @@ export interface SessionHooks {
     delta(s: BotSession, turn: Turn, text: string): void;
     tool(s: BotSession, turn: Turn, call: ToolCall): void;
     toolResult(s: BotSession, turn: Turn, call: ToolCall): void;
+    /** A subagent the tool call started says in one line what it does now (agentProgressSummaries); Claude only. */
+    toolProgress?(s: BotSession, turn: Turn, call: ToolCall): void;
     done(s: BotSession, turn: Turn, e: TurnResult): void;
     state(s: BotSession, state: BotState, detail?: string): void;
     error(s: BotSession, turn: Turn | null, message: string): void;
@@ -319,7 +324,16 @@ async function acpStatus(a: AcpAgent): Promise<EngineModels> {
 }
 
 export function newTurn(part: Omit<Turn, 'id' | 'chain' | 'hop'> & Partial<Pick<Turn, 'chain' | 'hop'>>): Turn {
-    return { id: randomUUID(), chain: [], hop: 0, ...part };
+    return { id: part.entryId ? turnUuid(part.chatId, part.entryId) : randomUUID(), chain: [], hop: 0, ...part };
+}
+
+/**
+ * The uuid a message goes to the CLI under, from its chat and history entry: a rewind of the files to before that
+ * message (rewindFiles) finds it from the entry alone, nothing has to be stored for it.
+ */
+export function turnUuid(chatId: string, entryId: string): string {
+    const h = createHash('sha256').update(`${chatId}\n${entryId}`).digest('hex');
+    return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-${((parseInt(h[16], 16) & 3) | 8).toString(16)}${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
 
 /**
@@ -372,6 +386,8 @@ export class BotSession {
     private reloadNeeded = false;
     /** Running background tasks of the CLI (subagents, shells); they end with the process. */
     private background = new Map<string, string>();
+    /** The last progress line of a background task (task_progress), by task id. */
+    private backgroundSummary = new Map<string, string>();
     /** The active turn came from the CLI itself (report of a background task), not from `inbox`. */
     private fromCli = false;
     /** The running job was interrupted by stop; the CLI then reports it as error_during_execution. */
@@ -422,6 +438,11 @@ export class BotSession {
     private otherSessionId(engine: Engine): string | undefined {
         const id = this.sessionId;
         return id && engineOfSession(id) === engine ? id.slice(engine.length + 1) : undefined;
+    }
+
+    /** The chat of the running turn, if any. */
+    turnChat(): string | undefined {
+        return this.active?.chatId;
     }
 
     /** Running answer for browsers that open the chat right now. */
@@ -516,6 +537,81 @@ export class BotSession {
         }
     }
 
+    /**
+     * The files the bot changed with its edit tools back to how they were before the message with this uuid
+     * (turnUuid). Claude only, and not while the bot works. Without a running process a short one resumes the session
+     * just for it: the checkpoints live with the transcript, not with the process.
+     */
+    async rewind(uuid: string, dryRun: boolean): Promise<RewindResult> {
+        const sessionId = this.claudeSessionId;
+        if (this.runtime !== 'claude' || !sessionId) return { canRewind: false, error: t('rewind.notClaude') };
+        if (this.active || this.pending.length) return { canRewind: false, error: t('rewind.busy') };
+        const own = this.running;
+        let q = own;
+        if (!q) {
+            const auth = this.claudeAuth();
+            // a prompt that never arrives: the process only has to resume the session for the rewind
+            // eslint-disable-next-line require-yield
+            async function* noMessage(): AsyncGenerator<SDKUserMessage> {
+                await new Promise<never>(() => undefined);
+            }
+            q = query({
+                prompt: noMessage(),
+                options: {
+                    cwd: this.bot.folder, resume: sessionId, enableFileCheckpointing: true, settingSources: [], strictMcpConfig: true, mcpServers: {},
+                    env: auth === 'langdock' ? langdockClaudeEnv(this.model ?? '') : claudeEnv(auth),
+                    settings: auth === 'langdock' ? { disableClaudeAiConnectors: true } : claudeSettings(auth),
+                },
+            });
+        }
+        try {
+            const r = await q.rewindFiles(uuid, { dryRun });
+            const files = (r.filesChanged ?? []).map((f) => (f.startsWith(this.bot.folder) ? f.slice(this.bot.folder.length).replace(/^[\\/]+/, '') : f));
+            return { canRewind: r.canRewind, ...(r.error ? { error: r.error } : {}), files, insertions: r.insertions ?? 0, deletions: r.deletions ?? 0 };
+        } catch (e) {
+            return { canRewind: false, error: (e as Error).message };
+        } finally {
+            if (!own) q.close();
+        }
+    }
+
+    /** MCP servers the user switched off for this chat; the next process of the chat switches them off again. */
+    private mcpOff = new Set<string>();
+
+    /** The running Claude process's context by category and its MCP servers; null without a running process. */
+    async contextDetail(): Promise<ContextDetail | null> {
+        const q = this.runtime === 'claude' ? this.running : null;
+        if (!q) return null;
+        const [usage, servers] = await Promise.all([q.getContextUsage({ detail: 'summary' }), q.mcpServerStatus()]);
+        const perServer = new Map<string, number>();
+        for (const tool of usage.mcpTools ?? []) if (tool.isLoaded !== false) perServer.set(tool.serverName, (perServer.get(tool.serverName) ?? 0) + tool.tokens);
+        for (const x of usage.mcpInstructions ?? []) perServer.set(x.serverName, (perServer.get(x.serverName) ?? 0) + x.tokens);
+        // mcpTools names the server normalized (no dots, spaces …), the status list as configured
+        const norm = (name: string) => name.replace(/[^a-zA-Z0-9_-]/g, '_');
+        return {
+            totalTokens: usage.totalTokens,
+            maxTokens: usage.maxTokens,
+            categories: usage.categories.filter((c) => c.tokens > 0).map((c) => ({ ...(c.id ? { id: c.id } : {}), name: c.name, tokens: c.tokens, kind: c.kind }))
+                .sort((a, b) => Number(a.kind !== 'used') - Number(b.kind !== 'used') || b.tokens - a.tokens),
+            mcp: servers.map((s) => ({
+                name: s.name, status: s.status, tokens: perServer.get(s.name) ?? perServer.get(norm(s.name)) ?? 0,
+                ...(this.mcpOff.has(s.name) ? { off: true } : {}), ...(s.error ? { error: s.error } : {}),
+            })),
+        };
+    }
+
+    /** An MCP server off or on again for this chat: at once in a running process, else from its next start. */
+    async toggleMcp(server: string, on: boolean): Promise<void> {
+        if (on) this.mcpOff.delete(server);
+        else this.mcpOff.add(server);
+        if (this.runtime === 'claude' && this.running) await this.running.toggleMcpServer(server, on);
+    }
+
+    async reconnectMcp(server: string): Promise<void> {
+        if (this.runtime !== 'claude' || !this.running) throw new Error(t('context.noProcess'));
+        await this.running.reconnectMcpServer(server);
+    }
+
     async interrupt(): Promise<void> {
         if (this.active) this.stopped = true;
         this.discardQueue();
@@ -553,6 +649,7 @@ export class BotSession {
         this.discardQueue();
         this.active = null;
         this.sessionId = undefined;
+        this.mcpOff.clear();
         this.setContext(0, 0);
         this.setState('idle', t('session.newSession'));
     }
@@ -894,7 +991,7 @@ ${t('persona.thrifty')}` : t('prompt.thriftyOff');
                         const reason = guardrailWrite(input.tool_name, tool);
                         if (reason) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } };
                         // the user's RULES.md: 'ask' sends the call to canUseTool, which shows the card (policy.ts)
-                        const rules = rulesWrite(input.tool_name, tool);
+                        const rules = rulesWrite(input.tool_name, tool) ?? branchAsk(this.bot, input.tool_name, tool, this.bot.approval)?.reason;
                         return rules ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: rules } } : {};
                     }],
                 }, {
@@ -913,7 +1010,7 @@ ${t('persona.thrifty')}` : t('prompt.thriftyOff');
                     matcher: 'mcp__.*|ListMcpResourcesTool|ReadMcpResourceTool',
                     hooks: [async (input) => {
                         if (input.hook_event_name !== 'PreToolUse' || !foreignMcp(input.tool_name)) return {};
-                        const e = needsApproval(this.bot.approval, input.tool_name, (input.tool_input ?? {}) as Record<string, unknown>, this.bot.folder, this.bot.allowedTools);
+                        const e = needsApproval(this.bot.approval, input.tool_name, (input.tool_input ?? {}) as Record<string, unknown>, this.bot.folder, this.bot.allowedTools, [], this.bot.userChromeSites);
                         return e.ask ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: e.reason ?? '' } } : {};
                     }],
                 }],
@@ -924,6 +1021,10 @@ ${t('persona.thrifty')}` : t('prompt.thriftyOff');
             // the predicted next prompt the IDE plugins show; rides on the turn's prompt cache. The option alone is
             // not enough: the CLI's feature flag keeps suggestions off for SDK callers unless the env var below says on
             promptSuggestions: true,
+            // a subagent's one-line status every ~30 s; forks on its prompt cache, so it costs little (taskProgress)
+            agentProgressSummaries: true,
+            // backups of the files the edit tools change, so the app can rewind them to before a message (rewind)
+            enableFileCheckpointing: true,
             settingSources: ['user', 'project', 'local'],
             systemPrompt: { type: 'preset', preset: 'claude_code', append: persona(this.bot, knowledgeIndex(this.bot), 'claude', vaultNames(this.bot.id, this.bot.folder), this.chatLines('claude'), Boolean(this.hooks.browserEnv?.(this).PLAYWRIGHT_MCP_CDP_ENDPOINT) || Boolean(this.hooks.browserTools?.(this).length)) + `\n\n${signInLine(auth)}`, snapshot: false },
             // the browser before the vault: an own PLAYWRIGHT_MCP_CDP_ENDPOINT there wins
@@ -1147,10 +1248,15 @@ ${t('persona.thrifty')}` : t('prompt.thriftyOff');
                     const rest = new Map(this.background);
                     rest.delete(m.task_id);
                     this.setBackground(rest);
+                } else if (m.subtype === 'task_progress') {
+                    this.taskProgress(m.task_id, m.tool_use_id, m.summary?.trim());
+                } else if (m.subtype === 'compact_boundary') {
+                    this.afterCompact(m.compact_metadata.post_tokens);
                 } else if (m.subtype === 'init' && !this.initReceived) {
                     this.initReceived = true;
                     this.effortModel = m.model;
                     if (m.session_id !== this.sessionId) this.sessionId = m.session_id;
+                    for (const server of this.mcpOff) void q.toggleMcpServer(server, false).catch((e: Error) => console.log(`${this.key}: MCP server ${server} not switched off: ${e.message}`));
                     let subscription: string | null = null;
                     try {
                         const account = (await q.accountInfo()) as { subscriptionType?: string };
@@ -1234,6 +1340,8 @@ ${t('persona.thrifty')}` : t('prompt.thriftyOff');
                     if (!call) continue;
                     call.ok = block.is_error !== true;
                     call.result = resultText(block.content);
+                    // the subagent's last progress line only stands for the running call
+                    delete call.progress;
                     call.durationMs = Date.now() - (this.toolStart.get(call.id) ?? Date.now());
                     this.hooks.toolResult(this, turn, call);
                 }
@@ -1294,14 +1402,54 @@ ${t('persona.thrifty')}` : t('prompt.thriftyOff');
     }
 
     /** Running background tasks (subagents, shells), for the display and the restart protection. */
-    get backgroundTasks(): { id: string; description: string }[] {
-        return [...this.background].map(([id, description]) => ({ id, description }));
+    get backgroundTasks(): { id: string; description: string; summary?: string }[] {
+        return [...this.background].map(([id, description]) => {
+            const summary = this.backgroundSummary.get(id);
+            return summary ? { id, description, summary } : { id, description };
+        });
     }
 
     private setBackground(fresh: Map<string, string>): void {
         const same = fresh.size === this.background.size && [...fresh].every(([id, b]) => this.background.get(id) === b);
         this.background = fresh;
+        for (const id of this.backgroundSummary.keys()) if (!fresh.has(id)) this.backgroundSummary.delete(id);
         if (!same) this.hooks.background(this, this.backgroundTasks);
+    }
+
+    /**
+     * A subagent's one-line progress (agentProgressSummaries, about every 30 s): onto the row of the tool call that
+     * started it while the turn runs, onto the line of a background task otherwise. Without a summary nothing changes.
+     */
+    private taskProgress(taskId: string, toolUseId: string | undefined, summary: string | undefined): void {
+        if (!summary) return;
+        if (this.background.has(taskId)) {
+            if (this.backgroundSummary.get(taskId) === summary) return;
+            this.backgroundSummary.set(taskId, summary);
+            this.hooks.background(this, this.backgroundTasks);
+            return;
+        }
+        const turn = this.active;
+        const call = toolUseId ? this.tools.find((x) => x.id === toolUseId) : undefined;
+        if (!turn || !call || call.ok !== undefined || call.progress === summary) return;
+        call.progress = summary;
+        this.activity = `${displayName(call.name)}: ${summary}`;
+        this.hooks.toolProgress?.(this, turn, call);
+        this.hooks.state(this, this.state);
+    }
+
+    /**
+     * After a compaction (/compact or automatic) the context shrinks at once, not only with the next answer: the size
+     * the boundary names, else the one the process reports now.
+     */
+    private afterCompact(postTokens: number | undefined): void {
+        if (postTokens && postTokens > 0) {
+            this.setContext(postTokens);
+            return;
+        }
+        const q = this.runtime === 'claude' ? this.running : null;
+        q?.getContextUsage({ detail: 'summary' }).then((u) => {
+            if (this.running === q && u.totalTokens > 0) this.setContext(u.totalTokens, u.maxTokens || undefined);
+        }, () => { /* the next answer brings the size */ });
     }
 
     /** Context size of the last model request: input plus cache read and newly written cache. */
@@ -1388,9 +1536,17 @@ export function persona(bot: Bot, knowledge: string, engine: Engine = 'claude', 
     // its plans stand in the tab "Tasks" too, open until their top says done (2026-12-10); also before the first plan,
     // so the bot names the path of the plan it writes (the app links it to the file)
     if (bot.folder) lines.push('', t('persona.plans'));
+    // OpenFolk's recommended ways of working, each switched off in Setup (wish of the user, 2026-12-12); the one about
+    // the task list only where there is one
+    const recommended = openfolkRules().filter((r) => r !== 'tasksCrossTick' || tasks);
+    if (recommended.length) lines.push('', t('persona.openfolkRules'), ...recommended.map((r) => `- ${t(`persona.rule.${r}`)}`));
     if (vault.length) lines.push('', t('persona.vault', { names: vault.join(', ') }));
     // the bot's own browser, which the user sees in the app (bot-browser.ts); Claude sessions only
     if (browser) lines.push('', t('persona.browser'));
+    // the user's own Chrome on its machine (user-chrome.ts), every engine: the tools named user-chrome
+    if (bot.userChrome) lines.push('', t('persona.userChrome'));
+    // branches by the user's buttons (git.ts branchAction); the bot only commits on the branch that is checked out
+    if (bot.branches) lines.push('', t('persona.branches'));
     if (bot.cloudAgent) {
         // the skills the prompt names are put back where they are missing (a moved folder, another machine; 2026-12-10)
         if (bot.folder && fs.existsSync(bot.folder)) ensureHostingSkills(bot.folder);

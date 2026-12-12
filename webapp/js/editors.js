@@ -1,7 +1,7 @@
 /* OpenFolk web app: bot, group and routine editors, info panel. */
 import { makePageFind } from './settings-search.js';
 import { markLastField } from './field-saved.js';
-import { tokensText, usageText } from './usage.js';
+import { onPlan, pctText, tokensText, usageText } from './usage.js';
 import { botHintBlock, routineHintBlock } from './model-hint.js';
 import { locale, t, tn } from './i18n.js';
 import { desktopAllowFolder, desktopLocal, desktopPickFolder, focusFirst } from './platform.js';
@@ -24,6 +24,7 @@ import { openGitSettings, openSettingsAt } from './settings.js';
 import { autosaved } from './autosave.js';
 import { openFileOf } from './files.js';
 import { showKnowledgeOf } from './knowledge.js';
+import { resetClampLists } from './clamp-list.js';
 
 /** The check of the weekly token report, run by the backend without a command (local/src/usage-report.ts). */
 export const USAGE_WEEK_CHECK = 'openfolk:usage-week';
@@ -60,7 +61,7 @@ const formOrder = [...el.editorForm.children];
  * The profile comes last (order of the user, 2026-12-05): set once, rarely touched again.
  */
 const PAGE_BLOCKS = [
-    ['info.blockWork', ['editor-approval', 'editor-folder', 'editor-repo', 'editor-repo-hint', 'editor-folder-hint', 'editor-website', 'editor-browser-tools', 'editor-browser-tools-hint', 'editor-allowed-tools', 'editor-from-package']],
+    ['info.blockWork', ['editor-approval', 'editor-folder', 'editor-repo', 'editor-repo-hint', 'editor-folder-hint', 'editor-website', 'editor-browser-tools', 'editor-browser-tools-hint', 'editor-user-chrome', 'editor-user-chrome-sites', 'editor-user-chrome-hint', 'editor-branches-field', 'editor-branches-hint', 'editor-allowed-tools', 'editor-from-package']],
     ['info.blockTeam', ['editor-can-message', 'editor-can-message-bots', 'editor-contact-block']],
     ['info.blockVoice', ['editor-voice', 'editor-talk-fast', 'editor-voice-choice', 'editor-voice-hint']],
     ['info.blockProfile', ['.avatar-picker', 'editor-name', 'editor-name-suggestions', 'editor-area', 'editor-role', 'editor-role-suggestions', 'editor-category', 'editor-tone', 'editor-market']],
@@ -68,6 +69,20 @@ const PAGE_BLOCKS = [
 
 /** Where the block "Rules" stands on the bot's page of its own, to give it back when the settings leave the page. */
 const rulesHome = { parent: el.infoRulesBlock.parentElement, next: el.infoRulesBlock.nextElementSibling };
+
+/** The switch "may drive the user's own Chrome" and its list of websites (Bot.userChrome, Bot.userChromeSites). */
+const userChromeField = () => /** @type {HTMLInputElement} */ (document.getElementById('editor-user-chrome'));
+const branchesField = () => /** @type {HTMLInputElement} */ (document.getElementById('editor-branches'));
+const userChromeSitesField = () => /** @type {HTMLTextAreaElement} */ (document.getElementById('editor-user-chrome-sites'));
+/** The list of websites shows only while the switch is on. */
+export function syncUserChromeSites() {
+    const box = document.getElementById('editor-user-chrome-sites-field');
+    if (box) box.hidden = !userChromeField().checked;
+}
+/** The websites as typed: one per line or separated by commas and spaces; the machine cleans them (bots.ts cleanSites). */
+function userChromeSitesInput() {
+    return userChromeSitesField().value.split(/[\s,;]+/).map((s) => s.trim()).filter(Boolean).slice(0, 50);
+}
 
 function groupForPage(inline) {
     const form = el.editorForm;
@@ -245,6 +260,10 @@ export function editorValues(v) {
     el.editorTalkFast.checked = v.talkFast !== false;
     el.editorWebsite.value = v.website || '';
     el.editorBrowserTools.value = v.browserTools || '';
+    userChromeField().checked = v.userChrome === true;
+    branchesField().checked = v.branches === true;
+    userChromeSitesField().value = (v.userChromeSites || []).join('\n');
+    syncUserChromeSites();
     editorVoices = { ...v.voices };
     fillCategoryOptions(el.editorCategory, v.category);
     canMessageValues(v);
@@ -336,7 +355,6 @@ function allowedToolValues(v) {
         l.append(cb, document.createTextNode(` ${tool.endsWith('__*') ? t('editor.allowedServer', { server: tool.split('__')[1] }) : tool.replace(/^mcp__/, '').replace(/__/g, ' › ')}`));
         el.editorAllowedTools.appendChild(l);
     }
-    el.editorAllowedTools.appendChild(node('p', 'hint about', t('editor.allowedToolsHint')));
     el.editorAllowedTools.hidden = list.length === 0;
 }
 
@@ -762,7 +780,7 @@ function saveBot(folder, to) {
             id: b ? b.id : '',
             name: el.editorName.value.trim(), area: el.editorArea.value.trim(), role: el.editorRole.value.trim(), folder,
             model, tone: el.editorTone.value.trim(), avatar: state.editorAvatar, approval: el.editorApproval.value, machine: el.editorMachine.value,
-            voice: el.editorVoice.value, voices: { ...editorVoices }, talkFast: el.editorTalkFast.checked, website: el.editorWebsite.value.trim(), browserTools: el.editorBrowserTools.value, category: el.editorCategory.value, canMessage: canMessageInput(), allowedTools: allowedToolsInput(), contact: contactInput(),
+            voice: el.editorVoice.value, voices: { ...editorVoices }, talkFast: el.editorTalkFast.checked, website: el.editorWebsite.value.trim(), browserTools: el.editorBrowserTools.value, userChrome: userChromeField().checked, userChromeSites: userChromeSitesInput(), branches: branchesField().checked, category: el.editorCategory.value, canMessage: canMessageInput(), allowedTools: allowedToolsInput(), contact: contactInput(),
         },
     }, to);
     if (!b) saveRepoBots(model, to);
@@ -1414,6 +1432,7 @@ export function openInfo(chatId) {
     // another bot's page: a search of last time does not stay, the preview of what it gets folds
     if (state.infoBot !== botId) {
         infoFind?.close();
+        resetClampLists(el.info);
         const prompt = /** @type {HTMLDetailsElement | null} */ (document.getElementById('info-prompt'));
         if (prompt) prompt.open = false;
     }
@@ -1668,7 +1687,7 @@ export function fillInfo(info) {
     }
     el.infoFacts.append(node('dt', '', t('info.session')), node('dd', '', info.sessionId ? info.sessionId.slice(0, 8) + '…' : t('info.noSessionYet')));
     el.infoFacts.append(node('dt', '', t('info.messages')), node('dd', '', String(info.messages)));
-    if (info.usage) el.infoFacts.append(node('dt', '', t('usage.thisMonth')), node('dd', '', usageText(info.usage)));
+    if (info.usage) el.infoFacts.append(node('dt', '', t('usage.thisMonth')), node('dd', '', usageText(info.usage, onPlan(state.infoBot || ''))));
     // the hint only for admins, like the usage in the settings; from this machine's month
     const b = bot(state.infoBot);
     const hint = b && info.usage && (!state.account || state.account.admin) ? botHintBlock(b, info.usage) : null;
@@ -1838,7 +1857,7 @@ export function cronText(cron) {
 }
 
 /** Date and time of a run or the next one: today only the time, otherwise with weekday and date. */
-function runTime(iso) {
+export function runTime(iso) {
     const d = new Date(iso);
     if (d.toDateString() === new Date().toDateString()) return d.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
     return d.toLocaleString(locale(), { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
@@ -1964,8 +1983,9 @@ function runCost(x, botId) {
     if (x.model) parts.push(modelDisplay(x.model, modelsOfChat(botId)));
     const u = x.usage || {};
     if (u.inputTokens || u.outputTokens) parts.push(tokensText(u));
-    if (u.costUsd) parts.push(t(x.subscription ? 'result.costSubscription' : 'result.cost', { cost: u.costUsd.toFixed(2) }));
-    return parts.length > 1 || u.costUsd ? parts.join(' · ') : '';
+    if (typeof x.quotaPct === 'number') parts.push(t('result.quota', { pct: pctText(x.quotaPct), engine: x.plan === 'codex' ? 'Codex' : 'Claude' }));
+    else if (u.costUsd && !x.subscription) parts.push(t('result.cost', { cost: u.costUsd.toFixed(2) }));
+    return parts.length > 1 ? parts.join(' · ') : '';
 }
 
 /** "Edit in chat": the composer of the bot's chat gets the start of the request, the bot changes it (set_routine). */
@@ -2007,6 +2027,7 @@ export function openRoutineEditor(r, hook = false, template = null) {
     // a new routine runs empty (decided by the user, 2026-12-10); one from before the field keeps the main chat
     el.rFresh.checked = r ? !!r.fresh : template?.fresh ?? true;
     el.rCheck.value = (r && r.check) || template?.check || '';
+    el.rNotify.checked = !!r?.notifySkipped;
     el.rTrigger.value = r && r.trigger ? `${r.trigger.engine}-${r.trigger.event}` : '';
     el.rHook.checked = r ? !!r.hook : hook;
     el.rHookPayload.checked = !!(r && r.hook && r.hook.payload);
@@ -2054,6 +2075,8 @@ export function routineFields() {
     const builtIn = el.rCheck.value.trim() === USAGE_WEEK_CHECK;
     const checkHint = el.rCheck.parentElement?.querySelector('small');
     if (checkHint) checkHint.textContent = t(builtIn ? 'routine.checkUsageWeek' : 'routine.checkHint');
+    // the note only matters with a check
+    el.rNotifyField.hidden = !el.rCheck.value.trim();
     el.rTimeField.hidden = kind === 'hourly' || kind === 'cron' || kind === 'none';
     el.rDayField.hidden = kind !== 'weekly';
     el.rCronField.hidden = kind !== 'cron';
@@ -2074,7 +2097,7 @@ export function routineFromForm(renew = false) {
     const payload = el.rHookPayload.checked;
     return {
         id: state.routineEdit ? state.routineEdit.id : '', botId: routineBot, name: el.rName.value.trim(), cron, prompt: el.rPrompt.value.trim(),
-        enabled: el.rEnabled.checked, wake: el.rWake.checked, fresh: el.rFresh.checked, model: el.rModel.value, check: el.rCheck.value.trim(),
+        enabled: el.rEnabled.checked, wake: el.rWake.checked, fresh: el.rFresh.checked, model: el.rModel.value, check: el.rCheck.value.trim(), notifySkipped: el.rNotify.checked,
         hook: el.rHook.checked ? { payload, signed: payload && el.rHookSigned.checked, ...(renew ? { renew: true } : {}) } : null,
         trigger: el.rTrigger.value ? { engine: el.rTrigger.value.split('-')[0], event: el.rTrigger.value.split('-')[1] } : null,
     };

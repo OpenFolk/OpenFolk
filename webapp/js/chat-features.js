@@ -1,6 +1,6 @@
 /* OpenFolk web app: @ mentions, / commands, history rendering, unread, pinned messages, replies (quote). */
-import { tokensText } from './usage.js';
-import { i18n, readSetting, t, writeSetting } from './i18n.js';
+import { openBaseLoad, pctText, tokensText } from './usage.js';
+import { i18n, locale, readSetting, t, writeSetting } from './i18n.js';
 import { SEEN_KEY, SUPPORT_MAIL, el, mdCached, node, state, storage, closest, toast } from './core.js';
 import { codeBlocks } from './code-blocks.js';
 import { fileLinks } from './file-links.js';
@@ -12,7 +12,7 @@ import { openChat } from './chat.js';
 import { allChats, isBlocked } from './connection.js';
 import { attachmentBar, composerButtons, displayTime, getLive, isQueued, liveWrap, renderApprovals, renderLiveText, renderQueue, renderTools, speaker, textHeight, titleFrom, toolRow } from './queue.js';
 import { renderVoicePending, voicePlayer } from './voice.js';
-import { ICONS, menuButton, secondOpinionModels } from './menus.js';
+import { ICONS, engineOfModel, menuButton, secondOpinionModels } from './menus.js';
 import { isReading, readAloud, speakButton } from './read-aloud.js';
 import { markAccent } from './bot-accent.js';
 import { alertDialog, confirmDialog } from './dialogs.js';
@@ -287,7 +287,19 @@ export function renderEntry(p, e) {
         return;
     }
     if (e.role === 'event') {
-        const ev = node('div', 'event' + (e.person || e.from ? ' handover' : ''), e.text);
+        const ev = node('div', 'event' + (e.person || e.from ? ' handover' : ''), typeof e.baseLoad === 'number'
+            ? t('chat.baseLoad', { tokens: e.baseLoad.toLocaleString(locale()) }) : e.text);
+        // a new session began: what it loaded, and the way to the bot's base load (wish of the user, 2026-12-11);
+        // the usage is for admins only
+        const lb = typeof e.baseLoad === 'number' && chatId && (!state.account || state.account.admin) ? bot(chatId) : null;
+        if (lb) {
+            ev.classList.add('event-base-load');
+            ev.title = t('chat.baseLoadTip');
+            const go = node('button', 'handover-link event-base-load-open', t('chat.baseLoadOpen'));
+            go.type = 'button';
+            go.addEventListener('click', () => openBaseLoad(lb.id));
+            ev.appendChild(go);
+        }
         // A bot handed the chat over to a person: the way to the chat with them
         if (e.person) {
             const go = node('button', 'handover-link', t('people.continueWith', { name: person('p:' + e.person).name }));
@@ -460,7 +472,10 @@ function resultCard(r, attachments) {
         card.appendChild(list);
     }
     const facts = [];
-    if (typeof r.costUsd === 'number' && r.costUsd > 0) facts.push(t(r.subscription ? 'result.costSubscription' : 'result.cost', { cost: r.costUsd.toFixed(2) }));
+    // on a plan its share of the weekly quota, never dollars (wish of the user, 2026-12-11); older cards on the
+    // subscription keep their tokens only
+    if (typeof r.quotaPct === 'number') facts.push(t('result.quota', { pct: pctText(r.quotaPct), engine: r.plan === 'codex' ? 'Codex' : 'Claude' }));
+    else if (typeof r.costUsd === 'number' && r.costUsd > 0 && !r.subscription) facts.push(t('result.cost', { cost: r.costUsd.toFixed(2) }));
     if (r.usage && (r.usage.inputTokens || r.usage.outputTokens)) facts.push(tokensText(r.usage));
     if (r.durationMs) facts.push(duration(r.durationMs));
     if (facts.length) card.appendChild(node('div', 'result-facts', facts.join(' · ')));
@@ -552,7 +567,8 @@ function sendSeen() {
 
 export function markSeen(chatId) {
     if (!chatId) return;
-    rememberSeen(chatId, { until: new Date().toISOString(), updatedAt: new Date().toISOString() });
+    // reading a chat leaves its flag (flagged) as it is
+    rememberSeen(chatId, { until: new Date().toISOString(), updatedAt: new Date().toISOString(), ...(isFlagged(chatId) ? { flagged: true } : {}) });
     // seen means its notifications are read too
     readChatNotices(chatId);
 }
@@ -614,8 +630,25 @@ export function toggleUnread(chatId) {
     if (isUnread(chatId)) markSeen(chatId);
     else {
         const e = seen[chatId];
-        rememberSeen(chatId, { until: e && e.until, unread: true, updatedAt: new Date().toISOString() });
+        rememberSeen(chatId, { until: e && e.until, unread: true, updatedAt: new Date().toISOString(), ...(isFlagged(chatId) ? { flagged: true } : {}) });
     }
+    listTap.active = false;
+    renderChatList();
+}
+
+/**
+ * A chat flagged by hand, as in a mail program (wish of the user, 2026-12-12): it keeps the flag until the user takes
+ * it away, reading does not; it travels with the read state to every device.
+ */
+export function isFlagged(chatId) {
+    const e = seen[chatId];
+    return !!(e && typeof e === 'object' && e.flagged);
+}
+
+export function toggleFlag(chatId) {
+    const e = seen[chatId] && typeof seen[chatId] === 'object' ? seen[chatId] : {};
+    const { flagged, ...rest } = e;
+    rememberSeen(chatId, { ...rest, ...(flagged ? {} : { flagged: true }), updatedAt: new Date().toISOString() });
     listTap.active = false;
     renderChatList();
 }
@@ -1041,6 +1074,27 @@ export function reportFailed(message) {
     return true;
 }
 
+/** Asks the bot's machine what rewinding the files to before this message would change (dryRun) or rewinds them. */
+function askRewind(chatId, entryId, real) {
+    send({ type: 'rewind_files', chatId, entryId, dryRun: !real }, responsibleMachine(bot(botIdOf(chatId))) || undefined);
+}
+
+/** The machine's answer to rewind_files: the preview asks first, the real run reports. */
+export async function receiveRewindResult(f) {
+    const r = f.result || {};
+    if (!f.dryRun) {
+        if (r.canRewind) toast(t('rewind.done', { n: (r.files || []).length }));
+        else alertDialog(r.error || t('rewind.failed'));
+        return;
+    }
+    if (!r.canRewind) return alertDialog(r.error || t('rewind.nothing'));
+    const files = r.files || [];
+    if (!files.length) return alertDialog(t('rewind.noChanges'));
+    const shown = files.slice(0, 8).map((x) => `• ${x}`).join('\n') + (files.length > 8 ? `\n${t('rewind.more', { n: files.length - 8 })}` : '');
+    const ok = await confirmDialog(`${t('rewind.ask', { n: files.length, plus: r.insertions || 0, minus: r.deletions || 0 })}\n\n${shown}\n\n${t('rewind.hint')}`, { ok: t('rewind.ok') });
+    if (ok) askRewind(f.chatId, f.entryId, true);
+}
+
 /** @param {Pane} p */
 function openMessageMenu(p, bubble, x, y) {
     const chatId = p.chatId;
@@ -1078,6 +1132,10 @@ function openMessageMenu(p, bubble, x, y) {
     if (e.role === 'assistant' && e.text && !isGroup(chatId) && !isPerson(chatId) && !reviewed) item('opinion', t('message.secondOpinion'), () => openSecondOpinion(chatId, e));
     // What others wrote: a bot's answer, a person's message; not the user's own
     if (e.role === 'assistant' || from.startsWith('person:')) item('flag', t('message.report'), () => openReport(chatId, e, from));
+    // The user's own message in a Claude bot's chat: the files its edit tools changed since, back (rewind_files)
+    if (e.id && e.role === 'user' && from === 'me' && !isGroup(chatId) && !isPerson(chatId) && engineOfModel(modelOf(chatId)) === 'claude') {
+        item('rewind', t('rewind.menu'), () => askRewind(chatId, e.id, false));
+    }
     m.hidden = false;
     fx.openSince = Date.now();
     // at the finger or mouse pointer, but inside the window

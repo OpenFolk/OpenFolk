@@ -53,7 +53,10 @@ read, before any code. `README.md` is for people who run OpenFolk.
 - **Secrets stay out of the chat.** `.env`, keys and `local/data/` are never read into a conversation or handed
   out by a tool. `.env.sample` (backend) and `relay/.env.sample` (relay) show the variables and may be read. The
   vault's values (`local/src/vault.ts`) reach a bot only as environment variables and are blacked out of everything
-  that goes to the history or the app; never log them, never put them into a frame to a browser. The `.env` of a bot's
+  that goes to the history or the app; never log them, never put them into a frame to a browser. The one exception is
+  "Sign in with the vault" (`local/src/user-chrome.ts fillLogin`, the bots' `vault_login`): the backend itself types an
+  entry's user name and password into the sign-in form of a page with exactly the entry's origin, over the local
+  debugging connection; the values still never reach a frame, the extension, the relay or a bot. The `.env` of a bot's
   folder is that folder's vault (`local/src/vault-folder.ts`): the same rules hold for its secret values.
 - **The relay is deployed from `main`.** A push to `main` can reach the production relay. Do not push broken
   protocol changes; run the tests first.
@@ -68,8 +71,9 @@ change done, walk this list and say which entries applied:
 
 - **Clients.** Browser (served by its relay), desktop (brings the web app along under `openfolk://app`, runs the
   backend itself "on this computer" or talks to a relay elsewhere) and mobile (brings the web app along, needs the
-  relay address, has native push and a Keychain). The apps can hold several relays. Anything platform-specific
-  belongs in `webapp/js/platform.js`.
+  relay address, has native push and a Keychain) and the browser extension (`extension/`, brings the web app along
+  in Chrome's side panel, `platformKind === 'extension'`, no push). The apps can hold several relays. Anything
+  platform-specific belongs in `webapp/js/platform.js`.
 - **Setups.** The relay inside the backend (no `RELAY_URL`, also the desktop app), a relay of one's own (claimed or
   with tokens), relay and backend in containers. Does your change need a value the user has to set, and does each
   setup get it?
@@ -113,6 +117,9 @@ change done, walk this list and say which entries applied:
 - `tests/browser/`: Playwright tests of the real web app with a scripted relay and backend (`harness.mjs`). The
   runner also checks every frame the web app sends against `local/src/frames.ts`.
 - `mobile/`: Capacitor project, `mobile/plugin/`: OpenFolk's own native code (Keychain, Keystore, badge).
+- `extension/`: the browser extension (`extension/README.md`); `extension/scripts/build.mjs` copies the web app into
+  `extension/app/`. Its parts of the web app are `webapp/js/extension.js`; driving the user's own Chrome and "Sign in
+  with the vault" live in the backend, `local/src/user-chrome.ts`.
 
 ## Verifying
 

@@ -98,7 +98,7 @@ export function relayOrderBlock(onChange) {
         if (shop) {
             const lang = i18n.language === 'de' ? 'de' : 'en';
             const legal = node('p', 'hint');
-            ['terms', 'withdrawal', 'privacy'].forEach((doc, i) => {
+            ['terms', 'privacy'].forEach((doc, i) => {
                 if (i) legal.append(' · ');
                 legal.append(outLink(t(`relayOrder.${doc}`), `${shop}/${doc}?lang=${lang}`));
             });

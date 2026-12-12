@@ -1,50 +1,12 @@
-// The search fields of the chat menu's panels (wish of the user, 2026-12-07). On a phone a field stays folded away
-// until the panel is pulled down at its top, as the chat list's search does (list.js setupSearchBox); scrolling down
-// with an empty field folds it again, and every opening of the panel starts folded. With a mouse it is always there
-// (CSS, hover). Panels whose list has no search of its own (Changes) filter their rows here.
+// The search fields of the chat menu's panels (wish of the user, 2026-12-07). Always shown at the top of the panel,
+// on the phone too (wish of the user, 2026-12-12: no more folding away until pulled down). Panels whose list has no
+// search of its own (Changes) filter their rows here.
 
 import { el } from './core.js';
 
-const PULL_OPEN_PX = 50;
-
-/** Whether every scrolling box between the touch and the panel is at its top: only then a pull opens the search. */
-function atTop(target, panel) {
-    for (let e = target instanceof Element ? target : null; e && e !== panel.parentElement; e = e.parentElement) {
-        if (e.scrollHeight > e.clientHeight + 1 && e.scrollTop > 0) return false;
-    }
-    return true;
-}
-
-/**
- * The field `box` (with its input) in the panel `overlay` (an .overlay.side): folded until pulled down at the top.
- * @param {HTMLElement} overlay @param {HTMLElement} box @param {HTMLInputElement} input
- */
-export function pullToSearch(overlay, box, input) {
-    const panel = /** @type {HTMLElement} */ (overlay.querySelector('.dialog.panel'));
-    box.classList.add('side-search', 'closed');
-    const fold = () => { if (!input.value && document.activeElement !== input) box.classList.add('closed'); };
-    let start = null;
-    panel.addEventListener('touchstart', (ev) => {
-        start = box.classList.contains('closed') && ev.touches.length === 1 && atTop(ev.target, panel)
-            ? { x: ev.touches[0].clientX, y: ev.touches[0].clientY } : null;
-    }, { passive: true });
-    panel.addEventListener('touchmove', (ev) => {
-        if (!start) return;
-        const dy = ev.touches[0].clientY - start.y;
-        const dx = Math.abs(ev.touches[0].clientX - start.x);
-        if (dy > PULL_OPEN_PX && dy > dx * 1.5) {
-            box.classList.remove('closed');
-            start = null;
-        }
-    }, { passive: true });
-    // scroll does not bubble: caught on the way down to whichever box scrolls
-    panel.addEventListener('scroll', (ev) => {
-        const s = /** @type {HTMLElement} */ (ev.target);
-        if (s.scrollTop > 60) fold();
-    }, true);
-    input.addEventListener('blur', () => { if (!atTop(input, panel) || !input.value) setTimeout(fold, 0); });
-    // every opening starts folded, unless something is searched
-    new MutationObserver(() => { if (!overlay.hidden) fold(); }).observe(overlay, { attributes: true, attributeFilter: ['hidden'] });
+/** Marks the field `box` as a panel's search (field-saved.js leaves it out). @param {HTMLElement} box */
+function markSearch(box) {
+    box.classList.add('side-search');
 }
 
 /** Every word of the field in the text. */
@@ -78,12 +40,12 @@ function filterChanges(list, input) {
 }
 
 export function setupSideSearch() {
-    pullToSearch(el.chats, /** @type {HTMLElement} */ (el.chatsSearch.closest('.field-x')), el.chatsSearch);
-    pullToSearch(el.files, /** @type {HTMLElement} */ (el.filesSearch.closest('.field-x')), el.filesSearch);
+    markSearch(/** @type {HTMLElement} */ (el.chatsSearch.closest('.field-x')));
+    markSearch(/** @type {HTMLElement} */ (el.filesSearch.closest('.field-x')));
     const changes = /** @type {HTMLInputElement | null} */ (document.getElementById('changes-search'));
     const list = document.getElementById('changes-list');
     if (changes && list) {
-        pullToSearch(el.changes, /** @type {HTMLElement} */ (changes.closest('.field-x')), changes);
+        markSearch(/** @type {HTMLElement} */ (changes.closest('.field-x')));
         changes.addEventListener('input', () => filterChanges(list, changes));
         new MutationObserver(() => { if (changes.value) filterChanges(list, changes); }).observe(list, { childList: true, subtree: true });
     }

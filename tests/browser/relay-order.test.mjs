@@ -24,12 +24,12 @@ export default async function ({ start, check }) {
     check('offered: the booking with price and what the relay sees', await p.isVisible(`${BOX} .relay-order`)
         && (await p.textContent(`${BOX} .relay-order`)).includes('€9') && (await p.textContent(`${BOX} .relay-order`)).includes('cannot read your chats'));
     const offer = await p.textContent(`${BOX} .relay-order`);
-    check('offered: provider, VAT, EU and age before the order', ['incl. VAT', 'Flowdesk GmbH', 'EU only', '18 or older'].every((x) => offer.includes(x)), offer);
+    check('offered: provider, net price, businesses only, no withdrawal before the order', ['plus VAT', 'Flowdesk GmbH', 'businesses only', 'no right of withdrawal'].every((x) => offer.includes(x)), offer);
     check('offered without the shop address: no legal links', (await p.$$(`${BOX} .relay-order a[target="_blank"]`)).length === 0);
     await h.push({ ...base, relay: 'embedded', relayShop: true, relayShopUrl: 'https://relay.openfolk.app' });
     await h.wait(200);
     const legal = await p.evaluate((sel) => [...document.querySelectorAll(`${sel} .relay-order a`)].map((a) => `${a.textContent}=${a.getAttribute('href')}|${a.getAttribute('target')}`), BOX);
-    check('offered: terms, cancellation policy and privacy from the shop, in a new window', legal.join(',') === 'Terms=https://relay.openfolk.app/terms?lang=en|_blank,Cancellation policy=https://relay.openfolk.app/withdrawal?lang=en|_blank,Privacy=https://relay.openfolk.app/privacy?lang=en|_blank', legal);
+    check('offered: terms and privacy from the shop, in a new window', legal.join(',') === 'Terms=https://relay.openfolk.app/terms?lang=en|_blank,Privacy=https://relay.openfolk.app/privacy?lang=en|_blank', legal);
     await h.push({ ...base, relay: 'embedded', relayShop: true, relayShopUrl: 'http://evil.example' });
     await h.wait(200);
     check('a shop address that is no https: no links', (await p.$$(`${BOX} .relay-order a`)).length === 0);

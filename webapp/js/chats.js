@@ -12,7 +12,7 @@ import { isUnread } from './chat-features.js';
 import { archivedOf } from './connection.js';
 import { openChat, orderedChats, startConversation } from './chat.js';
 import { ICONS, archiveConversation, deleteConversation } from './menus.js';
-import { machineSessionRows, previewToggle, rowActions, takeOverButton } from './vscode.js';
+import { fitPreview, machineSessionRows, previewToggle, resumeButton, takeOverButton } from './vscode.js';
 
 /** Whether the panel shows this bot's chats. @param {string | null | undefined} chatId */
 export const chatsOpenFor = (chatId) => {
@@ -57,7 +57,10 @@ export function previewCame(chatId) {
     if (!previews.has(chatId)) return;
     previews.delete(chatId);
     const box = /** @type {HTMLElement | null} */ (el.chatsList.querySelector(`.chats-open[data-chat="${CSS.escape(chatId)}"]`)?.parentElement?.nextElementSibling ?? null);
-    if (box?.classList.contains('chats-preview')) box.textContent = state.last[chatId] || t('list.noMessageYet');
+    const text = box?.classList.contains('chats-unfold') ? box.querySelector('.chats-preview') : null;
+    if (!box || !text) return;
+    text.textContent = state.last[chatId] || t('list.noMessageYet');
+    fitPreview(box);
 }
 
 /**
@@ -150,17 +153,21 @@ function renderChats() {
             k.dataset.chat = cid;
             k.append(node('span', 'chats-title', conversationTitle(cid)),
                 node('small', 'chats-date', new Date(conversation(cid).archived).toLocaleDateString(locale())));
-            // a closed chat can be deleted for good, after asking (wish of the user, 2026-11-30); with a mouse on hover
-            const del = node('button', 'round chats-close chats-delete');
-            del.type = 'button';
-            del.title = del.ariaLabel = t('menu.deletePermanently');
-            del.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS.delete}</svg>`;
-            del.addEventListener('click', () => void deleteConversation(cid));
+            // a closed chat can be deleted for good, after asking (wish of the user, 2026-11-30); only once unfolded, as a
+            // button with its label at the bottom, never in the row itself (wish of the user, 2026-12-12)
+            const bin = () => {
+                const del = node('button', 'btn small chats-delete');
+                del.type = 'button';
+                del.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS.delete}</svg>`;
+                del.appendChild(node('span', '', t('menu.deletePermanently')));
+                del.addEventListener('click', (ev) => { ev.stopPropagation(); void deleteConversation(cid); });
+                return del;
+            };
             const r = node('div', 'chats-row');
             // a tap unfolds the last message below the row (asked of the machine the first time); "Take over" opens the
             // chat again to go on with it (wish of the user, 2026-12-03)
-            previewToggle(r, k, cid, () => state.last[cid] || '', () => askPreview(cid));
-            r.append(k, rowActions(takeOverButton(() => archiveConversation(cid, false)), del));
+            previewToggle(r, k, cid, () => state.last[cid] || '', () => askPreview(cid), () => [resumeButton(() => archiveConversation(cid, false)), bin()]);
+            r.append(k, takeOverButton(() => archiveConversation(cid, false)));
             list.append(r);
         }
         parts.push(list);
@@ -193,6 +200,80 @@ function renderChats() {
 el.chatsList.addEventListener('click', (ev) => {
     if (/** @type {HTMLElement} */ (ev.target).closest('.chats-take') && !el.app.classList.contains('chats-docked')) closeChats();
 });
+
+// ---------------------------------------------------------------- Quick pick under "+"
+// With a mouse, hovering the "+" above a bot's chat shows its last closed chats below it, one click brings one back;
+// a click on "+" itself still starts a new chat at once (wish of the user, 2026-12-11). Shown only when there are
+// closed chats; the tabs are drawn anew often, so the menu lives in the body and listens by delegation.
+const REOPEN_MAX = 8;
+const reopenMenu = node('div', 'menu reopen-menu');
+reopenMenu.hidden = true;
+reopenMenu.setAttribute('role', 'menu');
+document.body.appendChild(reopenMenu);
+let reopenTimer = 0;
+let reopenBot = '';
+
+function hideReopen() {
+    clearTimeout(reopenTimer);
+    reopenMenu.hidden = true;
+    reopenBot = '';
+}
+
+function laterHideReopen() {
+    clearTimeout(reopenTimer);
+    reopenTimer = window.setTimeout(hideReopen, 250);
+}
+
+/** @param {HTMLElement} plus the "+" tab */
+function showReopen(plus) {
+    clearTimeout(reopenTimer);
+    const b = bot(plus.dataset.new || '');
+    if (!b || plus.hasAttribute('disabled')) return;
+    const closed = archivedOf(b);
+    if (!closed.length) { hideReopen(); return; }
+    if (reopenBot !== b.id || reopenMenu.hidden) {
+        reopenBot = b.id;
+        const items = closed.slice(0, REOPEN_MAX).map((cid) => {
+            const k = node('button', 'reopen-item');
+            k.type = 'button';
+            k.setAttribute('role', 'menuitem');
+            k.append(node('span', 'reopen-title', conversationTitle(cid)),
+                node('small', 'reopen-date', new Date(conversation(cid).archived).toLocaleDateString(locale())));
+            k.title = t('conversation.reopen');
+            k.addEventListener('click', () => { hideReopen(); archiveConversation(cid, false); });
+            return k;
+        });
+        const all = node('button', 'reopen-all', t('chats.all'));
+        all.type = 'button';
+        all.addEventListener('click', () => { hideReopen(); openChats(b.id); });
+        reopenMenu.replaceChildren(node('div', 'reopen-head', t('chats.closed')), ...items, node('div', 'menu-sep'), all);
+    }
+    reopenMenu.hidden = false;
+    const r = plus.getBoundingClientRect();
+    const m = reopenMenu.getBoundingClientRect();
+    reopenMenu.style.left = Math.max(8, Math.min(r.left, window.innerWidth - m.width - 8)) + 'px';
+    reopenMenu.style.top = Math.min(r.bottom + 4, window.innerHeight - m.height - 8) + 'px';
+}
+
+const FINE_POINTER = window.matchMedia('(pointer: fine)');
+el.panes.addEventListener('mouseover', (ev) => {
+    if (!FINE_POINTER.matches) return;
+    const plus = /** @type {HTMLElement | null} */ (/** @type {HTMLElement} */ (ev.target).closest?.('.conv-new'));
+    if (plus) showReopen(plus);
+});
+el.panes.addEventListener('mouseout', (ev) => {
+    if (reopenMenu.hidden) return;
+    const from = /** @type {HTMLElement} */ (ev.target).closest?.('.conv-new');
+    const to = /** @type {HTMLElement | null} */ (ev.relatedTarget);
+    if (from && !to?.closest?.('.conv-new') && !reopenMenu.contains(to)) laterHideReopen();
+});
+// a click on "+" starts the new chat (start.js); the quick pick gives way
+el.panes.addEventListener('click', (ev) => { if (/** @type {HTMLElement} */ (ev.target).closest?.('.conv-new')) hideReopen(); });
+reopenMenu.addEventListener('mouseenter', () => clearTimeout(reopenTimer));
+reopenMenu.addEventListener('mouseleave', laterHideReopen);
+window.addEventListener('scroll', hideReopen, true);
+window.addEventListener('resize', hideReopen);
+document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && !reopenMenu.hidden) hideReopen(); });
 
 // typing filters at once; Enter opens the first chat found
 el.chatsSearch.addEventListener('input', () => renderChats());

@@ -39,7 +39,7 @@ export default async function ({ start, check }) {
     const amber = await gauge();
     check('amber from 40 %, not the accent', amber?.level === 'warning' && amber.color === 'rgb(202, 138, 4)', amber);
     check('the exact figures in the tooltip', amber?.title === '588,000 of 1,000,000 tokens (59%)', amber?.title);
-    check('no mark in the list below 80 %', (await mark()) === 0);
+    check('no mark in the list below 60 %', (await mark()) === 0);
     // a tap on the ring: its menu above the box with the figures (the bot's page no longer has them)
     await p.click('.pane:not([hidden]) [data-el=context-ring]');
     await h.wait(100);
@@ -47,6 +47,18 @@ export default async function ({ start, check }) {
     check('the ring\'s menu: the figures with the window', menu === 'Context: 588,000 of 1,000,000 tokens (59%)', menu);
     await p.click('.pane:not([hidden]) [data-el=context-ring]');
     await h.wait(100);
+
+    // from 60 % the list shows the share in amber, no ring around the avatar (#91)
+    await h.push({ type: 'context', botId: 'pdf', tokens: 140000, max: 200000 });
+    await h.wait(100);
+    const amberMark = await p.evaluate(() => {
+        const m = document.querySelector('#chat-list .context-full');
+        return m && { text: m.textContent, warning: m.classList.contains('warning'), title: m.title };
+    });
+    check('an amber figure in the list from 60 %', amberMark?.text === '70%' && amberMark.warning && amberMark.title === 'Context filling up: 140,000 of 200,000 tokens (70%)', amberMark);
+    await h.push({ type: 'context', botId: 'pdf', tokens: 150000, max: 200000 });
+    await h.wait(100);
+    check('the figure follows the share', (await p.locator('#chat-list .context-full').textContent()) === '75%');
 
     await h.push({ type: 'context', botId: 'pdf', tokens: 170000, max: 200000 });
     await h.wait(100);

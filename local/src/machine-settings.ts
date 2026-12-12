@@ -60,6 +60,7 @@ export function cleanMachineSettings(s: Partial<Record<keyof MachineSettings, un
         voiceModel: oneOf(VOICE_MODELS, s.voiceModel) ? s.voiceModel : d.voiceModel,
         voiceDevice: oneOf(VOICE_DEVICES, s.voiceDevice) ? s.voiceDevice : d.voiceDevice,
         voicePreload: bool('voicePreload'),
+        voiceElsewhere: bool('voiceElsewhere'),
         gitPushUser: typeof s.gitPushUser === 'string' ? s.gitPushUser.trim() : d.gitPushUser,
         gitPushHost: typeof s.gitPushHost === 'string' && /^[a-z0-9.:-]*$/i.test(gitHostOf(s.gitPushHost)) ? gitHostOf(s.gitPushHost) : d.gitPushHost,
         claudeAiConnectors: bool('claudeAiConnectors'),

@@ -36,6 +36,9 @@ export interface UsageAt {
     tools?: number;
     /** Tool calls per MCP server. */
     servers?: Record<string, number>;
+    /** On a plan: its engine and the turn's share of the weekly quota (plan-share.ts). */
+    plan?: 'claude' | 'codex';
+    quotaPct?: number;
 }
 
 /** Tool calls per MCP server from the tools' names (`mcp__<server>__<tool>`, Claude and Codex alike). */
@@ -109,6 +112,7 @@ export function recordUsage(botId: string, u: TurnUsage | undefined, now: Date =
         const turn: UsageTop = {
             ts: now.toISOString(), chatId: at.chatId, source: at.source, usage: u, tools: at.tools ?? 0,
             ...(at.entryId ? { entryId: at.entryId } : {}), ...(at.model ? { model: at.model } : {}),
+            ...(at.plan ? { plan: at.plan } : {}), ...(at.quotaPct !== undefined ? { quotaPct: at.quotaPct } : {}),
         };
         // with the month's turns this tells "used no browser tool" (the app's hint)
         const calls = { ...b.servers };

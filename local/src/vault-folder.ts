@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import dotenv from 'dotenv';
 import { loadBots } from './bots.ts';
+import { BACKEND_SECRETS, isBackendEnvFile } from './config.ts';
 import { currentAccount, readJson, writeJson } from './store.ts';
 import { nameProblem } from './vault.ts';
 import { VAULT_VALUE_MAX, VAULT_VALUE_MIN } from '../../shared/protocol.ts';
@@ -77,10 +78,15 @@ export function readFolderVars(folder: string): { exists: boolean; vars: FolderV
     return { exists: true, vars: hit.vars.map((v) => ({ ...v, secret: chosen[v.name] ?? secretByName(v.name) })) };
 }
 
-/** The environment a bot in this folder gets from its .env: every variable but the reserved ones. */
+/**
+ * The environment a bot in this folder gets from its .env: every variable but the reserved ones, and when the .env is
+ * the backend's own (a bot in the OpenFolk checkout) not its secrets either.
+ */
 export function folderEnv(folder: string): Record<string, string> {
     if (!folder) return {};
-    return Object.fromEntries(readFolderVars(folder).vars.filter((v) => !v.reserved).map((v) => [v.name, v.value]));
+    const backend = isBackendEnvFile(envFile(folder));
+    const skip = (name: string) => backend && (BACKEND_SECRETS as readonly string[]).includes(name);
+    return Object.fromEntries(readFolderVars(folder).vars.filter((v) => !v.reserved && !skip(v.name)).map((v) => [v.name, v.value]));
 }
 
 /**

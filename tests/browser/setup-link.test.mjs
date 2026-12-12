@@ -25,7 +25,7 @@ export default async function ({ start, check }) {
         await h.page.evaluate(() => openSettings());
         await h.wait(100);
         await h.page.click('#accounts-join');
-        await h.page.fill('#text-dialog input', link);
+        await h.page.fill('#accounts-link', link);
         await h.page.keyboard.press('Enter');
     };
     const paste = await start({});

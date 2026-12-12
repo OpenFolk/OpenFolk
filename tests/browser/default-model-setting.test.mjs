@@ -29,7 +29,12 @@ export default async function ({ start, check }) {
     await h.push({ type: 'setup_status', machine: 'desk', relay: 'embedded', container: false, engines: { claude: 'ready', codex: 'ready', cursor: 'missing', copilot: 'ready', antigravity: 'ready', opencode: 'ready' } });
     await h.push({ type: 'models', machine: 'desk', models: MODELS });
     await p.click('[data-tab=settings]');
-    const open = async (e) => { await p.click(`#settings-agents li[data-engine="${e}"] .settings-engine-change`); await h.wait(100); };
+    const open = async (e) => {
+        // a list of more than four rows shows three and "Show N more" (clamp-list.js)
+        if (await p.locator(`#settings-agents li.clamp-out[data-engine="${e}"]`).count()) await p.click('#settings-agents .list-more');
+        await p.click(`#settings-agents li[data-engine="${e}"] .settings-engine-change`);
+        await h.wait(100);
+    };
     const close = async () => { await p.click('#settings-dialog-actions [data-close]'); await h.wait(100); };
     const field = () => p.evaluate(() => {
         const s = /** @type {HTMLSelectElement|null} */ (document.querySelector('#settings-dialog:not([hidden]) .settings-default-model select'));

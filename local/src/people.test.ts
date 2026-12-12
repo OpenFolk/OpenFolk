@@ -170,6 +170,35 @@ check('a second hand-over right after is refused', r2.isError);
 const lonely = { bot: { ...support, contact: 'anna' }, currentTurn: { chatId: 'support' }, key: 'support' };
 check('a contact the account cannot reach is refused', inAccount('kunde', () => host.handOver({ ...lonely, currentTurn: { chatId: 'support~ab12' } }, 'x')).isError);
 
+// message_person: a bot of Marco's writes to Anna, after Marco approved the text on a card
+type ToolResult = { content: { text: string }[]; isError?: boolean };
+const mpHelper = inAccount('main', () => saveBot({ id: 'writer', name: 'Helper', role: '', folder: dir, model: 'default', tone: '', avatar: '', approval: 'never', machine: '' }));
+const mpMainHost = (managers.main as unknown as { toolHost: never }).toolHost;
+const mpTools = inAccount('main', () => botTools({ bot: mpHelper, currentTurn: { chatId: 'writer' }, key: 'writer' } as never, mpMainHost));
+const mpWriteTool = mpTools.find((x) => x.name === 'message_person');
+check('message_person is there where the account has someone to write to', !!mpWriteTool);
+const mpWrite = (args: Record<string, unknown>) => inAccount('main', () => mpWriteTool!.handler(args as never, undefined)) as Promise<ToolResult>;
+const mpCards: { tool: string; summary: string; detail: string }[] = [];
+let mpAnswer: 'allow' | 'deny' = 'deny';
+managers.main.approval = async (_s: unknown, _t: unknown, tool: string, input: { summary: string; detail: string }) => {
+    mpCards.push({ tool, ...input });
+    return mpAnswer === 'allow' ? { behavior: 'allow', updatedInput: input } : { behavior: 'deny', message: 'no' };
+};
+const mpListed = await mpWrite({});
+check('without a person: the people to write to', !mpListed.isError && mpListed.content[0].text.includes('Anna (anna)') && mpListed.content[0].text.includes('Kunde Müller'), mpListed.content[0].text);
+const mpBefore = history('anna', 'p:main').length;
+const mpRefused = await mpWrite({ person: 'Anna', text: 'Kurzer Stand: alles läuft.' });
+check('a card with the full text, whatever the bot\'s level; refused: nothing sent', mpRefused.isError === true && mpCards.length === 1 && mpCards[0].tool === 'openfolk_person_message'
+    && mpCards[0].detail === 'Kurzer Stand: alles läuft.' && history('anna', 'p:main').length === mpBefore, mpCards);
+mpAnswer = 'allow';
+const mpSent = await mpWrite({ person: 'anna', text: 'Kurzer Stand: alles läuft.' });
+const mpArrived = history('anna', 'p:main').at(-1);
+const mpMine = history('main', 'p:anna').at(-1);
+check('approved: in both halves with the same id, marked as the bot\'s', !mpSent.isError && mpArrived?.from === 'person:main' && mpArrived.text.includes('Helper') && mpArrived.text.includes('alles läuft')
+    && mpMine?.from === 'me' && mpMine.id === mpArrived.id, { mpArrived, mpMine });
+check('the bot\'s chat says it was sent', history('main', 'writer').at(-1)?.role === 'event' && history('main', 'writer').at(-1)?.person === 'anna');
+check('someone unknown is refused with the list', (await mpWrite({ person: 'Bernd', text: 'x' })).isError === true);
+
 // Chosen contacts ('listed'): only those named, and only if the other side does not limit itself either
 setPeople([
     { id: 'main', name: 'Marco', admin: true, reach: 'all' },

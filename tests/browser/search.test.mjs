@@ -22,14 +22,11 @@ export default async function ({ start, check }) {
     });
     const p = h.page;
     const fieldOpen = () => p.evaluate(() => document.getElementById('search-box').getBoundingClientRect().height > 20);
-    check('search box on the phone collapsed at first', !(await fieldOpen()));
-    const list = await p.evaluate(() => { const r = document.getElementById('chat-list').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + 40 }; });
-    await h.swipe(list.x, list.y, list.x + 5, list.y + 30, 5, 20);
+    // always shown, on the phone too (wish of the user, 2026-12-12: no folding away until pulled down)
+    check('search box shown on the phone from the start', await fieldOpen());
+    await p.evaluate(() => { const l = document.getElementById('chat-list'); l.scrollTop = 400; l.dispatchEvent(new Event('scroll')); });
     await h.wait(300);
-    check('a short pull (30 px) does not open it', !(await fieldOpen()));
-    await h.swipe(list.x, list.y, list.x + 5, list.y + 120, 8, 20);
-    await h.wait(300);
-    check('pulling the list down opens the search box', await fieldOpen());
+    check('… and after scrolling the list down', await fieldOpen());
     await p.fill('#search', 'd');
     await h.wait(400);
     check('one character: the agents found here, nothing asked of the backend yet', !h.sent.some((f) => f.type === 'search') && await p.evaluate(() => document.getElementById('chat-list').hidden && !!document.querySelector('#search-results li[data-chat="cloud"]')));

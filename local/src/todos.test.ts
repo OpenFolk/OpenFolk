@@ -15,7 +15,7 @@ const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-todos-folder-'));
 process.env.ALLOWED_ROOTS = folder;
 const bots = await import('./bots.ts');
 const { readHistory } = await import('./history.ts');
-const { allTodos, insertTodo, loadTodos, migrateTodos, plain, TODOS_PER_BOT } = await import('./todos.ts');
+const { allTodos, insertTodo, loadTodos, migrateTodos, plain } = await import('./todos.ts');
 const { parseTasks, readTasks } = await import('./tasks-file.ts');
 const { accountPath, writeJson } = await import('./store.ts');
 const { setLanguageSource } = await import('./i18n.ts');
@@ -102,9 +102,9 @@ check('German: "Aufgaben", block "Offen", marker "@du"', de.startsWith('# Aufgab
 check('either marker is read', parseTasks('## A\n- [ ] @du **x**\n- [ ] @you **y**\n').blocks[0].tasks.every((x) => x.you));
 setLanguageSource(() => 'en');
 
-// limits
-for (let i = 0; i < TODOS_PER_BOT; i++) await ask({ title: `T${i}`, steps: '' });
-check('at most this many open points per bot', (await ask({ title: 'one more', steps: '' })).error);
+// no limits: more than the old ten per bot go in (the old 50 per account are gone too)
+for (let i = 0; i < 11; i++) await ask({ title: `T${i}`, steps: '' });
+check('no limit of open points', !(await ask({ title: 'one more', steps: '' })).error);
 
 // no sync of its own: the file travels with the repository
 check('not in the snapshot', snapshot(false).todos === undefined);

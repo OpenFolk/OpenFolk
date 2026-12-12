@@ -4,6 +4,7 @@
    and the hints under them (also those folded into a tooltip). A hit names its block; a tap closes the search, opens a
    folded section on the way and scrolls to the place, which lights up for a moment.
    The same search runs on the bot's page, always open at its top (wish of the user, 2026-12-10): makePageFind. */
+import { openListOf } from './clamp-list.js';
 import { t } from './i18n.js';
 import { el, node } from './core.js';
 
@@ -94,6 +95,7 @@ export function makePageFind(o) {
     /** Closes the search and goes to a place: folded sections on the way open, the place lights up. @param {Element} x */
     function go(x) {
         close();
+        openListOf(x);
         for (let d = x.closest('details'); d; d = d.parentElement?.closest('details') || null) /** @type {HTMLDetailsElement} */ (d).open = true;
         // a label's field is where the user acts; the summary or heading itself otherwise
         const target = /** @type {HTMLElement} */ (x.matches('summary') ? x.parentElement : x);

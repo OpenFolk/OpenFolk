@@ -130,8 +130,8 @@ export function machineSessionRows(botId, lists) {
             k.title = [s.origin === 'terminal' ? t('vscode.terminal') : 'VS Code', s.engine === 'codex' ? 'Codex' : '', upper(machine)].filter(Boolean).join(' · ');
             const r = node('div', 'chats-row');
             // a tap unfolds the last message, "Take over" continues the session here (wish of the user, 2026-12-03)
-            previewToggle(r, k, `s:${machine}:${s.id}`, () => s.last || s.firstPrompt || '');
-            r.append(k, rowActions(takeOverButton(() => adoptFromPanel(botId, machine, s))));
+            previewToggle(r, k, `s:${machine}:${s.id}`, () => s.last || s.firstPrompt || '', undefined, () => [resumeButton(() => adoptFromPanel(botId, machine, s))]);
+            r.append(k, takeOverButton(() => adoptFromPanel(botId, machine, s)));
             rows.push(r);
         }
     }
@@ -140,7 +140,7 @@ export function machineSessionRows(botId, lists) {
 
 /**
  * The icon "Take over" of a row of the panel "Chats" (wish of the user, 2026-12-03): goes on with that chat or session
- * here. @param {() => void} run
+ * here. Always shown after the date (wish of the user, 2026-12-11). @param {() => void} run
  */
 export function takeOverButton(run) {
     const k = node('button', 'round chats-close chats-take');
@@ -151,11 +151,17 @@ export function takeOverButton(run) {
     return k;
 }
 
-/** The icons at the end of a row, over its date until hovered or unfolded. @param {...HTMLElement} buttons */
-export function rowActions(...buttons) {
-    const box = node('div', 'chats-actions');
-    box.append(...buttons);
-    return box;
+/**
+ * "Continue" with its label below an unfolded chat or session, next to "Delete permanently" (wish of the user,
+ * 2026-12-12): the same as the row's "Take over" icon, where the eye already is. @param {() => void} run
+ */
+export function resumeButton(run) {
+    const k = node('button', 'btn small chats-resume');
+    k.type = 'button';
+    k.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3"/></svg>';
+    k.appendChild(node('span', '', t('chats.resume')));
+    k.addEventListener('click', (ev) => { ev.stopPropagation(); run(); });
+    return k;
 }
 
 /** A session of the machine continued as a chat of the bot; the new chat opens once the machine made it. */
@@ -174,11 +180,20 @@ function adoptFromPanel(botId, machine, s) {
  * A tap on a row of the panel "Chats" (wish of the user, 2026-12-02/03): unfolds the last message below the row, a
  * second tap folds it. `text` is asked each time; it may come later (a closed chat's history).
  * The panel is drawn anew often (a status, a list): what is unfolded is kept by `key` and unfolds again.
+ * Below the text a line of its own with "Show the whole text" and the row's further buttons (the bin of a closed chat),
+ * wish of the user, 2026-12-11.
  * @param {HTMLElement} row @param {HTMLElement} k the row's button @param {string} key @param {() => string} text @param {() => void} [ask]
+ * @param {() => HTMLElement[]} [actions] buttons for the line below the unfolded text
  */
-export function previewToggle(row, k, key, text, ask) {
+export function previewToggle(row, k, key, text, ask, actions) {
     const show = () => {
-        row.after(node('p', 'chats-preview', text() || t('common.loading')));
+        const box = node('div', 'chats-unfold');
+        box.dataset.key = key;
+        const foot = node('div', 'chats-unfold-foot');
+        foot.append(...(actions ? actions() : []));
+        box.append(node('p', 'chats-preview', text() || t('common.loading')), foot);
+        row.after(box);
+        fitPreview(box);
         k.setAttribute('aria-expanded', 'true');
     };
     k.setAttribute('aria-expanded', 'false');
@@ -188,7 +203,7 @@ export function previewToggle(row, k, key, text, ask) {
         ev.stopPropagation();
         if (unfolded.has(key)) {
             unfolded.delete(key);
-            if (row.nextElementSibling?.classList.contains('chats-preview')) row.nextElementSibling.remove();
+            if (row.nextElementSibling?.classList.contains('chats-unfold')) row.nextElementSibling.remove();
             k.setAttribute('aria-expanded', 'false');
             return;
         }
@@ -199,8 +214,41 @@ export function previewToggle(row, k, key, text, ask) {
     return k;
 }
 
-/** The rows of the panel "Chats" unfolded right now (previewToggle). */
+/** The rows of the panel "Chats" unfolded right now (previewToggle), and those showing their whole text ("…"). */
 const unfolded = new Set();
+const whole = new Set();
+
+/**
+ * An unfolded preview shows a few lines; when it holds more, "Show the whole text" in the line below it does (wish of
+ * the user, 2026-12-11: a button with its label under the text, not "…" over it). Called again when its text arrives
+ * later (chats.js previewCame). @param {HTMLElement} box the `.chats-unfold` below the row
+ */
+export function fitPreview(box) {
+    const p = /** @type {HTMLElement | null} */ (box.querySelector('.chats-preview'));
+    const foot = box.querySelector('.chats-unfold-foot');
+    if (!p || !foot) return;
+    foot.querySelector('.chats-more')?.remove();
+    const key = box.dataset.key || '';
+    p.classList.toggle('whole', whole.has(key));
+    const done = () => box.classList.toggle('bare', !foot.childElementCount);
+    if (whole.has(key) || !p.isConnected) { done(); return; }
+    // a clamped box reports no overflow: its height with the whole text tells
+    const clipped = p.clientHeight;
+    p.classList.add('whole');
+    const full = p.clientHeight;
+    p.classList.remove('whole');
+    if (full > clipped + 1) {
+        const more = node('button', 'btn small chats-more', t('chats.showWhole'));
+        more.type = 'button';
+        more.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            whole.add(key);
+            fitPreview(box);
+        });
+        foot.prepend(more);
+    }
+    done();
+}
 
 /** Subfolder relative to the bot's folder, e.g. "backend/". */
 function vscodeSubfolder(folder, botId = vs.botId) {

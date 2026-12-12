@@ -24,13 +24,13 @@ export const el = {
     settingsAccounts: $('settings-accounts'), accountsOwnName: /** @type {HTMLInputElement} */ ($('accounts-own-name')), accountsOwnAvatar: $('accounts-own-avatar'), accountsPassword: /** @type {HTMLInputElement} */ ($('accounts-password')),
     accountsList: $('accounts-list'), accountsNewName: /** @type {HTMLInputElement} */ ($('accounts-new-name')),
     accountsNewAdmin: /** @type {HTMLInputElement} */ ($('accounts-new-admin')), accountsNewCustomer: /** @type {HTMLInputElement} */ ($('accounts-new-customer')), accountsCreate: /** @type {HTMLButtonElement} */ ($('accounts-create')),
-    accountsNewForm: $('accounts-new-form'), accountsNewMachines: $('accounts-new-machines'), accountsNewCancel: /** @type {HTMLButtonElement} */ ($('accounts-new-cancel')),
+    accountsNewForm: $('accounts-new-form'), accountsNewPerson: $('accounts-new-person'), accountsNewMachines: $('accounts-new-machines'), accountsNewCancel: /** @type {HTMLButtonElement} */ ($('accounts-new-cancel')),
     accountsLink: /** @type {HTMLInputElement} */ ($('accounts-link')), accountsLinkGo: /** @type {HTMLButtonElement} */ ($('accounts-link-go')),
     inviteBox: $('invite-box'), setupBox: $('setup-box'), accountsError: $('accounts-error'),
-    accountsJoin: /** @type {HTMLButtonElement} */ ($('accounts-join')), accountsScan: /** @type {HTMLButtonElement} */ ($('accounts-scan')), accountsOwn: $('accounts-own'), accountsDeleteOwn: /** @type {HTMLButtonElement} */ ($('accounts-delete-own')), accountsDeleteOwnRow: $('accounts-delete-own-row'), accountsDeleteOwnHint: $('accounts-delete-own-hint'), accountsPasswordField: $('accounts-password-field'),
+    accountsJoin: /** @type {HTMLButtonElement} */ ($('accounts-join')), accountsScan: /** @type {HTMLButtonElement} */ ($('accounts-scan')), accountsOwn: $('accounts-own'), devicesPairHint: $('devices-pair-hint'), accountsDeleteOwn: /** @type {HTMLButtonElement} */ ($('accounts-delete-own')), accountsDeleteOwnRow: $('accounts-delete-own-row'), accountsDeleteOwnHint: $('accounts-delete-own-hint'), accountsPasswordField: $('accounts-password-field'),
     settingsAllAccounts: /** @type {HTMLInputElement} */ ($('settings-all-accounts')), settingsAllAccountsField: $('settings-all-accounts-field'),
     e2eEnter: /** @type {HTMLButtonElement} */ ($('e2e-enter')), e2eDelete: /** @type {HTMLButtonElement} */ ($('e2e-delete')),
-    pairCreate: /** @type {HTMLButtonElement} */ ($('pair-create')), pairBox: $('pair-box'), totpTitle: $('totp-title'), totpBox: $('totp-box'),
+    pairCreate: /** @type {HTMLButtonElement} */ ($('pair-create')), pairSend: /** @type {HTMLButtonElement} */ ($('pair-send')), devicesPair: $('devices-pair'), pairBox: $('pair-box'), totpTitle: $('totp-title'), totpBox: $('totp-box'),
     loginMethod: /** @type {HTMLSelectElement} */ ($('login-method')), loginInvite: /** @type {HTMLInputElement} */ ($('login-invite-link')), loginInviteGo: $('login-invite-go'),
     loginQr: $('login-qr'), loginQrCode: $('login-qr-code'), loginQrRenew: $('login-qr-renew'), loginFirst: $('login-first'),
     loginFirstCode: /** @type {HTMLInputElement} */ ($('login-first-code')), loginFirstSend: /** @type {HTMLButtonElement} */ ($('login-first-send')), loginScan: /** @type {HTMLButtonElement} */ ($('login-scan')),
@@ -45,8 +45,8 @@ export const el = {
     aiForm: $('settings-ai-form'), aiProvider: /** @type {HTMLSelectElement} */ ($('settings-ai-provider')), aiKey: /** @type {HTMLInputElement} */ ($('settings-ai-key')),
     aiSave: /** @type {HTMLButtonElement} */ ($('settings-ai-save')), aiCancel: /** @type {HTMLButtonElement} */ ($('settings-ai-cancel')),
     tabBots: $('tab-bots'), tabBotsBadge: $('tab-bots-badge'), tabTasks: $('tab-tasks'), tabTasksBadge: $('tab-tasks-badge'),
-    todos: $('todos'), todosTitle: $('todos-title'), todoList: $('todo-list'), tasksPage: $('tasks-page'), tasksTools: $('tasks-tools'), tasksBody: $('tasks-body'), statusNotices: $('status-notices'),
-    noticeTodoHead: $('notice-todo-head'), noticeTodoList: $('notice-todo-list'), noticeList: $('notice-list'), noticeAllRead: /** @type {HTMLButtonElement} */ ($('notice-all-read')), noticeReadToggle: $('notice-read-toggle'), noticeReadList: $('notice-read-list'), usageBlock: $('settings-usage'), usageList: $('settings-usage-list'), vaultBlock: $('settings-vault'), vaultAsleep: $('settings-vault-asleep'), vaultList: $('settings-vault-list'), vaultAdd: /** @type {HTMLButtonElement} */ ($('settings-vault-add')),
+    todos: $('todos'), todosTitle: $('todos-title'), todoList: $('todo-list'), tasksPage: $('tasks-page'), tasksTools: $('tasks-tools'), tasksBody: $('tasks-body'), approvalBlock: $('approval-block'),
+    noticeTodoHead: $('notice-todo-head'), noticeTodoList: $('notice-todo-list'), usageBlock: $('settings-usage'), usageList: $('settings-usage-list'), vaultBlock: $('settings-vault'), vaultAsleep: $('settings-vault-asleep'), vaultList: $('settings-vault-list'), vaultAdd: /** @type {HTMLButtonElement} */ ($('settings-vault-add')),
     vaultForm: $('settings-vault-form'), vaultTitle: /** @type {HTMLInputElement} */ ($('settings-vault-title')), vaultUrl: /** @type {HTMLInputElement} */ ($('settings-vault-url')),
     vaultFields: $('settings-vault-fields'), vaultFieldAdd: /** @type {HTMLButtonElement} */ ($('settings-vault-field-add')), vaultNote: /** @type {HTMLInputElement} */ ($('settings-vault-note')),
     vaultBots: /** @type {HTMLSelectElement} */ ($('settings-vault-bots')), vaultBotList: $('settings-vault-bot-list'), vaultMissionList: $('settings-vault-mission-list'),
@@ -101,7 +101,7 @@ export const el = {
     browserReload: /** @type {HTMLButtonElement} */ ($('browser-reload')), browserHome: /** @type {HTMLButtonElement} */ ($('browser-home')), browserTabs: $('browser-tabs'), browserStage: $('browser-stage'),
     browserNote: $('browser-note'), browserReconnect: /** @type {HTMLButtonElement} */ ($('browser-reconnect')), browserPic: /** @type {HTMLImageElement} */ ($('browser-pic')),
     browserType: /** @type {HTMLFormElement} */ ($('browser-type')), browserText: /** @type {HTMLInputElement} */ ($('browser-text')),
-    browserFit: /** @type {HTMLButtonElement} */ ($('browser-fit')), browserDisconnect: /** @type {HTMLButtonElement} */ ($('browser-disconnect')),
+    browserFit: /** @type {HTMLButtonElement} */ ($('browser-fit')), browserDone: /** @type {HTMLButtonElement} */ ($('browser-done')), browserHint: $('browser-hint'), browserAsk: $('browser-ask'), browserPick: /** @type {HTMLButtonElement} */ ($('browser-pick')), browserFile: /** @type {HTMLInputElement} */ ($('browser-file')), browserDownloads: $('browser-downloads'), browserPaste: /** @type {HTMLButtonElement} */ ($('browser-paste')), browserCopy: /** @type {HTMLButtonElement} */ ($('browser-copy')), browserDisconnect: /** @type {HTMLButtonElement} */ ($('browser-disconnect')),
     explain: $('explain'), explainList: $('explain-list'), explainPanel: $('explain-panel'),
     chats: $('chats'), chatsList: $('chats-list'), chatsSearch: /** @type {HTMLInputElement} */ ($('chats-search')),
     files: $('files'), filesPanel: $('files-panel'), filesFolder: $('files-folder'),
@@ -116,13 +116,15 @@ export const el = {
     rCronField: $('routine-cron-field'), rCron: /** @type {HTMLInputElement} */ ($('routine-cron')), rPrompt: /** @type {HTMLTextAreaElement} */ ($('routine-prompt')), rEnabled: /** @type {HTMLInputElement} */ ($('routine-enabled')), rWake: /** @type {HTMLInputElement} */ ($('routine-wake')), rFresh: /** @type {HTMLInputElement} */ ($('routine-fresh')),
     rHook: /** @type {HTMLInputElement} */ ($('routine-hook')), rHookBox: $('routine-hook-box'), rHookAddress: $('routine-hook-address'),
     rHookPayload: /** @type {HTMLInputElement} */ ($('routine-hook-payload')), rHookSigned: /** @type {HTMLInputElement} */ ($('routine-hook-signed')), rHookSignedField: $('routine-hook-signed-field'),
-    rModelField: $('routine-model-field'), rModel: /** @type {HTMLSelectElement} */ ($('routine-model')), rCheck: /** @type {HTMLInputElement} */ ($('routine-check')), rTrigger: /** @type {HTMLSelectElement} */ ($('routine-trigger')),
+    rModelField: $('routine-model-field'), rModel: /** @type {HTMLSelectElement} */ ($('routine-model')), rCheck: /** @type {HTMLInputElement} */ ($('routine-check')), rNotify: /** @type {HTMLInputElement} */ ($('routine-notify')), rNotifyField: $('routine-notify-field'), rTrigger: /** @type {HTMLSelectElement} */ ($('routine-trigger')),
     rError: $('routine-error'), rDelete: /** @type {HTMLButtonElement} */ ($('routine-delete')),
     kEditor: $('knowledge-editor'), kForm: /** @type {HTMLFormElement} */ ($('knowledge-form')), kTitle: $('knowledge-title'), kLocation: $('knowledge-location'), kName: /** @type {HTMLInputElement} */ ($('knowledge-name')),
     kType: /** @type {HTMLSelectElement} */ ($('knowledge-type')), kDescription: /** @type {HTMLInputElement} */ ($('knowledge-description')), kText: /** @type {HTMLTextAreaElement} */ ($('knowledge-text')), kError: $('knowledge-error'), kDelete: /** @type {HTMLButtonElement} */ ($('knowledge-delete')),
     kLinks: $('knowledge-links'), kLinksList: $('knowledge-links-list'), kBacklinks: $('knowledge-backlinks'), kBacklinksList: $('knowledge-backlinks-list'), kUse: $('knowledge-use'), kUseBody: $('knowledge-use-body'),
+    kImport: $('knowledge-import'), kImportForm: /** @type {HTMLFormElement} */ ($('knowledge-import-form')), kImportPrompt: /** @type {HTMLTextAreaElement} */ ($('knowledge-import-prompt')),
+    kImportText: /** @type {HTMLTextAreaElement} */ ($('knowledge-import-text')), kImportResult: $('knowledge-import-result'),
     machines: $('machines'), machinesNone: $('machines-none'), usageNone: $('usage-none'), usageRefresh: $('usage-refresh'), usageStand: $('usage-stand'), usageRefreshBtn: /** @type {HTMLButtonElement} */ ($('usage-refresh-btn')), machinesPage: $('machines-page'),
-    missionsPage: $('missions-page'), teamPage: $('team-page'), teamViewport: $('team-viewport'), teamSizer: $('team-sizer'), teamCanvas: $('team-canvas'), teamJobsSpan: $('team-jobs-span'), settingsMissionsOpen: $('settings-missions-open'), settingsMissionsSum: $('settings-missions-sum'), settingsMissionsBadge: $('settings-missions-badge'), missionsTabs: $('missions-tabs'), statusTabs: $('status-tabs'), tabMissionsBadge: $('tab-missions-badge'),
+    missionsPage: $('missions-page'), teamPage: $('team-page'), teamViewport: $('team-viewport'), teamSizer: $('team-sizer'), teamCanvas: $('team-canvas'), teamJobsSpan: $('team-jobs-span'), settingsMissionsOpen: $('settings-missions-open'), settingsMissionsSum: $('settings-missions-sum'), settingsMissionsBadge: $('settings-missions-badge'), missionsTabs: $('missions-tabs'), statusTabs: $('status-tabs'),
     tabBar: $('tab-bar'), tabStatus: /** @type {HTMLElement} */ ($('tab-bar').querySelector('[data-tab=machines]')), tabStatusBadge: $('tab-status-badge'), statusRepos: $('status-repos'), machinesSignin: $('machines-signin'), machinesRelay: $('machines-relay'),
     gitPage: $('git-page'), gitPageContent: $('git-page-content'), gitBack: /** @type {HTMLButtonElement} */ ($('git-back')), gitTitle: $('git-title'), gitSub: $('git-sub'),
     report: $('report'), reportForm: /** @type {HTMLFormElement} */ ($('report-form')), reportQuote: $('report-quote'), reportReason: /** @type {HTMLSelectElement} */ ($('report-reason')),
@@ -200,7 +202,7 @@ export const state = {
     goneSince: {},           // host -> time (ms) since it is no longer connected
     shutdownPlanned: {},     // host -> true if it was about to shut down when it disconnected
     autologon: {},           // host -> { on, password } according to its backend (automatic Windows sign-in)
-    capabilities: {},        // host -> { shutdown, shutdownSeconds, cancelShutdown, autologon, restart } from its settings
+    capabilities: {},        // host -> { shutdown, shutdownSeconds, cancelShutdown, autologon, restart, userChrome } from its settings
     bots: [], groups: [], categories: [], states: {}, activity: {}, activeChats: {}, approvals: {}, routines: [],
     missions: [],            // the account's missions (Mission in shared/protocol.ts), from the backends
     missionDetail: {},       // mission id -> { events, metrics, metricsError } from its machine (mission_open)

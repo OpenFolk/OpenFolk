@@ -331,7 +331,7 @@ function describe(s: SDKSessionInfo, o: string, open: Set<string>): Omit<VscodeS
         const tail = linesFrom(readBytes(file, Math.max(0, size - TAIL_BYTES), TAIL_BYTES));
         const isOpen = open.has(s.sessionId);
         working = workingFrom(tail) && (isOpen || Date.now() - s.lastModified < WORKING_MAX_MIN * 60_000);
-        last = oneLine(lastTextFrom(tail), 240);
+        last = clip(lastTextFrom(tail), LAST_MAX);
     } catch {
         return null;
     }
@@ -386,6 +386,14 @@ export async function listMachineSessions(exclude: Set<string>): Promise<VscodeS
         if (entry) r.push({ ...entry, folder: s.cwd.replace(/\\/g, '/') });
     }
     return r;
+}
+
+/** The last message as the panel "Chats" shows it in full ("…", wish of the user, 2026-12-11): line breaks kept. */
+const LAST_MAX = 4000;
+
+function clip(s: string, max: number): string {
+    const x = s.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+    return x.length > max ? x.slice(0, max - 1) + '…' : x;
 }
 
 function oneLine(s: string, max: number): string {

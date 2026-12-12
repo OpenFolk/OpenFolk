@@ -191,7 +191,6 @@ export default async function ({ start, check }) {
     const m = await start({ bots: BOTS, history, onSend: async (f, push) => { const a = answer(f); if (a) await push(a); } });
     const q = m.page;
     await q.evaluate(() => state.routines.push({ id: 'r1', botId: 'skool', name: 'Nightly report', cron: '0 3 * * *', prompt: 'Summarize the day', enabled: true }));
-    await q.evaluate(() => document.getElementById('search-box').classList.remove('closed'));
     await m.wait(300);
     const hits = () => q.evaluate(() => [...document.querySelectorAll('#search-results li')].map((l) => (l.classList.contains('section') ? `[${l.textContent}]` : l.querySelector('.s-head')?.firstChild?.textContent ?? l.querySelector('.name')?.firstChild?.textContent ?? l.textContent)));
     await q.fill('#search', 's');

@@ -7,11 +7,11 @@ import { CHAT_DRAG, activePane, paneFor, panes } from './panes.js';
 import { askHistory, bot, clockTime, conversationTitle, fillAvatar, group, isConversation, isGroup, isPerson, modelOf, modelsOfChat, openApprovals, person, responsibleMachine, send, senderName, shortFolder, upper } from './e2e.js';
 import { allChats, baseChats, categoryOf, collapsed, conversationsOf, isFavorite, isMuted, moveCategory, setCategory, sortedCategories, toggleAllConversations, toggleCollapsed, toggleConversations, toggleFavorite } from './connection.js';
 import { loadingBar, openChat, readToggle, renderConversationTabs, swipeBack } from './chat.js';
-import { isUnread, markAllRead, renderReadDots, toggleUnread } from './chat-features.js';
+import { isFlagged, isUnread, markAllRead, renderReadDots, toggleUnread } from './chat-features.js';
 import { draftOf, draftSince } from './queue.js';
 
 /** @typedef {import('./panes.js').Pane} Pane */
-import { ICONS, archiveConversation, gitCountLabel, gitCountOf, openGitPage, chatMenuAction, contextFigures, contextFull, contextShare, deleteCategory, percent, toggleCategoryStay, fillChatMenu, menuButton, modelDisplay, renameCategory, withoutVersion } from './menus.js';
+import { ICONS, archiveConversation, gitCountLabel, gitCountOf, openGitPage, chatMenuAction, contextFigures, contextShare, listContextLevel, deleteCategory, percent, toggleCategoryStay, fillChatMenu, menuButton, modelDisplay, renameCategory, withoutVersion } from './menus.js';
 import { desktopMachine, setBadge } from './platform.js';
 import { openBotChanges, openEditor, openInfo, openRoutineEditor } from './editors.js';
 import { RECENT_DAYS, renderPaletteResult } from './palette.js';
@@ -47,13 +47,14 @@ function queueBadge(meta, chatId) {
 }
 
 /**
- * The context's share in red while it is above 80 % of the model's window, so one sees it before opening the chat; a
- * figure, not a dot: next to the dot of something unread two dots were confusing (wish of the user, 2026-12-06).
+ * The context's share of the model's window, amber from 60 % and red from 80 %, so one sees it before opening the chat;
+ * a figure, not a dot: next to the dot of something unread two dots were confusing (wish of the user, 2026-12-06).
  */
 function contextBadge(meta, chatId) {
-    if (!contextFull(chatId)) return;
-    const m = node('span', 'context-full', percent(contextShare(chatId) ?? 0));
-    m.title = t('list.contextFull', { figures: contextFigures(chatId) });
+    const level = listContextLevel(chatId);
+    if (!level) return;
+    const m = node('span', 'context-full ' + level, percent(contextShare(chatId) ?? 0));
+    m.title = t(level === 'critical' ? 'list.contextFull' : 'list.contextFilling', { figures: contextFigures(chatId) });
     m.setAttribute('aria-label', m.title);
     meta.appendChild(m);
 }
@@ -61,13 +62,19 @@ function contextBadge(meta, chatId) {
 /** "Still running: …" with the first task shortened; `long`: its whole description. */
 export function backgroundText(tasks, long = false) {
     const n = tasks.length;
-    const what = (long ? String(tasks[0].description || '').replace(/\s+/g, ' ').trim() : shortTask(tasks[0].description)) || t('background.taskRunning');
+    // a subagent's progress line says more than the description it was started with
+    const said = String(tasks[0].summary || '').replace(/\s+/g, ' ').trim();
+    const what = (said ? (long || said.length <= TASK_SHORT ? said : said.slice(0, TASK_SHORT - 1).trimEnd() + '…')
+        : long ? String(tasks[0].description || '').replace(/\s+/g, ' ').trim() : shortTask(tasks[0].description)) || t('background.taskRunning');
     return n > 1 ? t('background.many', { n, what }) : t('background.one', { what });
 }
 
 /** The whole descriptions of the tasks, one per line: the tooltip of a shortened line (wish of the user, 2026-12-10). */
 export function backgroundTitle(tasks) {
-    return tasks.map((x) => String(x.description || '').trim() || t('background.taskRunning')).join('\n');
+    return tasks.map((x) => {
+        const d = String(x.description || '').trim() || t('background.taskRunning');
+        return x.summary ? `${d}: ${String(x.summary).trim()}` : d;
+    }).join('\n');
 }
 
 /** At most this many characters of a background task's description in a row or a header. */
@@ -218,7 +225,14 @@ function keptByFilter(id, other, single = false) {
     if (!onlyUnread) return true;
     if (other) return other.section === 0;
     const b = single || isGroup(id) || isPerson(id) ? null : bot(id);
-    return [id, ...(b ? conversationsOf(b) : [])].some(isUnread);
+    // a flagged chat stays visible whatever is filtered or folded (wish of the user, 2026-12-12)
+    return [id, ...(b ? conversationsOf(b) : [])].some((c) => isUnread(c) || isFlagged(c));
+}
+
+/** Whether the chat or one of the bot's further chats is flagged: it stays visible in a folded section. */
+function flaggedRow(id) {
+    const b = isGroup(id) || isPerson(id) ? null : bot(id);
+    return [id, ...(b ? conversationsOf(b) : [])].some(isFlagged);
 }
 
 export function renderChatList() {
@@ -261,9 +275,10 @@ export function renderChatList() {
         unreadBadge(otherUnreadCount());
         return;
     }
-    // Order: running or waiting chats, then finished ones with something unread (not muted), then the
-    // folders by name and the rest (each newest message first); a bot counts as running or unread if one of its
-    // conversations is, and takes them all along. A folder is listed even while nothing is in it.
+    // Order: running or waiting chats, then finished ones with something unread (not muted), then the flagged ones
+    // (wish of the user, 2026-12-12), then the folders by name and the rest (each newest message first); a bot counts as
+    // running, unread or flagged if one of its conversations is, and takes them all along. A folder is listed even
+    // while nothing is in it.
     const cats = sortedCategories();
     const REST = 3 + cats.length;
     const section = (id) => {
@@ -278,6 +293,7 @@ export function renderChatList() {
         });
         if (running) return 0;
         if (!isMuted(id) && chats.some(isUnread)) return 1;
+        if (chats.some(isFlagged)) return 2;
         return k >= 0 ? 3 + k : REST;
     };
     const sorted = [
@@ -308,7 +324,7 @@ export function renderChatList() {
         finishList();
         return;
     }
-    const titles = [t('list.running'), t('list.unreadDone'), t('list.favorites'), ...cats.map((c) => c.name), cats.length ? t('list.unfiled') : t('list.all')];
+    const titles = [t('list.running'), t('list.unreadDone'), t('list.flagged'), ...cats.map((c) => c.name), cats.length ? t('list.unfiled') : t('list.all')];
     const several = cats.length > 0 || new Set(sorted.map((x) => x.s)).size > 1;
     const rows = {};
     for (const x of sorted) (rows[x.s] = rows[x.s] || []).push(x);
@@ -324,8 +340,9 @@ export function renderChatList() {
             el.chatList.appendChild(categoryHeading({ id: '', name: titles[s] }, inSection));
         } else if (several && inSection.length) el.chatList.appendChild(node('li', 'section', titles[s]));
         // a folded section hides all its chats, the open one too (wish of the user, 2026-11-29)
-        if ((Boolean(cat) || (s === REST && cats.length > 0)) && collapsed.has('c:' + (cat ? cat.id : ''))) continue;
-        for (const { id, foreign: other } of inSection) appendRow(id, other);
+        // … except a flagged one (wish of the user, 2026-12-12)
+        const folded = (Boolean(cat) || (s === REST && cats.length > 0)) && collapsed.has('c:' + (cat ? cat.id : ''));
+        for (const { id, foreign: other } of inSection) if (!folded || (!other && flaggedRow(id))) appendRow(id, other);
     }
     finishList();
 }
@@ -343,8 +360,27 @@ function appendRow(id, other) {
     const { li, subs, closed } = chatRow(id);
     if (subs.length) foldable.push(id);
     el.chatList.appendChild(li);
-    // collapsed: only conversations that are open in a pane right now stay visible
-    for (const cid of subs) if (!closed || paneFor(cid)) el.chatList.appendChild(conversationRow(cid));
+    // collapsed: only conversations that are open in a pane right now or flagged stay visible
+    for (const cid of subs) if (!closed || paneFor(cid) || isFlagged(cid)) el.chatList.appendChild(conversationRow(cid));
+}
+
+/**
+ * "All read" next to "+ New", only while something is unread: one tap reads every own chat (wish of the user,
+ * 2026-12-05; since 2026-12-11 a button beside "+ New" instead of a link below it). The tooltip says how many.
+ */
+function readAllButton(count) {
+    let k = /** @type {HTMLButtonElement | null} */ (el.newBar.querySelector('.read-all'));
+    if (!k) {
+        // built anew after a language change: buildNewMenu() replaces the bar's children
+        k = /** @type {HTMLButtonElement} */ (node('button', 'btn read-all'));
+        k.type = 'button';
+        k.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS.check}</svg>`;
+        k.appendChild(node('span', '', t('list.readAll')));
+        k.addEventListener('click', () => markAllRead(allChats()));
+        el.newBar.appendChild(k);
+    }
+    k.hidden = !count;
+    k.title = tn('list.readAllTitle', count);
 }
 
 /** What follows the chats: "New" at the bottom, the fold button, the unread count, the dots above open chats. */
@@ -355,15 +391,7 @@ function finishList() {
     if (person) person.hidden = !state.people.length;
     renderFoldButton();
     const unread = allChats().filter(isUnread);
-    // below everything: one tap reads every own chat with something unread (wish of the user, 2026-12-05)
-    if (unread.length) {
-        const li = node('li', 'list-read-all');
-        const k = node('button', 'link-button', t('list.markAllRead'));
-        /** @type {HTMLButtonElement} */ (k).type = 'button';
-        k.addEventListener('click', () => markAllRead(allChats()));
-        li.appendChild(k);
-        el.chatList.appendChild(li);
-    }
+    readAllButton(unread.length);
     unreadBadge(unread.length + otherUnreadCount());
     // the tabs above an open bot chat show the same running and unread dots
     for (const p of panes) if (p.chatId) renderConversationTabs(p);
@@ -423,6 +451,7 @@ function chatRow(id, flat = false) {
     const git = b && !sub ? gitCountOf(b) : null;
     if (git && git.count) icons.appendChild(gitBadge(b, git));
     if (isMuted(id)) icons.appendChild(node('span', 'muted-badge', '🔕'));
+    if (isFlagged(id)) icons.appendChild(flagBadge());
     if (open) icons.appendChild(node('span', 'badge', String(open)));
     // a background task: the dot pulses like a running job until it ends
     else icons.appendChild(unreadDot(id, st === 'idle' && isUnread(id) ? 'new' : behind.length ? 'thinking background' : st));
@@ -445,10 +474,16 @@ function chatRow(id, flat = false) {
         icons.appendChild(button);
     }
     li.append(av, info, meta);
-    // Folded: a tap goes where something waits in a hidden chat (an approval, a finished chat not read yet) instead of
-    // the quiet main chat (wish of the user, 2026-12-04); otherwise, and unfolded, to the main chat
-    openOnClick(li, id, () => (subs.length && collapsed.has(id) ? attentionChat([id, ...subs]) : id));
+    openOnClick(li, id, () => liveConversation(id, subs));
     return { li, subs, closed };
+}
+
+/** The flag of a chat flagged by hand (isFlagged), in its row of the list. */
+function flagBadge() {
+    const k = node('span', 'flag-badge');
+    k.title = t('list.flaggedTitle');
+    k.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS.flag}</svg>`;
+    return k;
 }
 
 /** The chats with something unread: on the app's icon and as the number on the tab "Bots". */
@@ -603,6 +638,7 @@ function personRow(id) {
     timeBadge(meta, latest(id));
     const icons = node('div', 'meta-icons');
     if (isMuted(id)) icons.appendChild(node('span', 'muted-badge', '🔕'));
+    if (isFlagged(id)) icons.appendChild(flagBadge());
     icons.appendChild(unreadDot(id, isUnread(id) ? 'new' : 'idle'));
     if (isUnread(id)) li.classList.add('unread');
     meta.appendChild(icons);
@@ -713,6 +749,23 @@ function attentionChat(chats) {
     if (asking) return asking;
     const unread = chats.filter((c) => isUnread(c) && chatStatus(c).state === 'idle');
     return unread.length ? byTime(unread)[0] : chats[0];
+}
+
+/**
+ * Where a tap on a bot's row goes (#73, wishes of the user, 2026-12-04 and 2026-12-10), folded or not: to the main
+ * chat while something goes on there (it works, asks or has something unread); else to a conversation of the bot
+ * that asks, else the newest one finished and not read yet, else the newest one working; else to the main chat. The
+ * tabs above the chat lead back to the main chat with one tap.
+ */
+function liveConversation(id, subs) {
+    const busy = (c) => chatStatus(c).state !== 'idle' || backgroundOf(c).length > 0;
+    if (!subs.length || busy(id) || isUnread(id)) return id;
+    const asking = subs.find((c) => openApprovals(c).length);
+    if (asking) return asking;
+    const done = subs.filter((c) => isUnread(c) && !busy(c));
+    if (done.length) return byTime(done)[0];
+    const working = subs.filter(busy);
+    return working.length ? byTime(working)[0] : id;
 }
 
 /** `target`: which chat a tap opens, decided at the tap (default: the row's own). */
@@ -1125,32 +1178,6 @@ export function setupListLongPress() {
     }
 }
 
-// Search box on the phone: collapsed until the list is pulled down at the very top; scrolling down again with
-// an empty field collapses it (with a mouse it always stays visible via CSS).
-const PULL_OPEN_PX = 50;
-
-export function setupSearchBox() {
-    let start = null;
-    el.chatList.addEventListener('touchstart', (ev) => {
-        start = el.chatList.scrollTop <= 0 && ev.touches.length === 1 ? { x: ev.touches[0].clientX, y: ev.touches[0].clientY } : null;
-    }, { passive: true });
-    el.chatList.addEventListener('touchmove', (ev) => {
-        if (!start || !el.searchBox.classList.contains('closed')) return;
-        const dy = ev.touches[0].clientY - start.y;
-        const dx = Math.abs(ev.touches[0].clientX - start.x);
-        if (dy > PULL_OPEN_PX && dy > dx * 1.5) {
-            el.searchBox.classList.remove('closed');
-            start = null;
-        }
-    }, { passive: true });
-    el.chatList.addEventListener('scroll', () => {
-        if (el.chatList.scrollTop > 60 && !el.search.value && document.activeElement !== el.search) el.searchBox.classList.add('closed');
-    });
-    el.search.addEventListener('blur', () => {
-        if (!el.search.value && el.chatList.scrollTop > 0) el.searchBox.classList.add('closed');
-    });
-}
-
 // ---------------------------------------------------------- Search across all chats
 // One field searches everything at once (wish of the user, 2026-12-01): the agents (names, roles, fields of work of the
 // chats) and the routines here, the messages and the names of attachments in the backends; hits replace the chat list,
@@ -1470,6 +1497,7 @@ function conversationRow(chatId) {
     meta.appendChild(tags);
     const open = openApprovals(chatId).length;
     const icons = node('div', 'meta-icons');
+    if (isFlagged(chatId)) icons.appendChild(flagBadge());
     icons.appendChild(open ? node('span', 'badge', String(open)) : unreadDot(chatId, st === 'idle' && isUnread(chatId) ? 'new' : behind.length ? 'thinking background' : st));
     if (isUnread(chatId)) li.classList.add('unread');
     queueBadge(icons, chatId);

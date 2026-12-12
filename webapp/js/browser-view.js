@@ -6,7 +6,8 @@
    is acknowledged; the machine sends the next one only then. */
 import { el, node, state, toast } from './core.js';
 import { t } from './i18n.js';
-import { bot, responsibleMachine, send } from './e2e.js';
+import { bot, isGroup, responsibleMachine, send } from './e2e.js';
+import { sendTracked } from './outbox.js';
 import { layoutPanes, panes } from './panes.js';
 import { closeSideExcept, setPanelFoot } from './side.js';
 import { hereMachine } from './chat.js';
@@ -26,6 +27,29 @@ const MOVE_MS = 60;
 let lastMove = 0;
 /** As BROWSER_TEXT_MAX in shared/protocol.ts. */
 const TEXT_MAX = 4000;
+/** The chat the browser was opened from: "Done" tells the bot there. */
+let browserChat = '';
+/** The last tap on the picture was a finger: a field of the page that takes text then opens the keyboard here. */
+let byTouch = false;
+/** "Copy" waits for the selected text of the page. @type {((text: string | null) => void) | null} */
+let copyWait = null;
+/** Where the page has fields to type into, [x, y, w, h] as shares of the picture (browser_view_fields). @type {number[][]} */
+let fieldRects = [];
+/** The last press, to count double and triple clicks. */
+let lastPress = { t: 0, x: 0, y: 0, n: 0 };
+/** As MAX_FILE in local/src/files.ts. */
+const FILE_MAX = 20 * 1024 * 1024;
+
+/** 1, 2 or 3: a press close in time and place to the one before counts on. @param {{ clientX: number, clientY: number }} ev */
+function clickCount(ev) {
+    const now = Date.now();
+    const n = now - lastPress.t < 450 && Math.hypot(ev.clientX - lastPress.x, ev.clientY - lastPress.y) < 8 ? Math.min(3, lastPress.n + 1) : 1;
+    lastPress = { t: now, x: ev.clientX, y: ev.clientY, n };
+    return n;
+}
+
+/** Whether a point of the picture lies on a field of the page to type into. @param {{ x: number, y: number }} p */
+const onField = (p) => fieldRects.some(([x, y, w, h]) => p.x >= x - 0.01 && p.x <= x + w + 0.01 && p.y >= y - 0.01 && p.y <= y + h + 0.01);
 
 /**
  * The browser of a sign-in to Claude on a machine without a desktop (welcome.js, local/src/claude-view-login.ts): no
@@ -46,6 +70,7 @@ export function openBrowser(chatId) {
     closeSideExcept('browser');
     const same = state.browserBot === b.id && view;
     state.browserBot = b.id;
+    browserChat = chatId;
     el.browser.hidden = false;
     renderFoot();
     layoutPanes();
@@ -160,6 +185,11 @@ function connect() {
     const box = el.browserStage.getBoundingClientRect();
     const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
     view = { botId: b.id, id, machine, tabs: [], active: '', live: false };
+    fieldRects = [];
+    el.browserAsk.hidden = true;
+    el.browserDownloads.replaceChildren();
+    el.browserDownloads.hidden = true;
+    el.browserPic.style.cursor = '';
     shownSeq = 0;
     note(t('browser.connecting', { name: b.name }));
     send({ type: 'browser_view_open', botId: b.id, id, width: Math.max(200, Math.min(4000, Math.round(box.width))), height: Math.max(200, Math.min(4000, Math.round(box.height))) }, machine);
@@ -186,7 +216,11 @@ function input(input) {
 function renderFoot() {
     /** @type {HTMLElement} */ (el.browserFit.querySelector('span')).textContent = t(fit ? 'browser.original' : 'browser.fit');
     el.browserStage.classList.toggle('fit', fit);
-    setPanelFoot(el.browser, [el.browserFit, el.browserDisconnect]);
+    // "Done" only for a bot's browser, not for the machine's sign-in
+    const b = state.browserBot === SIGN_IN_VIEW ? null : bot(state.browserBot);
+    el.browserDone.hidden = !b;
+    el.browserDone.title = b ? t('browser.doneTitle', { name: b.name }) : '';
+    setPanelFoot(el.browser, [el.browserDone, el.browserFit, el.browserDisconnect]);
 }
 
 function renderTabs() {
@@ -223,11 +257,137 @@ export function browserState(f) {
         }
     }
     renderTabs();
+    // a check whether a human is there: say at once that it may fail here, and the way out
+    el.browserHint.textContent = f.challenge ? t(view.botId === SIGN_IN_VIEW ? 'browser.challengeSignIn' : 'browser.challenge') : '';
+    el.browserHint.hidden = !f.challenge;
     // a white page with nothing to show: say why and where to set it, over the picture
     const shown = f.tabs.find((x) => x.id === f.active);
     const blank = !shown || !shown.url || shown.url === 'about:blank' || /^(chrome|edge):\/\/new/.test(shown.url);
     if (blank && !f.home && f.shared) note(t('browser.noWebsite'), { over: true });
     else if (el.browserNote.textContent === t('browser.noWebsite')) note('');
+}
+
+/**
+ * connection.js: after a click or Tab, what the page's focused element takes. The field below is where to type then;
+ * after a tap with a finger it takes the focus, so the phone's keyboard opens (where the system lets a page do that).
+ * @param {{ id: string, field: '' | 'text' | 'password' }} f
+ */
+export function browserFocus(f) {
+    if (!view || f.id !== view.id) return;
+    el.browserType.classList.toggle('wants', Boolean(f.field));
+    el.browserText.placeholder = t(f.field === 'password' ? 'browser.typePassword' : 'browser.typeHere');
+    if (f.field && byTouch) el.browserText.focus({ preventScroll: true });
+}
+
+/** connection.js: where the page has fields to type into. @param {{ id: string, rects: number[][] }} f */
+export function browserFields(f) {
+    if (view && f.id === view.id) fieldRects = f.rects;
+}
+
+/** connection.js: the pointer's shape over the page. @param {{ id: string, cursor: string }} f */
+export function browserCursor(f) {
+    if (view && f.id === view.id) el.browserPic.style.cursor = /^[a-z-]{1,20}$/.test(f.cursor) ? f.cursor : '';
+}
+
+/** connection.js: the page asks for a file; the user picks it here (iOS opens the picker only from a tap). @param {{ id: string, multiple: boolean }} f */
+export function browserChooser(f) {
+    if (!view || f.id !== view.id) return;
+    el.browserFile.multiple = f.multiple;
+    el.browserFile.value = '';
+    el.browserAsk.hidden = false;
+}
+
+/** @param {number} n */
+const sizeText = (n) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+
+/** connection.js: a download of the bot's browser, offered to fetch. @param {{ id: string, file: { name: string, path: string, size: number, machine: string } }} f */
+export function browserDownload(f) {
+    if (!view || f.id !== view.id) return;
+    const { file } = f;
+    const b = node('button', 'btn', file.name);
+    b.type = 'button';
+    b.title = t('browser.downloadTitle', { name: file.name, size: sizeText(file.size) });
+    b.addEventListener('click', () => send({ type: 'file_get', path: file.path }, file.machine));
+    el.browserDownloads.prepend(b);
+    while (el.browserDownloads.children.length > 5) el.browserDownloads.lastElementChild?.remove();
+    el.browserDownloads.hidden = false;
+    toast(t('browser.downloaded', { name: file.name }));
+}
+
+/** The files picked for the page's file input, to the machine. */
+async function sendPicked() {
+    const list = [...(el.browserFile.files || [])];
+    if (!list.length) return;
+    const big = list.find((x) => x.size > FILE_MAX);
+    if (big) { toast(t('browser.fileTooLarge', { name: big.name })); return; }
+    const files = await Promise.all(list.slice(0, 10).map((x) => new Promise((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () => resolve({ name: x.name, type: x.type || 'application/octet-stream', data: String(r.result).replace(/^data:[^,]*,/, '') });
+        r.onerror = () => reject(r.error);
+        r.readAsDataURL(x);
+    })));
+    el.browserAsk.hidden = true;
+    input({ kind: 'files', files });
+}
+
+/** connection.js: the text selected on the page, for "Copy". @param {{ id: string, text: string }} f */
+export function browserCopied(f) {
+    if (!view || f.id !== view.id || !copyWait) return;
+    copyWait(f.text);
+}
+
+/** Puts the page's selected text on the clipboard; asked for inside the click, as Safari wants. */
+async function copySelection() {
+    if (!view?.live) return;
+    if (copyWait) copyWait(null);
+    const text = new Promise((resolve) => {
+        const timer = setTimeout(() => { copyWait = null; resolve(null); }, 5000);
+        copyWait = (x) => { clearTimeout(timer); copyWait = null; resolve(x); };
+    });
+    input({ kind: 'copy' });
+    const short = (x) => (x.length > 60 ? `${x.slice(0, 60)} …` : x);
+    try {
+        if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
+            const blob = text.then((x) => {
+                if (!x) throw new Error('empty');
+                return new Blob([x], { type: 'text/plain' });
+            });
+            await navigator.clipboard.write([new ClipboardItem({ 'text/plain': blob })]);
+        } else {
+            const x = await text;
+            if (!x) throw new Error('empty');
+            await navigator.clipboard.writeText(x);
+        }
+        toast(t('browser.copied', { text: short(/** @type {string} */ (await text)) }));
+    } catch {
+        const x = await text;
+        toast(x ? t('browser.copyFailed', { text: short(x) }) : t('browser.nothingSelected'));
+    }
+}
+
+/** Puts the clipboard into the page's focused field. */
+async function pasteClipboard() {
+    try {
+        const text = await navigator.clipboard.readText();
+        if (text) input({ kind: 'text', text: text.slice(0, TEXT_MAX) });
+    } catch {
+        toast(t('browser.pasteFailed'));
+    }
+}
+
+/** Tells the bot in the chat the browser came from that what it waited for is done here. */
+function tellDone() {
+    const b = state.browserBot === SIGN_IN_VIEW ? null : bot(state.browserBot);
+    if (!b) return;
+    const chatId = browserChat && (bot(browserChat)?.id === b.id || isGroup(browserChat)) ? browserChat : b.id;
+    const text = `${isGroup(chatId) ? `@${b.id} ` : ''}${t('browser.doneMessage')}`;
+    sendTracked({ type: 'send', chatId, text }, isGroup(chatId) ? undefined : responsibleMachine(b) || undefined);
+    toast(t('browser.doneSent', { name: b.name }));
+}
+
+/** Text typed in the field goes to the page at once; the field stays empty. @param {string} text */
+function typeNow(text) {
+    if (text) input({ kind: 'text', text: text.slice(0, TEXT_MAX) });
 }
 
 /** connection.js: a picture of the page. */
@@ -280,6 +440,18 @@ function at(ev) {
 
 /** @param {KeyboardEvent} ev */
 const modifiers = (ev) => (ev.altKey ? 1 : 0) | (ev.ctrlKey ? 2 : 0) | (ev.metaKey ? 4 : 0) | (ev.shiftKey ? 8 : 0);
+
+/**
+ * A character typed with Option (Mac, iPad) or AltGr (Windows, Linux), such as "@" on a German layout: text, not a
+ * shortcut. Sent as a key with Alt the page got no character, so no "@" in a sign-in form. Told apart from a shortcut
+ * by the character differing from the key's own letter or digit (Option+L gives "@", Alt+L gives "l").
+ * @param {KeyboardEvent} ev
+ */
+export function altText(ev) {
+    if (ev.key.length !== 1 || ev.metaKey || !(ev.altKey || ev.getModifierState?.('AltGraph'))) return false;
+    const base = /^(?:Key([A-Z])|Digit(\d))$/.exec(ev.code);
+    return !base || ev.key.toLowerCase() !== (base[1] || base[2]).toLowerCase();
+}
 const BUTTONS = ['left', 'middle', 'right'];
 
 /** Text of the field first, then the key. @param {string} name */
@@ -306,15 +478,21 @@ export function setupBrowser() {
     pic.tabIndex = 0;
     /** @type {{ x: number, y: number, moved: boolean } | null} a finger on the picture */
     let touch = null;
+    /** The clicks of the press going on, for its release. */
+    let pressClicks = 1;
+    /** A finger tap ended on the picture: where, for the keyboard (touchend). @type {{ x: number, y: number } | null} */
+    let tapAt = null;
     pic.addEventListener('pointerdown', (ev) => {
         ev.preventDefault();
+        byTouch = ev.pointerType === 'touch' || ev.pointerType === 'pen';
         pic.focus({ preventScroll: true });
         if (ev.pointerType === 'touch') {
             touch = { x: ev.clientX, y: ev.clientY, moved: false };
             return;
         }
         pic.setPointerCapture(ev.pointerId);
-        input({ kind: 'mouse', action: 'down', ...at(ev), button: BUTTONS[ev.button] || 'left' });
+        pressClicks = ev.button === 0 ? clickCount(ev) : 1;
+        input({ kind: 'mouse', action: 'down', ...at(ev), button: BUTTONS[ev.button] || 'left', ...(pressClicks > 1 ? { clicks: pressClicks } : {}) });
     });
     pic.addEventListener('pointermove', (ev) => {
         if (ev.pointerType === 'touch') {
@@ -337,13 +515,25 @@ export function setupBrowser() {
     pic.addEventListener('pointerup', (ev) => {
         if (ev.pointerType === 'touch') {
             if (touch && !touch.moved) {
-                input({ kind: 'mouse', action: 'down', ...at(ev) });
-                input({ kind: 'mouse', action: 'up', ...at(ev) });
+                const n = clickCount(ev);
+                const clicks = n > 1 ? { clicks: n } : {};
+                input({ kind: 'mouse', action: 'down', ...at(ev), ...clicks });
+                input({ kind: 'mouse', action: 'up', ...at(ev), ...clicks });
+                tapAt = at(ev);
             }
             touch = null;
             return;
         }
-        input({ kind: 'mouse', action: 'up', ...at(ev), button: BUTTONS[ev.button] || 'left' });
+        input({ kind: 'mouse', action: 'up', ...at(ev), button: BUTTONS[ev.button] || 'left', ...(pressClicks > 1 ? { clicks: pressClicks } : {}) });
+    });
+    // iOS opens the keyboard only for a focus inside the tap itself: a tap on a field of the page focuses the field
+    // below at once (where the fields are, the machine said before); a tap elsewhere puts the keyboard away
+    pic.addEventListener('touchend', () => {
+        const p = tapAt;
+        tapAt = null;
+        if (!p) return;
+        if (onField(p)) el.browserText.focus({ preventScroll: true });
+        else if (document.activeElement === el.browserText) el.browserText.blur();
     });
     pic.addEventListener('pointercancel', () => { touch = null; });
     pic.addEventListener('contextmenu', (ev) => ev.preventDefault());
@@ -361,6 +551,11 @@ export function setupBrowser() {
             if (action === 'down' && (ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'v') return;
             ev.preventDefault();
             ev.stopPropagation();
+            // "@", "€", "{" … with Option or AltGr: the character itself, once
+            if (altText(ev)) {
+                if (action === 'down') input({ kind: 'text', text: ev.key });
+                return;
+            }
             input({ kind: 'key', action, key: ev.key.slice(0, 32), code: ev.code.slice(0, 32), modifiers: modifiers(ev) });
         });
     }
@@ -370,6 +565,43 @@ export function setupBrowser() {
         if (text) input({ kind: 'text', text: text.slice(0, TEXT_MAX) });
     });
 
+    // the field below: every character to the page at once (phone keyboards, dictation, an "@" with Option)
+    let composing = false;
+    el.browserText.addEventListener('compositionstart', () => { composing = true; });
+    el.browserText.addEventListener('compositionend', () => {
+        composing = false;
+        const v = el.browserText.value;
+        el.browserText.value = '';
+        typeNow(v);
+    });
+    el.browserText.addEventListener('beforeinput', (/** @type {InputEvent} */ ev) => {
+        if (composing || ev.isComposing) return;
+        if (['insertText', 'insertReplacementText', 'insertFromPaste', 'insertFromDrop'].includes(ev.inputType)) {
+            const text = ev.data ?? ev.dataTransfer?.getData('text') ?? '';
+            if (!text) return;
+            ev.preventDefault();
+            typeNow(text);
+        }
+    });
+    // what got in anyway (autofill, a test's fill): as a whole
+    el.browserText.addEventListener('input', () => {
+        if (composing) return;
+        const v = el.browserText.value;
+        el.browserText.value = '';
+        typeNow(v);
+    });
+    // deleting in the empty field deletes on the page
+    el.browserText.addEventListener('keydown', (ev) => {
+        if (el.browserText.value || composing || !['Backspace', 'Delete', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(ev.key)) return;
+        ev.preventDefault();
+        input({ kind: 'key', action: 'down', key: ev.key, code: ev.code || ev.key });
+        input({ kind: 'key', action: 'up', key: ev.key, code: ev.code || ev.key });
+    });
+    el.browserPaste.addEventListener('click', () => void pasteClipboard());
+    el.browserCopy.addEventListener('click', () => void copySelection());
+    el.browserDone.addEventListener('click', tellDone);
+    el.browserPick.addEventListener('click', () => el.browserFile.click());
+    el.browserFile.addEventListener('change', () => void sendPicked().catch((e) => toast(String(e?.message || e))));
     el.browserType.addEventListener('submit', (ev) => {
         ev.preventDefault();
         typeAndPress('Enter');

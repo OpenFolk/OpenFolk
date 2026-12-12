@@ -33,6 +33,8 @@ export default async function ({ start, check }) {
     let n = sends().length;
     check('long context, 90 minutes later: offered on opening, before typing', await hint() && sends().length === n
         && (await p.textContent('.pane:not([hidden]) [data-el=pause-hint]')).includes('Compact now'));
+    const tip = await p.getAttribute('.pane:not([hidden]) [data-el=pause-hint] .pause-hint-text', 'title');
+    check('the conditions with the chat\'s figures as its tooltip', !!tip && tip.includes('from 100,000 tokens (set under Setup › Bots)') && tip.includes('Now: 150,000 of 200,000 tokens (75 %)') && tip.includes('60 minutes on the subscription') && /Last message 9\d minutes ago/.test(tip), tip);
     await p.click('.pane:not([hidden]) [data-el=pause-hint] button[data-compact=true]');
     await h.wait(150);
     let out = sends().slice(n);
@@ -112,5 +114,56 @@ export default async function ({ start, check }) {
     n = sends().length;
     await type('Codex here');
     check('another engine: straight out', !(await hint()) && sends().length === n + 1);
+    // the threshold is a setting of the account: tokens only, no share of the window (a 1M window at 11 % = 110k)
+    await p.evaluate(() => { state.context.ada = 110000; state.contextMax.ada = 1000000; state.settings = { ...(state.settings || {}), pauseHintTokens: 200000 }; state.history.ada.push({ id: 'e15', role: 'assistant', text: 'old', ts: new Date(Date.now() - 90 * 60000).toISOString() }); });
+    await p.evaluate(() => openChat('cid'));
+    await h.wait(100);
+    await p.evaluate(() => openChat('ada'));
+    await h.wait(150);
+    check('below the threshold set (110k < 200k): nothing offered', !(await hint()));
+    await p.evaluate(() => { state.settings.pauseHintTokens = 50000; openChat('cid'); });
+    await h.wait(100);
+    await p.evaluate(() => openChat('ada'));
+    await h.wait(150);
+    const tip2 = await p.getAttribute('.pane:not([hidden]) [data-el=pause-hint] .pause-hint-text', 'title');
+    check('above a lower threshold: offered, the tooltip names it', await hint() && !!tip2 && tip2.includes('from 50,000 tokens'), tip2);
+    await p.click('.pane:not([hidden]) [data-el=pause-hint] button[data-compact=false]');
+    await p.evaluate(() => { state.settings.pauseHintTokens = 0; state.context.ada = 900000; state.history.ada.push({ id: 'e16', role: 'assistant', text: 'old', ts: new Date(Date.now() - 90 * 60000).toISOString() }); openChat('cid'); });
+    await h.wait(100);
+    await p.evaluate(() => openChat('ada'));
+    await h.wait(150);
+    check('"Never": not offered even at 900k', !(await hint()));
+
+    // the setting in Setup › Bots: a choice of thresholds, saved on choosing
+    await p.evaluate(() => { state.settings.pauseHintTokens = 100000; renderSettings(); });
+    const opts = await p.$$eval('#settings-pause-hint option', (os) => os.map((o) => o.textContent));
+    const n2 = h.sent.length;
+    await p.evaluate(() => { const s = /** @type {HTMLSelectElement} */ (document.getElementById('settings-pause-hint')); s.value = '300000'; s.dispatchEvent(new Event('change')); });
+    await h.wait(100);
+    const saved = h.sent.slice(n2).find((f) => f.type === 'shared_settings' || (f.settings && 'pauseHintTokens' in f.settings));
+    check('the setting: Never and thresholds, choosing one saves it', opts[0] === 'Never' && opts.includes('from 100,000 tokens') && !!saved && JSON.stringify(saved).includes('300000'), { opts, sent: h.sent.slice(n2) });
+    // the chat goes on from elsewhere (its own message arrives, typed on another device): the line goes at once
+    await p.evaluate(() => { state.settings.pauseHintTokens = 100000; state.history.ada.push({ id: 'e13', role: 'assistant', text: 'old', ts: new Date(Date.now() - 90 * 60000).toISOString() }); });
+    await p.evaluate(() => openChat('cid'));
+    await h.wait(100);
+    await p.evaluate(() => openChat('ada'));
+    await h.wait(150);
+    const before = await hint();
+    h.push({ type: 'user', chatId: 'ada', entry: { id: 'e14', role: 'user', text: 'From the phone', ts: new Date().toISOString(), from: 'me' } });
+    await h.wait(100);
+    check('its own message from elsewhere: the line gone at once', before && !(await hint()));
+
+    // "Clear context" in the line: a new session at once, as in the menu of the context ring
+    await p.evaluate(() => { state.settings.pauseHintTokens = 100000; state.context.bea = 150000; state.history.bea.push({ id: 'e20', role: 'assistant', text: 'old', ts: new Date(Date.now() - 90 * 60000).toISOString() }); openChat('cid'); });
+    await h.wait(100);
+    await p.evaluate(() => openChat('bea'));
+    await h.wait(150);
+    const k = h.sent.length;
+    const labels = await p.$$eval('.pane:not([hidden]) [data-el=pause-hint] button', (bs) => bs.map((b) => b.textContent));
+    await p.click('.pane:not([hidden]) [data-el=pause-hint] button[data-action=clear]');
+    await h.wait(150);
+    const cleared = h.sent.slice(k);
+    check('"Clear context": three buttons, a restart of the session, the line gone', labels.join('|') === 'Compact now|Clear context|Not needed'
+        && cleared.length === 1 && cleared[0].type === 'restart' && cleared[0].chatId === 'bea' && !(await hint()), { labels, cleared });
     check('no errors', h.errors.length === 0, h.errors);
 }

@@ -8,8 +8,10 @@ import { alertDialog } from './dialogs.js';
 const cap = /** @type {any} */ (window).Capacitor;
 /** true in the iOS and Android apps. */
 export const isNative = !!(cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform());
-/** 'web' | 'desktop' | 'ios' | 'android' */
-export const platformKind = isNative ? cap.getPlatform() : /\bElectron\//.test(navigator.userAgent) ? 'desktop' : 'web';
+/** The browser extension (extension/): the web app it brings along, in Chrome's side panel or a tab of its own. */
+const inExtension = location.protocol === 'chrome-extension:';
+/** 'web' | 'desktop' | 'ios' | 'android' | 'extension' */
+export const platformKind = isNative ? cap.getPlatform() : /\bElectron\//.test(navigator.userAgent) ? 'desktop' : inExtension ? 'extension' : 'web';
 /** The desktop app's version: Electron puts "OpenFolk/<version>" into its user agent. '' in the browser and the mobile apps. */
 export const desktopVersion = platformKind === 'desktop' ? /\bOpenFolk\/([\w.+-]+)/.exec(navigator.userAgent)?.[1] ?? '' : '';
 /**
@@ -28,7 +30,7 @@ document.documentElement.dataset.platform = platformKind;
  */
 export function deviceForm() {
     if (platformKind === 'desktop') return 'desktop';
-    if (platformKind !== 'web') return 'phone';
+    if (platformKind !== 'web' && platformKind !== 'extension') return 'phone';
     const wide = Math.max(screen.width, screen.height) > 1000;
     return wide && matchMedia('(pointer: fine)').matches ? 'desktop' : 'phone';
 }
@@ -37,7 +39,7 @@ export function deviceForm() {
  * serves it under its own scheme (desktop/main.js). Such a page asks for the relay's address and may know several
  * relays (relays.js); the browser's page belongs to the relay it came from.
  */
-export const bundled = isNative || location.protocol === 'openfolk:';
+export const bundled = isNative || location.protocol === 'openfolk:' || inExtension;
 
 /**
  * The desktop app's bridge for setting up the computer the window runs on (desktop/preload.js, main.js): after a
@@ -145,7 +147,7 @@ export const shortcutKey = (/** @type {KeyboardEvent} */ ev) => (appleKeys ? ev.
  * A browser tab keeps some keys for itself (Ctrl+N, Ctrl+Shift+N, Ctrl+1 to 9 never reach the page); the desktop app
  * and the mobile apps get every key.
  */
-export const browserOwnsKeys = platformKind === 'web';
+export const browserOwnsKeys = platformKind === 'web' || platformKind === 'extension';
 
 /** The plugins asked for so far: Capacitor registers each name once and warns at every further registerPlugin. */
 const plugins = new Map();
@@ -405,6 +407,8 @@ const webPushPossible = () => 'serviceWorker' in navigator && 'PushManager' in w
 /** How this device receives push: 'web' (Web Push/VAPID), 'apns' (iOS app), 'fcm' (Android app) or '' (not at all). */
 export function pushChannel() {
     if (isNative) return pushPlugin() ? (platformKind === 'ios' ? 'apns' : 'fcm') : '';
+    // an extension page cannot register the web app's service worker; the extension has its own (extension/background.js)
+    if (inExtension) return '';
     return webPushPossible() ? 'web' : '';
 }
 
@@ -557,6 +561,79 @@ export const secureStore = (() => {
 })();
 
 // ================================================================ Files
+
+// ================================================================ Browser extension
+
+/** Chrome's extension API, only on the extension's own pages. */
+const chromeApi = inExtension ? /** @type {any} */ (window).chrome : null;
+/** Where extension/background.js leaves what was sent from a page's context menu until the web app takes it. */
+const SHARE_KEY = 'openfolk-share';
+
+/** A file the background script kept as Base64, back as a File for addFiles. */
+function shareFile(f) {
+    const bytes = Uint8Array.from(atob(String(f.data || '')), (c) => c.charCodeAt(0));
+    return new File([bytes], String(f.name || 'file'), { type: String(f.type || 'application/octet-stream') });
+}
+
+/**
+ * The extension's bridge to the browser it runs in; null everywhere else. Only what the extension's permissions allow
+ * (extension/manifest.json): the tab the user invoked it on (activeTab), its side panel and storage. Driving the
+ * user's Chrome is not done here but by the backend on the same computer (local/src/user-chrome.ts).
+ */
+export const extension = chromeApi ? {
+    /**
+     * The active tab of the window: its address and title only while the extension may see it (the user clicked its
+     * icon, its shortcut or its context menu on that tab); else the address is ''.
+     * @returns {Promise<{ id: number, url: string, title: string } | null>}
+     */
+    async activeTab() {
+        try {
+            const [tab] = await chromeApi.tabs.query({ active: true, lastFocusedWindow: true });
+            return tab ? { id: tab.id, url: tab.url || '', title: tab.title || '' } : null;
+        } catch { return null; }
+    },
+    /**
+     * The readable text of the active tab, once, under activeTab; null when the extension may not see the tab.
+     * @returns {Promise<{ url: string, title: string, text: string } | null>}
+     */
+    async readPage() {
+        const tab = await this.activeTab();
+        if (!tab || !tab.url) return null;
+        try {
+            const [r] = await chromeApi.scripting.executeScript({
+                target: { tabId: tab.id },
+                func: () => ({ url: location.href, title: document.title, text: (document.body?.innerText || '').slice(0, 200000) }),
+            });
+            return r?.result || null;
+        } catch { return null; }
+    },
+    /**
+     * What the context menu sent (a page, a selection, a link, an image), taken once: text and files.
+     * @returns {Promise<{ text: string, files: File[] } | null>}
+     */
+    async takeShare() {
+        try {
+            const got = await chromeApi.storage.session.get(SHARE_KEY);
+            const s = got && got[SHARE_KEY];
+            if (!s) return null;
+            await chromeApi.storage.session.remove(SHARE_KEY);
+            return { text: String(s.text || ''), files: Array.isArray(s.files) ? s.files.map(shareFile) : [] };
+        } catch { return null; }
+    },
+    /** @param {() => void} cb called when the context menu left something new */
+    onShare(cb) {
+        chromeApi.storage.onChanged.addListener((changes, area) => { if (area === 'session' && changes[SHARE_KEY]?.newValue) cb(); });
+    },
+    /** @param {() => void} cb called when the active tab changes or navigates */
+    onTabChange(cb) {
+        chromeApi.tabs.onActivated.addListener(() => cb());
+        chromeApi.tabs.onUpdated.addListener((_id, info) => { if (info.url || info.title || info.status === 'complete') cb(); });
+    },
+    /** Opens Chrome's page with the switch for remote debugging (the user turns it on there, nobody else can). */
+    openDebugSwitch() {
+        void Promise.resolve(chromeApi.tabs.create({ url: 'chrome://inspect/#remote-debugging' })).catch(() => undefined);
+    },
+} : null;
 
 /**
  * Hands a file to the user: download in the browser, the share sheet in the apps (save to Files, send, open in …).

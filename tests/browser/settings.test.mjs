@@ -96,6 +96,15 @@ export default async function ({ start, check }) {
     await p.click('#settings-explain');
     await h.wait(100);
     check('explain mode off again: sent as false', h.sent.some((f) => f.type === 'settings_save' && f.settings.explain === false));
+    // OpenFolk's recommended rules: a switch each, all on; switching one off sends the list of those off
+    const rules = () => p.evaluate(() => [...document.querySelectorAll('#settings-openfolk-rules-list input[data-rule]')].map((x) => `${x.dataset.rule}:${x.checked}`).join());
+    check('recommended rules: four switches, all on', (await rules()) === 'tasksCrossTick:true,checkFirst:true,parallelWork:true,aiEffort:true', await rules());
+    await p.click('#settings-openfolk-rules-list input[data-rule="aiEffort"]');
+    await h.wait(100);
+    check('one switched off: the list of those off goes to every machine', h.sent.filter((f) => f.type === 'settings_save' && f.settings.rulesOff?.join() === 'aiEffort').map((f) => f.machine).sort().join() === 'desk,workstation');
+    await h.push({ type: 'settings', machine: 'desk', settings: { language: 'en', avatarModel: 'gpt-image-1', gitAutoPull: false, rulesOff: ['checkFirst'], apiKeys: { gemini: true, openai: false }, updatedAt: '2026-10-18T10:00:40Z' } });
+    await h.wait(100);
+    check('shown as the backend reports them', (await rules()) === 'tasksCrossTick:true,checkFirst:false,parallelWork:true,aiEffort:true', await rules());
     await p.click('#settings-ai-add');
     check('add: the form opens in the settings dialog, with its own buttons', await p.isVisible('#settings-dialog') && await p.isHidden('#settings-dialog-actions')
         && await p.evaluate(() => document.getElementById('settings-ai-form').parentElement.id === 'settings-dialog-body'));

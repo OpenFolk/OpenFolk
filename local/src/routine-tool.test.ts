@@ -124,6 +124,25 @@ check('removing it needs no card', asked.length === 2 && !removed.error && own('
 const other = await run('set_routine', { name: 'Inbox', prompt: 'Sort the inbox.' });
 check('a change without check asks nothing', asked.length === 2 && !other.error);
 
+// ---- a check that finds nothing: silent by default, a fixed note in the chat with notify_skipped (no model, no push)
+const nothing = 'node -e "console.log(\'Store checked, nothing new.\'); process.exit(1)"';
+await run('set_routine', { name: 'Inbox', check: nothing });
+const skippedRun = async () => {
+    const n = (loadRoutines().find((r) => r.id === report.id)!.runs ?? []).length;
+    m.runRoutine(loadRoutines().find((r) => r.id === report.id)!);
+    for (let i = 0; i < 100 && (loadRoutines().find((r) => r.id === report.id)!.runs ?? []).length === n; i++) await new Promise((res) => setTimeout(res, 50));
+};
+const notes = () => readHistory('ada').filter((e) => e.role === 'event' && e.text.startsWith('Inbox: '));
+const turnsBefore = turns.length;
+await skippedRun();
+check('nothing to do, default: recorded as skipped, no note, no turn', notes().length === 0 && turns.length === turnsBefore
+    && loadRoutines().find((r) => r.id === report.id)!.lastStatus === 'skipped', notes());
+const on = await run('set_routine', { name: 'Inbox', notify_skipped: true });
+check('notify_skipped switches the note on, with a line in the chat', !on.error && own('Inbox')?.notifySkipped === true, on.text);
+await skippedRun();
+check('nothing to do with the note: "<routine>: <what the check said>" in the main chat, no turn', notes().length === 1
+    && notes()[0].text === 'Inbox: Store checked, nothing new.' && turns.length === turnsBefore, notes());
+
 for (const d of [process.env.DATA_DIR!, process.env.CLAUDE_CONFIG_DIR!]) fs.rmSync(d, { recursive: true, force: true });
 if (failures) process.exit(1);
 console.log('all tests passed');

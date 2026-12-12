@@ -1,9 +1,8 @@
-// Alerts: the block on top of the status page with what belongs to no chat (a mission's approval, a machine awake, a
-// plan's limit), their number in the status tab's badge (the bell's page of its own until 2026-12-04). The open points of
-// every bot are on top of the tab "Tasks", its badge their number. What happens in a chat is the number on the tab "Bots": the chats with
-// something unread. Alerts a backend from before stored for chats stay away. Opening the page reads nothing; a tap on an
-// alert reads it; "Mark all read" reads what the list shows; the read ones fold behind a button. Reads go to every
-// machine awake. The list icon in a chat header shows only the open points of that chat's bot.
+// What waits for the user: the open points of every bot and the block "Approvals" on top of the tab "Tasks", their number
+// in its badge; no alerts on the status page since 2026-12-12 (wish of the user), the status badge counts only repos and
+// warnings. What happens in a chat is the number on the tab "Bots": the chats with something unread. A stuck repo is a
+// row of the block "Approvals" with its button. The list icon in a chat header shows only the open points of that chat's
+// bot.
 import { bot } from './harness.mjs';
 
 const ago = (min) => new Date(Date.now() - min * 60_000).toISOString();
@@ -23,8 +22,6 @@ export default async function ({ start, check }) {
     const badge = () => badgeOf('tab-status-badge');
     const tasksBadge = () => badgeOf('tab-tasks-badge');
     const iconBadge = () => p.evaluate((sel) => { const b = document.querySelector(`${sel} .badge`); return b.hidden ? null : b.textContent; }, icon);
-    const news = () => p.evaluate(() => [...document.querySelectorAll('#notice-list li.notice')].map((li) => li.dataset.notice));
-    const reads = () => h.sent.filter((f) => f.type === 'notification_read');
     const page = () => p.evaluate(() => { const g = document.getElementById('git-page'); return g.hidden ? '' : g.dataset.page; });
 
     const order = await p.evaluate(() => [...document.querySelectorAll('#tab-bar .tab')].map((b) => b.dataset.tab));
@@ -53,7 +50,7 @@ export default async function ({ start, check }) {
         notice('n-mission', { kind: 'approval', title: 'Shop · approval needed', body: 'Send the newsletter', url: '/?chat=cloud&mission=m1&approval=a1', chatId: 'cloud', ts: ago(4), updatedAt: ago(4) }),
     ] });
     await h.wait(150);
-    check('Status counts the alerts without a chat, not the chats', (await badge()) === '3' && (await p.getAttribute(head, 'title')) === '3 new alerts', [await badge(), await p.getAttribute(head, 'title')]);
+    check('no alerts on Status any more', (await badge()) === null, await badge());
     check('Tasks counts the open points', (await tasksBadge()) === '2' && (await p.getAttribute(tasksTab, 'title')) === '2 things wait for you', [await tasksBadge(), await p.getAttribute(tasksTab, 'title')]);
 
     await p.click(tasksTab);
@@ -89,16 +86,8 @@ export default async function ({ start, check }) {
         && ticked.machine === 'lap' && JSON.stringify((await tasks()).map((x) => x.id)) === '["todo-a"]' && (await p.textContent('#notice-todo-head .task-block-count')) === '1', ticked);
     await p.click(head);
     await h.wait(300);
-    check('the status page shows the alerts on top', (await page()) === 'machines' && (await p.evaluate(() => { const s = document.getElementById('status-notices'); return s.parentElement.firstElementChild === s && s.getClientRects().length > 0; })));
-    check('the alerts: the mission\'s approval, the limit, the machine; not an old chat push, not the read one', JSON.stringify(await news()) === '["n-mission","n-limit","n-awake"]', await news());
-    check('opening the page reads nothing', reads().length === 0, reads());
-
-    await p.click('#notice-list [data-notice="n-limit"] button');
-    await h.wait(300);
-    const sent = reads();
-    check('a tap reads it, on every machine awake', sent.some((f) => f.machine === 'desk' && f.ids.includes('n-limit')) && sent.some((f) => f.machine === 'lap' && f.ids.includes('n-limit')), sent);
-    // two alerts left; the one task not ticked off counts on "Tasks"
-    check('the badge counts one less', (await badge()) === '2' && (await tasksBadge()) === '1', [await badge(), await tasksBadge()]);
+    check('the status page has no alerts', (await page()) === 'machines' && (await p.evaluate(() => !document.getElementById('status-notices'))));
+    check('the one task not ticked off counts on "Tasks"', (await badge()) === null && (await tasksBadge()) === '1', [await badge(), await tasksBadge()]);
 
     // the chat header's icon: only this bot's open points; opening the chat reads it, the tab "Bots" counts one less
     await p.click('[data-tab=bots]');
@@ -118,23 +107,6 @@ export default async function ({ start, check }) {
     await h.wait(300);
     check('Hugo\'s chat read: the tab "Bots" counts one', (await badgeOf('tab-bots-badge')) === '1', await badgeOf('tab-bots-badge'));
 
-    // Mark all read, the read ones folded
-    await p.click(head);
-    await h.wait(300);
-    await p.click('#notice-all-read');
-    await h.wait(200);
-    const all = reads().at(-1);
-    check('"Mark all read" sends the ids it showed', all && JSON.stringify(all.ids) === '["n-mission","n-awake"]' && !all.all, all);
-    check('the read ones fold behind a button at the end', (await p.textContent('#notice-read-toggle')) === 'Read alerts (4)' && (await hidden('notice-read-list')), await p.textContent('#notice-read-toggle'));
-    await p.click('#notice-read-toggle');
-    await h.wait(150);
-    const rows = await p.evaluate(() => [...document.querySelectorAll('#notice-read-list li.notice')].map((li) => li.dataset.notice));
-    check('… a tap shows them, newest first', JSON.stringify(rows) === '["n-mission","n-limit","n-awake","n-old"]' && (await p.textContent('#notice-read-toggle')) === 'Hide read alerts (4)', rows);
-    await p.click('#notice-read-toggle');
-    await h.wait(100);
-    check('… and a second tap folds them again', await hidden('notice-read-list'));
-    check('nothing new: the list says so, no button, no badge on Status, the open point on Tasks', ((await p.textContent('#notice-list')) || '').includes('Nothing new.') && (await hidden('notice-all-read')) && (await badge()) === null && (await tasksBadge()) === '1');
-
     // iPad and desktop: a page over the chat like the status, no side panel
     for (const width of [1100, 1900]) {
         await p.setViewportSize({ width, height: 900 });
@@ -152,11 +124,13 @@ export default async function ({ start, check }) {
     // bot's chat, sent only by the user
     await p.setViewportSize({ width: 1100, height: 900 });
     await h.push({ type: 'notifications', machine: 'desk', list: [...desk, notice('n-git', { kind: 'git', title: 'project (Hugo) waits for a decision', body: '2 new commits on the remote and commits of its own here: it cannot simply be fast-forwarded.', url: '/?chat=hub', chatId: 'hub', botId: 'hub', repo: 'C:/www/project', ts: ago(1), updatedAt: ago(1) })] });
-    await p.click('[data-tab=machines]');
+    await p.click(tasksTab);
     await h.wait(300);
-    check('a stuck repo shows in the alerts with its button', (await news()).includes('n-git') && await p.isVisible('#notice-list [data-notice="n-git"] .notice-action'), await news());
+    const repoRows = await p.evaluate(() => [...document.querySelectorAll('#approval-block [data-notice]')].map((li) => li.dataset.notice));
+    check('a stuck repo shows in the block "Approvals" with its button, and counts on Tasks', JSON.stringify(repoRows) === '["n-git"]'
+        && await p.isVisible('#approval-block [data-notice="n-git"] .notice-action') && (await tasksBadge()) === '2', [repoRows, await tasksBadge()]);
     const before = h.sent.filter((f) => f.type === 'send').length;
-    await p.click('#notice-list [data-notice="n-git"] .notice-action');
+    await p.click('#approval-block [data-notice="n-git"] .notice-action');
     await h.wait(400);
     const draft = await p.evaluate(() => { const t = document.querySelector('.pane:not([hidden]) [data-el="text"], .pane:not([hidden]) textarea'); return t ? t.value : ''; });
     check('… it opens the bot\'s chat with the job in the input, nothing sent', draft.startsWith('Please bring the repo C:/www/project up to date') && h.sent.filter((f) => f.type === 'send').length === before, draft);

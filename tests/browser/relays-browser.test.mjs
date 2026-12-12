@@ -12,8 +12,8 @@ export default async function ({ start, check }) {
     check('the block is there, with the page\'s own relay first and its sign-in marked', await p.isVisible('#settings-accounts') && JSON.stringify(await rows()) === JSON.stringify(['test.local: Rename', 'Main *: ']), await rows());
 
     await p.click('#accounts-join');
-    await p.fill('#text-input', 'customer.example.com');
-    await p.click('#text-submit');
+    await p.fill('#accounts-link', 'customer.example.com');
+    await p.click('#accounts-link-go');
     await p.waitForURL(/customer\.example\.com/, { timeout: 5000 }).catch(() => undefined);
     check('an address added opens that relay\'s page', p.url() === 'https://customer.example.com/', p.url());
 

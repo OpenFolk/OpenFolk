@@ -20,8 +20,6 @@ import { t } from './i18n.ts';
 import { accountPath, readJson } from './store.ts';
 import { findTasksFile, parseTasks, readTasks, removeTaskFile, tickTaskFile, type TasksRead } from './tasks-file.ts';
 
-export const TODOS_PER_BOT = 10;
-export const TODOS_PER_ACCOUNT = 50;
 export const TODO_LIMITS = { title: 160, steps: 4000, link: 500, answer: 500 };
 
 /** The comment that makes a task a point of ask_user; group 1 the id, group 2 the rest. */
@@ -189,13 +187,10 @@ function readTasksText(text: string) {
     return parseTasks(text).blocks.flatMap((b) => b.tasks);
 }
 
-/** A new open point of a bot, written into its tasks.md (made with a heading if the folder has none); refused over the limits. */
+/** A new open point of a bot, written into its tasks.md (made with a heading if the folder has none). */
 export function addTodo(input: Omit<Todo, 'id' | 'state' | 'createdAt' | 'updatedAt'>, now = new Date()): Todo {
     const bot = findBot(input.botId);
     if (!bot) throw new TodoError(`No bot ${input.botId}.`);
-    const open = loadTodos();
-    if (open.filter((x) => x.botId === input.botId).length >= TODOS_PER_BOT) throw new TodoError(`You have ${TODOS_PER_BOT} open points already; wait until the user has dealt with them.`);
-    if (open.length >= TODOS_PER_ACCOUNT) throw new TodoError('The list of the account is full; wait until the user has dealt with it.');
     let link = '';
     if (input.link) {
         let u: URL;

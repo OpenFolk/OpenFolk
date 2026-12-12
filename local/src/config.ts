@@ -25,6 +25,21 @@ export const BACKEND_VERSION: string = (() => {
 const envFile = process.env.OPENFOLK_ENV_FILE || path.join(projectRoot, '.env');
 dotenv.config({ path: envFile, quiet: true });
 
+/** Whether `file` is the backend's own .env (a bot whose folder is the OpenFolk checkout has it as its folder's). */
+export function isBackendEnvFile(file: string): boolean {
+    const norm = (p: string) => (process.platform === 'linux' ? path.resolve(p) : path.resolve(p).toLowerCase());
+    return norm(file) === norm(envFile);
+}
+
+/**
+ * The backend's own secrets, from its .env or the desktop app: its sign-in at the relay, the relay's password and
+ * second factor, the end-to-end key, one-time codes and the push key. A bot's engine, its commands and the terminal
+ * never get them (engine-home.ts withoutBackendSecrets, vault-folder.ts folderEnv): whoever reads them could sign in as
+ * this machine or read every chat.
+ */
+export const BACKEND_SECRETS = ['AGENT_TOKEN', 'USER_PASSWORD', 'CLIENT_TOKEN', 'E2E_KEY', 'TOTP_SECRET', 'FIRST_DEVICE_CODE',
+    'RELAY_SETUP_CODE', 'PUSH_VAPID_PRIVATE_KEY'] as const;
+
 /**
  * Writes KEY=value into the .env (replaces the line, otherwise appends), like local/tools/env.mjs. Lines only, never
  * comments: the .env holds KEY=value.

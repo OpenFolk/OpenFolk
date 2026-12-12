@@ -245,6 +245,14 @@ check('the same name replaces the value for an entry of the mission', !r.error &
 vault.saveVaultEntry({ id: '', name: 'USERS_OWN', note: '', bots: null, value: 'not-for-bots-to-change' });
 r = tool(max.id, 'vault_store', { name: 'USERS_OWN', value: 'hijacked-value' });
 check('an entry outside the mission is not replaced', r.error && vault.vaultEnv(max.id).USERS_OWN === 'not-for-bots-to-change', r.text);
+// #71: the website of an account the team made is an account of the mission; one the user made is not
+const { accountHosts } = await import('./mission-accounts.ts');
+r = tool(max.id, 'vault_store', { name: 'ALPACA_API_KEY', value: 'PK-obtained-by-max-0001', url: 'https://www.alpaca.markets/login' });
+check('vault_store with url: the website on the entry, Max named as its maker', vault.vaultEntries().find((e) => e.name === 'ALPACA_API_KEY')?.url === 'https://www.alpaca.markets/login'
+    && vault.vaultEntries().find((e) => e.name === 'ALPACA_API_KEY')?.by === max.id && r.text.includes('account of the mission'), r.text);
+r = tool(max.id, 'vault_store', { name: 'BROKER_TOKEN', value: 'replaced-by-a-bot', url: 'https://broker.example.com' });
+check('… the user\'s entry gets the website but stays the user\'s', !vault.vaultEntries().find((e) => e.name === 'BROKER_TOKEN')?.by && !r.text.includes('account of the mission'), r.text);
+check('… the mission\'s accounts: only the team-made one, without www', accountHosts(missions.findMission(mission.id)!, vault.vaultEntries()).join() === 'alpaca.markets', accountHosts(missions.findMission(mission.id)!, vault.vaultEntries()));
 r = tool(max.id, 'vault_store', { name: 'OPENAI_API_KEY', value: 'sk-would-bill-codex' });
 check('a reserved name is refused', r.error === true);
 r = tool('stranger', 'vault_store', { name: 'X_KEY', value: 'strangers-value' });

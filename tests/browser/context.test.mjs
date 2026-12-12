@@ -44,7 +44,7 @@ export default async function ({ start, check }) {
     await p.click(ring);
     await h.wait(100);
     const chips = await p.locator(`${menu} .context-actions button`).allTextContents();
-    check('"Compact", "New session with handover" and "Clear context" as chips', chips.join('|') === 'Compact|New session with handover|Clear context', chips);
+    check('"Compact", "Details", "New session with handover" and "Clear context" as chips', chips.join('|') === 'Compact|Details|New session with handover|Clear context', chips);
     await p.click(`${menu} [data-action=compact]`);
     await h.wait(100);
     check('"Compact" sends /compact and closes the menu', h.sent.some((f) => f.type === 'send' && f.chatId === 'pdf' && f.text === '/compact')

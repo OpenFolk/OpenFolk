@@ -41,6 +41,72 @@ export function allowedFor(allowed: readonly string[], tool: string): boolean {
     return allowed.includes(tool) || allowed.includes(serverPattern(tool));
 }
 
+/** A bot's scratch folder inside its working folder (missions.ts TMP_DIR, the mission team's TEMP). */
+const OWN_TMP = '.openfolk/tmp';
+
+/**
+ * Whether a file lies in the bot's own scratch folder: resolved against the folder, junctions and symlinks followed
+ * (isUnder), and without a `..` anywhere, so neither the path nor a tool that resolves it elsewhere leads out of it.
+ */
+export function inOwnTmp(file: string, folder: string): boolean {
+    if (!file || file.split(/[\\/]+/).includes('..')) return false;
+    return isUnder(path.resolve(folder, file), path.join(folder, OWN_TMP));
+}
+
+/**
+ * Tools of the bot's own browser (browser-automation.ts) that only look at the page: no click, no typing, no address.
+ * Some write what they saw into a file (`filename`, `filePath`); that is free only into the bot's scratch folder (#72).
+ */
+const BROWSER_LOOK = new Set([
+    'mcp__playwright__browser_snapshot', 'mcp__playwright__browser_take_screenshot', 'mcp__playwright__browser_console_messages',
+    'mcp__playwright__browser_network_requests', 'mcp__playwright__browser_wait_for',
+    'mcp__chrome-devtools__take_snapshot', 'mcp__chrome-devtools__take_screenshot', 'mcp__chrome-devtools__list_console_messages',
+    'mcp__chrome-devtools__get_console_message', 'mcp__chrome-devtools__list_network_requests', 'mcp__chrome-devtools__list_pages',
+    'mcp__chrome-devtools__wait_for',
+]);
+const BROWSER_FILE_KEYS = ['filename', 'filePath'];
+
+/** A look at the bot's own browser whose file, if any, goes into its scratch folder. */
+function browserLook(tool: string, input: Record<string, unknown>, folder: string): boolean {
+    if (!BROWSER_LOOK.has(tool)) return false;
+    return BROWSER_FILE_KEYS.every((k) => input[k] === undefined || input[k] === '' || (typeof input[k] === 'string' && inOwnTmp(input[k] as string, folder)));
+}
+
+/** The tools of the user's own Chrome (browser-automation.ts userChromeServers). */
+const USER_CHROME = 'mcp__user-chrome__';
+/** Payment, banking and broker sites: never opened by a bot in the user's own Chrome, where the user is signed in. */
+const MONEY_HOST = /(^|\.)(paypal\.[a-z.]+|stripe\.com|klarna\.[a-z.]+|wise\.com|revolut\.com|n26\.com|comdirect\.de|consorsbank\.de|dkb\.de|ing\.(de|com)|postbank\.de|commerzbank\.de|deutsche-bank\.de|sparkasse\.de|volksbank[a-z-]*\.de|vr\.de|hypovereinsbank\.de|targobank\.de|traderepublic\.com|scalable\.capital|coinbase\.com|binance\.com|kraken\.com)$/i;
+const MONEY_WORD = /(^|[.-])(bank|banking|sparkasse|volksbank|raiffeisen|onlinebanking|paypal|checkout|wallet)([.-]|$)/i;
+
+/** Whether a host is one of a bot's websites for the user's Chrome (Bot.userChromeSites; "*.example.com" with its subdomains). */
+export function siteListed(host: string, sites: readonly string[]): boolean {
+    const h = host.toLowerCase().replace(/\.$/, '');
+    return sites.some((s) => (s.startsWith('*.') ? h === s.slice(2) || h.endsWith(s.slice(1)) : h === s));
+}
+
+/**
+ * A step in the user's own Chrome that opens an address: a payment or banking site is refused in every level, any
+ * other site outside the bot's list asks in every level that lets the bot act at all (the list empty: every site asks).
+ * Null for every other tool and step; those follow the bot's level like any foreign tool.
+ */
+export function userChromeCheck(tool: string, input: Record<string, unknown>, sites: readonly string[]): Decision | null {
+    if (!tool.startsWith(USER_CHROME)) return null;
+    const url = typeof input.url === 'string' ? input.url : '';
+    if (!url) return null;
+    let host = '';
+    try { host = new URL(url).hostname; } catch { /* not an address: ask below */ }
+    if (host && (MONEY_HOST.test(host) || MONEY_WORD.test(host))) return { ask: false, deny: true, reason: t('policy.userChromeMoney') };
+    if (host && siteListed(host, sites)) return { ask: false };
+    return { ask: true, reason: t('policy.userChromeSite', { host: host || url.slice(0, 80) }) };
+}
+
+/** A file tool that writes only into the bot's scratch folder. */
+function tmpWrite(tool: string, input: Record<string, unknown>, folder: string): boolean {
+    if (tool !== 'Write' && tool !== 'Edit' && tool !== 'MultiEdit') return false;
+    const files = Array.isArray(input.files) ? input.files.map(String) : [String(input.file_path ?? '')];
+    return files.length > 0 && files.every((f) => inOwnTmp(f, folder) && !SENSITIVE.test(f));
+}
+
 /** Tools that write or execute. */
 const WRITING = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Bash', 'PowerShell', 'KillShell', 'TaskStop']);
 
@@ -147,6 +213,24 @@ export function rulesWrite(tool: string, input: Record<string, unknown>): string
 }
 
 /**
+ * Shell commands that switch, merge, rebase or delete branches. Undoing a stopped merge or rebase is not one of them.
+ * `git checkout -- file` restores files and is not one either; `git checkout file` cannot be told from a branch and asks.
+ */
+export function branchCommand(command: string): boolean {
+    return /\bgit\s+(switch\b|checkout\s+(?!--(\s|$))\S|branch\s+(-[dDmMcCf]\b|--delete\b|--move\b|--force\b)|merge\s+(?!--abort\b)|rebase\s+(?!--abort\b))/i.test(command);
+}
+
+/**
+ * A bot working with branches (Bot.branches, wish of the user 2026-12-12) leaves switching and merging them to the
+ * user's buttons: such a shell command asks in every level that lets it act, "never" included (a switch changes the
+ * files under every bot in the folder). Null for everything else, which follows the level as before.
+ */
+export function branchAsk(bot: { branches?: boolean }, tool: string, input: Record<string, unknown>, level: ApprovalPolicy): Decision | null {
+    if (!bot.branches || level === 'read' || (tool !== 'Bash' && tool !== 'PowerShell')) return null;
+    return branchCommand(String(input.command ?? '')) ? { ask: true, reason: t('policy.branchCommand') } : null;
+}
+
+/**
  * A second opinion (bots.ts isReviewConversation): reading only like the level "read", but a shell command that only
  * looks (readOnlyShell: git diff, cat, rg …) runs, so an engine that reads through its shell (Codex) sees the code too.
  * Secrets stay refused.
@@ -156,7 +240,8 @@ export function reviewApproval(tool: string, input: Record<string, unknown>, fol
     return needsApproval('read', tool, input, folder, [], vault);
 }
 
-export function needsApproval(policy: ApprovalPolicy, tool: string, input: Record<string, unknown>, folder: string, allowed: readonly string[] = [], vault: readonly string[] = []): Decision {
+/** `chromeSites`: the bot's websites for the user's own Chrome (Bot.userChromeSites, userChromeCheck). */
+export function needsApproval(policy: ApprovalPolicy, tool: string, input: Record<string, unknown>, folder: string, allowed: readonly string[] = [], vault: readonly string[] = [], chromeSites: readonly string[] = []): Decision {
     if (tool === 'AskUserQuestion') return { ask: true, reason: t('policy.question') };
     const secret = secretRead(tool, input, vault);
     if (secret) return { ask: false, deny: true, reason: secret };
@@ -176,6 +261,11 @@ export function needsApproval(policy: ApprovalPolicy, tool: string, input: Recor
     const rules = rulesWrite(tool, input);
     if (rules) return { ask: true, reason: rules };
     if (hard?.ask) return { ask: true, reason: hard.ask };
+    // an address in the user's own Chrome: refused or asked whatever the level and the tools allowed for good
+    const chrome = userChromeCheck(tool, input, chromeSites);
+    if (chrome && (chrome.deny || chrome.ask)) return chrome;
+    // scratch files and looks at the bot's own browser ask in no level that lets it write (wish of the user, #72)
+    if (browserLook(tool, input, folder) || tmpWrite(tool, input, folder)) return { ask: false };
     if (rememberable(tool) && allowedFor(allowed, tool)) return { ask: false };
     if (policy === 'never' || READ_ONLY.has(tool)) return { ask: false };
 

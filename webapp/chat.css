@@ -150,7 +150,14 @@ pre { white-space: pre-wrap; word-break: break-word; }
    like the others, pinned a column of its own; its own title gives way to the chat menu's head, the explanations stay
    behind their "i" */
 #settings:not(.in-side) > .settings-panel-top { display: none; }
-#settings.in-side { position: fixed; top: 0; right: 0; bottom: 0; left: auto; width: min(440px, 100%); height: var(--app-height, 100dvh); z-index: 20; display: flex; border-left: 1px solid var(--line); box-shadow: -8px 0 24px rgba(0, 0, 0, .18); }
+/* over the whole window like the other panels (.overlay.side): the dimmed backdrop left of the column is its own padding,
+   so a click there hits #settings itself and closes it (start.js), the column keeps its line on the left */
+#settings.in-side {
+    --setup-w: min(440px, 100%);
+    position: fixed; inset: 0; width: auto; height: var(--app-height, 100dvh); z-index: 20; display: flex;
+    padding-left: calc(100% - var(--setup-w));
+    background: linear-gradient(to right, rgba(0, 0, 0, .45) calc(100% - var(--setup-w)), var(--line) 0 calc(100% - var(--setup-w) + 1px), var(--surface) 0);
+}
 #settings.in-side > .settings-panel-top { flex: 0 0 auto; padding: calc(18px + env(safe-area-inset-top)) 12px 0; }
 /* the same head as the other panels (wish of the user, 2026-12-10): its line runs through to both edges */
 #settings.in-side > .settings-panel-top .side-head { margin-left: -12px; margin-right: -12px; padding-left: 12px; padding-right: 12px; }
@@ -162,7 +169,7 @@ pre { white-space: pre-wrap; word-break: break-word; }
 /* and the same search field as theirs */
 #settings.in-side > .settings-search input { border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; font-size: 15px; background: var(--bar-bg); }
 .app.setup-docked { grid-template-columns: var(--sidebar-width) 1fr var(--side-width, 400px); max-width: none; }
-.app.setup-docked > #settings.in-side { position: static; z-index: auto; width: auto; height: auto; box-shadow: none; min-width: 0; min-height: 0; }
+.app.setup-docked > #settings.in-side { position: static; z-index: auto; width: auto; height: auto; padding-left: 0; background: var(--surface); border-left: 1px solid var(--line); min-width: 0; min-height: 0; }
 /* The tabs on top of the docked column (side.js): which of the three it shows */
 .side-tabs { display: flex; flex-direction: column; gap: 4px; padding: 0 0 10px; }
 /* the head of every panel: the pin left of the label, a line below */
@@ -240,11 +247,6 @@ pre { white-space: pre-wrap; word-break: break-word; }
     overflow-x: hidden; overflow-wrap: anywhere;
 }
 #settings > .dialog > * { min-width: 0; }
-/* The column next to the settings (settings-side.js): pinned and with room a column of its own, else over them */
-.settings-side[hidden] { display: none; }
-.settings-side { display: flex; flex-direction: column; gap: 4px; padding: 0 12px 12px; background: var(--surface); overflow-y: auto; min-height: 0; }
-.settings-side > .side-head { padding: 8px 0 10px; margin: 0 -12px; padding-left: 12px; padding-right: 6px; }
-#settings.side-docked { display: grid; grid-template-columns: minmax(0, 1fr) 340px; grid-template-rows: auto auto auto minmax(0, 1fr); }
 /* The search below the head (settings-search.js): the bar of the chat search (.chat-search), its hits drop down over the page */
 #settings > .settings-search { position: relative; flex: 0 0 auto; z-index: 6; }
 #settings-find[aria-pressed="true"] { color: var(--accent); }
@@ -260,25 +262,6 @@ pre { white-space: pre-wrap; word-break: break-word; }
 .settings-found { animation: settings-found 1.8s ease-out; border-radius: 8px; }
 @keyframes settings-found { 0%, 35% { background: color-mix(in srgb, var(--accent) 22%, transparent); } 100% { background: transparent; } }
 @media (prefers-reduced-motion: reduce) { .settings-found { animation: none; outline: 2px solid var(--accent); } }
-#settings.side-docked > :not(.settings-side) { grid-column: 1; }
-/* the page in the last row also while the search bar is hidden (its row is then empty) */
-#settings.side-docked > .dialog { grid-row: 4; }
-#settings.side-docked > .settings-side { grid-column: 2; grid-row: 1 / -1; border-left: 1px solid var(--line); }
-#settings.side-over { position: relative; }
-#settings.side-over > .settings-side { position: absolute; top: 0; right: 0; bottom: 0; width: min(360px, 100%); z-index: 3; box-shadow: -8px 0 24px rgba(0, 0, 0, .18); border-left: 1px solid var(--line); }
-.settings-side .side-pin[hidden] { display: none; }
-.settings-side .side-pin.on { color: var(--accent); }
-.settings-side .side-pin.on svg { fill: currentColor; }
-.settings-side .side-pin { width: 32px; height: 32px; margin-left: -6px; color: var(--muted); }
-.settings-side .side-pin svg { width: 19px; height: 19px; }
-#settings-side-toggle[aria-pressed="true"] { color: var(--accent); }
-.settings-side .side-tab-row .tab { flex: 0 0 72px; }
-.settings-info { display: flex; flex-direction: column; gap: 8px; padding-top: 6px; }
-.settings-info-block { padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
-.settings-info-block:hover { background: var(--hover); }
-.settings-info-block.on { border-color: var(--accent); }
-.settings-info-block h4 { margin: 0 0 3px; font-size: 13.5px; }
-.settings-info-block p { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.45; }
 /* The explanation on mouse-over in the app's design (tooltip.js): small, above everything, never in the pointer's way */
 .tooltip {
     position: fixed; z-index: 10000; max-width: 280px; padding: 5px 9px; border-radius: 7px; pointer-events: none;
@@ -286,9 +269,15 @@ pre { white-space: pre-wrap; word-break: break-word; }
     box-shadow: 0 4px 14px rgba(0, 0, 0, .22); white-space: pre-line; overflow-wrap: anywhere;
 }
 .tooltip[hidden] { display: none; }
-/* With a mouse an explaining hint folds into a small "i" after its heading or label; its text is that one's tooltip
-   (tooltip.js foldHints). Touch screens keep the hint as text. */
+/* An explaining hint folds into a small "i" after its heading or label; its text is that one's tooltip
+   (tooltip.js foldHints): with a mouse on mouse-over, on touch screens on a tap (a bit larger there). */
 .fold-hints .folded { display: none !important; }
+/* Long lists in Setup and on the bot page: the first rows, the rest behind "Show N more" (clamp-list.js); in a list
+   with group heads the button is a row of its own at the end of its group */
+.clamp-out { display: none !important; }
+.list-more { margin: 6px 0 4px; }
+.routines li.list-more-row { border: 0; padding: 0; background: none; }
+.list-more-row .list-more { margin: 0 0 4px; }
 .fold-hints .tip-anchor::after, .fold-hints [data-tip]:not([data-tip=''])::after {
     content: ''; display: inline-block; width: 13px; height: 13px; margin-left: 5px; vertical-align: -1px; cursor: help;
     background: var(--muted); opacity: .75;
@@ -296,6 +285,7 @@ pre { white-space: pre-wrap; word-break: break-word; }
     mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9.5'/%3E%3Cpath d='M12 11v6M12 7.5v.01'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 .fold-hints .tip-anchor:hover::after, .fold-hints [data-tip]:not([data-tip='']):hover::after { opacity: 1; background: var(--accent); }
+.touch-tips .tip-anchor::after, .touch-tips [data-tip]:not([data-tip=''])::after { width: 16px; height: 16px; margin-left: 6px; vertical-align: -3px; }
 /* With a mouse the scrollbars show only while the pointer is over what scrolls (wish of the user, 2026-12-01): thin and
    always taking their room, so nothing moves when they come; touch screens keep their own overlay bars */
 @media (hover: hover) and (pointer: fine) {
@@ -438,7 +428,6 @@ pre { white-space: pre-wrap; word-break: break-word; }
 /* Search across all chats: field above the list, hits replace the chat list */
 .search-box { padding: 8px 12px; background: var(--bar-bg); border-bottom: 1px solid var(--line); max-height: 110px; overflow: hidden; transition: max-height .2s ease-out, padding .2s ease-out; }
 /* Phone: collapsed until the list is pulled down at the top (always visible with a mouse) */
-@media (hover: none) { .search-box.closed { max-height: 0; padding-top: 0; padding-bottom: 0; border-bottom-width: 0; } }
 .search-box input { width: 100%; border: 1px solid var(--line); border-radius: 10px; padding: 7px 12px; font: inherit; font-size: 16px; background: var(--surface); color: var(--text); outline: none; }
 /* Search fields with their own ×, shown only with text (the built-in one is missing on iOS) */
 .field-x { position: relative; display: block; }
@@ -689,6 +678,9 @@ pre { white-space: pre-wrap; word-break: break-word; }
 .usage-week { margin-top: 18px; }
 .usage-week h4 { margin: 0 0 2px; }
 .usage-week .hint { margin: 0 0 8px; }
+.usage-week-has { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.usage-week-has[hidden] { display: none; }
+.usage-week-has button.link { font-size: 13px; }
 .usage-week-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .usage-week-row label { display: flex; gap: 6px; align-items: center; margin: 0; }
 .usage-top { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
@@ -723,6 +715,7 @@ pre { white-space: pre-wrap; word-break: break-word; }
 .context-ring.critical .fill { stroke: var(--danger); }
 .context-ring .value { position: relative; font-size: 9px; font-weight: 600; letter-spacing: -0.3px; font-variant-numeric: tabular-nums; }
 .context-full { flex: 0 0 auto; font-size: 11px; font-weight: 600; line-height: 1; color: var(--danger); font-variant-numeric: tabular-nums; }
+.context-full.warning { color: var(--caution); }
 .limit { color: var(--danger); font-weight: 600; }
 
 /* Machines and waking */
@@ -809,17 +802,16 @@ pre { white-space: pre-wrap; word-break: break-word; }
 .chat-list li.list-new:hover { background: none; }
 /* "New" comes at the very end of the list, after scrolling all the way down; not pinned (wish of the user, 2026-12-10) */
 .chat-list li.section.category .dot { flex: 0 0 auto; }
-/* below "New": above the background it carries down to the tab pill, so the button stays reachable at the list's end */
-.chat-list li.list-read-all { display: flex; justify-content: center; padding: 0 8px 14px; border: 0; background: var(--bg); cursor: default; position: relative; z-index: 3; }
-.chat-list li.list-read-all:hover { background: var(--bg); }
-.list-read-all .link-button { border: 0; background: none; color: var(--muted); font: inherit; font-size: 13px; padding: 6px 10px; border-radius: 8px; cursor: pointer; }
-.list-read-all .link-button:hover { color: var(--text); background: var(--hover); }
 /* .btn comes later in this file and is an inline-block: the double class keeps icon and label on one line, centered */
 /* the bar of things to start, like the bars at the bottom of the side panels: one row, an icon and a short label each */
 .new-bar { display: flex; flex: 1; min-width: 0; gap: 4px; justify-content: center; }
 /* the one "+ New" button: its natural width, not stretched (wish of the user, 2026-11-30) */
 .new-bar .btn[data-new="menu"] { flex: 0 0 auto; padding: 7px 16px; font-size: 13.5px; gap: 5px; }
 .new-bar .btn[data-new="menu"] svg { width: 16px; height: 16px; }
+/* "All read" beside it while something is unread (2026-12-11): the same size, quieter */
+.new-bar .btn.read-all { flex: 0 0 auto; padding: 7px 14px; font-size: 13.5px; gap: 5px; color: var(--muted); }
+.new-bar .btn.read-all:hover { color: var(--text); }
+.new-bar .btn.read-all svg { width: 16px; height: 16px; }
 .new-bar .btn { flex: 1 1 auto; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 3px; padding: 5px 6px; font-size: 12.5px; overflow: hidden; white-space: nowrap; }
 .new-bar .btn[hidden] { display: none; }
 .new-bar .btn svg { width: 14px; height: 14px; flex: 0 0 auto; }
@@ -842,10 +834,14 @@ pre { white-space: pre-wrap; word-break: break-word; }
 .model-switch { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 8px 10px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
 .model-switch:has(.model-group) { display: block; }
 .model-group + .model-group { margin-top: 10px; }
-/* plan mode at the top of the switch, and the chip in the composer while a chat plans */
-.model-switch .model-plan, .model-switch .model-thrifty { margin-bottom: 10px; }
-.model-switch .model-plan + .model-thrifty { margin-left: 6px; }
-.model-switch .model-plan svg, .model-switch .model-thrifty svg { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+/* effort, plan and thrifty mode in one line at the top of the switch, and the chip in the composer while a chat plans */
+.model-toggles { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.model-toggles:empty { display: none; }
+.model-switch .model-effort { display: inline-flex; align-items: center; gap: 4px; padding: 3px 6px 3px 11px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); font-size: 13px; cursor: pointer; }
+.model-switch .model-effort select { border: 0; background: transparent; color: inherit; font: inherit; padding: 2px 2px; cursor: pointer; }
+.model-switch .model-effort.on { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
+.model-switch .model-effort.on select option { color: var(--text); background: var(--surface); font-weight: 400; }
+.model-switch .model-plan svg, .model-switch .model-thrifty svg, .model-switch .model-effort svg { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .model-chip.planning, .model-chip.thrifty { color: var(--accent); }
 .model-group-title { color: var(--muted); font-size: 12px; font-weight: 600; margin-bottom: 5px; }
 .model-group-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -892,11 +888,20 @@ mark.search-mark.current { background: #ff9f1a; box-shadow: 0 0 0 2px #ff9f1a; }
 /* something unread: a dot right of the name, centred in the line like the x (wish of the user, 2026-12-04; chat.js) */
 .conv-tab .conv-dot { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; margin: 0 -2px 0 -4px; pointer-events: none; }
 .conv-tab .conv-dot .dot { width: 8px; height: 8px; }
+.conv-tab .conv-flag { display: inline-flex; align-items: center; flex: 0 0 auto; margin-left: 4px; color: var(--danger); pointer-events: none; }
+.conv-tab .conv-flag svg { width: 12px; height: 12px; fill: currentColor; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 /* a further chat dragged over another: where it lands */
 .conv-tab.drop-before { box-shadow: inset 2px 0 0 var(--accent); }
 .conv-tab.drop-after { box-shadow: inset -2px 0 0 var(--accent); }
 .conv-tab.dragging { opacity: .5; }
 .conv-tab.conv-new { font-size: 17px; padding: 4px 12px; }
+/* With a mouse, under "+": the last closed chats to bring back (chats.js) */
+.menu.reopen-menu { position: fixed; right: auto; top: 0; left: 0; z-index: 30; min-width: 220px; max-width: 320px; }
+.reopen-menu .reopen-head { padding: 6px 12px 4px; font-size: 12px; color: var(--muted); }
+.menu.reopen-menu button { padding: 7px 12px; gap: 10px; }
+.reopen-menu .reopen-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reopen-menu .reopen-date { flex: 0 0 auto; color: var(--muted); font-size: 12px; }
+.reopen-menu .reopen-all { color: var(--muted); }
 .conv-tab:disabled { opacity: .4; cursor: default; }
 /* the tab of a conversation being made: there at once, quiet until the machine opens it */
 /* the x that closes a conversation (to the archive): faint, clear on hover and on the open tab */
@@ -1202,6 +1207,10 @@ mark.search-mark.current { background: #ff9f1a; box-shadow: 0 0 0 2px #ff9f1a; }
 .tool summary:hover { background: var(--tool-hover); }
 .tool b { font-weight: 600; color: var(--text); opacity: .75; flex: 0 0 auto; }
 .tool .what { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+/* a running subagent's line about what it does now has the room; its task keeps a little of it */
+.tool .what:has(+ .progress) { flex: 0 1 auto; max-width: 35%; }
+.tool .progress { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1 1 auto; color: var(--text); font-style: italic; }
+.tool .progress::before { content: '· '; font-style: normal; color: var(--muted); }
 .tool .duration { margin-left: auto; padding-left: 8px; flex: 0 0 auto; opacity: .8; }
 .tools.with-errors > summary::before { content: '✗'; color: var(--danger); }
 .tools[open] > summary { color: var(--text); }
@@ -1274,6 +1283,15 @@ html[data-bot-accent="off"] .approval[data-accent-bot] { border-left: 2px solid 
 .pause-hint[hidden] { display: none; }
 .pause-hint-text { flex: 1 1 220px; color: var(--muted); }
 .pause-hint-buttons { display: flex; gap: 6px; }
+/* The browser extension only (extension.js): buttons of its own next to the message box, and the bar above it */
+html:not([data-platform="extension"]) .ext-only { display: none; }
+.ext-bar { display: flex; flex-direction: column; gap: 6px; padding: 8px 12px 0; background: var(--bar-bg); border-top: 1px solid var(--line); font-size: 13px; }
+.ext-bar[hidden] { display: none; }
+.ext-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; color: var(--muted); }
+.ext-row > span { flex: 1 1 200px; }
+.ext-row.warn > span { color: inherit; }
+.ext-row.active { border-left: 3px solid var(--accent); padding-left: 8px; }
+.ext-row.active > span { color: inherit; font-weight: 500; }
 .reply-bar { display: flex; align-items: center; gap: 6px; padding: 6px 8px 0 12px; background: var(--bar-bg); border-top: 1px solid var(--line); }
 .reply-bar .quote { flex: 1; min-width: 0; }
 .reply-bar .round { width: 32px; height: 32px; }
@@ -1353,8 +1371,6 @@ html[data-bot-accent="off"] .approval[data-accent-bot] { border-left: 2px solid 
 .chats-search input, .changes-search input { width: 100%; box-sizing: border-box; }
 .changes-search { flex: none; margin: 0 0 10px; display: block; }
 /* Phone: a panel's search folded away until the panel is pulled down at its top (side-search.js); always there with a mouse */
-.side-search { max-height: 60px; overflow: hidden; transition: max-height .2s ease-out, margin .2s ease-out; }
-@media (hover: none) { .side-search.closed { max-height: 0; margin-top: 0; margin-bottom: 0; } }
 /* Scrolling inside the chat menu's panels stays there: at the end of a list it does not go on in the chat or the page */
 .overlay.side, .overlay.side .dialog.panel, .overlay.side .dialog.panel * { overscroll-behavior: contain; }
 .chats-empty { margin: 8px 0; color: var(--muted); font-size: 14px; }
@@ -1368,20 +1384,25 @@ html[data-bot-accent="off"] .approval[data-accent-bot] { border-left: 2px solid 
 .chats-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* the date at the row's right edge (wish of the user, 2026-12-03) */
 .chats-date { flex: none; margin-left: auto; font-size: 12px; color: var(--muted); }
-/* "Take over" and the bin of a closed chat or a machine session: icons that cover the date's end of the row, shown
-   on hover or while the row is unfolded (a finger unfolds it first; wish of the user, 2026-12-03) */
-.chats-actions {
-    position: absolute; top: 0; right: 0; bottom: 0; display: flex; align-items: center; gap: 2px; padding: 0 4px 0 16px;
-    border-radius: 0 8px 8px 0; background: linear-gradient(to right, transparent, var(--row-bg, var(--surface)) 14px); visibility: hidden;
-}
-.chats-row:hover, .chats-row.on { --row-bg: var(--bar-bg); }
-.chats-row:hover > .chats-actions, .chats-actions:focus-within, .chats-row:has(> .chats-open[aria-expanded="true"]) > .chats-actions { visibility: visible; }
+/* "Take over" of a closed chat or a machine session: always shown after the date (wish of the user, 2026-12-11). The
+   bin of a closed chat is never in the row, only a button in the line below the unfolded text (2026-12-12) */
 .chats-take:hover { color: var(--text); }
-/* the last message of a closed chat or a session, unfolded below its row (chats.js, vscode.js previewToggle) */
-.chats-preview { margin: -2px 8px 6px; padding: 6px 10px; border-left: 2px solid var(--line); font-size: 13px; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+/* the last message of a closed chat or a session, unfolded below its row (chats.js, vscode.js previewToggle); below
+   the text a line with "Show the whole text" and the bin */
+.chats-unfold { margin: -2px 8px 6px; border-left: 2px solid var(--line); }
+.chats-preview { margin: 0; padding: 6px 10px; font-size: 13px; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.chats-preview.whole { display: block; -webkit-line-clamp: none; }
+.chats-unfold-foot { display: flex; align-items: center; gap: 6px; padding: 0 4px 4px 10px; }
+.chats-unfold.bare .chats-unfold-foot { display: none; }
+.chats-unfold-foot .chats-delete { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
 .chats-close { flex: none; width: 30px; height: 30px; color: var(--muted); }
 .chats-close svg { width: 16px; height: 16px; }
-.chats-delete:hover { color: var(--danger, #d64545); }
+.chats-unfold-foot .chats-delete:hover { color: var(--danger, #d64545); }
+.chats-delete svg { width: 14px; height: 14px; flex: none; }
+/* "Continue" right before the bin, both on the right */
+.chats-unfold-foot .chats-resume { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
+.chats-unfold-foot .chats-resume + .chats-delete { margin-left: 0; }
+.chats-resume svg { width: 14px; height: 14px; flex: none; }
 /* The explain mode's note in the chat: a small line, the note itself in its panel (explain.js) */
 .event.explain-line { cursor: pointer; border: 0; font: inherit; font-size: 12px; color: var(--accent); }
 /* The notes in the panel: before and after, each with who and when */
@@ -1558,9 +1579,15 @@ button.task-row:hover { background: var(--hover, var(--bar-bg)); }
 .board-card-who .avatar { width: 20px; height: 20px; font-size: 9px; border: 2px solid var(--surface); box-sizing: content-box; }
 .board-card-who .avatar + .avatar { margin-left: -6px; }
 .board-card-who.assumed { opacity: .55; }
-.board-detail-assign { display: flex; align-items: center; gap: 10px; }
-.board-detail-label { font-size: 13px; color: var(--muted); }
-.board-detail-assign select { width: auto; flex: 0 1 auto; font-size: 13px; padding: 5px 10px; border-radius: 8px; }
+/* the properties of an opened card: a label on the left, its field on the right (wish of the user, 2026-12-12) */
+.board-detail-props { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: 8px 16px; padding: 12px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.board-detail-label { font-size: 13px; color: var(--muted); white-space: nowrap; }
+.board-detail-value { display: flex; align-items: center; gap: 4px; min-width: 0; font-size: 13.5px; }
+.board-detail .board-detail-value :is(select, input[type=date]) { width: auto; max-width: 100%; flex: 0 1 auto; font-size: 13px; padding: 5px 10px; border-radius: 8px; }
+.board-detail .board-detail-value input[type=date] { width: 11.5em; }
+.board-due-clear { width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; border: 0; background: none; color: var(--muted); cursor: pointer; border-radius: 8px; }
+.board-due-clear:hover { background: var(--bar-bg); color: var(--text); }
+.board-due-clear svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 .agent-option:hover, .agent-option:focus-visible { background: var(--bar-bg); outline: none; }
 .agent-option.on { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 /* several at once (2026-12-10): a box before each agent, person and section; a tap on the row shows that one only */
@@ -1619,14 +1646,18 @@ button.task-row:hover { background: var(--hover, var(--bar-bg)); }
 .board-detail-close svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .board-detail-close .back { display: none; }
 .board-detail-title { margin: 0; font-size: 17px; color: var(--text); }
-.board-detail-title-field { font: inherit; font-size: 17px; font-weight: 600; padding: 6px 10px; border: 1px solid transparent; border-radius: 8px; background: none; color: var(--text); }
-.board-detail-text { font: inherit; font-size: 14px; line-height: 1.45; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bar-bg); color: var(--text); resize: vertical; min-height: 7em; }
-.board-detail-title-field:not([readonly]):hover, .board-detail-title-field:focus { border-color: var(--line); background: var(--bar-bg); }
+/* the title reads as a heading, a field only on hover and while typing; the text below it as plain text in a light box */
+.dialog.board-detail input.board-detail-title-field { font: inherit; font-size: 19px; font-weight: 600; line-height: 1.3; margin: 0 -8px; padding: 4px 8px; border: 1px solid transparent; border-radius: 8px; background: none; color: var(--text); }
+.dialog.board-detail textarea.board-detail-text { font: inherit; font-size: 14px; line-height: 1.5; padding: 8px 10px; border: 1px solid transparent; border-radius: 10px; background: var(--bar-bg); color: var(--text); resize: vertical; min-height: 6em; }
+.dialog.board-detail input.board-detail-title-field:not([readonly]):hover, .dialog.board-detail input.board-detail-title-field:focus, .dialog.board-detail textarea.board-detail-text:not([readonly]):hover { border-color: var(--line); }
+.dialog.board-detail input.board-detail-title-field:focus { background: var(--bar-bg); }
 .board-detail-title-field:focus, .board-detail-text:focus { outline: 2px solid var(--accent); outline-offset: 0; }
-.board-detail-hint { margin: -4px 0 0; font-size: 12px; color: var(--muted); }
 .board-detail .board-actions { flex-wrap: wrap; align-items: center; }
-.board-detail .board-actions :is(select, input[type=date]) { width: auto; flex: 0 1 auto; font-size: 13px; padding: 5px 10px; border-radius: 8px; }
-.board-detail .board-delete { margin-left: auto; }
+/* "Evaluate" with its note: a box of its own below the buttons, the button at its right end */
+.board-detail .board-detail-evaluate { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; padding: 10px; border-radius: 10px; background: var(--bar-bg); }
+.board-detail .board-detail-evaluate .board-evaluate-note { background: var(--surface); }
+/* "Delete" alone at the bottom, apart from the rest */
+.board-detail-foot { display: flex; padding-top: 10px; border-top: 1px solid var(--line); }
 @media (max-width: 760px) {
     .board-detail-close { order: -1; margin-left: -6px; }
     .board-detail-close .back { display: block; width: 22px; height: 22px; }
@@ -1673,13 +1704,15 @@ button.task-row:hover { background: var(--hover, var(--bar-bg)); }
    page does not scroll, the body takes the rest of its height, four columns side by side fill it */
 @media (min-width: 761px) {
     .git-page-content.tasks-page.board-view { overflow: hidden; }
-    .tasks-page.board-view .tasks-body { flex: 1; min-height: 0; overflow-y: auto; }
+    .tasks-page.board-view .tasks-body { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; }
     .tasks-page.board-view .tasks-body > .board { flex: 1; min-height: 0; }
 }
 @container (min-width: 901px) {
     .board { grid-template-rows: minmax(0, 1fr); }
     .board-col { max-height: 100%; min-height: 0; }
-    .board-col > .board-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; margin: 0 -4px; padding: 0 4px 2px; }
+    /* overflow-y alone lets the cards pan sideways on a touch screen: they stay fixed, dragging to another column
+       still works (wish of the user, 2026-12-12) */
+    .board-col > .board-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior-x: none; touch-action: pan-y; margin: 0 -4px; padding: 0 4px 2px; }
 }
 @container (max-width: 560px) {
     .board-tabs { display: flex; margin: 0 -16px; }
@@ -1782,8 +1815,9 @@ button.task-row:hover { background: var(--hover, var(--bar-bg)); }
 .voice-track { flex: 1; height: 4px; border-radius: 2px; background: rgba(0, 0, 0, .15); overflow: hidden; min-width: 80px; }
 .voice-fill { display: block; height: 100%; width: 0; background: var(--accent); }
 .voice-time { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
-/* The vault as a password manager: the website's logo (or the title's initial) in front of each entry */
-.vault-logo { flex: 0 0 auto; width: 32px; height: 32px; border-radius: 8px; object-fit: contain; background: #fff; border: 1px solid var(--line); }
+/* The vault as a password manager: the website's logo (or the title's initial) in front of each entry; the same frame
+   for the logos of the engines and AI providers in the setup (icons/brands, settings.js brandLogo) */
+.vault-logo, .brand-logo { flex: 0 0 auto; width: 32px; height: 32px; border-radius: 8px; object-fit: contain; background: #fff; border: 1px solid var(--line); }
 .vault-missing { color: var(--warning); font-weight: 600; }
 span.vault-logo { display: inline-flex; align-items: center; justify-content: center; background: var(--bar-bg); color: var(--muted); font-weight: 600; font-size: 15px; }
 .vault-fields { display: flex; flex-direction: column; gap: 10px; }
@@ -2012,6 +2046,9 @@ dl.facts.info-card { display: grid; }
 .voice-choice label { flex: 1; min-width: 0; }
 .voice-choice .btn { margin-bottom: 2px; }
 .chat-list .muted-badge { font-size: 12px; opacity: .7; }
+/* a chat flagged by hand, as in a mail program */
+.flag-badge { display: inline-flex; color: var(--danger); }
+.flag-badge svg { width: 14px; height: 14px; fill: currentColor; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .d-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .d-text span { font-size: 12.5px; color: var(--muted); }
 .tag { font-size: 11px; font-weight: 600; color: var(--accent); margin-left: 8px; }
@@ -2037,6 +2074,21 @@ dl.facts.info-card { display: grid; }
 .primary.danger { background: var(--danger); color: #fff; }
 .primary.danger:disabled { opacity: .45; cursor: default; }
 .ask-text { white-space: pre-line; overflow-wrap: anywhere; color: var(--text); }
+/* a chat's context by category and its MCP servers (context-detail.js) */
+.panel-body { max-height: 70vh; overflow: auto; }
+.panel-body h3 { margin: 0 0 8px; }
+.panel-body h4 { margin: 16px 0 2px; }
+.context-rows, .context-mcp { list-style: none; margin: 8px 0 0; padding: 0; }
+.context-row { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; padding: 4px 0; font-size: 13px; }
+.context-row.free, .context-row.buffer, .context-row.deferred { color: var(--muted); }
+.context-tokens { font-variant-numeric: tabular-nums; }
+.context-bar { grid-column: 1 / -1; height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.context-bar > span { display: block; height: 100%; background: var(--accent); }
+.context-row:not(.used) .context-bar > span { background: var(--muted); }
+.context-server { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-top: 1px solid var(--line); }
+.context-server-what { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; font-size: 13px; }
+.context-server-what > span { overflow-wrap: anywhere; }
+.context-error { color: var(--danger); font-size: 12px; }
 .overlay.qr-scan { z-index: 45; flex-direction: column; gap: 14px; background: rgba(0, 0, 0, .85); color: #fff; text-align: center; }
 .qr-scan video { width: min(420px, 100%); max-height: 70dvh; border-radius: 14px; background: #000; object-fit: cover; }
 .qr-scan p { margin: 0; max-width: 420px; }
@@ -2085,6 +2137,14 @@ dl.facts.info-card { display: grid; }
 #browser-reconnect { align-self: center; margin-bottom: auto; }
 #browser-reconnect[hidden] { display: none; }
 .browser-type { display: flex; gap: 6px; padding-top: 8px; align-items: center; }
+/* the page's focused field takes text: the field here is where to type */
+.browser-type.wants .browser-text { outline: 2px solid var(--accent); outline-offset: 0; }
+.browser-hint { margin: 0 0 8px; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font-size: 0.9em; }
+.browser-hint[hidden] { display: none; }
+.browser-ask { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.browser-ask[hidden], .browser-downloads[hidden] { display: none; }
+.browser-downloads { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 8px; }
+.browser-downloads .btn { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .browser-text { flex: 1; min-width: 0; }
 .browser-type .btn { flex: none; }
 /* The colors programs write (terminal.js ansiPieces): the 16 of a terminal, darker on light and lighter on dark, so
@@ -2426,7 +2486,7 @@ details summary { cursor: pointer; }
     /* A tab like the repos and the status, not a page sliding in from the right; the X of the pane gives way to the arrow */
     #settings { position: fixed; z-index: 19; animation: none; }
     /* from the chat menu: a page over the chat with the way back */
-    #settings.in-side { width: 100%; border-left: 0; box-shadow: none; }
+    #settings.in-side { --setup-w: 100%; padding-left: 0; background: var(--surface); }
     #settings.in-side > .settings-panel-top > .page-back { display: inline-flex; }
     #settings.in-side > .settings-panel-top { position: relative; }
     #settings.in-side > .settings-panel-top > .side-tabs:not([hidden]) .side-head { min-height: 50px; padding-left: 44px; }
@@ -2509,6 +2569,12 @@ details summary { cursor: pointer; }
 /* Restart of the backend in the row of its repo, right next to "Commit & push" */
 .git-repo button.git-button + button.git-button { margin-left: 0; }
 .git-repo button.git-button.git-restart { border-color: var(--warning); color: var(--warning); }
+/* The branch buttons under a repo (Bot.branches): where it stands, then the buttons, wrapping on a phone */
+.git-branch { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 8px 6px; }
+.git-branch .git-meta { flex: 1 1 100%; }
+.menu .git-branch button.git-button, .git-page .git-branch button.git-button { margin-left: 0; }
+.menu-info button.git-button.git-branch-job { margin: 6px 0 0; align-self: flex-start; }
+#changes .git-inline .git-branch { padding-left: 0; padding-right: 0; }
 
 /* "About": the version opens the release notes (settings dialog) */
 .about-version { font-size: inherit; font-weight: 600; }
@@ -2541,6 +2607,8 @@ details summary { cursor: pointer; }
 #settings-dialog-title .release-pick { width: auto; display: inline-block; vertical-align: baseline; padding: 0 2px; margin: 0; border: 0; border-radius: 6px;
     background: transparent; color: inherit; font: inherit; cursor: pointer; }
 #settings-dialog-title .release-pick:hover, #settings-dialog-title .release-pick:focus-visible { background: var(--hover); outline: none; }
+/* The opened list takes the font of the select, the large title; its entries stay at the size of normal text (2026-12-11) */
+#settings-dialog-title .release-pick option { font-size: 14px; font-weight: 400; }
 .release-notes .release-cta-title { margin: 0 0 6px; font-size: 16px; font-weight: 700; color: var(--text); }
 .release-notes .release-cta-text { margin: 0 auto 12px; max-width: 46ch; color: var(--muted); font-size: 13.5px; line-height: 1.45; }
 .release-cta-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
@@ -3023,3 +3091,11 @@ button.team-group-name:hover { color: var(--text); }
 .pkg-secret { margin-bottom: 10px; }
 #package-errors:empty { display: none; }
 #editor-from-package { align-self: flex-start; }
+.usage-week-share { display: block; color: var(--muted); font-size: 12px; }
+
+/* The block "Approvals" on top of the tab "Tasks" (todos.js renderApprovalBlock) */
+.approval-block { margin-bottom: 12px; }
+.approval-item .task-line { gap: 6px; flex-wrap: wrap; }
+.approval-item .task-row { flex: 1 1 200px; min-width: 0; }
+.approval-item.sent { opacity: .5; pointer-events: none; }
+.approval-detail { margin: 2px 0 6px 8px; font-size: 12px; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 6em; overflow: hidden; }

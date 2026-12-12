@@ -16,7 +16,7 @@ import { openChat, swipeBack } from './chat.js';
 import { archiveConversation, closeGitPage, showPage } from './menus.js';
 import { confirmDialog } from './dialogs.js';
 import {
-    askBot, blockOf, closeTodos, itemOf, loadArchive, loadTasks, open as openPoints, renderNoticeTodos, requestText, taskArchives, taskBadges, taskFiles, taskText,
+    askBot, blockOf, closeTodos, pendingApprovals, renderApprovalBlock, stuckRepos, itemOf, loadArchive, loadTasks, open as openPoints, renderNoticeTodos, requestText, taskArchives, taskBadges, taskFiles, taskText,
     tasksSection, todoBody, workOn,
 } from './todos.js';
 
@@ -330,12 +330,12 @@ function sorted(list, how) {
 }
 
 /**
- * The tab's badge: what waits for the user there, the open points of every bot and the cards in "Review" that no such
- * point stands for (an approval, an error, a stop).
+ * The tab's badge: what waits for the user there, the block "Approvals" (missions, bots, stuck repos), the open points
+ * of every bot and the cards in "Review" that neither stands for (an error, a stop).
  */
 export function renderTasksBadge() {
-    const extra = unfiltered(() => cards().filter((c) => c.col === 'review' && !c.todo).length);
-    const n = openPoints().length + extra;
+    const extra = unfiltered(() => cards().filter((c) => c.col === 'review' && !c.todo && !(c.chatId && openApprovals(c.chatId).length)).length);
+    const n = pendingApprovals().length + stuckRepos().length + openPoints().length + extra;
     el.tabTasksBadge.textContent = String(n);
     el.tabTasksBadge.hidden = n === 0;
     el.tabTasks.title = n ? tn('board.waiting', n) : t('tabs.tasks');
@@ -354,6 +354,7 @@ export function renderTasksPage() {
         active.addEventListener('blur', () => refreshBoard(), { once: true });
         return;
     }
+    renderApprovalBlock();
     renderNoticeTodos();
     el.tasksPage.classList.toggle('board-view', view() === 'board');
     el.tasksTools.replaceChildren(...tools());
@@ -715,17 +716,6 @@ function boardOf() {
     return [tabs, ...notes(), ...none, board];
 }
 
-/** New tasks the bot is still entering, from every shown file. */
-function pendingAdds() {
-    const out = [];
-    for (const ids of groups()) {
-        for (const id of ids) {
-            for (const c of taskFiles.get(id)?.pending || []) if (c.action === 'add') out.push(c);
-        }
-    }
-    return out;
-}
-
 /** On a phone a swipe sideways goes to the next or the previous column. @param {HTMLElement} board @param {string} current */
 function swipe(board, current, cols = COLS) {
     let x0 = 0, y0 = 0;
@@ -738,6 +728,17 @@ function swipe(board, current, cols = COLS) {
         phoneCol = cols[i];
         renderTasksPage();
     }, { passive: true });
+}
+
+/** New tasks the bot is still entering, from every shown file. */
+function pendingAdds() {
+    const out = [];
+    for (const ids of groups()) {
+        for (const id of ids) {
+            for (const c of taskFiles.get(id)?.pending || []) if (c.action === 'add') out.push(c);
+        }
+    }
+    return out;
 }
 
 // ---------------------------------------------------------------- Plans (.claude/plans/ of the folders)
@@ -1102,6 +1103,9 @@ function renderDetail(first = false) {
         box.replaceChildren(keepHead);
     } else box.replaceChildren(head);
     const badges = taskBadges(c.item, c.block);
+    // clearer when open (wish of the user, 2026-12-12): title and text, then the properties with a label each, then the
+    // buttons, "Evaluate" with its note in a box of its own, "Delete" alone at the bottom
+    const props = !c.todo && !c.pending && c.col !== 'done' && !c.archived ? propsOf(c) : null;
     if (c.todo) {
         // a point of ask_user: what the bot asks and the answer, nothing to rewrite
         box.appendChild(node('h3', 'board-detail-title', c.item.title));
@@ -1139,80 +1143,138 @@ function renderDetail(first = false) {
         title.addEventListener('change', save);
         title.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') title.blur(); });
         text.addEventListener('change', save);
+        // the hint as a tooltip of the fields, no line of its own
+        if (editable) title.title = text.title = t('board.detailHint');
         box.append(title, text);
-        if (editable) box.appendChild(node('p', 'board-detail-hint', t('board.detailHint')));
     }
-    if (badges.length) {
+    if (c.pending) box.appendChild(node('p', 'board-card-note', t('tasks.pending')));
+    else if (c.note && !c.todo) box.appendChild(node('p', 'board-card-note', c.note));
+    if (props) box.appendChild(props);
+    else if (badges.length) {
         const row = node('div', 'board-card-badges');
         row.append(...badges);
         box.appendChild(row);
     }
-    if (c.pending) box.appendChild(node('p', 'board-card-note', t('tasks.pending')));
-    else if (c.note && !c.todo) box.appendChild(node('p', 'board-card-note', c.note));
-    const actions = actionsOf(c);
-    if (!c.todo && !c.pending && c.col !== 'done') {
-        const row = node('div', 'board-detail-assign');
-        row.append(node('span', 'board-detail-label', t('board.assignee')), assignOf(c));
-        box.insertBefore(row, null);
-    }
+    const [actions, evaluate] = actionsOf(c);
+    if (actions.childElementCount) box.appendChild(actions);
+    if (evaluate) box.appendChild(evaluate);
     if (!c.todo && !c.pending && !c.archived) {
-        actions.appendChild(button(t('tasks.delete'), 'btn small danger board-delete', async () => {
+        const foot = node('div', 'board-detail-foot');
+        foot.appendChild(button(t('tasks.delete'), 'btn small danger board-delete', async () => {
             if (!(await confirmDialog(t('tasks.deleteConfirm', { title: c.item.title }), { ok: t('tasks.delete') }))) return;
             askBot(c.botId, { action: 'delete', key: c.key, title: c.item.title });
             closeDetail();
         }));
+        box.appendChild(foot);
     }
-    box.appendChild(actions);
     if (!old) detailBox.replaceChildren(box);
     if (first) (/** @type {HTMLElement | null} */ (box.querySelector('.board-detail-close')))?.focus();
 }
 
-/** The buttons of an unfolded card, by its column. @param {Card} c */
+/**
+ * The buttons of an opened card, by its column, and "Evaluate" with its note as a box of its own (null without it).
+ * @param {Card} c @returns {[HTMLElement, HTMLElement | null]}
+ */
 function actionsOf(c) {
     const box = node('div', 'todo-actions board-actions');
+    /** @type {HTMLElement | null} */
+    let evaluateBox = null;
+    const withEvaluate = () => {
+        const [note, btn] = evaluateOf(c);
+        evaluateBox = node('div', 'board-actions board-detail-evaluate');
+        evaluateBox.append(note, btn);
+    };
     if (c.col === 'open') {
         // "Evaluate" (wish of the user, 2026-12-05): the task's chat opens, the bot explains and weighs it, nothing is done
-        // an optional note makes the evaluation concrete (wish of the user, 2026-12-07); Enter evaluates
-        const note = /** @type {HTMLTextAreaElement} */ (document.createElement('textarea'));
-        note.className = 'board-evaluate-note';
-        note.rows = 2;
-        note.maxLength = 2000;
-        note.placeholder = t('board.evaluateNote');
-        note.setAttribute('aria-label', t('board.evaluateNote'));
-        const run = () => { closeDetail(); workOn(c.botId, c.key, false, true, note.value); };
-        note.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); run(); } });
-        const evaluate = c.evaluating
-            ? button(t('todo.openChat'), 'btn small', () => goToChat(c.chatId))
-            : button(t('board.evaluate'), 'btn small board-evaluate', run);
-        if (!c.evaluating) {
-            evaluate.title = t('board.evaluateHint');
-            box.appendChild(note);
-        }
         // "Implement" goes straight into the task's new chat, like "Evaluate" (wish of the user, 2026-12-07)
-        box.append(button(t('board.work'), 'primary small', () => { closeDetail(); workOn(c.botId, c.key); }), evaluate,
-            button(t('board.markDoing'), 'btn small', () => markDoing(c, true)), button(t('tasks.done'), 'btn small', () => tick(c, true)));
-        box.append(...prioAndDue(c));
+        box.append(button(t('board.work'), 'primary small', () => { closeDetail(); workOn(c.botId, c.key); }));
+        if (c.evaluating) box.append(button(t('todo.openChat'), 'btn small', () => goToChat(c.chatId)));
+        else withEvaluate();
+        box.append(button(t('board.markDoing'), 'btn small', () => markDoing(c, true)), button(t('tasks.done'), 'btn small', () => tick(c, true)));
     } else if (c.col === 'done') {
         if (!c.archived) box.append(button(t('tasks.reopen'), 'btn small', () => tick(c, false)));
     } else if (forYou(c)) {
         // a point is answered with its own buttons (todoBody); the chat it came from, if any
+        // "Evaluate" also in progress and in review (wish of the user, 2026-12-11): the chat says where the task stands
+        if (!c.todo) withEvaluate();
         if (c.chatId) box.append(button(t('todo.openChat'), c.todo ? 'btn small' : 'primary small', () => goToChat(c.chatId)));
         if (!c.todo) box.append(button(t('tasks.done'), 'btn small', () => tick(c, true)));
-    } else if (!c.chatId) {
-        // begun by hand, without a chat: implement it now, tick it off or back to open
-        box.append(
-            button(t('board.work'), 'primary small', () => { closeDetail(); workOn(c.botId, c.key); }),
-            button(t('tasks.done'), 'btn small', () => tick(c, true)),
-            button(t('board.backToOpen'), 'btn small', () => void backToOpen(c)),
-        );
     } else {
+        // begun by hand, without a chat: implement it now; with a chat: open it. Either way evaluate it, tick it off or
+        // back to open
+        withEvaluate();
         box.append(
-            button(t('todo.openChat'), 'primary small', () => goToChat(c.chatId)),
+            c.chatId ? button(t('todo.openChat'), 'primary small', () => goToChat(c.chatId))
+                : button(t('board.work'), 'primary small', () => { closeDetail(); workOn(c.botId, c.key); }),
             button(t('tasks.done'), 'btn small', () => tick(c, true)),
             button(t('board.backToOpen'), 'btn small', () => void backToOpen(c)),
         );
     }
-    return box;
+    return [box, evaluateBox];
+}
+
+/**
+ * The properties of an opened card that is not done, a label each (wish of the user, 2026-12-12): priority, due date,
+ * assigned to. @param {Card} c
+ */
+function propsOf(c) {
+    const grid = node('div', 'board-detail-props');
+    const row = (label, ...controls) => {
+        const value = node('div', 'board-detail-value');
+        value.append(...controls);
+        grid.append(node('span', 'board-detail-label', label), value);
+    };
+    const levels = (taskFiles.get(c.botId)?.blocks || []).filter((b) => b.prio && !b.done);
+    const now = c.block?.prio ? t(`board.prio${c.block.prio}`) : '';
+    if (levels.length) {
+        const options = /** @type {[string, string][]} */ ([...(c.block?.prio ? [] : [['', '–']]),
+            ...levels.map((b) => [b.name, b.name === t(`board.prio${b.prio}`) ? b.name : `${t(`board.prio${b.prio}`)} · ${b.name}`])]);
+        const s = select(t('board.prio'), options, c.block?.prio ? c.block.name : '', (v) => {
+            if (v && v !== c.block?.name) askBot(c.botId, { action: 'move', key: c.key, title: c.item.title, block: v });
+        });
+        s.className = 'board-prio';
+        row(t('board.prio'), s);
+    } else if (now) row(t('board.prio'), node('span', '', now));
+    const due = /** @type {HTMLInputElement} */ (document.createElement('input'));
+    due.type = 'date';
+    due.className = 'board-due';
+    due.value = c.item.due || '';
+    due.setAttribute('aria-label', t('board.dueLabel'));
+    due.addEventListener('change', () => {
+        if (!due.value || due.value === c.item.due) return;
+        due.blur();
+        askBot(c.botId, { action: 'due', key: c.key, title: c.item.title, due: due.value });
+    });
+    /** @type {HTMLElement[]} */
+    const dueControls = [due];
+    if (c.item.due) {
+        const clear = button('', 'icon-btn board-due-clear', () => askBot(c.botId, { action: 'due', key: c.key, title: c.item.title, due: '' }));
+        clear.title = clear.ariaLabel = t('board.dueClear');
+        clear.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg>';
+        dueControls.push(clear);
+    }
+    row(t('board.dueLabel'), ...dueControls);
+    row(t('board.assignee'), assignOf(c));
+    return grid;
+}
+
+/**
+ * "Evaluate" with its optional note (wish of the user, 2026-12-07; Enter evaluates): an open task is weighed in a chat
+ * of its own, one in progress or in review gets asked where it stands in the chat working on it.
+ * @param {Card} c @returns {[HTMLTextAreaElement, HTMLButtonElement]}
+ */
+function evaluateOf(c) {
+    const note = /** @type {HTMLTextAreaElement} */ (document.createElement('textarea'));
+    note.className = 'board-evaluate-note';
+    note.rows = 2;
+    note.maxLength = 2000;
+    note.placeholder = t('board.evaluateNote');
+    note.setAttribute('aria-label', t('board.evaluateNote'));
+    const run = () => { closeDetail(); workOn(c.botId, c.key, false, true, note.value); };
+    note.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); run(); } });
+    const btn = button(t('board.evaluate'), 'btn small board-evaluate', run);
+    btn.title = t(c.col === 'open' ? 'board.evaluateHint' : 'board.evaluateProgressHint');
+    return [note, btn];
 }
 
 /** "Assigned to": none or one of the people, written by the bot as "👤 …"; on every card not done. @param {Card} c */
@@ -1226,33 +1288,6 @@ function assignOf(c) {
     });
     sel.classList.add('board-assign');
     return sel;
-}
-
-/** Priority (a move into the block of that priority) and due date, both written by the bot. @param {Card} c */
-function prioAndDue(c) {
-    const f = taskFiles.get(c.botId);
-    const out = [];
-    const levels = (f?.blocks || []).filter((b) => b.prio && !b.done && b !== c.block);
-    if (levels.length) {
-        const options = /** @type {[string, string][]} */ ([['', t('board.prioChange')], ...levels.map((b) => [b.name, `${t(`board.prio${b.prio}`)} · ${b.name}`])]);
-        out.push(select(t('board.prioChange'), options, '', (v) => {
-            if (v) askBot(c.botId, { action: 'move', key: c.key, title: c.item.title, block: v });
-        }));
-    }
-    const due = /** @type {HTMLInputElement} */ (document.createElement('input'));
-    due.type = 'date';
-    due.className = 'board-due';
-    due.value = c.item.due || '';
-    due.setAttribute('aria-label', t('board.dueLabel'));
-    due.title = t('board.dueLabel');
-    due.addEventListener('change', () => {
-        if (!due.value || due.value === c.item.due) return;
-        due.blur();
-        askBot(c.botId, { action: 'due', key: c.key, title: c.item.title, due: due.value });
-    });
-    out.push(due);
-    if (c.item.due) out.push(button(t('board.dueClear'), 'btn small', () => askBot(c.botId, { action: 'due', key: c.key, title: c.item.title, due: '' })));
-    return out;
 }
 
 /**

@@ -18,7 +18,6 @@ import { canRecord, finishDictation, rec, startRecording, stopRecording, voiceBl
 import { autoReadOn, primeReadAloud, setAutoRead, stopReadAloud } from './read-aloud.js';
 import { closeTerminal, openTerminal, terminalAllowed, terminalOpenFor } from './terminal.js';
 import { openKnowledge } from './knowledge.js';
-import { openNoticesPage } from './todos.js';
 import { openTasksPage } from './board.js';
 
 /** Messages are searched in this many days first; "Search older messages" drops the limit. */
@@ -351,7 +350,6 @@ export function runCommand(command) {
         case 'search':
             if (p.chatId) { openChatSearch(p); return true; }
             if (el.app.classList.contains('sidebar-hidden')) return false;
-            el.searchBox.classList.remove('closed');
             el.search.focus();
             return true;
         case 'composer':
@@ -371,7 +369,6 @@ export function runCommand(command) {
         case 'autoRead': setAutoRead(!autoReadOn()); return true;
         case 'status': openMachinesPage(); return true;
         case 'tasks': openTasksPage(); return true;
-        case 'notices': openNoticesPage(); return true;
         case 'newChat': {
             const b = p.chatId && !isGroup(p.chatId) && !isPerson(p.chatId) ? bot(p.chatId) : null;
             if (!b || !responsibleMachine(b)) return false;

@@ -1,6 +1,6 @@
 /* OpenFolk web app: wire up events, devices and keys, light/dark, language, start. */
 import { setupFieldSaved, showSaved } from './field-saved.js';
-import { readAllNotices, setupTodosSearch, toggleReadNotices, toggleTodos } from './todos.js';
+import { setupTodosSearch, toggleTodos } from './todos.js';
 import { openTasksPage } from './board.js';
 import { toggleExplain } from './explain.js';
 import { applyI18n, t } from './i18n.js';
@@ -10,23 +10,23 @@ import { allChats, checkConnection, checkTotp, connect, credentials, renderAccou
 import { bundled, desktopMachineNames, fitToKeyboard, platformKind, onNotificationOpen, parsePairingLink, relayAddress, requestPushPermission, setRelayAddress } from './platform.js';
 import { INFO_PX, SIDEBAR_PX, activePane, canSplit, closeSettings, createPane, layoutPanes, paneOf, panes, setActivePane, setSideWidth, setSidebarWidth, visibleChats } from './panes.js';
 import { setupSideSearch } from './side-search.js';
-import { closeChatSearch, listTap, openChatSearch, onChatSearchInput, onSearchInput, openRowMenu, renderChatList, rowHead, showRowMenu, renderUsage, refreshUsage, savePlanMeterChoice, setupFolderDrop, setupListLongPress, setupListSwipe, setupSearchBox, stepChatSearch } from './list.js';
+import { closeChatSearch, listTap, openChatSearch, onChatSearchInput, onSearchInput, openRowMenu, renderChatList, rowHead, showRowMenu, renderUsage, refreshUsage, savePlanMeterChoice, setupFolderDrop, setupListLongPress, setupListSwipe, stepChatSearch } from './list.js';
 import { loadListCache } from './list-cache.js';
 import { noteSide, openSideFor, setupSide } from './side.js';
 import { setupTerminal } from './terminal.js';
-import { knowledgeBot, renderKnowledge, searchKnowledge, sortKnowledge } from './knowledge.js';
+import { importWaiting, knowledgeBot, openKnowledgeImport, renderKnowledge, searchKnowledge, sortKnowledge } from './knowledge.js';
 import { setupBrowser } from './browser-view.js';
 import { setupTooltips } from './tooltip.js';
-import { setupSettingsSide } from './settings-side.js';
+import { setupClampLists } from './clamp-list.js';
 import { closeChat, closeSplit, toggleTaskLine, splitChat, hereMove, hereOff, openChat, renderConversationTabs, renderHeaders, setHereNames, setupTabDrag, startTouchDrag, moveTouchDrag, endTouchDrag, startConversation, paneActivated, renderChatHeader, setupSwipeBack, stopBackground, swipeBack } from './chat.js';
 import { renderMachines, wake } from './machines.js';
-import { checkMention, closeMention, isUnread, markSeen, renderReadDots, toggleUnread, mentionKey, renderForwardList, renderHistory, renderPinned, scroll, setReply, setupMessageMenu, setupReport, tapPinned, unpinShown } from './chat-features.js';
+import { checkMention, closeMention, isFlagged, isUnread, markSeen, renderReadDots, toggleUnread, mentionKey, renderForwardList, renderHistory, renderPinned, scroll, setReply, setupMessageMenu, setupReport, tapPinned, toggleFlag, unpinShown } from './chat-features.js';
 import { acceptSuggestion, composerButtons, offerPauseHint, renderQueue, saveDraft, sendMessage, setupQueueSwipe, textHeight } from './queue.js';
 import { autoReadOn, setAutoRead, primeReadAloud, readWaitingAnswer, setupSpeechBar } from './read-aloud.js';
 import { addFiles, finishDictation, pauseRecording, rec, setDictation, shrinkImage, startRecording, stopRecording, voiceBlocked } from './voice.js';
 import { endTalk, startTalk, talkVisibility, tapTalk, toggleTalkMic } from './talk.js';
 import {
-    ICONS, archiveConversation, chatMenuAction, deleteConversation, chatMenuButtons, closeAllMenus, closeDialog, closeGitPage, infoAction, menuButton, newCategory, openMachinesPage, openMissionsPage,
+    ICONS, archiveConversation, chatMenuAction, deleteConversation, chatMenuButtons, closeAllMenus, closeDialog, closeSettingsDialog, closeGitPage, openSettingsDialog, infoAction, menuButton, newCategory, openMachinesPage, openMissionsPage,
     saveConversationTitle, renderGitTotal, renderPageTitle, submitText, toggleHeaderSwitch,
 } from './menus.js';
 import { adoptVscodeSession, ideHandoverLabel, openVscode, renderVscodeAdoptButton, renderVscodeSub, showInVscode, showVscodeList, vs } from './vscode.js';
@@ -34,11 +34,13 @@ import {
     canMessageChanged, chooseFolder, createPickerFolder, folderChanged, folderTyped, machineChanged, newGroup, openEditor, openFolderPicker, openGroupEditor,
     openAvatarPicker, createAvatarWithAi, openImageModelSetup, openBotChanges, openInfo, setupInfoFind, setupPromptPreview, editorChanged, openRoutineEditor, renderEditorAvatar, renderRoutines,
     editorInline, repoBotsToggled, repoChanged, repoTyped, requestSuggestion, roleChanged, routineCron, routineFields, routineFromForm, submitEditor, renderVoiceChoice, chooseVoiceName, listenToVoice,
+    syncUserChromeSites,
 } from './editors.js';
+import { setupExtension } from './extension.js';
 import { checkPush, renderPushSettings, setPushAlways, subscribePush } from './push.js';
 import { noteInput, reportPresence } from './activity.js';
 import { setupSettingsSearch } from './settings-search.js';
-import { askMachineJoin, chooseAllAccounts, chooseBubble, chooseLanguage, chooseShared, saveSpeechTerms, closeAiForm, openAiForm, openReleaseNotes, openSettings, openVoiceSettings, renderAiServices, renderSettings, saveAiKey, showE2eStatus, watchSettingsTabs } from './settings.js';
+import { askMachineJoin, chooseAllAccounts, chooseBubble, chooseLanguage, chooseShared, saveSpeechTerms, closeAiForm, openAiForm, openReleaseNotes, openSettings, openVoiceSettings, renderAiServices, renderSettings, requestPairLink, saveAiKey, showE2eStatus, watchSettingsTabs } from './settings.js';
 import { setBotAccent } from './bot-accent.js';
 import {
     backToChooser, cancelAddAccount, deleteOwnAccount, closeChooserMenus, createAccount, desktopMenuAction, joinAny, newAccount, openAccountMenu, openAccounts, redeemLink, saveOwnAccount, scanAny, showAccountField, showLoginForm,
@@ -124,10 +126,8 @@ el.loginForm.addEventListener('submit', async (ev) => {
     connect();
 });
 
-el.pairCreate.addEventListener('click', () => {
-    el.pairCreate.disabled = true;
-    send({ type: 'pair_link' });
-});
+el.pairCreate.addEventListener('click', () => requestPairLink('qr'));
+el.pairSend.addEventListener('click', () => requestPairLink('link'));
 el.e2eEnter.addEventListener('click', () => { closeSettings(); askForKey(''); });
 
 // QR codes: the app scans them itself; with a server address the start page shows its own code
@@ -139,7 +139,7 @@ el.loginMethod.addEventListener('change', () => {
 el.loginScan.addEventListener('click', () => void scanToSignIn());
 el.loginQrRenew.addEventListener('click', renewQrLogin);
 el.loginInviteGo.addEventListener('click', () => void signInWithLink(el.loginInvite.value));
-el.devicesScan.addEventListener('click', () => void scanToApprove());
+el.devicesScan.addEventListener('click', () => { closeSettingsDialog(el.devicesPair); void scanToApprove(); });
 el.usageRefreshBtn.addEventListener('click', refreshUsage);
 el.loginRelay.addEventListener('change', () => {
     if (!bundled) return;
@@ -179,6 +179,7 @@ el.accountMenu.addEventListener('click', (ev) => {
     if (b.dataset.account) switchAccount(b.dataset.account);
     else if (b.dataset.relay) switchRelay(b.dataset.relay);
     else if (b.dataset.accountAction === 'new') newAccount();
+    else if (b.dataset.accountAction === 'device') openSettingsDialog(t('accounts.pairTitle'), el.devicesPair, true);
     else if (!desktopMenuAction(b.dataset.accountAction)) openAccounts();
 });
 el.accountsSignOut.addEventListener('click', signOut);
@@ -194,6 +195,7 @@ for (const field of [el.accountsOwnName, el.accountsPassword]) {
     field.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') field.blur(); });
 }
 el.accountsDeleteOwn.addEventListener('click', () => void deleteOwnAccount());
+// One more device from the own account's dialog: the same ways as in "Devices"
 el.accountsCreate.addEventListener('click', createAccount);
 el.accountsLinkGo.addEventListener('click', redeemLink);
 el.accountsLink.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); redeemLink(); } });
@@ -365,7 +367,6 @@ setupListLongPress();
 setupTeamMap();
 setupFolderDrop();
 setupQueueSwipe();
-setupSearchBox();
 setupSideSearch();
 setupMessageMenu();
 setupReport();
@@ -373,7 +374,11 @@ setupSpeechBar();
 setupSide();
 setupTerminal();
 setupBrowser();
+// the browser extension's own parts (extension/): nothing anywhere else
+setupExtension();
 setupTooltips();
+setupClampLists(el.settings);
+setupClampLists(el.info);
 setupTabDrag();
 const releaseList = (ms) => {
     clearTimeout(listTap.timer);
@@ -611,6 +616,7 @@ function openTabMenu(p, chatId, x, y) {
     const ide = ideHandoverLabel(chatId);
     const entries = /** @type {[string, string, string, string?][]} */ ([
         isUnread(chatId) ? ['read', 'check', t('list.markRead')] : ['read', 'unread', t('list.markUnread')],
+        ['flag', 'flag', t(isFlagged(chatId) ? 'list.unflag' : 'list.flag')],
         // side by side like VS Code (2026-12-10): into the other pane, made where there is none; and back to one
         canSplit() && ['split', 'split', t(panes.length > 1 ? 'conversation.toOtherSide' : 'conversation.split')],
         panes.length > 1 && ['unsplit', 'close', t('conversation.closeSplit')],
@@ -631,6 +637,7 @@ function openTabMenu(p, chatId, x, y) {
     });
     showRowMenu(() => rowHead(chatId), x, y, buttons, (action) => {
         if (action === 'read') { toggleUnread(chatId); renderReadDots(); }
+        else if (action === 'flag') toggleFlag(chatId);
         else if (action === 'split') splitChat(chatId, p);
         else if (action === 'unsplit') closeSplit(p);
         else if (action === 'rename') editTabTitle(p, chatId);
@@ -859,7 +866,7 @@ el.sidebarResize.addEventListener('keydown', (ev) => {
 
 // Dialogs: "Cancel"/"×", Escape and a click on the backdrop close them. The backdrop only counts if the pointer
 // was also pressed there – otherwise selecting text that ends outside would close it.
-for (const o of [el.editor, el.folderPicker, el.avatarPicker, el.gEditor, el.info, el.files, el.changes, el.terminal, el.browser, el.vaultSide, el.knowledge, el.explain, el.chats, el.rEditor, el.kEditor, el.keyDialog, el.vscode, el.forward, el.secondOpinion, el.todos, el.report, el.textDialog, el.settingsDialog, el.settings, el.palette, el.shortcuts, el.docView]) {
+for (const o of [el.editor, el.folderPicker, el.avatarPicker, el.gEditor, el.info, el.files, el.changes, el.terminal, el.browser, el.vaultSide, el.knowledge, el.explain, el.chats, el.rEditor, el.kEditor, el.kImport, el.keyDialog, el.vscode, el.forward, el.secondOpinion, el.todos, el.report, el.textDialog, el.settingsDialog, el.settings, el.palette, el.shortcuts, el.docView]) {
     let pressedOnBackdrop = false;
     o.addEventListener('pointerdown', (ev) => { pressedOnBackdrop = ev.target === o; });
     o.addEventListener('click', (ev) => {
@@ -888,7 +895,7 @@ document.addEventListener('keydown', (ev) => {
     const chatsDocked = el.app.classList.contains('chats-docked');
     const vaultDocked = el.app.classList.contains('vault-docked');
     const knowledgeDocked = el.app.classList.contains('knowledge-docked');
-    for (const o of [el.docView, el.palette, el.shortcuts, el.textDialog, el.keyDialog, el.settingsDialog, el.settings, el.rEditor, el.kEditor, el.folderPicker, el.avatarPicker, el.editor, el.gEditor, el.info, el.files, el.changes, el.terminal, el.browser, el.vaultSide, el.knowledge, el.explain, el.chats, el.vscode, el.forward, el.secondOpinion, el.todos, el.report]) {
+    for (const o of [el.docView, el.palette, el.shortcuts, el.textDialog, el.keyDialog, el.settingsDialog, el.settings, el.rEditor, el.kEditor, el.kImport, el.folderPicker, el.avatarPicker, el.editor, el.gEditor, el.info, el.files, el.changes, el.terminal, el.browser, el.vaultSide, el.knowledge, el.explain, el.chats, el.vscode, el.forward, el.secondOpinion, el.todos, el.report]) {
         if ((o === el.todos && todosDocked) || (o === el.changes && changesDocked) || (o === el.explain && explainDocked) || (o === el.terminal && terminalDocked) || (o === el.browser && browserDocked) || (o === el.chats && chatsDocked) || (o === el.vaultSide && vaultDocked) || (o === el.knowledge && knowledgeDocked)) continue;
         // the bot's settings on its page go with the page
         if (o.hidden || (o === el.info && docked) || (o === el.files && filesDocked) || (o === el.editor && editorInline())) continue;
@@ -977,6 +984,7 @@ document.getElementById('editor-avatar-setup')?.addEventListener('click', (ev) =
 // Editing a bot saves every change by itself (editors.js editorChanged)
 el.editorForm.addEventListener('input', editorChanged);
 el.editorForm.addEventListener('change', editorChanged);
+document.getElementById('editor-user-chrome')?.addEventListener('change', syncUserChromeSites);
 el.editorForm.addEventListener('submit', (ev) => {
     ev.preventDefault();
     submitEditor();
@@ -1056,7 +1064,7 @@ el.rForm.addEventListener('submit', (ev) => {
 });
 autosaved.routine = autosave(el.rForm, {
     closer: el.rEditor, enabled: () => !!state.routineEdit, save: saveRoutineForm,
-    snapshot: () => JSON.stringify([el.rName.value.trim(), routineCron(), el.rPrompt.value.trim(), el.rEnabled.checked, el.rWake.checked, el.rFresh.checked, el.rModel.value, el.rCheck.value.trim(), el.rTrigger.value, el.rHook.checked, el.rHookPayload.checked, el.rHookSigned.checked]),
+    snapshot: () => JSON.stringify([el.rName.value.trim(), routineCron(), el.rPrompt.value.trim(), el.rEnabled.checked, el.rWake.checked, el.rFresh.checked, el.rModel.value, el.rCheck.value.trim(), el.rNotify.checked, el.rTrigger.value, el.rHook.checked, el.rHookPayload.checked, el.rHookSigned.checked]),
 });
 el.rDelete.addEventListener('click', async () => {
     if (state.routineEdit && await confirmDialog(t('routine.deleteConfirm', { name: state.routineEdit.name }))) {
@@ -1102,6 +1110,22 @@ el.kDelete.addEventListener('click', async () => {
     if (state.knowledgeFact && await confirmDialog(t('knowledge.forgetConfirm', { name: state.knowledgeFact.name }))) sendKnowledge({ type: 'knowledge_delete', name: state.knowledgeFact.name });
 });
 
+// "Import memory": an explicit action on a pasted text, not a setting, so it has its button; the bot's machine reads it
+document.getElementById('knowledge-import-open').addEventListener('click', openKnowledgeImport);
+document.getElementById('knowledge-import-copy').addEventListener('click', (ev) => {
+    const button = /** @type {HTMLButtonElement} */ (ev.currentTarget);
+    if (navigator.clipboard) navigator.clipboard.writeText(el.kImportPrompt.value).then(() => { button.textContent = t('pair.copied'); }, () => undefined);
+    else el.kImportPrompt.select();
+});
+el.kImportForm.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const b = knowledgeBot();
+    const text = el.kImportText.value.trim();
+    if (!b || !text) return;
+    importWaiting(true);
+    send({ type: 'knowledge_import', botId: b.id, text }, responsibleMachine(b) || undefined);
+});
+
 // The tab "Knowledge": the search follows every key, the order is kept on this device
 el.knowledgeSearch.addEventListener('input', () => searchKnowledge(el.knowledgeSearch.value));
 el.knowledgeSort.addEventListener('change', () => sortKnowledge(el.knowledgeSort.value));
@@ -1115,7 +1139,6 @@ setupInfoFind();
 setupPromptPreview();
 setupTodosSearch();
 setupFieldSaved();
-setupSettingsSide();
 watchMissionTabs();
 watchStatusTabs();
 el.settingsAutoRead.addEventListener('change', () => setAutoRead(el.settingsAutoRead.checked));
@@ -1173,7 +1196,20 @@ $('agents-tabs').addEventListener('click', (ev) => {
     if (to === 'team') openTeamPage();
     else if (to === 'market') openMarketPage();
 });
-el.settingsLead.addEventListener('change', () => chooseShared('lead', el.settingsLead.value));
+el.settingsLead.addEventListener('change', () => { chooseShared('lead', el.settingsLead.value); $('settings-lead-actions').hidden = !el.settingsLead.value; });
+/** The lead of all bots chosen in Setup, if it is still there. */
+const leadBot = () => state.bots.find((b) => b.id === el.settingsLead.value);
+$('settings-lead-chat').addEventListener('click', () => { const b = leadBot(); if (b) openChat(b.id); });
+// The setup of the first start once more: the lead's chat opens and its turn starts there (chief_setup)
+$('settings-lead-setup').addEventListener('click', async () => {
+    const b = leadBot();
+    if (!b) return;
+    const where = responsibleMachine(b);
+    if (!where) { void alertDialog(t('settings.leadAsleep', { name: b.name })); return; }
+    if (!(await confirmDialog(t('settings.leadSetupConfirm', { name: b.name })))) return;
+    send({ type: 'chief_setup' }, where);
+    openChat(b.id);
+});
 el.settingsExplain.addEventListener('change', () => chooseShared('explain', el.settingsExplain.checked));
 el.settingsCatalog.addEventListener('change', () => chooseShared('catalog', el.settingsCatalog.checked));
 el.settingsPushPreview.addEventListener('change', () => chooseShared('pushPreview', el.settingsPushPreview.value));
@@ -1315,5 +1351,3 @@ renderChatList();
 // A setup link is for the desktop app: its page hands the link over instead of signing in
 if (!showSetupLanding()) e2eStart().finally(connect);
 
-el.noticeAllRead.addEventListener('click', readAllNotices);
-el.noticeReadToggle.addEventListener('click', toggleReadNotices);

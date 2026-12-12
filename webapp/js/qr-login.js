@@ -387,7 +387,8 @@ export async function scanToSignIn() {
     if (!text || takeSetupLink(text)) return;
     const link = parsePairingLink(text);
     if (!link || !link.params.get('pair')) {
-        showLogin(t('qr.notPairingCode'));
+        // Two devices that are both signed out: the other one's sign-in code needs a signed-in device to approve it
+        showLogin(t(link && link.params.get('approve') ? 'qr.approveOnSignIn' : 'qr.notPairingCode'));
         return;
     }
     if (bundled) el.loginRelay.value = text.trim();
@@ -405,4 +406,6 @@ export function showScanButtons() {
     const can = canScanQr();
     el.loginScan.hidden = !can;
     el.devicesScan.hidden = !can;
+    // One more device in "Devices and security": the hint says what each way does
+    el.devicesPairHint.textContent = t(can ? 'accounts.pairHintScan' : 'accounts.pairHint');
 }

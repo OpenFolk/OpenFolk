@@ -48,7 +48,7 @@ export default async function ({ start, check }) {
     check('switch shows the current account', await p.isVisible('#brand-account') && (await p.textContent('#brand-account')).trim() === 'Alex');
     await p.click('#brand');
     const entries = await p.locator('#account-menu button').allTextContents();
-    check('menu: both accounts, new account (admin) and the settings, no signing out', entries.length === 4 && entries[0].includes('Alex') && entries[1].includes('Work') && entries[2].includes('New account') && entries[3].includes('Accounts') && !entries.some((e) => e.includes('Sign out')), entries);
+    check('menu: both accounts, new account (admin), one more device and the settings, no signing out', entries.length === 5 && entries[0].includes('Alex') && entries[1].includes('Work') && entries[2].includes('New account') && entries[3] === 'Sign in one more device' && entries[4].includes('Accounts') && !entries.some((e) => e.includes('Sign out')), entries);
     check('current account marked', (await p.getAttribute('#account-menu button[data-account="main"]', 'class') || '').includes('current'));
     await p.click('#account-menu button[data-account="work"]');
     await afterReload(h);
@@ -214,8 +214,44 @@ export default async function ({ start, check }) {
     await m.press('#accounts-own-name', 'Enter');
     await admin.wait(100);
     check('… Enter renames main at the relay, the dialog stays', admin.sent.some((f) => f.type === 'account_update' && f.id === 'main' && f.name === 'Alex B.' && !('password' in f)) && await m.isVisible('#settings-dialog'));
+    // One more device no longer in the own account's form, but in "Devices and security" and the logo's menu
+    check('… no pairing buttons in the own account', await m.locator('#accounts-own #pair-create, #accounts-own #pair-send').count() === 0);
     await m.keyboard.press('Escape');
     await admin.wait(100);
+    check('"Devices and security" sits right above "Accounts"', await m.evaluate(() => document.getElementById('settings-devices').nextElementSibling?.id === 'settings-accounts'));
+    // the phone's Setup page lies over the logo: the taps go to the elements directly
+    await m.evaluate(() => document.getElementById('brand').click());
+    await m.evaluate(() => /** @type {HTMLElement} */ (document.querySelector('#account-menu button[data-account-action="device"]')).click());
+    await admin.wait(100);
+    check('logo menu → "Sign in one more device": show, send (no scanner without a camera)', (await m.textContent('#settings-dialog-title')) === 'Sign in one more device'
+        && await m.isVisible('#settings-dialog #pair-create') && await m.isVisible('#settings-dialog #pair-send') && await m.isHidden('#settings-dialog #devices-scan')
+        && (await m.textContent('#devices-pair-hint')).includes('Send link'));
+    await m.click('#settings-dialog #pair-create');
+    await admin.wait(200);
+    check('… "Show QR code" asks a backend for a pairing link and shows its code in the dialog', admin.sent.some((f) => f.type === 'pair_link')
+        && await m.isVisible('#settings-dialog #pair-box .pair-qr svg') && (await m.textContent('#settings-dialog-title')) === 'Sign in one more device'
+        && await m.evaluate(() => document.getElementById('devices-pair').parentElement.id === 'settings-devices'));
+    await m.keyboard.press('Escape');
+    await admin.wait(100);
+    await m.evaluate(() => document.getElementById('pair-send').click());
+    await admin.wait(200);
+    check('… "Send link": the link to copy, no QR code', (await m.textContent('#settings-dialog-title')) === 'Send link'
+        && await m.isVisible('#settings-dialog #pair-box .pair-url input') && await m.locator('#settings-dialog #pair-box .pair-qr').count() === 0);
+    // A new device's sign-in code under "Add account" (scanned there by mistake): that device is approved, this one
+    // stays signed in, instead of going to the sign-in of another account
+    await m.keyboard.press('Escape');
+    await admin.wait(100);
+    await m.evaluate(() => openAccounts());
+    await admin.wait(200);
+    await m.click('#accounts-join');
+    await m.fill('#accounts-link', 'http://test.local/#approve=req-9&pk=abc');
+    await m.click('#accounts-link-go');
+    await admin.wait(200);
+    check('"Add account" with a new device\'s code: asks who is waiting, no sign-in page', admin.sent.some((f) => f.type === 'pair_request' && f.id === 'req-9') && await m.isHidden('#login'));
+    // The checks below look for pairing links asked for by creating and inviting: forget this one
+    for (let i = admin.sent.length - 1; i >= 0; i--) if (admin.sent[i].type === 'pair_link') admin.sent.splice(i, 1);
+    await m.evaluate(() => openAccounts());
+    await admin.wait(200);
     check('the admin\'s form waits behind "Add"', await m.isHidden('#accounts-new-form') && await m.isVisible('#accounts-join'));
     await m.click('#accounts-join');
     check('… and opens with it in the settings dialog: a link to redeem, a new person', await m.isVisible('#settings-dialog') && await m.evaluate(() => document.getElementById('accounts-new-form').parentElement.id === 'settings-dialog-body')

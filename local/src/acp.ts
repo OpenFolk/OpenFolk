@@ -19,7 +19,7 @@ import type { ModelInfo, ToolCall } from '../../shared/protocol.ts';
 import { shellName, withoutShell, type EngineStart, type EngineTarget } from './codex.ts';
 import { isCommand } from './commands.ts';
 import { projectRoot } from './config.ts';
-import { engineKeyFor } from './engine-home.ts';
+import { engineKeyFor, withoutBackendSecrets } from './engine-home.ts';
 import { KEY_VAR as LANGDOCK_KEY_VAR, knownModels as langdockKnown, langdockKey, langdockModels, opencodeConfig } from './langdock.ts';
 import { t } from './i18n.ts';
 import { toolAccess, type ToolAccess } from './mcp-http.ts';
@@ -96,7 +96,7 @@ export const CURSOR: AcpAgent = {
         const v = cursorVersion();
         if (!v) throw new Error(t('acp.cursorMissing', { dir: cursorDir() }));
         // NO_OPEN_BROWSER: a missing login must not open a browser window on the machine
-        const env: NodeJS.ProcessEnv = { ...process.env, CURSOR_INVOKED_AS: 'agent', NO_OPEN_BROWSER: '1' };
+        const env: NodeJS.ProcessEnv = { ...withoutBackendSecrets(process.env), CURSOR_INVOKED_AS: 'agent', NO_OPEN_BROWSER: '1' };
         for (const k of CURSOR_KEYS) delete env[k];
         const key = engineKeyFor('cursor');
         if (key) env.CURSOR_API_KEY = key;
@@ -143,7 +143,7 @@ export const COPILOT: AcpAgent = {
     // Copilot takes the stored login itself; without one session/new reports "Authentication required"
     notSignedIn: () => t('acp.copilotNotSignedIn'),
     command() {
-        const env: NodeJS.ProcessEnv = { ...process.env };
+        const env: NodeJS.ProcessEnv = withoutBackendSecrets(process.env);
         for (const k of Object.keys(env)) if (COPILOT_FOREIGN.test(k)) delete env[k];
         const key = engineKeyFor('copilot');
         if (key) env.COPILOT_GITHUB_TOKEN = key;
@@ -209,7 +209,7 @@ export const ANTIGRAVITY: AcpAgent = {
     command() {
         const v = antigravityVersion();
         if (!v) throw new Error(t('acp.antigravityMissing', { dir: antigravityDir() }));
-        const env: NodeJS.ProcessEnv = { ...process.env };
+        const env: NodeJS.ProcessEnv = withoutBackendSecrets(process.env);
         for (const k of Object.keys(env)) if (GEMINI_KEYS.test(k)) delete env[k];
         const key = engineKeyFor('antigravity');
         if (key) env.GEMINI_API_KEY = key;
@@ -273,7 +273,7 @@ export const OPENCODE: AcpAgent = {
     notSignedIn: () => t('acp.opencodeNotSignedIn'),
     command() {
         const env: NodeJS.ProcessEnv = {};
-        for (const [k, v] of Object.entries(process.env)) if (!OPENCODE_FOREIGN.test(k)) env[k] = v;
+        for (const [k, v] of Object.entries(withoutBackendSecrets(process.env))) if (!OPENCODE_FOREIGN.test(k)) env[k] = v;
         env.OPENCODE_CONFIG_CONTENT = OPENCODE_PERMISSIONS;
         return { command: opencodeBinary(), args: ['acp'], env };
     },
@@ -292,7 +292,7 @@ export const LANGDOCK: AcpAgent = {
     notSignedIn: () => t('acp.langdockNotSignedIn'),
     command() {
         const env: NodeJS.ProcessEnv = {};
-        for (const [k, v] of Object.entries(process.env)) if (!OPENCODE_FOREIGN.test(k)) env[k] = v;
+        for (const [k, v] of Object.entries(withoutBackendSecrets(process.env))) if (!OPENCODE_FOREIGN.test(k)) env[k] = v;
         env.OPENCODE_CONFIG_CONTENT = opencodeConfig(langdockKnown(), OPENCODE_PERMISSION);
         env[LANGDOCK_KEY_VAR] = langdockKey();
         return { command: opencodeBinary(), args: ['acp'], env };
@@ -348,7 +348,7 @@ export const HERMES: AcpAgent = {
     shell: 'Bash',
     command() {
         const env: NodeJS.ProcessEnv = {};
-        for (const [k, v] of Object.entries(process.env)) if (!HERMES_FOREIGN.test(k)) env[k] = v;
+        for (const [k, v] of Object.entries(withoutBackendSecrets(process.env))) if (!HERMES_FOREIGN.test(k)) env[k] = v;
         env.PYTHONPATH = [HERMES_PATCH, process.env.PYTHONPATH].filter(Boolean).join(path.delimiter);
         env.OPENFOLK_HERMES = '1';
         return { command: hermesBinary(), args: ['acp'], env };

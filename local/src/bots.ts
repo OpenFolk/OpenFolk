@@ -6,7 +6,7 @@ import { t } from './i18n.ts';
 import { personChat } from './people.ts';
 import { rememberable } from './policy.ts';
 import { readJson, readJsonCached, setTombstone, slug, writeJson } from './store.ts';
-import { APPROVALS, BOT_BROWSER_TOOLS, BOT_VOICES, TALK_MODEL, VOICE_CATALOG, VOICE_PROVIDERS, botIdOf, type ApprovalPolicy, type Bot, type BotBrowserTools, type BotInput, type BotPlace, type BotVoice, type EffortLevel, type Category, type CategoryInput, type Group, type GroupInput } from '../../shared/protocol.ts';
+import { APPROVALS, BOT_BROWSER_TOOLS, BOT_VOICES, TALK_MODEL, USER_CHROME_SITES_MAX, VOICE_CATALOG, VOICE_PROVIDERS, botIdOf, type ApprovalPolicy, type Bot, type BotBrowserTools, type BotInput, type BotPlace, type BotVoice, type EffortLevel, type Category, type CategoryInput, type Group, type GroupInput } from '../../shared/protocol.ts';
 
 const POLICIES: readonly ApprovalPolicy[] = APPROVALS;
 
@@ -117,6 +117,21 @@ function cleanVoices(input: Bot['voices']): Bot['voices'] {
 }
 
 /** `managed`: the key of the admin's setup the bot comes from (setups.ts); only that path sets it, editing keeps it. */
+/**
+ * Websites as typed into a bot's list for the user's Chrome: host names in lower case, without scheme, path or port,
+ * a leading "*." kept; undefined for an empty list.
+ */
+export function cleanSites(sites: readonly string[]): string[] | undefined {
+    const out = new Set<string>();
+    for (const raw of sites) {
+        let s = raw.trim().toLowerCase().replace(/^[a-z][a-z0-9+.-]*:\/\//, '').split(/[/?#]/)[0].replace(/:\d+$/, '');
+        const wild = s.startsWith('*.');
+        if (wild) s = s.slice(2);
+        if (/^[a-z0-9-]+(\.[a-z0-9-]+)*$/.test(s) && s.length <= 253) out.add(wild ? `*.${s}` : s);
+    }
+    return out.size ? [...out].slice(0, USER_CHROME_SITES_MAX) : undefined;
+}
+
 export function saveBot(input: BotInput, managed?: string): Bot {
     const bots = loadBots();
     const before = input.id ? bots.find((b) => b.id === input.id) : undefined;
@@ -155,12 +170,17 @@ export function saveBot(input: BotInput, managed?: string): Bot {
         machineOnly: true,
         // stored only when off; an app without the field leaves it as it is
         talkFast: input.talkFast === undefined ? existing?.talkFast : input.talkFast ? undefined : false,
+        // stored only when on; an app without the field leaves it as it is
+        branches: input.branches === undefined ? existing?.branches : input.branches || undefined,
         // set by the hosting page only (one per account); an app without the field leaves it
         cloudAgent: input.cloudAgent === undefined ? existing?.cloudAgent : input.cloudAgent || undefined,
         // '' = found by itself; an app without the field leaves it as it is
         website: input.website === undefined ? existing?.website : input.website.trim() || undefined,
         // '' = what the machine has; an app without the field leaves it as it is
         browserTools: input.browserTools === undefined ? existing?.browserTools : (BOT_BROWSER_TOOLS as readonly string[]).includes(input.browserTools) ? input.browserTools as BotBrowserTools : undefined,
+        // the user's own Chrome (user-chrome.ts), stored only when on; an app without the fields leaves them as they are
+        userChrome: input.userChrome === undefined ? existing?.userChrome : input.userChrome || undefined,
+        userChromeSites: input.userChromeSites === undefined ? existing?.userChromeSites : cleanSites(input.userChromeSites),
         // '' takes the contact off; an app without the field leaves it as it is
         contact: input.contact === undefined || input.contact === null ? existing?.contact : (String(input.contact).trim().toLowerCase() || undefined),
         // Written down by the bot's machine (setPlace); another folder needs a new one
@@ -318,7 +338,7 @@ export function tasksConversation(botId: string, title: string): string {
 }
 
 /** The conversation implementing a task of the tasks.md (task_work): the one there is, otherwise a new one titled `title`. */
-export function taskWorkConversation(botId: string, key: string, title: string, evaluate = false): { chatId: string; made: boolean; evaluated: boolean } {
+export function taskWorkConversation(botId: string, key: string, title: string, evaluate = false): { chatId: string; made: boolean; evaluated: boolean; working?: boolean } {
     const bots = loadBots();
     const b = botOrThrow(bots, botId);
     const found = b.conversations?.find((c) => c.task === key && !c.archived);
@@ -330,7 +350,8 @@ export function taskWorkConversation(botId: string, key: string, title: string, 
             b.updatedAt = new Date().toISOString();
             saveBots(bots);
         }
-        return { chatId: `${botId}~${found.id}`, made: false, evaluated };
+        // working: the chat implements the task already ("Evaluate" there asks where it stands)
+        return { chatId: `${botId}~${found.id}`, made: false, evaluated, working: !found.taskEval };
     }
     const list = b.conversations ?? [];
     let id: string;
@@ -515,6 +536,23 @@ export function planOf(bot: Bot, chatId: string): boolean {
 }
 
 /** Archive or restore; the session id stays, restored it continues with the old context. */
+/**
+ * A conversation for a job of another bot: it takes the main chat's thrifty mode and thinking effort, so a job does not
+ * run heavier there than in the main chat, and notes the job, so it is archived once the result went back.
+ */
+export function jobConversation(botId: string, jobId: string): string {
+    const chatId = createConversation(botId);
+    const bots = loadBots();
+    const b = bots.find((x) => x.id === botId);
+    const c = b?.conversations?.find((x) => `${botId}~${x.id}` === chatId);
+    if (!b || !c) return chatId;
+    c.job = jobId;
+    if (b.thrifty) c.thrifty = true;
+    if (b.effort) c.effort = b.effort;
+    saveBots(bots);
+    return chatId;
+}
+
 export function archiveConversation(chatId: string, on: boolean): void {
     const [botId, id] = chatId.split('~');
     const bots = loadBots();

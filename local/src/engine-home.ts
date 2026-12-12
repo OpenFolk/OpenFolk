@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { cliEnv, cliSettings, type AuthMode } from './auth.ts';
-import { config } from './config.ts';
+import { BACKEND_SECRETS, config } from './config.ts';
 import { claudeOnKey } from './key-fallback.ts';
 import { anthropicKey, engineKey, machineSettings } from './machine-settings.ts';
 import { isDemoAccount } from './demo-limits.ts';
@@ -34,8 +34,21 @@ export function engineAvailable(engine: Engine): boolean {
     return currentAccount() === ownerAccount() || ACCOUNT_ENGINES.includes(engine);
 }
 
-/** The environment of a CLI with the account's folders; for 'main' unchanged. */
-export function engineEnv<T extends Record<string, string | undefined>>(base: T): T {
+export { BACKEND_SECRETS };
+
+/** A copy of `base` without the backend's secrets (config.ts BACKEND_SECRETS); a bot's vault reaches it as before. */
+export function withoutBackendSecrets<T extends Record<string, string | undefined>>(base: T): T {
+    const env = { ...base };
+    for (const k of BACKEND_SECRETS) delete env[k];
+    return env;
+}
+
+/**
+ * The environment of a CLI with the account's folders, `base` without the backend's secrets; otherwise for 'main'
+ * unchanged. `extra` (a bot's vault) comes after the stripping, so a vault entry of the same name still reaches it.
+ */
+export function engineEnv<T extends Record<string, string | undefined>>(given: T, extra: Record<string, string> = {}): T {
+    const base = { ...withoutBackendSecrets(given), ...extra };
     const claude = engineHome('claude');
     const codex = engineHome('codex');
     if (!claude || !codex) return base;

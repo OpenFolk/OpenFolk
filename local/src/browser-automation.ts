@@ -74,6 +74,22 @@ export function automationServers(browserUrl: string, outputDir: string): StdioM
     ];
 }
 
+/** The name of the tool server that drives the user's own Chrome (its tools are mcp__user-chrome__…). */
+export const USER_CHROME_SERVER = 'user-chrome';
+
+/**
+ * The tool server for a bot that may drive the user's own Chrome (Bot.userChrome, user-chrome.ts): Chrome DevTools MCP
+ * attaching to the running Chrome itself (--autoConnect, which needs the switch at chrome://inspect/#remote-debugging),
+ * only while a tool is used: after five idle minutes it lets go of the browser and leaves it open. None while the
+ * package is not installed.
+ */
+export function userChromeServers(): StdioMcp[] {
+    const devtools = entry(PACKAGES.devtools);
+    if (!devtools || installing) return [];
+    const env: Record<string, string> = process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {};
+    return [{ name: USER_CHROME_SERVER, command: process.execPath, args: [devtools, '--autoConnect', '--idleTimeout', '5m', '--no-usage-statistics', '--no-performance-crux'], env }];
+}
+
 /** The servers a bot gets of those set up (Bot.browserTools): all, only Playwright, or none. */
 export function botBrowserServers(bot: Pick<Bot, 'browserTools'>, servers: StdioMcp[]): StdioMcp[] {
     if (bot.browserTools === 'none') return [];

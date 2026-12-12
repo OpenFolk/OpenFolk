@@ -96,7 +96,8 @@ export async function holdMic(page) {
  */
 export function recordDialogs() {
     const handle = (overlay) => {
-        if (overlay.dataset.seen) return;
+        // a dialog that only shows something (panelDialog) has no question to record or answer
+        if (overlay.dataset.seen || !overlay.querySelector('.ask-text')) return;
         overlay.dataset.seen = '1';
         (window.__dialogs ||= []).push(overlay.querySelector('.ask-text').textContent);
         const cancel = overlay.querySelector('button[type=button]');

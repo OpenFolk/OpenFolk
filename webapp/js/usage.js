@@ -9,10 +9,13 @@ import { botHintBlock } from './model-hint.js';
 import { openChat } from './chat.js';
 import { chatTitle } from './list.js';
 import { engineOfModel, modelDisplay, smallerModel } from './menus.js';
-import { openRoutineEditor, USAGE_WEEK_CHECK } from './editors.js';
+import { openRoutineEditor, runTime, USAGE_WEEK_CHECK } from './editors.js';
+import { openSettingsAt } from './settings.js';
 
 /** machine -> its usage of the month asked for */
 const perMachine = new Map();
+/** bot -> its share of the current weekly quota per plan (plan-share.ts); a bot runs on one machine, the largest counts */
+const weekShare = new Map();
 /** bot -> its base load, from the machine it runs on (base-load.ts) */
 const baseLoads = new Map();
 let month = '';
@@ -37,11 +40,32 @@ export function tokensText(u) {
     return t('usage.tokens', { in: k((u.inputTokens || 0) + (u.cacheReadTokens || 0)), out: k(u.outputTokens || 0) });
 }
 
-/** Jobs, tokens and cost of one bot, as far as known. */
-export function usageText(u) {
+/**
+ * Whether the bot runs on a plan (Claude's or Codex's subscription) on its machine: then a turn costs a share of the
+ * weekly quota, not money, and no dollars show (wish of the user, 2026-12-11).
+ * @param {string} botId
+ */
+export function onPlan(botId) {
+    const b = state.bots.find((x) => x.id === botId);
+    if (!b) return false;
+    const engine = engineOfModel(modelOf(botId));
+    const host = responsibleMachine(b);
+    const s = (host && state.machineSettings[host] && state.machineSettings[host].settings) || {};
+    if (engine === 'claude') return s.claudeAuth !== 'apikey';
+    if (engine === 'codex') return (s.engineAuth || {}).codex !== 'apikey';
+    return false;
+}
+
+/** "about 2.4 %" of a share in percent: one place below 10. @param {number} pct */
+export function pctText(pct) {
+    return (pct >= 10 ? Math.round(pct) : Math.round(pct * 10) / 10).toLocaleString(locale());
+}
+
+/** Jobs, tokens and, on an API key, the cost of one bot, as far as known. `plan`: no dollars. */
+export function usageText(u, plan = false) {
     const parts = [tn('usage.turns', u.turns || 0)];
     if (u.inputTokens || u.outputTokens) parts.push(tokensText(u));
-    if (u.costUsd) parts.push(`US$ ${u.costUsd.toFixed(2)}`);
+    if (u.costUsd && !plan) parts.push(`US$ ${u.costUsd.toFixed(2)}`);
     return parts.join(' · ');
 }
 
@@ -95,6 +119,31 @@ function ask(m) {
     renderUsage();
 }
 
+/** The bot whose base load "Optimize context" in a chat asked for: scrolled to once its figures came. */
+let focusBot = '';
+
+/**
+ * "Optimize context" at the line of a new session (wish of the user, 2026-12-11): Setup at the usage, the bot's
+ * breakdown open at its base load, where its parts and suggestions stand.
+ * @param {string} botId
+ */
+export function openBaseLoad(botId) {
+    focusBot = botId;
+    open.add(botId);
+    openSettingsAt(el.usageBlock);
+    showFocusBot();
+}
+
+/** Scrolls to the base load of the bot asked for, once it is drawn. */
+function showFocusBot() {
+    if (!focusBot) return;
+    const li = el.usageList.querySelector(`li[data-bot="${CSS.escape(focusBot)}"]`);
+    const target = li && (li.querySelector('.usage-base') || li);
+    if (!target) return;
+    if (li.querySelector('.usage-base')) focusBot = '';
+    target.scrollIntoView({ block: 'start' });
+}
+
 /** Asks every machine awake for this month. */
 export function loadUsage() {
     const admin = !state.account || state.account.admin;
@@ -103,9 +152,14 @@ export function loadUsage() {
     ask(thisMonth());
 }
 
-export function receiveUsage(machine, m, usage, base) {
+export function receiveUsage(machine, m, usage, base, week) {
     if (m !== month || !usage) return;
     perMachine.set(machine || '?', usage);
+    for (const [botId, shares] of Object.entries(week || {})) {
+        const now = weekShare.get(botId) || {};
+        for (const [engine, pct] of Object.entries(shares)) now[engine] = Math.max(now[engine] || 0, pct);
+        weekShare.set(botId, now);
+    }
     for (const [botId, b] of Object.entries(base || {})) baseLoads.set(botId, b);
     renderUsage();
 }
@@ -137,13 +191,13 @@ function inputLine(u) {
 }
 
 /** A small table of named sums: label, figures. */
-function sumList(title, rows) {
+function sumList(title, rows, plan = false) {
     const box = node('div', 'usage-part');
     box.appendChild(node('div', 'usage-part-title', title));
     const ul = node('ul', 'usage-rows');
     for (const [label, s] of rows) {
         const li = node('li');
-        li.append(node('span', 'usage-row-name', label), node('span', 'usage-row-value', usageText(s)));
+        li.append(node('span', 'usage-row-name', label), node('span', 'usage-row-value', usageText(s, plan)));
         ul.appendChild(li);
     }
     box.appendChild(ul);
@@ -188,7 +242,9 @@ function browserHintBlock(b, u, base) {
  */
 function baseBlock(base, b, u) {
     const box = node('div', 'usage-part usage-base');
-    box.appendChild(node('div', 'usage-part-title', t('usage.base')));
+    const title = node('div', 'usage-part-title', t('usage.base'));
+    title.dataset.tip = t('usage.baseHint');
+    box.appendChild(title);
     const m = base.measured;
     if (m) {
         const when = new Date(m.at).toLocaleDateString(locale(), { day: 'numeric', month: 'short' });
@@ -216,7 +272,6 @@ function baseBlock(base, b, u) {
     if (base.servers && base.servers.length) box.appendChild(node('p', 'usage-base-servers', t('usage.baseServers', { names: base.servers.join(', ') })));
     const hint = browserHintBlock(b, u, base);
     if (hint) box.appendChild(hint);
-    box.appendChild(node('p', 'hint', t('usage.baseHint')));
     return box;
 }
 
@@ -231,17 +286,18 @@ function breakdown(botId, u) {
     d.appendChild(node('p', 'usage-input', inputLine(u)));
     if (base) d.appendChild(baseBlock(base, state.bots.find((x) => x.id === botId), u));
     const by = SOURCES.filter((s) => u.by && u.by[s]).map((s) => [t(`usage.source.${s}`), u.by[s]]);
-    if (by.length) d.appendChild(sumList(t('usage.bySource'), by));
+    const plan = onPlan(botId);
+    if (by.length) d.appendChild(sumList(t('usage.bySource'), by, plan));
     const routines = Object.entries(u.routines || {}).sort((a, b) => weightOf(b[1]) - weightOf(a[1]))
         .map(([id, s]) => [(state.routines.find((r) => r.id === id) || {}).name || t('usage.routineGone'), s]);
-    if (routines.length) d.appendChild(sumList(t('usage.byRoutine'), routines));
+    if (routines.length) d.appendChild(sumList(t('usage.byRoutine'), routines, plan));
     const chats = Object.entries(u.chats || {}).filter(([id]) => id !== '*').sort((a, b) => weightOf(b[1]) - weightOf(a[1]));
     const rest = { turns: 0 };
     addInto(rest, (u.chats || {})['*']);
     for (const [, s] of chats.slice(CHATS_SHOWN)) addInto(rest, s);
     const shown = chats.slice(0, CHATS_SHOWN).map(([id, s]) => [chatTitle(id), s]);
     if (rest.turns) shown.push([t('usage.otherChats'), rest]);
-    if (shown.length) d.appendChild(sumList(t('usage.byChat'), shown));
+    if (shown.length) d.appendChild(sumList(t('usage.byChat'), shown, plan));
     return d;
 }
 
@@ -252,7 +308,7 @@ function renderTop(top) {
     box.replaceChildren();
     box.hidden = !top.length;
     if (!top.length) return;
-    box.append(node('h4', '', t('usage.top')), node('p', 'hint', t('usage.topHint')));
+    box.append(node('h4', '', t('usage.top')), node('p', 'hint explain', t('usage.topHint')));
     const ol = node('ol', 'usage-top');
     for (const x of top) {
         const li = node('li');
@@ -262,7 +318,8 @@ function renderTop(top) {
         const facts = [tokensText(x.usage)];
         if (x.usage.cacheWriteTokens) facts.push(t('usage.cacheWrite', { n: k(x.usage.cacheWriteTokens) }));
         if (x.tools) facts.push(tn('usage.tools', x.tools));
-        if (x.usage.costUsd) facts.push(`US$ ${x.usage.costUsd.toFixed(2)}`);
+        if (typeof x.quotaPct === 'number') facts.push(t('usage.quotaTurn', { pct: pctText(x.quotaPct), engine: x.plan === 'codex' ? 'Codex' : 'Claude' }));
+        else if (x.usage.costUsd && !onPlan(x.botId)) facts.push(`US$ ${x.usage.costUsd.toFixed(2)}`);
         const btn = node('button', 'usage-top-open');
         btn.type = 'button';
         btn.append(node('strong', '', head), node('span', '', facts.join(' · ')));
@@ -284,7 +341,13 @@ function renderUsage() {
         li.dataset.bot = botId;
         const text = node('div', 'd-text');
         const b = state.bots.find((x) => x.id === botId);
-        text.append(node('strong', '', (b || {}).name || botId), node('span', '', usageText(u)));
+        const plan = onPlan(botId);
+        text.append(node('strong', '', (b || {}).name || botId), node('span', '', usageText(u, plan)));
+        // this week's share of each plan's quota (the current window only, not the month)
+        const shares = month === thisMonth() ? weekShare.get(botId) : null;
+        for (const [engine, pct] of Object.entries(shares || {})) {
+            text.append(node('span', 'usage-week-share', t('usage.weekShare', { pct: pctText(pct), engine: engine === 'codex' ? 'Codex' : 'Claude' })));
+        }
         // the model hint judges the running month only
         const hint = b && month === thisMonth() ? botHintBlock(b, u) : null;
         if (hint) text.append(hint);
@@ -295,6 +358,7 @@ function renderUsage() {
     }
     renderTop(top);
     weekReport();
+    showFocusBot();
 }
 
 /**
@@ -309,8 +373,12 @@ function reportModel(botId) {
     return smallerModel(own, models) || '';
 }
 
-/** "Set up the weekly report": the bots to choose from, and which already have it. */
-function weekReport() {
+/**
+ * "Set up the weekly report": the bots to choose from, and those that have it, each with its state and next run and a
+ * tap opening it. Drawn again when the routines change, so a report just saved shows at once (wish of the user,
+ * 2026-12-11); the button then says "Open" for a bot that has it.
+ */
+export function weekReport() {
     const pick = /** @type {HTMLSelectElement | null} */ (document.getElementById('usage-week-bot'));
     const go = document.getElementById('usage-week-setup');
     const has = document.getElementById('usage-week-has');
@@ -324,8 +392,23 @@ function weekReport() {
     }));
     if (bots.some((b) => b.id === chosen)) pick.value = chosen;
     const existing = state.routines.filter((r) => r.check === USAGE_WEEK_CHECK);
+    // a bot that has it is the one chosen at first
+    if (!chosen && existing.length && bots.some((b) => b.id === existing[0].botId)) pick.value = existing[0].botId;
     has.hidden = !existing.length;
-    has.textContent = existing.length ? t('usage.weekHas', { bots: existing.map((r) => (state.bots.find((b) => b.id === r.botId) || {}).name || r.botId).join(', ') }) : '';
+    has.replaceChildren(...existing.map((r) => {
+        const name = (state.bots.find((b) => b.id === r.botId) || {}).name || r.botId;
+        const when = r.pending ? t('routine.pending') : !r.enabled ? t('routine.paused') : r.nextRun ? t('routine.next', { time: runTime(r.nextRun) }) : '';
+        const li = node('li');
+        const k = node('button', 'link', t('usage.weekHas', { bot: name }));
+        k.type = 'button';
+        k.addEventListener('click', () => openRoutineEditor(r));
+        li.append(k);
+        if (when) li.append(node('span', 'hint', ` · ${when}`));
+        return li;
+    }));
+    const label = () => { go.textContent = t(existing.some((r) => r.botId === pick.value) ? 'usage.weekOpen' : 'usage.weekSetup'); };
+    label();
+    pick.onchange = label;
     go.onclick = () => {
         const botId = pick.value;
         if (!botId) return;

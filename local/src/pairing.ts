@@ -12,6 +12,17 @@ export function appUrl(): string {
     return (process.env.APP_URL?.trim() || RelayClient.origin()).replace(/\/+$/, '');
 }
 
+/**
+ * The relay's address when it only resolves inside a container network (`http://relay:8787` in Docker Compose or
+ * Coolify) and no APP_URL says where devices reach it: pairing links and the first device's address would then point
+ * nowhere. Null when APP_URL is set or the address has a dot or is this machine.
+ */
+export function internalRelayAddress(appUrlValue = process.env.APP_URL, origin = RelayClient.origin()): string | null {
+    if (appUrlValue?.trim()) return null;
+    const host = new URL(origin).hostname;
+    return host.includes('.') || host.includes(':') || host === 'localhost' ? null : origin;
+}
+
 /** The link for a token and a key; the key in base64url without padding, as the web app reads it. */
 export function pairingUrl(base: string, token: string, key: string): string {
     const k = key.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');

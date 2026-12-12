@@ -2,7 +2,7 @@
    of the user) one list of everything the bot gets, grouped by who sees it, without tabs and kind chips; searched over
    all of it, sorted by change or by use; the page of a fact shows its [[links]], the facts naming it and which bot read it when. Links and use are
    worked out by the backend (knowledge-view.ts); an older backend sends neither, and the list goes without them. */
-import { locale, t } from './i18n.js';
+import { locale, t, tn } from './i18n.js';
 import { focusFirst } from './platform.js';
 import { KNOWLEDGE_KEY, el, node, state, storage } from './core.js';
 import { layoutPanes } from './panes.js';
@@ -142,6 +142,7 @@ export function renderKnowledge() {
     // "New fact" below the list, once the knowledge is there (a button of the block, set up once)
     const newFact = /** @type {HTMLButtonElement} */ (document.getElementById('knowledge-new'));
     newFact.hidden = !sections;
+    /** @type {HTMLButtonElement} */ (document.getElementById('knowledge-import-open')).hidden = !sections;
     if (!newFact.dataset.ready) {
         newFact.dataset.ready = '1';
         newFact.addEventListener('click', () => openKnowledgeEditor(knowledgeSection(), null));
@@ -151,6 +152,8 @@ export function renderKnowledge() {
         return;
     }
     const searching = query.trim() !== '';
+    // a search shows every hit, the long groups fold again after it
+    el.knowledgeList.toggleAttribute('data-clamp-off', searching);
     const use = knowsUse();
     const sort = use ? choice().sort : 'changed';
     el.knowledgeSortBox.hidden = !use;
@@ -283,6 +286,52 @@ function fillLinks(name) {
         list.append(li);
     }
     el.kUseBody.append(list);
+}
+
+/** Why the backend left an imported fact out (KnowledgeImportSkip). */
+const SKIPS = { exists: 'knowledge.skip.exists', secret: 'knowledge.skip.secret', invalid: 'knowledge.skip.invalid', full: 'knowledge.skip.full' };
+
+/** "Import memory": the prompt to copy into another assistant and a field for its answer (a page on the phone). */
+export function openKnowledgeImport() {
+    el.kImportPrompt.value = t('knowledge.importPrompt');
+    /** @type {HTMLElement} */ (document.getElementById('knowledge-import-copy')).textContent = t('knowledge.importCopy');
+    el.kImportText.value = '';
+    importWaiting(false);
+    el.kImportResult.hidden = true;
+    el.kImport.hidden = false;
+    focusFirst(el.kImportText);
+}
+
+/** While the bot's machine reads the answer, the button waits. */
+export function importWaiting(on) {
+    /** @type {HTMLButtonElement} */ (el.kImportForm.querySelector('button[type=submit]')).disabled = on;
+}
+
+/** @param {string[]} lines */
+function importResult(lines) {
+    el.kImportResult.replaceChildren(...lines.map((l) => node('div', '', l)));
+    el.kImportResult.hidden = false;
+}
+
+/** The answer of "knowledge_import": how many facts came over, which stayed out and why; the field empties on success. */
+export function receiveImported(f) {
+    if (f.botId !== state.knowledgeBot || el.kImport.hidden) return;
+    importWaiting(false);
+    if (!f.saved.length && !f.skipped.length) { importResult([t('knowledge.importNone')]); return; }
+    const lines = f.saved.length ? [tn('knowledge.imported', f.saved.length)] : [];
+    for (const [reason, key] of Object.entries(SKIPS)) {
+        const names = f.skipped.filter((s) => s.reason === reason).map((s) => s.name);
+        if (names.length) lines.push(`${t(key)}: ${names.join(', ')}`);
+    }
+    importResult(lines);
+    if (f.saved.length) el.kImportText.value = '';
+}
+
+/** A refused import (an older backend does not know it, the text is too long). */
+export function importError(text) {
+    importWaiting(false);
+    if (el.kImport.hidden) { void alertDialog(text); return; }
+    importResult([text]);
 }
 
 export function knowledgeError(text) {

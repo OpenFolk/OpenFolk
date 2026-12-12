@@ -5,9 +5,158 @@ and the project uses [Semantic Versioning](https://semver.org/) once it leaves 0
 
 ## [Unreleased]
 
+### Added
+- Branches by button (`Bot.branches`, switch "Work with branches" in the bot settings and `set_bot_settings`
+  `branches`): "Open changes" offers a branch of one's own (`<person>/<topic>` from the fresh main branch, open changes
+  along, not tracking the main branch), catching up with the main branch, merging it back (main brought up to date,
+  `--no-ff`, pushed, branch deleted here and on the remote), back to the main branch and discarding; frame `git_branch`,
+  `git.ts branchAction`. A merge git cannot do alone is undone and offers the bot the job in its input field; refused
+  while a bot works in the folder. Such a bot's own `git switch/checkout/merge/rebase/branch -D` ask in every level
+  (`policy.ts branchAsk`, also in the Claude hook). `GitRepo` carries `main`, `behindMain`, `aheadMain` and `people`
+  (authors on the main branch in two weeks), and a repo two people commit to shows the hint for a branch of one's own.
+- Flag a chat as in a mail program: "Flag" / "Remove flag" in the list's and the tab's menu, a red flag in the row and
+  a block "Flagged" in the list below the running and unread chats (a bot counts as flagged when one of its chats is); a flagged chat stays visible
+  in a folded section, among folded conversations and with the filter "unread only".
+  The flag travels with the read state (`SeenEntry.flagged`) to every device and machine and stays when the chat is read.
+- Browser extension for Chrome and Edge (`extension/`, plan `2026-12-12-browser-extension.md`): the whole web app in
+  the side panel (`platformKind` `extension`, bundled like the mobile apps; the relay accepts `chrome-extension://`
+  origins), "Send to OpenFolk" in the context menu of a page, a selection, a link or an image, and "Attach this page"
+  next to the message box. Permissions `sidePanel`, `activeTab`, `contextMenus`, `storage`, `scripting`, no host
+  permissions. `node extension/scripts/build.mjs [--zip]` builds it.
+- A bot may work in the user's own Chrome (`Bot.userChrome`, `Bot.userChromeSites`): the tool server `user-chrome`
+  (Chrome DevTools MCP with `--autoConnect`, idle after five minutes) attaches while remote debugging is on at
+  `chrome://inspect/#remote-debugging`; the machine reports the switch (`machine_capabilities.userChrome`, request
+  `user_chrome_check`), the side panel shows it and opens Chrome's page. Payment and banking sites are refused in every
+  level, every website outside the bot's list asks (`policy.ts userChromeCheck`). Messages from the side panel name the
+  active tab (`send.tab`).
+- "Sign in with the vault" (`local/src/user-chrome.ts`): on a page with exactly a vault entry's origin the backend types
+  the entry's user name and password into the sign-in form over the local debugging connection, from the side panel
+  (frame `vault_login`, admins) and as the bots' tool `vault_login` (their own browser or the user's Chrome). The values
+  never reach a frame, the extension, the relay or the bot.
+- Claude's helper agents report progress: about every 30 seconds a one-line summary of what a subagent does now, in the
+  row of the call that started it (new frame `tool_progress`, `ToolCall.progress`) or in the status line of a
+  background task (`BackgroundTask.summary`); `agentProgressSummaries` of the Agent SDK, riding on the subagent's cache.
+- "Rewind files to before this" in the menu of the user's own message in a Claude chat: a preview names the files and
+  lines, then the files the bot's edit tools changed since go back (`enableFileCheckpointing` and `rewindFiles`;
+  frames `rewind_files` and `rewind_result`). The uuid of a message to the CLI now follows from chat and history entry
+  (`turnUuid`), so works for messages from this version on; without a running process a short one resumes the session
+  for it, while the bot works it is refused.
+- "Details" in the context ring's menu (Claude): the context of the running process by category
+  (`getContextUsage`) and its MCP servers with state and weight; switch one off for this chat until it starts afresh
+  (`toggleMcpServer`, applied again to the chat's next process) or reconnect a failed one (frames `context_detail`,
+  `mcp_toggle`, `mcp_reconnect`).
+- The recommended rule "estimate effort for doing it with AI" (`aiEffort`) now brings rules of thumb: about 30–90
+  minutes of bot time for a planned feature across modules, 5–20 minutes for a single piece, what sets the duration named
+  apart (decisions, deploys and reviews, acceptance on the device), the classic estimate beside it where it helps.
+- Bots change a bot's settings with the new tool `set_bot_settings`: their own, or those of a bot they may give jobs on
+  the same machine (never a bot of an admin's setup, never in a chat with a person). Name, field of work, role, website,
+  model, effort, thrifty mode, browser tools, voice, favorite and mute are saved at once; the approval level, tools
+  allowed for good (only taken off), whom it may give jobs, the hand-over contact, the folder and working instructions
+  that replace others wait for "Apply" on a card. Saved through the frames the app sends. `get_settings` shows the
+  bot's own settings and, with `bot`, those of another; `set_settings` also takes `terminalCommandsByBot` (card).
+- Voice messages and dictation are transcribed on a machine of the account whose speech recognition runs on a graphics
+  card, while it is awake: the bot's machine sends it the recording through the relay and gets the text back, and
+  transcribes itself when there is none or it fails. On by default, switched off per machine under Setup › Machines ›
+  Voice messages ("Transcribe on a machine with a graphics card"); a machine reports its device in `VoiceSetup.device`
+  and to the others (peer data `voice_gpu`, `voice_transcribe`, `voice_text`), and the microphone of a bot whose machine
+  has no speech recognition works while such a machine is awake (#96).
+- Missions: on the website of an account the team made itself (`vault_store` with the provider's new `url`), every
+  team member works in its OpenFolk browser without approval cards: signing in, settings, keys, limits, also outside a
+  task and while the mission is paused, noted in the mission's log and the chat. Ordering, subscribing, checkouts and
+  card data keep the card, and so do accounts the user attached.
+- Setup › Bots › "Recommended rules from OpenFolk": ways of working every bot of the account gets in its system
+  prompt, each with a switch, all on by default: tick off what is done in other tasks of the tasks.md too, check
+  whether something exists before building it, mind other chats working in the same folder, estimate effort for work
+  with AI. The user's own RULES.md and instructions come first; bots can switch them with set_settings (`rulesOff`).
+- The lead of all bots sets OpenFolk up more fully: after the experience with AI and AI agents it asks whether it
+  should help with the setup; on yes it goes through the goal, the folder structure under the folder for bots, the
+  bots there already and a small starting team. Setup › Bots › Lead of all bots has "Open chat" and "Start
+  setup" below the choice, which starts this setup again any time (admins).
+- With a mouse, hovering the "+" above a bot's chat lists its last closed chats below it: one click brings one back,
+  "All chats …" opens the panel. A click on "+" itself still starts a new chat at once.
+- Bot browser, easier to use, above all on a phone or tablet:
+  - What is typed in the field below the page goes to the page at once, character by character (also an "@" with
+    Option, dictation and autofill), instead of after Enter; Backspace and the arrows in the empty field act on the
+    page. After a click into a field of the page that takes text, the field below is marked (for a password it says
+    so). On an iPhone or iPad a tap on a field of the page opens the keyboard at once: the machine keeps telling the
+    app where the page's fields are, so the field below takes the focus inside the tap itself, as iOS demands; a tap
+    elsewhere puts the keyboard away.
+  - "Paste" puts the clipboard into the page, "Copy" puts the text selected on the page on the clipboard (a code
+    from the page, for instance).
+  - "Done" at the bottom tells the bot in the chat the browser came from that what it waited for is done (a sign-in,
+    a code), instead of writing that in the chat.
+  - A check whether a human is there (Cloudflare Turnstile, hCaptcha, reCAPTCHA) on the page shows a hint above it:
+    a driven browser, above all on a server, often fails it, and what to do then. The check is only noticed, never
+    worked around.
+  - As with a browser of one's own: a double or triple click (or tap) selects a word or a line; the pointer takes the
+    page's shape (hand over links, text cursor); the picture gets sharper while the connection keeps up and coarser
+    when it lags.
+  - A file input of the page asks here for the file: "Choose file" picks it on this device (up to 20 MB, several where
+    the page takes several) and puts it into the input on the bot's machine.
+  - Downloads of the bot's browser go into its profile folder (`downloads`, after the browser's next start) and,
+    while the view is open, show as buttons below the page that fetch the file onto this device.
+  New input `copy`, frames `browser_view_focus` and `browser_view_copied`, optional `challenge` in
+  `browser_view_state`; mouse input with `clicks`, input `files`, frames `browser_view_fields`,
+  `browser_view_cursor`, `browser_view_chooser` and `browser_view_download`.
+- Tool `message_person` for every engine: a bot writes to another person of the account (a colleague who works with
+  the same bots) in the user's chat with them, marked with the bot's name, e.g. a project status instead of a mail. The
+  user approves the full text on a card first, whatever the bot's approval level, and the answer goes to the user, not
+  to the bot. Without a person the tool lists who can be reached; it is only there when the account has someone.
+- The anonymous count of the desktop app also tells new installations from returning ones: a profile's first counted
+  update check sends `X-OpenFolk-New: 1`, and every counted check the week of that first count
+  (`X-OpenFolk-Since`), so openfolk.app shows new installations per day and how many of a week are still in use. Still
+  daily totals only, no identifier; "Privacy" in the settings switches it off as before.
+
+### Security
+- A bot no longer gets the machine's own secrets: its engine, the commands it runs, the terminal and a handover to the
+  IDE start without the backend's sign-in at the relay, the relay's password and second factor, the end-to-end key,
+  one-time codes and the push key. Whoever read them could sign in as the machine or read every chat. The bot's vault
+  and its folder's `.env` reach it as before; a bot working in the OpenFolk folder itself no longer gets these
+  secrets from its `.env` either, which is also the backend's.
+- The name of a routine in `routines.md` keeps no comment marker: nested `<!--` in its heading are taken out as well
+  (code scanning).
+
+### Changed
+- Panel "Chats": an unfolded closed chat or session of the machine has "Continue" with its label at the bottom,
+  right before "Delete permanently"; it does what the row's icon "Take over" does.
+- Long lists on the bot page fold like those in Setup: routines and skills show the first three from five on and
+  "Show N more"; the knowledge folds each group (own, folder, all bots) on its own, the button at the end of the group.
+  A search shows every hit, an opened routine (one waiting for approval) never folds, another bot's page folds again.
+- Approvals in the tab "Tasks" instead of badges and alerts: a block "Approvals" on top of the tab lists the approvals
+  of missions and of bots waiting in their chats, each with "Allow" and "Deny" there, and the repos a machine could not
+  pull; all count in the badge of "Tasks". The badge on "Setup" and the block "Alerts" on the status page are gone; a
+  mission's approval, a machine awake and a usage limit no longer make an entry in `notifications.json` (the push stays),
+  only a stuck repo does.
+- Setup › AI services shows each coding agent and each provider of pictures and voice with its logo, as the vault
+  does for its logins; the vault now follows right after the AI services.
+- "For you to do" no longer caps the open points: a bot can put as many as it needs on the list (the former limits
+  were 10 per bot and 50 per account).
+- The chat list shows a bot's context share from 60 % on, in amber, and from 80 % in red as before, with the figures in
+  its tooltip; no ring around the avatar, the list stays calm (#91).
+
+### Fixed
+- The context ring drops right after a compaction (`/compact` or automatic), not only with the next answer.
+- The Linux AppImage starts without `libfuse2`, which Ubuntu 22.04 and later no longer install: it is built with the
+  static AppImage runtime. Before, it did not start at all there, without a word. CI now starts the AppImage and the
+  .deb package themselves on a stock Ubuntu, not only the unpacked folder.
+- Bot browser: a character typed with Option (Mac, iPad keyboard) or AltGr (Windows, Linux), such as "@" on a German
+  layout, reaches the page again. It went as a key with Alt, which the page took for a shortcut, so no "@" could be
+  typed into the Claude sign-in.
+
 ## [1.3.0] - 2026-12-10
 
 ### Added
+- Jobs between bots, checked: a job for a busy bot on another machine now goes into a conversation of its own there
+  too (its machine decides on arrival, `TurnSpec.routeOnArrival`), not always into the main chat's queue; a second
+  job while the main chat is about to start (pulling first) no longer takes it for free; a conversation made for a
+  job takes the main chat's thrifty mode and thinking effort and is archived by itself once its result went back,
+  unless the user wrote in it (`Conversation.job`).
+- On a subscription (Claude, Codex) usage shows as a share of the plan's weekly quota instead of dollars at API
+  prices: on result cards, routine runs, the costliest turns, per bot in the usage overview ("This week about 12 % of
+  the Claude weekly quota"), in `get_usage` and the weekly report. The engines report only how full the window is;
+  the backend spreads that over this machine's turns by weight (`plan-share.ts`, `plan-weeks.json`), so the bots'
+  shares add up to the reported fill and work in a terminal counts in. Dollars stay on an API key. New optional
+  `quotaPct`/`plan` on `ResultCard`, `UsageTop` and routine runs, `week` in `usage_summary`.
 - Commands on the bot's page: "Skills, commands & connectors" lists Claude Code's slash commands (`.claude/commands`
   of the folder, the folders above, the user and plugins) beside the skills. A play button runs a skill or command in a
   new chat with the bot (Claude gets `/name`, Codex a sentence naming the skill); the trash can deletes commands too.
@@ -24,14 +173,24 @@ and the project uses [Semantic Versioning](https://semver.org/) once it leaves 0
 - Weekly token report: "Set up weekly report" in the usage overview opens the routine editor filled in for the bot
   you pick (Mondays 8:00, empty session, a small model). Its built-in check `openfolk:usage-week` runs no model in a
   quiet week; otherwise the bot gets the findings and names at most five points, each with one suggestion.
-- A long chat after a pause offers compacting as soon as it is opened: when a Claude chat's context is large (100k
-  tokens or 60 % of the window) and its prompt cache has run out (an hour on the subscription, five minutes on an API
-  key), a line above the input offers "Compact now" or "Not needed", before anything is typed; a message typed during
-  the compaction comes after it. Sending is never held up: without an answer the message goes out as it is.
+- A smaller base load on Claude: the tools a bot needs rarely (settings, routines, the vault, setting itself up, 20
+  of them) no longer travel with every request; Claude loads their descriptions on demand through its tool search.
+  Measured on a fresh session: about 7,800 tokens less per request. Daily tools (jobs, files, knowledge, history,
+  result card) and the mission tools are there at once as before; the other engines are unchanged.
+- A new session shows how much context it loaded: after its first request a small line in the chat, "New session:
+  24,500 tokens of context loaded" (system prompt, tools, CLAUDE.md, knowledge and the first message), with
+  "Optimize context", which opens the bot's base load in Setup › Usage with its breakdown open. Not for a routine's own
+  run or a group. New field `baseLoad` on an event entry.
+- A long chat after a pause offers compacting as soon as it is opened: when a Claude chat's context is large (from
+  100k tokens by default, set under Setup › Bots, "Never" switches it off; no share of the window) and its prompt cache has run out (an hour on the subscription, five minutes on an API
+  key), a line above the input offers "Compact now", "Clear context" (a new session, with "Undo" in the chat) or "Not needed", before anything is typed; a message typed during
+  the compaction comes after it. Sending is never held up: without an answer the message goes out as it is,
+  and the line goes away the moment the chat goes on: typed, spoken or sent from another device. New account setting
+  `pauseHintTokens`.
 - "New session with handover" in the menu of the context ring, for every engine: the bot writes a short note for
   itself, the session ends, and the next message starts a new one with the note in front instead of the whole chat.
   New frame `handover`.
-- Thinking effort per chat: the model switch has a row with the levels of the chat's model (Claude low to max, Codex
+- Thinking effort per chat: a button left of "Plan" in the model switch picks a level of the chat's model (Claude low to max, Codex
   as its models name them). "Default" names the level that really runs: Claude's settings (an `/effort` in a terminal,
   `effortLevel`, `modelSettings`, capped by `maxEffortLevel`) or Codex's `model_reasoning_effort`, else the model's
   own as the engine reported it. A chosen level shows on the model chip. New frame `chat_effort`, optional
@@ -105,7 +264,11 @@ and the project uses [Semantic Versioning](https://semver.org/) once it leaves 0
   magnifier like the chat's. Sub-pages open as a pop-up from a row with a summary: coding agents (like the other AI
   services), a machine's settings, two-factor, relay claim, keyboard shortcuts, the registration profile and a
   mission's own profile. More tooltips instead of help text: an ⓘ on the headings and many fields of Setup, the machine
-  settings without any open help text (state lines such as "Not set up" short, the explanation in the ⓘ).
+  settings without any open help text (state lines such as "Not set up" short, the explanation in the ⓘ). Long lists in Setup (machines, coding agents, API
+  keys, devices, usage, hosting, vault, accounts) show the first three from five entries on, and "Show N more". The ⓘ
+  now shows on phones and tablets too: a tap shows the explanation, the next tap closes it; with a mouse it stays on
+  mouse-over. The last open explanations of the bot editor and routines moved into the ⓘ as well. The info column
+  next to Setup is gone; its explanations of the blocks are now in the ⓘ of the headings.
 - Claude bots know what they sign in with (the machine's subscription and its folder, an API key, Langdock or the
   account's own sign-in): asked about a sign-out they say they sign nobody out and point to Setup › AI providers
   instead of guessing at causes.
@@ -409,6 +572,8 @@ and the project uses [Semantic Versioning](https://semver.org/) once it leaves 0
 - The board's picker takes several at once: a box before each agent and person adds it to the others, the box of a
   section picks all of its agents and people; a tap on the row still shows that one only.
 - The tasks in a bot's panel end with a block "Plans": the open plans of its folder, newest first; a tap opens the plan.
+- "Evaluate" also on cards in progress and in review: the chat working on the task says where it stands, what is
+  missing and how it would go on, without changing anything; the end of that answer does not tick the task off.
 - The result card shows the bot's full answer below it at once, no more "Full answer" to unfold.
 - Wider than a phone the board stands still and each column scrolls on its own; a redraw keeps every column where
   it was.

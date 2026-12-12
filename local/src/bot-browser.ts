@@ -84,6 +84,34 @@ async function alive(profile: string): Promise<BotBrowser | null> {
     }
 }
 
+/** Where the browser of `profile` puts what it downloads: a folder of its own, which the browser view offers (#browser). */
+export function browserDownloads(profile: string): string {
+    return path.join(profile, 'downloads');
+}
+
+/**
+ * Before the browser starts: its downloads go to browserDownloads() without asking, instead of the user's Downloads
+ * folder, where the view could not tell them from the user's own files. Through the profile's preferences, not CDP:
+ * Browser.setDownloadBehavior would take the downloads from the bot's own browser tool (Playwright sets its own).
+ */
+function downloadsInto(profile: string): void {
+    const file = path.join(profile, 'Default', 'Preferences');
+    try {
+        fs.mkdirSync(browserDownloads(profile), { recursive: true });
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        let prefs: Record<string, unknown> = {};
+        try {
+            prefs = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
+        } catch {
+            // none yet, or broken: Chrome writes a whole one on its first start
+        }
+        const download = { ...(prefs.download as Record<string, unknown> | undefined), default_directory: browserDownloads(profile), prompt_for_download: false };
+        fs.writeFileSync(file, JSON.stringify({ ...prefs, download }));
+    } catch (e) {
+        console.log(`browser: downloads folder not set: ${(e as Error).message}`);
+    }
+}
+
 export function startBotBrowser(profile: string, opts: StartOptions): Promise<BotBrowser> {
     const have = running.get(profile);
     if (have) return have.info;
@@ -98,6 +126,7 @@ export function startBotBrowser(profile: string, opts: StartOptions): Promise<Bo
         }
         fs.mkdirSync(profile, { recursive: true });
         fs.rmSync(path.join(profile, 'DevToolsActivePort'), { force: true });
+        downloadsInto(profile);
         fs.rmSync(marker, { force: true });
         const args = [
             '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check',
@@ -254,6 +283,23 @@ export async function bringToFront(wsUrl: string): Promise<void> {
         await new Promise((ok) => setTimeout(ok, 250));
         await cdp.call('Browser.setWindowBounds', { windowId: first.windowId, bounds: { windowState: 'normal' } });
         await cdp.call('Target.activateTarget', { targetId: first.targetId });
+    } finally {
+        cdp.close();
+    }
+}
+
+/** The addresses of the pages a bot's browser shows; null while it does not run or does not answer. */
+export async function browserPages(profile: string): Promise<string[] | null> {
+    const r = running.get(profile);
+    const b = r ? await r.info.catch(() => null) : null;
+    if (!b) return null;
+    const cdp = await connectCdp(b.wsUrl, 3000).catch(() => null);
+    if (!cdp) return null;
+    try {
+        const { targetInfos } = await cdp.call<{ targetInfos: { type: string; url: string }[] }>('Target.getTargets');
+        return targetInfos.filter((x) => x.type === 'page').map((x) => x.url);
+    } catch {
+        return null;
     } finally {
         cdp.close();
     }

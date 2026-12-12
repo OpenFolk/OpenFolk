@@ -17,8 +17,9 @@ export default async function ({ start, check }) {
     await h.openChat('Anna');
     check('before: the chip names the model only', (await chip()) === 'Opus', await chip());
     await open();
-    const first = await p.evaluate(() => { const r = document.querySelector('.pane:not([hidden]) [data-el=header-menu] .model-switch').firstElementChild; return r?.classList.contains('model-plan') && r.textContent; });
-    check('plan mode is the first button of the switch', first === 'Plan mode', first);
+    // since 2026-12-11 effort, plan and thrifty mode share the first line of the switch
+    const first = await p.evaluate(() => { const r = document.querySelector('.pane:not([hidden]) [data-el=header-menu] .model-switch').firstElementChild; return r?.classList.contains('model-toggles') && r.querySelector('.model-plan')?.textContent; });
+    check('plan mode is in the first line of the switch', first === 'Plan mode', first);
     await p.click('.pane:not([hidden]) [data-el=header-menu] .model-plan');
     await h.wait(150);
     const sent = h.sent.filter((f) => f.type === 'plan_mode');

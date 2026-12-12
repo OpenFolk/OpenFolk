@@ -74,10 +74,20 @@ const withBrowser = b.promptParts(bots.findBot(shop.id)!, 'claude', true);
 check('without browser tools no paragraph about them', (withBrowser.openfolk ?? 0) > (noBrowser.openfolk ?? 0), { withBrowser: withBrowser.openfolk, noBrowser: noBrowser.openfolk });
 
 // ---- the manager's hook
-type Inner = { baseLoad: (s: { bot: { id: string } }, tokens: number, model: string) => void };
+type Stub = { bot: { id: string }; key: string; turnChat: () => string | undefined };
+type Inner = { baseLoad: (s: Stub, tokens: number, model: string) => void };
 const m = new BotManager(() => undefined) as unknown as Inner;
-m.baseLoad({ bot: { id: 'other' } }, 9000, 'default');
+const { readHistory } = await import('./history.ts');
+m.baseLoad({ bot: { id: 'other' }, key: 'other', turnChat: () => 'other' }, 9000, 'default');
 check('the hook keeps the measurement', b.measuredBaseLoad('other')?.tokens === 9000);
+// a small line in the chat of the new session (wish of the user, 2026-12-11)
+const line = readHistory('other').at(-1);
+check('a line in the chat: the tokens loaded, as a figure and as text', line?.role === 'event' && line.baseLoad === 9000 && /9[.,]000/.test(line.text), line);
+m.baseLoad({ bot: { id: 'other' }, key: 'other', turnChat: () => 'g:team' }, 8000, 'default');
+const runKey = bots.freshKey('other', 'x');
+m.baseLoad({ bot: { id: 'other' }, key: runKey, turnChat: () => runKey }, 7000, 'default');
+check('no line for a group turn or a routine\'s own run', readHistory('other').filter((e) => e.baseLoad).length === 1
+    && readHistory('g:team').length === 0 && readHistory(runKey).length === 0);
 b.forgetBaseLoad('other');
 check('a deleted bot leaves no measurement', b.measuredBaseLoad('other') === undefined && b.measuredBaseLoad(shop.id) !== undefined);
 

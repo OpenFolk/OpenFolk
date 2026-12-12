@@ -64,6 +64,32 @@ class Transcriber {
     private pending = new Map<string, Pending>();
     private buffer = '';
     private idle: NodeJS.Timeout | null = null;
+    private loadedOn: 'cuda' | 'cpu' | null = null;
+    private deviceListeners = new Set<() => void>();
+
+    /**
+     * Where the model ran when it last loaded, kept while the service sleeps (no voicePreload), so the other machines
+     * can count on a graphics card here (#96); null until it has loaded once or after the device setting changed.
+     */
+    get device(): 'cuda' | 'cpu' | null {
+        return this.loadedOn;
+    }
+
+    onDeviceChange(fn: () => void): () => void {
+        this.deviceListeners.add(fn);
+        return () => this.deviceListeners.delete(fn);
+    }
+
+    /** The device setting changed: the next load tells again. */
+    forgetDevice(): void {
+        this.setDevice(null);
+    }
+
+    private setDevice(d: 'cuda' | 'cpu' | null): void {
+        if (d === this.loadedOn) return;
+        this.loadedOn = d;
+        for (const fn of this.deviceListeners) fn();
+    }
 
     private start(): Promise<void> {
         if (this.ready) return this.ready;
@@ -97,6 +123,7 @@ class Transcriber {
                         clearTimeout(startTimer);
                         if (m.ready) {
                             log(`Whisper ready (${String(m.model)} on ${String(m.device)}) after ${seconds(Date.now() - since)} s`);
+                            this.setDevice(String(m.device).startsWith('cuda') ? 'cuda' : 'cpu');
                             if (m.note) log(String(m.note));
                             resolve();
                         } else {

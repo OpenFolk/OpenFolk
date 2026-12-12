@@ -37,12 +37,12 @@ export default async function ({ start, check }) {
     await h.wait(200);
     check('a click in the list marks it read again, nothing opens', !(await unread()) && (await p.evaluate(() => activePane().chatId)) === 'skool');
 
-    // At the end of the list: "Mark all as read", only while something is unread (wish of the user, 2026-12-05)
-    const readAll = '#chat-list li.list-read-all button';
-    check('nothing unread: no "mark all as read"', !(await p.isVisible(readAll)));
+    // "All read" beside "+ New", only while something is unread (wish of the user, 2026-12-05; a button since 2026-12-11)
+    const readAll = '#new-bar .read-all';
+    check('nothing unread: no "all read"', !(await p.isVisible(readAll)));
     await markUnread();
-    const last = await p.evaluate(() => { const li = document.querySelector('#chat-list li.list-read-all'); return li && li === document.querySelector('#chat-list').lastElementChild ? li.textContent : null; });
-    check('something unread: the button at the very bottom of the list', last === 'Mark all as read', last);
+    const shown = await p.evaluate(() => { const k = document.querySelector('#new-bar .read-all'); return k && k.previousElementSibling?.dataset.new === 'menu' ? { text: k.textContent, title: k.title } : null; });
+    check('something unread: the button right of "+ New", the count in its tooltip', shown?.text === 'All read' && shown.title.startsWith('Mark all as read: 1 chat'), shown);
     await p.click(readAll);
     await h.wait(200);
     check('… a tap reads everything and the button goes', !(await unread()) && !(await p.isVisible(readAll)));

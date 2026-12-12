@@ -5,9 +5,165 @@ dieselben.
 
 ## [Unreleased]
 
+### Neu
+- Zweige per Knopf (`Bot.branches`, Schalter „Mit Zweigen arbeiten“ in den Bot-Einstellungen und `set_bot_settings`
+  `branches`): „Offene Änderungen“ bietet einen eigenen Zweig (`<person>/<thema>` vom frischen Hauptzweig, offene
+  Änderungen kommen mit, ohne den Hauptzweig zu verfolgen), den Stand vom Hauptzweig, das Zusammenführen (Hauptzweig
+  vorher aktualisiert, `--no-ff`, gepusht, Zweig hier und auf dem Server gelöscht), zurück zum Hauptzweig und
+  Verwerfen; Frame `git_branch`, `git.ts branchAction`. Ein Merge, den Git nicht allein schafft, wird zurückgenommen und
+  bietet dem Bot den Auftrag im Eingabekasten an; gesperrt, solange ein Bot im Ordner arbeitet. Eigene Befehle
+  `git switch/checkout/merge/rebase/branch -D` eines solchen Bots fragen auf jeder Stufe (`policy.ts branchAsk`, auch
+  im Claude-Hook). `GitRepo` trägt `main`, `behindMain`, `aheadMain` und `people` (Autoren auf dem Hauptzweig in zwei
+  Wochen); ein Repo mit zwei Personen zeigt den Hinweis auf einen eigenen Zweig.
+- Chats markieren wie im Mailprogramm: „Markieren“ / „Markierung entfernen“ im Menü der Liste und des Reiters, eine
+  rote Fahne in der Zeile und ein Block „Markiert“ in der Liste unter den laufenden und ungelesenen Chats (ein Bot zählt
+  als markiert, wenn einer seiner Chats es ist); ein markierter Chat bleibt sichtbar in einem zugeklappten Bereich,
+  zwischen zugeklappten Unterhaltungen und beim Filter „nur ungelesene“. Die Markierung reist mit dem Gelesen-Stand (`SeenEntry.flagged`) auf
+  jedes Gerät und jeden Rechner und bleibt stehen, wenn der Chat gelesen wird.
+- Browser-Extension für Chrome und Edge (`extension/`, Plan `2026-12-12-browser-extension.md`): die ganze Web-App in
+  der Seitenleiste (`platformKind` `extension`, mitgeliefert wie bei den Handy-Apps; das Relay nimmt Herkünfte
+  `chrome-extension://` an), „An OpenFolk senden“ im Kontextmenü einer Seite, einer Auswahl, eines Links oder Bildes und
+  „Diese Seite anhängen“ neben dem Eingabefeld. Berechtigungen `sidePanel`, `activeTab`, `contextMenus`, `storage`,
+  `scripting`, keine Host-Berechtigungen. `node extension/scripts/build.mjs [--zip]` baut sie.
+- Ein Bot darf im eigenen Chrome des Nutzers arbeiten (`Bot.userChrome`, `Bot.userChromeSites`): Der Werkzeug-Server
+  `user-chrome` (Chrome DevTools MCP mit `--autoConnect`, löst sich nach fünf Minuten ohne Werkzeug) dockt an, solange
+  unter `chrome://inspect/#remote-debugging` Remote-Debugging an ist; der Rechner meldet den Schalter
+  (`machine_capabilities.userChrome`, Anfrage `user_chrome_check`), die Seitenleiste zeigt ihn und öffnet Chromes
+  Seite. Zahlungs- und Bankseiten sind in jeder Stufe gesperrt, jede Website außerhalb der Liste des Bots fragt
+  (`policy.ts userChromeCheck`). Nachrichten aus der Seitenleiste nennen den aktiven Tab (`send.tab`).
+- „Mit Tresor anmelden“ (`local/src/user-chrome.ts`): Auf einer Seite mit genau der Herkunft eines Tresor-Eintrags
+  tippt das Backend Benutzername und Passwort über die lokale Debugging-Verbindung ins Anmeldeformular, aus der
+  Seitenleiste (Frame `vault_login`, Admins) und als Werkzeug `vault_login` der Bots (eigener Browser oder Chrome des
+  Nutzers). Die Werte erreichen nie einen Frame, die Extension, das Relay oder den Bot.
+- Claudes Hilfsagenten melden Fortschritt: etwa alle 30 Sekunden ein Satz, was ein Unteragent gerade tut, in der Zeile
+  des Aufrufs, der ihn gestartet hat (neuer Frame `tool_progress`, `ToolCall.progress`), oder in der Statuszeile einer
+  Hintergrundaufgabe (`BackgroundTask.summary`); `agentProgressSummaries` des Agent SDK, auf dem Cache des Unteragenten.
+- „Dateien auf Stand davor“ im Menü einer eigenen Nachricht in einem Claude-Chat: Eine Vorschau nennt Dateien und
+  Zeilen, dann gehen die Dateien, die die Bearbeitungs-Werkzeuge des Bots seitdem geändert haben, zurück
+  (`enableFileCheckpointing` und `rewindFiles`; Frames `rewind_files` und `rewind_result`). Die uuid einer Nachricht an
+  die CLI folgt jetzt aus Chat und Verlaufseintrag (`turnUuid`), es geht also für Nachrichten ab dieser Version; ohne
+  laufenden Prozess setzt ein kurzer die Sitzung dafür fort, während der Bot arbeitet, wird es abgelehnt.
+- „Details“ im Menü des Kontext-Rings (Claude): der Kontext des laufenden Prozesses nach Kategorien
+  (`getContextUsage`) und seine MCP-Server mit Zustand und Gewicht; einen für diesen Chat abschalten, bis er neu
+  beginnt (`toggleMcpServer`, beim nächsten Prozess des Chats wieder angewandt), oder einen fehlgeschlagenen neu
+  verbinden (Frames `context_detail`, `mcp_toggle`, `mcp_reconnect`).
+- Die empfohlene Regel „Aufwand für die Umsetzung mit KI schätzen“ (`aiEffort`) bringt jetzt Faustregeln mit: etwa
+  30–90 Minuten Bot-Zeit für ein geplantes Feature über mehrere Module, 5–20 Minuten für ein Teilstück, was die Dauer
+  bestimmt, getrennt genannt (Entscheidungen, Deploys und Reviews, Abnahme am Gerät), die klassische Schätzung zum
+  Vergleich, wo es hilft.
+- Bots ändern die Einstellungen eines Bots mit dem neuen Werkzeug `set_bot_settings`: ihre eigenen oder die eines Bots,
+  dem sie Aufträge geben dürfen, auf demselben Rechner (nie einen Bot aus der Einrichtung eines Admins, nie in einem
+  Chat mit einer Person). Name, Fachgebiet, Rolle, Website, Modell, Denkaufwand, Sparmodus, Browser-Werkzeuge, Stimme,
+  Favorit und Stummschalten gelten sofort; Freigabestufe, dauerhaft erlaubte Werkzeuge (nur entfernen), wem er Aufträge
+  geben darf, Übergabe-Kontakt, Ordner und Arbeitsanweisungen, die andere ersetzen, erst nach „Übernehmen“ auf einer
+  Karte. Gespeichert über dieselben Frames wie aus der App. `get_settings` zeigt die eigenen Bot-Einstellungen und mit
+  `bot` die eines anderen; `set_settings` nimmt auch `terminalCommandsByBot` (Karte).
+- Sprachnachrichten und Diktat wandelt ein Rechner des Kontos um, dessen Spracherkennung auf einer Grafikkarte läuft,
+  solange er wach ist: Der Rechner des Bots schickt ihm die Aufnahme über das Relay und bekommt den Text zurück, und
+  wandelt selbst um, wenn es keinen gibt oder es nicht klappt. Standardmäßig an, je Rechner abschaltbar unter Setup ›
+  Rechner › Sprachnachrichten („Auf einem Rechner mit Grafikkarte erkennen“); ein Rechner meldet sein Gerät in
+  `VoiceSetup.device` und den anderen (Peer-Daten `voice_gpu`, `voice_transcribe`, `voice_text`), und das Mikrofon
+  eines Bots, dessen Rechner keine Spracherkennung hat, geht, solange so ein Rechner wach ist (#96).
+- Missionen: Auf der Webseite eines Kontos, das das Team selbst angelegt hat (`vault_store` mit der neuen `url` des
+  Anbieters), arbeitet jedes Teammitglied in seinem OpenFolk-Browser ohne Freigabekarten: Anmelden, Einstellungen,
+  Schlüssel, Limits, auch außerhalb einer Aufgabe und bei pausierter Mission, vermerkt im Protokoll der Mission und
+  im Chat. Bestellen, Abos, Kassen und Kartendaten behalten die Karte, ebenso Konten, die der Nutzer angehängt hat.
+- Setup › Bots › „Empfohlene Regeln von OpenFolk“: Arbeitsweisen, die jeder Bot des Kontos im Systemprompt bekommt,
+  je Regel ein Schalter, Standard an: Erledigtes auch in anderen Aufgaben der tasks.md abhaken, vor dem Bauen
+  nachsehen, ob es das schon gibt, auf andere Chats im selben Ordner achten, Aufwand für die Umsetzung mit KI
+  schätzen. Eigene RULES.md und Arbeitsanweisungen gehen vor; Bots schalten sie mit set_settings (`rulesOff`).
+- Die Leitung aller Bots richtet OpenFolk gründlicher ein: Nach der Erfahrung mit KI und KI-Agenten fragt sie, ob sie
+  bei der Einrichtung helfen soll; bei Ja geht sie Ziel, Ordnerstruktur unter dem Ordner für Bots, vorhandene Bots und
+  ein kleines Startteam durch. Unter Setup › Bots › Leitung aller Bots stehen „Chat öffnen“ und „Einrichtung
+  starten“, das diese Einrichtung jederzeit neu anstößt (Admins).
+- Mit der Maus zeigt das „+“ über dem Chat eines Bots beim Darüberfahren darunter seine zuletzt geschlossenen Chats:
+  Ein Klick holt einen zurück, „Alle Chats …“ öffnet die Übersicht. Ein Klick auf „+“ selbst startet weiterhin sofort
+  einen neuen Chat.
+- Bot-Browser, leichter zu bedienen, vor allem auf Handy und Tablet:
+  - Was im Feld unter der Seite getippt wird, geht sofort Zeichen für Zeichen in die Seite (auch ein „@“ mit Option,
+    Diktat und Autofill), statt erst nach Enter; Rückwärts-Löschen und die Pfeiltasten im leeren Feld wirken auf der
+    Seite. Nach einem Klick in ein Feld der Seite, das Text nimmt, ist das Feld darunter markiert (bei einem Passwort
+    sagt es das). Auf iPhone und iPad öffnet ein Tipp auf ein Feld der Seite sofort die Tastatur: Der Rechner meldet
+    laufend, wo die Felder der Seite liegen, so bekommt das Feld darunter den Fokus noch im Tipp selbst, wie iOS es
+    verlangt; ein Tipp daneben schließt die Tastatur.
+  - „Einfügen“ setzt die Zwischenablage in die Seite, „Kopieren“ legt den auf der Seite markierten Text in die
+    Zwischenablage (etwa einen Code von der Seite).
+  - „Fertig“ unten sagt dem Bot im Chat, aus dem der Browser kam, dass erledigt ist, worauf er gewartet hat (eine
+    Anmeldung, ein Code), statt es im Chat zu schreiben.
+  - Eine Prüfung, ob ein Mensch da ist (Cloudflare Turnstile, hCaptcha, reCAPTCHA), zeigt über der Seite einen
+    Hinweis: Ein ferngesteuerter Browser fällt dabei vor allem auf einem Server oft durch, und was dann zu tun ist. Die
+    Prüfung wird nur erkannt, nie umgangen.
+  - Wie in einem eigenen Browser: Doppel- und Dreifachklick (oder -tipp) markieren ein Wort oder eine Zeile; der
+    Mauszeiger nimmt die Form der Seite an (Hand über Links, Textcursor); das Bild wird schärfer, solange die
+    Verbindung mithält, und gröber, wenn sie nachhinkt.
+  - Ein Datei-Feld der Seite fragt hier nach der Datei: „Datei wählen“ nimmt sie von diesem Gerät (bis 20 MB, mehrere,
+    wo die Seite mehrere nimmt) und setzt sie auf dem Rechner des Bots in das Feld.
+  - Downloads des Bot-Browsers landen in seinem Profilordner (`downloads`, ab dem nächsten Start des Browsers) und
+    erscheinen, solange die Ansicht offen ist, als Knöpfe unter der Seite, die die Datei auf dieses Gerät laden.
+  Neue Eingabe `copy`, Frames `browser_view_focus` und `browser_view_copied`, optional `challenge` in
+  `browser_view_state`; Mauseingabe mit `clicks`, Eingabe `files`, Frames `browser_view_fields`,
+  `browser_view_cursor`, `browser_view_chooser` und `browser_view_download`.
+- Werkzeug `message_person` für jede Engine: Ein Bot schreibt einer anderen Person des Kontos (etwa einem Kollegen, der
+  mit denselben Bots arbeitet) in den Chat des Nutzers mit ihr, gekennzeichnet mit dem Namen des Bots, z. B. einen
+  Projektstand statt einer Mail. Den vollen Text gibt der Nutzer vorher auf einer Karte frei, unabhängig von der
+  Freigabestufe; die Antwort geht an den Nutzer, nicht an den Bot. Ohne Person listet das Werkzeug, wer erreichbar ist;
+  es gibt es nur, wenn das Konto jemanden hat.
+- Die anonyme Zählung der Desktop-App unterscheidet neue von wiederkehrenden Installationen: Die erste gezählte
+  Update-Prüfung eines Profils sendet `X-OpenFolk-New: 1`, jede gezählte Prüfung die Woche dieser ersten Zählung
+  (`X-OpenFolk-Since`). So zeigt openfolk.app neue Installationen pro Tag und wie viele einer Woche noch genutzt werden.
+  Weiterhin nur Tagessummen, keine Kennung; „Datenschutz“ in den Einstellungen schaltet es wie bisher ab.
+
+### Sicherheit
+- Ein Bot bekommt die eigenen Geheimnisse des Rechners nicht mehr: Seine Engine, die Befehle, die er ausführt, das
+  Terminal und die Übergabe an die IDE starten ohne die Anmeldung des Backends am Relay, das Passwort und den zweiten
+  Faktor des Relays, den Ende-zu-Ende-Schlüssel, Einmal-Codes und den Push-Schlüssel. Wer sie las, konnte sich als der
+  Rechner anmelden oder jeden Chat lesen. Der Tresor des Bots und die `.env` seines Ordners erreichen ihn wie bisher;
+  ein Bot, der im OpenFolk-Ordner selbst arbeitet, bekommt diese Geheimnisse auch nicht mehr aus dessen `.env`, die
+  zugleich die des Backends ist.
+- Der Name einer Routine in `routines.md` behält keine Kommentarzeichen mehr: Verschachtelte `<!--` in ihrer
+  Überschrift fallen ebenfalls weg (Code-Scanning).
+
+### Geändert
+- Panel „Chats“: Ein aufgeklappter geschlossener Chat oder eine Sitzung am Rechner hat unten „Weitermachen“ mit
+  Beschriftung, direkt vor „Endgültig löschen“; es tut dasselbe wie das Symbol „Übernehmen“ in der Zeile.
+- Lange Listen auf der Bot-Seite verkürzt wie im Setup: Routinen und Skills zeigen ab fünf Einträgen die ersten drei
+  und „Weitere zeigen“; das Wissen verkürzt jede Gruppe (eigenes, Ordner, alle Bots) für sich, der Knopf am Ende der
+  Gruppe. Eine Suche zeigt alle Treffer, eine geöffnete Routine (etwa eine, die auf Freigabe wartet) wird nie
+  eingeklappt, die Seite eines anderen Bots beginnt wieder verkürzt.
+- Freigaben im Reiter „Tasks“ statt Abzeichen und Benachrichtigungen: Ein Block „Freigaben“ oben im Reiter zeigt die
+  Freigaben der Missionen und der Bots, die in ihrem Chat warten, jede mit „Erlauben“ und „Ablehnen“ direkt dort, und
+  die Repos, die ein Rechner nicht aktualisieren konnte; alles zählt ins Abzeichen von „Tasks“. Das Abzeichen auf
+  „Setup“ und der Block „Benachrichtigungen“ auf der Status-Seite sind weg; Missions-Freigabe, Rechner wach und Abo-Limit
+  legen keinen Eintrag in `notifications.json` mehr an (der Push bleibt), nur ein hängendes Repo.
+- Setup › KI-Dienste zeigt jeden Coding-Agenten und jeden Anbieter für Bilder und Stimme mit seinem Logo, wie der
+  Tresor bei seinen Logins; der Tresor steht jetzt direkt hinter den KI-Diensten.
+- „Für dich zu tun“ begrenzt die offenen Punkte nicht mehr: Ein Bot kann so viele auf die Liste setzen, wie er braucht
+  (bisher höchstens 10 je Bot und 50 je Konto).
+- Die Chatliste zeigt den Kontextanteil eines Bots schon ab 60 %, in Gelb, und ab 80 % wie bisher in Rot, mit den
+  Zahlen im Tooltip; kein Ring um den Avatar, die Liste bleibt ruhig (#91).
+
+### Behoben
+- Der Kontext-Ring sinkt gleich nach dem Zusammenfassen (`/compact` oder automatisch), nicht erst mit der nächsten Antwort.
+- Das Linux-AppImage startet ohne `libfuse2`, das Ubuntu ab 22.04 nicht mehr mitinstalliert: Es wird mit der
+  statischen AppImage-Laufzeit gebaut. Bisher startete es dort gar nicht, ohne jede Meldung. CI startet jetzt das
+  AppImage und das .deb-Paket selbst auf einem normalen Ubuntu, nicht nur den entpackten Ordner.
+- Bot-Browser: Ein Zeichen, das mit Option (Mac, iPad-Tastatur) oder AltGr (Windows, Linux) getippt wird, etwa „@“ auf
+  deutscher Tastatur, kommt wieder auf der Seite an. Es ging als Taste mit Alt hinaus, die die Seite für ein Kürzel hielt;
+  so ließ sich bei der Claude-Anmeldung kein „@“ eingeben.
+
 ## [1.3.0] - 2026-12-10
 
 ### Neu
+- Aufträge zwischen Bots, geprüft: Ein Auftrag an einen beschäftigten Bot auf einem anderen Rechner landet jetzt auch
+  dort in einem eigenen Chat (sein Rechner entscheidet beim Eintreffen), nicht immer in der Warteschlange des
+  Hauptchats; ein zweiter Auftrag, während der Hauptchat gerade startet (erst pullt), gilt nicht mehr als frei; ein
+  Chat für einen Auftrag übernimmt Sparmodus und Denkaufwand des Hauptchats und wird nach dem Ergebnis von selbst
+  archiviert, außer der Nutzer hat darin geschrieben.
+- Mit einem Abo (Claude, Codex) zeigt die Nutzung den Anteil am Wochenkontingent statt Dollar zu API-Preisen: auf
+  Ergebnis-Karten, bei Routinenläufen, bei den teuersten Aufträgen, je Bot in der Nutzungsübersicht („Diese Woche rund
+  12 % des Claude-Wochenkontingents“), in `get_usage` und im Wochenbericht. Die Engines melden nur, wie voll das
+  Fenster ist; das Backend verteilt den Stand nach Gewicht auf die Aufträge dieses Rechners, sodass die Anteile der
+  Bots zusammen den gemeldeten Stand ergeben; Arbeit im Terminal zählt mit hinein. Mit API-Schlüssel bleiben Dollar.
 - Commands auf der Seite des Bots: „Skills, Commands & Konnektoren“ listet neben den Skills die Slash-Commands von
   Claude Code (`.claude/commands` des Ordners, der Ordner darüber, des Benutzers und der Plugins). Ein Play-Knopf führt
   einen Skill oder Command in einem neuen Chat mit dem Bot aus (Claude bekommt `/name`, Codex einen Satz mit dem
@@ -25,14 +181,24 @@ dieselben.
   ausgefüllt für den gewählten Bot (montags 8 Uhr, leere Sitzung, kleines Modell). Seine eingebaute Vorprüfung
   `openfolk:usage-week` startet in einer ruhigen Woche kein Modell; sonst bekommt der Bot die Befunde und nennt
   höchstens fünf Punkte mit je einem Vorschlag.
+- Kleinere Grundlast bei Claude: Die Werkzeuge, die ein Bot selten braucht (Einstellungen, Routinen, Tresor, eigene
+  Einrichtung, 20 Stück), reisen nicht mehr mit jeder Anfrage mit; Claude lädt ihre Beschreibung bei Bedarf über
+  seine Werkzeugsuche nach. Gemessen an einer frischen Session: rund 7.800 Tokens weniger je Anfrage. Die täglichen
+  Werkzeuge (Aufträge, Dateien, Wissen, Verlauf, Ergebnis-Karte) und die der Missionen sind wie bisher sofort da; die
+  anderen Engines bleiben unverändert.
+- Eine neue Session zeigt, wie viel Kontext sie geladen hat: nach ihrer ersten Anfrage eine kleine Zeile im Chat,
+  „Neue Session: 24.500 Tokens Kontext geladen“ (Systemprompt, Werkzeuge, CLAUDE.md, Wissen und die erste Nachricht),
+  mit „Kontext optimieren“, das die Grundlast des Bots unter Setup › Nutzung mit offener Aufschlüsselung öffnet.
+  Nicht für den eigenen Lauf einer Routine und nicht in Gruppen. Neues Feld `baseLoad` an einem Ereignis.
 - Ein langer Chat nach einer Pause bietet das Komprimieren schon beim Öffnen an: Ist der Kontext eines Claude-Chats
-  groß (100k Tokens oder 60 % des Fensters) und sein Cache abgelaufen (im Abo nach einer Stunde, mit API-Schlüssel
-  nach fünf Minuten), zeigt eine Zeile über dem Eingabefeld „Jetzt komprimieren“ oder „Nicht nötig“, bevor man
+  groß (ab 100k Tokens, einstellbar unter Setup › Bots, „Nie“ schaltet es ab; kein Anteil am Fenster) und sein Cache abgelaufen (im Abo nach einer Stunde, mit API-Schlüssel
+  nach fünf Minuten), zeigt eine Zeile über dem Eingabefeld „Jetzt komprimieren“, „Kontext leeren“ (neue Session, mit „Rückgängig“ im Chat) oder „Nicht nötig“, bevor man
   tippt; eine währenddessen getippte Nachricht kommt danach. Senden hält nie auf: Ohne Antwort geht die Nachricht so
-  raus.
+  raus, und die Zeile verschwindet, sobald der Chat weitergeht: getippt, gesprochen oder von einem anderen Gerät
+  gesendet. Neue Konto-Einstellung `pauseHintTokens`.
 - „Neue Sitzung mit Übergabe“ im Menü des Kontext-Rings, für alle Engines: Der Bot schreibt sich eine kurze Übergabe,
   die Sitzung endet, und die nächste Nachricht beginnt eine neue mit der Übergabe vorweg statt mit dem ganzen Chat.
-- Denkaufwand je Chat: Die Modellwahl hat eine Zeile mit den Stufen des Modells des Chats (Claude niedrig bis
+- Denkaufwand je Chat: Ein Knopf links neben „Plan“ in der Modellwahl wählt eine Stufe des Modells des Chats (Claude niedrig bis
   maximal, Codex so, wie seine Modelle sie nennen). „Standard“ nennt die Stufe, die wirklich läuft: aus Claudes
   Einstellungen (`/effort` im Terminal, `effortLevel`, `modelSettings`, begrenzt durch `maxEffortLevel`) oder aus
   `model_reasoning_effort` von Codex, sonst die des Modells, wie die Engine sie gemeldet hat. Eine gewählte Stufe
@@ -111,7 +277,12 @@ dieselben.
   einer Lupe. Unterseiten öffnen als Pop-up aus einer Zeile mit Zusammenfassung: Coding-Agenten (wie die anderen
   KI-Dienste), Einstellungen eines Rechners, Zwei-Faktor, Relay übernehmen, Tastenkürzel, Registrierungsprofil und das
   eigene Profil einer Mission. Mehr Tooltips statt Hilfstext: ein ⓘ an den Überschriften und vielen Feldern des Setups,
-  die Rechner-Einstellungen ganz ohne offenen Hilfstext (Statuszeilen wie „Nicht eingerichtet“ kurz, die Erklärung im ⓘ).
+  die Rechner-Einstellungen ganz ohne offenen Hilfstext (Statuszeilen wie „Nicht eingerichtet“ kurz, die Erklärung im ⓘ). Lange Listen im Setup (Rechner, Coding-Agenten,
+  API-Schlüssel, Geräte, Verbrauch, Hosting, Tresor, Konten) zeigen ab fünf Einträgen die ersten drei und „Weitere
+  zeigen“. Das ⓘ gibt es jetzt auch auf Handy und Tablet: Tippen zeigt die Erklärung, das nächste Tippen schließt sie;
+  mit der Maus bleibt es beim Darüberfahren. Auch im Bot-Editor und bei Routinen sind die letzten offenen Erklärtexte
+  ins ⓘ gewandert. Die Info-Spalte neben dem Setup ist weg; ihre Erklärungen der Blöcke stehen jetzt im ⓘ der
+  Überschriften.
 - Teilen wie in VS Code: „Rechts teilen“ im Menü eines Chat-Tabs stellt den Chat in eine zweite Spalte daneben, jede
   mit eigener Tab-Reihe; „Auf die andere Seite“ und „Teilung schließen“ im selben Menü, dazu ein X links neben der
   Suche im Kopf jeder Spalte. „Zum Hauptchat“ ist aus dem Tab-Menü entfallen.
@@ -443,6 +614,8 @@ dieselben.
   Kästchen eines Bereichs wählt alle seine Agenten und Personen; ein Tipp auf die Zeile zeigt weiter nur diese.
 - Die Aufgaben im Panel eines Bots enden mit einem Block „Pläne“: die offenen Pläne seines Ordners, die neuesten oben;
   ein Tipp öffnet den Plan.
+- „Evaluieren“ auch auf Karten in Arbeit und in Prüfung: Der Chat, der die Aufgabe umsetzt, sagt, wo sie steht, was
+  fehlt und wie er weitermachen würde, ohne etwas zu ändern; das Ende dieser Antwort hakt die Aufgabe nicht ab.
 - Die Ergebnis-Karte zeigt die ganze Antwort des Bots gleich darunter, ohne „Ganze Antwort“ aufzuklappen.
 - Breiter als ein Handy bleibt das Board stehen, und jede Spalte scrollt für sich; beim Neuzeichnen bleibt jede Spalte
   an ihrer Stelle.

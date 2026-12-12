@@ -45,16 +45,23 @@ export default async function ({ start, check }) {
     const saved = h.sent.findLast((f) => f.type === 'routine_save')?.routine;
     check('saved for the bot picked', !!saved && saved.botId === 'hub' && saved.check === 'openfolk:usage-week' && saved.fresh === true && saved.model === 'haiku' && saved.cron === '0 8 * * 1', saved);
 
-    // the bot has it now: the block says so, and the button opens that routine
-    await h.push({ type: 'routines', routines: [{ id: 'r9', botId: 'hub', name: 'Token report', cron: '0 8 * * 1', prompt: 'x', enabled: true, check: 'openfolk:usage-week', fresh: true, updatedAt: '' }] });
-    await p.evaluate(() => { document.querySelector('[data-tab=settings]').click(); });
-    await h.wait(300);
-    const has = await p.evaluate(() => document.getElementById('usage-week-has').textContent);
-    check('who has it already', has === 'Set up with: Hugo', has);
+    // the bot has it now: shown at once when the routines come, without opening the settings again (2026-12-11)
+    await h.push({ type: 'routines', routines: [{ id: 'r9', botId: 'hub', name: 'Token report', cron: '0 8 * * 1', prompt: 'x', enabled: true, check: 'openfolk:usage-week', fresh: true, updatedAt: '', nextRun: '2030-01-07T07:00:00Z' }] });
+    await h.wait(150);
+    const has = await p.evaluate(() => { const l = document.getElementById('usage-week-has'); return { shown: !l.hidden, text: l.textContent.replace(/\s+/g, ' ').trim(), button: document.getElementById('usage-week-setup').textContent }; });
+    check('shown at once: who has it, with its next run', has.shown && has.text.startsWith('Weekly report set up with Hugo') && has.text.includes(' · next '), has);
+    check('the button opens it for that bot', has.button === 'Open weekly report', has);
+    await p.selectOption('#usage-week-bot', 'cloud');
+    check('another bot: set up again', (await p.textContent('#usage-week-setup')) === 'Set up weekly report');
+    await p.click('#usage-week-has button');
+    await h.wait(200);
+    check('a tap on the line opens its routine', await p.evaluate(() => document.getElementById('routine-delete').hidden === false && document.getElementById('routine-name').value === 'Token report'));
+    await p.click('#routine-editor [data-close]');
+    await h.wait(150);
     await p.selectOption('#usage-week-bot', 'hub');
     await p.click('#usage-week-setup');
     await h.wait(200);
-    check('a bot that has it: its routine opens', await p.evaluate(() => document.getElementById('routine-delete').hidden === false && document.getElementById('routine-name').value === 'Token report'));
+    check('a bot that has it: the button opens its routine', await p.evaluate(() => document.getElementById('routine-delete').hidden === false && document.getElementById('routine-name').value === 'Token report'));
     check('no errors', h.errors.length === 0, h.errors);
     await h.close();
 }

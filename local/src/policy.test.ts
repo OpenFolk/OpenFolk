@@ -133,5 +133,40 @@ check('risk: rights, tasks and secrets change security', risk('icacls C:/x /gran
 check('risk: none for an ordinary command or file', risk('npm test') === undefined && approvalRisk('Write', { file_path: path.join(folder, 'a.ts') }, folder) === undefined
     && approvalRisk('Write', { file_path: path.join(folder, '.env.sample') }, folder) === undefined);
 
+// The bot's own scratch folder (#72): snapshots, screenshots and helper files there ask in no level that writes
+{
+    const fs = await import('node:fs');
+    const os = await import('node:os');
+    const { removeTree } = await import('./remove-tree.ts');
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'policy-tmp-'));
+    const bot = path.join(root, 'bot');
+    const outside = path.join(root, 'outside');
+    fs.mkdirSync(path.join(bot, '.openfolk', 'tmp'), { recursive: true });
+    fs.mkdirSync(outside);
+    let junction = false;
+    try { fs.symlinkSync(outside, path.join(bot, '.openfolk', 'tmp', 'out'), 'junction'); junction = true; } catch { /* no links on this system */ }
+    const snap = 'mcp__playwright__browser_snapshot';
+    for (const level of ['risky', 'write'] as const) {
+        check(`${level}: snapshot into .openfolk/tmp free`, !needsApproval(level, snap, { filename: '.openfolk/tmp/billing_snapshot.yml' }, bot).ask);
+        check(`${level}: … also absolute`, !needsApproval(level, snap, { filename: path.join(bot, '.openfolk', 'tmp', 'a.yml') }, bot).ask);
+        check(`${level}: snapshot without a file free`, !needsApproval(level, snap, {}, bot).ask);
+        check(`${level}: DevTools screenshot into tmp free`, !needsApproval(level, 'mcp__chrome-devtools__take_screenshot', { filePath: '.openfolk/tmp/s.png' }, bot).ask);
+        check(`${level}: Write into tmp free`, !needsApproval(level, 'Write', { file_path: path.join(bot, '.openfolk', 'tmp', 'helper.py') }, bot).ask);
+        check(`${level}: snapshot elsewhere in the folder asks`, needsApproval(level, snap, { filename: 'report.yml' }, bot).ask);
+        check(`${level}: snapshot with .. out of tmp asks`, needsApproval(level, snap, { filename: '.openfolk/tmp/../../x.yml' }, bot).ask
+            && needsApproval(level, snap, { filename: '.openfolk/tmp/../tmp/x.yml' }, bot).ask);
+        check(`${level}: snapshot outside the folder asks`, needsApproval(level, snap, { filename: path.join(outside, 'x.yml') }, bot).ask);
+        if (junction) check(`${level}: through a junction out of tmp asks`, needsApproval(level, snap, { filename: '.openfolk/tmp/out/x.yml' }, bot).ask
+            && needsApproval(level, 'Write', { file_path: path.join(bot, '.openfolk', 'tmp', 'out', 'x.py') }, bot).ask);
+        check(`${level}: a click still asks`, needsApproval(level, 'mcp__playwright__browser_click', { element: 'Pay', ref: 'e1' }, bot).ask);
+        check(`${level}: an address still asks`, needsApproval(level, 'mcp__playwright__browser_navigate', { url: 'https://example.com' }, bot).ask);
+        check(`${level}: a foreign server's snapshot asks`, needsApproval(level, 'mcp__other__browser_snapshot', { filename: '.openfolk/tmp/x.yml' }, bot).ask);
+    }
+    check('write: Write elsewhere in the folder still asks', needsApproval('write', 'Write', { file_path: path.join(bot, 'a.ts') }, bot).ask);
+    check('write: a .env in tmp still asks', needsApproval('write', 'Write', { file_path: path.join(bot, '.openfolk', 'tmp', '.env') }, bot).ask);
+    check('read: tmp gives no right to write', needsApproval('read', 'Write', { file_path: path.join(bot, '.openfolk', 'tmp', 'a.py') }, bot).deny === true);
+    removeTree(root);
+}
+
 if (failures) process.exit(1);
 console.log('all tests passed');

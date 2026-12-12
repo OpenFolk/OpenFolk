@@ -1,4 +1,4 @@
-// The bots' own tools (list_bots, list_conversations, message_bot, send_file, set_avatar, make_avatar, set_profile, get_settings, set_settings, routines, folders, knowledge, history, hand_over, missions), the same for every engine: Claude gets
+// The bots' own tools (list_bots, list_conversations, message_bot, send_file, set_avatar, make_avatar, set_profile, get_settings, set_settings, set_bot_settings, routines, folders, knowledge, history, hand_over, missions), the same for every engine: Claude gets
 // them as an MCP server, the other engines as plain functions (EngineTool). What a tool needs of the bot manager
 // comes through ToolHost; this module imports only types from agent.ts.
 
@@ -23,7 +23,7 @@ import { hookUrl } from './hooks.ts';
 import { appUrl } from './pairing.ts';
 import { explainMode } from './settings.ts';
 import type { BotSession } from './session.ts';
-import { KNOWLEDGE_TYPES, REGISTRATION_FIELDS, type Bot, type KnowledgeLocation, type KnowledgeScope, type RoutineHook } from '../../shared/protocol.ts';
+import { APPROVALS, BOT_BROWSER_TOOLS, BOT_VOICES, EFFORT_LEVELS, KNOWLEDGE_TYPES, REGISTRATION_FIELDS, type Bot, type KnowledgeLocation, type KnowledgeScope, type RoutineHook } from '../../shared/protocol.ts';
 
 const SCOPES = ['bot', 'folder', 'group', 'all'] as const;
 
@@ -62,6 +62,8 @@ export interface RoutineChange {
     trigger?: string;
     /** true: each run in an empty session of its own (the default of a new routine); false: in the main chat */
     fresh?: boolean;
+    /** true: a short note in the chat when the check finds nothing to do (no model, no push); false: silent */
+    notify_skipped?: boolean;
 }
 export const toolText = (text: string, isError = false): ToolText => ({ content: [{ type: 'text', text }], isError });
 
@@ -104,6 +106,10 @@ export interface ToolHost {
     busy(chatId: string): boolean;
     /** Hands the current chat over to the bot's contact (person chats); never waits for the person. */
     handOver(s: BotSession, summary: string): ToolText;
+    /** The other people of the account the bot's user can write to (person chats); empty = the tool is left out. */
+    peopleToWrite?(): { id: string; name: string }[];
+    /** A message from the bot to one of them, in the user's person chat, after the user approved its text on a card. */
+    messagePerson(s: BotSession, person: string, text: string): Promise<ToolText>;
     /** Stores the bot's own profile picture (a data URL) and says so in the chat. */
     setAvatar(s: BotSession, avatar: string): ToolText;
     /** Stores what the bot sets of its own profile (empty = unchanged) and says so in the chat. */
@@ -112,8 +118,10 @@ export interface ToolHost {
     exportPackage(s: BotSession, a: { facts?: string[]; dry_run?: boolean }): Promise<ToolText>;
     /** set_settings (settings-bot.ts): account, machine, keys and relay, saved like the app saves them, what is not harmless after a card. */
     setSettings(s: BotSession, args: Record<string, unknown>): ToolText | Promise<ToolText>;
-    /** get_settings: the settings as they are now, of keys only whether one is stored. */
-    getSettings(s: BotSession): ToolText;
+    /** get_settings: the settings as they are now, of keys only whether one is stored; with bot that bot's settings. */
+    getSettings(s: BotSession, bot?: string): ToolText;
+    /** set_bot_settings (bot-edit.ts): a bot's settings, its own or of a bot it reaches, saved like the app saves them, what is not harmless after a card. */
+    setBotSettings(s: BotSession, args: Record<string, unknown>): ToolText | Promise<ToolText>;
     /** Creates or changes one of the bot's own routines and says so in the chat. */
     setRoutine(s: BotSession, change: RoutineChange): ToolText | Promise<ToolText>;
     /** get_usage: a month's figures of this bot, or of all bots of the machine for an admin's (usage-report.ts). */
@@ -135,6 +143,8 @@ export interface ToolHost {
     missionsExist(): boolean;
     missionTool(s: BotSession, name: string, args: Record<string, unknown>): ToolText;
     vaultAdd(s: BotSession, args: VaultAdd): ToolText;
+    /** vault_login: types an entry's user name and password into a sign-in form (user-chrome.ts fillLogin). */
+    vaultLogin(s: BotSession, args: { entry: string; browser?: 'own' | 'user'; page?: string }): Promise<ToolText>;
     /** hosting_targets / hosting_target_add (hosting.ts). */
     hostingExists(): boolean;
     /** Whether the account has no cloud agent yet: only then a bot may name one (set_cloud_agent). */
@@ -150,14 +160,25 @@ export interface ToolHost {
     explain(s: BotSession, args: { text: string; when: 'before' | 'after' }): ToolText;
 }
 
+/**
+ * Tools a bot needs rarely (settings, routines, the vault, setting itself up): Claude loads their descriptions only on
+ * demand through its tool search, by their names, which the system prompt and the list of deferred tools give. They
+ * made up most of what the tools add to every request (wish of the user, 2026-12-12: a smaller base load). Everything
+ * else, a new tool too, is there at once. Where the tool search is off, Claude loads all of them as before.
+ */
+export const DEFERRED_TOOLS: ReadonlySet<string> = new Set([
+    'set_bot_settings', 'set_settings', 'get_settings', 'set_routine', 'list_routines', 'set_profile', 'create_bot',
+    'vault_add', 'vault_login', 'vault_store', 'package_export', 'get_usage', 'set_folder', 'list_folders',
+    'set_cloud_agent', 'make_avatar', 'set_avatar', 'hosting_targets', 'hosting_target_add', 'list_missions',
+]);
+
+/** The tools as Claude's MCP server lists them: available directly, without the tool search, but for the rare ones. */
+export function serverTools(s: BotSession, host: ToolHost) {
+    return botTools(s, host).map((w) => (DEFERRED_TOOLS.has(w.name) ? w : { ...w, _meta: { ...w._meta, 'anthropic/alwaysLoad': true } }));
+}
+
 export function botToolServer(s: BotSession, host: ToolHost): McpServerConfig {
-    return createSdkMcpServer({
-        name: 'openfolk',
-        version: '1.3.0',
-        // available directly, without going through the tool search
-        alwaysLoad: true,
-        tools: botTools(s, host),
-    });
+    return createSdkMcpServer({ name: 'openfolk', version: '1.3.0', tools: serverTools(s, host) });
 }
 
 export function engineToolsFor(s: BotSession, host: ToolHost): EngineTool[] {
@@ -399,9 +420,41 @@ export function botTools(s: BotSession, host: ToolHost) {
         tool(
             'get_settings',
             'Shows the settings as they are now: the account\'s (every machine), the machine you run on, which keys are stored (never their values) '
-            + 'and the relay. Look here before set_settings.',
-            {},
-            async () => host.getSettings(s),
+            + 'and the relay, and your own bot settings. With bot: the settings of that bot (id or name). Look here before set_settings and set_bot_settings.',
+            { bot: z.string().max(100).optional().describe('Id or name of a bot whose settings to show; missing = the account, this machine and your own') },
+            async (args) => host.getSettings(s, args.bot),
+        ),
+        tool(
+            'set_bot_settings',
+            'Changes a bot\'s settings as its settings page in the app does: your own, or those of a bot you may give jobs (on this machine). Only when '
+            + 'the user asks for it or agrees. A field left out stays. Saved at once: name, area, role, website, model, effort, thrifty, browser_tools, '
+            + 'voice, voices, talk_fast, branches, favorite, muted. approval, allowed_tools, can_message, contact, folder and working instructions that replace '
+            + 'others show the user a card (Apply / Not now) and wait for it. Values as get_settings with bot shows them. Your own picture: set_avatar; '
+            + 'the section of the chat list: set_folder; a move to another machine stays with the user.',
+            {
+                bot: z.string().max(100).optional().describe('Id or name of the bot (list_bots); missing = you'),
+                name: z.string().max(60).optional(),
+                area: z.string().max(60).optional().describe('Field of work shown with the name'),
+                role: z.string().max(200).optional(),
+                website: z.string().max(2000).optional().describe('Website its browser shows when empty: an http(s) address or a folder relative to its folder; "" = found by itself'),
+                model: z.string().max(100).optional().describe('"default", "opus", "sonnet", "haiku", an engine ("codex", "cursor", "copilot", "antigravity", "opencode", "hermes", "langdock") or engine:model'),
+                effort: z.enum(['', ...EFFORT_LEVELS]).optional().describe('Thinking effort of its main chat (Claude and Codex); "" = the engine\'s own'),
+                thrifty: z.boolean().optional().describe('Thrifty mode of its main chat: rules that spare tokens, low effort unless one is chosen'),
+                browser_tools: z.enum(['', ...BOT_BROWSER_TOOLS]).optional().describe('"playwright", "none", "" = what the machine has'),
+                voice: z.enum(['', ...BOT_VOICES]).optional().describe('Voice for reading aloud; "" = guessed from the name'),
+                voices: z.record(z.string(), z.string().max(60)).optional().describe('A voice of its own per provider (openai, gemini, elevenlabs, inworld, local), "" takes one off'),
+                talk_fast: z.boolean().optional().describe('true: the voice conversation runs in a fast conversation of its own; false: in the chat on its model'),
+                branches: z.boolean().optional().describe('true: works with git branches (branch buttons in "Open changes"; its own branch switches and merges ask the user)'),
+                favorite: z.boolean().optional().describe('Pinned to the top of the chat list'),
+                muted: z.boolean().optional().describe('No push for its answers and routines'),
+                approval: z.enum(APPROVALS).optional().describe('What it asks before: never, risky, write (every change) or read (only reads)'),
+                allowed_tools: z.array(z.string().max(200)).max(500).optional().describe('The tools allowed for good that stay; tools only come off this list'),
+                can_message: z.array(z.string().max(100)).max(500).nullable().optional().describe('Bots (ids or names) it may give jobs; [] = none, null = every bot'),
+                contact: z.string().max(64).optional().describe('Account it hands person chats over to; "" = it cannot hand over'),
+                tone: z.string().max(4000).optional().describe('Working instructions and tone, part of its system prompt'),
+                folder: z.string().max(1000).optional().describe('Its working folder on this machine (absolute, inside the allowed folders); its sessions start anew there'),
+            },
+            async (args) => host.setBotSettings(s, args),
         ),
         tool(
             'set_settings',
@@ -483,6 +536,8 @@ export function botTools(s: BotSession, host: ToolHost) {
                     .describe('true (the default of a new routine): each run starts an empty session without your main chat’s history, which saves tokens; its answer still goes into your main chat. false: the run continues your main chat, for a routine that needs what was said there'),
                 check: z.string().max(1000).optional()
                     .describe('A command run in your folder before each run, without a model (no tokens): exit 0 = the run happens and the output of the command is added to your instruction, exit 1 = nothing to do, the run is skipped, else an error. For routines that mostly find nothing (a version check, new mails). The user approves the command on a card before it is saved, whatever your approval level; "" removes it'),
+                notify_skipped: z.boolean().optional()
+                    .describe('true: when the check finds nothing to do (exit 1), a short note goes into your chat, "<routine>: <what the check printed>", without a model (no tokens) and without a push; let the check print one line for it. false (the default): such runs stay silent'),
             },
             async (args) => host.setRoutine(s, args),
         ),
@@ -541,6 +596,25 @@ export function botTools(s: BotSession, host: ToolHost) {
                 summary: z.string().describe('What the user wants, what you found out or tried, and what is open; written for the person taking over'),
             },
             async (args) => host.handOver(s, args.summary),
+        )] : []),
+        // Only where the account has someone else to write to
+        ...(host.peopleToWrite?.().length ? [tool(
+            'message_person',
+            'Sends a message from you to another person of this OpenFolk account (not a bot), e.g. a project status for a colleague who '
+            + 'works with the same bots. Only when the user asks for it. Without person: lists who you can write to. The message goes into '
+            + 'the user\'s chat with that person, marked as yours; the user approves its full text on a card first, whatever your approval '
+            + 'level. Their answer goes to the user, not to you.',
+            {
+                person: z.string().max(200).optional().describe('Name or id of the person, see the list without it'),
+                text: z.string().max(8000).optional().describe('The message, fully phrased for that person'),
+            },
+            async (args) => {
+                if (!args.person?.trim()) {
+                    const list = (host.peopleToWrite?.() ?? []).map((p) => `- ${p.name} (${p.id})`).join('\n');
+                    return toolText(`People you can write to:\n${list}`);
+                }
+                return host.messagePerson(s, args.person, args.text ?? '');
+            },
         )] : []),
         // Only for bots in a mission's team (their sessions reload when they join one)
         ...(host.inMission?.(s.bot.id) ? missionTools(s, host) : []),
@@ -660,6 +734,19 @@ export function botTools(s: BotSession, host: ToolHost) {
                 value: z.string().min(6).max(4000).optional().describe('The value itself, only when you have it anyway'),
             },
             async (args) => host.vaultAdd(s, args),
+        ),
+        tool(
+            'vault_login',
+            'Signs you in on a web page with a vault entry, without you ever seeing the password: the user name and password of the entry are typed into '
+            + 'the sign-in form of the open page whose address belongs to the entry\'s website (same scheme, host and port; https). Open the sign-in page first, '
+            + 'then call this, then submit the form with your browser tool. browser "own" is your browser in the app, "user" the user\'s own Chrome (only if '
+            + 'you have the user-chrome tools). Use only entries you have; answer the user what happened, never the values.',
+            {
+                entry: z.string().min(1).max(80).describe('The entry: one of its variable names (e.g. SHOP_PASSWORD) or its title'),
+                browser: z.enum(['own', 'user']).optional().describe('Where the page is open; default "own"'),
+                page: z.string().max(4000).optional().describe('The address of the sign-in page, when several tabs of that website are open'),
+            },
+            async (args) => host.vaultLogin(s, args),
         ),
         // Every bot can obtain a credential for a mission; without any mission the tools would only confuse
         ...(host.missionsExist?.() ? [listMissionsTool(s, host), vaultStoreTool(s, host)] : []),

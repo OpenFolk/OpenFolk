@@ -34,6 +34,12 @@ bots.saveBot({ ...base, id: 'rex', name: 'Rex', folder: repo });
 // a bot of another machine comes with the sync
 bots.saveBots([...bots.loadBots(), { ...base, id: 'far', name: 'Far', folder: away.replace(/\\/g, '/'), machine: 'laptop' } as never]);
 
+{
+    // a nested comment marker cannot survive the stripping of the id comment (code scanning)
+    const [r] = parseRoutinesFile('## Daily <!--<!-- x -->-- id: a1 --> report\n\nDo it.\n');
+    check('a heading keeps no comment marker in its name', !!r && !/<!--|-->/.test(r.name), r?.name);
+}
+
 const file = (folder: string) => path.join(folder, 'routines.md');
 const read = (folder: string) => fs.readFileSync(file(folder), 'utf8');
 let tick = 0;
@@ -122,6 +128,14 @@ check('a deleted file is written again, its routines stay', fs.existsSync(file(b
 edit(blog, read(blog).replace(/- Active: no|- Aktiv: nein/, '- Aktiv: ja'));
 syncRoutineFiles();
 check('"Aktiv: ja" switches a routine on', routine('Posts')?.enabled === true, routine('Posts'));
+edit(blog, read(blog).replace(/(## Posts[^\n]*\n\n)/, '$1- Leermeldung: ja\n'));
+syncRoutineFiles();
+check('"Leermeldung: ja" switches the note on a skipped run on', routine('Posts')?.notifySkipped === true && !routine('Posts')?.pending, routine('Posts'));
+saveRoutine({ id: routine('Posts')!.id, botId: 'cy', name: 'Posts', cron: '0 7 * * 1', prompt: 'Plan the posts and the stories.', enabled: true });
+check('… is written back with the next save', routine('Posts')?.notifySkipped === true && /- (Leermeldung|Skip note): (ja|yes)/.test(read(blog)), read(blog));
+edit(blog, read(blog).replace(/- (Leermeldung|Skip note): (ja|yes)\n/, ''));
+syncRoutineFiles();
+check('… and without the line it is off again', !routine('Posts')?.notifySkipped, routine('Posts'));
 
 // ------------------------------------------------------------------ a file of the project's own
 fs.writeFileSync(file(repo), '# Routines\n\n## Daily standup\n\nWe meet at nine.\n');

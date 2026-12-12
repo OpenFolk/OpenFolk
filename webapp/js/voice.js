@@ -4,7 +4,7 @@ import { node, state, storage } from './core.js';
 import { paneFor, panes } from './panes.js';
 import { bot, isPerson, responsibleMachine, send, showImageLarge, upper } from './e2e.js';
 import { scroll, setReply, termsAccepted } from './chat-features.js';
-import { approvalsToBottom, composerButtons, showEvent, textHeight } from './queue.js';
+import { approvalsToBottom, composerButtons, dropPauseHint, showEvent, textHeight } from './queue.js';
 import { expectAnswer, readWaitingAnswer, renderAutoRead, stopReadAloud } from './read-aloud.js';
 import { alertDialog } from './dialogs.js';
 import { sendTracked } from './outbox.js';
@@ -23,14 +23,19 @@ export const canRecord = () => !!(navigator.mediaDevices && navigator.mediaDevic
 /**
  * The machine that would transcribe a voice message of the chat, when it reports that it cannot (#75): not set up,
  * failed, being set up or not possible there. Null when it can or nobody knows (groups, people, no machine settings:
- * an older backend or another account than the main one).
+ * an older backend or another account than the main one), and when it may send the recording to a machine awake
+ * whose speech recognition runs on a graphics card (#96).
  * @returns {{ machine: string, state: string } | null}
  */
 export function voiceBlocked(chatId) {
     const b = chatId ? bot(chatId) : null;
     const machine = b ? responsibleMachine(b) : null;
-    const v = machine && state.machineSettings[machine] && state.machineSettings[machine].voice;
-    return v && v.state !== 'ready' ? { machine, state: v.state } : null;
+    const ms = machine && state.machineSettings[machine];
+    const v = ms && ms.voice;
+    if (!v || v.state === 'ready') return null;
+    const elsewhere = ms.settings && ms.settings.voiceElsewhere !== false
+        && state.online.some((m) => m !== machine && state.machineSettings[m]?.voice?.state === 'ready' && state.machineSettings[m].voice.device === 'cuda');
+    return elsewhere ? null : { machine, state: v.state };
 }
 
 // The composer's microphone sends a voice message (the default) or, set on this device, dictates into the field (#59)
@@ -193,6 +198,7 @@ export async function stopRecording(submit, spoken = false) {
     }
     if (!(await termsAccepted(chatId))) return false;
     const audio = await recordingUpload(chunks, mime, length);
+    dropPauseHint(chatId);
     const b = bot(chatId);
     // Pasted images and files go along; the backend only transcribes the recording
     const more = p.uploads.map((u) => ({ name: u.name, type: u.type, data: u.data, thumb: u.thumb }));

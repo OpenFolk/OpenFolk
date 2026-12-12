@@ -45,7 +45,7 @@ export default async function ({ start, check }) {
     await p.click('.board-card[data-task="#1"] .board-card-head');
     await h.wait(150);
     const buttons = await p.$$eval('.board-detail .board-actions button', (b) => b.map((x) => x.textContent));
-    check('its window: Implement, Done, Back to open', JSON.stringify(buttons.slice(0, 3)) === '["Implement","Done","Back to open"]', buttons);
+    check('its window: Implement, Done, Back to open; below them Evaluate in a box of its own', JSON.stringify(buttons.slice(0, 4)) === '["Implement","Done","Back to open","Evaluate"]', buttons);
     await p.click('.board-detail-close');
     await p.click('.board-card[data-task="#3"] .board-card-head');
     await h.wait(150);

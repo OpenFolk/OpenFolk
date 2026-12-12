@@ -24,6 +24,7 @@ export function vaultStoreTool(s: BotSession, host: ToolHost) {
             mission: z.string().max(80).optional().describe('Id or name of the mission (list_missions); only needed when it is not clear from where you are'),
             name: z.string().min(2).max(64).describe('Name of the environment variable, e.g. ALPACA_API_KEY'),
             value: z.string().min(6).max(4000), note: z.string().max(200).optional().describe('What it is for and where it came from, without the value'),
+            url: z.string().max(500).optional().describe('The website of the provider, e.g. https://databento.com: for an account the team made, its pages and subdomains then count as the mission\'s account, where the team\'s browser steps need no approval card (ordering and paying still do)'),
         },
         async (args) => host.missionTool(s, 'vault_store', args),
     );

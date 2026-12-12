@@ -8,9 +8,9 @@ import { MAX_PANES, activePane, canSplit, closeSettings, createPane, layoutPanes
 import { askHistory, bot, conversationTitle, fillAvatar, group, isConversation, isGroup, isPerson, modelOf, modelsOfChat, person, planOf, effortInfo, thriftyOf, responsibleMachine, send, senderName, upper, clockTime } from './e2e.js';
 import { backgroundOf, backgroundText, backgroundTitle, chatStatus, closeChatSearch, latest, renderChatList, revealInList } from './list.js';
 import { renderMembers } from './machines.js';
-import { closeMention, isUnread, markSeen, renderHistory, renderReadDots, renderPinned, setReply } from './chat-features.js';
+import { closeMention, isFlagged, isUnread, markSeen, renderHistory, renderReadDots, renderPinned, setReply } from './chat-features.js';
 import { rec, renderUploads, stopRecording } from './voice.js';
-import { chooseMachine, closeGitPage, engineOfModel, fillContextRing, gitPageFromChat, machineHosts, modelDisplay, renderInfoChat, gitCountOf, gitCountLabel } from './menus.js';
+import { ICONS, chooseMachine, closeGitPage, engineOfModel, fillContextRing, gitPageFromChat, machineHosts, modelDisplay, renderInfoChat, gitCountOf, gitCountLabel } from './menus.js';
 import { allChats, conversationsOf, isBlocked } from './connection.js';
 import { composerButtons, draftOf, loadDraft, saveDraft } from './queue.js';
 import { hasPending } from './outbox.js';
@@ -691,6 +691,13 @@ export function renderConversationTabs(p) {
             const dot = node('span', 'conv-dot');
             dot.appendChild(node('i', 'dot ' + (busy ? (st === 'waiting' ? 'waiting' : 'thinking') : 'new')));
             k.firstElementChild?.after(dot);
+        }
+        // a flagged chat shows its flag in the tab as in the list (wish of the user, 2026-12-12), right after the name
+        if (isFlagged(cid)) {
+            const flag = node('span', 'conv-flag');
+            flag.title = t('list.flaggedTitle');
+            flag.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS.flag}</svg>`;
+            k.firstElementChild?.after(flag);
         }
         // a further chat moves with the mouse; the main chat stays first
         if (cid !== b.id && FINE.matches) k.draggable = true;

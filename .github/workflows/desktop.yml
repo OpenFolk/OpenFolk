@@ -160,6 +160,30 @@ jobs:
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           xvfb-run --auto-servernum node scripts/desktop-smoke.mjs --exe ${{ matrix.exe }}
+      - name: AppImage and .deb start on a stock Ubuntu
+        if: matrix.os == 'linux'
+        timeout-minutes: 10
+        # What users download, not the unpacked folder: without libfuse2 (missing on Ubuntu 22.04 and later) and with
+        # the user namespace restriction of 24.04 back on. No update check, so CI does not count as an installation.
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+          sudo apt-get remove -y libfuse2 libfuse2t64 >/dev/null 2>&1 || true
+          starts() {
+            local profile; profile="$(mktemp -d)"
+            OPENFOLK_NO_UPDATE=1 OPENFOLK_USER_DATA="$profile" xvfb-run --auto-servernum "$@" > "$profile.log" 2>&1 &
+            local pid=$!
+            sleep 30
+            if ! kill -0 "$pid" 2>/dev/null || ! ls "$profile" | grep -qv '^Singleton'; then
+              echo "::error::$1 did not start"; cat "$profile.log"; return 1
+            fi
+            kill "$pid"; pkill -f "$1" || true; sleep 3
+            echo "$1 started"
+          }
+          appimage="$(ls desktop/dist/*.AppImage)"
+          chmod +x "$appimage"
+          starts "$PWD/$appimage"
+          sudo apt-get install -y "$PWD/$(ls desktop/dist/*.deb)" >/dev/null
+          starts /opt/OpenFolk/openfolk
       - name: Smoke test
         if: matrix.os != 'linux'
         # A native dialog nobody answers would otherwise hold the job for six hours

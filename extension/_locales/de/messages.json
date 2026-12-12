@@ -1,0 +1,9 @@
+{
+  "name": { "message": "OpenFolk" },
+  "description": { "message": "Deine OpenFolk-Bots in der Seitenleiste: mit ihnen chatten, ihnen die aktuelle Seite schicken, einen Bot in deinem Chrome arbeiten lassen." },
+  "open": { "message": "OpenFolk öffnen" },
+  "sendPage": { "message": "Diese Seite an OpenFolk senden" },
+  "sendSelection": { "message": "Auswahl an OpenFolk senden" },
+  "sendLink": { "message": "Diesen Link an OpenFolk senden" },
+  "sendImage": { "message": "Dieses Bild an OpenFolk senden" }
+}

@@ -9,7 +9,7 @@ import { activePane, layoutPanes, paneFor } from './panes.js';
 import { bot, clockTime, conversation, conversationTitle, group, isConversation, isGroup, isPerson, modelOf, modelsOfChat, person, planOf, effortOf, effortInfo, thriftyOf, responsibleMachine, send, upper } from './e2e.js';
 import { archivedOf, isBlocked, isFavorite, isMuted, toggleFavorite, toggleMuted, categoryOf, setCategory, sortedCategories } from './connection.js';
 import { listTap, renderChatList, rowMenu } from './list.js';
-import { isUnread, toggleUnread } from './chat-features.js';
+import { isFlagged, isUnread, toggleFlag, toggleUnread } from './chat-features.js';
 import { closeChat, openChat, startConversation, paneActivated, renderChatHeader, renderHeaders } from './chat.js';
 import { refreshMachinesPage, renderMachines, renderStatusBadge, wake } from './machines.js';
 import { closeVscodeSession, ideHandoverLabel, openVscode, showInVscode } from './vscode.js';
@@ -24,7 +24,8 @@ import { alertDialog, confirmDialog, dangerDialog } from './dialogs.js';
 import { closePalette } from './palette.js';
 import { autosave, autosaved, flushAutosave } from './autosave.js';
 import { closeFiles, leaveFilePage, openFileOf } from './files.js';
-import { closeTodos, renderStatusNotices } from './todos.js';
+import { closeTodos } from './todos.js';
+import { openContextDetail } from './context-detail.js';
 
 // ================================================================ Menus
 
@@ -41,9 +42,13 @@ export function contextShare(id) {
     return tokens && max ? Math.min(1, tokens / max) : null;
 }
 
-/** Red in the bar and a mark in the list. */
-export function contextFull(id) {
-    return contextLevel(contextShare(id) ?? 0) === 'critical';
+/**
+ * The share as a figure in the chat list: amber from 60 %, red from 80 %; below, nothing, so the list stays calm (#91:
+ * no ring around every avatar, the fill is too technical a figure for every row). Null for no figure.
+ */
+export function listContextLevel(id) {
+    const share = contextShare(id) ?? 0;
+    return share >= 0.8 ? 'critical' : share >= 0.6 ? 'warning' : null;
 }
 
 /** The three steps of the bar; red from 80 %, where a compaction is near. */
@@ -107,6 +112,7 @@ export const ICONS = {
     bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/>',
     bellOff: '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/><path d="M3 3l18 18"/>',
     restart: '<path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/>',
+    rewind: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
     delete: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
     archive: '<rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8M10 12h4"/>',
     group: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6.5 6.5 0 0 1 3.5 6"/>',
@@ -161,7 +167,9 @@ export function chatMenuButtons(id, onPage = false) {
     // No notification for answers and routines of this chat; approvals and questions still come (every device)
     const mute = isMuted(id) ? ['mute', 'bell', t('menu.unmute')] : ['mute', 'bellOff', t('menu.mute')];
     // read or unread by hand (the list's menu; the page of the bot is opened from the chat, so it has none)
-    const read = onPage ? [] : [isUnread(id) ? ['unread', 'check', t('list.markRead')] : ['unread', 'unread', t('list.markUnread')]];
+    // a flag as in a mail program (wish of the user, 2026-12-12): the chat stands in the list's block "Flagged" until taken away
+    const flag = onPage ? [] : [isFlagged(id) ? ['flag', 'flag', t('list.unflag')] : ['flag', 'flag', t('list.flag')]];
+    const read = onPage ? [] : [isUnread(id) ? ['unread', 'check', t('list.markRead')] : ['unread', 'unread', t('list.markUnread')], ...flag];
     const conversationNew = ['conversation_new', 'conversation', t('conversation.new'), '', asleep];
     // the main chat with its context into a conversation; the bot's machine holds the session
     const mainMove = ['main_to_conversation', 'moveTo', t('menu.mainToConversation'), '', asleep];
@@ -191,7 +199,7 @@ export function chatMenuButtons(id, onPage = false) {
             ? [...(onPage ? [] : [conversationNew, ['rename', 'pencil', t('menu.renameConversation')]]),
                 // the main chat is the bot's row and the first tab: not in the context menu (wish of the user, 2026-11-30)
                 // "To the main chat" is in the tab's menu (wish of the user, 2026-12-01)
-                ...(onPage ? [] : [...ide, vscode, editBot]),
+                ...(onPage ? [] : [...ide, vscode, editBot]), ...flag,
                 // the bot's page has no "Close": the x on the tab and on the row does that (wish of the user, 2026-11-30)
                 ...(onPage ? [] : [['to_archive', 'archive', t('menu.toArchive')]]),
                 // deleting in the tab's menu and the panel "Chats", not in the list's menu (wish of the user, 2026-11-30)
@@ -242,6 +250,8 @@ function contextSwitch(id, picked) {
         chip('compact', t('menu.compactContext'), t('menu.compactExplain'), () => {
             sendTracked({ type: 'send', chatId: id, text: '/compact' }, responsibleMachine(b) || undefined);
         });
+        // what fills the context, and the MCP servers to switch off for this chat (getContextUsage, toggleMcpServer)
+        chip('context_detail', t('context.open'), t('context.openExplain'), () => openContextDetail(id));
     }
     // every engine: the bot writes a note for itself, the next message starts a fresh session with it (plan B6)
     if (tokens) {
@@ -466,7 +476,13 @@ function modelSwitch(chatId, picked) {
     const row = node('div', 'model-switch');
     row.setAttribute('role', 'radiogroup');
     row.setAttribute('aria-label', t('model.label'));
-    // at the top: plan mode, for a chat on Claude (the other engines have none to switch on)
+    // at the top one line of buttons: thinking effort, plan mode, thrifty mode (wish of the user, 2026-12-11: the
+    // effort as one button left of "Plan", not a row of levels)
+    const toggles = node('div', 'model-toggles');
+    row.appendChild(toggles);
+    const effort = effortSwitch(chatId, models, picked);
+    if (effort) toggles.appendChild(effort);
+    // plan mode, for a chat on Claude (the other engines have none to switch on)
     if (engineOfModel(current) === 'claude') {
         const on = planOf(chatId);
         const plan = node('button', 'chip model-plan' + (on ? ' on' : ''));
@@ -481,7 +497,7 @@ function modelSwitch(chatId, picked) {
             setPlanMode(chatId, !on);
             picked();
         });
-        row.appendChild(plan);
+        toggles.appendChild(plan);
     }
     // thrifty mode next to it, for every engine: rules that spare tokens, and low effort unless one is chosen
     const thrifty = thriftyOf(chatId);
@@ -497,9 +513,7 @@ function modelSwitch(chatId, picked) {
         setThriftyMode(chatId, !thrifty);
         picked();
     });
-    row.appendChild(saver);
-    const effort = effortSwitch(chatId, models, picked);
-    if (effort) row.appendChild(effort);
+    toggles.appendChild(saver);
     for (const [engine, entries] of modelGroups(models, current)) {
         const group = node('div', 'model-group');
         group.appendChild(node('div', 'model-group-title', engine === 'claude' ? 'Claude' : ENGINES[engine]));
@@ -524,41 +538,41 @@ function modelSwitch(chatId, picked) {
 }
 
 /**
- * The thinking effort of the chat's model (Claude, Codex): the level it really runs at is marked, no chip "Default"
- * (wishes of the user, 2026-12-10). Null for a model without levels.
+ * The thinking effort of the chat's model (Claude, Codex) as one button: a gauge and the level that runs, a tap opens
+ * the levels (a select: the phone's own picker). No entry "Default" when the level it runs at is known (wishes of the
+ * user, 2026-12-10); choosing that level takes the chat's own away again. Marked while the chat has a level of its
+ * own. Null for a model without levels.
  */
 function effortSwitch(chatId, models, picked) {
     const { efforts, chosen, own, thrifty } = effortInfo(chatId, models);
     if (!efforts.length) return null;
-    const group = node('div', 'model-group model-effort');
-    group.appendChild(node('div', 'model-group-title', t('model.effort')));
-    const buttons = node('div', 'model-group-buttons');
-    buttons.setAttribute('role', 'radiogroup');
-    buttons.setAttribute('aria-label', t('model.effort'));
-    // no chip "Default" (wish of the user, 2026-12-10): without a level of the chat the one it runs at is marked; only
-    // when that is not known the chip stays
     const known = Boolean(own && efforts.includes(own));
     const shown = chosen || (known ? own : '');
+    const k = node('label', 'chip model-effort' + (chosen ? ' on' : ''));
+    k.title = chosen ? t('model.effort') : t(thrifty ? 'model.thrifty' : 'model.effortDefaultHint');
+    // a gauge: how hard it thinks
+    k.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14l4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>';
+    const select = /** @type {HTMLSelectElement} */ (node('select'));
+    select.setAttribute('aria-label', t('model.effort'));
     for (const value of [...(known ? [] : ['']), ...efforts]) {
-        const text = value ? t(`model.effortLevel.${value}`) : thrifty ? t('model.effortThriftyIs', { effort: t(`model.effortLevel.${own}`) }) : t('model.effortDefault');
-        const k = node('button', 'chip' + (value === shown ? ' on' : ''), text);
-        k.type = 'button';
-        k.dataset.effort = value;
-        k.setAttribute('role', 'radio');
-        k.setAttribute('aria-checked', String(value === shown));
-        if (!value) k.title = t('model.effortDefaultHint');
-        else if (!chosen && value === own) k.title = t(thrifty ? 'model.thrifty' : 'model.effortDefaultHint');
-        k.addEventListener('click', (ev) => {
-            ev.stopPropagation();
-            // the level it runs at anyway takes the chat's own away, so it follows the default again
-            const next = known && value === own ? '' : value;
-            if (next !== chosen) setChatEffort(chatId, next);
-            picked();
-        });
-        buttons.appendChild(k);
+        const level = value ? t(`model.effortLevel.${value}`) : '';
+        const text = t('model.effortChip', { effort: value ? level : thrifty && own ? t('model.effortThriftyIs', { effort: t(`model.effortLevel.${own}`) }) : t('model.effortDefault') });
+        const o = /** @type {HTMLOptionElement} */ (node('option', '', text));
+        o.value = value;
+        select.appendChild(o);
     }
-    group.appendChild(buttons);
-    return group;
+    select.value = shown;
+    select.addEventListener('click', (ev) => ev.stopPropagation());
+    select.addEventListener('change', () => {
+        const value = select.value;
+        // the level it runs at anyway takes the chat's own away, so it follows the default again
+        const next = known && value === own ? '' : value;
+        if (next !== chosen) setChatEffort(chatId, next);
+        picked();
+    });
+    k.addEventListener('click', (ev) => ev.stopPropagation());
+    k.appendChild(select);
+    return k;
 }
 
 /** Thrifty mode of a bot's chat on or off; shown at once, the bot list from the backend confirms it. */
@@ -684,6 +698,7 @@ export async function chatMenuAction(id, action, menu, show = (...k) => { menu.r
     }
     if (action === 'mute') toggleMuted(id);
     if (action === 'unread') toggleUnread(id);
+    if (action === 'flag') toggleFlag(id);
     if (action === 'info' && b) openInfo(id);
     if (action === 'edit' && b) openBotSettings(id);
     if (action === 'duplicate' && b) duplicateBot(b);
@@ -997,11 +1012,11 @@ function toMainChat(p, b) {
 // The list fills the git page or the panel next to the chat; the answer comes later, `show` puts it in.
 // Per repo a button commits and pushes everything (without open files only push); `busy` is "bot id:path" of the repo at work.
 // botId '*' is the total list from git_status: the open repos of all bots, without a request of its own.
-const gitView = { botId: null, menu: null, show: null, repos: [], busy: null, message: null, all: null };
+const gitView = { botId: null, menu: null, show: null, repos: [], busy: null, message: null, all: null, conflict: null };
 
 export function showGitChanges(b, menu, show) {
     const r = responsibleMachine(b);
-    Object.assign(gitView, { botId: b.id, menu, show, repos: [], busy: gitView.all ? gitView.busy : null, message: null });
+    Object.assign(gitView, { botId: b.id, menu, show, repos: [], busy: gitView.all ? gitView.busy : null, message: null, conflict: null });
     gitShow(node('div', 'menu-info', r ? t('git.loading') : t('bot.sleepsNoMachine', { name: b.name }) + '.'));
     if (r) send({ type: 'git_changes', botId: b.id }, r);
 }
@@ -1031,7 +1046,9 @@ function renderGitList() {
     const b = total ? null : bot(gitView.botId);
     const all = total ? gitOpenAll() : gitView.repos;
     const open = all.filter(gitIsOpen);
-    if (!total) open.sort((x, y) => (x.path === '' ? -1 : y.path === '' ? 1 : x.name.localeCompare(y.name)));
+    // a bot working with branches lists its clean repos too, for their branch buttons; so does a repo two people share
+    const shown = total ? open : all.filter((r) => gitIsOpen(r) || (b && !r.error && (b.branches || r.people > 1)));
+    if (!total) shown.sort((x, y) => (x.path === '' ? -1 : y.path === '' ? 1 : x.name.localeCompare(y.name)));
     const clean = all.length - open.length;
     const head = node('div', 'menu-info');
     const bots = new Set(open.map((r) => r.botId)).size;
@@ -1043,6 +1060,8 @@ function renderGitList() {
             : !open.length ? t('git.allCleanCount', { repos: repoCount(all.length) })
                 : t('git.openOf', { n: open.length, total: all.length }) + (clean ? ', ' + t('git.cleanCount', { n: clean }) : '')));
     if (gitView.message) head.append(node('span', 'git-message' + (gitView.message.ok ? ' ok' : ' error'), gitView.message.text));
+    const job = !total && conflictJobButton();
+    if (job) head.append(job);
     const doable = open.map((r) => ({ b: total ? bot(r.botId) : b, r })).filter(({ b: rb, r }) => rb && (r.files.length || r.ahead) && !r.error);
     if (doable.length > 1 || gitView.all) head.append(gitAllButton(doable));
     const inRows = restartInRows(open.map((r) => ({ b: total ? bot(r.botId) : b, r })));
@@ -1052,7 +1071,7 @@ function renderGitList() {
     const list = node('div', 'git-list');
     // tapping into the list does not close the menu
     list.addEventListener('click', (ev) => ev.stopPropagation());
-    for (const r of open) {
+    for (const r of shown) {
         const rb = total ? bot(r.botId) : b;
         const repo = node('div', 'git-repo');
         repo.append(node('strong', '', r.name));
@@ -1066,6 +1085,7 @@ function renderGitList() {
         const m = r.backend && rb && responsibleMachine(rb);
         if (m && inRows.has(m) && outdatedBackends().includes(m)) repo.append(Object.assign(restartButton(m), { className: 'git-button git-restart' }));
         list.appendChild(repo);
+        if (!total && rb) list.append(...branchRows(rb, r));
         if (r.error) list.appendChild(node('div', 'git-file git-error', r.error));
         for (const d of r.files) {
             const code = d.status === '??' ? 'U' : /U|AA|DD/.test(d.status) ? '!' : (d.status[0] !== ' ' ? d.status[0] : d.status[1]);
@@ -1087,7 +1107,89 @@ function renderGitList() {
         }
         if (r.more) list.appendChild(node('div', 'git-file git-meta', t('git.andMore', { n: r.more })));
     }
-    gitShow(...(head.childNodes.length ? [head] : []), ...hints, ...(open.length ? [list] : []));
+    gitShow(...(head.childNodes.length ? [head] : []), ...hints, ...(shown.length ? [list] : []));
+}
+
+/**
+ * The branch rows under a repo (wish of the user, 2026-12-12): the hint when several people commit to it, and with
+ * Bot.branches the buttons: on the main branch "Branch of my own", on another branch where it stands against the main
+ * branch, "Catch up", "Merge", "Back to main" and "Discard". Each asks the bot's machine (git_branch).
+ */
+function branchRows(b, r) {
+    const rows = [];
+    const onMain = !r.main || r.branch === r.main;
+    if (r.people > 1 && onMain) rows.push(node('div', 'git-file git-meta git-branch-hint', t('git.branch.people', { n: r.people }) + (b.branches ? '' : ' ' + t('git.branch.switchOn'))));
+    if (!b.branches || !r.main || r.error) return rows;
+    const row = node('div', 'git-branch');
+    if (onMain) {
+        row.append(branchButton(b, r, 'create', t('git.branch.create'), () => new Promise((done) => askText({
+            title: t('git.branch.create'), hint: t('git.branch.createHint', { main: r.main }), value: '', submit: t('git.branch.createSubmit'), noFocus: false,
+            done: (name) => done(name.trim() ? { name: name.trim() } : null),
+        }))));
+    } else {
+        row.append(node('span', 'git-meta', [t('git.branch.from', { main: r.main }), r.behindMain ? t('git.branch.behind', { n: r.behindMain, main: r.main }) : '', r.aheadMain ? tn('git.branch.own', r.aheadMain) : ''].filter(Boolean).join(' · ')));
+        if (r.behindMain) row.append(branchButton(b, r, 'update', t('git.branch.update', { main: r.main })));
+        if (r.aheadMain) {
+            const k = branchButton(b, r, 'merge', t('git.branch.merge'), () => confirmDialog(t('git.branch.mergeConfirm', { branch: r.branch, main: r.main, commits: tn('git.commits', r.aheadMain) })).then((yes) => (yes ? {} : null)));
+            // the backend refuses open files too; here the button says why at once
+            if (r.files.length || r.more) {
+                k.disabled = true;
+                k.title = t('git.branch.commitFirst');
+            }
+            row.append(k);
+        }
+        row.append(branchButton(b, r, 'leave', t('git.branch.leave', { main: r.main })));
+        row.append(branchButton(b, r, 'discard', t('git.branch.discard'), () => confirmDialog(r.aheadMain ? t('git.branch.discardConfirmLoss', { branch: r.branch, commits: tn('git.commits', r.aheadMain) }) : t('git.branch.discardConfirm', { branch: r.branch })).then((yes) => (yes ? {} : null))));
+    }
+    rows.push(row);
+    return rows;
+}
+
+/** One branch button; `ask` may settle what goes along (the name of a new branch) or null to leave it. */
+function branchButton(b, r, action, label, ask = () => Promise.resolve({})) {
+    const key = `${b.id}:${r.path}`;
+    const k = node('button', 'git-button', gitView.busy === key + ':' + action ? t('tools.running') : label);
+    k.type = 'button';
+    k.disabled = gitView.busy !== null || !responsibleMachine(b);
+    k.addEventListener('click', async () => {
+        const extra = await ask();
+        if (!extra) return;
+        gitView.busy = key + ':' + action;
+        gitView.message = null;
+        gitView.conflict = null;
+        renderGitList();
+        send({ type: 'git_branch', botId: b.id, path: r.path, action, ...extra }, responsibleMachine(b));
+    });
+    return k;
+}
+
+/** The answer to a branch button; a conflict offers the bot the job, in its input field for the user to send. */
+export function receiveGitBranch(f) {
+    if (gitView.botId !== f.botId) return;
+    gitView.busy = null;
+    gitView.message = { ok: f.ok, text: f.message };
+    gitView.conflict = f.conflict ? { botId: f.botId, path: f.path } : null;
+    if (gitViewOpen(gitView.botId)) renderGitList();
+    else if (!f.ok) void alertDialog(f.message);
+}
+
+/** After a conflict: the button that puts the job into the bot's input field (the user sends it). */
+function conflictJobButton() {
+    const c = gitView.conflict;
+    const b = c && bot(c.botId);
+    const repo = c && gitView.repos.find((x) => x.path === c.path);
+    if (!b || !repo) return null;
+    const k = node('button', 'git-button git-branch-job', t('notify.gitMerge'));
+    k.type = 'button';
+    k.addEventListener('click', () => {
+        openChat(b.id);
+        const p = paneFor(b.id);
+        if (!p) return;
+        p.el.text.value = t('git.branch.conflictJob', { repo: repo.name, main: repo.main || 'main', branch: repo.branch });
+        p.el.text.dispatchEvent(new Event('input', { bubbles: true }));
+        p.el.text.focus();
+    });
+    return k;
 }
 
 /** "Commit & push" (asks for the message, suggested from the file names) or "Push" (asks to confirm). */
@@ -1387,7 +1489,7 @@ export function openGitPage(b, fromChat = false) {
  */
 export function openMachinesPage() {
     showPage('machines', false);
-    renderStatusNotices();
+    if (!el.todos.hidden) closeTodos();
     el.gitSub.textContent = '';
     renderMachines();
     const show = (...parts) => el.statusRepos.replaceChildren(...parts);

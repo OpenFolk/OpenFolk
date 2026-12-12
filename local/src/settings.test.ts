@@ -37,6 +37,23 @@ settings.saveSettings({ explain: false });
 check('explain mode off again: the paragraph is gone', persona(anna, '') === plain);
 check('frame: explain accepted as boolean only', checkClientFrame({ type: 'settings_save', settings: { explain: true } }).ok && !checkClientFrame({ type: 'settings_save', settings: { explain: 'yes' } }).ok);
 
+// OpenFolk's recommended rules: all in the prompt by default, each switched off on its own
+check('recommended rules: on by default, in the prompt', plain.includes('Recommended ways of working from OpenFolk') && plain.includes('look in the code (and in git)') && plain.includes('git stash') && plain.includes('classic developer hours'), plain);
+check('… the task list one only with a task list', !plain.includes('search the task list for its topic'));
+const tasksDir = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-settings-tasks-'));
+fs.writeFileSync(path.join(tasksDir, 'tasks.md'), '# Tasks\n\n- [ ] one\n');
+check('… with a tasks.md it is there', persona({ ...anna, folder: tasksDir }, '').includes('search the task list for its topic'));
+settings.saveSettings({ rulesOff: ['aiEffort', 'checkFirst', 'aiEffort', 'nonsense' as never] });
+check('switched off: known names once, in OpenFolk\'s order', settings.loadSettings().rulesOff?.join() === 'checkFirst,aiEffort', settings.loadSettings().rulesOff);
+const fewer = persona(anna, '');
+check('… gone from the prompt, the others stay', !fewer.includes('classic developer hours') && !fewer.includes('look in the code (and in git)') && fewer.includes('git stash'), fewer);
+check('… changes what the prompt is built from', settings.promptSettings() === 'en off:checkFirst,aiEffort');
+settings.saveSettings({ rulesOff: ['parallelWork', 'checkFirst', 'aiEffort'] });
+check('all off (without a task list): no block at all', !persona(anna, '').includes('Recommended ways of working'));
+settings.saveSettings({ rulesOff: [] });
+check('on again: the prompt as before', persona(anna, '') === plain && settings.promptSettings() === 'en');
+check('frame: rulesOff only known names', checkClientFrame({ type: 'settings_save', settings: { rulesOff: ['aiEffort'] } }).ok && !checkClientFrame({ type: 'settings_save', settings: { rulesOff: ['x'] } }).ok);
+
 check('keys: stored, trimmed', settings.saveApiKeys({ openai: ' sk-1 ' }) && settings.apiKey('openai') === 'sk-1');
 check('keys: the same again is no change', !settings.saveApiKeys({ openai: 'sk-1' }));
 const browser = settings.settingsForBrowser();

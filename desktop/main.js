@@ -1145,6 +1145,40 @@ function setZoom(level) {
     config.zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, level));
     saveConfig();
     for (const w of [win, foldersWin, ...extraWins]) if (w) w.webContents.setZoomLevel(config.zoom);
+    showZoomBadge(BrowserWindow.getFocusedWindow() || win);
+}
+
+/** The zoom level in percent, as Chromium maps a level: each step of 1 is a factor of 1.2. */
+const zoomPercent = (level) => Math.round(Math.pow(1.2, level || 0) * 100);
+
+/**
+ * Shows the new zoom level for a moment in the top right corner of the window, like the browser's own bubble. Works on
+ * every page the window shows (web app, a relay's page, the setup page): built through the CSSOM, which the pages'
+ * style-src 'self' allows, and sized against the zoom so it keeps its size.
+ */
+function showZoomBadge(w) {
+    if (!w || w.isDestroyed()) return;
+    const text = `Zoom ${zoomPercent(config.zoom)} %`;
+    const scale = 1 / Math.pow(1.2, config.zoom || 0);
+    w.webContents.executeJavaScript(`(() => {
+        let b = document.getElementById('openfolk-zoom-badge');
+        if (!b) {
+            b = document.createElement('div');
+            b.id = 'openfolk-zoom-badge';
+            b.setAttribute('role', 'status');
+            const s = b.style;
+            s.position = 'fixed'; s.top = '12px'; s.right = '12px'; s.zIndex = '2147483647'; s.pointerEvents = 'none';
+            s.padding = '6px 12px'; s.borderRadius = '8px'; s.background = 'rgba(20, 24, 32, .88)'; s.color = '#fff';
+            s.font = '600 13px system-ui, sans-serif'; s.boxShadow = '0 4px 14px rgba(0, 0, 0, .25)'; s.transformOrigin = 'top right';
+            s.transition = 'opacity .2s';
+            document.body.appendChild(b);
+        }
+        b.textContent = ${JSON.stringify(text)};
+        b.style.transform = 'scale(${scale})';
+        b.style.opacity = '1';
+        clearTimeout(window.__openfolkZoomBadge);
+        window.__openfolkZoomBadge = setTimeout(() => { b.style.opacity = '0'; }, 1500);
+    })()`).catch(() => {});
 }
 const zoomBy = (step) => setZoom((config.zoom || 0) + step);
 
@@ -1383,7 +1417,7 @@ function createTray() {
     tray.on('right-click', () => tray.setContextMenu(trayMenu()));
 }
 
-const about = () => dialog.showMessageBox(win, { title: 'OpenFolk', message: `OpenFolk ${app.getVersion()}`, detail: `Server: ${config.mode === 'local' ? t('thisComputer') : config.url || t('notSetUp')}\n${t('aboutProfile')}: ${app.getPath('userData')}\nElectron ${process.versions.electron}` });
+const about = () => dialog.showMessageBox(win, { title: 'OpenFolk', message: `OpenFolk ${app.getVersion()}`, detail: `Server: ${config.mode === 'local' ? t('thisComputer') : config.url || t('notSetUp')}\n${t('aboutProfile')}: ${app.getPath('userData')}\nZoom: ${zoomPercent(config.zoom)} %\nElectron ${process.versions.electron}` });
 
 const viewMenu = (label) => ({
     label,

@@ -1,6 +1,7 @@
-// Notifications ("New" in the panel of the web app): every push the backend sends (agent.ts notify) is also kept here
-// per account, whether a device got it, a desktop in use held it back or nobody subscribed at all; a kind switched off
-// in the push settings makes none. Bots make none directly. Synced like the other account data, the newer read wins
+// Notifications of the account that need the user and belong to no message: since 2026-12-12 (wish of the user) only the
+// repos a machine could not pull (kind 'git'), rows of the block "Approvals" on the tab "Tasks" until handled. A
+// mission's approval, a machine awake and a plan's limit are a push only; the approval itself waits in that block too.
+// Bots make none directly. Synced like the other account data, the newer read wins
 // (`updatedAt`); no tombstones, the age removes them: older than a week or beyond the last 200 they go.
 
 import { randomBytes } from 'node:crypto';

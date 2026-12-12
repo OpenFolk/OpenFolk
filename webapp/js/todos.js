@@ -1,8 +1,8 @@
-/* OpenFolk web app: alerts and the points "for you to do". The alerts (local/src/notifications.ts) are the block on top
-   of the status page (#status-notices; until 2026-12-04 the bell's page of its own), only what belongs to no chat (a
-   mission's approval, a machine awake, a plan's limit), their number in the status tab's badge; what happens in a chat
-   is its unread mark and the number on the tab "Bots" (list.js). The open points of every bot are on top of the tab
-   "Tasks" (board.js). The list icon in a chat header counts only the open points
+/* OpenFolk web app: what waits for the user and the points "for you to do". On top of the tab "Tasks" (board.js): the
+   block "Approvals" (the approvals of missions and bots, with allow and deny, and the repos a machine could not pull,
+   from local/src/notifications.ts), then the open points of every bot; all of it counts in the tab's badge. Until
+   2026-12-12 these were alerts on the status page (wish of the user: no badge on "Setup", no alerts page); what happens
+   in a chat is its unread mark and the number on the tab "Bots" (list.js). The list icon in a chat header counts only the open points
    (ask_user, local/src/todos.ts) of that chat's bot (a group: of its members) and opens them in a panel (#todos): a page on the phone, a side panel over the chat on a tablet, a column of
    its own on wide screens (.app.todos-docked), taking turns with the bot's page and the folder tree. An open point is also a card above the bot's
    chat; done with an optional short answer or dropped with a reason, the bot's machine wakes the bot with it.
@@ -17,11 +17,11 @@ import { bot, botIdOf, group, isGroup, isPerson, responsibleMachine, send, sende
 import { layoutPanes, panes, visibleChats } from './panes.js';
 import { openChat } from './chat.js';
 import { closeSideExcept, renderSideButton, setPanelFoot } from './side.js';
-import { closeGitPage, openMachinesPage } from './menus.js';
+import { closeGitPage } from './menus.js';
 import { openTaskCard, openTasksPage, refreshBoard, renderTasksBadge } from './board.js';
 import { renderStatusBadge } from './machines.js';
 import { openFileOf } from './files.js';
-import { openMissionApproval } from './missions.js';
+import { MISSION_OVER, openMissionApproval } from './missions.js';
 
 /** @typedef {{ id: string, botId: string, chatId: string, title: string, steps: string, link?: string, blocks?: boolean, state: string, answer?: string, createdAt: string }} Todo */
 /** @typedef {{ id: string, kind: string, title: string, body: string, url: string, chatId?: string, botId?: string, entryId?: string, repo?: string, ts: string, readAt?: string, updatedAt: string }} Notice */
@@ -103,8 +103,8 @@ const withoutChat = (x) => !x.chatId || x.kind === 'git' || new URL(x.url || '/'
 
 const unread = () => notices().filter((x) => !x.readAt);
 
-/** The alerts page lists every unread alert. */
-const fresh = unread;
+/** The repos a machine could not simply pull (kind 'git'), unread: rows of the block "Approvals" until handled. */
+export const stuckRepos = () => unread().filter((x) => x.kind === 'git');
 
 /** A machine's list (on connect and after every change). A notification of a chat on screen counts as read at once. */
 export function receiveNotifications(list, machine) {
@@ -154,18 +154,13 @@ export function readChatNotices(chatId) {
     if (ids.length) readNotices(ids);
 }
 
-/** "Mark all read": what the list shows, by id, so one arriving meanwhile is not read unseen. */
-export function readAllNotices() {
-    readNotices(fresh().map((x) => x.id));
-}
-
 /** Everything that shows points: the badges, the icons, the pages and the panel if open. */
 export function renderTodos() {
     markButtons();
     for (const p of panes) renderTodoBar(p);
     if (!el.todos.hidden) renderTodoPage();
-    if (pageShown('machines')) renderNoticeList();
     if (pageShown('tasks')) {
+        renderApprovalBlock();
         renderNoticeTodos();
         refreshBoard();
     }
@@ -174,20 +169,103 @@ export function renderTodos() {
 /** @param {string} page */
 const pageShown = (page) => !el.gitPage.hidden && el.gitPage.dataset.page === page;
 
-/** The status page draws its alerts (menus.js openMachinesPage). */
-export function renderStatusNotices() {
-    if (!el.todos.hidden) closeTodos();
-    renderNoticeList();
+/**
+ * What waits for the user's decision, with what it belongs to: the approvals of running missions and the approvals and
+ * questions bots wait for in their chats, oldest first.
+ */
+export function pendingApprovals() {
+    const missions = (state.missions || []).filter((m) => !MISSION_OVER.includes(m.status))
+        .flatMap((m) => (m.approvals || []).map((a) => ({ mission: m, a, ts: a.createdAt || '' })));
+    const chats = Object.values(state.approvals).map((a) => ({ mission: null, a, ts: a.ts || '' }));
+    return [...missions, ...chats].sort((x, y) => x.ts.localeCompare(y.ts));
 }
 
-/** "Alerts" (the palette, a shortcut): the status page, scrolled to them. */
-export function openNoticesPage() {
-    openMachinesPage();
-    el.statusNotices.scrollIntoView({ block: 'start' });
+/**
+ * The block "Approvals" on top of the tab "Tasks" (wish of the user, 2026-12-12): a row per approval with allow and deny
+ * (a bot's question is answered in its chat, a tap leads there), and the repos a machine could not pull with the way to
+ * let the bot bring them up to date. Nothing waiting, no block.
+ */
+export function renderApprovalBlock() {
+    const list = pendingApprovals();
+    const repos = stuckRepos();
+    const box = el.approvalBlock;
+    box.hidden = !list.length && !repos.length;
+    if (box.hidden) {
+        box.replaceChildren();
+        return;
+    }
+    const block = node('div', 'task-block');
+    const folded = todosFolded.has('approvals');
+    const head = button('', 'task-block-head', () => {
+        if (folded) todosFolded.delete('approvals');
+        else todosFolded.add('approvals');
+        renderApprovalBlock();
+    });
+    head.setAttribute('aria-expanded', String(!folded));
+    head.append(node('span', 'task-block-name', t('approvals.title')), node('span', 'task-block-count', String(list.length + repos.length)));
+    block.appendChild(head);
+    if (!folded) {
+        const items = node('ul', 'task-items');
+        for (const x of list) items.appendChild(approvalRow(x));
+        for (const x of repos) items.appendChild(repoRow(x));
+        block.appendChild(items);
+    }
+    box.replaceChildren(block);
 }
 
-/** The number of unread alerts, for the status tab's badge (machines.js). */
-export const unreadNotices = () => fresh().length;
+/** One approval: who asks (a mission and its bot, or a bot), what, and the buttons. */
+function approvalRow({ mission, a }) {
+    const li = node('li', 'task-item approval-item');
+    li.dataset.approval = a.id;
+    const open = button('', 'task-row', () => {
+        if (mission) openMissionApproval(mission.id, a.id);
+        else {
+            leaveTodos();
+            openChat(a.chatId);
+        }
+    });
+    open.appendChild(node('span', 'task-tag', mission ? `${mission.name} · ${a.requestedBy === 'system' ? t('approvals.system') : senderName(a.requestedBy)}` : senderName(a.botId)));
+    open.appendChild(node('span', 'task-title', mission ? a.title : a.kind === 'question' ? t('approvals.question') : `${a.tool}: ${a.summary || ''}`.trim()));
+    const line = node('div', 'task-line');
+    line.appendChild(open);
+    // a question has answers to pick: in the chat; a mission's approval or a bot's tool gets allow and deny here
+    if (mission || a.kind !== 'question') {
+        const reply = (allow) => {
+            li.classList.add('sent');
+            if (mission) send({ type: 'mission_approval_reply', missionId: mission.id, id: a.id, allow }, mission.machine);
+            else send({ type: 'approval_reply', id: a.id, allow, ...(allow ? {} : { message: t('approvals.deniedMessage') }) }, a.machine);
+        };
+        line.append(button(t('approvals.allow'), 'btn small primary', () => reply(true)), button(t('approvals.deny'), 'btn small', () => reply(false)));
+    }
+    li.appendChild(line);
+    const detail = mission ? a.detail : a.kind === 'question' ? '' : a.detail;
+    if (detail) li.appendChild(node('div', 'approval-detail', detail.length > 300 ? detail.slice(0, 299) + '…' : detail));
+    return li;
+}
+
+/** A repo the machine could not simply pull: the bot brings it up to date from a job the user sees before sending. */
+function repoRow(x) {
+    const li = node('li', 'task-item approval-item');
+    li.dataset.notice = x.id;
+    const open = button('', 'task-row', () => goTo(x));
+    open.append(node('span', 'task-tag', t('approvals.repo')), node('span', 'task-title', x.title));
+    const line = node('div', 'task-line');
+    line.appendChild(open);
+    if (x.repo && x.chatId && bot(x.chatId)) {
+        line.appendChild(button(t('notify.gitMerge'), 'btn small primary notice-action', () => {
+            goTo(x);
+            const p = panes.find((y) => y.chatId === x.chatId);
+            if (!p) return;
+            p.el.text.value = t('notify.gitMergeText', { repo: x.repo });
+            p.el.text.dispatchEvent(new Event('input', { bubbles: true }));
+            p.el.text.focus();
+        }));
+    }
+    line.appendChild(button(t('approvals.dismiss'), 'btn small', () => readNotices([x.id])));
+    li.appendChild(line);
+    if (x.body) li.appendChild(node('div', 'approval-detail', x.body));
+    return li;
+}
 
 /** Which lists of tasks are folded ('notices', 'panel') and which tasks are unfolded (for this page load). */
 const todosFolded = new Set();
@@ -283,7 +361,7 @@ function noticeTodoItem(x, redraw) {
     return li;
 }
 
-/** The badges of the tab bar: the unread alerts on "Status", what waits for the user on "Tasks". */
+/** The badges of the tab bar: the repos on "Status", what waits for the user on "Tasks". */
 function renderBell() {
     renderStatusBadge();
     renderTasksBadge();
@@ -475,7 +553,8 @@ export function workOn(botId, key, stay = false, evaluate = false, note = '') {
     const running = f?.work[key];
     // a chat that only evaluated the task: "Implement" starts the work there (the backend sends the job)
     const evaluated = !!running && !evaluate && !!f?.evaluating?.includes(key);
-    if (running && !evaluated) {
+    // "Evaluate" always goes to the backend: in the chat implementing it, it asks where the task stands
+    if (running && !evaluated && !evaluate) {
         leaveTodos();
         openChat(running);
         return;
@@ -739,67 +818,6 @@ export function taskBadges(x, b, prio = true) {
         out.push(badge);
     }
     return out;
-}
-
-/** The alerts: a tap leads to the chat and the message (a point's alert to the chat with its card), and reads it. */
-function renderNoticeList() {
-    const list = fresh();
-    el.noticeList.replaceChildren();
-    el.noticeAllRead.hidden = list.length === 0;
-    if (!list.length) el.noticeList.appendChild(node('li', 'empty-small', t('notify.none')));
-    for (const x of list) el.noticeList.appendChild(noticeRow(x));
-    // the read ones of the last week stay, folded behind a button at the end
-    const read = notices().filter((x) => x.readAt);
-    el.noticeReadToggle.hidden = read.length === 0;
-    el.noticeReadToggle.textContent = t(showRead ? 'notify.hideRead' : 'notify.showRead', { n: read.length });
-    el.noticeReadToggle.setAttribute('aria-expanded', String(showRead && read.length > 0));
-    el.noticeReadList.hidden = !showRead || read.length === 0;
-    el.noticeReadList.replaceChildren(...(showRead ? read.map(noticeRow) : []));
-}
-
-/** Whether the read alerts are unfolded (for this page load). */
-let showRead = false;
-
-export function toggleReadNotices() {
-    showRead = !showRead;
-    renderNoticeList();
-}
-
-/** One alert: title, time, text; a tap leads to its chat and reads it. @param {Notice} x */
-function noticeRow(x) {
-    const li = node('li', 'notice' + (x.readAt ? ' read' : ''));
-    li.dataset.notice = x.id;
-    const b = node('button', 'notice-open');
-    /** @type {HTMLButtonElement} */ (b).type = 'button';
-    const head = node('div', 'notice-head');
-    head.append(node('strong', 'notice-title', x.title), node('span', 'notice-time', noticeTime(x.ts)));
-    b.appendChild(head);
-    if (x.body) b.appendChild(node('div', 'notice-body', x.body));
-    b.addEventListener('click', () => goTo(x));
-    li.appendChild(b);
-    // a repo the machine could not simply pull: the bot brings it up to date, from a job the user sees before sending
-    if (x.kind === 'git' && x.repo && x.chatId && bot(x.chatId)) {
-        const merge = node('button', 'btn small notice-action', t('notify.gitMerge'));
-        /** @type {HTMLButtonElement} */ (merge).type = 'button';
-        merge.addEventListener('click', () => {
-            goTo(x);
-            const p = panes.find((y) => y.chatId === x.chatId);
-            if (!p) return;
-            p.el.text.value = t('notify.gitMergeText', { repo: x.repo });
-            p.el.text.dispatchEvent(new Event('input', { bubbles: true }));
-            p.el.text.focus();
-        });
-        li.appendChild(merge);
-    }
-    return li;
-}
-
-/** Today the time, otherwise day and time. */
-function noticeTime(ts) {
-    const d = new Date(ts);
-    const today = d.toDateString() === new Date().toDateString();
-    return today ? d.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' })
-        : d.toLocaleString(locale(), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 }
 
 /**

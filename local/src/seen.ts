@@ -35,6 +35,7 @@ export function applySeen(other: unknown): SeenState {
         const fresh: SeenEntry = { updatedAt: e.updatedAt };
         if (e.until) fresh.until = e.until;
         if (e.unread === true) fresh.unread = true;
+        if (e.flagged === true) fresh.flagged = true;
         all[chatId] = changed[chatId] = fresh;
     }
     if (Object.keys(changed).length) writeJson('seen.json', all);

@@ -131,6 +131,7 @@ and Linux the app lives in the tray, on the Mac in the Dock and the menu bar; ev
   browsers as before. While the window is open, the web app shows new answers itself.
 - **Zoom:** Ctrl and + or - (Cmd on the Mac), also on the number pad and with the mouse wheel; Ctrl+0 returns to
   the normal size. The level applies to every page of the app and stays across starts (`zoom` in `config.json`).
+  A change shows the new level in percent for a moment in the top right corner; "About" names it too.
 - **Keyboard shortcuts:** the menu "Go" lists the web app's shortcuts (command palette Ctrl+K, new bot, back and
   forward, …; Cmd on the Mac, where the settings sit under "OpenFolk" with Cmd+,). The entries only show the keys:
   the keys themselves go to the page, so nothing runs twice, and none of them is a zoom key.
@@ -195,7 +196,9 @@ installs only signed apps), and the smoke test (`OPENFOLK_NO_UPDATE=1`); there t
 repo `openfolk.app`); it hands out the feed files of the latest release and redirects every package to GitHub. When
 openfolk.app does not answer, the same check goes straight to GitHub. The first check of a day (UTC) sends the header
 `X-OpenFolk-Active: <version>`; openfolk.app adds one to a daily total per system and version, without IP address or
-any identifier. These totals are public at `https://openfolk.app/update/stats.json`. The switch "Count this
+any identifier. A profile's very first counted check also sends `X-OpenFolk-New: 1`, and every counted check
+`X-OpenFolk-Since: <Monday of the week of that first count>` (profiles counted before 1.4 send no week), so the totals
+also show new installations per day and how many of a week's installations are still in use. These totals are public at `https://openfolk.app/update/stats.json`. The switch "Count this
 installation anonymously" in the settings' block "Privacy" (the app's own page only) switches the header off; the setting lives in
 `update-count.json` in the profile.
 

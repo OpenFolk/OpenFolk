@@ -15,7 +15,7 @@ export default async function ({ start, check }) {
     await h.push({ type: 'models', machine: 'desk', models: MODELS });
     const chip = () => p.evaluate(() => { const k = document.querySelector('.pane:not([hidden]) [data-el=chat-model]'); return { text: k.textContent, title: k.title, on: k.classList.contains('thrifty') }; });
     const openSwitch = async () => { await p.click('.pane:not([hidden]) [data-el=chat-model]'); await h.wait(150); };
-    const defaultChip = () => p.textContent('[data-el=header-menu] .model-effort .chip.on');
+    const defaultChip = () => p.evaluate(() => { const s = document.querySelector('[data-el=header-menu] .model-effort select'); return s ? s.value : null; });
 
     await h.openChat('Ada');
     await h.wait(200);
@@ -30,7 +30,7 @@ export default async function ({ start, check }) {
     await openSwitch();
     check('the effort row marks low, the level thrifty mode runs at', (await defaultChip()) === 'low', await defaultChip());
     check('the chip is on', (await p.locator('[data-el=header-menu] .model-thrifty.on').count()) === 1);
-    await p.click('[data-el=header-menu] .model-effort .chip[data-effort=high]');
+    await p.selectOption('[data-el=header-menu] .model-effort select', 'high');
     await h.wait(150);
     c = await chip();
     check('a chosen level wins over it', c.text === 'Opus · high · Thrifty' && c.title.includes('thinking effort high') && !c.title.includes('(Thrifty)'), c);

@@ -91,6 +91,26 @@ check('… and the sender learns it waits there', say(r).includes('Helper is bus
 saveSettings({ jobQueue: false });
 m.sessions.delete('helper');
 
+// ---- Checked 2026-12-11: the gap before a start, the main chat's settings, archiving once done
+(m as unknown as { starting: Set<string> }).starting.add('helper');
+await m.botMessage(s(), 'helper', 'Second job while the first pulls', false);
+const gap = runs.at(-2)!.chatId;
+check('a job while the main chat is about to start (pulling first): a conversation of its own', /^helper~[0-9a-f]{8}$/.test(gap), gap);
+(m as unknown as { starting: Set<string> }).starting.delete('helper');
+bots.saveBots(bots.loadBots().map((b) => (b.id === 'helper' ? { ...b, thrifty: true, effort: 'low' as const } : b)));
+m.sessions.set('helper', { currentTurn: { chatId: 'helper' }, waiting: () => 0, waitingPerChat: () => ({}), backgroundTasks: [] });
+await m.botMessage(s(), 'helper', 'Inherit please', false);
+const inherit = runs.at(-2)!.chatId;
+const conv = (id: string) => bots.findBot('helper')!.conversations!.find((c) => `helper~${c.id}` === id)!;
+check('a job conversation takes the main chat\'s thrifty mode and effort, and notes its job', conv(inherit).thrifty === true && conv(inherit).effort === 'low' && !!conv(inherit).job, conv(inherit));
+m.sessions.delete('helper');
+bots.saveBots(bots.loadBots().map((b) => (b.id === 'helper' ? { ...b, thrifty: undefined, effort: undefined } : b)));
+await new Promise((ok) => setTimeout(ok, 1200));
+check('done: the job conversation is archived by itself', !!conv(inherit).archived && !!conv(gap).archived, [conv(inherit).archived, conv(gap).archived]);
+const userConv = bots.createConversation('chief');
+bots.saveBots(bots.loadBots().map((b) => (b.id === 'chief' ? { ...b, conversations: b.conversations!.map((c) => (`chief~${c.id}` === userConv ? { ...c, job: 'x' } : c)) } : b)));
+check('a conversation the user made is not archived', !bots.findBot('chief')!.conversations!.find((c) => `chief~${c.id}` === userConv)!.archived);
+
 // ---- A conversation as the target, also one of the same bot
 const other = bots.createConversation('chief');
 r = await m.botMessage(s(), '', 'Brainstorm three names', false, other);
@@ -129,6 +149,7 @@ await m.botMessage(s(), 'helper', 'Remote work', false);
 const sent = peers.find((p) => p.d.kind === 'job');
 check('remote: the job goes to that machine with its origin and reply for older backends', sent?.to === 'cloud' && sent.d.turn?.job?.machine === 'desk' && (sent.d as { reply?: boolean }).reply === true, sent);
 const remoteId = sent!.d.id!;
+check('remote: the bot\'s machine decides main chat or a conversation of its own', (sent!.d.turn as { routeOnArrival?: boolean }).routeOnArrival === true, sent!.d.turn);
 check('remote: open, running, sent to the browsers', openJobs().some((j) => j.id === remoteId && j.state === 'running') && frames.some((f) => f.type === 'jobs' && (f.jobs ?? []).length > 0));
 const turnsBefore = runs.length;
 m.peerInbound('cloud', { kind: 'job_feedback', id: remoteId, botId: 'helper', chatId: 'helper', result: { text: 'remote done', tools: [], attachments: [], durationMs: 9, costUsd: 0 } });
@@ -173,6 +194,12 @@ m.updateAgents(['desk']);
 m.updateAgents(['desk', 'laptop']);
 check('target: sent again until confirmed', peers.filter((p) => p.d.kind === 'job_feedback').length === 2);
 m.peerInbound('laptop', { kind: 'job_ack', id: 'j-remote' });
+// arriving for a busy main chat: moved into a conversation of its own here (2026-12-11)
+m.sessions.set('helper', { currentTurn: { chatId: 'helper' }, waiting: () => 0, waitingPerChat: () => ({}), backgroundTasks: [] });
+m.peerInbound('laptop', { kind: 'job', id: 'j-busy', botId: 'helper', reply: true, turn: { chatId: 'helper', content: 'x', text: 'Busy remote', from: 'boss', chain: ['boss'], chats: ['boss'], hop: 0, routeOnArrival: true, job: { id: 'j-busy', machine: 'laptop', botId: 'boss', chatId: 'boss', chain: ['boss'], chats: ['boss'] } } });
+const arrived = runs.at(-1)!.chatId;
+check('arriving while the main chat works: a conversation of its own, the entry with it', /^helper~[0-9a-f]{8}$/.test(arrived) && readHistory(arrived).some((e) => e.id === 'j-busy'), arrived);
+m.sessions.delete('helper');
 m.updateAgents(['desk']);
 m.updateAgents(['desk', 'laptop']);
 check('target: confirmed, not sent again', peers.filter((p) => p.d.kind === 'job_feedback').length === 2);

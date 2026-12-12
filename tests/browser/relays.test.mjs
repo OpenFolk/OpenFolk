@@ -50,8 +50,8 @@ export default async function ({ start, check }) {
 
     // ---- adding a customer's relay with its pairing link
     await p.click('#accounts-join');
-    await p.fill('#text-input', `${CUSTOMER}/#pair=customer-token&e2e=${KEY}`);
-    await p.click('#text-submit');
+    await p.fill('#accounts-link', `${CUSTOMER}/#pair=customer-token&e2e=${KEY}`);
+    await p.click('#accounts-link-go');
     await h.wait(900);
     check('the page is now the customer relay\'s', (await stored('openfolk-relay')) === CUSTOMER && (await relays()).map((r) => r.scope).join() === ',@2', await relays());
     check('signed in there with the pairing link', h.sent.some((f) => f.type === 'auth' && f.pair === 'customer-token') && !(await p.isVisible('#login')));

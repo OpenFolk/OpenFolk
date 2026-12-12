@@ -3,7 +3,8 @@ import { showSaved } from './field-saved.js';
 import { resetSettingsSearch } from './settings-search.js';
 import { BACKEND_LANGUAGE_KEY, LANGUAGE_KEY, i18n, isLanguage, locale, readSetting, resolveLanguage, setLanguage, t, writeSetting } from './i18n.js';
 import { renderKeySettings } from './shortcuts.js';
-import { BUBBLE_DEFAULT, BUBBLE_KEY, PROTOCOL_VERSION, SUPPORT_MAIL, THEME_KEY, deviceAccounts, el, md, node, sortMachines, state, storage, toast } from './core.js';
+import { PAUSE_HINT_CHOICES, PAUSE_HINT_TOKENS } from './pause-hint.js';
+import { $, BUBBLE_DEFAULT, BUBBLE_KEY, PROTOCOL_VERSION, SUPPORT_MAIL, THEME_KEY, deviceAccounts, el, md, node, sortMachines, state, storage, toast } from './core.js';
 import { botAccentOn } from './bot-accent.js';
 import { clockTime, e2e, modelsOf, send, upper } from './e2e.js';
 import { RELAY_VERSION_SINCE, askAutologon, machineCan, relayStatus, renderMachines } from './machines.js';
@@ -28,8 +29,8 @@ import { loadHosting } from './hosting.js';
 import { renderPlanMeterChoice } from './list.js';
 import { refreshTeamMap } from './team-map.js';
 import { explainChanged } from './explain.js';
+import { resetClampLists } from './clamp-list.js';
 import { terminalSettingsChanged } from './terminal.js';
-import { markInfo, refreshSettingsSide } from './settings-side.js';
 
 // ================================================================ Settings
 
@@ -111,9 +112,9 @@ export function openSettings() {
     loadAccounts();
     jumpedTo = null;
     resetSettingsSearch();
+    resetClampLists();
     el.settings.hidden = false;
     layoutPanes();
-    refreshSettingsSide();
 }
 
 // ---------------------------------------------------------------- Tabs: anchors to the blocks
@@ -160,8 +161,6 @@ function markSettingsTab() {
     if (jumpedTo && tabHeads.includes(jumpedTo)) on = jumpedTo;
     else if (box.scrollTop + box.clientHeight >= box.scrollHeight - 2) on = tabHeads.at(-1);
     else for (const h of tabHeads) if (h.getBoundingClientRect().top - top <= 48) on = h;
-    // the explanation of that block in the column next to the settings
-    markInfo(on?.dataset.i18n || '');
     const row = el.settingsTabs;
     tabHeads.forEach((h, i) => {
         const b = /** @type {HTMLElement} */ (row.children[i]);
@@ -387,6 +386,22 @@ function engineLine(host, ms, engine) {
     return auth !== 'subscription' && !stored ? `${how} · ${t('ai.keyMissing')}` : `${how} · ${ready}`;
 }
 
+/** The logo files of the engines and AI providers (icons/brands, fetched once from their websites like a vault logo). */
+const BRAND_LOGOS = {
+    claude: 'claude.png', codex: 'openai.png', openai: 'openai.png', cursor: 'cursor.png', copilot: 'copilot.png', antigravity: 'antigravity.png',
+    opencode: 'opencode.png', hermes: 'hermes.png', langdock: 'langdock.png', gemini: 'gemini.png', elevenlabs: 'elevenlabs.ico', inworld: 'inworld.png',
+};
+
+/** An engine's or provider's logo in front of its row, in the frame of the vault's logos. */
+function brandLogo(key) {
+    const img = /** @type {HTMLImageElement} */ (node('img', 'brand-logo'));
+    img.src = `icons/brands/${BRAND_LOGOS[key]}`;
+    img.alt = '';
+    img.width = 32;
+    img.height = 32;
+    return img;
+}
+
 /** One machine's engines as a list with "Change" and "Remove" per row, "Add" below it. */
 function agentsList(host, ms, box) {
     const choice = engineChoice(ms);
@@ -409,7 +424,7 @@ function agentsList(host, ms, box) {
             remove.addEventListener('click', () => sendMachine(host, { disabledEngines: [...ms.settings.disabledEngines, engine] }));
             actions.appendChild(remove);
         }
-        li.append(text, actions);
+        li.append(brandLogo(engine), text, actions);
         list.appendChild(li);
     }
     box.appendChild(list);
@@ -1242,6 +1257,8 @@ function machineForm(host, ms) {
     details.appendChild(selectField('settings.voiceDevice', s.voiceDevice, [['auto', 'settings.voiceDeviceAuto'], ['cuda', 'settings.voiceDeviceCuda'], ['cpu', 'settings.voiceDeviceCpu']],
         (v) => set({ voiceDevice: v })));
     details.appendChild(withTip(checkField('settings.voicePreload', s.voicePreload, (v) => set({ voicePreload: v })), 'settings.voicePreloadTip'));
+    // missing from older backends, which do not send elsewhere (#96)
+    if (s.voiceElsewhere !== undefined) details.appendChild(withTip(checkField('settings.voiceElsewhere', s.voiceElsewhere, (v) => set({ voiceElsewhere: v })), 'settings.voiceElsewhereTip'));
     return details;
 }
 
@@ -1330,14 +1347,44 @@ export function renderSharedSettings() {
     renderLeadChoice(s.lead || '');
     refreshTeamMap();
     el.settingsExplain.checked = s.explain === true;
+    renderOpenfolkRules(s.rulesOff || [], asleep);
     el.settingsCatalog.checked = s.catalog !== false;
     el.settingsPushPreview.value = s.pushPreview || 'title';
     el.settingsGitPull.checked = s.gitAutoPull !== false;
     el.settingsTasksAutoTick.checked = s.tasksAutoTick !== false;
     el.settingsJobQueue.checked = s.jobQueue === true;
+    renderPauseHintChoice(s.pauseHintTokens ?? PAUSE_HINT_TOKENS);
     renderGitHook(s, asleep);
     renderRegistration(s.registrationProfile || {}, asleep);
     renderAiServices();
+}
+
+/** OpenFolk's recommended rules in the order of OPENFOLK_RULES in shared/protocol.ts. */
+export const OPENFOLK_RULES = ['tasksCrossTick', 'checkFirst', 'parallelWork', 'aiEffort'];
+
+/**
+ * OpenFolk's recommended rules, a switch each (wish of the user, 2026-12-12): all on until switched off; the account
+ * keeps the ones switched off (rulesOff), every bot's system prompt carries the others.
+ * @param {string[]} off
+ * @param {boolean} asleep
+ */
+function renderOpenfolkRules(off, asleep) {
+    const list = document.getElementById('settings-openfolk-rules-list');
+    if (!list) return;
+    list.replaceChildren(...OPENFOLK_RULES.map((rule) => {
+        const box = /** @type {HTMLInputElement} */ (node('input'));
+        box.type = 'checkbox';
+        box.dataset.rule = rule;
+        box.checked = !off.includes(rule);
+        box.disabled = asleep;
+        box.addEventListener('change', () => {
+            const now = [...list.querySelectorAll('input[data-rule]')].filter((x) => !(/** @type {HTMLInputElement} */ (x)).checked).map((x) => /** @type {HTMLElement} */ (x).dataset.rule);
+            chooseShared('rulesOff', now);
+        });
+        const label = node('label', 'check');
+        label.append(box, ' ', node('span', '', t(`settings.rule.${rule}`)));
+        return label;
+    }));
 }
 
 /**
@@ -1383,6 +1430,8 @@ function renderLeadChoice(lead) {
     const bots = [...state.bots].sort((a, b) => a.name.localeCompare(b.name));
     el.settingsLead.replaceChildren(new Option(t('team.noLead'), ''), ...bots.map((b) => new Option(b.area ? `${b.name} – ${b.area}` : b.name, b.id)));
     el.settingsLead.value = bots.some((b) => b.id === lead) ? lead : '';
+    // its chat and its setup once more, for admins and only with a lead chosen
+    $('settings-lead-actions').hidden = !el.settingsLead.value || !(!state.account || state.account.admin);
 }
 
 /** The fields of a registration profile, in the order the forms show them (REGISTRATION_FIELDS in shared/protocol.ts). */
@@ -1462,7 +1511,7 @@ export function renderAiServices() {
         remove.disabled = asleep;
         remove.addEventListener('click', async () => { if (await confirmDialog(t('settings.keyRemoveConfirm'))) sendShared({}, { [name]: '' }); });
         actions.append(replace, remove);
-        li.append(text, actions);
+        li.append(brandLogo(name), text, actions);
         el.aiList.appendChild(li);
     }
     const free = AI_PROVIDERS.filter((k) => !keys[k]);
@@ -1504,6 +1553,20 @@ const SPEECH_TERMS_START = ['OpenFolk', 'Claude Code', 'Codex', 'Cursor', 'Copil
 export function saveSpeechTerms() {
     const terms = [...new Set(el.settingsSpeechTerms.value.split(/[,\n;]/).map((x) => x.replace(/\s+/g, ' ').trim().slice(0, 40)).filter(Boolean))].slice(0, 40);
     sendShared({ speechTerms: terms });
+}
+
+/** "Offer to compact after a pause": off or from how many tokens of context. @param {number} value */
+function renderPauseHintChoice(value) {
+    const pick = /** @type {HTMLSelectElement | null} */ (document.getElementById('settings-pause-hint'));
+    if (!pick) return;
+    const values = PAUSE_HINT_CHOICES.includes(value) ? [...PAUSE_HINT_CHOICES] : [...PAUSE_HINT_CHOICES, value];
+    pick.replaceChildren(...values.map((v) => {
+        const o = /** @type {HTMLOptionElement} */ (node('option', '', v ? t('settings.pauseHintFrom', { tokens: v.toLocaleString(locale()) }) : t('settings.pauseHintOff')));
+        o.value = String(v);
+        return o;
+    }));
+    pick.value = String(value);
+    pick.onchange = () => chooseShared('pauseHintTokens', Number(pick.value));
 }
 
 export function chooseShared(field, value) {
@@ -1587,23 +1650,36 @@ export function renderDevices(list, current) {
     if (!list.length) el.deviceList.appendChild(node('li', 'empty-small', t('devices.none')));
 }
 
+/** How the next pairing link is shown: as a QR code to scan ("Show QR code") or as a link to send ("Send link"). */
+let pairMode = /** @type {'qr' | 'link'} */ ('qr');
+
+/** Asks a backend for a pairing link for one more device of this account; renderPairLink shows it. */
+export function requestPairLink(/** @type {'qr' | 'link'} */ mode) {
+    pairMode = mode;
+    el.pairCreate.disabled = true;
+    el.pairSend.disabled = true;
+    send({ type: 'pair_link' });
+}
+
 /**
  * Pairing link for one more device (from a backend, "pair_link"): the link to copy, the QR code and until when it
- * works. `null` clears the box; the button is usable again once a backend answered or on opening the dialog. The
+ * works; asked for as a link to send, the link alone with "Share" where the system can. `null` clears the box; the button is usable again once a backend answered or on opening the dialog. The
  * invitation to a new account (accounts.js) shows the same in its own box with its own hint.
  * @param {{ url: string, expiresAt: string, svg: string, e2e: boolean } | null} link
  * @param {HTMLElement} [box]
  * @param {string} [hint]
  */
 export function renderPairLink(link, box = el.pairBox, hint) {
-    if (box === el.pairBox) el.pairCreate.disabled = false;
+    const own = box === el.pairBox;
+    if (own) el.pairCreate.disabled = el.pairSend.disabled = false;
     box.replaceChildren();
     if (!link) {
         closeSettingsDialog(box);
         box.hidden = true;
         return;
     }
-    if (box === el.pairBox) openSettingsDialog(t('pair.create'), box);
+    const asLink = own && pairMode === 'link';
+    if (own) openSettingsDialog(t(asLink ? 'pair.send' : 'accounts.pairTitle'), box);
     else box.hidden = false;
     const qr = node('div', 'pair-qr');
     // SVG from the backend (qrcode library), sanitized like everything else that arrives as markup
@@ -1620,6 +1696,17 @@ export function renderPairLink(link, box = el.pairBox, hint) {
     });
     const row = node('div', 'pair-url');
     row.append(url, copy);
+    if (asLink) {
+        // Sent to the new device (a message to oneself, AirDrop, mail); the share sheet needs this tap, not the reply's
+        if (typeof navigator.share === 'function') {
+            const share = node('button', 'btn small', t('pair.share'));
+            share.type = 'button';
+            share.addEventListener('click', () => void navigator.share({ url: link.url }).catch(() => undefined));
+            row.append(share);
+        }
+        box.append(row, node('p', 'hint', t('pair.sendHint', { until: clockTime(link.expiresAt) })));
+        return;
+    }
     box.append(qr, row, node('p', 'hint', hint || t(link.e2e ? 'pair.hintWithKey' : 'pair.hint', { until: clockTime(link.expiresAt) })));
 }
 

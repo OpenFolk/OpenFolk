@@ -158,6 +158,11 @@ export interface Bot {
     machineOnly?: boolean;
     /** false: the voice conversation runs in the chat itself on the bot's model; missing = in a fast conversation of its own. */
     talkFast?: boolean;
+    /**
+     * Works with git branches (wish of the user, 2026-12-12): the branch buttons in "Open changes" (a branch of its own,
+     * catch up with the main branch, merge, back, discard), and its shell commands that switch or merge branches ask.
+     */
+    branches?: boolean;
     /** The account's cloud agent (hosting.ts): puts things online with the hosting skills; at most one per account. */
     cloudAgent?: boolean;
     /**
@@ -171,6 +176,16 @@ export interface Bot {
      * weigh on every turn; its browser in the app stays either way.
      */
     browserTools?: BotBrowserTools;
+    /**
+     * May drive the user's own Chrome on its machine (plan 2026-12-12-browser-extension.md, local/src/user-chrome.ts):
+     * gets the tool server "user-chrome", which attaches while remote debugging is on in that Chrome. Off when missing.
+     */
+    userChrome?: boolean;
+    /**
+     * The websites it may open in the user's Chrome without a card (host names, a leading "*." for subdomains); missing
+     * or empty = every navigation asks. Payment and banking sites stay refused either way (policy.ts).
+     */
+    userChromeSites?: string[];
     /** Session id of the CLI on this machine (not synced; sessions are per machine). */
     sessionId?: string;
     /** The order of its further chats in the tabs (tab_order), by conversation id; missing = the order they were made in. Shared by every device. */
@@ -368,6 +383,8 @@ export interface Conversation {
     taskEval?: boolean;
     /** A second opinion (second_opinion): the answer it reviews; such a conversation only reads (policy.ts reviewApproval). */
     review?: { chatId: string; entryId: string };
+    /** Made for a job of another bot (message_bot): archived by itself once its result went back, unless the user wrote in it. */
+    job?: string;
     createdAt: string;
 }
 
@@ -387,6 +404,17 @@ export interface BotPlace {
 
 export const BOT_BROWSER_TOOLS = ['playwright', 'none'] as const;
 export type BotBrowserTools = (typeof BOT_BROWSER_TOOLS)[number];
+/** Whether a bot can drive the user's Chrome on a machine: switch on, off (or Chrome closed), no Chrome there. */
+export type UserChromeState = 'on' | 'off' | 'none';
+/** At most this many websites per bot in Bot.userChromeSites. */
+export const USER_CHROME_SITES_MAX = 50;
+/** The tab of the user's Chrome a message from the browser extension was written next to. */
+export interface BrowserTab {
+    url: string;
+    title: string;
+}
+/** How "Sign in with the vault" went (vault_login). */
+export type VaultLoginResult = 'filled' | 'off' | 'no_page' | 'no_form' | 'failed' | 'not_allowed';
 
 export type BotInput = Omit<Bot, 'sessionId' | 'createdAt' | 'updatedAt' | 'conversations' | 'canMessage' | 'allowedTools' | 'contact' | 'place' | 'managed' | 'browserTools'> & { canMessage?: string[] | null; allowedTools?: string[]; /** '' = none */ contact?: string | null; /** '' = what the machine has */ browserTools?: BotBrowserTools | '' };
 
@@ -679,6 +707,12 @@ export function catalogVoice(provider: VoiceProvider, id: string | undefined, la
 /** How the voice conversation runs: in the app (local Whisper and the read-aloud voice) or over OpenAI Realtime. */
 export const TALK_MODES = ['app', 'openai', 'openai-mini'] as const;
 export type TalkMode = (typeof TALK_MODES)[number];
+/**
+ * OpenFolk's recommended ways of working, a block of every bot's system prompt; each can be switched off for the
+ * account (SharedSettings.rulesOff). Not the user's house rules (RULES.md, rules.ts): those the user writes.
+ */
+export const OPENFOLK_RULES = ['tasksCrossTick', 'checkFirst', 'parallelWork', 'aiEffort'] as const;
+export type OpenFolkRule = (typeof OPENFOLK_RULES)[number];
 /** Longest SDP offer of "talk_connect"; a browser's offer with audio and a data channel is a few KB. */
 export const TALK_SDP_MAX = 20_000;
 /** Longest text of one "speech_get"; OpenAI takes 4096 characters at a time. */
@@ -712,6 +746,11 @@ export interface SharedSettings {
      * of starting in a new conversation of its own without it (wish of a user, 2026-12-10); default false.
      */
     jobQueue?: boolean;
+    /**
+     * From how many tokens of context a Claude chat offers to compact after a pause (pause-hint.js); 0 = never.
+     * Default 100,000 (PAUSE_HINT_TOKENS in webapp/js/pause-hint.js). Tokens, not a share of the window: re-reading costs by tokens (wish of the user, 2026-12-11).
+     */
+    pauseHintTokens?: number;
     /** What Apple and Google see of an app notification (default 'title'). */
     pushPreview?: PushPreview;
     /** Voice for reading aloud (default 'auto'). */
@@ -722,6 +761,8 @@ export interface SharedSettings {
     botApproval?: ApprovalPolicy;
     /** Explain mode: every bot says in plain words what it is about to change and why, afterwards what is different (default false). */
     explain?: boolean;
+    /** OpenFolk's recommended rules switched off for the account (OPENFOLK_RULES); missing = all on (wish of the user, 2026-12-12). */
+    rulesOff?: OpenFolkRule[];
     /** The official catalog of checked agents in "Install from a package" (default true; catalog.ts). */
     catalog?: boolean;
     /** The business identity for registrations (REGISTRATION_FIELDS); a mission's own fields go over it. */
@@ -747,7 +788,7 @@ export interface SharedSettings {
 }
 
 /** What a browser may change of the shared settings. */
-export type SharedSettingsInput = Partial<Pick<SharedSettings, 'language' | 'avatarModel' | 'voiceLanguage' | 'speechTerms' | 'gitAutoPull' | 'tasksAutoTick' | 'jobQueue' | 'pushPreview' | 'readAloud' | 'talkMode' | 'botApproval' | 'explain' | 'catalog' | 'registrationProfile' | 'terminalCommands' | 'terminalCommandsByBot' | 'machineOrder' | 'lead'>>;
+export type SharedSettingsInput = Partial<Pick<SharedSettings, 'language' | 'avatarModel' | 'voiceLanguage' | 'speechTerms' | 'gitAutoPull' | 'tasksAutoTick' | 'jobQueue' | 'pauseHintTokens' | 'pushPreview' | 'readAloud' | 'talkMode' | 'botApproval' | 'explain' | 'rulesOff' | 'catalog' | 'registrationProfile' | 'terminalCommands' | 'terminalCommandsByBot' | 'machineOrder' | 'lead'>>;
 
 /** How many commands the terminal keeps, and the longest one (also of "terminal_run"). */
 export const TERMINAL_COMMANDS_MAX = 50;
@@ -824,6 +865,12 @@ export interface MachineSettings {
     /** Load the speech model when the backend starts and keep it loaded; off: loaded on demand, stopped after 30 idle minutes. */
     voicePreload: boolean;
     /**
+     * Send recordings of this machine's bots to another machine of the account whose speech recognition runs on a
+     * graphics card, while it is awake (#96); this machine transcribes itself when there is none or it fails.
+     * Missing from older backends (counts as on).
+     */
+    voiceElsewhere: boolean;
+    /**
      * Pushing without the credential manager (a task without a signed-in user, a container): the user and the git host
      * the token applies to, e.g. git.example.com; the token itself is stored apart. Empty: push as usual.
      */
@@ -857,7 +904,8 @@ export const BROWSER_TEXT_MAX = 4000;
 
 /** What the user does in the browser view; x and y are 0..1 of the picture, so no side needs the other's pixels. */
 export type BrowserInput =
-    | { kind: 'mouse'; action: 'down' | 'up' | 'move'; x: number; y: number; button?: 'left' | 'right' | 'middle' }
+    /** clicks: 2 or 3 for a double or triple click (selects a word or a line); missing = 1. */
+    | { kind: 'mouse'; action: 'down' | 'up' | 'move'; x: number; y: number; button?: 'left' | 'right' | 'middle'; clicks?: number }
     | { kind: 'wheel'; x: number; y: number; dx: number; dy: number }
     /** A key as the DOM names it (KeyboardEvent.key / .code); modifiers: 1 alt, 2 ctrl, 4 meta, 8 shift (as CDP). */
     | { kind: 'key'; action: 'down' | 'up'; key: string; code: string; modifiers?: number }
@@ -866,7 +914,22 @@ export type BrowserInput =
     /** home: the website of the bot's folder (only when "browser_view_state" named one). */
     | { kind: 'nav'; action: 'back' | 'forward' | 'reload' | 'home' }
     | { kind: 'goto'; url: string }
-    | { kind: 'tab'; tabId: string };
+    | { kind: 'tab'; tabId: string }
+    /** The text selected on the page; answered with "browser_view_copied". */
+    | { kind: 'copy' }
+    /** Files picked on the user's device for the file input that asked ("browser_view_chooser"). */
+    | { kind: 'files'; files: UploadInput[] };
+
+/** A file the bot's browser downloaded, kept in the uploads of the machine for the app to fetch (file_get). */
+export interface BrowserDownload {
+    name: string;
+    path: string;
+    size: number;
+    machine: string;
+}
+
+/** What the focused element of a page in the browser view takes: '' nothing to type into. */
+export type BrowserField = '' | 'text' | 'password';
 
 export interface BrowserTab {
     id: string;
@@ -885,7 +948,7 @@ export function gitHostOf(text: string): string {
 export const MACHINE_SETTINGS_DEFAULT: MachineSettings = {
     claudeAuth: 'subscription', claudeFallback: 'limit', claudeKeyBudgetUsd: 0, engineAuth: {}, disabledEngines: [], shutdown: true, shutdownDelaySeconds: 60, afterWake: 'ifIdle', afterWakeSeconds: 300,
     afterWakeWaitMinutes: 60, idleMinutes: 15, handoverIde: true, handoverTerminal: true, handoverIdeApp: 'vscode', voiceModel: '', voiceDevice: 'auto',
-    voicePreload: true, gitPushUser: '', gitPushHost: '', claudeAiConnectors: false, botFolder: '', botBrowser: true, knowledgeFolder: '',
+    voicePreload: true, voiceElsewhere: true, gitPushUser: '', gitPushHost: '', claudeAiConnectors: false, botFolder: '', botBrowser: true, knowledgeFolder: '',
 };
 
 /**
@@ -906,6 +969,8 @@ export interface VoiceSetup {
     detail?: string;
     /** Ready: whether the machine can also read aloud itself (piper-tts in the voice messages' Python). */
     speech?: boolean;
+    /** Ready and the model loaded: where it runs. Missing from older backends and while not loaded (#96). */
+    device?: 'cuda' | 'cpu';
 }
 
 /**
@@ -945,6 +1010,8 @@ export interface ToolCall {
     /** Sent in the history without `result`: the browser fetches the output when expanded (tool_output). */
     deferred?: boolean;
     durationMs?: number;
+    /** While it runs: what the subagent it started does now, in one line (tool_progress); Claude only. */
+    progress?: string;
 }
 
 export interface Attachment {
@@ -1016,6 +1083,11 @@ export interface HistoryEntry {
      * chat's last entry the app offers "Do not continue" (limit_resume_cancel).
      */
     resume?: 'limit';
+    /**
+     * event: a fresh session of the chat began with this many tokens of context (the bot's base load with the first
+     * message, base-load.ts); the app shows it as a small line with "Optimize context" (wish of the user, 2026-12-11).
+     */
+    baseLoad?: number;
 }
 
 /** Tokens and cost of a turn as the engine reports them; a field it does not report stays missing (never estimated). */
@@ -1060,6 +1132,13 @@ export interface UsageTop {
     usage: TurnUsage;
     /** Number of tool calls. */
     tools: number;
+    /**
+     * On a subscription (Claude, Codex): its share of the plan's weekly quota in percent, the window's reported fill
+     * spread over the turns by weight (plan-share.ts); no dollars then. Missing = not on a plan or window unknown.
+     */
+    quotaPct?: number;
+    /** The engine whose plan it ran on. */
+    plan?: 'claude' | 'codex';
 }
 
 /** Chats per bot and month kept apart; the smaller ones beyond add up under '*'. */
@@ -1293,6 +1372,13 @@ export interface ResultCard {
     usage?: TurnUsage;
     /** Claude on its subscription: the cost is the engine's figure at API prices, not a bill. */
     subscription?: boolean;
+    /**
+     * On a subscription (Claude, Codex): its share of the plan's weekly quota in percent, the window's reported fill
+     * spread over the turns by weight (plan-share.ts); no dollars then. Missing = not on a plan or window unknown.
+     */
+    quotaPct?: number;
+    /** The engine whose plan it ran on. */
+    plan?: 'claude' | 'codex';
     durationMs?: number;
     /** The bot's full answer, shown unfolded on request. */
     text: string;
@@ -1405,6 +1491,11 @@ export interface Routine {
      * output goes into the prompt; exit 1 = nothing to do, no run; else an error. A bot sets it only after an approval card.
      */
     check?: string;
+    /**
+     * When the check finds nothing to do (exit 1), a short fixed note goes into the bot's main chat: the routine's name
+     * and what the check said, without a model and without a push. Missing = silent (the default).
+     */
+    notifySkipped?: boolean;
     /** "Do not suggest again" for the model the routine ran on (as Bot.modelHintOff). */
     modelHintOff?: string;
     /**
@@ -1444,6 +1535,13 @@ export interface RoutineRun {
     usage?: TurnUsage;
     /** The run was on the Claude subscription: its cost is at API prices, not billed. */
     subscription?: boolean;
+    /**
+     * On a subscription (Claude, Codex): its share of the plan's weekly quota in percent, the window's reported fill
+     * spread over the turns by weight (plan-share.ts); no dollars then. Missing = not on a plan or window unknown.
+     */
+    quotaPct?: number;
+    /** The engine whose plan it ran on. */
+    plan?: 'claude' | 'codex';
     tools?: number;
     /** Started by a call to the routine's webhook; missing = by schedule or by hand. */
     via?: 'hook';
@@ -1584,6 +1682,11 @@ export interface KnowledgeSection {
     facts: KnowledgeFact[];
 }
 
+/** At most this many characters of a pasted "Import memory" answer; the frame check refuses more. */
+export const KNOWLEDGE_IMPORT_MAX = 100_000;
+/** Why an imported fact was left out: its name is taken, it looks like a key, it is malformed, the scope is full. */
+export type KnowledgeImportSkip = 'exists' | 'secret' | 'invalid' | 'full';
+
 /** The templates a new RULES.md is made of (local/src/rules.ts). */
 export const RULES_BLOCKS = ['security', 'privacy', 'outside', 'ai'] as const;
 export type RulesBlock = typeof RULES_BLOCKS[number];
@@ -1640,7 +1743,7 @@ export interface VscodeSession {
     /** Custom title, summary or first message */
     title: string;
     firstPrompt: string;
-    /** The last message of the user or of Claude, cut short, for a preview (missing where unknown, Codex). */
+    /** The last message of the user or of Claude with its line breaks, up to 4000 characters, for a preview (missing where unknown, Codex). */
     last?: string;
     /** Last change (ISO) */
     lastModified: string;
@@ -1690,6 +1793,13 @@ export interface GitRepo {
     error?: string;
     /** The backend that sends this runs from this repo (the web app offers its restart there). */
     backend?: boolean;
+    /** With Bot.branches, in "git_changes" only: the repo's main branch. */
+    main?: string;
+    /** With Bot.branches, on another branch than `main`: commits of the main branch missing here, and the branch's own. */
+    behindMain?: number;
+    aheadMain?: number;
+    /** In "git_changes" only, when more than one: the people who committed to the main branch in the last two weeks. */
+    people?: number;
 }
 
 /** A model as the CLI offers it (supportedModels); 'default' shows via resolvedModel what is behind it. */
@@ -1906,7 +2016,9 @@ export type ClientFrame =
         /** While the bot works: after its job instead of folded into it (the composer's "Afterwards"). */
         later?: boolean;
         /** The app's id of the message: sent again after a dropped connection, the machine stores it only once. */
-        cid?: string }
+        cid?: string;
+        /** From the browser extension, to a bot with userChrome: the user's active tab, named to the bot with the message. */
+        tab?: BrowserTab }
     | { type: 'interrupt'; chatId: string }
     /** Stops background tasks of a chat's session (shells, subagents) by their ids, as `background` named them. To their machine. */
     | { type: 'task_stop'; chatId: string; taskIds: string[] }
@@ -1933,6 +2045,17 @@ export type ClientFrame =
     | { type: 'handover'; chatId: string }
     /** Thinking effort of a bot's chat; '' = the engine's own again. */
     | { type: 'chat_effort'; chatId: string; effort: EffortLevel | '' }
+    /**
+     * The files the bot changed with its edit tools back to how they were before one of the user's messages (Claude
+     * only); `dryRun` only says what would change. Answer "rewind_result".
+     */
+    | { type: 'rewind_files'; chatId: string; entryId: string; dryRun: boolean }
+    /** The context of a chat's running Claude process by category, with its MCP servers; answer "context_detail". */
+    | { type: 'context_detail'; chatId: string }
+    /** An MCP server off or on again for this chat's Claude process (until the chat starts afresh); answer "context_detail". */
+    | { type: 'mcp_toggle'; chatId: string; server: string; on: boolean }
+    /** A failed MCP server of a chat's Claude process connected anew; answer "context_detail". */
+    | { type: 'mcp_reconnect'; chatId: string; server: string }
     | { type: 'conversation_delete'; chatId: string }
     | { type: 'conversation_archive'; chatId: string; on: boolean }
     /**
@@ -1988,6 +2111,8 @@ export type ClientFrame =
     | { type: 'work_take'; botId: string; machine: string; folder: string }
     /** Fetch this repo and fast-forward it if that is safe (no own commits, no open changes on the incoming files); answers "git_pull", then "git_changes". */
     | { type: 'git_pull'; botId: string; path: string }
+    /** A branch button on this repo (Bot.branches; `name`: the topic of a new branch); answers "git_branch", then "git_changes". */
+    | { type: 'git_branch'; botId: string; path: string; action: 'create' | 'update' | 'merge' | 'leave' | 'discard'; name?: string }
     /** The account's webhook for pushes (SharedSettings.gitHook): make one, a new address, or remove it; answers "settings". */
     | { type: 'git_hook'; action: 'create' | 'remove' }
     /**
@@ -2036,6 +2161,12 @@ export type ClientFrame =
      */
     | { type: 'rules_create'; botId: string; folder: string; blocks: RulesBlock[] }
     | { type: 'knowledge_delete'; botId: string; location: KnowledgeLocation; name: string }
+    /**
+     * "Import memory": the answer of another assistant (ChatGPT, Claude) to the prompt of the bot's page, pasted as it
+     * came; the backend reads the facts out of its JSON (knowledge-import.ts) into the bot's own scope, never runs it.
+     * Answer: "knowledge_imported" to the sender, a new "bot_info" to all browsers.
+     */
+    | { type: 'knowledge_import'; botId: string; text: string }
     /** `parts`: the app takes a large file in pieces ("file_part", then "file" with the last one) and shows its progress. */
     | { type: 'file_get'; path: string; parts?: boolean }
     /**
@@ -2169,6 +2300,8 @@ export type ClientFrame =
      * skills, `create` makes a new bot for it on this machine. To the bot's machine. Answer "bots" and "hosting".
      */
     | { type: 'hosting_agent'; botId?: string; create?: boolean }
+    /** Starts the setup turn of the lead of all bots (settings.lead) again, as at the first start; admins only. */
+    | { type: 'chief_setup' }
     /** Answer a point "for you to do": done (with a short answer) or dropped (with a reason); answer "todos" to all browsers. */
     | { type: 'todo_resolve'; id: string; state: 'done' | 'dropped'; answer?: string }
     /** The tasks.md of a bot's folder, to the bot's machine; answer "tasks". */
@@ -2196,6 +2329,14 @@ export type ClientFrame =
     | { type: 'vault_save'; entry: VaultEntryInput }
     /** Delete a vault entry; answer "vault". */
     | { type: 'vault_delete'; id: string }
+    /**
+     * "Sign in with the vault" from the browser extension (admins only), to the machine the browser runs on: types the
+     * entry's user name and password into the sign-in form of the user's Chrome tab at `url`, only when that address
+     * has the entry's origin (user-chrome.ts). The values stay on the machine. Answer "vault_login".
+     */
+    | { type: 'vault_login'; id: string; url: string }
+    /** Asks the machine again whether its Chrome can be driven (the switch may have changed); answer "machine_capabilities". */
+    | { type: 'user_chrome_check' }
     /** The vault of a bot's folder, its .env (admins only), to the bot's machine; answer "vault_folder". */
     | { type: 'vault_folder'; botId: string }
     /**
@@ -2463,6 +2604,8 @@ export type AgentFrame =
     | { type: 'git_changes'; botId: string; repos: GitRepo[] }
     | { type: 'git_commit'; botId: string; path: string; ok: boolean; message: string }
     | { type: 'git_pull'; botId: string; path: string; ok: boolean; message: string }
+    /** `conflict`: git could not merge on its own; the merge is undone, the web app offers the bot the job. */
+    | { type: 'git_branch'; botId: string; path: string; action: string; ok: boolean; message: string; conflict?: boolean }
     /** Output of a running "terminal_run", stdout and stderr together, vault values blacked out. */
     | { type: 'terminal_output'; botId: string; id: string; text: string }
     /** The end of a "terminal_run": exit code (null = stopped), the folder it ended in. */
@@ -2470,7 +2613,21 @@ export type AgentFrame =
     /** One picture of a bot's browser (JPEG, base64); the next comes after "browser_view_ack". */
     | { type: 'browser_view_frame'; botId: string; id: string; seq: number; data: string }
     /** The tabs and which one shows, on open and on every change. `shared`: the bot's own browser tool uses this browser. `home`: the website of the bot's folder (bot-website.ts), missing = none found. */
-    | { type: 'browser_view_state'; botId: string; id: string; tabs: BrowserTab[]; active: string; shared: boolean; home?: string }
+    | { type: 'browser_view_state'; botId: string; id: string; tabs: BrowserTab[]; active: string; shared: boolean; home?: string;
+        /** A check whether a human is there shows (Cloudflare Turnstile, hCaptcha, reCAPTCHA): often failing for a driven browser. */
+        challenge?: boolean }
+    /** After a click or Tab in the view: what the page's focused element takes, so a phone can open its keyboard. */
+    | { type: 'browser_view_focus'; botId: string; id: string; field: BrowserField }
+    /** Answer to the input "copy": the text selected on the page ('' = none). */
+    | { type: 'browser_view_copied'; botId: string; id: string; text: string }
+    /** Where the page has fields to type into, [x, y, width, height] as shares of the picture: a tap there opens the keyboard at once (iOS wants that inside the tap). */
+    | { type: 'browser_view_fields'; botId: string; id: string; rects: number[][] }
+    /** The mouse pointer's shape over the page (a CSS cursor name). */
+    | { type: 'browser_view_cursor'; botId: string; id: string; cursor: string }
+    /** The page asks for a file: the app offers to pick one on the device, sent back as the input "files". */
+    | { type: 'browser_view_chooser'; botId: string; id: string; multiple: boolean }
+    /** The browser finished a download, ready to fetch with file_get. */
+    | { type: 'browser_view_download'; botId: string; id: string; file: BrowserDownload }
     /** The view ended on the machine: closed, the browser ended, or nothing came from the app for too long. */
     | { type: 'browser_view_closed'; botId: string; id: string; reason: 'closed' | 'browser' | 'idle' }
     /**
@@ -2515,6 +2672,11 @@ export type AgentFrame =
     | { type: 'delta'; chatId: string; botId: string; text: string }
     | { type: 'tool'; chatId: string; botId: string; tool: ToolCall }
     | { type: 'tool_result'; chatId: string; botId: string; id: string; ok: boolean; result: string; durationMs: number }
+    | { type: 'tool_progress'; chatId: string; botId: string; id: string; summary: string }
+    /** Answer to rewind_files: the preview (dryRun) or what was rewound. */
+    | { type: 'rewind_result'; chatId: string; entryId: string; dryRun: boolean; result: RewindResult }
+    /** Answer to context_detail, mcp_toggle and mcp_reconnect; `detail` missing: no Claude process runs for the chat. */
+    | { type: 'context_detail'; chatId: string; detail?: ContextDetail; error?: string }
     | { type: 'attachment'; chatId: string; botId: string; attachment: Attachment }
     | { type: 'done'; chatId: string; botId: string; entry: HistoryEntry; durationMs: number }
     /** botId: session key as in `bots.states` (bot id or conversation chatId). */
@@ -2546,6 +2708,8 @@ export type AgentFrame =
     | { type: 'routines'; routines: Routine[] }
     | { type: 'bot_info'; botId: string; info: BotInfo }
     | { type: 'bot_prompt'; botId: string; engine: Engine; parts: BasePreview[] }
+    /** What a "knowledge_import" kept (names of the facts) and left out, with why; both empty: no facts found. */
+    | { type: 'knowledge_imported'; botId: string; saved: string[]; skipped: { name: string; reason: KnowledgeImportSkip }[] }
     | { type: 'bot_suggestion'; what: SuggestionRequest['what']; result?: SuggestionResult; error?: string }
     /**
      * `asked`: the folder as sent; `folder`: as this machine stores it; `remote`: its repository's origin; `push`
@@ -2624,7 +2788,11 @@ export type AgentFrame =
      * What this machine's settings allow (machine settings, AUTOLOGON_METHOD); on every connect of a browser.
      * `restart` missing = older backend, which would shut down instead of restarting.
      */
-    | { type: 'machine_capabilities'; shutdown: boolean; shutdownSeconds: number; cancelShutdown: boolean; autologon: boolean; restart?: boolean }
+    | { type: 'machine_capabilities'; shutdown: boolean; shutdownSeconds: number; cancelShutdown: boolean; autologon: boolean; restart?: boolean;
+        /** Whether a bot here can drive the user's Chrome (user-chrome.ts). Missing from older backends. */
+        userChrome?: UserChromeState }
+    /** How "Sign in with the vault" went (vault_login); `id` the entry. */
+    | { type: 'vault_login'; id: string; result: VaultLoginResult }
     /**
      * The invitation for one more machine: the link (relay, one-time token, end-to-end key behind '#') and the command
      * to run there. Carries the key, so it only travels encrypted, like "pair_link".
@@ -2641,7 +2809,11 @@ export type AgentFrame =
      * This machine's usage of a month (usage.ts); the app adds the machines' answers. `base`: the base load of the bots
      * that run here (base-load.ts), missing from backends before it.
      */
-    | { type: 'usage_summary'; month: string; usage: UsageMonth; base?: Record<string, BaseLoad> }
+    | {
+        type: 'usage_summary'; month: string; usage: UsageMonth; base?: Record<string, BaseLoad>;
+        /** Per bot its share in percent of the current weekly quota of each plan (plan-share.ts); missing from older backends. */
+        week?: Record<string, Partial<Record<'claude' | 'codex', number>>>;
+    }
     /** The hosting targets, their orders and running costs (admins only; others get empty lists). `created`: the id a hosting_save of this browser made. */
     | { type: 'hosting'; targets: HostingTarget[]; orders: HostingOrder[]; costs: Record<string, { eur: number; unknown: number; count: number }>; created?: string }
     /** The account's points "for you to do" (open ones and those answered in the last week), on connect and after every change. */
@@ -2860,6 +3032,11 @@ export interface TurnSpec {
     chats?: string[];
     /** The turn works on a job of another bot: its result goes back there (local/src/jobs.ts) */
     job?: JobOrigin;
+    /**
+     * A job for a bot's main chat whose giver could not see whether the bot is busy (it lives on another machine): the
+     * bot's machine decides on arrival, a conversation of its own when busy (unless jobQueue).
+     */
+    routeOnArrival?: boolean;
     hop: number;
     round?: string;
     roundDone?: string[];
@@ -3236,10 +3413,43 @@ export interface MissionTaskInput {
     status?: 'open' | 'cancelled';
 }
 
+/** What rewinding a chat's files to before one of the user's messages does or did (rewind_files); Claude only. */
+export interface RewindResult {
+    /** false: nothing to rewind to (an older message, a session without checkpoints, the bot at work) */
+    canRewind: boolean;
+    error?: string;
+    /** Paths relative to the bot's folder where possible */
+    files?: string[];
+    insertions?: number;
+    deletions?: number;
+}
+
+/** The context of a chat's running Claude process by category, and its MCP servers (context_detail). */
+export interface ContextDetail {
+    totalTokens: number;
+    maxTokens: number;
+    /** Rows that take room, largest first; the free space and the reserve for compacting come as their own rows */
+    categories: { id?: string; name: string; tokens: number; kind: 'used' | 'free' | 'buffer' | 'deferred' }[];
+    mcp: ContextMcpServer[];
+}
+
+export interface ContextMcpServer {
+    name: string;
+    /** As the CLI reports it: connected, failed, needs-auth, pending, disabled */
+    status: string;
+    /** Tokens its tool descriptions and instructions take in every request */
+    tokens: number;
+    /** Off for this chat (mcp_toggle) */
+    off?: boolean;
+    error?: string;
+}
+
 /** Task a bot runs in the background (sub-agent, shell); ends with its process. */
 export interface BackgroundTask {
     id: string;
     description: string;
+    /** What a background subagent does now, in one line (its progress summary); Claude only. */
+    summary?: string;
 }
 
 /** Hit of the search over all chats. */
@@ -3258,6 +3468,8 @@ export interface SearchHit {
 export interface SeenEntry {
     until?: string;
     unread?: boolean;
+    /** Flagged by hand, as in a mail program: stays when the chat is read, until the user takes it away. */
+    flagged?: boolean;
     updatedAt: string;
 }
 
@@ -3310,6 +3522,16 @@ export type PeerData =
     | { kind: 'setup'; setup: AccountSetup; tokens: Record<string, string> }
     /** Person route, account set up -> its admin: send my setup (on connecting). */
     | { kind: 'setup_request' }
+    /**
+     * Speech recognition for the other machines (#96): a backend whose Whisper runs on a graphics card says so to every
+     * machine arriving and whenever it changes; the others send it their recordings while it is awake.
+     */
+    | { kind: 'voice_gpu'; ready: boolean }
+    /** A recording is being made: load the model already. */
+    | { kind: 'voice_warmup' }
+    /** A recording to transcribe (base64, `ext` its file ending); answered by "voice_text" with the same id. */
+    | { kind: 'voice_transcribe'; id: string; audio: string; ext: string; language: string; prompt: string }
+    | { kind: 'voice_text'; id: string; ok: boolean; text?: string; message?: string }
     | { kind: 'e2e'; iv: string; data: string };
 
 /**
