@@ -73,6 +73,8 @@ export default async function ({ start, check }) {
     await p.evaluate(() => openInfo('hugo'));
     await h.wait(300);
     check('the bot\'s page shows the hint too', (await p.locator('#info-facts .model-hint').count()) === 1 && (await p.locator('#info-facts .model-hint').getAttribute('data-to')) === 'sonnet');
+    // five routines fold to three: unfold them first
+    await p.click('#info-routines + .list-more');
     for (const name of ['Report', 'Long', 'Few', 'Declined', 'Already small']) await p.locator('#info-routines li.routine', { hasText: name }).locator('.r-text').click();
     await h.wait(100);
     const at = async (name) => (await p.locator('#info-routines li.routine', { hasText: name }).locator('.model-hint p').allTextContents())[0] ?? '';
