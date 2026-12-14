@@ -5,6 +5,8 @@ and the project uses [Semantic Versioning](https://semver.org/) once it leaves 0
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-14
+
 ### Added
 - Branches by button (`Bot.branches`, switch "Work with branches" in the bot settings and `set_bot_settings`
   `branches`): "Open changes" offers a branch of one's own (`<person>/<topic>` from the fresh main branch, open changes
@@ -1931,7 +1933,8 @@ Docker runs.
 - Files in the backend's data folder are written with mode 0600 (Linux and macOS). Recursive deletes go through
   `removeTree`, because `fs.rmSync` on Windows under Node 24 follows directory junctions.
 
-[Unreleased]: https://github.com/OpenFolk/OpenFolk/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/OpenFolk/OpenFolk/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/OpenFolk/OpenFolk/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/OpenFolk/OpenFolk/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/OpenFolk/OpenFolk/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/OpenFolk/OpenFolk/compare/v1.0.0...v1.1.0

@@ -43,7 +43,7 @@ const audio = (text: string) => ({ name: 'rec.webm', type: 'audio/webm', data: B
 const dictate = async (id: string, text: string) => {
     m.handle({ type: 'transcribe', id, chatId: 'ada', audio: audio(text) }, 'c1');
     await wait();
-    return peers.filter((p) => p.d.kind === 'voice_transcribe').at(-1);
+    return peers.findLast((p) => p.d.kind === 'voice_transcribe');
 };
 const answer = (id: string) => frames.find((f) => f.type === 'transcribed' && f.id === id);
 

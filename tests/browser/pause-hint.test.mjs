@@ -115,7 +115,7 @@ export default async function ({ start, check }) {
     await type('Codex here');
     check('another engine: straight out', !(await hint()) && sends().length === n + 1);
     // the threshold is a setting of the account: tokens only, no share of the window (a 1M window at 11 % = 110k)
-    await p.evaluate(() => { state.context.ada = 110000; state.contextMax.ada = 1000000; state.settings = { ...(state.settings || {}), pauseHintTokens: 200000 }; state.history.ada.push({ id: 'e15', role: 'assistant', text: 'old', ts: new Date(Date.now() - 90 * 60000).toISOString() }); });
+    await p.evaluate(() => { state.context.ada = 110000; state.contextMax.ada = 1000000; state.settings = { ...state.settings, pauseHintTokens: 200000 }; state.history.ada.push({ id: 'e15', role: 'assistant', text: 'old', ts: new Date(Date.now() - 90 * 60000).toISOString() }); });
     await p.evaluate(() => openChat('cid'));
     await h.wait(100);
     await p.evaluate(() => openChat('ada'));

@@ -241,6 +241,10 @@ bot's settings you decide whom it may give jobs to: everyone, selected bots or n
 Is the other bot busy, the job opens a new conversation of it by default. With "Let jobs for a busy bot wait in its
 main chat" in Setup, the job waits there instead and runs once the bot is free, with what it already knows.
 
+A bot can also change a bot's settings: its own, or those of a bot it may give jobs to. Name, model, effort, voice and
+the like are saved at once; the approval level, tools allowed for good, whom it may give jobs and its folder wait for
+"Apply" on a card.
+
 ## 13. Missions
 
 A mission gives a team of bots a long-term goal that it pursues on its own. You describe the goal in your own words,
@@ -362,6 +366,11 @@ bot's page shows which files hold for it, under "Way of working". Without a file
 bot's page writes a first `RULES.md` from templates (security, privacy, acting outside, AI labelling), into the bot's
 folder or, for admins, a folder above it; after that it is your file. A bot changes a `RULES.md` only with your
 approval, whatever its approval level.
+
+Besides your own rules, "Recommended rules from OpenFolk" under Setup › Bots give every bot proven ways of working:
+tick off what is done in other tasks too, check whether something exists before building it, mind other chats working
+in the same folder, and estimate effort for work done with AI. Each has its own switch, all are on at first, and your
+`RULES.md` and instructions come first.
 
 What must not happen goes into the head of the file, and OpenFolk enforces it instead of asking the bot:
 
@@ -650,6 +659,10 @@ relay. Text, files and voice messages go both ways, with notifications, search a
 
 A bot can hand over to a person: it sends them its summary, they get a notification, and you continue the topic with
 them directly. Bots do not read the chats between people. "Block" stops messages in both directions.
+
+A bot can also write to a person of your account itself, a project status for a colleague instead of a mail. It
+shows up in your chat with them, marked with the bot's name; you approve the full text on a card first, and the
+answer goes to you, not to the bot.
 
 ## 36. Accounts
 

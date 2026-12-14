@@ -178,7 +178,7 @@ export function serverTools(s: BotSession, host: ToolHost) {
 }
 
 export function botToolServer(s: BotSession, host: ToolHost): McpServerConfig {
-    return createSdkMcpServer({ name: 'openfolk', version: '1.3.0', tools: serverTools(s, host) });
+    return createSdkMcpServer({ name: 'openfolk', version: '1.4.0', tools: serverTools(s, host) });
 }
 
 export function engineToolsFor(s: BotSession, host: ToolHost): EngineTool[] {

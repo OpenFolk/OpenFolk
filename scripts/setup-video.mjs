@@ -298,7 +298,7 @@ async function main() {
             const ctx = await browser.newContext({ ...view(1.6), bypassCSP: true, locale: T('de-DE', 'en-US') });
             await ctx.addInitScript(`
                 window.openfolkDesktop = {
-                    info: async () => ({ engine: '', mode: '', url: '', language: ${JSON.stringify(LANG)}, version: '1.3.0', platform: 'win32', home: 'C:/Users/alex', defaultRoot: ${JSON.stringify(FOLDER)}, roots: [], envRoots: '', texts: ${JSON.stringify(texts)} }),
+                    info: async () => ({ engine: '', mode: '', url: '', language: ${JSON.stringify(LANG)}, version: '1.4.0', platform: 'win32', home: 'C:/Users/alex', defaultRoot: ${JSON.stringify(FOLDER)}, roots: [], envRoots: '', texts: ${JSON.stringify(texts)} }),
                     saveAddress: async () => ({}), chooseLocal: async () => ({}), machineSetup: async () => ({}), machineDrop: async () => {},
                     pickFolder: async () => ${JSON.stringify(FOLDER)}, findRepos: async () => [], windowOnly: async () => ({}), joinServer: async () => ({}),
                     qrJoinStart: async () => ({}), qrJoinStop: async () => {}, onQrJoin: () => {},

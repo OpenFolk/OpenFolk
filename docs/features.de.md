@@ -261,6 +261,10 @@ Ist der andere Bot beschäftigt, öffnet der Auftrag anfangs eine neue Unterhalt
 beschäftigten Bot in seinem Hauptchat warten lassen“ im Setup wartet der Auftrag stattdessen dort und läuft, sobald
 der Bot frei ist, mit dem, was er schon weiß.
 
+Ein Bot kann auch die Einstellungen eines Bots ändern: seine eigenen oder die eines Bots, dem er Aufträge geben darf.
+Name, Modell, Denkaufwand, Stimme und Ähnliches gelten sofort; die Freigabestufe, dauerhaft erlaubte Werkzeuge, wem er
+Aufträge geben darf und sein Ordner warten auf „Übernehmen“ auf einer Karte.
+
 ## 13. Missionen
 
 Eine Mission gibt einem Team aus Bots ein langfristiges Ziel, das es selbstständig verfolgt. Du beschreibst das Ziel
@@ -396,6 +400,11 @@ ein kurzer Satz Grundregeln. „Regeln anlegen“ auf der Seite des Bots schreib
 (Sicherheit, Datenschutz, Außenwirkung, KI-Kennzeichnung), in den Ordner des Bots oder, für Admins, in einen Ordner
 darüber; danach ist es deine Datei. Eine `RULES.md` ändert ein Bot nur mit deiner Freigabe, egal auf welcher
 Freigabestufe.
+
+Neben deinen eigenen Regeln geben „Empfohlene Regeln von OpenFolk“ unter Setup › Bots jedem Bot bewährte
+Arbeitsweisen mit: Erledigtes auch in anderen Aufgaben abhaken, vor dem Bauen nachsehen, ob es etwas schon gibt, auf
+andere Chats im selben Ordner achten und Aufwand für die Arbeit mit KI schätzen. Jede hat einen eigenen Schalter, alle
+sind anfangs an, und deine `RULES.md` und Anweisungen gehen vor.
 
 Was nicht passieren darf, steht im Kopf der Datei, und OpenFolk setzt es durch, statt den Bot darum zu bitten:
 
@@ -706,6 +715,10 @@ und allem, was ein Chat hat.
 Ein Bot kann an eine Person übergeben: Er schickt ihr seine Zusammenfassung, sie bekommt eine Benachrichtigung, und
 du machst mit ihr direkt weiter. Bots lesen die Chats zwischen Personen nicht. „Blockieren“ hält Nachrichten in
 beide Richtungen auf.
+
+Ein Bot kann einer Person deines Kontos auch selbst schreiben, etwa einen Projektstand für eine Kollegin statt einer
+Mail. Die Nachricht steht in deinem Chat mit ihr, mit dem Namen des Bots gekennzeichnet; den vollen Text gibst du
+vorher auf einer Karte frei, und die Antwort geht an dich, nicht an den Bot.
 
 ## 36. Konten
 
