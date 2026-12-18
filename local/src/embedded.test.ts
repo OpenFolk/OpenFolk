@@ -17,8 +17,11 @@ const here = import.meta.dirname;
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-embedded-'));
 const port = 20000 + Math.floor(Math.random() * 20000);
 // Empty values are "set" for the .env loader, so the .env of this checkout cannot point the test elsewhere
+// The backend writes its .env (the machine's name, the relay): a file of the test's own, never the installation's (#106)
+const backendEnv = path.join(data, 'test.env');
+fs.writeFileSync(backendEnv, '');
 const env = {
-    ...process.env, DATA_DIR: data, RELAY_PORT: String(port), MACHINE_NAME: 'embedded-test', RELAY_URL: '', AGENT_TOKEN: '', USER_PASSWORD: '', CLIENT_TOKEN: '',
+    ...process.env, OPENFOLK_ENV_FILE: backendEnv, DATA_DIR: data, RELAY_PORT: String(port), MACHINE_NAME: 'embedded-test', RELAY_URL: '', AGENT_TOKEN: '', USER_PASSWORD: '', CLIENT_TOKEN: '',
     E2E_KEY: '', APP_URL: '', TOTP_SECRET: '', RELAY_LISTEN: '', OPEN_BROWSER: '0', WAKE_METHOD: 'none', WAKEUP_URL: '', WAKE_COMMAND: '', WAKE_MACHINES: '',
     AUTOLOGON_METHOD: 'none', ALLOWED_ROOTS: data,
     // A Claude Code without a sign-in: the setup checklist has to notice it
@@ -75,7 +78,8 @@ try {
     const tools = path.join(envDir, 'local', 'tools');
     fs.mkdirSync(tools, { recursive: true });
     for (const f of ['e2e.mjs', 'env.mjs']) fs.copyFileSync(path.join(here, '..', 'tools', f), path.join(tools, f));
-    const written = spawnSync(process.execPath, [path.join(tools, 'e2e.mjs'), 'env'], { env, encoding: 'utf8' });
+    // OPENFOLK_ENV_FILE '': the tool writes the .env next to the copy
+    const written = spawnSync(process.execPath, [path.join(tools, 'e2e.mjs'), 'env'], { env: { ...env, OPENFOLK_ENV_FILE: '' }, encoding: 'utf8' });
     const envFile = fs.existsSync(path.join(envDir, '.env')) ? fs.readFileSync(path.join(envDir, '.env'), 'utf8') : '';
     check('npm run env: E2E_KEY and AGENT_TOKEN into the .env', /^E2E_KEY=.{43}$/m.test(envFile) && /^AGENT_TOKEN=[0-9a-f]{64}$/m.test(envFile), written.stdout + written.stderr);
     check('npm run env: no password, no comments', !/USER_PASSWORD|CLIENT_TOKEN/.test(envFile) && !/^#/m.test(envFile));

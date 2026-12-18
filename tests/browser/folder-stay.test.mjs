@@ -51,6 +51,20 @@ export default async function ({ start, check }) {
     await h.wait(200);
     const hint = await p.evaluate(() => document.getElementById('toast')?.textContent || '');
     check('older backend: the folder springs back and a hint names the machine', hint.includes('DESK') && hint.includes('restarted') && (await sections()).startsWith('[Running now] Anna'), [hint, await sections()]);
+
+    // "No section" has the same choice in its menu, kept in the account's settings (#113)
+    await h.push({ type: 'state', machine: 'desk', botId: 'bert', state: 'thinking', chatId: 'bert' });
+    await h.wait(150);
+    check('a working bot without a section moves up', /\[Running now\].*Bert/.test(await sections()) && !/\[No section\].*Bert/.test(await sections()), await sections());
+    await p.locator('#chat-list li.section[data-category=""]').click({ button: 'right' });
+    await h.wait(150);
+    check('"No section": a menu with only the choice to keep its bots', JSON.stringify(await p.locator('#row-menu button[data-action]').evaluateAll((b) => b.map((x) => x.dataset.action))) === '["stay"]'
+        && (await p.textContent('#row-menu .menu-head .title')) === 'No section');
+    await p.locator('#row-menu button[data-action="stay"]').click();
+    await h.wait(150);
+    const rest = h.sent.findLast((f) => f.type === 'settings_save');
+    check('… saved as a setting of the account', rest?.settings.restStay === true && Object.keys(rest.settings).length === 1, rest);
+    check('… the bot stays under "No section", with a pin', /\[No section\].*Bert/.test(await sections()) && await p.isVisible('#chat-list li.section[data-category=""] .stay-pin'), await sections());
     check('no errors', h.errors.length === 0, h.errors);
     await h.close();
 }

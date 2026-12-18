@@ -319,6 +319,12 @@ export default async function ({ check }) {
         await app.handlers['machine-offer'](appPage, { relay: 'https://other.example.test', kind: 'setup', token: 'y'.repeat(32) });
         // Step 1 came first: the engine is signed in now, switched on once the backend runs
         check('main: step 1 asks for the engines of this computer, without a backend', (await app.handlers['ai-status'](fromSetup)).ok === true && app.ai.at(-1) === 'status');
+        // Claude Code signed in on this computer before the app came: kept as the choice of step 1, like a sign-in made here
+        app.aiAnswers.status = { ok: true, known: false, ready: false, signedIn: true };
+        await app.handlers['ai-status'](fromSetup);
+        check('main: step 1: Claude signed in here already counts as the choice', (await app.handlers.info(fromSetup)).engine === 'claude');
+        await app.handlers['ai-cancel'](fromSetup);
+        delete app.aiAnswers.status;
         app.aiAnswers.check = { ok: false, error: 'invalid' };
         const refused = await app.handlers['ai-key'](fromSetup, ' sk-ant-bad ');
         check('main: step 1: a refused key is said, nothing kept', refused.error === 'Anthropic does not know this key.' && JSON.stringify(app.ai.at(-1)) === '["check","sk-ant-bad"]' && (await app.handlers.info(fromSetup)).engine === '', { refused, ai: app.ai });
@@ -368,6 +374,10 @@ export default async function ({ check }) {
         await app.handlers['choose-local'](fromSetup);
         await settle();
         check('main: step 1: the free models: OpenCode switched on', app.ai.at(-1) === 'on opencode' && app.restarts === restartsAtCodex + 2, app.ai);
+        app.aiAnswers['fetch opencode'] = { ok: false, state: 'failed', message: 'HTTP 503' };
+        const noDownload = await app.handlers['ai-try'](fromSetup);
+        check('main: step 1: OpenCode could not be downloaded: said, nothing kept', noDownload.error === 'OpenCode could not be downloaded: HTTP 503' && (await app.handlers.info(fromSetup)).engine === '', noDownload);
+        delete app.aiAnswers['fetch opencode'];
         app.aiAnswers.hermes = { ok: true, state: 'setup' };
         check('main: step 1: Hermes not set up yet: said, nothing kept', (await app.handlers['ai-hermes'](fromSetup)).state === 'setup' && (await app.handlers.info(fromSetup)).engine === '');
         app.aiAnswers.hermes = { ok: true, state: 'ready' };
@@ -379,7 +389,8 @@ export default async function ({ check }) {
         await app.handlers['ai-cancel'](fromSetup);
         await app.handlers['choose-local'](fromSetup);
         await settle();
-        check('main: step 1: another engine chosen (ai-cancel) drops what was kept', app.ai.at(-1) === 'on hermes' && app.restarts === restartsAtCodex + 3 && (await app.handlers.info(fromSetup)).engine === '', app.ai);
+        // the free models: OpenCode is fetched first (it is not in the installer), switched on only with the backend
+        check('main: step 1: another engine chosen (ai-cancel) drops what was kept', app.ai.at(-1) === 'fetch opencode' && app.ai.filter((c) => c === 'on opencode').length === 1 && app.restarts === restartsAtCodex + 3 && (await app.handlers.info(fromSetup)).engine === '', app.ai);
         check('main: step 1 is only for the setup page', (await app.handlers['ai-key']({ senderFrame: { url: 'https://evil.example.test/' } }, 'sk-ant-x')).error === 'not allowed'
             && (await app.handlers['ai-status']({ senderFrame: { url: 'https://evil.example.test/' } })).ok === false);
 

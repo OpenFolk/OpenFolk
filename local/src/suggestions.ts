@@ -46,8 +46,11 @@ const photoProvider = (): 'gemini' | 'openai' => ((photoModel() ?? avatarModel()
 
 const LANGUAGE_NAMES: Record<Language, string> = { en: 'English', de: 'German' };
 
-/** What Claude should deliver: 'photo' is the description of the person for the image model (step 1 of the photo). */
-type Task = Exclude<SuggestionRequest['what'], 'avatar'> | 'photo';
+/**
+ * What Claude should deliver: 'photo' is the description of the person for the image model (step 1 of the photo),
+ * 'groupPhoto' the motif of a group's picture.
+ */
+type Task = Exclude<SuggestionRequest['what'], 'avatar'> | 'photo' | 'groupPhoto';
 
 const SCHEMAS = {
     name: {
@@ -62,6 +65,7 @@ const SCHEMAS = {
     },
     role: { type: 'object', properties: { role: { type: 'string' } }, required: ['role'], additionalProperties: false },
     photo: { type: 'object', properties: { description: { type: 'string' } }, required: ['description'], additionalProperties: false },
+    groupPhoto: { type: 'object', properties: { description: { type: 'string' } }, required: ['description'], additionalProperties: false },
 } as const;
 
 /** Whether photos are possible: a key of an image model's provider is in the settings. */
@@ -91,8 +95,9 @@ export function folderContext(folder: string): string {
     return parts.join('\n');
 }
 
-export function prompt(a: SuggestionRequest, context: string, task: Task = a.what === 'avatar' ? 'photo' : a.what, lang: Language = language()): string {
+export function prompt(a: SuggestionRequest, context: string, task: Task = a.what === 'avatar' ? (a.group ? 'groupPhoto' : 'photo') : a.what, lang: Language = language()): string {
     const languageName = LANGUAGE_NAMES[lang];
+    if (task === 'groupPhoto') return groupPrompt(a);
     const known = [a.name && `Name: ${a.name}`, a.area && `Field of work: ${a.area}`, a.role && `Role: ${a.role}`, a.tone && `Tone/way of working: ${a.tone.slice(0, 600)}`,
         a.wish && task === 'photo' && `Wishes for the picture: ${a.wish.slice(0, 600)}`].filter(Boolean).join('\n');
     const head = ['A user creates a bot in a messenger app: a Claude Code colleague that works permanently in a project folder.',
@@ -115,9 +120,13 @@ export function prompt(a: SuggestionRequest, context: string, task: Task = a.wha
                 'The name is only a common',
                 `${languageName} first name, sometimes female, sometimes male. The field of work is a real ${languageName} word or short term`,
                 'for what the bot does (from role, folder or tone): a full word rather than an abbreviation or tech jargon, capitalized,',
-                'at most 24 characters. A matching initial letter is nice but not required; together they should sound natural, not',
-                'like a tongue twister. No quotation marks, no hyphen. For each name say which voice reads the answers of the bot',
-                'aloud: "female" or "male", as the name suggests.',
+                'at most 24 characters.',
+                // always an alliteration, built on the field of work the user already set (wish of the user, 2026-12-14)
+                a.area?.trim()
+                    ? `The field of work is set: "${a.area.trim()}". Use exactly it for all three, and every first name begins with its first letter.`
+                    : 'Each first name begins with the same letter as its field of work, always (an alliteration).',
+                'Together they should sound natural, not like a tongue twister. No quotation marks, no hyphen. For each name say',
+                'which voice reads the answers of the bot aloud: "female" or "male", as the name suggests.',
                 a.previous?.length ? `Do not suggest again: ${a.previous.join(', ')}.` : '');
             break;
         case 'role':
@@ -127,6 +136,34 @@ export function prompt(a: SuggestionRequest, context: string, task: Task = a.wha
             break;
     }
     return head.filter(Boolean).join('\n');
+}
+
+/**
+ * The motif of a group's picture (wish of the user, 2026-12-15): a symbol of what the group is about, taken from its
+ * name and its members' fields of work and roles, no people, so it reads in the small circle of the chat list.
+ */
+function groupPrompt(a: SuggestionRequest): string {
+    const members = (a.group?.members ?? []).slice(0, 12)
+        .map((m) => `- ${m.name.slice(0, 40)}${m.role ? `: ${m.role.slice(0, 80)}` : ''}`).join('\n');
+    return [
+        'A user creates a group chat in a messenger app, in which several bots (Claude Code colleagues, each working in a project folder) talk together.',
+        a.name ? `Name of the group: ${a.name}` : 'The group has no name yet.',
+        members ? `Members with their field of work or role:\n${members}` : '',
+        a.wish ? `Wishes for the picture: ${a.wish.slice(0, 600)}` : '',
+        'Describe for an image model a symbolic picture for this group, as an English prompt (one paragraph, 40 to 90 words,',
+        'only the description): one clear central motif that stands for what the group works on together, e.g. objects,',
+        'tools or a scene without people. It must read well as a small round profile picture: simple composition, the motif',
+        'centered and filling the frame, strong shapes, a harmonious color palette, a calm background. Name the motif,',
+        'materials, colors and light concretely. No people, no faces, no text, no letters, no logos, no robots.',
+        a.previous?.length ? 'A different motif than last time.' : '',
+    ].filter(Boolean).join('\n');
+}
+
+/** Complete prompt for the image model: the group's motif plus fixed requirements for a picture in a small circle. */
+export function groupPhotoPrompt(description: string): string {
+    return `${description}\n\nSquare image, the motif centered with some space around it so a circular crop keeps it whole, `
+        + 'high quality product or still-life photography with soft studio light and gentle shadows, a softly blurred plain '
+        + 'background, rich but harmonious colors, sharp focus. No text, no letters, no watermark, no logo, no people, no faces.';
 }
 
 /** Check the SVG of the answer: only markup without scripts, events and foreign addresses. */
@@ -139,8 +176,15 @@ export function checkSvg(svg: unknown): string {
     return s;
 }
 
-/** Turn Claude's answer into the result of the frame; throws for an unusable answer. */
-export function resultFrom(what: SuggestionRequest['what'], data: unknown): SuggestionResult {
+/** The letter a name and its field of work share: the first one, without accents (Ä lends A). */
+const initial = (s: string) => (s.trim()[0] ?? '').normalize('NFD').replace(/\p{M}/gu, '').toUpperCase();
+
+/**
+ * Turn Claude's answer into the result of the frame; throws for an unusable answer. Names come as alliterations with
+ * their field of work, `area` the one the user set, which every name then keeps; a name that does not alliterate goes
+ * while one does.
+ */
+export function resultFrom(what: SuggestionRequest['what'], data: unknown, area = ''): SuggestionResult {
     const o = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>;
     switch (what) {
         case 'name': {
@@ -151,7 +195,11 @@ export function resultFrom(what: SuggestionRequest['what'], data: unknown): Sugg
                 if (name && !pairs.has(name)) pairs.set(name, { area: clean(s?.area), voice: s?.voice === 'male' ? 'male' : 'female' });
             }
             if (!pairs.size) throw new Error('No names received');
-            const chosen = [...pairs].slice(0, 3);
+            const fixed = area.trim();
+            if (fixed) for (const x of pairs.values()) x.area = fixed;
+            const all = [...pairs];
+            const alliterating = all.filter(([n, x]) => initial(n) && initial(n) === initial(x.area));
+            const chosen = (alliterating.length ? alliterating : all).slice(0, 3);
             return { what, names: chosen.map(([n]) => n), areas: chosen.map(([, x]) => x.area), voices: chosen.map(([, x]) => x.voice) };
         }
         case 'role': {
@@ -198,10 +246,14 @@ export async function suggest(a: SuggestionRequest, small = false): Promise<Sugg
     const context = folderContext(a.folder);
     if (a.what === 'avatar') {
         if (!photoPossible()) throw new Error(t('suggest.noImageModel'));
+        if (a.group) {
+            const motif = descriptionFrom(await ask(a, '', 'groupPhoto'));
+            return { what: 'avatar', image: await createPhoto(groupPhotoPrompt(motif), small) };
+        }
         const description = descriptionFrom(await ask(a, context, 'photo'));
         return { what: 'avatar', image: await createPhoto(photoPrompt(description), small) };
     }
-    return resultFrom(a.what, await ask(a, context, a.what));
+    return resultFrom(a.what, await ask(a, context, a.what), a.area);
 }
 
 /**
@@ -215,7 +267,8 @@ export function suggestionEngine(model: string | undefined, on: (e: Engine) => b
 }
 
 function ask(a: SuggestionRequest, context: string, task: Task): Promise<unknown> {
-    return askJson({ prompt: prompt(a, context, task), schema: SCHEMAS[task], shape: SHAPES[task], folder: context ? a.folder : '', model: a.model });
+    // a name or a role is a few words: the smallest, fastest model, not the bot's (wish of the user, 2026-12-14)
+    return askJson({ prompt: prompt(a, context, task), schema: SCHEMAS[task], shape: SHAPES[task], folder: context ? a.folder : '', model: a.model, small: task !== 'photo' && task !== 'groupPhoto' });
 }
 
 /** One question with a JSON answer, without tools or history: Claude with structured output, another engine in words. */
@@ -227,6 +280,8 @@ export interface JsonQuestion {
     /** Working folder of the short session; '' = the project's own */
     folder: string;
     model?: string;
+    /** On Claude its smallest model (Haiku) whatever `model` says: for answers of a few words */
+    small?: boolean;
     system?: string;
     timeoutMs?: number;
 }
@@ -242,6 +297,7 @@ const SHAPES: Record<Task, string> = {
     name: '{"suggestions":[{"name":"…","area":"…","voice":"female" or "male"}, … three of them]}',
     role: '{"role":"…"}',
     photo: '{"description":"…"}',
+    groupPhoto: '{"description":"…"}',
 };
 
 /** The JSON object in an answer that may come in a code fence or with words around it. */
@@ -296,7 +352,7 @@ async function askClaude(q: JsonQuestion): Promise<unknown> {
             options: {
                 cwd,
                 // A demo account runs on the owner's key: Haiku whatever was asked for (demo-limits.ts)
-                model: isDemoAccount() ? DEMO_MODEL : !q.model || q.model === 'default' ? undefined : q.model,
+                model: isDemoAccount() || q.small ? DEMO_MODEL : !q.model || q.model === 'default' ? undefined : q.model,
                 tools: [],
                 // The structured answer needs a second round depending on the model
                 maxTurns: 3,

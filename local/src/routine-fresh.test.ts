@@ -1,7 +1,8 @@
 // Tests for routines in an empty session of their own:  node local/src/routine-fresh.test.ts
-// Token management, 2026-12-10: a new routine runs in an empty session instead of the bot's main chat with its whole
-// history; routines from before keep the main chat. Saved with the routine, in routines.md and by set_routine; the run
-// goes into a session of its own key, which ends with the run and forgets its id; the main chat shows the bot working.
+// Token management, 2026-12-10: a routine runs in an empty session instead of the bot's main chat with its whole
+// history. Since 2026-12-17 every routine does (decided by the user): no switch in the app, routines.md or set_routine.
+// The run goes into a session of its own key, which ends with the run and forgets its id; the main chat shows the bot
+// working, and the answer goes into the main chat.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -17,7 +18,7 @@ const { loadRoutines, saveRoutine, saveRoutines } = await import('./routines.ts'
 const { BotManager } = await import('./agent.ts');
 const { botTools } = await import('./bot-tools.ts');
 const { checkClientFrame } = await import('./frames.ts');
-const { parseRoutinesFile, renderRoutinesFile, takeRoutinesFile } = await import('./routines-file.ts');
+const { renderRoutinesFile, takeRoutinesFile } = await import('./routines-file.ts');
 
 let failures = 0;
 const check = (name: string, ok: boolean, info?: unknown) => {
@@ -29,35 +30,27 @@ const base = { role: '', folder, tone: '', avatar: '', approval: 'never' as cons
 const ada = bots.saveBot({ ...base, id: 'ada', name: 'Ada', model: 'opus' });
 const input = { id: '', botId: 'ada', name: 'Report', cron: '0 8 * * *', prompt: 'Summarize the inbox.', enabled: true };
 
-// ---- saving
+// ---- saving: the field is no longer stored, whatever comes (every routine runs empty, decided by the user, 2026-12-17)
 let r = saveRoutine(input);
-check('a new routine runs in an empty session of its own', r.fresh === true, r);
-r = saveRoutine({ ...input, id: r.id, enabled: false });
-check('saved without the field: stays', r.fresh === true && !r.enabled, r);
+check('a new routine stores no field', r.fresh === undefined && !('fresh' in loadRoutines()[0]), r);
 r = saveRoutine({ ...input, id: r.id, fresh: false });
-check('false: the main chat, not stored', r.fresh === undefined && !('fresh' in loadRoutines()[0]), r);
-r = saveRoutine({ ...input, id: r.id });
-check('… and stays so when saved without the field', r.fresh === undefined, r);
-check('a new one can start in the main chat', saveRoutine({ ...input, name: 'Old style', fresh: false }).fresh === undefined);
-// a routine from before the field
+check('fresh false from an older app is ignored', r.fresh === undefined, r);
+// a routine saved before, with the field
 saveRoutines([...loadRoutines(), { ...input, id: 'legacy1', name: 'Legacy', updatedAt: new Date().toISOString() }]);
-check('a routine from before keeps the main chat when saved', saveRoutine({ ...input, id: 'legacy1', name: 'Legacy' }).fresh === undefined);
-check('frame routine_save with fresh passes', checkClientFrame({ type: 'routine_save', routine: { ...input, fresh: true } }).ok);
+saveRoutines([...loadRoutines(), { ...input, id: 'old2', name: 'Old', fresh: true, updatedAt: new Date().toISOString() }]);
+check('one saved with the field loses it when saved again', saveRoutine({ ...input, id: 'old2', name: 'Old' }).fresh === undefined);
+check('frame routine_save with fresh still passes (older apps)', checkClientFrame({ type: 'routine_save', routine: { ...input, fresh: true } }).ok);
 
-// ---- routines.md
-const text = renderRoutinesFile([{ ...input, id: 'a1', fresh: true, updatedAt: '' }, { ...input, id: 'b2', name: 'Main', updatedAt: '' }], [ada], 'de');
-check('the file names the session: leer / Hauptchat', text.includes('- Sitzung: leer') && text.includes('- Sitzung: Hauptchat'), text);
-const own = [{ ...input, id: 'a1', fresh: true, updatedAt: '' }, { ...input, id: 'b2', name: 'Main', updatedAt: '' }];
+// ---- routines.md: no session line any more; one in an older file is ignored, without a problem
+const own = [{ ...input, id: 'a1', updatedAt: '' }, { ...input, id: 'b2', name: 'Main', updatedAt: '' }];
+const text = renderRoutinesFile(own, [ada], 'de');
+check('the file has no session line', !text.includes('- Sitzung:') && !/Sitzung \(/.test(text), text);
 let taken = takeRoutinesFile(text, own, [ada]);
-check('read back unchanged', taken.routines.find((x) => x.id === 'a1')?.fresh === true && taken.routines.find((x) => x.id === 'b2')?.fresh === undefined && !taken.problems.length, taken.problems);
-taken = takeRoutinesFile(text.replace('- Sitzung: leer', '- Sitzung: Hauptchat').replace(/- Sitzung: Hauptchat\n(?![\s\S]*- Sitzung)/, '- Session: empty\n'), own, [ada]);
-check('changed in the file, also in English', taken.routines.find((x) => x.id === 'a1')?.fresh === undefined && taken.routines.find((x) => x.id === 'b2')?.fresh === true, taken.routines.map((x) => [x.id, x.fresh]));
-const added = `${text}\n## Neu\n\n- Bot: Ada\n- Zeitplan: \`0 9 * * *\`\n\nMach etwas.\n`;
-taken = takeRoutinesFile(added, own, [ada]);
-check('a new routine in the file without the field: empty session', taken.routines.find((x) => x.name === 'Neu')?.fresh === true);
-taken = takeRoutinesFile(text.replace('- Sitzung: leer', '- Sitzung: vielleicht'), own, [ada]);
-check('an unknown value is a problem', taken.problems.length === 1, taken.problems);
-check('parse knows the field', parseRoutinesFile(text).some((x) => (x as { fields: Record<string, string> }).fields.session !== undefined));
+check('read back unchanged', taken.routines.length === 2 && !taken.problems.length && !taken.removed.length, taken);
+const older = text.replace('- Aktiv: ja', '- Sitzung: Hauptchat\n- Aktiv: ja').replace(/(## Main[\s\S]*?)- Aktiv: ja/, '$1- Sitzung: vielleicht\n- Aktiv: ja');
+check('the test file has the old lines', (older.match(/- Sitzung:/g) ?? []).length === 2, older);
+taken = takeRoutinesFile(older, own, [ada]);
+check('an old session line, any value: ignored, no problem', !taken.problems.length && taken.routines.every((x) => x.fresh === undefined), taken.problems);
 
 // ---- set_routine and the run
 type Result = { text: string; tools: unknown[]; attachments: never[]; durationMs: number; costUsd: number; error?: string };
@@ -77,12 +70,11 @@ const setRoutine = async (args: Record<string, unknown>) => {
     return { text: (x.content[0] as { text: string }).text, error: x.isError === true };
 };
 const id = loadRoutines().find((x) => x.name === 'Report')!.id;
-let s1 = await setRoutine({ name: 'Report', fresh: true });
-check('set_routine sets it', !s1.error && loadRoutines().find((x) => x.id === id)!.fresh === true, s1);
-s1 = await setRoutine({ name: 'Created', cron: '0 7 * * *', prompt: 'Check the version.' });
-check('a routine the bot creates runs empty', !s1.error && loadRoutines().find((x) => x.name === 'Created')!.fresh === true, s1);
 const tool = tools.find((t) => t.name === 'set_routine')!;
-check('set_routine tells the bot that a new routine runs without the history', /empty session/.test(tool.description) && /history/.test(tool.description));
+const fields = Object.keys((tool as unknown as { inputSchema: object }).inputSchema);
+check('set_routine has no fresh field any more', fields.includes('check') && !fields.includes('fresh'), fields);
+const s1 = await setRoutine({ name: 'Created', cron: '0 7 * * *', prompt: 'Check the version.' });
+check('a routine the bot creates is saved', !s1.error && !!loadRoutines().find((x) => x.name === 'Created'), s1);
 
 const specs: Record<string, unknown>[] = [];
 const realStartTurn = m.startTurn.bind(m);
@@ -90,7 +82,7 @@ m.startTurn = (_bot, spec) => { specs.push(spec); };
 m.runRoutine(loadRoutines().find((x) => x.id === id));
 check('the run carries fresh to the turn, into the main chat', specs[0]?.fresh === true && specs[0]?.chatId === 'ada', specs[0]);
 m.runRoutine(loadRoutines().find((x) => x.id === 'legacy1'));
-check('a routine of the main chat does not', specs[1] && !('fresh' in specs[1]), specs[1]);
+check('a routine from before the field runs empty too', specs[1]?.fresh === true && specs[1]?.chatId === 'ada', specs[1]);
 m.startTurn = realStartTurn;
 
 // the session it runs in: a key of its own, ended with the run, its id forgotten
@@ -119,9 +111,6 @@ bots.setSessionId(`ada!routine-${id}`, 'the-run');
 finish?.({ text: 'done', tools: [], attachments: [], durationMs: 1, costUsd: 0 });
 check('after the run: session ended, id forgotten, onDone called', !m.sessions.has(`ada!routine-${id}`) && bots.readSessionId(`ada!routine-${id}`) === undefined && done?.text === 'done');
 check('… the main chat\'s id is untouched', !used.includes('ada'));
-m.runHere(ada, { chatId: 'ada', from: 'routine:Legacy', text: 'x', content: 'x', chain: [], hop: 0, routineId: 'legacy1' }, () => undefined);
-await new Promise((ok) => setTimeout(ok, 50));
-check('a routine of the main chat runs in the main session', used.at(-1) === 'ada', used);
 (m as unknown as { session: unknown }).session = realSession;
 
 // the state the app sees: the run's session counts as the main chat, the main chat's own work goes first

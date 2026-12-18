@@ -13,7 +13,7 @@ export default async function ({ start, check }) {
     check('the last entry of the list: one "+ New" button', (await last()) === 'list-new' && JSON.stringify(await bar()) === '["+New"]', await bar());
     await p.click('#new-bar [data-new="menu"]');
     const items = await p.locator('#new-menu [data-new]').allTextContents();
-    check('a tap: a small menu with the full names', items.join('|') === 'New chat|New bot|New team chat|New section|Machine sessions', items);
+    check('a tap: a small menu with the full names', items.join('|') === 'New chat|New bot|New group|New section|Machine sessions', items);
     await p.click('#new-bar [data-new="menu"]');
     check('a second tap closes it', await p.isHidden('#new-menu'));
     await h.push({ type: 'state', machine: 'desk', botId: 'anna', state: 'thinking' });

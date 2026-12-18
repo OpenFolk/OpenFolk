@@ -86,16 +86,15 @@ async function pictures(browser) {
     await shot(h, 'phone-chat');
     await h.page.click('.back').catch(() => undefined);
     await h.wait(200);
-    await h.page.click('#tab-repos');
+    await h.page.click('[data-tab=machines]');
     await shot(h, 'phone-changes');
     await h.close();
 
-    // Desktop: list, chat and the bot's page side by side, light and dark
+    // Desktop: the list and a chat with an approval card, light and dark (the bot's page would lie over the chat as a panel)
     for (const dark of [false, true]) {
         h = await start(browser, options({ dark, context: { viewport: { width: 1440, height: 900 }, isMobile: false, hasTouch: false, deviceScaleFactor: 1 } }));
         await afterSignIn(h);
         await h.openChat('Lena');
-        await h.page.evaluate(() => { openInfo('lena'); });
         await shot(h, dark ? 'desktop-dark' : 'desktop');
         await h.close();
     }

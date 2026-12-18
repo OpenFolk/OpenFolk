@@ -1,19 +1,21 @@
 /* OpenFolk web app: the folder tree of a bot and the file page. The tree (#files) is an overlay like the bot's page
    (#info) and the points "for you to do" (#todos): a page on the phone, a side panel over the chat on a tablet, a column
-   of its own on wide screens (.app.files-docked); no two of the three are open at once. A file takes the main area in the page frame over the panes
-   (#git-page, page "file"): the text in a field that saves by itself (autosave.js), Markdown rendered first, images
+   of its own on wide screens (.app.files-docked); no two of the three are open at once. A file opens as a tab of its
+   bot's chats and stands in the pane under the tabs instead of the messages (#file-page, see "Files as tabs"): the text in a field that saves by itself (autosave.js), Markdown rendered first, images
    shown, the rest offered as a download. Paths are relative to the bot's folder with '/', '' is the root; the backend
    confines them (local/src/file-tree.ts). */
 import { t, tn } from './i18n.js';
-import { el, md, node } from './core.js';
+import { FILE_TABS_KEY, el, md, node, state, storage, toast } from './core.js';
+import { canShareFiles, shareFileData } from './platform.js';
 import { codeBlocks } from './code-blocks.js';
 import { jsonView } from './json-view.js';
-import { layoutPanes, panes } from './panes.js';
+import { activePane, layoutPanes, panes } from './panes.js';
 import { bot, botIdOf, fileSize, responsibleMachine, send } from './e2e.js';
 import { fileUrl } from './media.js';
 import { readFile } from './voice.js';
 import { showEvent } from './queue.js';
-import { askText, closeGitPage, menuButton, showPage } from './menus.js';
+import { askText, menuButton } from './menus.js';
+import { assignTab, openChat, renderConversationTabs } from './chat.js';
 import { rowMenu, showRowMenu } from './list.js';
 import { alertDialog, confirmDialog, dangerDialog } from './dialogs.js';
 import { autosave } from './autosave.js';
@@ -24,7 +26,6 @@ import { mayManageVault, openVaultSide } from './vault.js';
 const UPLOAD_MAX = 20 * 1024 * 1024;
 const UPLOADS_MAX = 20;
 const LONG_PRESS_MS = 500;
-const phone = () => window.innerWidth <= 760;
 
 const ICON = {
     chevron: '<path d="M9 6l6 6-6 6"/>',
@@ -86,7 +87,23 @@ function markButtons() {
 export function openFiles(chatId) {
     const b = bot(chatId);
     if (!b) return;
+    useBot(b, chatId);
+    closeSideExcept('files');
+    el.filesFolder.textContent = b.folder;
+    el.files.hidden = false;
+    setPanelFoot(el.files, [el.filesNewFile, el.filesNewFolder, el.filesUploadButton, el.filesRefresh, el.filesUpload]);
+    layoutPanes();
+    markButtons();
+    // docked now, the file page needs no folder button
+    if (file) renderFilePage();
+    refreshTree();
+}
+
+/** The tree belongs to this bot from now on (opened, or a file tab of it shown); another bot starts at its root. */
+function useBot(b, chatId) {
     if (tree.botId !== b.id) {
+        // the open file belongs to the tree's bot (reads and writes go by tree.botId): another bot's tree leaves it
+        if (file) leaveFilePage();
         el.filesSearch.value = '';
         find.text = '';
         find.hits = null;
@@ -99,15 +116,6 @@ export function openFiles(chatId) {
     tree.chatId = chatId;
     tree.folder = b.folder;
     tree.machine = responsibleMachine(b) || undefined;
-    closeSideExcept('files');
-    el.filesFolder.textContent = b.folder;
-    el.files.hidden = false;
-    setPanelFoot(el.files, [el.filesNewFile, el.filesNewFolder, el.filesUploadButton, el.filesRefresh, el.filesUpload]);
-    layoutPanes();
-    markButtons();
-    // docked now, the file page needs no folder button
-    if (file) renderFilePage();
-    refreshTree();
 }
 
 /** Closes the tree (closeDialog(el.files) lands here); the lists stay for the next opening. */
@@ -560,6 +568,65 @@ export function downloadOpenFile() {
     if (file) downloadFile(file.path);
 }
 
+/** Absolute paths asked for with file_get to be shared, not saved. */
+const shareRequested = new Set();
+
+/** The file manager of the tree's machine for "Show in Explorer" (backend_status); null where it has none. */
+const revealTarget = () => (tree.machine && state.backendPerMachine[tree.machine]?.reveal) || null;
+const REVEAL_LABEL = { explorer: 'files.revealExplorer', finder: 'files.revealFinder', files: 'files.revealFiles' };
+
+/** The text of the open file as it stands in the field (also an edit not saved yet); null for anything else. */
+function openText(path) {
+    return file && file.path === path && file.kind === 'text' && !file.loading ? el.fileEditor.value : null;
+}
+
+/** Copies the contents of the open text file (wish of the user, 2026-12-16). */
+export function copyOpenFile() {
+    const text = file ? openText(file.path) : null;
+    if (text === null) return;
+    navigator.clipboard?.writeText(text).then(() => toast(t('files.copied')), (e) => showEvent(e.message, true, tree.chatId));
+}
+
+/**
+ * Hands a file to the share sheet: a loaded text file at once (the click still counts for the browser), anything else
+ * after file_get, where fileForShare takes it.
+ */
+function shareFile(path) {
+    const text = openText(path);
+    const name = path.split('/').pop() || 'file';
+    if (text !== null) {
+        const bytes = new TextEncoder().encode(text);
+        let bin = '';
+        for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+        void shareFileData({ name, mime: file?.mime || 'text/plain', data: btoa(bin) }).catch((e) => showEvent(e.message, true, tree.chatId));
+        return;
+    }
+    if (!tree.machine) { showEvent(t('files.asleep'), true, tree.chatId); return; }
+    shareRequested.add(absPath(path));
+    send({ type: 'file_get', path: absPath(path) }, tree.machine);
+}
+
+export function shareOpenFile() {
+    if (file) shareFile(file.path);
+}
+
+/** connection.js: a file arrived; true when it was asked for to be shared. */
+export function fileForShare(f) {
+    if (!shareRequested.delete(f.path)) return false;
+    void shareFileData(f).catch((e) => showEvent(e.message, true, tree.chatId));
+    return true;
+}
+
+/** Shows the file in Explorer or Finder on its machine; an error comes back to filesError. */
+function revealFile(path) {
+    if (!tree.machine) { showEvent(t('files.asleep'), true, tree.chatId); return; }
+    send({ type: 'file_reveal', botId: tree.botId, path }, tree.machine);
+}
+
+export function revealOpenFile() {
+    if (file) revealFile(file.path);
+}
+
 // ---------------------------------------------------------------- The file page
 
 /**
@@ -580,28 +647,160 @@ export function openFileOf(botId, rel) {
     openFile(rel);
 }
 
-/** Opens a file of the tree's bot on the page over the panes; the tree leaves unless it is docked. */
-export function openFile(path) {
+// ---------------------------------------------------------------- Files as tabs of the chat (wish of the user, 2026-12-14)
+// A file opens as a tab in its bot's tab row, after the chats and before "+": the tab shows it in the pane under the
+// head and the tabs instead of the messages, a chat's tab leads back, its x closes it. The open files stay per bot on
+// this device. There is one editor, so one pane shows a file at a time; the file page moves into that pane.
+
+/** @type {Record<string, string[]>} the open file tabs per bot id, in the order they opened */
+const fileTabs = (() => {
+    try {
+        const v = JSON.parse(storage.get(FILE_TABS_KEY) || '{}');
+        return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+    } catch {
+        return {};
+    }
+})();
+const saveFileTabs = () => storage.set(FILE_TABS_KEY, JSON.stringify(fileTabs));
+/** The pane the file page stands in, or null. @type {import('./panes.js').Pane | null} */
+let host = null;
+
+/** chat.js: the files a bot has open as tabs. */
+export function fileTabsOf(botId) {
+    return fileTabs[botId] || [];
+}
+
+/** chat.js: the file a pane shows instead of its chat, or null. */
+export function fileShownIn(p) {
+    return host === p && file ? file.path : null;
+}
+
+/** The tabs of every pane that shows this bot's chats. */
+function renderTabsOf(botId) {
+    for (const p of panes) if (p.chatId && botIdOf(p.chatId) === botId) renderConversationTabs(p);
+}
+
+/** The file page into the pane, under its tabs; the messages and the composer give way to it (chat.css .file-open). */
+function mountFile(p) {
+    if (host && host !== p) unmountFile();
+    host = p;
+    p.root.classList.add('file-open');
+    if (el.filePage.parentElement !== p.root) p.el.convTabs.after(el.filePage);
+    el.filePage.hidden = false;
+}
+
+/** The file page back to where it waits, the pane shows its chat again. */
+function unmountFile() {
+    const p = host;
+    host = null;
+    el.filePage.hidden = true;
+    if (el.filePage.parentElement !== el.gitPage) el.gitPage.appendChild(el.filePage);
+    if (p) p.root.classList.remove('file-open');
+}
+
+/** The tab of a file in a pane: the file there, the tree takes its bot. */
+export function showFileTab(p, path) {
+    const b = p.chatId ? bot(botIdOf(p.chatId)) : null;
+    if (!b) return;
+    if (tree.botId !== b.id && !el.files.hidden) openFiles(p.chatId);
+    else useBot(b, p.chatId);
+    openFile(path, p);
+}
+
+/** The x of a file's tab: the tab goes, a pane that showed it shows its chat. */
+export function closeFileTab(botId, path) {
+    const list = fileTabsOf(botId).filter((x) => x !== path);
+    if (list.length) fileTabs[botId] = list;
+    else delete fileTabs[botId];
+    saveFileTabs();
+    if (file && host && file.path === path && botIdOf(host.chatId) === botId) leaveFilePage();
+    renderTabsOf(botId);
+}
+
+/**
+ * The menu of a file's tab (right click; wish of the user, 2026-12-15): close it, the others, those right of it or all,
+ * and copy its path. A small menu at the pointer, as the menu of a chat's tab.
+ */
+export function openFileTabMenu(p, path, x, y) {
+    const botId = p.chatId ? botIdOf(p.chatId) : '';
+    if (!botId) return;
+    const open = fileTabsOf(botId);
+    const right = open.slice(open.indexOf(path) + 1);
+    const entries = /** @type {[string, string, string][]} */ ([
+        ['close', 'close', t('files.closeTab')],
+        open.length > 1 && ['close-others', 'close', t('files.closeOthers')],
+        right.length && ['close-right', 'close', t('files.closeRight')],
+        open.length > 1 && ['close-all', 'close', t('files.closeAll')],
+        ['copy-path', 'copy', t('files.copyPath')],
+        // what the head of the file page offers, for the tree's bot (its machine and folder are known)
+        ...(botId === tree.botId ? [
+            openText(path) !== null && ['copy', 'copy', t('files.copy')],
+            canShareFiles() && ['share', 'share', t('files.share')],
+            revealTarget() && ['reveal', 'reveal', t(REVEAL_LABEL[revealTarget()])],
+            ['download', 'download', t('files.download')],
+        ] : []),
+    ].filter(Boolean));
+    const buttons = entries.map(([action, icon, text]) => {
+        const b = menuButton(icon, text);
+        b.dataset.action = action;
+        return b;
+    });
+    showRowMenu(() => node('div'), x, y, buttons, (action) => {
+        if (action === 'copy-path') { navigator.clipboard?.writeText(path).then(() => toast(t('files.pathCopied')), () => undefined); return; }
+        if (action === 'copy') { if (file?.path === path) copyOpenFile(); return; }
+        if (action === 'share') { shareFile(path); return; }
+        if (action === 'reveal') { revealFile(path); return; }
+        if (action === 'download') { downloadFile(path); return; }
+        const gone = action === 'close' ? [path] : action === 'close-right' ? right : action === 'close-others' ? open.filter((x2) => x2 !== path) : open;
+        for (const f of gone) closeFileTab(botId, f);
+    }, true);
+}
+
+/**
+ * Opens a file of the tree's bot as a tab of its chat: in `target`, else in the pane that shows one of the bot's chats
+ * (the active one first), else the chat the tree came from opens. The tree leaves unless it is docked.
+ * @param {string} path
+ * @param {import('./panes.js').Pane} [target]
+ */
+export function openFile(path, target) {
     if (!tree.botId) return;
+    const botId = tree.botId;
     if (file && file.path !== path) saver?.flush();
+    const mine = (p) => Boolean(p?.chatId) && botIdOf(p.chatId) === botId;
+    const a = activePane();
+    const p = mine(target) ? target : mine(a) ? a : panes.find(mine);
+    // brings the chat to the front and closes a page or the settings over it; a file shown before is left
+    openChat(p?.chatId || tree.chatId || botId, undefined, undefined, p);
+    const pane = activePane();
+    if (!mine(pane)) return;
+    if (!fileTabsOf(botId).includes(path)) {
+        fileTabs[botId] = [...fileTabsOf(botId), path];
+        saveFileTabs();
+    }
     file = { path, text: '', truncated: false, mode: isViewPath(path) ? 'view' : 'edit', loading: true, saving: null, force: false };
     el.fileEditor.value = '';
-    showPage('file', true);
+    mountFile(pane);
+    // in a split the file's tab stands on the side it opened in (chat.js)
+    assignTab(`file:${path}`, pane);
     leaveFiles();
     renderFileHead();
     renderFilePage();
+    renderTabsOf(botId);
     if (!el.files.hidden) renderTree();
     if (!tree.machine) {
         file.loading = false;
         showNotice(t('files.asleep'), true);
         return;
     }
-    send({ type: 'file_read', botId: tree.botId, path }, tree.machine);
+    send({ type: 'file_read', botId, path }, tree.machine);
 }
 
+/** The name large, the folder it lies in beneath (the bot's folder for a file at its root). */
 function renderFileHead() {
-    el.gitTitle.textContent = baseName(file.path);
-    el.gitSub.textContent = parentOf(file.path) ? `${folderSlashes()}/${parentOf(file.path)}` : folderSlashes();
+    const cut = file.path.lastIndexOf('/');
+    el.fileName.textContent = file.path.slice(cut + 1);
+    el.fileDir.textContent = cut > 0 ? `${file.path.slice(0, cut)}/` : '';
+    el.filePath.title = `${folderSlashes()}/${file.path}`;
 }
 
 /** Draws the page from what `file` holds: loading, the text (edited or rendered), an image, or a notice. */
@@ -612,6 +811,13 @@ function renderFilePage() {
     el.fileEditor.hidden = el.fileRenderedWrap.hidden = el.fileImage.hidden = el.fileNotice.hidden = true;
     el.fileEdit.hidden = true;
     el.fileDownload.disabled = f.loading;
+    el.fileCopy.hidden = f.kind === 'binary';
+    el.fileCopy.disabled = f.loading;
+    el.fileShare.hidden = !canShareFiles();
+    el.fileShare.disabled = f.loading;
+    const reveal = revealTarget();
+    el.fileReveal.hidden = !reveal;
+    if (reveal) el.fileReveal.title = el.fileReveal.ariaLabel = t(REVEAL_LABEL[reveal]);
     if (f.loading) {
         hideStatus();
         showNotice(t('files.loading'));
@@ -746,28 +952,21 @@ export function toggleFileMode() {
     if (file.mode === 'edit') el.fileEditor.focus();
 }
 
-/** menus.js (closeGitPage, showPage) and chat.js (openChat): the page is left; a change still in its pause goes out. */
+/** chat.js (openChat, a chat's tab) and the x of a file's tab: the pane shows its chat again; a change still in its pause goes out. */
 export function leaveFilePage() {
-    if (!file) return;
-    saver?.flush();
+    const p = host;
+    if (file) saver?.flush();
     file = null;
     hideStatus();
+    unmountFile();
+    if (p?.chatId) renderConversationTabs(p);
     if (!el.files.hidden) renderTree();
 }
 
-/** Closes the file page (the chat comes back); shows the frame another page, only the file is forgotten. */
+/** The open file is gone (deleted, gone on the machine): its tab closes, the chat comes back. */
 export function closeFilePage() {
-    if (!el.gitPage.hidden && el.gitPage.dataset.page === 'file') closeGitPage();
-    else leaveFilePage();
-}
-
-/** start.js: "back" on the file page; on the phone the tree comes back. True when the page was the file. */
-export function filesBack() {
-    if (el.gitPage.hidden || el.gitPage.dataset.page !== 'file') return false;
-    const chatId = tree.chatId;
-    closeFilePage();
-    if (phone() && chatId) openFiles(chatId);
-    return true;
+    if (!file || !tree.botId) return leaveFilePage();
+    closeFileTab(tree.botId, file.path);
 }
 
 /** connection.js, a "done" of a bot: its tree and its open file are read anew; an edit in progress stays. */

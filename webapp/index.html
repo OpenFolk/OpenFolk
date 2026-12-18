@@ -27,7 +27,7 @@
 <!-- Start page: a page of its own, not a dialog over the app. The fields hide with their labels (CSS :has). -->
 <div id="login" class="start" hidden>
     <form class="start-card" id="login-form">
-        <img src="icons/logo.svg" alt="" width="84" height="84">
+        <img src="icons/icon.svg" alt="" width="84" height="84">
         <h1>OpenFolk</h1>
         <p class="tagline" data-i18n="login.tagline"></p>
         <p class="start-intro" id="login-intro"></p>
@@ -98,7 +98,7 @@
         <header class="bar">
             <!-- Logo and name open the accounts of this device, with the others to switch to (accounts.js) -->
             <div class="title brand" id="brand" role="button" tabindex="0" aria-haspopup="menu">
-                <img class="logo" src="icons/logo.svg" alt="" width="34" height="34">
+                <img class="logo" src="icons/icon.svg" alt="" width="34" height="34">
                 <span class="brand-text">
                     <!-- After the name the relay and the account signed in to, while there is more than main to tell apart;
                          the version opens what is new in it (settings.js openReleaseNotes) -->
@@ -124,7 +124,12 @@
             <!-- How many chats wait for you (an approval, a question, a person's message unanswered; #58), a tap opens the
                  first of them; only while there is one -->
             <button type="button" class="chip list-waiting" id="list-waiting" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10M7 21h10M8 3c0 5 8 6 8 9s-8 4-8 9M16 3c0 5-8 6-8 9s8 4 8 9"/></svg><span></span></button>
-            <button type="button" class="chip list-unread" id="list-unread" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.5"/></svg><span data-i18n="list.filterUnread"></span></button>
+            <!-- the filters as one row of two halves like the switch (wish of the user, 2026-12-17): unread or flagged, at most
+                 one at a time, a second tap shows every chat again -->
+            <div class="list-sort list-filter" id="list-filter" role="group" data-i18n-aria-label="list.filterLabel">
+                <button type="button" class="list-unread" id="list-unread" data-filter="unread" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.5"/></svg><span data-i18n="list.filterUnread"></span></button>
+                <button type="button" class="list-flagged" id="list-flagged" data-filter="flagged" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/></svg><span data-i18n="list.filterFlagged"></span></button>
+            </div>
             <!-- Folds or unfolds the further chats of every bot at once (list.js), only while a bot has some; at the right
                  end of this row (wish of the user, 2026-12-04), no longer at the bottom beside "New" -->
             <button type="button" class="chip list-fold" id="btn-fold" hidden>
@@ -145,7 +150,7 @@
 
     <main class="chat" id="chat">
         <div class="empty" id="chat-empty">
-            <img src="icons/logo.svg" alt="" width="96" height="96">
+            <img src="icons/icon.svg" alt="" width="96" height="96">
             <p data-i18n-html="chat.emptyHint"></p>
             <!-- The sign-in to an AI provider while no engine of a connected machine is ready (welcome.js) -->
             <div class="start-setup" id="chat-setup" hidden></div>
@@ -224,14 +229,19 @@
                 </div>
                 <div class="team-viewport" id="team-viewport"><div class="team-sizer" id="team-sizer"><div class="team-canvas" id="team-canvas"></div></div></div>
             </div>
-            <!-- The page "file": one file of a bot's folder, read and edited here (files.js). The text field fills the
-                 page; the line at the bottom shows a conflict with the machine -->
+            <!-- One file of a bot's folder, read and edited here (files.js): kept here, it moves into the chat pane
+                 under the tabs while its tab is open. The text field fills it; the line at the bottom shows a conflict
+                 with the machine -->
             <div class="git-page-content file-page" id="file-page" hidden>
                 <div class="file-actions">
                     <button type="button" class="round" id="file-tree-button" data-i18n-title="files.title" data-i18n-aria-label="files.title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/></svg></button>
                     <button type="button" class="btn" id="file-edit" hidden></button>
-                    <span class="spacer"></span>
+                    <span class="file-path" id="file-path"><span class="file-name" id="file-name"></span><span class="file-dir" id="file-dir"></span></span>
+                    <button type="button" class="round" id="file-copy" data-i18n-title="files.copy" data-i18n-aria-label="files.copy"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a1 1 0 0 1 1-1h10"/></svg></button>
+                    <button type="button" class="round" id="file-share" data-i18n-title="files.share" data-i18n-aria-label="files.share" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5"/><path d="M5 12v7a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-7"/></svg></button>
+                    <button type="button" class="round" id="file-reveal" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18V6a1 1 0 0 1 1-1h5l2 2h8a1 1 0 0 1 1 1v3"/><path d="M3 18l3-7h16l-3 7a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/></svg></button>
                     <button type="button" class="round" id="file-download" data-i18n-title="files.download" data-i18n-aria-label="files.download"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v12M6 10l6 6 6-6M4 20h16"/></svg></button>
+                    <button type="button" class="round" id="file-close" data-i18n-title="files.closeTab" data-i18n-aria-label="files.closeTab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button>
                 </div>
                 <div class="file-body" id="file-body">
                     <textarea id="file-editor" spellcheck="false" autocapitalize="off" autocomplete="off" data-i18n-aria-label="files.title" hidden></textarea>
@@ -435,8 +445,9 @@
             <h2 class="side-title" id="side-title"></h2>
         </div>
         <div class="side-tab-row">
-            <!-- each with the icon of its button in the chat's head -->
-            <button type="button" class="tab" data-side="chats"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg><span data-i18n="side.chats"></span><span class="badge" hidden></span></button>
+            <!-- each with the icon of its button in the chat's head; the bot's page leads (wish of the user, 2026-12-14), a team chat's settings stay last (side.js) -->
+            <button type="button" class="tab" data-side="person"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/></svg><span data-i18n="side.person"></span></button>
+            <button type="button" class="tab" data-side="info"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 8.5h19M7 8.5l1.2-5h7.6l1.2 5"/><path d="M8 12.5h8"/><path d="M8.5 12.5a3.5 3.5 0 0 0 7 0"/><path d="M4 21.5v-.5a4.5 4.5 0 0 1 4.5-4.5h7a4.5 4.5 0 0 1 4.5 4.5v.5"/></svg><span data-i18n="side.info"></span></button>
             <button type="button" class="tab" data-side="files"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/></svg><span data-i18n="side.files"></span></button>
             <button type="button" class="tab" data-side="vault"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span data-i18n="side.vault"></span></button>
             <button type="button" class="tab" data-side="todos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7l2 2 4-4M3 17l2 2 4-4M13 6h8M13 12h8M13 18h8"/></svg><span data-i18n="side.todos"></span><span class="badge" hidden></span></button>
@@ -444,15 +455,15 @@
             <button type="button" class="tab" data-side="terminal"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6l6 6-6 6M12 18h8"/></svg><span data-i18n="side.terminal"></span></button>
             <button type="button" class="tab" data-side="browser"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M7 6.5h.01M10 6.5h.01"/></svg><span data-i18n="side.browser"></span></button>
             <button type="button" class="tab" data-side="explain"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></svg><span data-i18n="side.explain"></span></button>
-            <button type="button" class="tab" data-side="info"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 8.5h19M7 8.5l1.2-5h7.6l1.2 5"/><path d="M8 12.5h8"/><path d="M8.5 12.5a3.5 3.5 0 0 0 7 0"/><path d="M4 21.5v-.5a4.5 4.5 0 0 1 4.5-4.5h7a4.5 4.5 0 0 1 4.5 4.5v.5"/></svg><span data-i18n="side.info"></span></button>
-            <!-- A second way into Setup, right of the bot's settings (wish of the user, 2026-12-10): Setup then opens as a panel of the chat menu (side.js, settings.js openSettingsInSide) -->
+            <!-- A second way into Setup, last in the row (wish of the user, 2026-12-10): Setup then opens as a panel of the chat menu (side.js, settings.js openSettingsInSide) -->
             <button type="button" class="tab" data-side="setup"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span data-i18n="side.setup"></span></button>
         </div>
     </nav>
     <!-- Bot info: an overlay, on wide screens a column of its own (.app.info-docked) -->
     <div id="info" class="overlay side page" hidden>
         <section class="dialog panel" id="info-panel">
-            <!-- Back, avatar, name and the buttons stay in view while the page scrolls -->
+            <!-- Back, the tabs and the search stay in view while the page scrolls; avatar and name scroll with it (wish of
+                 the user, 2026-12-14) -->
             <div class="panel-top">
             <button type="button" class="round page-back" data-page-back data-i18n-aria-label="common.back" data-i18n-title="common.back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
             <!-- The search first, as in the other panels (wish of the user, 2026-12-10): through the page like the one of
@@ -461,7 +472,8 @@
                 <span class="field-x"><input type="search" id="info-find" data-i18n-placeholder="info.search" autocomplete="off" enterkeyhint="search" data-i18n-aria-label="info.search" role="combobox" aria-controls="info-find-hits" aria-expanded="false"><button type="button" class="field-clear" data-i18n-title="search.clear" data-i18n-aria-label="search.clear" tabindex="-1"><svg viewBox="0 0 24 24"><path d="M8 8l8 8M16 8l-8 8"/></svg></button></span>
                 <ul class="settings-search-hits" id="info-find-hits" role="listbox" hidden></ul>
             </div>
-            <header class="panel-head">
+            </div>
+            <header class="panel-head info-head">
                 <div class="avatar large" id="info-avatar"></div>
                 <div>
                     <h2 id="info-name"></h2>
@@ -469,19 +481,50 @@
                     <p id="info-role"></p>
                 </div>
             </header>
-            </div>
             <!-- The page in blocks, each a heading and a card (wish of the user, 2026-12-01): the switches of the chat (a
-                 conversation's title), the overview, then what is used often (routines, knowledge, skills), then the
+                 conversation's title), then what is used often (routines, knowledge, skills), then the
                  bot's settings (editors.js groups the editor's form into its blocks, the profile last; order of the
                  user, 2026-12-05), the actions and, apart, deleting -->
+            <!-- Machine, session, messages and the month's usage as one small line below the head (wish of the user,
+                 2026-12-17; a block "Overview" with a card before) -->
+            <dl class="facts info-facts-line" id="info-facts"></dl>
             <div class="menu menu-inline info-switches" id="info-switches"></div>
-            <section class="info-block">
-                <h3 data-i18n="info.overview"></h3>
-                <dl class="facts info-card" id="info-facts"></dl>
+            <!-- The bot's chats (chats.js), back on its page like the knowledge (wish of the user, 2026-12-17): the order and
+                 a magnifier in the head; a card each with its state as chips, open ones, closed ones, the sessions on the
+                 machines, "New chat" below -->
+            <section class="info-block has-tools" id="info-chats">
+                <h3 data-i18n="side.title.chats"></h3>
+                <div class="block-tools">
+                    <label class="knowledge-sort"><span class="sr-only" data-i18n="chats.sort"></span>
+                        <select id="chats-sort" data-i18n-title="chats.sort">
+                            <option value="recent" data-i18n="chats.sort.recent"></option>
+                            <option value="name" data-i18n="chats.sort.name"></option>
+                            <option value="created" data-i18n="chats.sort.created"></option>
+                        </select>
+                    </label>
+                    <button type="button" class="round block-search" id="chats-search-button" aria-pressed="false" data-i18n-title="chats.search" data-i18n-aria-label="chats.search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg></button>
+                </div>
+                <div class="info-card info-chats">
+                    <span class="field-x block-search-field" id="chats-search-box" hidden><input type="search" id="chats-search" data-i18n-placeholder="chats.search" autocomplete="off" enterkeyhint="search" data-i18n-aria-label="chats.search"><button type="button" class="field-clear" data-i18n-title="search.clear" data-i18n-aria-label="search.clear" tabindex="-1"><svg viewBox="0 0 24 24"><path d="M8 8l8 8M16 8l-8 8"/></svg></button></span>
+                    <div class="chats-body" id="chats-list"></div>
+                </div>
             </section>
-            <section class="info-block">
+            <section class="info-block has-tools" id="info-routines-block">
                 <h3 data-i18n="info.routines"></h3>
+                <!-- right in the head like the knowledge's (wish of the user, 2026-12-17): the order, small, and a magnifier
+                     that shows the search field; both only with two routines or more (editors.js renderRoutines) -->
+                <div class="block-tools" id="routine-tools" hidden>
+                    <label class="knowledge-sort"><span class="sr-only" data-i18n="routine.sort"></span>
+                        <select id="routine-sort" data-i18n-title="routine.sort">
+                            <option value="next" data-i18n="routine.sort.next"></option>
+                            <option value="last" data-i18n="routine.sort.last"></option>
+                            <option value="name" data-i18n="routine.sort.name"></option>
+                        </select>
+                    </label>
+                    <button type="button" class="round block-search" id="routine-search-button" aria-pressed="false" data-i18n-title="routine.search" data-i18n-aria-label="routine.search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg></button>
+                </div>
                 <div class="info-card">
+                    <span class="field-x block-search-field" id="routine-search-box" hidden><input type="search" id="routine-search" data-i18n-placeholder="routine.search" autocomplete="off" enterkeyhint="search" data-i18n-aria-label="routine.search"><button type="button" class="field-clear" data-i18n-title="search.clear" data-i18n-aria-label="search.clear" tabindex="-1"><svg viewBox="0 0 24 24"><path d="M8 8l8 8M16 8l-8 8"/></svg></button></span>
                     <ul class="routines" id="info-routines"></ul>
                     <div class="routine-new">
                         <button class="btn" id="info-routine-new" data-i18n="info.addRoutine"></button>
@@ -491,21 +534,24 @@
             </section>
             <!-- The bot's knowledge (knowledge.js): search over all scopes, the scopes as tabs, kinds as chips, order by
                  change or use; back on the bot's page (wish of the user, 2026-12-10; from 2026-12-08 a tab of its own) -->
-            <section class="info-block" id="info-knowledge">
+            <section class="info-block has-tools" id="info-knowledge">
                 <h3 data-i18n="info.knowledge"></h3>
-                <div class="info-card info-knowledge">
-                <span class="field-x knowledge-search"><input type="search" id="knowledge-search" data-i18n-placeholder="knowledge.search" autocomplete="off" enterkeyhint="search" data-i18n-aria-label="knowledge.search"><button type="button" class="field-clear" data-i18n-title="search.clear" data-i18n-aria-label="search.clear" tabindex="-1"><svg viewBox="0 0 24 24"><path d="M8 8l8 8M16 8l-8 8"/></svg></button></span>
-                <!-- one list grouped by who sees it, no tabs or kind chips (wish of the user, 2026-12-10; knowledge.js) -->
-                <div class="knowledge-tools">
-                    <label class="knowledge-sort" id="knowledge-sort-box" hidden><span data-i18n="knowledge.sort"></span>
-                        <select id="knowledge-sort">
+                <!-- right in the head (wish of the user, 2026-12-16): the order, small, and a magnifier that shows the search
+                     field; the order's label only for screen readers -->
+                <div class="block-tools">
+                    <label class="knowledge-sort" id="knowledge-sort-box" hidden><span class="sr-only" data-i18n="knowledge.sort"></span>
+                        <select id="knowledge-sort" data-i18n-title="knowledge.sort">
                             <option value="changed" data-i18n="knowledge.sort.changed"></option>
                             <option value="used" data-i18n="knowledge.sort.used"></option>
                             <option value="most" data-i18n="knowledge.sort.most"></option>
                             <option value="never" data-i18n="knowledge.sort.never"></option>
                         </select>
                     </label>
+                    <button type="button" class="round block-search" id="knowledge-search-button" aria-pressed="false" data-i18n-title="knowledge.search" data-i18n-aria-label="knowledge.search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg></button>
                 </div>
+                <div class="info-card info-knowledge">
+                <!-- one list grouped by who sees it, no tabs or kind chips (wish of the user, 2026-12-10; knowledge.js) -->
+                <span class="field-x block-search-field" id="knowledge-search-box" hidden><input type="search" id="knowledge-search" data-i18n-placeholder="knowledge.search" autocomplete="off" enterkeyhint="search" data-i18n-aria-label="knowledge.search"><button type="button" class="field-clear" data-i18n-title="search.clear" data-i18n-aria-label="search.clear" tabindex="-1"><svg viewBox="0 0 24 24"><path d="M8 8l8 8M16 8l-8 8"/></svg></button></span>
                 <ul class="routines knowledge" id="knowledge-list"></ul>
                     <div class="routine-new">
                         <button type="button" class="btn" id="knowledge-new" data-i18n="info.addFact" hidden></button>
@@ -513,41 +559,50 @@
                     </div>
                 </div>
             </section>
-            <section class="info-block">
+            <section class="info-block has-tools">
                 <h3 data-i18n="info.skills"></h3>
+                <!-- a magnifier that shows the search over skills and commands (wish of the user, 2026-12-16) -->
+                <div class="block-tools">
+                    <button type="button" class="round block-search" id="skill-search-button" aria-pressed="false" data-i18n-title="info.skillSearch" data-i18n-aria-label="info.skillSearch"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg></button>
+                </div>
                 <div class="info-card">
+                    <span class="field-x block-search-field" id="skill-search-box" hidden><input type="search" id="skill-search" data-i18n-placeholder="info.skillSearch" autocomplete="off" enterkeyhint="search" data-i18n-aria-label="info.skillSearch"><button type="button" class="field-clear" data-i18n-title="search.clear" data-i18n-aria-label="search.clear" tabindex="-1"><svg viewBox="0 0 24 24"><path d="M8 8l8 8M16 8l-8 8"/></svg></button></span>
                     <p class="skills" id="info-skills"></p>
                     <!-- one row per skill with where it comes from, like the routines (backends since 2026-12-10) -->
                     <ul class="routines skill-list" id="info-skill-list" hidden></ul>
-                    <!-- the connectors (MCP servers) the bot gets, from backends since 2026-12-10 (wish of the user) -->
-                    <p class="skills info-connectors" id="info-connectors" hidden></p>
                 </div>
             </section>
-            <!-- The user's RULES.md files in the bot's prompt (local/src/rules.ts); drawn by editors.js renderRules -->
+            <!-- The bot's instructions and the user's RULES.md files in its prompt (local/src/rules.ts), drawn by editors.js
+                 renderRules; right below the skills (wish of the user, 2026-12-17; inside "Way of working" before) -->
             <section class="info-block" id="info-rules-block" hidden>
                 <h3><span data-i18n="info.rules"></span> <small class="about" data-i18n="info.rulesNote"></small></h3>
                 <div class="info-card" id="info-rules"></div>
             </section>
-            <!-- What the bot gets at a session's start, as text (wish of the user, 2026-12-10): folded, asked of its machine
-                 when unfolded (bot_prompt), one folded part each (editors.js) -->
-            <section class="info-block" id="info-prompt-block">
-                <h3 data-i18n="info.prompt"></h3>
-                <details class="info-card info-prompt" id="info-prompt">
-                    <summary data-i18n="info.promptShow"></summary>
-                    <p class="hint" data-i18n="info.promptHint"></p>
-                    <div id="info-prompt-parts"></div>
-                </details>
+            <!-- The connectors (MCP servers) the bot gets, a block of their own since 2026-12-16 (wish of the user): a card
+                 each with where it comes from; from backends since 2026-12-10, names only before 2026-12-16 -->
+            <section class="info-block has-tools" id="info-connectors-block" hidden>
+                <h3 data-i18n="info.connectorsBlock"></h3>
+                <div class="block-tools">
+                    <button type="button" class="round block-search" id="connector-search-button" aria-pressed="false" data-i18n-title="info.connectorSearch" data-i18n-aria-label="info.connectorSearch"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg></button>
+                </div>
+                <div class="info-card">
+                    <span class="field-x block-search-field" id="connector-search-box" hidden><input type="search" id="connector-search" data-i18n-placeholder="info.connectorSearch" autocomplete="off" enterkeyhint="search" data-i18n-aria-label="info.connectorSearch"><button type="button" class="field-clear" data-i18n-title="search.clear" data-i18n-aria-label="search.clear" tabindex="-1"><svg viewBox="0 0 24 24"><path d="M8 8l8 8M16 8l-8 8"/></svg></button></span>
+                    <ul class="routines connector-list" id="info-connector-list"></ul>
+                </div>
             </section>
             <!-- The bot's settings right on its page: the bot editor's form moves in here and saves every change by itself
                  (editors.js openEditor with inline); there is no "Edit bot" of its own -->
             <h3 data-i18n="info.settings" id="info-settings-title" hidden></h3>
             <div class="info-edit" id="info-edit"></div>
+            <!-- The actions last on the page, deleting the bot or the conversation in their card below a line (wish of the
+                 user, 2026-12-17; apart below the block before); it asks first (menus.js) -->
             <section class="info-block">
                 <h3 data-i18n="info.actions"></h3>
-                <div class="menu menu-inline info-card" id="info-actions"></div>
+                <div class="info-card actions-card">
+                    <div class="menu menu-inline" id="info-actions"></div>
+                    <div class="menu menu-inline info-danger" id="info-danger"></div>
+                </div>
             </section>
-            <!-- Deleting the bot or the conversation: last on the page, apart from the rest; it asks first (menus.js) -->
-            <div class="menu menu-inline info-danger" id="info-danger"></div>
         </section>
     </div>
     <!-- The folder tree of a bot: an overlay like the bot's page, on wide screens a column of its own
@@ -681,9 +736,17 @@
             </div>
             <div class="settings-form vault-folder" id="vault-folder-page" hidden>
                 <span class="field-x vault-search"><input type="search" id="vault-folder-search" data-i18n-placeholder="vaultFolder.search" autocomplete="off" enterkeyhint="search" data-i18n-aria-label="vaultFolder.search"><button type="button" class="field-clear" data-i18n-title="search.clear" data-i18n-aria-label="search.clear" tabindex="-1"><svg viewBox="0 0 24 24"><path d="M8 8l8 8M16 8l-8 8"/></svg></button></span>
+                <!-- in the column next to the chat two vaults, each under its heading (wish of the user, 2026-12-15):
+                     the folder's .env and the entries of the global vault (vault.json) the bot may use -->
+                <h3 class="vault-side-head" id="vault-folder-head" data-i18n="vaultSide.folder" hidden></h3>
                 <!-- the file's path below the search (wish of the user, 2026-12-10) -->
                 <p class="hint vault-folder-path" id="vault-folder-path"></p>
                 <ul class="vault-folder-list" id="vault-folder-vars"></ul>
+                <div class="vault-side-global" id="vault-side-global" hidden>
+                    <h3 class="vault-side-head" data-i18n="vaultSide.global"></h3>
+                    <p class="hint" id="vault-side-global-hint"></p>
+                    <ul class="device-list" id="vault-side-global-list"></ul>
+                </div>
                 <h4 data-i18n="vaultFolder.add"></h4>
                 <label><span data-i18n="vaultFolder.name"></span><input type="text" id="vault-folder-name" autocomplete="off" spellcheck="false" maxlength="128"></label>
                 <label><span data-i18n="vaultFolder.value"></span><input type="password" id="vault-folder-value" autocomplete="off" maxlength="4000"></label>
@@ -698,21 +761,9 @@
     </div>
     <!-- The notes of the explain mode of the open chat (explain.js): an overlay like the bot's page, on wide screens the
          fifth part of the column next to the chat (.app.explain-docked); never open together with the other four -->
-    <div id="chats" class="overlay side page" hidden>
-        <section class="dialog panel" id="chats-panel">
-            <div class="panel-top">
-            <button type="button" class="round page-back" data-page-back data-i18n-aria-label="common.back" data-i18n-title="common.back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
-            <header class="panel-head">
-                <div>
-                    <h2 data-i18n="side.title.chats"></h2>
-                </div>
-            </header>
-            </div>
-            <!-- finds a chat by its title, the closed ones too (wish of the user, 2026-11-30) -->
-            <span class="field-x chats-search"><input type="search" id="chats-search" data-i18n-placeholder="chats.search" autocomplete="off" enterkeyhint="search" data-i18n-aria-label="chats.search"><button type="button" class="field-clear" data-i18n-title="search.clear" data-i18n-aria-label="search.clear" tabindex="-1"><svg viewBox="0 0 24 24"><path d="M8 8l8 8M16 8l-8 8"/></svg></button></span>
-            <div class="chats-body" id="chats-list"></div>
-        </section>
-    </div>
+    <!-- The bot's chats are a block of the bot's page again (wish of the user, 2026-12-17; from 2026-11-30 a panel of
+         their own); the overlay stays empty and hidden so the code that lays out the column's panels keeps its element -->
+    <div id="chats" class="overlay side page" hidden><section class="dialog panel" id="chats-panel"></section></div>
     <!-- The bot's knowledge (knowledge.js), a tab of the chat menu (wish of the user, 2026-12-08; until then a block of the
          bot's page): search over all scopes, the scopes as tabs, kinds as chips, order by change or use; on wide
          screens a column of its own (.app.knowledge-docked) -->
@@ -730,6 +781,39 @@
             </header>
             </div>
             <div class="explain-list" id="explain-list"></div>
+        </section>
+    </div>
+    <!-- The person of a person chat (person-side.js; wish of the user, 2026-12-17): a short profile like a bot's page, the
+         chat's actions (mute, favorite, section, block, delete) and, for an admin, the account's settings from Setup -->
+    <div id="person-side" class="overlay side page" hidden>
+        <section class="dialog panel" id="person-panel">
+            <div class="panel-top">
+            <button type="button" class="round page-back" data-page-back data-i18n-aria-label="common.back" data-i18n-title="common.back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+            </div>
+            <header class="panel-head info-head">
+                <div class="avatar large" id="person-avatar"></div>
+                <div>
+                    <h2 id="person-name"></h2>
+                    <p id="person-role"></p>
+                </div>
+            </header>
+            <section class="info-block">
+                <h3 data-i18n="info.overview"></h3>
+                <dl class="facts info-card" id="person-facts"></dl>
+            </section>
+            <!-- The account as in Setup › Accounts: only for an admin, who may change it on the relay -->
+            <section class="info-block" id="person-account-block" hidden>
+                <h3 data-i18n="person.account"></h3>
+                <div class="info-card" id="person-account"></div>
+            </section>
+            <!-- The actions last, as on a bot's page: blocking and deleting in their card below a line -->
+            <section class="info-block">
+                <h3 data-i18n="info.actions"></h3>
+                <div class="info-card actions-card">
+                    <div class="menu menu-inline" id="person-actions"></div>
+                    <div class="menu menu-inline info-danger" id="person-danger"></div>
+                </div>
+            </section>
         </section>
     </div>
     <!-- "For you to do" of one chat's bot (todos.js), from the list icon in its header; an overlay like the bot's page, on
@@ -776,470 +860,583 @@
         </div>
         <nav class="conv-tabs settings-tabs" id="settings-tabs" data-i18n-aria-label="settings.sections"></nav>
         <section class="dialog">
-            <!-- AI services, first of all: the coding agents of each machine that is awake (which engines, subscription or
-                 key; settings.js agentsForm), then the API keys as a list with "add" and what they are used for. The keys
-                 are shared by all machines of the account; both need a machine that is awake -->
-            <div id="settings-ai" class="settings-block">
-                <h3 data-i18n="ai.title" data-i18n-tip="settings.blockTip.ai.title"></h3>
-                <h4 data-i18n="ai.agents" data-i18n-tip="ai.agentsTip"></h4>
-                <div class="settings-agents" id="settings-agents"></div>
-                <!-- One coding agent's settings (subscription or key, its key, how to sign in), shown in the settings dialog (settings.js openEngineForm) -->
-                <div class="settings-form" id="settings-engine-form" hidden></div>
-                <h4 data-i18n="ai.keys" data-i18n-tip="ai.keysTip"></h4>
-                <p class="hint" id="settings-ai-asleep" data-i18n="settings.botsAsleep" hidden></p>
-                <ul class="device-list" id="settings-ai-list"></ul>
-                <div class="actions left" id="settings-ai-add-row">
-                    <button type="button" class="btn" id="settings-ai-add" data-i18n="ai.add"></button>
-                </div>
-                <div class="settings-form" id="settings-ai-form" hidden>
-                    <label><span data-i18n="ai.provider"></span>
-                        <select id="settings-ai-provider">
-                            <option value="openai" data-i18n="ai.openai"></option>
-                            <option value="gemini" data-i18n="ai.gemini"></option>
-                            <option value="elevenlabs" data-i18n="ai.elevenlabs"></option>
-                            <option value="inworld" data-i18n="ai.inworld"></option>
-                        </select>
-                    </label>
-                    <label><span data-i18n="ai.key"></span><input type="password" id="settings-ai-key" autocomplete="off" data-i18n-placeholder="settings.keyEnter"></label>
-                    <div class="actions left">
-                        <button type="button" class="btn" id="settings-ai-cancel" data-i18n="common.cancel"></button>
-                        <button type="button" class="primary" id="settings-ai-save" data-i18n="settings.keySave"></button>
+            <!-- Seven groups (wish of the user, 2026-12-17; until then 15 blocks side by side): the h2 of a group is its tab
+                 (settings.js renderSettingsTabs), the h3 below are its blocks; the search and the palette find both -->
+            <!-- AI: the coding agents and keys, then what they used -->
+            <div class="settings-group" id="settings-group-ai">
+                <h2 data-i18n="settings.group.ai"></h2>
+                <!-- AI services, first of all: the coding agents of each machine that is awake (which engines, subscription or
+                     key; settings.js agentsForm), then the API keys as a list with "add" and what they are used for. The keys
+                     are shared by all machines of the account; both need a machine that is awake -->
+                <div id="settings-ai" class="settings-block info-block">
+                    <h3 data-i18n="ai.title" data-i18n-tip="settings.blockTip.ai.title"></h3>
+                    <div class="info-card">
+                        <h4 data-i18n="ai.agents" data-i18n-tip="ai.agentsTip"></h4>
+                        <div class="settings-agents" id="settings-agents"></div>
+                        <!-- One coding agent's settings (subscription or key, its key, how to sign in), shown in the settings dialog (settings.js openEngineForm) -->
+                        <div class="settings-form" id="settings-engine-form" hidden></div>
+                        <!-- The account's Claude sign-ins per machine and its own key fallback (claude-signins.js) -->
+                        <h4 data-i18n="signIns.title" data-i18n-tip="signIns.tip"></h4>
+                        <div class="settings-signins" id="settings-signins" hidden></div>
+                        <h4 data-i18n="ai.keys" data-i18n-tip="ai.keysTip"></h4>
+                        <p class="hint" id="settings-ai-asleep" data-i18n="settings.botsAsleep" hidden></p>
+                        <ul class="device-list" id="settings-ai-list"></ul>
+                        <div class="actions left" id="settings-ai-add-row">
+                            <button type="button" class="btn" id="settings-ai-add" data-i18n="ai.add"></button>
+                        </div>
+                        <div class="settings-form" id="settings-ai-form" hidden>
+                            <label><span data-i18n="ai.provider"></span>
+                                <select id="settings-ai-provider">
+                                    <option value="openai" data-i18n="ai.openai"></option>
+                                    <option value="gemini" data-i18n="ai.gemini"></option>
+                                    <option value="elevenlabs" data-i18n="ai.elevenlabs"></option>
+                                    <option value="inworld" data-i18n="ai.inworld"></option>
+                                </select>
+                            </label>
+                            <label><span data-i18n="ai.key"></span><input type="password" id="settings-ai-key" autocomplete="off" data-i18n-placeholder="settings.keyEnter"></label>
+                            <div class="actions left">
+                                <button type="button" class="btn" id="settings-ai-cancel" data-i18n="common.cancel"></button>
+                                <button type="button" class="primary" id="settings-ai-save" data-i18n="settings.keySave"></button>
+                            </div>
+                        </div>
+                        <label><span data-i18n="settings.avatarModel" data-i18n-tip="settings.avatarModelTip"></span>
+                            <select id="settings-avatar-model">
+                                <option value="gemini-3.1-flash-image" data-i18n="settings.avatarGeminiFlash"></option>
+                                <option value="gemini-3-pro-image" data-i18n="settings.avatarGeminiPro"></option>
+                                <option value="gpt-image-1" data-i18n="settings.avatarOpenai"></option>
+                            </select>
+                        </label>
                     </div>
                 </div>
-                <label><span data-i18n="settings.avatarModel" data-i18n-tip="settings.avatarModelTip"></span>
-                    <select id="settings-avatar-model">
-                        <option value="gemini-3.1-flash-image" data-i18n="settings.avatarGeminiFlash"></option>
-                        <option value="gemini-3-pro-image" data-i18n="settings.avatarGeminiPro"></option>
-                        <option value="gpt-image-1" data-i18n="settings.avatarOpenai"></option>
-                    </select>
-                </label>
-                <label><span data-i18n="settings.readAloud" data-i18n-tip="settings.readAloudTip"></span>
-                    <select id="settings-read-aloud">
-                        <option value="auto" data-i18n="settings.readAloudAuto"></option>
-                        <option value="device" data-i18n="settings.readAloudDevice"></option>
-                        <option value="local" data-i18n="settings.readAloudLocal"></option>
-                        <option value="openai" data-i18n="settings.readAloudOpenai"></option>
-                        <option value="gemini" data-i18n="settings.readAloudGemini"></option>
-                        <option value="elevenlabs" data-i18n="settings.readAloudElevenlabs"></option>
-                        <option value="inworld" data-i18n="settings.readAloudInworld"></option>
-                    </select>
-                </label>
-                <label class="check"><input type="checkbox" id="settings-dictation"> <span data-i18n="settings.dictation"></span></label>
-                <label class="check"><input type="checkbox" id="settings-auto-read"> <span data-i18n="settings.autoRead"></span></label>
-                <label><span data-i18n="settings.talkMode" data-i18n-tip="settings.talkModeTip"></span>
-                    <select id="settings-talk-mode">
-                        <option value="app" data-i18n="settings.talkModeApp"></option>
-                        <option value="openai" data-i18n="settings.talkModeOpenai"></option>
-                        <option value="openai-mini" data-i18n="settings.talkModeOpenaiMini"></option>
-                    </select>
-                </label>
-            </div>
-            <!-- The vault right after the AI services (wish of the user, 2026-12-11): the logins of the account, then each bot folder's .env -->
-            <div id="settings-vault" class="settings-block" hidden>
-                <h3 data-i18n="vault.title" data-i18n-tip="settings.blockTip.vault.title"></h3>
-                <p class="hint" id="settings-vault-asleep" data-i18n="settings.botsAsleep" hidden></p>
-                <ul class="device-list" id="settings-vault-list"></ul>
-                <div class="actions left">
-                    <button type="button" class="btn" id="settings-vault-add" data-i18n="vault.add"></button>
-                </div>
-                <div class="settings-form" id="settings-vault-form" hidden>
-                    <label><span data-i18n="vault.entryTitle"></span><input type="text" id="settings-vault-title" autocomplete="off" maxlength="80" data-i18n-placeholder="vault.entryTitlePlaceholder"></label>
-                    <label><span data-i18n="vault.url"></span><input type="url" id="settings-vault-url" autocomplete="off" spellcheck="false" maxlength="500" placeholder="https://"></label>
-                    <!-- The fields: label, value and the variable the bots see it as; a secret is a password field -->
-                    <div class="vault-fields" id="settings-vault-fields"></div>
-                    <div class="actions left">
-                        <button type="button" class="btn small" id="settings-vault-field-add" data-i18n="vault.fieldAdd"></button>
-                    </div>
-                    <label><span data-i18n="vault.note"></span><input type="text" id="settings-vault-note" autocomplete="off" maxlength="200"></label>
-                    <label><span data-i18n="vault.bots"></span>
-                        <select id="settings-vault-bots">
-                            <option value="all" data-i18n="vault.botsAll"></option>
-                            <option value="some" data-i18n="vault.botsSome"></option>
-                        </select>
-                    </label>
-                    <fieldset class="choice" id="settings-vault-bot-list" hidden><legend data-i18n="vault.botsPick"></legend></fieldset>
-                    <!-- Missions whose whole team may use the entry; the same choice as in a mission's settings -->
-                    <fieldset class="choice" id="settings-vault-mission-list" hidden><legend data-i18n="vault.missionsPick"></legend></fieldset>
-                    <p class="error" id="settings-vault-error" hidden></p>
-                    <div class="actions left">
-                        <button type="button" class="btn autosave-cancel" id="settings-vault-cancel" data-i18n="common.cancel"></button>
-                        <button type="button" class="primary autosave-submit" id="settings-vault-save" data-i18n="editor.create"></button>
-                    </div>
-                </div>
-                <!-- The vault of each bot folder: its .env, read and written on the folder's machine (vault.js) -->
-                <h4 data-i18n="vaultFolder.title"></h4>
-                <ul class="device-list" id="settings-vault-folders"></ul>
-            </div>
-            <!-- Mission Control as a fixed entry after the AI services (wish of the user, 2026-12-06; until then a tab of its own): opens its page,
-                 with the running missions and the decisions waiting (missions.js renderMissionsBadge) -->
-            <div id="settings-missions" class="settings-block">
-                <h3 data-i18n="tabs.missions" data-i18n-tip="missions.titleTip"></h3>
-                <button type="button" class="settings-entry" id="settings-missions-open">
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1" fill="currentColor"/></svg>
-                    <span class="settings-entry-text"><strong data-i18n="missions.open"></strong><span id="settings-missions-sum"></span></span>
-                    <b class="tab-badge" id="settings-missions-badge" hidden></b>
-                    <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
-                </button>
-            </div>
-            <h3 data-i18n="settings.appearance" data-i18n-tip="settings.blockTip.settings.appearance"></h3>
-            <label><span data-i18n="settings.colorScheme"></span>
-                <select id="settings-theme">
-                    <option value="auto" data-i18n="theme.auto"></option>
-                    <option value="light" data-i18n="theme.light"></option>
-                    <option value="dark" data-i18n="theme.dark"></option>
-                </select>
-            </label>
-            <div class="swatch-field" role="radiogroup" aria-labelledby="settings-bubble-label" id="settings-bubble">
-                <span id="settings-bubble-label" data-i18n="settings.bubbleColor"></span>
-                <span class="swatches">
-                    <button type="button" class="swatch" role="radio" aria-checked="false" data-bubble="green" data-i18n-aria-label="bubble.green" data-i18n-title="bubble.green"></button>
-                    <button type="button" class="swatch" role="radio" aria-checked="false" data-bubble="logo" data-i18n-aria-label="bubble.logo" data-i18n-title="bubble.logo"></button>
-                    <button type="button" class="swatch" role="radio" aria-checked="false" data-bubble="orangedark" data-i18n-aria-label="bubble.orangedark" data-i18n-title="bubble.orangedark"></button>
-                    <button type="button" class="swatch" role="radio" aria-checked="false" data-bubble="peach" data-i18n-aria-label="bubble.peach" data-i18n-title="bubble.peach"></button>
-                    <button type="button" class="swatch" role="radio" aria-checked="false" data-bubble="blue" data-i18n-aria-label="bubble.blue" data-i18n-title="bubble.blue"></button>
-                    <button type="button" class="swatch" role="radio" aria-checked="false" data-bubble="lilac" data-i18n-aria-label="bubble.lilac" data-i18n-title="bubble.lilac"></button>
-                    <button type="button" class="swatch" role="radio" aria-checked="false" data-bubble="teal" data-i18n-aria-label="bubble.teal" data-i18n-title="bubble.teal"></button>
-                    <button type="button" class="swatch" role="radio" aria-checked="false" data-bubble="gray" data-i18n-aria-label="bubble.gray" data-i18n-title="bubble.gray"></button>
-                </span>
-            </div>
-            <!-- A line in each bot's color on its answers and cards (bot-accent.js), per device -->
-            <label class="check"><input type="checkbox" id="settings-bot-accent"> <span data-i18n="settings.botAccent" data-i18n-tip="settings.botAccentTip"></span></label>
-            <label><span data-i18n="settings.language"></span>
-                <select id="settings-language">
-                    <option value="" data-i18n="settings.languageAuto"></option>
-                    <option value="en" data-i18n="settings.languageEn"></option>
-                    <option value="de" data-i18n="settings.languageDe"></option>
-                </select>
-            </label>
-            <!-- The limits of the plans as bars in the sidebar's head, per device (list.js renderPlanMeterChoice) -->
-            <fieldset class="choice" id="settings-plan-meter-field">
-                <legend data-i18n="settings.planMeter" data-i18n-tip="settings.planMeterTip"></legend>
-                <p class="hint" id="settings-plan-meter-none" data-i18n="settings.planMeterNone"></p>
-                <div id="settings-plan-meter"></div>
-            </fieldset>
-            <!-- The keys of the commands, on this device (shortcuts.js): one entry like Mission Control (wish of the user,
-                 2026-12-10); a tap opens the list in the settings dialog, where a tap on a key records a new combination -->
-            <div id="settings-keys" class="settings-block">
-                <h3 data-i18n="keys.title" data-i18n-tip="settings.blockTip.keys.title"></h3>
-                <p class="hint explain" data-i18n="keys.hint"></p>
-                <button type="button" class="settings-entry" id="settings-keys-open">
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg>
-                    <span class="settings-entry-text"><strong data-i18n="keys.open"></strong><span id="settings-keys-sum"></span></span>
-                    <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
-                </button>
-                <div class="settings-form" id="settings-keys-page" hidden>
-                    <p class="hint" id="settings-keys-note" hidden></p>
-                    <div class="key-list" id="settings-keys-list"></div>
-                    <div class="actions left">
-                        <button type="button" class="btn" id="settings-keys-reset" data-i18n="keys.reset"></button>
-                    </div>
-                </div>
-            </div>
-            <!-- Shared by all machines of the account; needs a machine that is awake -->
-            <div id="settings-bots">
-                <h3 data-i18n="settings.bots" data-i18n-tip="settings.blockTip.settings.bots"></h3>
-                <p class="hint" id="settings-bots-asleep" data-i18n="settings.botsAsleep" hidden></p>
-                <label><span data-i18n="settings.botApproval" data-i18n-tip="settings.botApprovalTip"></span>
-                    <select id="settings-bot-approval">
-                        <option value="risky" data-i18n="approval.policy.risky"></option>
-                        <option value="write" data-i18n="approval.policy.write"></option>
-                        <option value="never" data-i18n="approval.policy.never"></option>
-                        <option value="read" data-i18n="approval.policy.read"></option>
-                    </select>
-                </label>
-                <!-- Explain mode: a paragraph in every bot's system prompt, nothing when off (session.ts persona) -->
-                <label class="check"><input type="checkbox" id="settings-explain"> <span data-i18n="settings.explain"></span></label>
-                <p class="hint explain" data-i18n="settings.explainHint"></p>
-                <!-- OpenFolk's recommended rules, a switch each, all on by default (settings.js renderOpenfolkRules, session.ts persona) -->
-                <div id="settings-openfolk-rules" class="openfolk-rules">
-                    <h4 data-i18n="settings.openfolkRules"></h4>
-                    <p class="hint explain" data-i18n="settings.openfolkRulesHint"></p>
-                    <div id="settings-openfolk-rules-list"></div>
-                </div>
-                <!-- The official catalog of checked agents in "Install from a package" (catalog.ts), on by default -->
-                <label class="check"><input type="checkbox" id="settings-catalog"> <span data-i18n="settings.catalog"></span></label>
-                <p class="hint explain" data-i18n="settings.catalogHint"></p>
-                <!-- The bot that leads all bots, under the user in the team map (team-map.js); missions have their own lead -->
-                <label><span data-i18n="settings.lead"></span>
-                    <select id="settings-lead"></select>
-                </label>
-                <p class="hint explain" data-i18n="settings.leadHint"></p>
-                <!-- Its chat, and its setup turn of the first start once more (chief_setup), for admins -->
-                <div class="actions left" id="settings-lead-actions" hidden>
-                    <button type="button" class="btn small" id="settings-lead-chat" data-i18n="hosting.agentChat"></button>
-                    <button type="button" class="btn small" id="settings-lead-setup" data-i18n="settings.leadSetup"></button>
-                </div>
-                <label><span data-i18n="settings.voiceLanguage" data-i18n-tip="settings.voiceLanguageTip"></span>
-                    <select id="settings-voice-language">
-                        <option value="" data-i18n="settings.voiceLanguageAuto"></option>
-                        <option value="en" data-i18n="settings.languageEn"></option>
-                        <option value="de" data-i18n="settings.languageDe"></option>
-                    </select>
-                </label>
-                <label><span data-i18n="settings.speechTerms"></span>
-                    <textarea id="settings-speech-terms" rows="2" spellcheck="false" data-i18n-placeholder="settings.speechTermsPlaceholder"></textarea>
-                </label>
-                <p class="hint explain" data-i18n="settings.speechTermsHint"></p>
-                <label><span data-i18n="settings.pushPreview" data-i18n-tip="settings.pushPreviewTip"></span>
-                    <select id="settings-push-preview">
-                        <option value="title" data-i18n="settings.pushPreviewTitle"></option>
-                        <option value="full" data-i18n="settings.pushPreviewFull"></option>
-                        <option value="none" data-i18n="settings.pushPreviewNone"></option>
-                    </select>
-                </label>
-                <label class="check"><input type="checkbox" id="settings-git-pull"> <span data-i18n="settings.gitAutoPull" data-i18n-tip="settings.gitAutoPullTip"></span></label>
-                <!-- the account's webhook for pushes: its address to copy, made and removed here (settings.js renderGitHook) -->
-                <div id="settings-git-hook" class="git-hook"></div>
-                <label class="check"><input type="checkbox" id="settings-tasks-auto-tick"> <span data-i18n="settings.tasksAutoTick" data-i18n-tip="settings.tasksAutoTickTip"></span></label>
-                <!-- A job for a busy bot waits in its main chat instead of a new conversation (SharedSettings.jobQueue) -->
-                <label class="check"><input type="checkbox" id="settings-job-queue"> <span data-i18n="settings.jobQueue"></span></label>
-                <p class="hint explain" data-i18n="settings.jobQueueHint"></p>
-                <!-- From how many tokens a Claude chat offers to compact after a pause (SharedSettings.pauseHintTokens) -->
-                <label><span data-i18n="settings.pauseHint" data-i18n-tip="settings.pauseHintTip"></span>
-                    <select id="settings-pause-hint"></select></label>
-            </div>
-            <!-- The business identity missions start with when they register somewhere (settings.js renderRegistration) -->
-            <div id="settings-registration">
-                <h3 data-i18n="settings.registration" data-i18n-tip="settings.blockTip.settings.registration"></h3>
-                <p class="hint explain" data-i18n="settings.registrationHint"></p>
-                <!-- One entry with what is filled in; the fields in the settings dialog (wish of the user, 2026-12-10) -->
-                <button type="button" class="settings-entry" id="settings-registration-open">
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2.2"/><path d="M5.5 16.5c.7-1.6 2-2.4 3.5-2.4s2.8.8 3.5 2.4M14.5 10h4M14.5 13.5h3"/></svg>
-                    <span class="settings-entry-text"><strong data-i18n="settings.registrationOpen"></strong><span id="settings-registration-sum"></span></span>
-                    <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
-                </button>
-                <div class="settings-form" id="settings-registration-page" hidden>
-                    <div class="two-columns" id="settings-registration-fields"></div>
-                </div>
-            </div>
-            <h3 data-i18n="settings.machines" data-i18n-tip="settings.machinesTip"></h3>
-            <ul class="settings-machines" id="settings-machines"></ul>
-            <!-- "Settings of this machine" of one machine, shown in the settings dialog (settings.js openMachineForm) -->
-            <div class="settings-form" id="settings-machine-form" hidden></div>
-            <!-- Main account only: an invitation for one more machine (the backend builds the link with the key) -->
-            <div class="actions left" id="machine-add-row" hidden>
-                <button type="button" class="btn" id="machine-add" data-i18n="machines.add"></button>
-            </div>
-            <div id="machine-join" class="pair-box" hidden></div>
-            <!-- Notifications: priority per kind, applies to all devices; muting a chat is on the bot's page and in its menu -->
-            <div id="settings-push" class="settings-block">
-                <h3 data-i18n="push.title" data-i18n-tip="settings.blockTip.push.title"></h3>
-                <p id="push-status"></p>
-                <p class="hint ios-hint" data-i18n="ios.pushHint" hidden></p>
-                <div class="actions left">
-                    <button type="button" class="btn" id="push-enable" data-i18n="push.enable" hidden></button>
-                </div>
-                <!-- This device only (a phone): skip the quiet while a desktop is in use -->
-                <div id="push-always-row" hidden>
-                    <label class="check"><input type="checkbox" id="push-always"> <span data-i18n="push.always"></span></label>
-                    <p class="hint explain" data-i18n="push.alwaysHint"></p>
-                </div>
-                <h4 data-i18n="push.whenTitle" data-i18n-tip="push.whenTitleTip"></h4>
-                <div class="push-kinds" id="push-kinds"></div>
-            </div>
-            <!-- The vault (vault.js): credentials for the bots' work as logins of a password manager, each with a title, a
-                 website (its logo in the list), fields and the bots that may use it; a secret value is write-only.
-                 Admins only; needs a machine that is awake -->
-            <!-- Usage per month (usage.js): tokens and cost per bot as the engines report them, added up over the machines
-                 awake; per bot a breakdown, below the costliest turns -->
-            <div id="settings-usage" class="settings-block" hidden>
-                <h3 data-i18n="usage.title" data-i18n-tip="settings.blockTip.usage.title"></h3>
-                <p class="hint explain" data-i18n="usage.hint"></p>
-                <label class="usage-month"><span data-i18n="usage.month"></span> <select id="usage-month"></select></label>
-                <ul class="device-list" id="settings-usage-list"></ul>
-                <div id="settings-usage-top" class="usage-top-box" hidden></div>
-                <!-- The weekly token report (usage.js weekReport): a routine of a bot the user picks, Mondays 8:00 in an
-                     empty session with a small model, run only when its built-in check finds something (usage-report.ts) -->
-                <div id="usage-week" class="usage-week">
-                    <h4 data-i18n="usage.weekTitle"></h4>
-                    <p class="hint explain" data-i18n="usage.weekHint"></p>
-                    <ul class="usage-week-has" id="usage-week-has" hidden></ul>
-                    <div class="usage-week-row">
-                        <label><span data-i18n="usage.weekBot"></span> <select id="usage-week-bot"></select></label>
-                        <button type="button" class="btn small" id="usage-week-setup" data-i18n="usage.weekSetup"></button>
-                    </div>
-                </div>
-            </div>
-            <!-- Hosting targets (hosting.js): where bots may put things online, with the gate's limits; admins only -->
-            <div id="settings-hosting" class="settings-block" hidden>
-                <h3 data-i18n="hosting.title" data-i18n-tip="settings.blockTip.hosting.title"></h3>
-                <p class="hint explain" data-i18n="hosting.hint"></p>
-                <!-- The cloud agent: the bot with the hosting skills (Bot.cloudAgent); an existing bot or a new one -->
-                <label><span data-i18n="hosting.agent"></span>
-                    <select id="hosting-agent"></select>
-                </label>
-                <p class="hint" id="hosting-agent-hint"></p>
-                <div class="actions left" id="hosting-agent-actions">
-                    <button type="button" class="btn small" id="hosting-agent-chat" data-i18n="hosting.agentChat"></button>
-                    <button type="button" class="btn small" id="hosting-agent-skills" data-i18n="hosting.agentSkills"></button>
-                </div>
-                <ul class="device-list" id="settings-hosting-list"></ul>
-                <div class="actions left">
-                    <button type="button" class="btn" id="settings-hosting-add" data-i18n="hosting.add"></button>
-                </div>
-                <div class="settings-form" id="settings-hosting-form" hidden>
-                    <label><span data-i18n="hosting.providerLabel"></span>
-                        <select id="hosting-provider">
-                            <option value="hetzner" data-i18n="hosting.provider.hetzner"></option>
-                            <option value="coolify" data-i18n="hosting.provider.coolify"></option>
-                            <option value="github" data-i18n="hosting.provider.github"></option>
-                            <option value="forgejo" data-i18n="hosting.provider.forgejo"></option>
-                            <option value="hetzner-dns" data-i18n="hosting.provider.hetzner-dns"></option>
-                            <option value="cloudflare" data-i18n="hosting.provider.cloudflare"></option>
-                            <option value="allinkl" data-i18n="hosting.provider.allinkl"></option>
-                            <option value="other" data-i18n="hosting.provider.other"></option>
-                        </select>
-                    </label>
-                    <label><span data-i18n="hosting.label"></span><input type="text" id="hosting-label" maxlength="60" autocomplete="off"></label>
-                    <label id="hosting-api-row"><span data-i18n="hosting.api"></span><input type="url" id="hosting-api" maxlength="500" autocomplete="off" spellcheck="false" placeholder="https://"></label>
-                    <label><span data-i18n="hosting.token"></span><input type="password" id="hosting-token" autocomplete="off" spellcheck="false"></label>
-                    <p class="hint explain" data-i18n="hosting.tokenHint"></p>
-                    <label><span data-i18n="hosting.domain"></span><input type="text" id="hosting-domain" maxlength="253" autocomplete="off" spellcheck="false" data-i18n-placeholder="hosting.domainPlaceholder"></label>
-                    <label><span data-i18n="hosting.bots"></span>
-                        <select id="hosting-bots">
-                            <option value="all" data-i18n="vault.botsAll"></option>
-                            <option value="some" data-i18n="vault.botsSome"></option>
-                        </select>
-                    </label>
-                    <fieldset class="choice" id="hosting-bot-list" hidden><legend data-i18n="vault.botsPick"></legend></fieldset>
-                    <label><span data-i18n="hosting.paid"></span>
-                        <select id="hosting-paid">
-                            <option value="never" data-i18n="hosting.paidNever"></option>
-                            <option value="ask" data-i18n="hosting.paidAsk"></option>
-                            <option value="allow" data-i18n="hosting.paidAllow"></option>
-                        </select>
-                    </label>
-                    <label><span data-i18n="hosting.budget"></span><input type="number" id="hosting-budget" min="0" step="0.01" inputmode="decimal"></label>
-                    <label class="check"><input type="checkbox" id="hosting-delete-approval"> <span data-i18n="hosting.deleteApproval"></span></label>
-                    <p class="hint" id="hosting-check-line"></p>
-                    <div class="hosting-orders" id="hosting-orders"></div>
-                    <p class="error" id="hosting-error" hidden></p>
-                    <div class="actions left">
-                        <button type="button" class="btn" id="hosting-check" data-i18n="hosting.check" hidden></button>
-                        <button type="button" class="btn danger" id="hosting-remove" data-i18n="common.delete" hidden></button>
-                    </div>
-                    <div class="actions left">
-                        <button type="button" class="btn autosave-cancel" id="hosting-cancel" data-i18n="common.cancel"></button>
-                        <button type="button" class="primary autosave-submit" id="hosting-save" data-i18n="editor.create"></button>
-                    </div>
-                </div>
-            </div>
-            <!-- Paired devices, the end-to-end key and the second factor -->
-            <div id="settings-devices" class="settings-block">
-                <h3 data-i18n="devices.title" data-i18n-tip="devices.titleTip"></h3>
-                <p class="hint ios-hint" data-i18n="ios.devicesHint" hidden></p>
-                <ul class="device-list" id="device-list"></ul>
-                <!-- One more device: show this account's pairing code, or scan the code on the new device's sign-in -->
-                <h4 data-i18n="accounts.pairTitle"></h4>
-                <!-- The three ways; the logo's menu opens this part in the settings dialog ("Sign in another device") -->
-                <div id="devices-pair">
-                    <p class="hint" id="devices-pair-hint"></p>
-                    <div class="actions left">
-                        <button type="button" class="btn" id="pair-create" data-i18n="accounts.pairShow"></button>
-                        <button type="button" class="btn" id="devices-scan" data-i18n="qr.scanApprove" hidden></button>
-                        <button type="button" class="btn" id="pair-send" data-i18n="pair.send"></button>
-                    </div>
-                </div>
-                <div id="pair-box" class="pair-box" hidden></div>
-                <!-- A backend that runs the relay itself: book a relay (relay-order.js), or go back from a claimed one -->
-                <div id="relay-order-box" hidden>
-                    <h4 data-i18n="relayOrder.title"></h4>
-                </div>
-                <div id="relay-leave-box" hidden>
-                    <h4 data-i18n="relayLeave.title"></h4>
-                </div>
-                <!-- A backend that runs the relay itself: claim a relay on a server and move there -->
-                <div id="relay-claim-box" hidden>
-                    <h4 data-i18n="relayClaim.title"></h4>
-                    <!-- The form (address and setup code) opens in the settings dialog (wish of the user, 2026-12-10; settings.js renderRelayClaim) -->
-                    <div class="actions left">
-                        <button type="button" class="btn" id="relay-claim-open" data-i18n="relayClaim.open"></button>
-                    </div>
-                    <div class="settings-form" id="relay-claim-form" hidden></div>
-                </div>
-                <h4 data-i18n="e2e.title" data-i18n-tip="e2e.titleTip"></h4>
-                <p id="e2e-status"></p>
-                <div class="actions left">
-                    <button type="button" class="btn" id="e2e-enter" data-i18n="e2e.enterKey"></button>
-                    <button type="button" class="btn danger" id="e2e-delete" data-i18n="e2e.deleteKey"></button>
-                </div>
-                <!-- Second factor of the main account, kept by the relay; hidden for other accounts and older relays -->
-                <h4 data-i18n="totp.title" data-i18n-tip="totp.titleTip" id="totp-title" hidden></h4>
-                <div id="totp-box" class="totp-box" hidden></div>
-                <!-- Setting it up: QR code, key and the confirming code in the settings dialog (settings.js renderTotpSetup) -->
-                <div id="totp-setup" class="settings-form totp-box" hidden></div>
-            </div>
-            <!-- Everything that is a sign-in (accounts.js): one list of the relays and the accounts on them (where this
-                 device is signed in, and for admins everyone on this relay), "Add" for any link, an address or a new
-                 person, the shared list switch, one's own account. Devices, key and second factor stay in the block above. -->
-            <div id="settings-accounts" class="settings-block">
-                <h3 data-i18n="accounts.title" data-i18n-tip="settings.blockTip.accounts.title"></h3>
-                <ul class="device-list" id="accounts-list"></ul>
-                <!-- One button; the ways to add an account come on the page behind it -->
-                <div class="actions left" id="accounts-add-row">
-                    <button type="button" class="btn" id="accounts-join" data-i18n="accounts.join"></button>
-                </div>
-                <!-- "Add account": for an admin first a new person on this relay (its name); for everyone a link, an
-                     address or a scanned code to redeem -->
-                <div id="accounts-new-form" class="settings-form" hidden>
-                    <div id="accounts-new-person">
-                        <h4 data-i18n="accounts.newPerson"></h4>
-                        <label><span data-i18n="accounts.name"></span><input id="accounts-new-name" maxlength="60" autocomplete="off" data-i18n-placeholder="accounts.newNamePlaceholder"></label>
-                        <label class="check"><input type="checkbox" id="accounts-new-admin"> <span data-i18n="accounts.adminRight"></span></label>
-                        <label class="check"><input type="checkbox" id="accounts-new-customer"> <span data-i18n="accounts.customerRight"></span></label>
-                        <!-- The relay's machines the account runs on (setups.js machinePicker), filled when the form opens -->
-                        <div id="accounts-new-machines"></div>
-                        <div class="actions left">
-                            <button type="button" class="btn" id="accounts-create" data-i18n="accounts.createButton"></button>
-                            <button type="button" class="btn" id="accounts-new-cancel" data-i18n="common.cancel"></button>
+                <!-- Usage per month (usage.js): tokens and cost per bot as the engines report them, added up over the machines
+                     awake; per bot a breakdown, below the costliest turns -->
+                <div id="settings-usage" class="settings-block info-block" hidden>
+                    <h3 data-i18n="usage.title" data-i18n-tip="settings.blockTip.usage.title"></h3>
+                    <div class="info-card">
+                        <p class="hint explain" data-i18n="usage.hint"></p>
+                        <label class="usage-month"><span data-i18n="usage.month"></span> <select id="usage-month"></select></label>
+                        <ul class="device-list" id="settings-usage-list"></ul>
+                        <div id="settings-usage-top" class="usage-top-box" hidden></div>
+                        <!-- The weekly token report (usage.js weekReport): a routine of a bot the user picks, Mondays 8:00 in an
+                             empty session with a small model, run only when its built-in check finds something (usage-report.ts) -->
+                        <div id="usage-week" class="usage-week">
+                            <h4 data-i18n="usage.weekTitle"></h4>
+                            <p class="hint explain" data-i18n="usage.weekHint"></p>
+                            <ul class="usage-week-has" id="usage-week-has" hidden></ul>
+                            <div class="usage-week-row">
+                                <label><span data-i18n="usage.weekBot"></span> <select id="usage-week-bot"></select></label>
+                                <button type="button" class="btn small" id="usage-week-setup" data-i18n="usage.weekSetup"></button>
+                            </div>
                         </div>
                     </div>
-                    <h4 data-i18n="accounts.redeemTitle"></h4>
-                    <p class="hint explain" data-i18n="accounts.joinHint"></p>
-                    <label><span data-i18n="accounts.linkField"></span><input id="accounts-link" autocomplete="off" data-i18n-placeholder="accounts.linkPlaceholder"></label>
-                    <div class="actions left">
-                        <button type="button" class="btn" id="accounts-link-go" data-i18n="accounts.redeem"></button>
-                        <button type="button" class="btn" id="accounts-scan" data-i18n="accounts.scan" hidden></button>
+                </div>
+            </div>
+            <!-- Voice: reading aloud, dictation, the talk mode, the language and terms of speech recognition -->
+            <div class="settings-group" id="settings-group-voice">
+                <h2 data-i18n="settings.group.voice" data-i18n-tip="settings.blockTip.voice"></h2>
+                <div id="settings-voice" class="settings-block info-block">
+                    <div class="info-card">
+                        <label><span data-i18n="settings.readAloud" data-i18n-tip="settings.readAloudTip"></span>
+                            <select id="settings-read-aloud">
+                                <option value="auto" data-i18n="settings.readAloudAuto"></option>
+                                <option value="device" data-i18n="settings.readAloudDevice"></option>
+                                <option value="local" data-i18n="settings.readAloudLocal"></option>
+                                <option value="openai" data-i18n="settings.readAloudOpenai"></option>
+                                <option value="gemini" data-i18n="settings.readAloudGemini"></option>
+                                <option value="elevenlabs" data-i18n="settings.readAloudElevenlabs"></option>
+                                <option value="inworld" data-i18n="settings.readAloudInworld"></option>
+                            </select>
+                        </label>
+                        <!-- A row of switches: a short label on the left, on a wide page beside them (chat.css .field-row) -->
+                        <div class="field-row"><span class="field-row-label" data-i18n="settings.row.voice"></span><div class="field-row-body">
+                            <label class="check"><input type="checkbox" id="settings-dictation"> <span data-i18n="settings.dictation"></span></label>
+                            <label class="check"><input type="checkbox" id="settings-auto-read"> <span data-i18n="settings.autoRead"></span></label>
+                        </div></div>
+                        <label><span data-i18n="settings.talkMode" data-i18n-tip="settings.talkModeTip"></span>
+                            <select id="settings-talk-mode">
+                                <option value="app" data-i18n="settings.talkModeApp"></option>
+                                <option value="openai" data-i18n="settings.talkModeOpenai"></option>
+                                <option value="openai-mini" data-i18n="settings.talkModeOpenaiMini"></option>
+                            </select>
+                        </label>
+                        <label><span data-i18n="settings.voiceLanguage" data-i18n-tip="settings.voiceLanguageTip"></span>
+                            <select id="settings-voice-language">
+                                <option value="" data-i18n="settings.voiceLanguageAuto"></option>
+                                <option value="en" data-i18n="settings.languageEn"></option>
+                                <option value="de" data-i18n="settings.languageDe"></option>
+                            </select>
+                        </label>
+                        <label><span data-i18n="settings.speechTerms"></span>
+                            <textarea id="settings-speech-terms" rows="2" spellcheck="false" data-i18n-placeholder="settings.speechTermsPlaceholder"></textarea>
+                        </label>
+                        <p class="hint explain" data-i18n="settings.speechTermsHint"></p>
+                        <!-- Speech recognition itself (Whisper model, graphics card) is set per machine -->
+                        <div class="actions left"><button type="button" class="btn small" id="settings-voice-machines" data-i18n="settings.voiceMachines"></button></div>
                     </div>
                 </div>
-                <div id="invite-box" class="pair-box" hidden></div>
-                <!-- An admin's setup of a person (setups.js), shown in the settings dialog -->
-                <div id="setup-box" class="settings-form setup-box" hidden></div>
-                <!-- Only on a device signed in to several accounts or relays -->
-                <div id="settings-all-accounts-field" hidden>
-                    <label class="check"><input type="checkbox" id="settings-all-accounts"> <span data-i18n="settings.allAccounts"></span></label>
-                </div>
-                <!-- The own account behind "Edit" in its row, in the settings dialog; main has no password here (the relay's setup) -->
-                <div id="accounts-own" hidden>
-                    <label><span data-i18n="accounts.name"></span><input id="accounts-own-name" maxlength="60" autocomplete="off"></label>
-                    <label><span data-i18n="accounts.picture"></span><span id="accounts-own-avatar"></span></label>
-                    <label id="accounts-password-field"><span data-i18n="accounts.newPassword"></span><input type="password" id="accounts-password" autocomplete="new-password" data-i18n-placeholder="accounts.passwordPlaceholder"></label>
-                    <div class="actions left" id="accounts-delete-own-row">
-                        <button type="button" class="btn danger" id="accounts-delete-own" data-i18n="accounts.deleteOwn"></button>
+            </div>
+            <!-- Bots: what holds for all of them, git, missions, the business identity, hosting -->
+            <div class="settings-group" id="settings-group-bots">
+                <h2 data-i18n="settings.group.bots"></h2>
+                <!-- Shared by all machines of the account; needs a machine that is awake -->
+                <div id="settings-bots" class="settings-block info-block">
+                    <h3 data-i18n="settings.botsAll" data-i18n-tip="settings.blockTip.settings.bots"></h3>
+                    <div class="info-card">
+                        <p class="hint" id="settings-bots-asleep" data-i18n="settings.botsAsleep" hidden></p>
+                        <label><span data-i18n="settings.botApproval" data-i18n-tip="settings.botApprovalTip"></span>
+                            <select id="settings-bot-approval">
+                                <option value="risky" data-i18n="approval.policy.risky"></option>
+                                <option value="write" data-i18n="approval.policy.write"></option>
+                                <option value="never" data-i18n="approval.policy.never"></option>
+                                <option value="read" data-i18n="approval.policy.read"></option>
+                            </select>
+                        </label>
+                        <!-- Explain mode: a paragraph in every bot's system prompt, nothing when off (session.ts persona) -->
+                        <div class="field-row"><span class="field-row-label" data-i18n="settings.row.explain"></span><div class="field-row-body">
+                            <label class="check"><input type="checkbox" id="settings-explain"> <span data-i18n="settings.explain"></span></label>
+                            <p class="hint explain" data-i18n="settings.explainHint"></p>
+                        </div></div>
+                        <!-- OpenFolk's recommended rules, a switch each, all on by default (settings.js renderOpenfolkRules, session.ts persona) -->
+                        <div id="settings-openfolk-rules" class="openfolk-rules">
+                            <h4 data-i18n="settings.openfolkRules"></h4>
+                            <p class="hint explain" data-i18n="settings.openfolkRulesHint"></p>
+                            <div class="field-row"><span class="field-row-label" data-i18n="settings.row.rules"></span>
+                                <div class="field-row-body" id="settings-openfolk-rules-list"></div></div>
+                        </div>
+                        <!-- The bot that leads all bots, under the user in the team map (team-map.js); missions have their own lead -->
+                        <label><span data-i18n="settings.lead"></span>
+                            <select id="settings-lead"></select>
+                        </label>
+                        <p class="hint explain" data-i18n="settings.leadHint"></p>
+                        <!-- Its chat, and its setup turn of the first start once more (chief_setup), for admins -->
+                        <div class="actions left" id="settings-lead-actions" hidden>
+                            <button type="button" class="btn small" id="settings-lead-chat" data-i18n="hosting.agentChat"></button>
+                            <button type="button" class="btn small" id="settings-lead-setup" data-i18n="settings.leadSetup"></button>
+                        </div>
+                        <div class="field-row"><span class="field-row-label" data-i18n="settings.row.tasks"></span><div class="field-row-body">
+                            <label class="check"><input type="checkbox" id="settings-tasks-auto-tick"> <span data-i18n="settings.tasksAutoTick" data-i18n-tip="settings.tasksAutoTickTip"></span></label>
+                        </div></div>
+                        <!-- Rarely changed (wish of the user, 2026-12-17): folded, the search opens it -->
+                        <details class="settings-more">
+                            <summary data-i18n="settings.more"></summary>
+                            <div class="settings-more-body">
+                            <!-- A job for a busy bot waits in its main chat instead of a new conversation (SharedSettings.jobQueue) -->
+                            <div class="field-row"><span class="field-row-label" data-i18n="settings.row.jobs"></span><div class="field-row-body">
+                                <label class="check"><input type="checkbox" id="settings-job-queue"> <span data-i18n="settings.jobQueue"></span></label>
+                                <p class="hint explain" data-i18n="settings.jobQueueHint"></p>
+                            </div></div>
+                            <!-- From how many tokens a Claude chat offers to compact after a pause (SharedSettings.pauseHintTokens) -->
+                            <label><span data-i18n="settings.pauseHint" data-i18n-tip="settings.pauseHintTip"></span>
+                                <select id="settings-pause-hint"></select></label>
+                            </div>
+                        </details>
                     </div>
-                    <p class="hint" id="accounts-delete-own-hint" data-i18n="accounts.deleteOwnHint"></p>
                 </div>
-                <p class="error" id="accounts-error" hidden></p>
+                <!-- Git for all machines (wish of the user, 2026-12-17: one place): keeping the bots' repos current, the webhook,
+                     and the sign-in for pushes, which comes from the vault (vault.ts vaultEnv) -->
+                <div id="settings-git" class="settings-block info-block">
+                    <h3 data-i18n="settings.gitTitle" data-i18n-tip="settings.blockTip.git"></h3>
+                    <div class="info-card">
+                        <div class="field-row"><span class="field-row-label" data-i18n="settings.row.git"></span><div class="field-row-body">
+                            <label class="check"><input type="checkbox" id="settings-git-pull"> <span data-i18n="settings.gitAutoPull" data-i18n-tip="settings.gitAutoPullTip"></span></label>
+                            <!-- the account's webhook for pushes: its address to copy, made and removed here (settings.js renderGitHook) -->
+                            <div id="settings-git-hook" class="git-hook"></div>
+                        </div></div>
+                        <p class="hint explain" data-i18n="settings.gitVaultHint"></p>
+                    </div>
+                </div>
+                <!-- Mission Control as a fixed entry after the AI services (wish of the user, 2026-12-06; until then a tab of its own): opens its page,
+                     with the running missions and the decisions waiting (missions.js renderMissionsBadge) -->
+                <div id="settings-missions" class="settings-block info-block">
+                    <h3 data-i18n="tabs.missions" data-i18n-tip="missions.titleTip"></h3>
+                    <div class="info-card">
+                        <button type="button" class="settings-entry" id="settings-missions-open">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1" fill="currentColor"/></svg>
+                            <span class="settings-entry-text"><strong data-i18n="missions.open"></strong><span id="settings-missions-sum"></span></span>
+                            <b class="tab-badge" id="settings-missions-badge" hidden></b>
+                            <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+                        </button>
+                    </div>
+                </div>
+                <!-- The business identity missions start with when they register somewhere (settings.js renderRegistration) -->
+                <div id="settings-registration" class="settings-block info-block">
+                    <h3 data-i18n="settings.registration" data-i18n-tip="settings.blockTip.settings.registration"></h3>
+                    <div class="info-card">
+                        <p class="hint explain" data-i18n="settings.registrationHint"></p>
+                        <!-- One entry with what is filled in; the fields in the settings dialog (wish of the user, 2026-12-10) -->
+                        <button type="button" class="settings-entry" id="settings-registration-open">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2.2"/><path d="M5.5 16.5c.7-1.6 2-2.4 3.5-2.4s2.8.8 3.5 2.4M14.5 10h4M14.5 13.5h3"/></svg>
+                            <span class="settings-entry-text"><strong data-i18n="settings.registrationOpen"></strong><span id="settings-registration-sum"></span></span>
+                            <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+                        </button>
+                        <div class="settings-form" id="settings-registration-page" hidden>
+                            <div class="two-columns" id="settings-registration-fields"></div>
+                        </div>
+                    </div>
+                </div>
+                <!-- Hosting targets (hosting.js): where bots may put things online, with the gate's limits; admins only -->
+                <div id="settings-hosting" class="settings-block info-block" hidden>
+                    <h3 data-i18n="hosting.title" data-i18n-tip="settings.blockTip.hosting.title"></h3>
+                    <div class="info-card">
+                        <p class="hint explain" data-i18n="hosting.hint"></p>
+                        <!-- The cloud agent: the bot with the hosting skills (Bot.cloudAgent); an existing bot or a new one -->
+                        <label><span data-i18n="hosting.agent"></span>
+                            <select id="hosting-agent"></select>
+                        </label>
+                        <p class="hint" id="hosting-agent-hint"></p>
+                        <div class="actions left" id="hosting-agent-actions">
+                            <button type="button" class="btn small" id="hosting-agent-chat" data-i18n="hosting.agentChat"></button>
+                            <button type="button" class="btn small" id="hosting-agent-skills" data-i18n="hosting.agentSkills"></button>
+                        </div>
+                        <ul class="device-list" id="settings-hosting-list"></ul>
+                        <div class="actions left">
+                            <button type="button" class="btn" id="settings-hosting-add" data-i18n="hosting.add"></button>
+                        </div>
+                        <div class="settings-form" id="settings-hosting-form" hidden>
+                            <label><span data-i18n="hosting.providerLabel"></span>
+                                <select id="hosting-provider">
+                                    <option value="hetzner" data-i18n="hosting.provider.hetzner"></option>
+                                    <option value="coolify" data-i18n="hosting.provider.coolify"></option>
+                                    <option value="github" data-i18n="hosting.provider.github"></option>
+                                    <option value="forgejo" data-i18n="hosting.provider.forgejo"></option>
+                                    <option value="hetzner-dns" data-i18n="hosting.provider.hetzner-dns"></option>
+                                    <option value="cloudflare" data-i18n="hosting.provider.cloudflare"></option>
+                                    <option value="allinkl" data-i18n="hosting.provider.allinkl"></option>
+                                    <option value="other" data-i18n="hosting.provider.other"></option>
+                                </select>
+                            </label>
+                            <label><span data-i18n="hosting.label"></span><input type="text" id="hosting-label" maxlength="60" autocomplete="off"></label>
+                            <label id="hosting-api-row"><span data-i18n="hosting.api"></span><input type="url" id="hosting-api" maxlength="500" autocomplete="off" spellcheck="false" placeholder="https://"></label>
+                            <label><span data-i18n="hosting.token"></span><input type="password" id="hosting-token" autocomplete="off" spellcheck="false"></label>
+                            <p class="hint explain" data-i18n="hosting.tokenHint"></p>
+                            <label><span data-i18n="hosting.domain"></span><input type="text" id="hosting-domain" maxlength="253" autocomplete="off" spellcheck="false" data-i18n-placeholder="hosting.domainPlaceholder"></label>
+                            <label><span data-i18n="hosting.bots"></span>
+                                <select id="hosting-bots">
+                                    <option value="all" data-i18n="vault.botsAll"></option>
+                                    <option value="some" data-i18n="vault.botsSome"></option>
+                                </select>
+                            </label>
+                            <fieldset class="choice" id="hosting-bot-list" hidden><legend data-i18n="vault.botsPick"></legend></fieldset>
+                            <label><span data-i18n="hosting.paid"></span>
+                                <select id="hosting-paid">
+                                    <option value="never" data-i18n="hosting.paidNever"></option>
+                                    <option value="ask" data-i18n="hosting.paidAsk"></option>
+                                    <option value="allow" data-i18n="hosting.paidAllow"></option>
+                                </select>
+                            </label>
+                            <label><span data-i18n="hosting.budget"></span><input type="number" id="hosting-budget" min="0" step="0.01" inputmode="decimal"></label>
+                            <label class="check"><input type="checkbox" id="hosting-delete-approval"> <span data-i18n="hosting.deleteApproval"></span></label>
+                            <p class="hint" id="hosting-check-line"></p>
+                            <div class="hosting-orders" id="hosting-orders"></div>
+                            <p class="error" id="hosting-error" hidden></p>
+                            <div class="actions left">
+                                <button type="button" class="btn" id="hosting-check" data-i18n="hosting.check" hidden></button>
+                                <button type="button" class="btn danger" id="hosting-remove" data-i18n="common.delete" hidden></button>
+                            </div>
+                            <div class="actions left">
+                                <button type="button" class="btn autosave-cancel" id="hosting-cancel" data-i18n="common.cancel"></button>
+                                <button type="button" class="primary autosave-submit" id="hosting-save" data-i18n="editor.create"></button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
             </div>
-            <!-- Versions as far as the app learns them: its own, the desktop app's and what each connected backend reports -->
-            <div id="settings-about" class="settings-block">
-                <h3 data-i18n="about.title" data-i18n-tip="settings.blockTip.about.title"></h3>
-                <dl class="about-list" id="about-list"></dl>
-                <!-- The desktop app's own update: its state, "Check for updates", the restart and the automatic checks -->
-                <div class="about-update" id="about-update" hidden></div>
-                <!-- What is new in this version: shown in the settings dialog (openReleaseNotes) -->
-                <div class="release-notes" id="release-notes" hidden></div>
+            <!-- Access: the vault, devices with key and second factor, the accounts -->
+            <div class="settings-group" id="settings-group-access">
+                <h2 data-i18n="settings.group.access"></h2>
+                <!-- The vault right after the AI services (wish of the user, 2026-12-11): the logins of the account, then each bot folder's .env -->
+                <div id="settings-vault" class="settings-block info-block" hidden>
+                    <h3 data-i18n="vault.title" data-i18n-tip="settings.blockTip.vault.title"></h3>
+                    <div class="info-card">
+                        <p class="hint" id="settings-vault-asleep" data-i18n="settings.botsAsleep" hidden></p>
+                        <ul class="device-list" id="settings-vault-list"></ul>
+                        <div class="actions left">
+                            <button type="button" class="btn" id="settings-vault-add" data-i18n="vault.add"></button>
+                        </div>
+                        <div class="settings-form" id="settings-vault-form" hidden>
+                            <label><span data-i18n="vault.entryTitle"></span><input type="text" id="settings-vault-title" autocomplete="off" maxlength="80" data-i18n-placeholder="vault.entryTitlePlaceholder"></label>
+                            <label><span data-i18n="vault.url"></span><input type="url" id="settings-vault-url" autocomplete="off" spellcheck="false" maxlength="500" placeholder="https://"></label>
+                            <!-- The fields: label, value and the variable the bots see it as; a secret is a password field -->
+                            <div class="vault-fields" id="settings-vault-fields"></div>
+                            <div class="actions left">
+                                <button type="button" class="btn small" id="settings-vault-field-add" data-i18n="vault.fieldAdd"></button>
+                            </div>
+                            <p class="hint" data-i18n="pm.formHint"></p>
+                            <label><span data-i18n="vault.note"></span><input type="text" id="settings-vault-note" autocomplete="off" maxlength="200"></label>
+                            <label><span data-i18n="vault.bots"></span>
+                                <select id="settings-vault-bots">
+                                    <option value="all" data-i18n="vault.botsAll"></option>
+                                    <option value="some" data-i18n="vault.botsSome"></option>
+                                </select>
+                            </label>
+                            <fieldset class="choice" id="settings-vault-bot-list" hidden><legend data-i18n="vault.botsPick"></legend></fieldset>
+                            <!-- Missions whose whole team may use the entry; the same choice as in a mission's settings -->
+                            <fieldset class="choice" id="settings-vault-mission-list" hidden><legend data-i18n="vault.missionsPick"></legend></fieldset>
+                            <p class="error" id="settings-vault-error" hidden></p>
+                            <div class="actions left">
+                                <button type="button" class="btn autosave-cancel" id="settings-vault-cancel" data-i18n="common.cancel"></button>
+                                <button type="button" class="primary autosave-submit" id="settings-vault-save" data-i18n="editor.create"></button>
+                            </div>
+                        </div>
+                        <!-- The vault of each bot folder: its .env, read and written on the folder's machine (vault.js) -->
+                        <h4 data-i18n="vaultFolder.title"></h4>
+                        <ul class="device-list" id="settings-vault-folders"></ul>
+                        <!-- Password managers behind the vault (password-managers.js): a field may hold a reference in place of a
+                             value, each machine fetches it with its own access -->
+                        <h4 data-i18n="pm.title" data-i18n-tip="pm.titleTip"></h4>
+                        <ul class="device-list" id="settings-pm-list"></ul>
+                        <div class="settings-form" id="settings-pm-page" hidden>
+                            <label id="settings-pm-machine-row"><span data-i18n="pm.machine"></span><select id="settings-pm-machine"></select></label>
+                            <p class="hint pm-status" id="settings-pm-status"></p>
+                            <ol class="pm-steps" id="settings-pm-steps"></ol>
+                            <label id="settings-pm-database-row" hidden><span data-i18n="pm.database"></span><input type="text" id="settings-pm-database" autocomplete="off" spellcheck="false" maxlength="500"></label>
+                            <label id="settings-pm-keyfile-row" hidden><span data-i18n="pm.keyFile"></span><input type="text" id="settings-pm-keyfile" autocomplete="off" spellcheck="false" maxlength="500"></label>
+                            <label><span id="settings-pm-secret-label"></span><input type="password" id="settings-pm-secret" autocomplete="off" maxlength="4000"></label>
+                            <p class="hint" id="settings-pm-ref"></p>
+                            <div class="actions left">
+                                <button type="button" class="btn" id="settings-pm-check" data-i18n="pm.check"></button>
+                                <button type="button" class="btn" id="settings-pm-remove" data-i18n="pm.remove" hidden></button>
+                                <button type="button" class="btn" id="settings-pm-lead" hidden></button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <!-- Paired devices, the end-to-end key and the second factor -->
+                <div id="settings-devices" class="settings-block info-block">
+                    <h3 data-i18n="devices.title" data-i18n-tip="devices.titleTip"></h3>
+                    <div class="info-card">
+                        <p class="hint ios-hint" data-i18n="ios.devicesHint" hidden></p>
+                        <ul class="device-list" id="device-list"></ul>
+                        <!-- One more device: show this account's pairing code, or scan the code on the new device's sign-in -->
+                        <h4 data-i18n="accounts.pairTitle"></h4>
+                        <!-- The three ways; the logo's menu opens this part in the settings dialog ("Sign in another device") -->
+                        <div id="devices-pair">
+                            <p class="hint" id="devices-pair-hint"></p>
+                            <div class="actions left">
+                                <button type="button" class="btn" id="pair-create" data-i18n="accounts.pairShow"></button>
+                                <button type="button" class="btn" id="devices-scan" data-i18n="qr.scanApprove" hidden></button>
+                                <button type="button" class="btn" id="pair-send" data-i18n="pair.send"></button>
+                            </div>
+                        </div>
+                        <div id="pair-box" class="pair-box" hidden></div>
+                        <!-- A backend that runs the relay itself: book a relay (relay-order.js), or go back from a claimed one -->
+                        <div id="relay-order-box" hidden>
+                            <h4 data-i18n="relayOrder.title"></h4>
+                        </div>
+                        <div id="relay-leave-box" hidden>
+                            <h4 data-i18n="relayLeave.title"></h4>
+                        </div>
+                        <!-- A backend that runs the relay itself: claim a relay on a server and move there -->
+                        <div id="relay-claim-box" hidden>
+                            <h4 data-i18n="relayClaim.title"></h4>
+                            <!-- The form (address and setup code) opens in the settings dialog (wish of the user, 2026-12-10; settings.js renderRelayClaim) -->
+                            <div class="actions left">
+                                <button type="button" class="btn" id="relay-claim-open" data-i18n="relayClaim.open"></button>
+                            </div>
+                            <div class="settings-form" id="relay-claim-form" hidden></div>
+                        </div>
+                        <h4 data-i18n="e2e.title" data-i18n-tip="e2e.titleTip"></h4>
+                        <p id="e2e-status"></p>
+                        <div class="actions left">
+                            <button type="button" class="btn" id="e2e-enter" data-i18n="e2e.enterKey"></button>
+                            <button type="button" class="btn danger" id="e2e-delete" data-i18n="e2e.deleteKey"></button>
+                        </div>
+                        <!-- Second factor of the main account, kept by the relay; hidden for other accounts and older relays -->
+                        <h4 data-i18n="totp.title" data-i18n-tip="totp.titleTip" id="totp-title" hidden></h4>
+                        <div id="totp-box" class="totp-box" hidden></div>
+                        <!-- Setting it up: QR code, key and the confirming code in the settings dialog (settings.js renderTotpSetup) -->
+                        <div id="totp-setup" class="settings-form totp-box" hidden></div>
+                    </div>
+                </div>
+                <!-- Everything that is a sign-in (accounts.js): one list of the relays and the accounts on them (where this
+                     device is signed in, and for admins everyone on this relay), "Add" for any link, an address or a new
+                     person, the shared list switch, one's own account. Devices, key and second factor stay in the block above. -->
+                <div id="settings-accounts" class="settings-block info-block">
+                    <h3 data-i18n="accounts.title" data-i18n-tip="settings.blockTip.accounts.title"></h3>
+                    <div class="info-card">
+                        <ul class="device-list" id="accounts-list"></ul>
+                        <!-- One button; the ways to add an account come on the page behind it -->
+                        <div class="actions left" id="accounts-add-row">
+                            <button type="button" class="btn" id="accounts-join" data-i18n="accounts.join"></button>
+                        </div>
+                        <!-- "Add account": for an admin first a new person on this relay (its name); for everyone a link, an
+                             address or a scanned code to redeem -->
+                        <div id="accounts-new-form" class="settings-form" hidden>
+                            <div id="accounts-new-person">
+                                <h4 data-i18n="accounts.newPerson"></h4>
+                                <label><span data-i18n="accounts.name"></span><input id="accounts-new-name" maxlength="60" autocomplete="off" data-i18n-placeholder="accounts.newNamePlaceholder"></label>
+                                <label class="check"><input type="checkbox" id="accounts-new-admin"> <span data-i18n="accounts.adminRight"></span></label>
+                                <label class="check"><input type="checkbox" id="accounts-new-customer"> <span data-i18n="accounts.customerRight"></span></label>
+                                <!-- The relay's machines the account runs on (setups.js machinePicker), filled when the form opens -->
+                                <div id="accounts-new-machines"></div>
+                                <div class="actions left">
+                                    <button type="button" class="btn" id="accounts-create" data-i18n="accounts.createButton"></button>
+                                    <button type="button" class="btn" id="accounts-new-cancel" data-i18n="common.cancel"></button>
+                                </div>
+                            </div>
+                            <h4 data-i18n="accounts.redeemTitle"></h4>
+                            <p class="hint explain" data-i18n="accounts.joinHint"></p>
+                            <label><span data-i18n="accounts.linkField"></span><input id="accounts-link" autocomplete="off" data-i18n-placeholder="accounts.linkPlaceholder"></label>
+                            <div class="actions left">
+                                <button type="button" class="btn" id="accounts-link-go" data-i18n="accounts.redeem"></button>
+                                <button type="button" class="btn" id="accounts-scan" data-i18n="accounts.scan" hidden></button>
+                            </div>
+                        </div>
+                        <div id="invite-box" class="pair-box" hidden></div>
+                        <!-- An admin's setup of a person (setups.js), shown in the settings dialog -->
+                        <div id="setup-box" class="settings-form setup-box" hidden></div>
+                        <!-- Only on a device signed in to several accounts or relays -->
+                        <div id="settings-all-accounts-field" class="field-row" hidden><span class="field-row-label" data-i18n="settings.row.chatList"></span><div class="field-row-body">
+                            <label class="check"><input type="checkbox" id="settings-all-accounts"> <span data-i18n="settings.allAccounts"></span></label>
+                        </div></div>
+                        <!-- The own account behind "Edit" in its row, in the settings dialog; main has no password here (the relay's setup) -->
+                        <div id="accounts-own" hidden>
+                            <label><span data-i18n="accounts.name"></span><input id="accounts-own-name" maxlength="60" autocomplete="off"></label>
+                            <label><span data-i18n="accounts.picture"></span><span id="accounts-own-avatar"></span></label>
+                            <label id="accounts-password-field"><span data-i18n="accounts.newPassword"></span><input type="password" id="accounts-password" autocomplete="new-password" data-i18n-placeholder="accounts.passwordPlaceholder"></label>
+                            <div class="actions left" id="accounts-delete-own-row">
+                                <button type="button" class="btn danger" id="accounts-delete-own" data-i18n="accounts.deleteOwn"></button>
+                            </div>
+                            <p class="hint" id="accounts-delete-own-hint" data-i18n="accounts.deleteOwnHint"></p>
+                        </div>
+                        <p class="error" id="accounts-error" hidden></p>
+                    </div>
+                </div>
             </div>
-            <!-- Privacy, desktop app only: whether its first update check of the day counts it as active (settings.js renderPrivacy) -->
-            <div id="settings-privacy" class="settings-block" hidden>
-                <h3 data-i18n="privacy.title" data-i18n-tip="settings.blockTip.privacy.title"></h3>
-                <label class="check"><input type="checkbox" id="privacy-count"> <span data-i18n="privacy.count"></span></label>
-                <p class="hint explain" data-i18n="privacy.countHint"></p>
+            <!-- The machines of the account, each with its settings in the dialog -->
+            <div class="settings-group" id="settings-group-machines">
+                <h2 data-i18n="settings.machines" data-i18n-tip="settings.machinesTip"></h2>
+                <div class="info-card">
+                    <ul class="settings-machines" id="settings-machines"></ul>
+                    <!-- "Settings of this machine" of one machine, shown in the settings dialog (settings.js openMachineForm) -->
+                    <div class="settings-form" id="settings-machine-form" hidden></div>
+                    <!-- Main account only: an invitation for one more machine (the backend builds the link with the key) -->
+                    <div class="actions left" id="machine-add-row" hidden>
+                        <button type="button" class="btn" id="machine-add" data-i18n="machines.add"></button>
+                    </div>
+                    <div id="machine-join" class="pair-box" hidden></div>
+                </div>
             </div>
-            <!-- Last of all: back to the choice of accounts on this device; the keys stay (accounts.js signOut) -->
-            <div class="settings-block settings-sign-out" id="settings-sign-out" hidden>
-                <p class="hint" id="settings-signed-in"></p>
-                <button type="button" class="btn danger" id="accounts-sign-out" data-i18n="accounts.signOut"></button>
+            <!-- This app on this device: look, keys, notifications, privacy -->
+            <div class="settings-group" id="settings-group-app">
+                <h2 data-i18n="settings.group.app"></h2>
+                <!-- Appearance: colors, language, the plan bars of this device -->
+                <div id="settings-appearance" class="settings-block info-block">
+                    <h3 data-i18n="settings.appearance" data-i18n-tip="settings.blockTip.settings.appearance"></h3>
+                    <div class="info-card">
+                        <label><span data-i18n="settings.colorScheme"></span>
+                            <select id="settings-theme">
+                                <option value="auto" data-i18n="theme.auto"></option>
+                                <option value="light" data-i18n="theme.light"></option>
+                                <option value="dark" data-i18n="theme.dark"></option>
+                            </select>
+                        </label>
+                        <div class="swatch-field" role="radiogroup" aria-labelledby="settings-bubble-label" id="settings-bubble">
+                            <span id="settings-bubble-label" data-i18n="settings.bubbleColor"></span>
+                            <span class="swatches">
+                                <button type="button" class="swatch" role="radio" aria-checked="false" data-bubble="green" data-i18n-aria-label="bubble.green" data-i18n-title="bubble.green"></button>
+                                <button type="button" class="swatch" role="radio" aria-checked="false" data-bubble="logo" data-i18n-aria-label="bubble.logo" data-i18n-title="bubble.logo"></button>
+                                <button type="button" class="swatch" role="radio" aria-checked="false" data-bubble="orangedark" data-i18n-aria-label="bubble.orangedark" data-i18n-title="bubble.orangedark"></button>
+                                <button type="button" class="swatch" role="radio" aria-checked="false" data-bubble="peach" data-i18n-aria-label="bubble.peach" data-i18n-title="bubble.peach"></button>
+                                <button type="button" class="swatch" role="radio" aria-checked="false" data-bubble="blue" data-i18n-aria-label="bubble.blue" data-i18n-title="bubble.blue"></button>
+                                <button type="button" class="swatch" role="radio" aria-checked="false" data-bubble="lilac" data-i18n-aria-label="bubble.lilac" data-i18n-title="bubble.lilac"></button>
+                                <button type="button" class="swatch" role="radio" aria-checked="false" data-bubble="teal" data-i18n-aria-label="bubble.teal" data-i18n-title="bubble.teal"></button>
+                                <button type="button" class="swatch" role="radio" aria-checked="false" data-bubble="gray" data-i18n-aria-label="bubble.gray" data-i18n-title="bubble.gray"></button>
+                            </span>
+                        </div>
+                        <!-- A line in each bot's color on its answers and cards (bot-accent.js), per device -->
+                        <div class="field-row"><span class="field-row-label" data-i18n="settings.row.botAccent"></span><div class="field-row-body">
+                            <label class="check"><input type="checkbox" id="settings-bot-accent"> <span data-i18n="settings.botAccent" data-i18n-tip="settings.botAccentTip"></span></label>
+                        </div></div>
+                        <label><span data-i18n="settings.language"></span>
+                            <select id="settings-language">
+                                <option value="" data-i18n="settings.languageAuto"></option>
+                                <option value="en" data-i18n="settings.languageEn"></option>
+                                <option value="de" data-i18n="settings.languageDe"></option>
+                            </select>
+                        </label>
+                        <!-- The limits of the plans as bars in the sidebar's head, per device (list.js renderPlanMeterChoice) -->
+                        <fieldset class="choice" id="settings-plan-meter-field">
+                            <legend data-i18n="settings.planMeter" data-i18n-tip="settings.planMeterTip"></legend>
+                            <p class="hint" id="settings-plan-meter-none" data-i18n="settings.planMeterNone"></p>
+                            <div id="settings-plan-meter"></div>
+                        </fieldset>
+                    </div>
+                </div>
+                <!-- The keys of the commands, on this device (shortcuts.js): one entry like Mission Control (wish of the user,
+                     2026-12-10); a tap opens the list in the settings dialog, where a tap on a key records a new combination -->
+                <div id="settings-keys" class="settings-block info-block">
+                    <h3 data-i18n="keys.title" data-i18n-tip="settings.blockTip.keys.title"></h3>
+                    <div class="info-card">
+                        <p class="hint explain" data-i18n="keys.hint"></p>
+                        <button type="button" class="settings-entry" id="settings-keys-open">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg>
+                            <span class="settings-entry-text"><strong data-i18n="keys.open"></strong><span id="settings-keys-sum"></span></span>
+                            <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+                        </button>
+                        <div class="settings-form" id="settings-keys-page" hidden>
+                            <p class="hint" id="settings-keys-note" hidden></p>
+                            <div class="key-list" id="settings-keys-list"></div>
+                            <div class="actions left">
+                                <button type="button" class="btn" id="settings-keys-reset" data-i18n="keys.reset"></button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <!-- Notifications: priority per kind, applies to all devices; muting a chat is on the bot's page and in its menu -->
+                <div id="settings-push" class="settings-block info-block">
+                    <h3 data-i18n="push.title" data-i18n-tip="settings.blockTip.push.title"></h3>
+                    <div class="info-card">
+                        <p id="push-status"></p>
+                        <p class="hint ios-hint" data-i18n="ios.pushHint" hidden></p>
+                        <div class="actions left">
+                            <button type="button" class="btn" id="push-enable" data-i18n="push.enable" hidden></button>
+                        </div>
+                        <!-- This device only (a phone): skip the quiet while a desktop is in use -->
+                        <div id="push-always-row" class="field-row" hidden><span class="field-row-label" data-i18n="settings.row.thisDevice"></span><div class="field-row-body">
+                            <label class="check"><input type="checkbox" id="push-always"> <span data-i18n="push.always"></span></label>
+                            <p class="hint explain" data-i18n="push.alwaysHint"></p>
+                        </div></div>
+                        <h4 data-i18n="push.whenTitle" data-i18n-tip="push.whenTitleTip"></h4>
+                        <div class="push-kinds" id="push-kinds"></div>
+                            <label><span data-i18n="settings.pushPreview" data-i18n-tip="settings.pushPreviewTip"></span>
+                                <select id="settings-push-preview">
+                                    <option value="title" data-i18n="settings.pushPreviewTitle"></option>
+                                    <option value="full" data-i18n="settings.pushPreviewFull"></option>
+                                    <option value="none" data-i18n="settings.pushPreviewNone"></option>
+                                </select>
+                            </label>
+                    </div>
+                </div>
+                <!-- Privacy, desktop app only: whether its first update check of the day counts it as active (settings.js renderPrivacy) -->
+                <div id="settings-privacy" class="settings-block info-block" hidden>
+                    <h3 data-i18n="privacy.title" data-i18n-tip="settings.blockTip.privacy.title"></h3>
+                    <div class="info-card">
+                        <div class="field-row"><span class="field-row-label" data-i18n="settings.row.statistics"></span><div class="field-row-body">
+                            <label class="check"><input type="checkbox" id="privacy-count"> <span data-i18n="privacy.count"></span></label>
+                            <p class="hint explain" data-i18n="privacy.countHint"></p>
+                        </div></div>
+                    </div>
+                </div>
+            </div>
+            <!-- Versions and updates, then the sign-out -->
+            <div class="settings-group" id="settings-group-about">
+                <!-- Versions as far as the app learns them: its own, the desktop app's and what each connected backend reports -->
+                <div id="settings-about" class="settings-block info-block">
+                    <h2 data-i18n="about.title" data-i18n-tip="settings.blockTip.about.title"></h2>
+                    <div class="info-card">
+                        <dl class="about-list" id="about-list"></dl>
+                        <!-- The desktop app's own update: its state, "Check for updates", the restart and the automatic checks -->
+                        <div class="about-update" id="about-update" hidden></div>
+                        <!-- What is new in this version: shown in the settings dialog (openReleaseNotes) -->
+                        <div class="release-notes" id="release-notes" hidden></div>
+                    </div>
+                </div>
+                <!-- Last of all: back to the choice of accounts on this device; the keys stay (accounts.js signOut) -->
+                <div class="settings-block settings-sign-out" id="settings-sign-out" hidden>
+                    <p class="hint" id="settings-signed-in"></p>
+                    <button type="button" class="btn danger" id="accounts-sign-out" data-i18n="accounts.signOut"></button>
+                </div>
             </div>
         </section>
     </div>
@@ -1319,7 +1516,6 @@
         <!-- Editing saves by itself: closing is all that is left of the buttons (shown with .autosave) -->
         <button type="button" class="round editor-close" data-close data-i18n-aria-label="common.close" data-i18n-title="common.close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
         <p class="hint on-new" id="editor-new-hint" data-i18n="editor.newHint"></p>
-        <button type="button" class="btn small on-new" id="editor-from-package" data-i18n="package.fromPackage" data-i18n-title="package.fromPackageTitle"></button>
         <div class="avatar-picker">
             <div class="avatar large" id="editor-avatar"></div>
             <!-- Three ways to a picture (wish of the user, 2026-12-10): upload, one of the logo's agents, the image model -->
@@ -1356,6 +1552,9 @@
         <!-- A folder that is a repository already: its address comes from the folder and is changed there (editors.js syncRepoLock) -->
         <p class="hint about" id="editor-repo-hint" hidden></p>
         <p class="hint on-move on-new" id="editor-folder-hint"></p>
+        <!-- Reads and writes only inside its folder (Bot.ownFolderOnly, folder-only.ts) -->
+        <label class="check" id="editor-own-folder-field"><input type="checkbox" id="editor-own-folder"> <span data-i18n="editor.ownFolderOnly"></span></label>
+        <p class="hint about" id="editor-own-folder-hint" data-i18n="editor.ownFolderOnlyHint"></p>
         <!-- The website the bot's browser shows when empty; empty = found by itself (bot-website.ts) -->
         <label id="editor-website-field"><span data-i18n="editor.website"></span>
             <input id="editor-website" maxlength="2000" data-i18n-placeholder="editor.websitePlaceholder" spellcheck="false" autocapitalize="off">
@@ -1369,6 +1568,11 @@
             </select>
         </label>
         <p class="hint about explain" id="editor-browser-tools-hint" data-i18n="editor.browserToolsHint"></p>
+        <!-- Browser tools chosen, but the machine has no browser automation set up (#115) -->
+        <p class="hint warn" id="editor-browser-tools-missing" hidden></p>
+        <!-- Every skill Claude Code finds instead of the bot's own only (Bot.allSkills): their list weighs on every turn -->
+        <label class="check" id="editor-all-skills-field"><input type="checkbox" id="editor-all-skills"> <span data-i18n="editor.allSkills"></span></label>
+        <p class="hint about explain" id="editor-all-skills-hint" data-i18n="editor.allSkillsHint"></p>
         <!-- The user's own Chrome on the bot's machine (Bot.userChrome, local/src/user-chrome.ts), and the websites it may
              open there without a card; the list only while the switch is on -->
         <label class="check" id="editor-user-chrome-field"><input type="checkbox" id="editor-user-chrome"> <span data-i18n="editor.userChrome"></span></label>
@@ -1429,7 +1633,9 @@
         </div>
         <p class="hint about" id="editor-voice-hint" hidden></p>
         <label><span data-i18n="editor.category"></span><select id="editor-category"></select></label>
-        <label><span data-i18n="editor.tone"></span><textarea id="editor-tone" rows="4" data-i18n-placeholder="editor.tonePlaceholder"></textarea></label>
+        <label><span data-i18n="editor.tone"></span><textarea id="editor-tone" rows="4" data-i18n-placeholder="editor.tonePlaceholder" aria-describedby="editor-tone-hint"></textarea></label>
+        <!-- What the field is for, apart from the folder's rules and the knowledge (wish of the user, 2026-12-14) -->
+        <p class="hint about" id="editor-tone-hint" data-i18n="editor.toneHint"></p>
         <label><span data-i18n="editor.canMessage"></span>
             <select id="editor-can-message">
                 <option value="all" data-i18n="editor.canMessageAll"></option>
@@ -1528,8 +1734,11 @@
         <div class="avatar-picker">
             <div class="avatar large" id="group-avatar"></div>
             <label class="btn"><span data-i18n="editor.chooseImage"></span><input type="file" id="group-image" accept="image/*" hidden></label>
+            <!-- a symbolic picture from the name and the participants' fields of work (group-members.js) -->
+            <button type="button" class="btn" id="group-avatar-ai" data-i18n="editor.aiAvatar" data-i18n-title="group.aiAvatarTitle"></button>
+            <p class="hint avatar-ai-hint" id="group-avatar-hint" hidden><span data-i18n="editor.aiAvatarNoKey"></span> <a href="#" id="group-avatar-setup" data-i18n="editor.aiAvatarSetup"></a></p>
         </div>
-        <label><span data-i18n="editor.name"></span><input id="group-name" required maxlength="40" data-i18n-placeholder="group.namePlaceholder"></label>
+        <label><span data-i18n="group.name"></span><input id="group-name" required maxlength="40" data-i18n-placeholder="group.namePlaceholder"></label>
         <label><span data-i18n="editor.category"></span><select id="group-category"></select></label>
         <fieldset class="choice" id="group-members"><legend data-i18n="group.members"></legend></fieldset>
         <div class="menu menu-inline" id="group-actions" hidden></div>
@@ -1634,7 +1843,10 @@
         <button type="button" class="round page-back" data-page-back data-i18n-aria-label="common.back" data-i18n-title="common.back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
         <header class="doc-head">
             <h2 id="doc-title"></h2>
-            <button type="button" class="btn" id="doc-save" data-i18n="doc.save"></button>
+            <!-- the buttons as on the file page and over a picture (2026-12-16): copy the text, share, download -->
+            <button type="button" class="round" id="doc-copy" data-i18n-title="files.copy" data-i18n-aria-label="files.copy"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a1 1 0 0 1 1-1h10"/></svg></button>
+            <button type="button" class="round" id="doc-share" data-i18n-title="files.share" data-i18n-aria-label="files.share" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5"/><path d="M5 12v7a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-7"/></svg></button>
+            <button type="button" class="round" id="doc-save" data-i18n-title="doc.save" data-i18n-aria-label="doc.save"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v12M6 10l6 6 6-6M4 20h16"/></svg></button>
             <button type="button" class="round" data-close data-i18n-aria-label="common.close" data-i18n-title="common.close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
         </header>
         <div class="bubble doc-body"><div class="content" id="doc-content"></div></div>
@@ -1663,6 +1875,20 @@
             <button type="button" class="primary" id="vs-adopt" data-i18n="vscode.continueHere"></button>
         </div>
     </section>
+</div>
+
+<!-- The page of a card of the bot's page: a routine, a skill, a rules file (detail.js); Delete says in its tooltip what it means -->
+<div id="detail-dialog" class="overlay page" hidden>
+    <form class="dialog detail-page">
+        <button type="button" class="round page-back" data-page-back data-i18n-aria-label="common.back" data-i18n-title="common.back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+        <h2 id="detail-title"></h2>
+        <p class="hint" id="detail-sub" hidden></p>
+        <div class="detail-body" id="detail-body"></div>
+        <div class="actions">
+            <button type="button" class="btn danger" id="detail-delete" data-i18n="common.delete" hidden></button>
+            <button type="button" class="btn" data-close data-i18n="common.close"></button>
+        </div>
+    </form>
 </div>
 
 <!-- Create / edit a routine -->
@@ -1698,9 +1924,6 @@
             <small class="hint explain" data-i18n="routine.checkHint"></small></label>
         <!-- Check found nothing (exit 1): a fixed note in the chat, no model, no push (Routine.notifySkipped) -->
         <label class="check" id="routine-notify-field"><input type="checkbox" id="routine-notify"> <span data-i18n="routine.notifySkipped"></span></label>
-        <!-- Each run in an empty session of its own instead of the main chat with its history (Routine.fresh) -->
-        <label class="check"><input type="checkbox" id="routine-fresh" checked> <span data-i18n="routine.fresh"></span>
-            <small class="hint explain" data-i18n="routine.freshHint"></small></label>
         <label class="check"><input type="checkbox" id="routine-enabled" checked> <span data-i18n="routine.enabled"></span></label>
         <label class="check"><input type="checkbox" id="routine-wake"> <span data-i18n="routine.wake" data-i18n-tip="routine.hint"></span></label>
         <!-- Also started when the subscription's limit is reached or reset (local/src/limits.ts) -->
@@ -1722,7 +1945,7 @@
         </div>
         <p class="error" id="routine-error" hidden></p>
         <div class="actions">
-            <button type="button" class="btn danger" id="routine-delete" data-i18n="common.delete" hidden></button>
+            <button type="button" class="btn danger" id="routine-delete" data-i18n="common.delete" data-i18n-title="routine.deleteTip" hidden></button>
             <button type="button" class="btn" data-close data-i18n="common.cancel"></button>
             <button type="submit" class="primary" data-i18n="editor.create"></button>
         </div>

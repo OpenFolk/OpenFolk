@@ -10,7 +10,10 @@ and Linux the app lives in the tray, on the Mac in the Dock and the menu bar; ev
   then only its button or field: Claude with the subscription (the browser opens the sign-in), Claude with an API key
   (checked with Anthropic: `ai-setup.mjs check`), Codex or GitHub Copilot with a device code (the page shows the link
   and the code), Hermes (the page shows the commands to install and set it up in a terminal and checks by
-  itself, `ai-setup.mjs hermes`), or the free models without an account (OpenCode). Cursor and Antigravity sign in in the settings.
+  itself, `ai-setup.mjs hermes`), or the free models without an account (OpenCode, downloaded first). Cursor and Antigravity sign in in the settings.
+  The Claude sign-in does not rely on the browser reporting back alone (a VPN or an extension can swallow the redirect
+  to this computer): `ai-setup.mjs` asks `claude auth status` when the page opens and while the sign-in runs, so a
+  login that is there already, or made in a terminal meanwhile, completes the step.
   Signing in needs no backend; the main process keeps the choice (`engineChoice`, the key in memory only) and, once the
   backend runs and wrote its own machine settings (`backend.pid`), switches it on with `../local/tools/ai-setup.mjs`
   (`on <engine>` or `key`), restarts the backend once, which reads them at its start, and shows the web app
@@ -161,9 +164,10 @@ npm run build:mac        # macOS: dist/OpenFolk-0.1.0-arm64.dmg and .zip on Appl
 ```
 
 Every build first runs `npm run bundle` (`../scripts/desktop-bundle.mjs`): backend, relay and web app as sources
-plus their production dependencies go to `build/openfolk` (about 600 MB, most of it the Claude Code and OpenCode
-binaries) and from there to `resources/openfolk` in the app. Codex and Copilot stay out; of OpenCode only the variant
-the backend starts stays. While the lockfile and the manifests are unchanged, the next bundle keeps the dependencies
+plus their production dependencies go to `build/openfolk` (about 400 MB, most of it the Claude Code
+binary) and from there to `resources/openfolk` in the app. Codex, Copilot and OpenCode stay out (about 800 MB): the
+backend fetches the one a user signs in to or switches on, in the version the lockfile pins and checked against its hash, into the
+user's own folder (`%LOCALAPPDATA%\OpenFolk\engines`, `~/.local/share/openfolk/engines`). While the lockfile and the manifests are unchanged, the next bundle keeps the dependencies
 (`--clean` installs them afresh). npm installs the Claude Code binary of the
 system it runs on, so each app is built on its own system: Windows on Windows, Linux on Linux (or WSL with WSLg),
 the Mac app on a Mac. Electron's own Node runs the backend; `backend.js` starts it, restarts it after a restart

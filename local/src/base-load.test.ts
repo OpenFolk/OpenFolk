@@ -9,7 +9,7 @@ const tree = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-base-tree-'));
 const claudeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-base-claude-'));
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-base-data-'));
 process.env.ROUTINES_FILE ??= 'off';
-process.env.E2E_KEY = 'off';
+process.env.E2E_KEY = ''; // no key before the backend's start: these tests run unencrypted
 process.env.CLAUDE_CONFIG_DIR = claudeDir;
 process.env.ALLOWED_ROOTS = tree;
 process.env.MACHINE_NAME = 'desk';
@@ -75,7 +75,7 @@ check('without browser tools no paragraph about them', (withBrowser.openfolk ?? 
 
 // ---- the manager's hook
 type Stub = { bot: { id: string }; key: string; turnChat: () => string | undefined };
-type Inner = { baseLoad: (s: Stub, tokens: number, model: string) => void };
+type Inner = { baseLoad: (s: Stub, tokens: number, model: string, max?: number) => void };
 const m = new BotManager(() => undefined) as unknown as Inner;
 const { readHistory } = await import('./history.ts');
 m.baseLoad({ bot: { id: 'other' }, key: 'other', turnChat: () => 'other' }, 9000, 'default');
@@ -83,11 +83,22 @@ check('the hook keeps the measurement', b.measuredBaseLoad('other')?.tokens === 
 // a small line in the chat of the new session (wish of the user, 2026-12-11)
 const line = readHistory('other').at(-1);
 check('a line in the chat: the tokens loaded, as a figure and as text', line?.role === 'event' && line.baseLoad === 9000 && /9[.,]000/.test(line.text), line);
+m.baseLoad({ bot: bots.findBot(shop.id)!, key: shop.id, turnChat: () => shop.id }, 12_000, 'default', 200_000);
+const listed = readHistory(shop.id).at(-1);
+check('with the window and what went in: the parts and the servers (wish of the user, 2026-12-14)', listed?.baseMax === 200_000
+    && (listed.baseOf?.parts.openfolk ?? 0) > 0 && listed.baseOf?.servers.includes('openfolk') === true, listed);
 m.baseLoad({ bot: { id: 'other' }, key: 'other', turnChat: () => 'g:team' }, 8000, 'default');
 const runKey = bots.freshKey('other', 'x');
 m.baseLoad({ bot: { id: 'other' }, key: runKey, turnChat: () => runKey }, 7000, 'default');
 check('no line for a group turn or a routine\'s own run', readHistory('other').filter((e) => e.baseLoad).length === 1
     && readHistory('g:team').length === 0 && readHistory(runKey).length === 0);
+// after a compaction: before → after in the chat (wish of the user, 2026-12-15)
+const mc = m as unknown as { compacted: (s: Stub, before: number, after: number, auto: boolean) => void };
+mc.compacted({ bot: { id: 'other' }, key: 'other', turnChat: () => 'other' }, 142_000, 38_000, false);
+const packed = readHistory('other').at(-1);
+check('a line after compacting: before and after', packed?.role === 'event' && /142[.,]000/.test(packed.text) && /38[.,]000/.test(packed.text), packed);
+mc.compacted({ bot: { id: 'other' }, key: 'other', turnChat: () => 'g:team' }, 90_000, 20_000, true);
+check('no compaction line in a group', readHistory('g:team').length === 0);
 b.forgetBaseLoad('other');
 check('a deleted bot leaves no measurement', b.measuredBaseLoad('other') === undefined && b.measuredBaseLoad(shop.id) !== undefined);
 

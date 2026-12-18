@@ -23,8 +23,9 @@ const backendData = tmp('openfolk-claim-data-');
 const copy = fs.mkdtempSync(path.join(root, '.test-'));
 const port = 20000 + Math.floor(Math.random() * 20000);
 const CODE = 'MNPQR-STUVW';
+// OPENFOLK_ENV_FILE '': the claim tool writes the copy's .env, never the one of the installation the test runs in (#106)
 const blank = {
-    AGENT_TOKEN: '', USER_PASSWORD: '', CLIENT_TOKEN: '', E2E_KEY: '', APP_URL: '', TOTP_SECRET: '', WAKE_METHOD: 'none', WAKEUP_URL: '', WAKE_COMMAND: '', WAKE_MACHINES: '',
+    OPENFOLK_ENV_FILE: '', AGENT_TOKEN: '', USER_PASSWORD: '', CLIENT_TOKEN: '', E2E_KEY: '', APP_URL: '', TOTP_SECRET: '', WAKE_METHOD: 'none', WAKEUP_URL: '', WAKE_COMMAND: '', WAKE_MACHINES: '',
     AGENT_ALLOWED_FROM: '', TRUST_PROXY: '',
 };
 
@@ -67,7 +68,7 @@ try {
 
     const wrong = claim('AAAAA-BBBBB');
     check('wrong code: refused with a reason', wrong.status === 1 && wrong.stderr.includes('Wrong setup code'), wrong.stdout + wrong.stderr);
-    const remote = spawnSync(process.execPath, [path.join(tools, 'claim.mjs'), 'http://relay.example.com', CODE], { encoding: 'utf8' });
+    const remote = spawnSync(process.execPath, [path.join(tools, 'claim.mjs'), 'http://relay.example.com', CODE], { env: { ...process.env, ...blank }, encoding: 'utf8' });
     check('plain http to a remote host: refused before sending tokens', remote.status === 2 && remote.stderr.includes('HTTPS'), remote.stderr);
 
     const ok = claim(CODE.toLowerCase());

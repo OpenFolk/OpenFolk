@@ -11,6 +11,7 @@ import path from 'node:path';
 import type { PermissionResult, PermissionUpdate } from '@anthropic-ai/claude-agent-sdk';
 import type { StdioMcp } from './browser-automation.ts';
 import { claudeConfigDir, engineEnv, engineKeyFor } from './engine-home.ts';
+import { fetchedPackage } from './engine-install.ts';
 import { t } from './i18n.ts';
 import { codexConfigEffort, codexConfigModel, codexEfforts, withCodexDefault } from './engine-default.ts';
 import { dataPath } from './store.ts';
@@ -42,8 +43,10 @@ export function codexBinary(): string {
     try {
         root = path.dirname(require.resolve(`${pkg[0]}/package.json`));
     } catch {
-        // optional dependency, left out with `npm install --omit=optional`
-        throw new Error('The Codex CLI is not installed: run npm install without --omit=optional, or set CODEX_BIN');
+        // optional dependency, left out of the desktop app and with `npm install --omit=optional`: the sign-in fetches it
+        const fetched = fetchedPackage(pkg[0]);
+        if (!fetched) throw new Error(t('engine.codexMissing'));
+        root = fetched;
     }
     return path.join(root, 'vendor', pkg[1], 'bin', process.platform === 'win32' ? 'codex.exe' : 'codex');
 }

@@ -34,7 +34,7 @@ export default async function ({ start, check }) {
     // The anonymous count: a block "Privacy" of its own at the end, no longer in the app's menus
     check('privacy: its own block with the count switched on', await p.isVisible('#settings-privacy') && (await p.textContent('#settings-privacy h3')) === 'Privacy'
         && await p.isChecked('#privacy-count'));
-    check('privacy: a tab of its own', (await p.$$eval('#settings-tabs > *', (tabs) => tabs.map((t) => t.textContent))).includes('Privacy'));
+    check('privacy: in the group App, which has a tab', !!(await p.$('#settings-group-app #settings-privacy')) && (await p.$$eval('#settings-tabs > *', (tabs) => tabs.map((t) => t.textContent))).includes('App'));
     await p.click('#privacy-count');
     await desk.wait(100);
     check('privacy: the switch goes to the app', (await p.evaluate(() => window.__calls)).some((c) => c[0] === 'count' && c[1] === false) && !(await p.isChecked('#privacy-count')));

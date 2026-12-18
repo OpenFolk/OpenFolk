@@ -64,6 +64,19 @@ export default async function ({ start, check }) {
     await p.click('#list-unread');
     await h.wait(150);
     check('off again: every chat', (await rows()).includes('Cleo'), await rows());
+    // "Flagged" beside it as the second half of one switch (wish of the user, 2026-12-17): only the flagged chats
+    const filters = await p.evaluate(() => [...document.querySelectorAll('#list-filter button')].map((k) => k.textContent));
+    check('the filters as one switch: Unread | Flagged', filters.join('|') === 'Unread|Flagged', filters);
+    await p.evaluate(() => toggleFlag('cleo'));
+    await p.click('#list-unread');
+    await p.click('#list-flagged');
+    await h.wait(150);
+    const flagged = await rows();
+    check('flagged: only the flagged chats, the unread filter off', flagged.includes('Cleo') && !flagged.includes('Anna') && !flagged.includes('Bert')
+        && (await p.getAttribute('#list-unread', 'aria-pressed')) === 'false' && (await p.getAttribute('#list-flagged', 'aria-pressed')) === 'true', flagged);
+    await p.click('#list-flagged');
+    await h.wait(150);
+    check('off again: every chat (flagged)', (await rows()).includes('Bert'), await rows());
     check('no errors', h.errors.length === 0, h.errors);
     await h.close();
 }

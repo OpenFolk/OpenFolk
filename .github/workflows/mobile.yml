@@ -37,13 +37,20 @@ env:
 jobs:
   ios:
     if: github.event_name != 'workflow_dispatch' || inputs.platform != 'android'
-    runs-on: macos-latest
+    # Apple takes uploads only from the iOS 27 SDK from April 2027 on (ITMS-90725); GitHub's image with Xcode 27 is
+    # arm64 only. The app keeps the UIKit scene life cycle (SceneDelegate.swift, UIApplicationSceneManifest), which
+    # apps built with Xcode 27 need to launch on iOS 27.
+    runs-on: xcode-27
     environment: ${{ github.event_name == 'workflow_dispatch' && 'store' || '' }}
     defaults:
       run:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+      - name: Xcode and SDK
+        run: |
+          xcodebuild -version
+          echo "iOS SDK $(xcrun --sdk iphoneos --show-sdk-version)"
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version

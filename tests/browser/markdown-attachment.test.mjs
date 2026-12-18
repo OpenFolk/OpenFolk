@@ -1,5 +1,5 @@
 // A Markdown attachment opens to read in the app, formatted like a bot's answer, instead of being downloaded;
-// "Save" still hands over the file, Escape closes the view. Other files are downloaded as before.
+// copy and download stand above it as on the file page, Escape closes the view. Other files are downloaded as before.
 import { bot } from './harness.mjs';
 
 const PLAN = '# Plan\n\n- first step\n- second step\n\n```\nnpm test\n```\n';
@@ -34,9 +34,14 @@ export default async function ({ start, check }) {
         code: Boolean(document.querySelector('#doc-content pre')), downloads: window.__downloads.length,
     }));
     check('a Markdown attachment opens formatted in the app, nothing downloaded', view.open && view.title === 'plan.md' && view.heading === 'Plan' && view.items === 2 && view.code && view.downloads === 0, view);
+    // the buttons of the file page above it (2026-12-16): copy the text, download
+    await p.evaluate(() => { window.__copied = ''; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (x) => { window.__copied = x; } } }); });
+    await p.click('#doc-copy');
+    await h.wait(200);
+    check('copy puts the text on the clipboard', (await p.evaluate(() => window.__copied)) === PLAN);
     await p.click('#doc-save');
     await h.wait(300);
-    check('"Save" hands over the file', (await p.evaluate(() => window.__downloads)).includes('plan.md'));
+    check('the download button hands over the file', (await p.evaluate(() => window.__downloads)).includes('plan.md'));
     await p.keyboard.press('Escape');
     await h.wait(100);
     check('Escape closes the view', await p.evaluate(() => document.getElementById('doc-view').hidden));

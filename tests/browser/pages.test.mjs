@@ -50,7 +50,7 @@ export default async function ({ start, check }) {
     const actions = (await p.locator('#info-actions button[data-action]').evaluateAll((bs) => bs.map((b) => b.dataset.action))).join(' ');
     check('the page: no model switch (the composer has it), the chat\'s entries', (await p.locator('#info-switches .model-switch').count()) === 0
         && actions === 'duplicate favorite mute'
-        && (await p.evaluate(() => [...document.querySelectorAll('#info-panel > *')].pop()?.id)) === 'info-danger' && (await p.locator('#info-danger button[data-action="delete"]').count()) === 1
+        && (await p.evaluate(() => !![...document.querySelectorAll('#info-panel > *')].pop()?.querySelector('.actions-card > #info-actions + #info-danger'))) && (await p.locator('#info-danger button[data-action="delete"]').count()) === 1
         && (await p.locator('#info-switches > button[data-action]').count()) === 0, actions);
     await p.click('#info [data-page-back]');
     await h.wait(200);

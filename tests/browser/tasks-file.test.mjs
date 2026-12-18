@@ -1,5 +1,5 @@
 // The tasks.md of a bot's folder in the panel "For you to do": opening the panel asks the bot's machine for it, the
-// file's blocks show in order with the done ones folded, a task opens the board's window of its card, a new task goes to the bot as
+// open tasks show grouped by their status (or by the priority of their block, a switch on top), nothing done, a task opens the board's window of its card, a new task goes to the bot as
 // task_change and show as being entered; without a file a button lets the bot create one; the head has neither the icon
 // nor the line of explanation any more.
 import { bot } from './harness.mjs';
@@ -24,13 +24,20 @@ export default async function ({ start, check }) {
     await h.push({ type: 'tasks', machine: 'desk', botId: 'hub', file: 'tasks.md', mtime: '2026-11-29T08:00:00Z', blocks, pending: [] });
     await h.wait(100);
     const shown = () => p.evaluate(() => [...document.querySelectorAll('#todo-list .task-block')].map((b) => `${b.querySelector('.task-block-name').textContent}:${b.querySelectorAll('.task-item').length}`));
-    check('the blocks in the order of the file, the done ones folded', JSON.stringify(await shown()) === '["High:1","Medium:1","Done:0"]', await shown());
-    // the open plans of the folder below the tasks (wish of the user, 2026-12-10)
+    check('grouped by status: only the open ones, nothing done', JSON.stringify(await shown()) === '["Open:2"]', await shown());
+    // the open plans of the folder on top, done tasks and blocks left out (wish of the user, 2026-12-15)
     await h.push({ type: 'tasks', machine: 'desk', botId: 'hub', file: 'tasks.md', mtime: '2026-11-29T08:00:00Z', blocks, pending: [],
         plans: [{ file: '.claude/plans/2026-12-08-board.md', title: 'Board over the tasks.md', date: '2026-12-08', done: false }, { file: '.claude/plans/2026-11-01-old.md', title: 'Old idea', date: '2026-11-01', done: true }] });
     await h.wait(100);
-    check('the open plans as a block "Plans" below the tasks', JSON.stringify(await shown()) === '["High:1","Medium:1","Done:0","Plans:1"]'
+    check('the switch on top, then the open plans, then the groups', JSON.stringify(await shown()) === '["Plans:1","Open:2"]'
+        && !!(await p.$('#todo-list .tasks-file > .tasks-group:first-child'))
         && (await p.textContent('#todo-list .task-plans .task-title')) === 'Board over the tasks.md', await shown());
+    check('each task with its block as a badge', (await p.textContent('#todo-list [data-task="#26"] .task-badge')) === 'Medium');
+    await p.click('#todo-list .tasks-group .seg:has-text("Priority")');
+    await h.wait(100);
+    check('by priority: the open blocks, no done one', JSON.stringify(await shown()) === '["Plans:1","High:1","Medium:1"]', await shown());
+    await p.click('#todo-list .tasks-group .seg:has-text("Status")');
+    await h.wait(100);
     check('no heading with the file\'s name, "New task" in the bar at the bottom', !(await p.$('#todo-list .tasks-head')) && await p.isVisible('#todos .panel-foot .tasks-new'));
     const row = await p.textContent('#todo-list .task-item[data-task="#65"] .task-row');
     check('number, marker, tag and title', row.includes('#65') && row.includes('🔁') && row.includes('Bots') && row.includes('Parallel work in one folder'), row);
@@ -52,32 +59,19 @@ export default async function ({ start, check }) {
     await p.click('.board-detail-close');
     await h.wait(100);
     check('closed: back to the panel', !(await p.$('.board-detail-overlay')) && await p.isVisible('#todo-list'));
-    await p.click('#todo-list .task-block.done .task-block-head');
-    await h.wait(100);
-    await p.click('#todo-list .task-item[data-task="#3"] .task-row');
-    await h.wait(100);
-    await p.click('.board-detail .board-actions button:has-text("Open again")');
-    await h.wait(100);
-    const untick = h.sent.findLast((f) => f.type === 'task_tick');
-    check('a done one reopened from its window', untick && untick.key === '#3' && untick.done === false, untick);
-    if (await p.$('.board-detail-overlay')) await p.click('.board-detail-close');
-    await p.click('#todo-list .task-block.done .task-block-head');
-    await h.wait(100);
+    check('no done task in the panel', !(await p.$('#todo-list .task-item[data-task="#3"]')) && !(await p.$('#todo-list .task-block.done')));
 
     await p.click('#todos .panel-foot .tasks-new');
-    await p.fill('#todo-list .task-form input', 'Show the tasks.md');
-    await p.fill('#todo-list .task-form textarea', 'In the panel.');
-    await p.selectOption('#todo-list .task-form select', 'Medium');
-    await p.click('#todo-list .task-form button.primary');
+    await p.fill('.board-new .board-detail-title-field', 'Show the tasks.md');
+    await p.fill('.board-new .board-detail-text', 'In the panel.');
+    await p.selectOption('.board-new .board-detail-props select', 'Medium');
+    await p.click('.board-new button.primary');
     await h.wait(100);
     const add = h.sent.find((f) => f.type === 'task_change' && f.change.action === 'add');
     check('a new task: title, description and block to the bot', add && add.change.title === 'Show the tasks.md' && add.change.text === 'In the panel.' && add.change.block === 'Medium', add);
-    const pendingTitle = await p.evaluate(() => [...document.querySelectorAll('#todo-list .task-block')][1].querySelector('.task-item.pending .task-title')?.textContent);
-    check('it shows in its block as being entered', pendingTitle === 'Show the tasks.md', pendingTitle);
+    const pendingTitle = await p.evaluate(() => document.querySelector('#todo-list [data-group="col-open"] .task-item.pending .task-title')?.textContent);
+    check('it shows in "Open" as being entered', pendingTitle === 'Show the tasks.md', pendingTitle);
 
-    await p.click('#todo-list .task-block.done .task-block-head');
-    await h.wait(100);
-    check('the done block unfolds', (await p.$$('#todo-list .task-block.done .task-item')).length === 1);
 
     // "Work on it" in the window hands the task to the bot
     await p.click('#todo-list .task-item[data-task="#26"] .task-row');
@@ -96,7 +90,7 @@ export default async function ({ start, check }) {
     await h.push({ type: 'tasks', machine: 'desk', botId: 'hub', file: 'tasks.md', blocks: withPoint, pending: [] });
     await h.wait(100);
     const tokens = await p.$$eval('#todo-list .task-item', (xs) => xs.filter((x) => x.textContent.includes('Enter the token')).length);
-    check('a task "@you": once, in the file\'s block, not as a list of its own above', tokens === 1 && (await p.$eval('#todo-list [data-task="c3d4"]', (x) => x.closest('.task-block')?.querySelector('.task-block-name')?.textContent)) === 'Medium', tokens);
+    check('a task "@you": once, in "Review", not as a list of its own above', tokens === 1 && (await p.$eval('#todo-list [data-task="c3d4"]', (x) => x.closest('.task-block')?.querySelector('.task-block-name')?.textContent)) === 'Review', tokens);
     await p.click('#todo-list [data-task="c3d4"] .task-row');
     await h.wait(100);
     check('its window: the steps and the answer', (await p.textContent('.board-detail .todo-steps strong')) === 'Vault' && await p.isVisible('.board-detail textarea.todo-answer'));

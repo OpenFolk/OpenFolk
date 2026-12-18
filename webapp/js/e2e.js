@@ -5,7 +5,8 @@ import { connect } from './connection.js';
 import { desktopMachine, relayAddress, secureStore } from './platform.js';
 import { startApproval, takeApproval } from './qr-login.js';
 import { alertDialog } from './dialogs.js';
-import { figureSvg, outfitOf } from './agent-figure.js';
+import { avatarSvg, lookOf, outfitOf } from './agent-figure.js';
+import { setViewSource, viewBar } from './view-bar.js';
 
 // ================================================================ End-to-end encryption
 
@@ -250,6 +251,33 @@ export function clockTime(ts) {
     return today ? time : d.toLocaleDateString(locale(), { day: '2-digit', month: '2-digit' }) + ' ' + time;
 }
 
+/**
+ * The time of a message (#116): "today 22:24", another day of this year "12.12. 22:24", an earlier year with the year.
+ * @param {string} ts
+ */
+export function messageTime(ts) {
+    const d = new Date(ts);
+    const now = new Date();
+    const time = d.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
+    if (now.toDateString() === d.toDateString()) return t('time.today', { time });
+    const date = d.toLocaleDateString(locale(), { day: '2-digit', month: '2-digit', ...(d.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}) });
+    return `${date} ${time}`;
+}
+
+/** Weekday and full date for the tooltip of a message's time: "Friday, 12.12.2026, 22:24". @param {string} ts */
+export function fullTime(ts) {
+    return new Date(ts).toLocaleString(locale(), { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+
+/** The time of a message as a span with its full date in the tooltip. @param {string} ts */
+export function timeStamp(ts) {
+    const s = document.createElement('span');
+    s.className = 'stamp';
+    s.textContent = messageTime(ts);
+    s.title = fullTime(ts);
+    return s;
+}
+
 export function duration(ms) {
     if (!ms && ms !== 0) return '';
     return ms < 1000 ? `${ms} ms` : ms < 60000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms / 60000)} min`;
@@ -283,7 +311,8 @@ export function fillAvatar(container, obj, id, zoom = false) {
     const src = pictureUrl(obj && obj.avatar);
     container.innerHTML = '';
     const color = colorOf(id || (obj && obj.id) || '');
-    container.style.background = src ? '' : color;
+    // a picture covers the color; a chosen person is a PNG with a transparent background, nothing may show behind it
+    container.style.background = src ? 'transparent' : color;
     container.classList.toggle('zoomable', Boolean(zoom && src));
     container.classList.remove('figure');
     container.onclick = null;
@@ -294,9 +323,11 @@ export function fillAvatar(container, obj, id, zoom = false) {
         container.appendChild(img);
         if (zoom) container.onclick = (ev) => { ev.stopPropagation(); showImageLarge(src, obj.name); };
     } else if (obj && (obj.agent || state.bots.includes(obj))) {
-        // A bot without a picture is the agent of the logo, in its color and dressed for its role
+        // A bot without a picture is a person in its color, dressed for its role, with its own look; no tile behind
         container.classList.add('figure');
-        container.innerHTML = figureSvg({ bg: color, ...outfitOf(obj) });
+        container.style.background = '';
+        container.style.setProperty('--figure', color);
+        container.innerHTML = avatarSvg({ bg: color, ...outfitOf(obj), ...lookOf(id || obj.id || '', obj.name) });
     } else {
         container.textContent = initials(obj ? obj.name : '');
     }
@@ -376,6 +407,8 @@ export function showImageLarge(src, name, path = '', gallery = undefined) {
             imageZoom.tapTimer = window.setTimeout(() => { imageZoom.tapTimer = 0; close(); }, 280);
         });
         setupImageZoom(o);
+        // the row of buttons above it: copy, share, download, close (wish of the user, 2026-12-16)
+        viewBar(o, close);
         document.body.appendChild(o);
     }
     const img = o.querySelector('img');
@@ -392,6 +425,7 @@ export function showImageLarge(src, name, path = '', gallery = undefined) {
     if (src) img.src = src;
     else img.removeAttribute('src');
     img.alt = name || '';
+    setViewSource(o, { name: name || '', url: src, kind: 'image' });
     o.hidden = false;
 }
 
@@ -640,7 +674,11 @@ export function responsibleMachine(b, online = state.online) {
     return online.includes(b.machine) ? b.machine : null;
 }
 
-export const upper = (r) => (r || '').toUpperCase();
+/**
+ * A machine as the app shows it: the name the user gave it in its settings (shared setting machineLabels, wish of the
+ * user, 2026-12-15), otherwise its relay name in capitals.
+ */
+export const upper = (r) => state.settings?.machineLabels?.[(r || '').toLowerCase()] || (r || '').toUpperCase();
 
 /** Merge the states of all machines into one picture: a working bot wins over "idle". */
 export function mergeStates() {

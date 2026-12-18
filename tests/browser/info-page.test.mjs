@@ -30,7 +30,10 @@ export default async function ({ start, check }) {
     await h.wait(200);
     const read = h.sent.find((f) => f.type === 'file_read');
     check('a click on a changed file opens it in the files', read && read.botId === 'skool' && read.path === 'src/a.ts', read);
-    await p.evaluate(() => { closeGitPage(); window.openBotChanges(window.activePane().chatId); });
+    check('the file opens as a tab of the bot\'s chats', await p.isVisible('.pane:not([hidden]) .conv-tab.on[data-file="src/a.ts"]'));
+    // the chat's own tab leads back from the file
+    await p.click('.pane:not([hidden]) .conv-tab[data-chat="skool"]');
+    await p.evaluate(() => window.openBotChanges(window.activePane().chatId));
     await h.wait(200);
     check('no heading and no count in the panel, the repos right away', (await p.locator('#changes-list .menu-info strong').count()) === 0 && !(await p.textContent('#changes-list')).includes('2 of 2 repos'));
 
@@ -162,7 +165,7 @@ export default async function ({ start, check }) {
     await p.click('#group-actions button[data-action="group_delete"]');
     await h.wait(200);
     accept = true;
-    check('delete group asks first, naming the group', dialog && dialog.text.startsWith('Delete team chat “Team”?'), dialog);
+    check('delete group asks first, naming the group', dialog && dialog.text.startsWith('Delete group “Team”?'), dialog);
     check('declined, the editor stays', await p.isVisible('#group-editor') && await p.locator('.overlay.ask').count() === 0 && !h.sent.some((f) => f.type === 'group_delete'));
     if (await p.isHidden('#group-editor')) { await p.evaluate(() => openTitlePage()); await h.wait(200); }
     await p.keyboard.press('Escape');

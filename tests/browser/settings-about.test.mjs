@@ -11,7 +11,7 @@ export default async function ({ start, check }) {
     await p.click('[data-tab=settings]');
     await web.wait(200);
     let rows = await about(p);
-    check('about: the section is there', await p.isVisible('#settings-about') && (await p.textContent('#settings-about h3')).includes('About'));
+    check('about: the section is there', await p.isVisible('#settings-about') && (await p.textContent('#settings-about h2')).includes('About'));
     check('about: browser: the web app\'s protocol version, no desktop line', rows.some(([l, v]) => l === 'Web app' && /^protocol version \d+$/.test(v)) && !rows.some(([l]) => l === 'Desktop app'), rows);
 
     await web.push({ type: 'backend_status', machine: 'desk', since: new Date().toISOString(), changed: [], protocol: 2, minClientProtocol: 1, version: '0.2.1' });
@@ -40,6 +40,6 @@ export default async function ({ start, check }) {
     await german.page.click('[data-tab=settings]');
     await german.wait(200);
     rows = await about(german.page);
-    check('about: German, and without a backend it says so', rows.some(([l, v]) => l === 'Web-App' && v.startsWith('Protokollversion ')) && rows.some(([l]) => l === 'Kein Backend verbunden.') && (await german.page.textContent('#settings-about h3')).includes('Über'), rows);
+    check('about: German, and without a backend it says so', rows.some(([l, v]) => l === 'Web-App' && v.startsWith('Protokollversion ')) && rows.some(([l]) => l === 'Kein Backend verbunden.') && (await german.page.textContent('#settings-about h2')).includes('Über'), rows);
     await german.close();
 }

@@ -8,18 +8,19 @@
 // pass on its codes and tokens (code.claude.com/docs/en/legal-and-compliance). Never show the CLI's fallback link
 // with its pasted code, never write to its stdin, never run `claude setup-token` for the user.
 
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { copilotBinary } from './acp.ts';
 import { codexBinary } from './codex.ts';
 import { claudeEnv, engineEnv } from './engine-home.ts';
+import { fetchable, fetchEngine } from './engine-install.ts';
 import { claudeBinary } from './handover.ts';
 import { t } from './i18n.ts';
 import { currentAccount } from './store.ts';
 import type { DeviceLoginEngine } from '../../shared/protocol.ts';
 
 type Outcome = { state: 'done' } | { state: 'failed'; message: string };
-/** A device code to enter, then the outcome. */
-export type LoginReport = { state: 'code'; url: string; code: string } | Outcome;
+/** A device code to enter, then the outcome; before it the download of an engine that is not on the machine yet. */
+export type LoginReport = { state: 'fetching'; percent: number } | { state: 'code'; url: string; code: string } | Outcome;
 /** Claude's browser is open, then the outcome. */
 export type ClaudeLoginReport = { state: 'browser' } | Outcome;
 
@@ -84,28 +85,48 @@ function run<P extends LoginReport | ClaudeLoginReport>(key: string, [file, args
     return child;
 }
 
+/** Sign-ins waiting for their engine's download, by account and engine. */
+const fetching = new Set<string>();
+
+/** Codex only: whether its login is there already (a machine that used the Codex CLI or app before). */
+function signedIn(engine: DeviceLoginEngine, file: string, env: NodeJS.ProcessEnv): Promise<boolean> {
+    if (engine !== 'codex') return Promise.resolve(false);
+    return new Promise((resolve) => execFile(file, ['login', 'status'], { env, timeout: 20_000, windowsHide: true }, (e) => resolve(!e)));
+}
+
 /**
  * Starts the sign-in, or reports the code of the one already running (a second click, a second device). `report`
- * gets the code once it is printed, then the outcome.
+ * gets the code once it is printed, then the outcome. An engine that is not on the machine (the desktop app leaves
+ * Codex and Copilot out of its installer) is fetched first with `fetch`, null = it cannot be: `report` gets the
+ * progress, and no code is asked for when the engine then finds its login already there.
  */
-export function startDeviceLogin(engine: DeviceLoginEngine, report: (r: LoginReport) => void, cmd = command): void {
+export function startDeviceLogin(engine: DeviceLoginEngine, report: (r: LoginReport) => void, cmd = command,
+    fetch: ((engine: DeviceLoginEngine, onProgress: (percent: number) => void) => Promise<void>) | null = fetchable(engine) ? fetchEngine : null): void {
     const key = `${currentAccount()}:${engine}`;
     const current = running.get(key);
     if (current) {
         if (current.prompt) report(current.prompt as LoginReport);
         return;
     }
-    let line: Command;
-    try {
-        line = cmd(engine);
-    } catch (e) {
-        report({ state: 'failed', message: (e as Error).message });
-        return;
-    }
-    run<LoginReport>(key, line, engineEnv({ ...process.env }), report, (output) => {
+    if (fetching.has(key)) return;
+    // the account's environment, taken before anything is awaited
+    const env = engineEnv({ ...process.env });
+    const start = (line: Command) => run<LoginReport>(key, line, env, report, (output) => {
         const found = parseDeviceCode(output);
         return found && { state: 'code', ...found };
     });
+    const failed = (e: unknown) => report({ state: 'failed', message: (e as Error).message });
+    try {
+        start(cmd(engine));
+    } catch (e) {
+        if (!fetch) return failed(e);
+        fetching.add(key);
+        fetch(engine, (percent) => report({ state: 'fetching', percent })).then(async () => {
+            const line = cmd(engine);
+            if (await signedIn(engine, line[0], env)) report({ state: 'done' });
+            else start(line);
+        }).catch(failed).finally(() => fetching.delete(key));
+    }
 }
 
 /**
@@ -126,6 +147,22 @@ export function startClaudeLogin(report: (r: ClaudeLoginReport) => void, cmd = (
         running.get(key)!.prompt = { state: 'browser' };
         report({ state: 'browser' });
     });
+}
+
+/**
+ * Whether Claude Code holds a claude.ai login of the current account, and whose (`claude auth status`, which only
+ * reads). The app's setup step asks it, since the sign-in in the browser does not always report back: a redirect to
+ * localhost that a VPN or an extension swallowed, a login made in a terminal meanwhile or before OpenFolk was installed.
+ */
+export function claudeLoginStatus(file = claudeBinary()): Promise<{ signedIn: boolean; email: string }> {
+    return new Promise((resolve) => execFile(file, ['auth', 'status'], { env: claudeEnv('subscription'), timeout: 20_000, windowsHide: true }, (_e, out) => {
+        try {
+            const s = JSON.parse(String(out)) as { loggedIn?: boolean; authMethod?: string; email?: string };
+            resolve({ signedIn: s.loggedIn === true && s.authMethod === 'claude.ai', email: s.email ?? '' });
+        } catch {
+            resolve({ signedIn: false, email: '' });
+        }
+    }));
 }
 
 /** Ends a running Claude sign-in of the current account without an outcome (its browser view was given up). */

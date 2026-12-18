@@ -1,5 +1,5 @@
 // A bot's picture in its settings (wish of the user, 2026-12-10): three buttons, "Upload picture", "Choose avatar" and
-// "Create with AI". "Choose avatar" has the colors on top and shows every outfit of the logo's agent once in the color
+// "Create with AI". "Choose avatar" has the colors on top and shows every outfit once as a woman and once as a man in the color
 // chosen, "Automatic" first; a tap takes it
 // over like an upload and the bot is saved with it, "Automatic" clears the picture. "Create with AI" is always there:
 // with an image model's key it asks the model, without one it shows where to add one (Setup › AI services).
@@ -33,17 +33,21 @@ export default async function ({ start, check }) {
         agents: document.querySelectorAll('#avatar-grid .avatar-choice[data-outfit]').length,
         outfits: new Set([...document.querySelectorAll('#avatar-grid [data-outfit]')].map((x) => x.dataset.outfit)).size,
         svg: document.querySelectorAll('#avatar-grid .avatar-choice svg').length,
+        women: document.querySelectorAll('#avatar-grid .avatar-choice[data-female="true"]').length,
         swatches: document.querySelectorAll('#avatar-grid .avatar-colors .swatch[data-color]').length,
         own: Boolean(document.querySelector('#avatar-grid .avatar-colors .swatch.own input[type=color]')),
         checked: document.querySelector('#avatar-grid .avatar-colors [aria-checked=true]')?.dataset.color,
     }));
     check('"Choose avatar": the 8 colors and an own one on top, "Automatic" first, then every outfit once, all drawn',
-        set.open && set.first && set.agents === 16 && set.outfits === 16 && set.svg === 17 && set.swatches === 8 && set.own, set);
+        set.open && set.first && set.agents === 32 && set.outfits === 16 && set.svg === 33 && set.women === 16 && set.swatches === 8 && set.own, set);
     check("the bot's own color is chosen at first", /^#[0-9a-f]{6}$/.test(set.checked || ''), set.checked);
     const tint = () => p.evaluate(() => document.querySelector('#avatar-grid .avatar-choice[data-outfit="fedora-vneck"] stop[offset=".55"]')?.getAttribute('stop-color'));
     const other = await p.evaluate((c) => [...document.querySelectorAll('#avatar-grid .avatar-colors .swatch[data-color]')].map((k) => k.dataset.color).find((x) => x !== c), set.checked);
     await p.click(`#avatar-grid .avatar-colors .swatch[data-color="${other}"]`);
-    check('another color: the outfits in that color, still once each', (await tint()) === other && (await p.locator('#avatar-grid .avatar-choice[data-outfit]').count()) === 16, await tint());
+    const skin = await p.evaluate(() => [...document.querySelectorAll('#avatar-grid .avatar-skins [data-skin]')].map((x) => x.dataset.skin));
+    await p.click(`#avatar-grid .avatar-skins [data-skin="${skin[4]}"]`);
+    check('a skin tone of its own: 5 tones, the chosen one in every face', skin.length === 5 && await p.evaluate((c) => [...document.querySelectorAll('#avatar-grid .avatar-choice[data-outfit]')].every((x) => x.innerHTML.includes(`stop-color="${c}"`)), skin[4]));
+    check('another color: the outfits in that color, still once each', (await tint()) === other && (await p.locator('#avatar-grid .avatar-choice[data-outfit]').count()) === 32, await tint());
     await p.evaluate(() => { const i = document.querySelector('#avatar-grid .avatar-colors input[type=color]'); i.value = '#123456'; i.dispatchEvent(new Event('change')); });
     check('an own color from the color picker, its swatch marked', (await tint()) === '#123456' && await p.evaluate(() => document.querySelector('#avatar-grid .avatar-colors .swatch.own')?.getAttribute('aria-checked') === 'true'), await tint());
     await p.click('#avatar-grid .avatar-choice[data-outfit="cap-hoodie"]');

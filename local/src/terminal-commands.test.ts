@@ -8,7 +8,7 @@ import path from 'node:path';
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-termcmd-'));
 process.env.ROUTINES_FILE ??= 'off';
 process.env.MACHINE_NAME = 'workstation';
-process.env.E2E_KEY = 'off';
+process.env.E2E_KEY = ''; // no key before the backend's start: these tests run unencrypted
 const settings = await import('./settings.ts');
 const { checkClientFrame: checkFrame } = await import('./frames.ts');
 

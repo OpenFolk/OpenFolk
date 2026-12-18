@@ -5,8 +5,8 @@ import { onPlan, pctText, tokensText, usageText } from './usage.js';
 import { botHintBlock, routineHintBlock } from './model-hint.js';
 import { locale, t, tn } from './i18n.js';
 import { desktopAllowFolder, desktopLocal, desktopPickFolder, focusFirst } from './platform.js';
-import { AVATAR_EDGE, COLORS, TEMPLATES, el, node, sortMachines, state, toast } from './core.js';
-import { figureSvg } from './agent-figure.js';
+import { AVATAR_EDGE, COLORS, ROUTINE_SORT_KEY, TEMPLATES, el, node, sortMachines, state, storage, toast } from './core.js';
+import { SKINS, avatarSvg, lookOf } from './agent-figure.js';
 import { initialOf, namesWith } from './names.js';
 import { activePane, layoutPanes, paneFor, panes } from './panes.js';
 import { bot, clockTime, colorOf, duration, fillAvatar, modelOf, modelsOf, modelsOfChat, responsibleMachine, send, upper } from './e2e.js';
@@ -15,7 +15,7 @@ import { sendMessage } from './queue.js';
 import { shrinkImage } from './voice.js';
 import { backendVoice, guessVoice, previewVoice, stopPreview } from './read-aloud.js';
 import { VOICE_CATALOG } from './voices.js';
-import { ICONS, chatMenuButtons, closeDialog, engineOfModel, gitOpenOf, leaveInfo, menuButton, modelDisplay, renderInfoChat, routineModels, showGitChanges } from './menus.js';
+import { chatMenuButtons, closeDialog, engineOfModel, gitOpenOf, leaveInfo, menuButton, modelDisplay, renderInfoChat, routineModels, showGitChanges } from './menus.js';
 import { closeSideExcept } from './side.js';
 import { sortedCategories } from './connection.js';
 import { alertDialog, confirmDialog, dangerDialog } from './dialogs.js';
@@ -24,7 +24,10 @@ import { openGitSettings, openSettingsAt } from './settings.js';
 import { autosaved } from './autosave.js';
 import { openFileOf } from './files.js';
 import { showKnowledgeOf } from './knowledge.js';
+import { showChatsOf } from './chats.js';
 import { resetClampLists } from './clamp-list.js';
+import { closeDetail, openDetail, refreshDetail } from './detail.js';
+import { renderGroupMembers } from './group-members.js';
 
 /** The check of the weekly token report, run by the backend without a command (local/src/usage-report.ts). */
 export const USAGE_WEEK_CHECK = 'openfolk:usage-week';
@@ -35,15 +38,14 @@ export const USAGE_WEEK_CHECK = 'openfolk:usage-week';
 const editorHome = { parent: el.editor.parentElement, next: el.editor.nextSibling };
 
 /**
- * On the bot's page the line "Saved" and a save's error go into the page's head, which stays in view while the
+ * On the bot's page the line "Saved" and a save's error go into the page's top, which stays in view while the
  * settings scroll (at the end of the form they were out of sight); in a dialog (a new bot, a move) they stay in the form,
  * above its buttons.
  */
 function placeSaveState(inline) {
     const top = el.info.querySelector('.panel-top');
-    const head = top?.querySelector('.panel-head');
-    if (inline && top && head) {
-        if (el.editorSaved.parentElement !== head) head.append(el.editorSaved);
+    if (inline && top) {
+        if (el.editorSaved.parentElement !== top) top.append(el.editorSaved);
         if (el.editorError.parentElement !== top) top.append(el.editorError);
         return;
     }
@@ -57,22 +59,26 @@ const formOrder = [...el.editorForm.children];
 
 /**
  * The bot's settings on its page in blocks with a heading and a card each (wish of the user, 2026-12-01); as a dialog
- * (a new bot, a move) the form is one column as before. A block takes the form's children that hold the named fields.
- * The profile comes last (order of the user, 2026-12-05): set once, rarely touched again.
+ * (a new bot, a move) the form is one column as before. A block takes the form's children that hold the named fields;
+ * the fields of its third list fold behind "More" at the end of its card (the page search opens it).
+ * The profile comes last (order of the user, 2026-12-05): set once, rarely touched again. Two blocks since 2026-12-17
+ * (wish of the user, the page had grown full): whom the bot may give jobs to belongs to the way it works, the voice to
+ * its profile, and what is rarely changed in the way of working is folded.
  */
+/** @type {[string, string[], string[]?][]} */
 const PAGE_BLOCKS = [
-    ['info.blockWork', ['editor-approval', 'editor-folder', 'editor-repo', 'editor-repo-hint', 'editor-folder-hint', 'editor-website', 'editor-browser-tools', 'editor-browser-tools-hint', 'editor-user-chrome', 'editor-user-chrome-sites', 'editor-user-chrome-hint', 'editor-branches-field', 'editor-branches-hint', 'editor-allowed-tools', 'editor-from-package']],
-    ['info.blockTeam', ['editor-can-message', 'editor-can-message-bots', 'editor-contact-block']],
-    ['info.blockVoice', ['editor-voice', 'editor-talk-fast', 'editor-voice-choice', 'editor-voice-hint']],
-    ['info.blockProfile', ['.avatar-picker', 'editor-name', 'editor-name-suggestions', 'editor-area', 'editor-role', 'editor-role-suggestions', 'editor-category', 'editor-tone', 'editor-market']],
+    ['info.blockWork', ['editor-approval', 'editor-folder', 'editor-repo', 'editor-repo-hint', 'editor-folder-hint', 'editor-own-folder-field', 'editor-own-folder-hint', 'editor-can-message', 'editor-can-message-bots', 'editor-contact-block', 'editor-browser-tools-missing'],
+        ['editor-website', 'editor-browser-tools', 'editor-browser-tools-hint', 'editor-all-skills-field', 'editor-all-skills-hint', 'editor-user-chrome', 'editor-user-chrome-sites', 'editor-user-chrome-hint', 'editor-branches-field', 'editor-branches-hint', 'editor-allowed-tools']],
+    ['info.blockProfile', ['.avatar-picker', 'editor-name', 'editor-name-suggestions', 'editor-area', 'editor-role', 'editor-role-suggestions', 'editor-category', 'editor-tone', 'editor-tone-hint', 'editor-voice', 'editor-talk-fast', 'editor-voice-choice', 'editor-voice-hint', 'editor-market']],
 ];
-
-/** Where the block "Rules" stands on the bot's page of its own, to give it back when the settings leave the page. */
-const rulesHome = { parent: el.infoRulesBlock.parentElement, next: el.infoRulesBlock.nextElementSibling };
+/** Whether "More" of the way of working is unfolded: kept while the app runs, the page regroups the form often. */
+let moreOpen = false;
 
 /** The switch "may drive the user's own Chrome" and its list of websites (Bot.userChrome, Bot.userChromeSites). */
 const userChromeField = () => /** @type {HTMLInputElement} */ (document.getElementById('editor-user-chrome'));
 const branchesField = () => /** @type {HTMLInputElement} */ (document.getElementById('editor-branches'));
+const ownFolderField = () => /** @type {HTMLInputElement} */ (document.getElementById('editor-own-folder'));
+const allSkillsField = () => /** @type {HTMLInputElement} */ (document.getElementById('editor-all-skills'));
 const userChromeSitesField = () => /** @type {HTMLTextAreaElement} */ (document.getElementById('editor-user-chrome-sites'));
 /** The list of websites shows only while the switch is on. */
 export function syncUserChromeSites() {
@@ -86,28 +92,34 @@ function userChromeSitesInput() {
 
 function groupForPage(inline) {
     const form = el.editorForm;
-    // the rules go back to their own place first: the block "Way of working" they sit in is taken apart below
-    if (el.infoRulesBlock.parentElement !== rulesHome.parent) rulesHome.parent?.insertBefore(el.infoRulesBlock, rulesHome.next);
     for (const b of form.querySelectorAll(':scope > .info-block')) b.remove();
     // back into the form's own order, the blocks' wrappers gone
     for (const k of formOrder) form.appendChild(k);
     if (!inline) return;
     const top = (k) => { let n = k; while (n && n.parentElement !== form) n = n.parentElement; return n; };
     let at = /** @type {Element | null} */ (form.firstElementChild);
-    for (const [title, fields] of PAGE_BLOCKS) {
-        const card = node('div', 'info-card');
+    /** Moves the form's children that hold the named fields into a box. */
+    const take = (fields, box) => {
         for (const f of fields) {
             const k = f.startsWith('.') ? form.querySelector(f) : document.getElementById(f);
             const child = k && top(k);
-            if (child && child.parentElement === form) card.appendChild(child);
+            if (child && child.parentElement === form) box.appendChild(child);
+        }
+    };
+    for (const [title, fields, rare] of PAGE_BLOCKS) {
+        const card = node('div', 'info-card');
+        take(fields, card);
+        if (rare) {
+            const fold = /** @type {HTMLDetailsElement} */ (node('details', 'settings-more'));
+            const body = node('div', 'settings-more-body');
+            take(rare, body);
+            fold.append(node('summary', '', t('settings.more')), body);
+            fold.open = moreOpen;
+            fold.addEventListener('toggle', () => { moreOpen = fold.open; });
+            if (body.children.length) card.appendChild(fold);
         }
         const block = node('section', 'info-block');
         block.append(node('h3', '', t(title)), card);
-        // the user's rules for the folder are part of the way it works (wish of the user, 2026-12-10)
-        if (title === 'info.blockWork') {
-            el.infoRulesBlock.classList.add('in-work');
-            block.appendChild(el.infoRulesBlock);
-        }
         form.insertBefore(block, at);
         at = block.nextElementSibling;
     }
@@ -135,6 +147,11 @@ export function openEditor(b, machine, inline = false) {
     else if (el.editor.parentElement !== editorHome.parent) editorHome.parent.insertBefore(el.editor, editorHome.next);
     groupForPage(inline);
     placeSaveState(inline);
+    // on the bot's page its instructions are a card of the block "Instructions" (renderRules), not a field of the profile
+    const toneLabel = el.editorTone.closest('label');
+    if (toneLabel) toneLabel.hidden = inline;
+    const toneHint = document.getElementById('editor-tone-hint');
+    if (toneHint) toneHint.hidden = inline;
     autosaving = false;
     clearTimeout(autoTimer);
     autoTimer = null;
@@ -220,9 +237,13 @@ export function roleChanged() {
     renderNameChips();
 }
 
-/** Three names alliterating with the role, and "Others" for three more; none without a role. */
-function renderNameChips(again = false) {
-    const initial = initialOf(el.editorRole.value);
+/**
+ * Three names alliterating with the field of work, else with the role (wish of the user, 2026-12-14: the field of work
+ * set leads), and "Others" for three more; none without either.
+ */
+export function renderNameChips(again = false) {
+    if (state.editorBot && !again) return;
+    const initial = initialOf(el.editorArea.value) || initialOf(el.editorRole.value);
     if (initial === nameInitial && !again) return;
     nameInitial = initial;
     const shown = again ? [...el.editorNameSuggestions.querySelectorAll('.chip')].map((c) => c.textContent) : [];
@@ -262,6 +283,8 @@ export function editorValues(v) {
     el.editorBrowserTools.value = v.browserTools || '';
     userChromeField().checked = v.userChrome === true;
     branchesField().checked = v.branches === true;
+    ownFolderField().checked = v.ownFolderOnly === true;
+    allSkillsField().checked = v.allSkills === true;
     userChromeSitesField().value = (v.userChromeSites || []).join('\n');
     syncUserChromeSites();
     editorVoices = { ...v.voices };
@@ -272,6 +295,21 @@ export function editorValues(v) {
     machineOptions(machine);
     engineOptions(model);
     renderVoiceChoice();
+    browserToolsMissing();
+}
+
+/**
+ * Browser tools chosen, but the bot's machine has no browser automation set up (#115): the bot gets none, so the form
+ * says so. Unknown (an older backend, no machine settings): nothing.
+ */
+export function browserToolsMissing() {
+    const box = document.getElementById('editor-browser-tools-missing');
+    if (!box) return;
+    const machine = el.editorMachine.value;
+    const setup = machine && state.machineSettings[machine]?.browserAutomation;
+    const missing = Boolean(setup) && setup.state !== 'ready' && setup.state !== 'installing' && el.editorBrowserTools.value !== 'none';
+    box.hidden = !missing;
+    box.textContent = missing ? t('editor.browserToolsMissing', { machine: upper(machine) }) : '';
 }
 
 /**
@@ -780,7 +818,7 @@ function saveBot(folder, to) {
             id: b ? b.id : '',
             name: el.editorName.value.trim(), area: el.editorArea.value.trim(), role: el.editorRole.value.trim(), folder,
             model, tone: el.editorTone.value.trim(), avatar: state.editorAvatar, approval: el.editorApproval.value, machine: el.editorMachine.value,
-            voice: el.editorVoice.value, voices: { ...editorVoices }, talkFast: el.editorTalkFast.checked, website: el.editorWebsite.value.trim(), browserTools: el.editorBrowserTools.value, userChrome: userChromeField().checked, userChromeSites: userChromeSitesInput(), branches: branchesField().checked, category: el.editorCategory.value, canMessage: canMessageInput(), allowedTools: allowedToolsInput(), contact: contactInput(),
+            voice: el.editorVoice.value, voices: { ...editorVoices }, talkFast: el.editorTalkFast.checked, website: el.editorWebsite.value.trim(), browserTools: el.editorBrowserTools.value, userChrome: userChromeField().checked, userChromeSites: userChromeSitesInput(), branches: branchesField().checked, ownFolderOnly: ownFolderField().checked, allSkills: allSkillsField().checked, category: el.editorCategory.value, canMessage: canMessageInput(), allowedTools: allowedToolsInput(), contact: contactInput(),
         },
     }, to);
     if (!b) saveRepoBots(model, to);
@@ -1077,8 +1115,8 @@ export function renderEditorAvatar() {
 
 // ---------------------------------------------------------------- Choosing a profile picture
 // Three ways (wish of the user, 2026-12-10): upload one, choose one of the logo's agents, or let the image model make a
-// photo. The choice has the colors on top (the bots' colors and any other) and shows every outfit once, in the color
-// chosen; "Automatic" first is the agent in the bot's own color and outfit, i.e. no picture of its own. Without an image
+// photo. The choice has the colors on top (the bots' colors and any other) and shows every outfit once as a woman and
+// once as a man (2026-12-14), in the color chosen, with the skin and hair the bot has; "Automatic" first is the agent in the bot's own color and outfit, i.e. no picture of its own. Without an image
 // model's key the third way says where to add one instead of drawing.
 
 /** The outfits of the agent: first those the roles call for (agent-figure.js outfitOf), then more to choose from. */
@@ -1090,15 +1128,18 @@ const OUTFITS = /** @type {const} */ ([
 
 /** The color the choice draws the agents in; on opening the bot's own. */
 let pickerColor = '';
+/** The skin tone the choice draws the people with (wish of the user, 2026-12-15); on opening the bot's own. */
+let pickerSkin = '';
 
 export function openAvatarPicker() {
     el.avatarError.hidden = true;
     el.avatarPicker.hidden = false;
     pickerColor = colorOf(state.editorBot?.id || el.editorName.value);
+    pickerSkin = lookOf(state.editorBot?.id || el.editorName.value).skin;
     drawAvatarChoice();
 }
 
-/** The colors on top, then "Automatic" and every outfit once in the color chosen. */
+/** The colors and the skin tones on top, then "Automatic" and every outfit as a woman and a man in what is chosen. */
 function drawAvatarChoice() {
     const tile = (/** @type {string} */ svg, /** @type {() => void} */ pick, /** @type {string} */ label) => {
         const k = node('button', 'avatar-choice');
@@ -1137,6 +1178,22 @@ function drawAvatarChoice() {
     own.appendChild(input);
     colors.appendChild(own);
 
+    // the skin tones, a row of their own below the colors
+    const skins = node('div', 'swatches avatar-colors avatar-skins');
+    skins.setAttribute('role', 'radiogroup');
+    skins.setAttribute('aria-label', t('avatars.skin'));
+    for (const s of SKINS) {
+        const k = node('button', 'swatch');
+        k.type = 'button';
+        k.setAttribute('role', 'radio');
+        k.setAttribute('aria-checked', String(s === pickerSkin));
+        k.setAttribute('aria-label', t('avatars.skin'));
+        k.dataset.skin = s;
+        k.style.background = s;
+        k.addEventListener('click', () => { pickerSkin = s; drawAvatarChoice(); });
+        skins.appendChild(k);
+    }
+
     // "Automatic": the agent as the list shows it while the bot has no picture of its own
     const auto = node('div', 'avatar large');
     fillAvatar(auto, { name: el.editorName.value || '?', agent: true, area: el.editorArea.value, role: el.editorRole.value }, state.editorBot?.id || el.editorName.value);
@@ -1145,18 +1202,49 @@ function drawAvatarChoice() {
     autoTile.dataset.auto = '1';
     const grid = node('div', 'avatar-grid');
     grid.appendChild(autoTile);
+    const look = { ...lookOf(state.editorBot?.id || el.editorName.value, el.editorName.value), skin: pickerSkin };
     for (const [hat, clothes] of OUTFITS) {
-        const k = tile(figureSvg({ bg: pickerColor, hat, clothes }), () => pickAvatar(figureSvg({ bg: pickerColor, hat, clothes })), t('avatars.agent'));
-        k.dataset.outfit = `${hat}-${clothes}`;
-        grid.appendChild(k);
+        for (const female of [look.female, !look.female]) {
+            const draw = () => avatarSvg({ bg: pickerColor, hat, clothes, ...look, female });
+            const k = tile(draw(), () => pickAvatar(draw()), t('avatars.agent'));
+            k.dataset.outfit = `${hat}-${clothes}`;
+            k.dataset.female = String(female);
+            k.style.setProperty('--figure', pickerColor);
+            grid.appendChild(k);
+        }
     }
-    el.avatarGrid.replaceChildren(colors, grid);
+    el.avatarGrid.replaceChildren(colors, skins, grid);
 }
 
-/** Takes an agent over as the bot's picture (drawn to an image like an upload, so it is stored the same way); '' = automatic. @param {string} svg */
+/** A drawing as a PNG on a circle of a pale tone of `color`, transparent around it (a JPEG would fill the corners black). @param {string} svg @param {string} color */
+function svgToPng(svg, color, edge = 256) {
+    return new Promise((resolve, reject) => {
+        const img = new Image();
+        const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+        img.onload = () => {
+            const c = document.createElement('canvas');
+            c.width = c.height = edge;
+            const ctx = /** @type {CanvasRenderingContext2D} */ (c.getContext('2d'));
+            ctx.beginPath();
+            ctx.arc(edge / 2, edge / 2, edge / 2, 0, Math.PI * 2);
+            ctx.fillStyle = color;
+            ctx.globalAlpha = 0.22;
+            ctx.fill();
+            ctx.globalAlpha = 1;
+            ctx.clip();
+            ctx.drawImage(img, 0, 0, edge, edge);
+            URL.revokeObjectURL(url);
+            resolve(c.toDataURL('image/png'));
+        };
+        img.onerror = () => { URL.revokeObjectURL(url); reject(new Error(t('file.imageUnreadable'))); };
+        img.src = url;
+    });
+}
+
+/** Takes a person over as the bot's picture (drawn to an image like an upload, so it is stored the same way); '' = automatic. @param {string} svg */
 async function pickAvatar(svg) {
     try {
-        state.editorAvatar = svg ? await shrinkImage(new Blob([svg], { type: 'image/svg+xml' }), AVATAR_EDGE, true) : '';
+        state.editorAvatar = svg ? await svgToPng(svg, pickerColor) : '';
         renderEditorAvatar();
         editorChanged();
         closeDialog(el.avatarPicker);
@@ -1167,7 +1255,7 @@ async function pickAvatar(svg) {
 }
 
 /** Whether a key of an image model is stored (unknown while no backend has reported its settings: then it asks). */
-function imageModelKnown() {
+export function imageModelKnown() {
     const s = state.settings;
     if (!s) return true;
     const keys = s.apiKeys || {};
@@ -1255,7 +1343,7 @@ export async function receiveSuggestion(f) {
 }
 
 /** Without fetch: the Content Security Policy (connect-src 'self') blocks fetch on data: URLs, Safari reports "Load failed". */
-function dataUrlToBlob(url) {
+export function dataUrlToBlob(url) {
     const m = /^data:([^;,]*)(;base64)?,(.*)$/s.exec(url);
     if (!m) throw new Error(t('editor.unknownImageFormat'));
     if (!m[2]) return new Blob([decodeURIComponent(m[3])], { type: m[1] || 'text/plain' });
@@ -1382,21 +1470,9 @@ export function openGroupEditor(g) {
     // what the ⋮ menu of the group held: search, favorite, delete
     el.gActions.hidden = !g;
     el.gActions.replaceChildren(...(g ? chatMenuButtons('g:' + g.id, true) : []));
-    const legend = el.gMembers.querySelector('legend');
-    el.gMembers.innerHTML = '';
-    el.gMembers.appendChild(legend);
-    const order = g ? [...g.members, ...state.bots.map((b) => b.id).filter((id) => !g.members.includes(id))] : state.bots.map((b) => b.id);
-    for (const id of order) {
-        const b = bot(id);
-        if (!b) continue;
-        const l = node('label', 'check');
-        const cb = document.createElement('input');
-        cb.type = 'checkbox';
-        cb.value = id;
-        cb.checked = !!g && g.members.includes(id);
-        l.append(cb, document.createTextNode(` ${b.name}${b.area || b.role ? ' – ' + (b.area || b.role) : ''}`));
-        el.gMembers.appendChild(l);
-    }
+    renderGroupMembers(g ? g.members : []);
+    const hint = document.getElementById('group-avatar-hint');
+    if (hint) hint.hidden = true;
     fillAvatar(el.gAvatar, { name: el.gName.value || 'G', avatar: state.groupAvatarData }, 'group');
     el.gEditor.hidden = false;
     autosaved.group?.reset();
@@ -1429,12 +1505,11 @@ export function openInfo(chatId) {
     const b = bot(chatId);
     if (!b) return;
     const botId = b.id;
-    // another bot's page: a search of last time does not stay, the preview of what it gets folds
+    // another bot's page: a search of last time does not stay
     if (state.infoBot !== botId) {
         infoFind?.close();
+        closeDetail();
         resetClampLists(el.info);
-        const prompt = /** @type {HTMLDetailsElement | null} */ (document.getElementById('info-prompt'));
-        if (prompt) prompt.open = false;
     }
     state.infoBot = botId;
     // the same page from the main chat and from each of the bot's chats (wish of the user, 2026-12-10): it is the bot's
@@ -1455,6 +1530,18 @@ export function openInfo(chatId) {
     state.infoKnowledge = null;
     showKnowledgeOf(botId);
     el.infoSkills.textContent = t('common.loading');
+    // another bot's page starts without a search in its skills
+    if (skillSearchBot !== botId) {
+        skillSearchBot = botId;
+        skillQuery = connectorQuery = '';
+        for (const [input, box, button] of /** @type {[HTMLInputElement, HTMLElement, HTMLButtonElement][]} */ ([[el.skillSearch, el.skillSearchBox, el.skillSearchButton], [el.connectorSearch, el.connectorSearchBox, el.connectorSearchButton]])) {
+            input.value = '';
+            box.hidden = true;
+            button.setAttribute('aria-pressed', 'false');
+        }
+    }
+    // a backend that sends none hides the block; it shows again with its answer
+    el.infoConnectorsBlock.hidden = true;
     el.infoRulesBlock.hidden = true;
     el.infoRules.replaceChildren();
     renderRoutines();
@@ -1463,8 +1550,11 @@ export function openInfo(chatId) {
     // The machine, as a fact: it is switched at the chip in the composer, next to the model
     fact(t('info.machine'), upper(b.machine || responsibleMachine(b)) || '–');
     closeSideExcept('info');
+    const opening = el.info.hidden;
     el.info.hidden = false;
     layoutPanes();
+    // its chats, a block of the page again (wish of the user, 2026-12-17); the machines' sessions asked on opening
+    showChatsOf(botId, opening);
     renderInfoChat(true);
     embedBotSettings(b);
     send({ type: 'bot_info', botId }, responsibleMachine(b) || undefined);
@@ -1570,80 +1660,119 @@ function skillSource(s) {
 }
 
 /**
- * The skills one per row like the routines (wish of the user, 2026-12-10): the name, below it where it comes from
- * and what it is for. A backend from before sends no list: the line of names stays.
+ * The skills as cards like the routines (wish of the user, 2026-12-10, cards since 2026-12-14): the name, below it where
+ * it comes from and what it is for; a tap opens its page with Run and Delete. A backend from before sends no list:
+ * the line of names stays.
  */
 function renderSkillList(list) {
     el.infoSkillList.hidden = !list;
     el.infoSkills.hidden = Boolean(list);
     if (!list) return;
-    el.infoSkillList.replaceChildren(...(list.length ? list.map((s) => {
-        const li = node('li', 'routine skill');
-        const head = node('div', 'r-head');
-        const text = node('div', 'r-text');
-        // a command with its slash and the word for it in front of where it comes from (wish of the user, 2026-12-10)
-        const where = s.kind === 'command' ? `${t('info.command')} · ${skillSource(s)}` : skillSource(s);
-        const name = s.kind === 'command' ? `/${s.name}` : s.name;
-        text.append(node('strong', '', name), node('span', '', s.description ? `${where} · ${s.description}` : where));
-        text.title = s.description ? `${name}
-${where}
+    const shown = list.filter((s) => matches(skillQuery, s.name, s.description, skillSource(s), s.kind === 'command' ? `/${s.name} ${t('info.command')}` : ''));
+    el.infoSkillList.replaceChildren(...(shown.length ? shown.map((s) => {
+        const d = skillDetail(s);
+        return infoCard('skill', d.title, d.sub + (s.description ? ` · ${s.description}` : ''), () => openDetail(d), d.remove ? skillTrash(d.remove) : undefined);
+    }) : [node('li', 'empty-small', t(list.length ? 'knowledge.noHits' : 'info.none'))]));
+    for (const s of list) refreshDetail(skillKey(s), skillDetail(s));
+}
 
-${s.description}` : `${name}
-${where}`;
-        head.append(text);
-        // run it: a new chat with the bot that starts with it (wish of the user, 2026-12-10)
-        if (s.run) {
-            const run = node('button', 'round skill-run');
+/**
+ * Delete right on the card, without opening its page first (wish of the user, 2026-12-17): a trash icon like the
+ * vault's, shown on hover where there is a mouse; it asks first like Delete on the page.
+ * @param {{ tip: string, run: () => void }} remove
+ */
+function skillTrash(remove) {
+    const b = node('button', 'round chats-close vault-trash skill-trash', '');
+    b.type = 'button';
+    b.title = remove.tip;
+    b.setAttribute('aria-label', remove.tip);
+    b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>';
+    b.addEventListener('click', (ev) => { ev.stopPropagation(); remove.run(); });
+    return b;
+}
+
+// ---- The searches of the blocks "Skills & commands" and "Connectors" (wish of the user, 2026-12-16): shown by their
+// magnifiers, they narrow the skills and commands (also the plain line of names of an older backend) and the connectors
+let skillQuery = '';
+let connectorQuery = '';
+let skillSearchBot = '';
+/** What the blocks show, kept for searching in them: from the page's bot_info. */
+const skillInfo = {
+    list: /** @type {any[] | undefined} */ (undefined), names: /** @type {string[]} */ ([]),
+    /** @type {{ name: string, source?: string }[] | undefined} */ connectors: undefined,
+};
+
+/** Whether every word of `query` stands in one of the texts. */
+function matches(query, ...texts) {
+    const hay = texts.filter(Boolean).join(' ').toLowerCase();
+    return query.toLowerCase().split(/\s+/).filter(Boolean).every((w) => hay.includes(w));
+}
+
+function renderSkills() {
+    const names = skillInfo.names.filter((n) => matches(skillQuery, n));
+    el.infoSkills.textContent = names.length ? names.join(' · ') : t(skillInfo.names.length ? 'knowledge.noHits' : 'info.none');
+    renderSkillList(skillInfo.list);
+}
+
+/**
+ * The block "Connectors" (a block of its own since 2026-12-16, wish of the user): a card each with where it comes from,
+ * a tap opens what that means. A backend before 2026-12-16 sends the names only, a backend before 2026-12-10 none.
+ */
+function renderConnectors() {
+    const all = skillInfo.connectors;
+    el.infoConnectorsBlock.hidden = !all;
+    if (!all) return;
+    const where = (c) => (c.source ? t(`info.connector.${c.source}`) : '');
+    const shown = all.filter((c) => matches(connectorQuery, c.name, where(c)));
+    el.infoConnectorList.replaceChildren(...(shown.length ? shown.map((c) => infoCard('connector', c.name, where(c), () => openDetail({
+        key: `connector:${c.source || ''}:${c.name}`, title: c.name, sub: where(c),
+        fill: (body) => body.append(node('p', 'r-prompt', c.source ? t(`info.connectorAbout.${c.source}`) : c.name)),
+    }))) : [node('li', 'empty-small', t(all.length ? 'knowledge.noHits' : 'info.none'))]));
+}
+
+/** start.js: the search field of a block changed. */
+export function searchSkills(value) {
+    skillQuery = value;
+    renderSkills();
+}
+
+export function searchConnectors(value) {
+    connectorQuery = value;
+    renderConnectors();
+}
+
+const skillKey = (s) => `skill:${s.kind || 'skill'}:${s.source}:${s.from || ''}:${s.key || s.name}`;
+
+/** What the page of a skill or command shows: what it is for, Run (a new chat starting with it), Delete. */
+function skillDetail(s) {
+    // a command with its slash and the word for it in front of where it comes from (wish of the user, 2026-12-10)
+    const where = s.kind === 'command' ? `${t('info.command')} · ${skillSource(s)}` : skillSource(s);
+    const name = s.kind === 'command' ? `/${s.name}` : s.name;
+    const shared = s.source === 'parent' || s.source === 'user';
+    /** @type {import('./detail.js').Detail} */
+    const d = {
+        key: skillKey(s), title: name, sub: where,
+        fill: (body) => {
+            body.append(node('p', 'r-prompt', s.description || t('info.skillNoDescription')));
+            if (!s.run) return;
+            const actions = node('div', 'r-actions');
+            const run = node('button', 'btn small primary', t('info.skillRunButton'));
             run.type = 'button';
-            run.title = run.ariaLabel = t('info.skillRun', { name });
-            run.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS.play}</svg>`;
+            run.dataset.action = 'run';
+            run.title = t('info.skillRun', { name });
             run.addEventListener('click', () => runSkill(s));
-            head.append(run);
-        }
-        // a trash can to delete it, after asking (wish of the user, 2026-12-10): not a plugin's, admins only
-        if (s.key && s.source !== 'plugin' && mayManageVault()) {
-            const del = node('button', 'round skill-delete');
-            del.type = 'button';
-            del.title = del.ariaLabel = t('info.skillDelete', { name });
-            del.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS.delete}</svg>`;
-            del.addEventListener('click', () => void deleteSkillOf(s, where));
-            head.append(del);
-        }
-        li.append(head);
-        return li;
-    }) : [node('li', 'empty-small', t('info.none'))]));
-}
-
-// ---------------------------------------------------------------- What the bot gets at the start
-// Folded on the bot's page; unfolding asks the bot's machine (bot_prompt), each part folded on its own with its length.
-
-/** Unfolded: the parts of the bot shown, asked of its machine. */
-function askPrompt() {
-    const box = /** @type {HTMLDetailsElement} */ (document.getElementById('info-prompt'));
-    if (!box.open || !state.infoBot) return;
-    document.getElementById('info-prompt-parts').replaceChildren(node('p', 'empty-small', t('common.loading')));
-    send({ type: 'bot_prompt', botId: state.infoBot }, responsibleMachine(state.infoBot) || undefined);
-}
-
-/** The answer: one folded part each, OpenFolk's open. */
-export function receivePrompt(f) {
-    if (f.botId !== state.infoBot) return;
-    const box = document.getElementById('info-prompt-parts');
-    box.replaceChildren(...f.parts.map((p, i) => {
-        const d = /** @type {HTMLDetailsElement} */ (node('details', 'prompt-part'));
-        d.dataset.part = p.part;
-        d.open = i === 0;
-        const sum = node('summary');
-        sum.append(node('span', '', t(`info.promptPart.${p.part}`)), node('small', 'about', t('info.promptChars', { n: p.text.length.toLocaleString(locale()) })));
-        d.append(sum, node('pre', '', p.text));
-        return d;
-    }));
-    if (!f.parts.length) box.replaceChildren(node('p', 'empty-small', t('info.none')));
-}
-
-/** Once at the start: unfolding the block asks for the parts. */
-export function setupPromptPreview() {
-    document.getElementById('info-prompt')?.addEventListener('toggle', askPrompt);
+            actions.append(run);
+            body.append(actions);
+        },
+    };
+    // not a plugin's (its plugin brings it back), admins only
+    if (s.key && s.source !== 'plugin' && mayManageVault()) {
+        d.remove = {
+            tip: t(s.kind === 'command' ? 'info.commandDeleteTip' : 'info.skillDeleteTip') + (shared ? ' ' + t('info.skillDeleteTipShared', { where: skillSource(s) }) : ''),
+            run: () => void deleteSkillOf(s, where),
+        };
+    }
+    return d;
 }
 
 /** Runs a skill or command in a new chat of the bot: the chat opens and gets its run text as the first message. */
@@ -1668,6 +1797,7 @@ async function deleteSkillOf(s, where) {
         notes: shared ? [t('info.skillDeleteShared')] : [], action: t('info.skillDeleteAction'),
     });
     if (!ok || state.infoBot !== botId) return;
+    closeDetail();
     send({ type: 'skill_delete', botId, source: s.source, ...(s.from ? { from: s.from } : {}), key: s.key, ...(s.kind === 'command' ? { kind: 'command' } : {}) }, responsibleMachine(botId) || undefined);
 }
 
@@ -1677,14 +1807,11 @@ export function fillInfo(info) {
     state.infoKnowledge = info.knowledge || [];
     renderRules(info);
     // the skills again too: after one was deleted
+    skillInfo.list = info.skillList;
     if (!first) { renderSkillList(info.skillList); return; }
-    el.infoSkills.textContent = info.skills.length ? info.skills.join(' · ') : t('info.none');
-    renderSkillList(info.skillList);
-    // the connectors below the skills, under a word of their own
-    el.infoConnectors.hidden = !info.connectors;
-    if (info.connectors) {
-        el.infoConnectors.replaceChildren(node('strong', '', t('info.connectors')), ' ', info.connectors.length ? info.connectors.join(' · ') : t('info.none'));
-    }
+    Object.assign(skillInfo, { names: info.skills, connectors: info.connectorList || info.connectors?.map((name) => ({ name })) });
+    renderSkills();
+    renderConnectors();
     el.infoFacts.append(node('dt', '', t('info.session')), node('dd', '', info.sessionId ? info.sessionId.slice(0, 8) + '…' : t('info.noSessionYet')));
     el.infoFacts.append(node('dt', '', t('info.messages')), node('dd', '', String(info.messages)));
     if (info.usage) el.infoFacts.append(node('dt', '', t('usage.thisMonth')), node('dd', '', usageText(info.usage, onPlan(state.infoBot || ''))));
@@ -1710,24 +1837,79 @@ const slashPath = (p) => p.replace(/\\/g, '/').replace(/\/+$/, '');
  * folder (the file page reaches only that); "Create rules" opens a form with the templates where a folder may get one.
  * An older backend names no rules: the block stays away.
  */
+/** The bot's own instructions (Bot.tone): from the editor while it holds this bot, else from the bot. */
+function toneOf(b) {
+    return (state.editorBot?.id === b.id ? el.editorTone.value : b.tone || '').trim();
+}
+
+/** The card of the bot's own instructions: its first line, or that there are none. */
+const toneSub = (b) => toneOf(b).split('\n').find((x) => x.trim()) || t('info.instructionsNone');
+
+/**
+ * The page of the bot's own instructions: a field that writes into the editor's (it saves by itself, editorChanged), with
+ * what the field is for. Only while the editor holds this bot (a bot of an admin's setup does not open it): else read only.
+ */
+function toneDetail(b) {
+    /** @type {import('./detail.js').Detail} */
+    return {
+        key: `tone:${b.id}`, title: t('info.instructionsOwn'), sub: t('info.instructionsOwnSub'),
+        fill: (body) => {
+            const area = /** @type {HTMLTextAreaElement} */ (node('textarea', 'tone-text'));
+            area.rows = 8;
+            area.value = toneOf(b);
+            area.placeholder = t('editor.tonePlaceholder');
+            area.setAttribute('aria-label', t('info.instructionsOwn'));
+            const editable = state.editorBot?.id === b.id;
+            area.readOnly = !editable;
+            const pass = (type) => {
+                if (state.editorBot?.id !== b.id) return;
+                el.editorTone.value = area.value;
+                el.editorTone.dispatchEvent(new Event(type, { bubbles: true }));
+                const sub = el.infoRules.querySelector('.tone-card .r-text span');
+                if (sub) sub.textContent = toneSub(b);
+            };
+            area.addEventListener('input', () => pass('input'));
+            area.addEventListener('change', () => pass('change'));
+            body.append(area, node('p', 'hint', t('editor.toneHint')));
+        },
+    };
+}
+
 function renderRules(info) {
     const b = bot(state.infoBot);
-    el.infoRulesBlock.hidden = !info.rules || !b;
-    if (!info.rules || !b) return;
+    el.infoRulesBlock.hidden = !b;
+    if (!b) return;
     const box = el.infoRules;
     box.replaceChildren();
     const own = slashPath(b.folder).toLowerCase();
+    // a card per file like routines and skills (wish of the user, 2026-12-14): the folder, below it whose it is; a tap
+    // shows the text, with "Edit" where it lies in the bot's own folder. First the bot's own instructions (Bot.tone):
+    // the block is all the bot is told how to work, its own and the folder's (wish of the user, 2026-12-14)
+    const files = node('ul', 'routines rules-files');
+    // (its open page is not drawn again: that would take the cursor out of the field)
+    files.append(infoCard('tone-card', t('info.instructionsOwn'), toneSub(b), () => openDetail(toneDetail(b))));
+    box.append(files);
+    if (!info.rules) return;
     for (const r of info.rules) {
-        const d = node('details', 'rules-file');
-        const summary = node('summary', '', r.path + (r.cut ? ` ${t('info.rulesCut')}` : ''));
-        d.append(summary, node('pre', '', r.text));
-        if (slashPath(r.path).toLowerCase() === `${own}/rules.md`) {
-            const edit = node('button', 'btn small', t('info.rulesEdit'));
-            edit.type = 'button';
-            edit.addEventListener('click', () => openFileOf(b.id, 'RULES.md'));
-            d.append(edit);
-        }
-        box.append(d);
+        const mine = slashPath(r.path).toLowerCase() === `${own}/rules.md`;
+        const folder = slashPath(r.path).replace(/\/RULES\.md$/i, '');
+        const sub = (mine ? t('info.rulesMine') : t('info.rulesAbove')) + (r.cut ? ` ${t('info.rulesCut')}` : '');
+        /** @type {import('./detail.js').Detail} */
+        const d = {
+            key: `rules:${r.path}`, title: folder, sub,
+            fill: (body) => {
+                body.append(node('pre', 'rules-text', r.text));
+                if (!mine) { body.append(node('p', 'hint', t('info.rulesNotHere'))); return; }
+                const actions = node('div', 'r-actions');
+                const edit = node('button', 'btn small', t('info.rulesEdit'));
+                edit.type = 'button';
+                edit.addEventListener('click', () => { closeDetail(); openFileOf(b.id, 'RULES.md'); });
+                actions.append(edit);
+                body.append(actions);
+            },
+        };
+        files.append(infoCard('rules-file', folder, sub, () => openDetail(d)));
+        refreshDetail(d.key, d);
     }
     if (!info.rules.length) box.append(node('p', 'hint', t('info.noRules')));
     // what the heads enforce (rules-hard.ts), in a few lines; Codex runs harmless read commands without asking anyone
@@ -1865,40 +2047,102 @@ export function runTime(iso) {
 
 const RUN_STATUS = { ok: 'routine.status.ok', error: 'routine.status.error', running: 'routine.status.running', skipped: 'routine.status.skipped' };
 
-/** Routines opened on the bot's page; they stay open when the list comes again. */
-const openRoutines = new Set();
+/** The line below a routine's name: when in words, its state, the last run. */
+function routineWhen(r) {
+    const status = r.lastStatus === 'error' ? ' ✗' : r.lastStatus === 'running' ? ' …' : r.lastStatus === 'skipped' ? ' –' : ' ✓';
+    const when = [r.cron ? cronText(r.cron) : r.trigger ? triggerText(r.trigger) : t('routine.onlyHook')];
+    if (r.trigger && r.cron) when.push(triggerText(r.trigger));
+    if (r.hook && (r.cron || r.trigger)) when.push(t('routine.withHook'));
+    if (r.pending) when.push(t('routine.pending'));
+    else if (!r.enabled) when.push(t('routine.paused'));
+    else if (r.nextRun) when.push(t('routine.next', { time: runTime(r.nextRun) }));
+    if (r.lastRun) when.push(t('routine.lastRun', { time: clockTime(r.lastRun) }) + status);
+    return when.join(' · ');
+}
 
 /**
- * The bot's routines on its page: a row each with name, when in words, next run and a switch active/paused; a tap on
- * the row opens the instruction, the actions and the last runs.
+ * A card of the bot's page (wish of the user, 2026-12-14, the same for routines, skills, rules and knowledge): the
+ * name, a line below it, a tap opens its page (detail.js). `extra` goes at the right, beside the text (a switch).
+ * @param {string} cls @param {string} title @param {string} sub @param {() => void} open @param {HTMLElement} [extra]
  */
+export function infoCard(cls, title, sub, open, extra) {
+    const li = node('li', `card ${cls}`.trim());
+    const head = node('div', 'r-head');
+    const text = node('button', 'r-text');
+    text.type = 'button';
+    text.title = sub ? `${title}\n${sub}` : title;
+    text.append(node('strong', '', title));
+    if (sub) text.append(node('span', '', sub));
+    text.addEventListener('click', open);
+    head.append(text);
+    if (extra) head.append(extra);
+    li.append(head);
+    return li;
+}
+
+/**
+ * The bot's routines on its page: a card each with name, when in words, next run and a switch active/paused; a tap on
+ * the card opens its page with the instruction, the actions, the last runs and Delete.
+ */
+// ---- Order and search of the block "Routines" (wish of the user, 2026-12-17), like the knowledge's: the order kept on
+// this device, the search shown by the magnifier and not kept
+const ROUTINE_SORTS = ['next', 'last', 'name'];
+let routineQuery = '';
+let routineSearchBot = '';
+
+/** The order chosen for the routines, kept on this device; "next run" by default. */
+function routineSort() {
+    const v = storage.get(ROUTINE_SORT_KEY) || '';
+    return ROUTINE_SORTS.includes(v) ? v : 'next';
+}
+
+/**
+ * The routines in the order chosen: by the next run (one without one, paused or waiting, after them), by the last run
+ * (the latest first, never run last) or by name. One waiting for approval always comes first: it is the thing to do.
+ * @param {any[]} list @param {string} sort
+ */
+export function routineOrder(list, sort) {
+    const by = {
+        next: (a, b) => (a.nextRun && b.nextRun ? a.nextRun.localeCompare(b.nextRun) : a.nextRun ? -1 : b.nextRun ? 1 : a.name.localeCompare(b.name)),
+        last: (a, b) => (b.lastRun || '').localeCompare(a.lastRun || '') || a.name.localeCompare(b.name),
+        name: (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }),
+    }[sort] || (() => 0);
+    return [...list].sort((a, b) => Number(!!b.pending) - Number(!!a.pending) || by(a, b));
+}
+
+/** The search field of the block: narrows the routines by name, instruction and schedule. @param {string} value */
+export function searchRoutines(value) {
+    routineQuery = value;
+    renderRoutines();
+}
+
+/** @param {string} value */
+export function sortRoutines(value) {
+    storage.set(ROUTINE_SORT_KEY, ROUTINE_SORTS.includes(value) ? value : 'next');
+    renderRoutines();
+}
+
 export function renderRoutines() {
     el.infoRoutines.innerHTML = '';
-    const list = state.routines.filter((r) => r.botId === state.infoBot);
-    if (list.length === 0) el.infoRoutines.appendChild(node('li', 'empty-small', t('routine.none')));
+    // another bot's page starts without a search in its routines
+    if (routineSearchBot !== state.infoBot) {
+        routineSearchBot = state.infoBot || '';
+        routineQuery = '';
+        el.routineSearch.value = '';
+        el.routineSearchBox.hidden = true;
+        el.routineSearchButton.setAttribute('aria-pressed', 'false');
+    }
+    const all = state.routines.filter((r) => r.botId === state.infoBot);
+    // the order and the magnifier in the block's head (wish of the user, 2026-12-17), from two routines on
+    el.routineTools.hidden = all.length < 2;
+    const sort = routineSort();
+    el.routineSort.value = sort;
+    const list = routineOrder(all.filter((r) => matches(routineQuery, r.name, r.prompt, routineWhen(r))), sort);
+    // a search shows every hit, the long list folds again after it
+    el.infoRoutines.toggleAttribute('data-clamp-off', routineQuery.trim() !== '');
+    if (all.length === 0) el.infoRoutines.appendChild(node('li', 'empty-small', t('routine.none')));
+    else if (list.length === 0) el.infoRoutines.appendChild(node('li', 'empty-small', t('routine.noHits')));
     for (const r of list) {
-        // one waiting for approval opens by itself: the approval is the thing to do with it
-        const open = openRoutines.has(r.id) || Boolean(r.pending);
-        const li = node('li', 'routine' + (r.enabled && !r.pending ? '' : ' off') + (open ? ' open' : ''));
-        li.dataset.id = r.id;
-        const head = node('div', 'r-head');
-        const toggle = node('button', 'r-text');
-        toggle.type = 'button';
-        toggle.setAttribute('aria-expanded', String(open));
-        const status = r.lastStatus === 'error' ? ' ✗' : r.lastStatus === 'running' ? ' …' : r.lastStatus === 'skipped' ? ' –' : ' ✓';
-        const when = [r.cron ? cronText(r.cron) : r.trigger ? triggerText(r.trigger) : t('routine.onlyHook')];
-        if (r.trigger && r.cron) when.push(triggerText(r.trigger));
-        if (r.hook && (r.cron || r.trigger)) when.push(t('routine.withHook'));
-        if (r.pending) when.push(t('routine.pending'));
-        else if (!r.enabled) when.push(t('routine.paused'));
-        else if (r.nextRun) when.push(t('routine.next', { time: runTime(r.nextRun) }));
-        if (r.lastRun) when.push(t('routine.lastRun', { time: clockTime(r.lastRun) }) + status);
-        toggle.append(node('strong', '', r.name), node('span', '', when.join(' · ')));
-        toggle.addEventListener('click', () => {
-            if (open) openRoutines.delete(r.id);
-            else openRoutines.add(r.id);
-            renderRoutines();
-        });
         const active = /** @type {HTMLInputElement} */ (node('input', 'switch'));
         active.type = 'checkbox';
         active.checked = r.enabled;
@@ -1909,11 +2153,29 @@ export function renderRoutines() {
             type: 'routine_save',
             routine: { id: r.id, botId: r.botId, name: r.name, cron: r.cron, prompt: r.prompt, enabled: active.checked, wake: !!r.wake },
         }));
-        head.append(toggle, active);
-        li.append(head);
-        if (open) li.append(routineDetails(r));
+        // one waiting for approval stands out and never folds away: the approval is the thing to do with it
+        const li = infoCard('routine' + (r.enabled && !r.pending ? '' : ' off') + (r.pending ? ' pending' : ''), r.name, routineWhen(r), () => openDetail(routineDetail(r)), active);
+        li.dataset.id = r.id;
         el.infoRoutines.appendChild(li);
     }
+    // its page shows the routine as the list has it now, or closes when it is gone
+    for (const r of state.routines) refreshDetail(`routine:${r.id}`, r.botId === state.infoBot ? routineDetail(r) : null);
+}
+
+/** What the page of a routine shows. @returns {import('./detail.js').Detail} */
+function routineDetail(r) {
+    return {
+        key: `routine:${r.id}`, title: r.name, sub: routineWhen(r),
+        fill: (body) => body.append(routineDetails(r)),
+        remove: {
+            tip: t('routine.deleteTip'),
+            run: async () => {
+                if (!(await confirmDialog(t('routine.deleteConfirm', { name: r.name })))) return;
+                send({ type: 'routine_delete', id: r.id });
+                closeDetail();
+            },
+        },
+    };
 }
 
 /** "after the Claude limit is reset" and the like, for the routine's row. */
@@ -2024,8 +2286,6 @@ export function openRoutineEditor(r, hook = false, template = null) {
     el.rPrompt.value = r ? r.prompt : template ? template.prompt : '';
     el.rEnabled.checked = r ? r.enabled : true;
     el.rWake.checked = !!(r && r.wake);
-    // a new routine runs empty (decided by the user, 2026-12-10); one from before the field keeps the main chat
-    el.rFresh.checked = r ? !!r.fresh : template?.fresh ?? true;
     el.rCheck.value = (r && r.check) || template?.check || '';
     el.rNotify.checked = !!r?.notifySkipped;
     el.rTrigger.value = r && r.trigger ? `${r.trigger.engine}-${r.trigger.event}` : '';
@@ -2097,7 +2357,7 @@ export function routineFromForm(renew = false) {
     const payload = el.rHookPayload.checked;
     return {
         id: state.routineEdit ? state.routineEdit.id : '', botId: routineBot, name: el.rName.value.trim(), cron, prompt: el.rPrompt.value.trim(),
-        enabled: el.rEnabled.checked, wake: el.rWake.checked, fresh: el.rFresh.checked, model: el.rModel.value, check: el.rCheck.value.trim(), notifySkipped: el.rNotify.checked,
+        enabled: el.rEnabled.checked, wake: el.rWake.checked, model: el.rModel.value, check: el.rCheck.value.trim(), notifySkipped: el.rNotify.checked,
         hook: el.rHook.checked ? { payload, signed: payload && el.rHookSigned.checked, ...(renew ? { renew: true } : {}) } : null,
         trigger: el.rTrigger.value ? { engine: el.rTrigger.value.split('-')[0], event: el.rTrigger.value.split('-')[1] } : null,
     };

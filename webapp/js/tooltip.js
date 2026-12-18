@@ -7,7 +7,10 @@
    into a small "i" after the heading or label above it, whose tooltip is the hint's text. Where no heading or label
    stands above it, the hint stays as it is. A heading or label with `data-tip` (wish of the user, 2026-12-10) gets the
    same "i" with that text, without a hint of its own. Touch screens (wish of the user, 2026-12-12) fold the hints the
-   same way and show the "i" too: a tap on it shows the text, the next tap anywhere hides it. */
+   same way and show the "i" too: a tap on it shows the text, the next tap anywhere hides it.
+   Checked on 2026-12-16 (wish of the user: every mouse-over in the app's design): an empty title (a status ring without
+   a state) no longer hides the title of the element around it, and an SVG shape with a <title> (the lines of the team
+   map) shows it in the app's design too, its <title> set aside while the pointer rests on it. */
 
 const DELAY_MS = 450;
 /** Moving on from one tooltip to the next element shows the next at once, as on the desktop. */
@@ -21,6 +24,10 @@ let timer = /** @type {any} */ (null);
 let hiddenAt = 0;
 /** The heading or label an explaining hint folded into → the hint (its text is read live, a language switch follows). */
 const folded = new WeakMap();
+/** An element with a title that says something; an empty one leaves the word to the element around it. */
+const TITLED = '[title]:not([title=""]), .tip-anchor, [data-tip]';
+/** SVG shapes whose <title> child was set aside while shown → that <title>, put back when the pointer leaves. */
+const svgTitles = new WeakMap();
 /** Buttons and links that show their `aria-label` when they have no text of their own. */
 const ICON_BUTTON = 'button[aria-label], a[aria-label], [role="button"][aria-label]';
 
@@ -73,7 +80,11 @@ function show(k) {
 function leave() {
     clearTimeout(timer);
     if (target) {
-        if (!target.hasAttribute('title') && target.dataset.tipText) target.setAttribute('title', target.dataset.tipText);
+        const svgTitle = svgTitles.get(target);
+        if (svgTitle) {
+            if (!svgTitle.isConnected && target.isConnected) target.prepend(svgTitle);
+            svgTitles.delete(target);
+        } else if (!target.hasAttribute('title') && target.dataset.tipText) target.setAttribute('title', target.dataset.tipText);
         delete target.dataset.tipText;
         target = null;
     }
@@ -86,7 +97,21 @@ function leave() {
 /** @param {MouseEvent} ev */
 function over(ev) {
     const el = ev.target instanceof Element ? ev.target : null;
-    let k = /** @type {HTMLElement | null} */ (el?.closest('[title], .tip-anchor, [data-tip]') || null);
+    let k = /** @type {HTMLElement | null} */ (el?.closest(TITLED) || null);
+    // an SVG shape with a <title> child (a line of the team map): its text, the <title> aside so the browser shows none
+    const shape = !k && el instanceof SVGElement ? svgTitled(el) : null;
+    if (shape) {
+        if (/** @type {Element} */ (shape.el) === target) return;
+        leave();
+        const text = (shape.title.textContent || '').trim();
+        if (!text) return;
+        target = /** @type {HTMLElement} */ (/** @type {unknown} */ (shape.el));
+        target.dataset.tipText = text;
+        svgTitles.set(target, shape.title);
+        shape.title.remove();
+        timer = setTimeout(() => show(/** @type {HTMLElement} */ (target)), Date.now() - hiddenAt < QUICK_MS ? 0 : DELAY_MS);
+        return;
+    }
     // an icon button without a title: its label, as long as it shows no text of its own
     if (!k) {
         const b = /** @type {HTMLElement | null} */ (el?.closest(ICON_BUTTON) || null);
@@ -111,6 +136,15 @@ function over(ev) {
     timer = setTimeout(() => show(k), Date.now() - hiddenAt < QUICK_MS ? 0 : DELAY_MS);
 }
 
+/** The nearest SVG element from `el` up that has a <title> child (or had it, while its tooltip shows). @param {Element} el */
+function svgTitled(el) {
+    for (let x = /** @type {Element | null} */ (el); x instanceof SVGElement; x = x.parentElement) {
+        const title = svgTitles.get(x) || [...x.children].find((c) => c.tagName.toLowerCase() === 'title');
+        if (title) return { el: x, title };
+    }
+    return null;
+}
+
 /** The heading or label an explaining hint belongs to: the nearest shown one above it, else none. @param {HTMLElement} hint */
 function anchorOf(hint) {
     const labelText = (/** @type {Element} */ l) => l.querySelector(':scope > span:not(.hint):not(.settings-hint)') || null;
@@ -121,7 +155,9 @@ function anchorOf(hint) {
         if (up?.matches('label')) return labelText(up);
         if (up?.matches('fieldset')) return up.querySelector(':scope > legend');
         if (up?.matches('details')) return up.querySelector(':scope > summary');
-        return null;
+        // first in a block's card: the block's heading above the card
+        const head = up?.matches('.info-card') ? up.previousElementSibling : null;
+        return head?.matches('h2, h3') ? head : null;
     }
     if (x.matches('h2, h3, h4, h5, legend, summary, strong')) return x;
     if (x.matches('label')) return labelText(x);

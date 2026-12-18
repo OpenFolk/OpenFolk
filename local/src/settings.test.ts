@@ -6,7 +6,7 @@ import path from 'node:path';
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-settings-'));
 process.env.DATA_DIR = dir;
 process.env.ROUTINES_FILE ??= 'off';
-process.env.E2E_KEY = 'off';
+process.env.E2E_KEY = ''; // no key before the backend's start: these tests run unencrypted
 
 let failures = 0;
 const check = (name: string, ok: boolean, info?: unknown) => { console.log(`${ok ? 'ok    ' : 'FAILED'} ${name}${ok || info === undefined ? '' : ' ' + JSON.stringify(info)}`); if (!ok) failures++; };
@@ -74,6 +74,14 @@ check('machine order: in what browsers get', settings.settingsForBrowser().machi
 check('frame: machine order accepted, too many refused', checkClientFrame({ type: 'settings_save', settings: { machineOrder: ['desk', 'laptop'] } }).ok
     && !checkClientFrame({ type: 'settings_save', settings: { machineOrder: Array.from({ length: 101 }, (_, i) => `m${i}`) } }).ok
     && !checkClientFrame({ type: 'settings_save', settings: { machineOrder: 'desk' } }).ok);
+
+settings.saveSettings({ machineLabels: { Desk: '  Büro   PC ', laptop: '', server: 'x'.repeat(60) } });
+const labels = settings.loadSettings().machineLabels;
+check('machine labels: key lower case, spaces tidied, empty dropped, cut to 40', labels?.desk === 'Büro PC' && !('laptop' in labels) && labels?.server?.length === 40, labels);
+check('machine labels: kept by the other fields\' saves, in what browsers get', settings.saveSettings({ explain: true }).machineLabels?.desk === 'Büro PC' && settings.settingsForBrowser().machineLabels?.desk === 'Büro PC');
+check('frame: machine labels accepted, too long or a list refused', checkClientFrame({ type: 'settings_save', settings: { machineLabels: { desk: 'Büro' } } }).ok
+    && !checkClientFrame({ type: 'settings_save', settings: { machineLabels: { desk: 'x'.repeat(41) } } }).ok
+    && !checkClientFrame({ type: 'settings_save', settings: { machineLabels: ['Büro'] } }).ok);
 
 check('frame: settings_save accepted',checkClientFrame({ type: 'settings_save', settings: { pushPreview: 'full' }, apiKeys: { gemini: 'x' } }).ok);
 check('frame: unknown model refused', !checkClientFrame({ type: 'settings_save', settings: { avatarModel: 'dall-e' } }).ok);

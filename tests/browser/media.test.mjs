@@ -45,8 +45,15 @@ export default async function ({ start, check }) {
     await p.click('.bubble[data-eid="a1"] .attachment.video');
     await h.wait(200);
     check('… a second time from memory', gets('.mp4') === 1 && await p.isVisible('#video-view'));
-    await p.mouse.click(5, 5);
+    await p.mouse.click(5, 400);
     check('… a tap beside it closes it too', await p.isHidden('#video-view'));
+    // the row of buttons above it as over a picture (2026-12-16): no copy for a video
+    await p.click('.bubble[data-eid="a1"] .attachment.video');
+    await h.wait(200);
+    const acts = await p.$$eval('#video-view > .view-bar button[data-act]:not([hidden])', (n) => n.map((x) => x.dataset.act));
+    check('… a row above it: its name, download and close, no copy', JSON.stringify(acts) === '["download","close"]' && (await p.textContent('#video-view .view-name')) === 'demo.mp4', acts);
+    await p.click('#video-view .view-bar [data-act="close"]');
+    check('… its x closes the player', await p.isHidden('#video-view'));
 
     check('other files stay a download card', await p.isVisible('.bubble[data-eid="a1"] .attachment:not(.image):not(.video) .name') && gets('.pdf') === 0);
     check('no page errors', h.errors.length === 0, h.errors);

@@ -1,5 +1,5 @@
 // Only the menu button of a chat's head opens something (wish of the user, 2026-12-01): a tap on the title does
-// nothing; the button opens the chat menu with the bot's page, for a team chat with its tasks and a tab "Team chat"
+// nothing; the button opens the chat menu with the bot's page, for a team chat with its tasks and a tab "Group"
 // that opens its editor.
 import { bot } from './harness.mjs';
 
@@ -33,7 +33,7 @@ export default async function ({ start, check }) {
     check('group: the title opens nothing either', await p.isHidden('#group-editor'));
     await p.click(menu);
     await h.wait(200);
-    check('group: the menu with its tasks and a tab "Team chat"', await p.isVisible('#side-tabs') && (await p.textContent('#side-tabs [data-side=info]')) === 'Team chat');
+    check('group: the menu with its tasks and a tab "Group"', await p.isVisible('#side-tabs') && (await p.textContent('#side-tabs [data-side=info]')) === 'Group');
     await p.click('#side-tabs [data-side=info]');
     await h.wait(200);
     check('group: that tab opens its editor', await p.isVisible('#group-editor'));

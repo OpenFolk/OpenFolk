@@ -8,9 +8,10 @@
 # (ALLOWED_ROOTS: the folders the bots work in).
 FROM node:22-bookworm-slim
 
-# gosu: the entrypoint hands the volumes to "node" and then drops root. git: the bots' repositories.
+# gosu: the entrypoint hands the volumes to "node" and then drops root. git: the bots' repositories. tini: PID 1, so
+# dead children (Xvfb, a browser, an engine) are reaped instead of staying zombies (#118).
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates curl git gosu openssh-client \
+    && apt-get install -y --no-install-recommends ca-certificates curl git gosu openssh-client tini \
     && rm -rf /var/lib/apt/lists/*
 
 # The bots' browser and the sign-in to Claude with the subscription from the app (local/src/claude-view-login.ts):
@@ -43,6 +44,8 @@ COPY local/src ./local/src
 COPY local/tools ./local/tools
 COPY local/tsconfig.json ./local/
 COPY local/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+# Claude's sign-in typed in a terminal of the container, the way from a phone or tablet (claude-login-cli.ts)
+COPY local/openfolk-login.sh /usr/local/bin/openfolk-login
 
 ENV NODE_ENV=production
 # gosu keeps the environment, so the home of "node" must be explicit: the engines store their sign-ins there
@@ -56,8 +59,8 @@ ENV SHUTDOWN_METHOD=none
 ENV AUTOLOGON_METHOD=none
 # The global CLI must not replace itself under /usr/local; updates come with the image
 ENV DISABLE_AUTOUPDATER=1
-RUN chmod +x /usr/local/bin/docker-entrypoint.sh && mkdir -p /data /work && chown node:node /data /work
+RUN chmod +x /usr/local/bin/docker-entrypoint.sh /usr/local/bin/openfolk-login &&mkdir -p /data /work && chown node:node /data /work
 VOLUME ["/home/node", "/data", "/work"]
 
-ENTRYPOINT ["docker-entrypoint.sh"]
+ENTRYPOINT ["tini", "--", "docker-entrypoint.sh"]
 CMD ["node", "local/src/index.ts"]

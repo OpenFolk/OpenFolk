@@ -27,9 +27,7 @@ export default async function ({ start, check }) {
         },
     });
     const p = h.page;
-    await p.evaluate(() => openEditor(null));
-    await h.wait(150);
-    await p.click('#editor-from-package');
+    await p.evaluate(() => openPackagePage());
     await h.wait(300);
     const asked = h.sent.find((f) => f.type === 'catalog');
     check('the page asks the machine for its catalog', asked && asked.machine === 'desk', asked);
@@ -53,14 +51,10 @@ export default async function ({ start, check }) {
     await h.wait(200);
     check('back leaves the page', !(await p.isVisible('#package')));
 
-    // the setting: on by default, off goes to the machines
+    // the setting stays on by default; its switch left the settings with the page's way in (2026-12-15, removed 2026-12-17)
     await p.evaluate(() => window.openSettings());
     await h.wait(200);
-    check('settings: the catalog is on by default', await p.isChecked('#settings-catalog'));
-    await p.uncheck('#settings-catalog');
-    await h.wait(200);
-    const saved = h.sent.findLast((f) => f.type === 'settings_save');
-    check('… switched off, the setting goes to the machine', saved && saved.settings.catalog === false, saved);
+    check('settings: no switch for the catalog', (await p.locator('#settings-catalog').count()) === 0);
 
     check('no errors', h.errors.length === 0, h.errors);
     await h.close();

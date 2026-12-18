@@ -21,7 +21,7 @@ const { stopDeviceLogins } = await import('./engine-login.ts');
 const { stopAllBrowsers } = await import('./bot-browser.ts');
 const { transcriber } = await import('./voice.ts');
 const { config, embeddedRelay, movedToSettings, pinMachineName } = await import('./config.ts');
-const { setupE2eKey } = await import('./e2e.ts');
+const { e2eOffIgnored, setupE2eKey } = await import('./e2e.ts');
 const { accountIds, DEFAULT_ACCOUNT, inAccount, secureDataDir } = await import('./store.ts');
 const { watchRestart } = await import('./restart.ts');
 const { allKnowledgeFolder, migrateFolderKnowledge, migrateNotes, moveAllKnowledge } = await import('./knowledge.ts');
@@ -82,7 +82,8 @@ process.on('exit', () => {
     }
 });
 const e2e = setupE2eKey();
-const e2eText = { env: 'on', file: 'on (key in data/e2e-key)', off: 'OFF (E2E_KEY=off)',
+if (e2eOffIgnored()) console.log('E2E_KEY=off is ignored: end-to-end encryption is always on. Remove the line from the .env; devices and further machines pair once more with the key of this machine.');
+const e2eText = { env: 'on', file: 'on (key in data/e2e-key)',
     generated: 'on with a new key in data/e2e-key (further machines need the same values: npm run env writes them into the .env)' }[e2e];
 /** First start of this backend: nothing to pair with yet, so the start output offers the link (and opens it). */
 const firstStart = e2e === 'generated';
@@ -201,12 +202,31 @@ relayPush.send = (subscriptions, message) => relay.pushViaRelay(subscriptions, m
 
 console.log(`openfolk local on ${config.machine}: data in ${config.dataDir}, allowed folders ${config.allowedRoots.join(', ')}, `
     + `end-to-end encryption ${e2eText}, ${machineSummary(config.power)}`);
-if (pinMachineName()) console.log(`MACHINE_NAME=${config.machine} written to the .env: the relay binds this machine's token to the name`);
+const pinned = pinMachineName();
+if (pinned === 'moved') console.log(`MACHINE_NAME=${config.machine} moved from the .env to the data folder: the name stays, and a copy of the .env no longer takes it to another computer`);
+if (pinned === 'pinned') {
+    console.log(`the name ${config.machine} is kept in the data folder: it stays, the relay and the bots know this machine by it`);
+    // the bots of the embedded relay, which only this machine uses, under the host name it had before (a Mac's changes)
+    if (config.relay.mode === 'embedded' && !process.env.RELAY_LISTEN?.trim()) {
+        const { adoptBots } = await import('./bots.ts');
+        for (const account of accountIds()) {
+            const moved = inAccount(account, () => adoptBots(config.machine));
+            if (moved.length) console.log(`${account}: ${moved.length} bots moved to ${config.machine} from a former name of this machine: ${moved.join(', ')}`);
+        }
+    }
+}
 const moved = movedToSettings();
 if (moved.length) console.log(t('setup.movedToSettings', { names: moved.join(', ') }));
 accounts.start();
 relay.start();
 transcriber.preload();
+// Codex, Copilot or OpenCode fetched by an earlier version of OpenFolk (the desktop app): the version pinned now, in the background
+{
+    const { refreshFetchedEngines } = await import('./engine-install.ts');
+    const { codexBinary } = await import('./codex.ts');
+    const { copilotBinary, opencodeBinary } = await import('./acp.ts');
+    refreshFetchedEngines({ codex: codexBinary, copilot: copilotBinary, opencode: opencodeBinary });
+}
 
 function exit(): void {
     console.log('Stopping …');

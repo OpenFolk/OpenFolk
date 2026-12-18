@@ -12,13 +12,15 @@
 import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import { e2eEnabled, parseKey } from './e2e.ts';
+import { vaultGitEnv } from './git.ts';
 import { t } from './i18n.ts';
 import { loadMissions, TERMINAL } from './missions.ts';
 import { accountPath, currentAccount, dataPath, PRIVATE, readJson, secureDataDir, setTombstone, writeJson } from './store.ts';
 import { folderEnv, folderSecrets, resetFolderVaultCache } from './vault-folder.ts';
+import { knownRefValues, refsVersion, resolveRef, warmRefs } from './password-managers.ts';
 import {
     VAULT_ENTRIES_MAX, VAULT_FIELDS_MAX, VAULT_LABEL_MAX, VAULT_NAME, VAULT_NOTE_MAX, VAULT_TITLE_MAX, VAULT_URL_MAX, VAULT_VALUE_MAX, VAULT_VALUE_MIN,
-    type Mission, type Snapshot, type VaultEntryInput, type VaultEntryView, type VaultFieldInput,
+    gitHostOf, refManager, type Mission, type Snapshot, type VaultEntryInput, type VaultEntryView, type VaultFieldInput,
 } from '../../shared/protocol.ts';
 
 /** A field with its value, as stored. */
@@ -38,6 +40,26 @@ export type VaultEntry = Omit<VaultEntryView, 'fields'> & { value: string; field
 export function fieldsOf(e: Pick<VaultEntry, 'name' | 'value' | 'fields'>): VaultField[] {
     if (!e.fields?.length) return [{ id: 'main', label: '', name: e.name, value: e.value, secret: true }];
     return e.fields.map((f) => (f.name === e.name && f.secret && !f.value ? { ...f, value: e.value } : f));
+}
+
+/** Whether a field's value is a reference into a password manager (password-managers.ts) instead of the value itself. */
+export const isRef = (value: string): boolean => refManager(value) !== null;
+
+/**
+ * The fields with the values a bot works with: a reference replaced by what the password manager of this machine
+ * holds for it ('' when it cannot be read, the field then counts as without a value). Never for storing.
+ */
+export function usableFields(e: Pick<VaultEntry, 'name' | 'value' | 'fields'>): VaultField[] {
+    return fieldsOf(e).map((f) => (isRef(f.value) ? { ...f, value: resolveRef(f.value) } : f));
+}
+
+/** Every reference of the account's vault. */
+const allRefs = (): string[] => vaultEntries().flatMap(fieldsOf).map((f) => f.value).filter(isRef);
+
+/** Fetches the referenced values ahead, so a starting session does not wait for the password manager. */
+export function warmVaultRefs(): void {
+    const refs = allRefs();
+    if (refs.length) void warmRefs(refs);
 }
 
 /** The environment variables of an entry. */
@@ -172,9 +194,10 @@ export function vaultEntries(): VaultEntry[] {
 export function vaultViews(): VaultEntryView[] {
     return vaultEntries().map((e) => {
         const { value: _v, fields, ...view } = e;
-        if (!fields?.length) return view;
+        // a reference into a password manager is no secret: the app shows where the value comes from
+        if (!fields?.length) return isRef(e.value) ? { ...view, ref: e.value } : view;
         // `missing`: prepared by a bot (vault_add without a value), the user still has to type the value in
-        return { ...view, fields: fieldsOf(e).map(({ value, ...f }) => ({ ...f, ...(f.secret ? {} : { value }), ...(value ? {} : { missing: true as const }) })) };
+        return { ...view, fields: fieldsOf(e).map(({ value, ...f }) => ({ ...f, ...(isRef(value) ? { ref: value } : f.secret ? {} : { value }), ...(value ? {} : { missing: true as const }) })) };
     });
 }
 
@@ -342,10 +365,28 @@ export function vaultFor(botId: string): VaultEntry[] {
 
 /**
  * The environment a bot's engine process gets on top of its own: every field of its entries and, with its folder, the
- * variables of the folder's .env, which win over an entry of the same name (they belong to the project).
+ * variables of the folder's .env, which win over an entry of the same name (they belong to the project). With
+ * GIT_PUSH_HOST, GIT_PUSH_USER and GIT_PUSH_TOKEN among them, git push to that host signs in with them (vaultGitEnv).
  */
 export function vaultEnv(botId: string, folder = ''): Record<string, string> {
-    return { ...Object.fromEntries(vaultFor(botId).flatMap((e) => fieldsOf(e).filter((f) => f.value !== '').map((f) => [f.name, f.value]))), ...folderEnv(folder) };
+    const vars = { ...Object.fromEntries(vaultFor(botId).flatMap((e) => usableFields(e).filter((f) => f.value !== '').map((f) => [f.name, f.value]))), ...folderEnv(folder) };
+    return { ...vars, ...vaultGitEnv(vars) };
+}
+
+/**
+ * The git sign-in of the account's vault for one host, for the backend's own git calls (cloning a new bot's repository,
+ * which has no bot yet): GIT_PUSH_HOST, GIT_PUSH_USER and GIT_PUSH_TOKEN over all entries (one entry with three fields
+ * or three entries; the first of each name counts) as an environment (vaultGitEnv), when the host is that one. Empty
+ * otherwise. Hosting targets' entries do not count.
+ */
+export function vaultGitFor(host: string): Record<string, string> {
+    const vars: Record<string, string> = {};
+    for (const e of vaultEntries().filter((x) => !x.gate)) {
+        for (const f of usableFields(e)) if (f.value !== '' && /^GIT_PUSH_(HOST|USER|TOKEN)$/.test(f.name)) vars[f.name] ??= f.value;
+    }
+    if (!vars.GIT_PUSH_HOST || gitHostOf(vars.GIT_PUSH_HOST) !== gitHostOf(host)) return {};
+    const env = vaultGitEnv(vars);
+    return Object.keys(env).length ? { ...env, GIT_PUSH_USER: vars.GIT_PUSH_USER, GIT_PUSH_TOKEN: vars.GIT_PUSH_TOKEN } : {};
 }
 
 /** The names for the system prompt, sorted, those of the folder's .env included; a field still without a value is none. */
@@ -373,9 +414,12 @@ export function redactor(): Redactor {
     const account = currentAccount();
     const hit = redactors.get(account);
     const folders = folderSecrets();
-    const now = `${version}/${folders.version}`;
+    const now = `${version}/${folders.version}/${refsVersion()}`;
     if (hit && hit.version === now) return hit.redact;
-    const secrets = [...vaultEntries().flatMap(fieldsOf).filter((f) => f.secret && f.value.length >= VAULT_VALUE_MIN), ...folders.secrets]
+    // a reference is no secret and stays readable; the value fetched for it is one, whatever the field says
+    const names = new Map(vaultEntries().flatMap(fieldsOf).filter((f) => isRef(f.value)).map((f) => [f.value, f.name]));
+    const fetched = [...knownRefValues()].filter(([value]) => value.length >= VAULT_VALUE_MIN).map(([value, ref]) => ({ value, name: names.get(ref) ?? 'PASSWORD_MANAGER' }));
+    const secrets = [...vaultEntries().flatMap(fieldsOf).filter((f) => f.secret && !isRef(f.value) && f.value.length >= VAULT_VALUE_MIN), ...fetched, ...folders.secrets]
         .sort((a, b) => b.value.length - a.value.length);
     let fn = same;
     if (secrets.length) {

@@ -47,7 +47,8 @@ export default async function ({ start, check }) {
         check(`${label}: the settings scrolled away`, await p.evaluate(() => document.getElementById('info-panel').scrollTop > 0));
         check(`${label}: "Saved" in the head, green, with an icon and no emoji`, (await line.textContent()) === 'Saved' && await line.isVisible() && await inHead('#editor-saved')
             && (await colorIs('#editor-saved', '--ok')) && (await p.locator('#editor-saved svg').count()) === 1, await line.textContent());
-        check(`${label}: … on the name's row`, Math.abs(((await box('#editor-saved'))?.y ?? 0) - ((await box('#info-avatar'))?.y ?? 0)) < 60);
+        // avatar and name scroll with the page since 2026-12-14: the line stands below the search, in the part that stays
+        check(`${label}: … below the search`, ((await box('#editor-saved'))?.y ?? 0) > ((await box('#info-find'))?.y ?? 1e9));
         await h.wait(2800);
         check(`${label}: "Saved" fades away`, (await line.textContent()) === '');
 

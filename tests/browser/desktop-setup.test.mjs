@@ -40,7 +40,7 @@ export default async function ({ check }) {
             await context.addInitScript(`
                 window.__calls = [];
                 window.openfolkDesktop = {
-                    info: async () => ({ engine: ${JSON.stringify(answer.engine ?? 'claude')}, mode: ${JSON.stringify(mode)}, url: ${JSON.stringify(mode === 'relay' ? 'https://known.example.test' : '')}, language: 'en', version: '0.0.0', texts: { setupHint: 'OpenFolk {version}', invalidAddress: 'Please enter a server URL.', setupInviteEmpty: 'Paste the link you were sent.', foldersSetupHint: 'Hint {default}', foldersDefault: 'Own folder {default}', foldersDefaultTag: 'default', foldersAdd: 'Add another folder …', foldersChoose: 'Choose another folder …', foldersRemove: 'Remove', foldersLastRemoved: '{default} applies.', foldersWide: '{folder} is very wide.', foldersEnvWarn: 'ALLOWED_ROOTS ({value})', setupAiBrowser: 'The browser shows it.', setupAiFailed: 'Failed: {message}', setupAiCode: 'Enter the code at {url}:', setupAiSignIn: { claude: 'Sign in to Claude', codex: 'Sign in to Codex', copilot: 'Sign in to Copilot' }, setupHelpLabel: 'Explain', setupHelpMethod: 'Which way fits?', setupHelpMachine: 'Own folders under {default}.', setupOtherBackend: 'A backend runs here already.', setupWindowOnly: 'Use as window only', setupMethodDone: { qr: 'Done: your phone approved this computer. Now step 3.', password: 'Done: signed in. Now step 3.' }, setupAiDone: 'Connected. Now step 2.', setupAiReady: 'Connected before.', setupMethodHints: { local: 'Only here.', invite: 'For a link.' }, setupAiHints: { claude: 'With the plan.' } } }),
+                    info: async () => ({ engine: ${JSON.stringify(answer.engine ?? 'claude')}, mode: ${JSON.stringify(mode)}, url: ${JSON.stringify(mode === 'relay' ? 'https://known.example.test' : '')}, language: 'en', version: '0.0.0', texts: { setupHint: 'OpenFolk {version}', invalidAddress: 'Please enter a server URL.', setupInviteEmpty: 'Paste the link you were sent.', foldersSetupHint: 'Hint {default}', foldersDefault: 'Own folder {default}', foldersDefaultTag: 'default', foldersAdd: 'Add another folder …', foldersChoose: 'Choose another folder …', foldersRemove: 'Remove', foldersLastRemoved: '{default} applies.', foldersWide: '{folder} is very wide.', foldersEnvWarn: 'ALLOWED_ROOTS ({value})', setupAiBrowser: 'The browser shows it.', setupAiSlow: 'Nothing yet?', setupAiFailed: 'Failed: {message}', setupAiCode: 'Enter the code at {url}:', setupAiSignIn: { claude: 'Sign in to Claude', codex: 'Sign in to Codex', copilot: 'Sign in to Copilot' }, setupHelpLabel: 'Explain', setupHelpMethod: 'Which way fits?', setupHelpMachine: 'Own folders under {default}.', setupOtherBackend: 'A backend runs here already.', setupWindowOnly: 'Use as window only', setupMethodDone: { qr: 'Done: your phone approved this computer. Now step 3.', password: 'Done: signed in. Now step 3.' }, setupAiDone: 'Connected. Now step 2.', setupAiReady: 'Connected before.', setupMethodHints: { local: 'Only here.', invite: 'For a link.' }, setupAiHints: { claude: 'With the plan.' } } }),
                     saveAddress: async (url, password) => { window.__calls.push(url); window.__passwords.push(password); return ${JSON.stringify(answer)}; },
                     chooseLocal: async (list, repos) => { window.__machine.push(repos && repos.length ? ['local', list, repos] : ['local', list]); return {}; },
                     machineSetup: async (list) => { window.__machine.push(['setup', list]); return window.__machineAnswer || {}; },
@@ -120,10 +120,15 @@ export default async function ({ check }) {
         await p.click('#qr-cancel');
         check('setup page: QR code: "Cancel" drops the request and brings the form back', (await p.evaluate(() => window.__qr)).at(-1) === 'stop' && await shown('#qr-form') && !(await shown('#qr-box')));
 
-        // The card of the web app's sign-in: at most 400 px wide, nothing sticking out in a narrow window
+        // The card of the web app's sign-in: 400 px wide in a small window, growing with a large one (2026-12-15),
+        // nothing sticking out in a narrow window
+        const cardWidth = () => p.$eval('main', (n) => Math.round(n.getBoundingClientRect().width));
+        await p.setViewportSize({ width: 700, height: 600 });
+        const card = await cardWidth();
+        check('setup page: one card like the sign-in, 400 px wide in a small window', card === 400, card);
         await p.setViewportSize({ width: 1600, height: 900 });
-        const card = await p.$eval('main', (n) => Math.round(n.getBoundingClientRect().width));
-        check('setup page: one card like the sign-in, at most 400 px wide', card === 400, card);
+        const large = await cardWidth();
+        check('setup page: the card grows with a large window, still well inside it', large > 400 && large <= 800, large);
         await p.setViewportSize({ width: 360, height: 900 });
         check('setup page: nothing sticks out sideways when narrow', await p.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
         await p.setViewportSize({ width: 1280, height: 720 });
@@ -289,9 +294,15 @@ export default async function ({ check }) {
         check('setup page: step 1: Claude subscription: its button and one line about it, nothing else', (await s.page.textContent('#ai-login')) === 'Sign in to Claude'
             && (await s.page.textContent('#ai-hint')) === 'With the plan.' && !(await s.page.isVisible('#help-ai'))
             && await s.page.evaluate(() => [...document.querySelectorAll('#ai-way p:not(#ai-hint):not(.help-text)')].every((p) => !p.offsetParent || !p.textContent.trim())));
+        await s.page.clock.install();
         await s.page.click('#ai-login');
         await s.page.evaluate(() => window.__aiEvent({ state: 'browser' }));
         check('setup page: step 1: Claude signs in in the browser, said on the page', JSON.stringify((await s.page.evaluate(() => window.__ai)).at(-1)) === '["login","claude"]' && (await s.page.textContent('#ai-state')) === 'The browser shows it.');
+        // the browser's answer may never reach this computer (a VPN, the page showing a code): after a minute it says what to do
+        await s.page.clock.fastForward(59_000);
+        const early = await s.page.textContent('#ai-state');
+        await s.page.clock.fastForward(2000);
+        check('setup page: step 1: nothing back from the browser after a minute: what to do', early === 'The browser shows it.' && (await s.page.textContent('#ai-state')) === 'The browser shows it. Nothing yet?', { early, now: await s.page.textContent('#ai-state') });
         await s.page.evaluate(() => window.__aiEvent({ state: 'failed', message: 'cancelled' }));
         check('setup page: step 1: a failed sign-in says why, step 2 stays away', (await s.page.textContent('#ai-error')) === 'Failed: cancelled' && (await s.page.textContent('#ai-state')) === '' && !(await stepsShown()));
         await s.page.selectOption('#ai-provider', 'codex');
@@ -330,6 +341,12 @@ export default async function ({ check }) {
         await s.page.waitForSelector('#fork-new', { state: 'visible' });
         check('setup page: step 1: the free models chosen: step 2 follows', (await s.page.evaluate(() => window.__ai)).includes('try'));
         check('setup page: no script errors in step 1', s.errors.length === 0, s.errors);
+        await s.context.close();
+
+        // Claude Code signed in on this computer before the app came (no backend ran yet): step 1 is done with Claude
+        s = await open('', { engine: '', aiStatus: { ok: true, known: false, ready: false, signedIn: true } });
+        await s.page.waitForSelector('#fork-new', { state: 'visible' });
+        check('setup page: step 1: Claude signed in here already: done without a sign-in', (await s.page.textContent('#ai-state')) === 'Connected. Now step 2.' && (await s.page.inputValue('#ai-provider')) === 'claude');
         await s.context.close();
 
         // An engine of this computer ready from before: step 1 counts as done, another one stays possible

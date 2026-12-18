@@ -8,7 +8,6 @@ import { t } from './i18n.js';
 import { responsibleMachine, send } from './e2e.js';
 import { alertDialog, confirmDialog } from './dialogs.js';
 import { openChat } from './chat.js';
-import { closeDialog } from './menus.js';
 
 const $ = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
 const input = (id) => /** @type {HTMLInputElement} */ (document.getElementById(id));
@@ -380,9 +379,5 @@ export function setupPackagePage() {
     $('package').querySelector('[data-page-back]')?.addEventListener('click', () => {
         if (shown) send({ type: 'package_cancel', stagingId: shown.stagingId }, machine);
         shown = null;
-    });
-    $('editor-from-package').addEventListener('click', () => {
-        closeDialog($('editor'));
-        openPackagePage();
     });
 }

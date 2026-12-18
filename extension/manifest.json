@@ -8,16 +8,16 @@
   "minimum_chrome_version": "116",
   "homepage_url": "https://openfolk.app",
   "icons": {
-    "16": "app/icons/icon-192.png",
-    "32": "app/icons/icon-192.png",
+    "16": "app/icons/mark-64.png",
+    "32": "app/icons/mark-64.png",
     "48": "app/icons/icon-192.png",
     "128": "app/icons/icon-192.png"
   },
   "action": {
     "default_title": "__MSG_open__",
     "default_icon": {
-      "16": "app/icons/icon-192.png",
-      "32": "app/icons/icon-192.png"
+      "16": "app/icons/mark-64.png",
+      "32": "app/icons/mark-64.png"
     }
   },
   "side_panel": {

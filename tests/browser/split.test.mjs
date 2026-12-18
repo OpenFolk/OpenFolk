@@ -1,6 +1,7 @@
 // Split like VS Code (wish of the user, 2026-12-10): "Split right" in a tab's menu puts that chat into a second pane next
 // to the first, each with its own row of tabs; "Close the split" makes it one again. A reload brings the split back. A
-// narrow window shows the active chat only, a phone has no split.
+// narrow window shows the active chat only, a phone has no split. Since 2026-12-16 a split shows one bot's chats only, each
+// tab in one of the two rows; a tab dragged into the other row moves there, another bot from the list ends the split.
 import { bot } from './harness.mjs';
 
 const BOTS = () => [bot('skool', 'Skool Sven', { conversations: [{ id: 'aa11', title: 'Release', createdAt: '' }, { id: 'bb22', title: 'Docs', createdAt: '' }] }), bot('cloud', 'Cloud Carlo')];
@@ -30,15 +31,30 @@ export default async function ({ start, check }) {
     await pick('Move to the other side');
     check('the open chat to the other side: the left pane moves on', JSON.stringify(await shown()) === '["skool~bb22","skool"]', await shown());
 
-    // a chat from the list opens in the active pane, the other stays
-    await p.locator('.pane:not([hidden])').nth(1).click({ position: { x: 200, y: 300 } });
-    await h.openChat('Cloud');
+    // each tab in one row only: the left one keeps what was not moved, the right one what went there
+    const rows = () => p.$$eval('.pane:not([hidden])', (ps) => ps.map((x) => [...x.querySelectorAll('.conv-tab[data-chat]')].map((k) => k.dataset.chat)));
+    check('each tab in one row only, never in both', JSON.stringify(await rows()) === '[["skool~bb22"],["skool","skool~aa11"]]', await rows());
+
+    // dragging a tab into the other row moves it there and opens it on that side
+    const tabBox = await p.locator('.pane:not([hidden])').nth(0).locator('.conv-tab[data-chat="skool~bb22"]').boundingBox();
+    await p.locator('.pane:not([hidden])').nth(1).locator('.conv-tab[data-chat="skool~aa11"]')
+        .dragTo(p.locator('.pane:not([hidden])').nth(0).locator('.conv-tab[data-chat="skool~bb22"]'), { targetPosition: { x: tabBox.width - 4, y: tabBox.height / 2 } });
     await h.wait(300);
-    check('the list opens in the active pane, the other one stays', JSON.stringify(await shown()) === '["skool~bb22","cloud"]', await shown());
+    check('a tab dragged into the other row moves there and opens', JSON.stringify(await rows()) === '[["skool~bb22","skool~aa11"],["skool"]]'
+        && JSON.stringify(await shown()) === '["skool~aa11","skool"]', [await rows(), await shown()]);
+    // the main chat changes sides too, dropped on the row's free room; its pane has no chat left and goes
+    await p.locator('.pane:not([hidden])').nth(1).locator('.conv-tab[data-chat="skool"]')
+        .dragTo(p.locator('.pane:not([hidden])').nth(0).locator('[data-el=conv-tabs]'), { targetPosition: { x: 600, y: 10 } });
+    await h.wait(300);
+    check('the last tab of a side dragged over: the split closes, all tabs in one row', (await shown()).length === 1 && (await rows())[0].length === 3, [await rows(), await shown()]);
+    await menu('skool~bb22', 0);
+    await pick('Split right');
+    check('split again: only the tab split off stands right', JSON.stringify(await rows()) === '[["skool","skool~aa11"],["skool~bb22"]]', await rows());
 
     await p.reload();
     await h.wait(1200);
-    check('a reload brings the split back', JSON.stringify(await shown()) === '["skool~bb22","cloud"]', await shown());
+    check('a reload brings the split back with its sides', JSON.stringify(await shown()) === '["skool","skool~bb22"]'
+        && JSON.stringify(await rows()) === '[["skool","skool~aa11"],["skool~bb22"]]', [await shown(), await rows()]);
 
     await p.setViewportSize({ width: 900, height: 800 });
     await h.wait(300);
@@ -52,13 +68,20 @@ export default async function ({ start, check }) {
         && await p.$eval('.pane:not([hidden]) [data-el=split-close]', (x) => x.nextElementSibling?.dataset.el === 'chat-find'), await xs());
     await p.locator('.pane:not([hidden])').nth(1).locator('[data-el=split-close]').click();
     await h.wait(300);
-    check('the x closes its side: one pane again with the other chat', JSON.stringify(await shown()) === '["skool~bb22"]', await shown());
+    check('the x closes its side: one pane again with the other chat, all tabs back in its row', JSON.stringify(await shown()) === '["skool"]' && (await rows())[0].length === 3, [await shown(), await rows()]);
     check('… and the x is gone', JSON.stringify(await xs()) === '[false]', await xs());
     await menu('skool~bb22', 0);
     await pick('Split right');
     await menu('skool~bb22', 1);
     await pick('Close the split');
     check('"Close the split" in the menu: one pane again', (await shown()).length === 1, await shown());
+    // another bot from the list ends the split: a split shows one bot's chats only
+    await menu('skool~bb22', 0);
+    await pick('Split right');
+    check('split once more', (await shown()).length === 2, await shown());
+    await h.openChat('Cloud');
+    await h.wait(300);
+    check('another bot from the list: the split ends, its chat alone', JSON.stringify(await shown()) === '["cloud"]', await shown());
     check('no errors', h.errors.length === 0, h.errors);
     await h.close();
 

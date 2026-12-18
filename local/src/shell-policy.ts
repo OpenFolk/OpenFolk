@@ -11,7 +11,7 @@ import { isUnder } from './bots.ts';
 export type ShellRisk = 'outsideFolder' | 'deleteOutside' | 'sensitiveFile' | 'remoteCode' | 'install' | 'elevation' | 'envDump';
 
 /** Sensitive file names ('zugangsdaten' is German for credentials); templates of .env files stay free. */
-const SENSITIVE = /(^|[\\/])\.env(\.[\w-]+)?$|\.(pem|key|pfx|p12|ppk)$|(^|[\\/])id_(rsa|ed25519|ecdsa)$|zugangsdaten|credentials|(^|[\\/])secrets\.|(^|[\\/])vault(\.json|-key)$/i;
+const SENSITIVE = /(^|[\\/])\.env(\.[\w-]+)?$|\.(pem|key|pfx|p12|ppk)$|(^|[\\/])id_(rsa|ed25519|ecdsa)$|zugangsdaten|credentials|(^|[\\/])secrets\.|(^|[\\/])vault(\.json|-key)$|(^|[\\/])password-manager-(1password|bitwarden|keepassxc)$/i;
 /** PowerShell commands that list the environment drive. */
 const PS_LISTERS = new Set(['get-childitem', 'gci', 'ls', 'dir', 'get-item', 'gi', 'get-variable', 'gv']);
 

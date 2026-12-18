@@ -13,7 +13,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { cliEnv, cliSettings, type AuthMode } from './auth.ts';
 import { BACKEND_SECRETS, config } from './config.ts';
-import { claudeOnKey } from './key-fallback.ts';
+import { claudeOnKey, fallbackKey } from './key-fallback.ts';
+import { activeSignIn, OWN_LOGIN, signInToken } from './claude-signins.ts';
 import { anthropicKey, engineKey, machineSettings } from './machine-settings.ts';
 import { isDemoAccount } from './demo-limits.ts';
 import { accountPath, currentAccount, ownerAccount } from './store.ts';
@@ -74,14 +75,20 @@ function demoOnOwnersKey(): boolean {
 
 /**
  * How Claude signs in for the account right now. The API key of the machine settings is the machine owner's key:
- * another account runs on a subscription login of its own, never on that key; the one exception is a demo account of
- * the stores' reviewers (demoOnOwnersKey). 'both' resolves by the rules (key-fallback.ts).
+ * another account runs on a subscription login of its own and, with its own fallback set up, on its own key, never on
+ * the machine's; the one exception is a demo account of the stores' reviewers (demoOnOwnersKey). 'both' resolves by
+ * the rules (key-fallback.ts).
  */
 export function accountAuth(): AuthMode {
-    if (currentAccount() !== ownerAccount()) return demoOnOwnersKey() ? 'apikey' : 'subscription';
+    if (currentAccount() !== ownerAccount()) return demoOnOwnersKey() ? 'apikey' : claudeOnKey() ? 'apikey' : 'subscription';
     const mode = config.auth;
     if (mode === 'both') return claudeOnKey() ? 'apikey' : 'subscription';
     return mode;
+}
+
+/** The key a Claude process of the current account runs on with 'apikey': the machine's for its owner and a demo account, else the account's own. */
+function claudeKeyFor(): string {
+    return currentAccount() === ownerAccount() || demoOnOwnersKey() ? anthropicKey() : fallbackKey();
 }
 
 /**
@@ -93,9 +100,15 @@ export function engineKeyFor(engine: KeyEngine): string {
     return engineKey(engine);
 }
 
-/** Environment and settings for a Claude Code process of the current account. */
-export function claudeEnv(auth = accountAuth()): Record<string, string | undefined> {
-    return engineEnv(cliEnv(auth, auth === 'apikey' ? anthropicKey() : ''));
+/**
+ * Environment and settings for a Claude Code process of the current account. On the subscription a further sign-in
+ * of the account's own (claude-signins.ts) comes as CLAUDE_CODE_OAUTH_TOKEN; `signIn` is the one the process starts
+ * on, the active one by default.
+ */
+export function claudeEnv(auth = accountAuth(), signIn = activeSignIn()): Record<string, string | undefined> {
+    const env = engineEnv(cliEnv(auth, auth === 'apikey' ? claudeKeyFor() : ''));
+    const token = auth === 'subscription' && signIn !== OWN_LOGIN ? signInToken(signIn) : '';
+    return token ? { ...env, CLAUDE_CODE_OAUTH_TOKEN: token } : env;
 }
 
 /**

@@ -2,8 +2,8 @@
 // AES-256-GCM with E2E_KEY (32 bytes, base64), known only to the backends and the paired browsers, not to
 // the relay. The direction is bound as additional authenticated data so a frame cannot be replayed in the
 // other direction; a sender id, a counter and a timestamp inside every frame keep a recording relay from delivering
-// a frame a second time. Without E2E_KEY the backend generates a key on its first start (data/e2e-key);
-// E2E_KEY=off switches the encryption off.
+// a frame a second time. Without E2E_KEY the backend generates a key on its first start (data/e2e-key). The
+// encryption is always on: E2E_KEY=off from before is ignored (decision of the user, 2026-12-15).
 
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
@@ -35,10 +35,15 @@ export function parseKey(raw: string, source: string): Buffer {
 
 const keyFile = () => dataPath('e2e-key');
 
-/** E2E_KEY, otherwise the key this backend generated earlier; null when switched off or not generated yet. */
+/**
+ * `E2E_KEY=off` from before: the encryption can no longer be switched off (decision of the user, 2026-12-15), the value
+ * counts as no key, so the backend takes its own key or generates one.
+ */
+export const e2eOffIgnored = (): boolean => (process.env.E2E_KEY ?? '').trim().toLowerCase() === 'off';
+
+/** E2E_KEY, otherwise the key this backend generated earlier; null only before the backend's first start. */
 function readKey(): Buffer | null {
-    const raw = (process.env.E2E_KEY ?? '').trim();
-    if (raw.toLowerCase() === 'off') return null;
+    const raw = e2eOffIgnored() ? '' : (process.env.E2E_KEY ?? '').trim();
     if (raw) return parseKey(raw, 'E2E_KEY');
     try {
         return parseKey(fs.readFileSync(keyFile(), 'utf8'), keyFile());
@@ -56,9 +61,8 @@ export let e2eEnabled = KEY !== null;
  * On the backend's start: without E2E_KEY and without a key from an earlier start, generate one, so a new setup
  * never sends chats through the relay in plain text. Not on import, so tests and tools leave the data folder alone.
  */
-export function setupE2eKey(): 'env' | 'file' | 'generated' | 'off' {
-    const raw = (process.env.E2E_KEY ?? '').trim();
-    if (raw.toLowerCase() === 'off') return 'off';
+export function setupE2eKey(): 'env' | 'file' | 'generated' {
+    const raw = e2eOffIgnored() ? '' : (process.env.E2E_KEY ?? '').trim();
     if (raw) return 'env';
     if (KEY) return 'file';
     const key = randomBytes(32);

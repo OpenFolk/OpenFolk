@@ -6,6 +6,7 @@ import { el, node, state } from './core.js';
 import { locale, t, tn } from './i18n.js';
 import { modelOf, modelsOfChat, responsibleMachine, send } from './e2e.js';
 import { botHintBlock } from './model-hint.js';
+import { baseTokens } from './base-tokens.js';
 import { openChat } from './chat.js';
 import { chatTitle } from './list.js';
 import { engineOfModel, modelDisplay, smallerModel } from './menus.js';
@@ -23,7 +24,6 @@ let month = '';
 const open = new Set();
 
 const SOURCES = ['user', 'routine', 'job', 'mission', 'resume'];
-const BASE_PARTS = ['openfolk', 'rules', 'tone', 'knowledge', 'instructions', 'memory'];
 const SUM_KEYS = ['inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'costUsd', 'turns'];
 /** Months to choose from, the current one first. */
 const MONTHS = 12;
@@ -72,7 +72,7 @@ export function usageText(u, plan = false) {
 /** How heavy a turn or sum was, to rank them: as weightOf in local/src/usage.ts. */
 export function weightOf(u) {
     if (u.costUsd) return u.costUsd * 1_000_000;
-    return (u.inputTokens || 0) + (u.outputTokens || 0) * 5 + (u.cacheWriteTokens || 0) * 1.25 + (u.cacheReadTokens || 0) * 0.1;
+    return (u.inputTokens || 0) + (u.outputTokens || 0) * 5 + (u.cacheWriteTokens || 0) * 2 + (u.cacheReadTokens || 0) * 0.1;
 }
 
 /** Adds sum `b` into `a` (both { inputTokens?, …, turns }). */
@@ -238,7 +238,7 @@ function browserHintBlock(b, u, base) {
 
 /**
  * What the bot carries into every turn: the measured context of a fresh session's first request, and the parts of the
- * system prompt in characters (never turned into tokens), with the MCP servers whose tools weigh as well.
+ * system prompt in tokens estimated from their characters (base-tokens.js), with the MCP servers whose tools weigh too.
  */
 function baseBlock(base, b, u) {
     const box = node('div', 'usage-part usage-base');
@@ -252,19 +252,21 @@ function baseBlock(base, b, u) {
     } else {
         box.appendChild(node('p', 'usage-base-measured', t('usage.baseNotMeasured')));
     }
-    const parts = BASE_PARTS.filter((p) => base.parts && base.parts[p]).map((p) => [p, base.parts[p]]).sort((a, b) => b[1] - a[1]);
-    const total = parts.reduce((n, [, c]) => n + c, 0);
-    if (total) {
+    // in tokens, estimated from the characters, with the rest of the measurement as the engine's own (wish of the user,
+    // 2026-12-15)
+    const parts = baseTokens(base.parts || {}, m?.tokens);
+    const total = parts.reduce((n, r) => n + r.tokens, 0);
+    if (parts.some((r) => r.part !== 'engine')) {
         const ul = node('ul', 'usage-base-parts');
-        for (const [p, chars] of parts) {
-            const share = Math.round((chars / total) * 100);
+        for (const { part: p, tokens } of parts) {
+            const share = Math.round((tokens / total) * 100);
             const li = node('li');
             li.dataset.part = p;
             const track = node('span', 'track');
             const fill = node('span', 'fill');
             fill.style.width = `${Math.max(share, 1)}%`;
             track.appendChild(fill);
-            li.append(node('span', 'usage-base-name', t(`usage.basePart.${p}`)), track, node('span', 'usage-base-value', t('usage.baseChars', { n: k(chars), share })));
+            li.append(node('span', 'usage-base-name', t(`usage.basePart.${p}`)), track, node('span', 'usage-base-value', t('usage.baseTokens', { n: k(tokens), share })));
             ul.appendChild(li);
         }
         box.appendChild(ul);
@@ -416,7 +418,7 @@ export function weekReport() {
         if (mine) return openRoutineEditor(mine);
         openRoutineEditor(null, false, {
             botId, name: t('usage.weekName'), cron: '0 8 * * 1', prompt: t('usage.weekPrompt'),
-            check: USAGE_WEEK_CHECK, fresh: true, model: reportModel(botId),
+            check: USAGE_WEEK_CHECK, model: reportModel(botId),
         });
     };
 }

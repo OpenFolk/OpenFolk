@@ -454,7 +454,10 @@ function engineConnected(way) {
 /** An engine of this computer ready from before (signed in on an earlier setup): step 1 counts as done. */
 async function checkEngines() {
     const s = await window.openfolkDesktop.aiStatus();
-    if (!s || !s.ok || !s.ready || engineDone) return;
+    if (!s || !s.ok || engineDone) return;
+    // Claude Code signed in here before the app came (the backend has not run yet): step 1 is done with Claude
+    if (!s.ready && s.signedIn) return engineConnected('claude');
+    if (!s.ready) return;
     engineReady = true;
     engineDone = true;
     applyProvider();
@@ -482,6 +485,7 @@ function applyProvider() {
     document.getElementById('ai-hint').textContent = (texts.setupAiHints || {})[provider.value] || '';
 }
 provider.addEventListener('change', () => {
+    clearTimeout(slowTimer);
     // Another engine: what was connected here is dropped (an engine ready from before stays enough for step 2)
     void window.openfolkDesktop.aiCancel();
     engineDone = engineReady;
@@ -493,14 +497,25 @@ provider.addEventListener('change', () => {
     if (first) document.getElementById(first).focus();
 });
 
+/** Says what to do when the sign-in in the browser has not reported back after a minute. */
+let slowTimer = 0;
+const SLOW_MS = 60_000;
+
 document.getElementById('ai-login').addEventListener('click', () => {
+    clearTimeout(slowTimer);
     aiError.textContent = '';
     aiState.textContent = '';
     aiCode.hidden = true;
     void window.openfolkDesktop.aiLogin(provider.value);
 });
 window.openfolkDesktop.onAiState?.((s) => {
-    if (s.state === 'browser') aiState.textContent = texts.setupAiBrowser || '';
+    clearTimeout(slowTimer);
+    if (s.state === 'browser') {
+        aiState.textContent = texts.setupAiBrowser || '';
+        slowTimer = setTimeout(() => { aiState.textContent = `${texts.setupAiBrowser || ''} ${texts.setupAiSlow || ''}`; }, SLOW_MS);
+    }
+    // Codex, Copilot and OpenCode are not in the installer: fetched before their first use
+    else if (s.state === 'fetching') aiState.textContent = fill(texts.setupAiFetching || '', { engine: { codex: 'Codex', copilot: 'Copilot' }[provider.value] || 'OpenCode', percent: s.percent || 0 });
     else if (s.state === 'code' && (s.url || '').startsWith('https://')) {
         // The device code of Codex or Copilot: the page to open (in the browser, main.js) and the code to enter there
         const text = document.getElementById('ai-code-text');
@@ -512,6 +527,7 @@ window.openfolkDesktop.onAiState?.((s) => {
         link.textContent = s.url;
         text.replaceChildren(before, link, after);
         document.getElementById('ai-code-value').textContent = s.code || '';
+        aiState.textContent = '';
         aiCode.hidden = false;
     } else if (s.state === 'done') engineConnected('');
     else if (s.state === 'failed') {
@@ -555,7 +571,9 @@ document.getElementById('ai-try').addEventListener('click', async () => {
     tryError.textContent = '';
     aiBusy(true);
     const r = await window.openfolkDesktop.aiTry();
-    if (r && r.error) {
+    aiState.textContent = '';
+    // error '': another provider was chosen meanwhile
+    if (r && 'error' in r) {
         aiBusy(false);
         tryError.textContent = r.error;
     } else engineConnected('');

@@ -59,11 +59,15 @@ export interface RelayOrderView {
 }
 
 /** Whether an engine can run on a machine: ready, installed but not signed in, or not installed. */
-export type EngineStatus = 'ready' | 'sign_in' | 'missing';
+/** `fetching`: OpenCode is being downloaded to the machine (local/src/engine-install.ts); a web app from before shows it as not checked yet. */
+export type EngineStatus = 'ready' | 'sign_in' | 'missing' | 'fetching';
 export type EngineStatuses = Partial<Record<Engine, EngineStatus>>;
 /** Engines whose sign-in the web app can start (device code: a link and a code, no terminal). */
 export const DEVICE_LOGIN_ENGINES = ['codex', 'copilot'] as const;
 export type DeviceLoginEngine = typeof DEVICE_LOGIN_ENGINES[number];
+
+/** The file manager of a machine that shows a file of a bot's folder (wish of the user, 2026-12-16). */
+export type RevealTarget = 'explorer' | 'finder' | 'files';
 
 /** Where a chat's session can be handed over to on its machine: an IDE window or a terminal. */
 export const HANDOVER_TARGETS = ['ide', 'terminal'] as const;
@@ -163,6 +167,11 @@ export interface Bot {
      * catch up with the main branch, merge, back, discard), and its shell commands that switch or merge branches ask.
      */
     branches?: boolean;
+    /**
+     * Works in its own folder only (wish of the user, 2026-12-14, e.g. a bot in an Obsidian vault): file tools,
+     * searches and paths in shell commands outside the folder are refused in every level (folder-only.ts).
+     */
+    ownFolderOnly?: boolean;
     /** The account's cloud agent (hosting.ts): puts things online with the hosting skills; at most one per account. */
     cloudAgent?: boolean;
     /**
@@ -176,6 +185,13 @@ export interface Bot {
      * weigh on every turn; its browser in the app stays either way.
      */
     browserTools?: BotBrowserTools;
+    /**
+     * Claude only: gets every skill Claude Code finds, also the ones it brings along and the ones synced from the user's
+     * claude.ai account. Off when missing (decision of the user, 2026-12-15): then only its own, the ones its page
+     * lists (its folder, the folders above, the user's folder, plugins; files.ts ownSkillNames). The list of skills
+     * weighs on every turn.
+     */
+    allSkills?: boolean;
     /**
      * May drive the user's own Chrome on its machine (plan 2026-12-12-browser-extension.md, local/src/user-chrome.ts):
      * gets the tool server "user-chrome", which attaches while remote debugging is on in that Chrome. Off when missing.
@@ -539,11 +555,45 @@ export const VAULT_FIELDS_MAX = 12;
  * One field of an entry, as a browser sees it: a secret one (a password, a token) without its value, any other (a user
  * name, an account number) with it. Each field is an environment variable of the bots that may use the entry.
  */
+/**
+ * Password managers a machine can fetch a field's value from (local/src/password-managers.ts): the field then holds a
+ * reference in place of the value, which every machine resolves with its own access.
+ */
+export const PASSWORD_MANAGERS = ['1password', 'bitwarden', 'keepassxc'] as const;
+export type PasswordManager = typeof PASSWORD_MANAGERS[number];
+const PASSWORD_MANAGER_REF: Record<PasswordManager, RegExp> = {
+    '1password': /^op:\/\/[^/\s]+\/[^/\s][^\n]*\/[^/\n]+$/,
+    bitwarden: /^bws:\/\/[0-9a-f-]{36}$/i,
+    keepassxc: /^keepass:\/\/[^\n]+\/[^/\n]+$/,
+};
+/** The password manager a value refers to; null for an ordinary value. */
+export function refManager(value: string): PasswordManager | null {
+    return PASSWORD_MANAGERS.find((m) => PASSWORD_MANAGER_REF[m].test(value)) ?? null;
+}
+/** A password manager on one machine, for Setup › Vault. */
+export interface PasswordManagerStatus {
+    id: PasswordManager;
+    /** Its command line is there */
+    installed: boolean;
+    version?: string;
+    /** An access is stored on the machine or in the backend's environment (a token, KeePassXC's password) */
+    hasSecret: boolean;
+    /** The access works */
+    connected: boolean;
+    /** Why not, in the command's words */
+    error?: string;
+    /** KeePassXC: the database file and its key file on that machine */
+    database?: string;
+    keyFile?: string;
+}
+
 export interface VaultFieldView {
     id: string;
     label: string;
     name: string;
     secret: boolean;
+    /** The value is fetched from a password manager: the reference (no secret), also for a secret field */
+    ref?: string;
     /** Only for a field that is no secret */
     value?: string;
     /** No value yet: a bot prepared the field (vault_add without a value), the user types the value in */
@@ -575,6 +625,8 @@ export interface VaultEntryView {
     icon?: string;
     /** Every field, the main one included; missing = the one field `name` (an entry from before) */
     fields?: VaultFieldView[];
+    /** An entry of one field from before whose value is fetched from a password manager: the reference */
+    ref?: string;
     note: string;
     bots: string[] | null;
     /** Missions whose whole team may use the entry, set in the vault or in a mission's settings; missing = none */
@@ -746,6 +798,8 @@ export interface SharedSettings {
      * of starting in a new conversation of its own without it (wish of a user, 2026-12-10); default false.
      */
     jobQueue?: boolean;
+    /** "No section" keeps its bots in place, as a section with `stay` does (#113); default false. */
+    restStay?: boolean;
     /**
      * From how many tokens of context a Claude chat offers to compact after a pause (pause-hint.js); 0 = never.
      * Default 100,000 (PAUSE_HINT_TOKENS in webapp/js/pause-hint.js). Tokens, not a share of the window: re-reading costs by tokens (wish of the user, 2026-12-11).
@@ -782,13 +836,18 @@ export interface SharedSettings {
     /** The machines in the order the user dragged them into (settings), for every list of machines; the ones missing
         follow by name (at most MACHINE_ORDER_MAX). */
     machineOrder?: string[];
+    /**
+     * Names the app shows for machines instead of their relay name in capitals, by relay name (wish of the user,
+     * 2026-12-15): only a label, the machine keeps its name at the relay, in bots, chats and waking.
+     */
+    machineLabels?: Record<string, string>;
     /** Which API keys are stored (only in what goes to browsers). */
     apiKeys?: Partial<Record<SharedApiKey, boolean>>;
     updatedAt: string;
 }
 
 /** What a browser may change of the shared settings. */
-export type SharedSettingsInput = Partial<Pick<SharedSettings, 'language' | 'avatarModel' | 'voiceLanguage' | 'speechTerms' | 'gitAutoPull' | 'tasksAutoTick' | 'jobQueue' | 'pauseHintTokens' | 'pushPreview' | 'readAloud' | 'talkMode' | 'botApproval' | 'explain' | 'rulesOff' | 'catalog' | 'registrationProfile' | 'terminalCommands' | 'terminalCommandsByBot' | 'machineOrder' | 'lead'>>;
+export type SharedSettingsInput = Partial<Pick<SharedSettings, 'language' | 'avatarModel' | 'voiceLanguage' | 'speechTerms' | 'gitAutoPull' | 'tasksAutoTick' | 'jobQueue' | 'restStay' | 'pauseHintTokens' | 'pushPreview' | 'readAloud' | 'talkMode' | 'botApproval' | 'explain' | 'rulesOff' | 'catalog' | 'registrationProfile' | 'terminalCommands' | 'terminalCommandsByBot' | 'machineOrder' | 'machineLabels' | 'lead'>>;
 
 /** How many commands the terminal keeps, and the longest one (also of "terminal_run"). */
 export const TERMINAL_COMMANDS_MAX = 50;
@@ -798,6 +857,8 @@ export const TERMINAL_COMMAND_MAX = 2000;
 /** How many machines the order keeps, and the longest name. */
 export const MACHINE_ORDER_MAX = 100;
 export const MACHINE_NAME_MAX = 100;
+/** The longest name the app shows for a machine (SharedSettings.machineLabels). */
+export const MACHINE_LABEL_MAX = 40;
 
 /** The fields of a registration profile, in the order the forms show them. */
 export const REGISTRATION_FIELDS = ['company', 'contact', 'email', 'phone', 'street', 'postcode', 'city', 'state', 'country', 'vat_id', 'website'] as const;
@@ -838,6 +899,11 @@ export interface MachineSettings {
     claudeFallback: ClaudeFallback;
     /** With 'both': at most this much (US dollars per day) through the key, then the sessions wait for the subscription; 0 = no cap. */
     claudeKeyBudgetUsd: number;
+    /**
+     * The same per calendar month, e.g. the monthly API credit of a Claude Team plan; 0 = no cap. Missing from backends
+     * before 1.5 (the app then shows no field).
+     */
+    claudeKeyBudgetMonthUsd: number;
     /** The same for the other engines that take a key; a missing engine signs in with its subscription. */
     engineAuth: Partial<Record<KeyEngine, EngineAuth>>;
     /**
@@ -946,7 +1012,7 @@ export function gitHostOf(text: string): string {
 }
 
 export const MACHINE_SETTINGS_DEFAULT: MachineSettings = {
-    claudeAuth: 'subscription', claudeFallback: 'limit', claudeKeyBudgetUsd: 0, engineAuth: {}, disabledEngines: [], shutdown: true, shutdownDelaySeconds: 60, afterWake: 'ifIdle', afterWakeSeconds: 300,
+    claudeAuth: 'subscription', claudeFallback: 'limit', claudeKeyBudgetUsd: 0, claudeKeyBudgetMonthUsd: 0, engineAuth: {}, disabledEngines: [], shutdown: true, shutdownDelaySeconds: 60, afterWake: 'ifIdle', afterWakeSeconds: 300,
     afterWakeWaitMinutes: 60, idleMinutes: 15, handoverIde: true, handoverTerminal: true, handoverIdeApp: 'vscode', voiceModel: '', voiceDevice: 'auto',
     voicePreload: true, voiceElsewhere: true, gitPushUser: '', gitPushHost: '', claudeAiConnectors: false, botFolder: '', botBrowser: true, knowledgeFolder: '',
 };
@@ -989,7 +1055,48 @@ export type MoveAction = 'use' | 'clone' | 'create';
 /** Upper limits of the numbers in MachineSettings. */
 export const MACHINE_SETTINGS_MAX = {
     shutdownDelaySeconds: 3600, afterWakeSeconds: 3600, afterWakeWaitMinutes: 24 * 60, idleMinutes: 24 * 60, claudeKeyBudgetUsd: 10_000,
+    claudeKeyBudgetMonthUsd: 100_000,
 } as const;
+
+/**
+ * One Claude sign-in of an account on a machine (local/src/claude-signins.ts): its own login ('main', the CLI's) or a
+ * further one of the same person, by a token of `claude setup-token`. Never shared between accounts.
+ */
+export interface ClaudeSignIn {
+    /** 'main' = the account's own login, else the id of a further sign-in. */
+    id: string;
+    /** The name the user gave it ('' for the own login: the app names it). */
+    label: string;
+    /** The sessions run on it right now. */
+    active: boolean;
+    /** At its limit until then (Unix seconds); missing = free. */
+    limitedUntil?: number;
+    /** What it reported last: its windows, apart from the others'. */
+    usage?: Usage;
+}
+
+/** The ways on of an account when Claude reaches a limit, as the setup shows them (claude_signins). */
+export interface ClaudeSignInsState {
+    signIns: ClaudeSignIn[];
+    /** At the active sign-in's limit go on on the next own one; off by default, switched on by the user. */
+    rotate: boolean;
+    /**
+     * The account's own API key and its fallback; missing for the machine's owner, whose key and rules are the machine
+     * settings' (claudeAuth 'both'). The key itself never leaves the machine, only whether one is stored.
+     */
+    ownKey?: { stored: boolean; fallback: boolean; rule: ClaudeFallback; budgetDayUsd: number; budgetMonthUsd: number; state: KeyFallbackState };
+}
+
+/** A change of the ways on (claude_signins_save); the key and a token are written, never sent back. */
+export interface ClaudeSignInsChange {
+    rotate?: boolean;
+    /** A further sign-in of the same person: a name and the token `claude setup-token` printed. */
+    add?: { label: string; token: string };
+    remove?: string;
+    rename?: { id: string; label: string };
+    /** Not the owner: the account's own key ('' removes it) and its rules. */
+    key?: { anthropicKey?: string; fallback?: boolean; rule?: ClaudeFallback; budgetDayUsd?: number; budgetMonthUsd?: number };
+}
 
 /** Claude with 'both': whether the sessions run on the key right now, until when, and what the key cost today. */
 export interface KeyFallbackState {
@@ -997,6 +1104,9 @@ export interface KeyFallbackState {
     /** Unix seconds: back to the subscription. */
     until?: number;
     spentUsd: number;
+    /** What the key cost this calendar month (claudeKeyBudgetMonthUsd); missing from backends before 1.5. */
+    spentMonthUsd?: number;
+    /** The daily or the monthly cap is reached: the sessions wait for the subscription. */
     budgetReached: boolean;
 }
 
@@ -1084,10 +1194,27 @@ export interface HistoryEntry {
      */
     resume?: 'limit';
     /**
+     * event: the turn failed because the Claude sign-in on this machine is missing or expired; the app offers to sign
+     * in again there (claude_sign_in) right under the error (wish of the user, 2026-12-17).
+     */
+    signIn?: string;
+    /**
      * event: a fresh session of the chat began with this many tokens of context (the bot's base load with the first
      * message, base-load.ts); the app shows it as a small line with "Optimize context" (wish of the user, 2026-12-11).
      */
     baseLoad?: number;
+    /**
+     * event with baseLoad on a plan: the share (0..1) of the 5-hour and the weekly window one token of that first request
+     * cost, about (plan-share.ts planRate); missing while a window has no turns counted (wish of the user, 2026-12-15).
+     */
+    basePlan?: { fiveHour?: number; sevenDay?: number };
+    /** event with baseLoad: the context window then, for the share of it the session starts with. */
+    baseMax?: number;
+    /**
+     * event with baseLoad: what OpenFolk knows the session loaded, listed under the line (wish of the user, 2026-12-14):
+     * the parts of the system prompt in characters and the MCP servers (BaseLoad without the measurement).
+     */
+    baseOf?: { parts: Partial<Record<BasePart, number>>; servers: string[] };
 }
 
 /** Tokens and cost of a turn as the engine reports them; a field it does not report stays missing (never estimated). */
@@ -1432,6 +1559,11 @@ export interface Approval {
     rememberable?: boolean;
     /** A warning line on the card (policy.ts approvalRisk); absent for none, and from older backends. */
     risk?: ApprovalRisk;
+    /**
+     * A question nobody answered within the time limit: the bot no longer waits, but the card stays open (wish of the
+     * user, 2026-12-14); an answer then reaches the bot as a new message.
+     */
+    late?: boolean;
 }
 
 /** What an approval card warns about: cannot be undone, leaves this machine, changes sign-in or security. */
@@ -1452,7 +1584,34 @@ export interface Usage {
     resetsAt?: number;
     /** Weekly windows of single models the plan limits separately (e.g. Fable), as the server names them; Claude only. */
     models?: ModelWindow[];
+    /** The usage credits (extra usage) of the sign-in, as far as Claude reports them; missing = nothing reported. */
+    overage?: UsageOverage;
+    /** Claude with several sign-ins of the account (ClaudeSignIn): which runs now ('' = the own login) and all of them, each with its own windows. */
+    signIn?: string;
+    signIns?: ClaudeSignIn[];
     updatedAt: string;
+}
+
+/**
+ * Usage credits of a Claude sign-in (Team and Enterprise seats, Anthropic's "extra usage"): bought in advance at API
+ * prices, used by Claude Code once the seat's limit is reached, in the same session. Claude only (local/src/overage.ts).
+ */
+export interface UsageOverage {
+    /** The turns run on the credits right now (the seat's own limit is reached). */
+    active: boolean;
+    /** Whether the credits may be used: 'rejected' = no (see disabledReason), 'allowed_warning' = nearly used up. */
+    status?: 'allowed' | 'allowed_warning' | 'rejected';
+    /** Anthropic's reason why the credits cannot be used, e.g. out_of_credits, member_zero_credit_limit. */
+    disabledReason?: string;
+    /**
+     * The reason in short where it is worth telling: 'empty' (used up), 'off' (not allowed for this seat or member);
+     * missing for a plan without credits (a personal plan).
+     */
+    reason?: 'empty' | 'off';
+    /** Unix seconds: when the credits' own limit resets. */
+    resetsAt?: number;
+    /** What the turns on the credits cost this calendar month, at API prices as the engine reports them (an estimate of the bill). */
+    spentMonthUsd?: number;
 }
 
 export interface ModelWindow extends UsageWindow {
@@ -1500,8 +1659,8 @@ export interface Routine {
     modelHintOff?: string;
     /**
      * Each run starts an empty session of its own instead of the bot's main chat with its whole history (token
-     * management, 2026-12-10); the messages still show in the main chat. Missing = the main chat (routines from before
-     * it); new routines get it unless they say otherwise.
+     * management, 2026-12-10); the messages still show in the main chat. Ignored since 2026-12-17: every routine runs
+     * so (decided by the user), the field only remains in routines saved before.
      */
     fresh?: boolean;
     /**
@@ -1706,6 +1865,16 @@ export interface SkillEntry {
     run?: string;
 }
 
+/**
+ * A connector (MCP server) of a bot's Claude sessions with where it comes from (files.ts connectorListFor): OpenFolk's
+ * own tools, the bot's browser, the folder's .mcp.json, Claude Code's user config for this folder or for every folder,
+ * and the claude.ai connectors of the signed-in account as one entry (their names are known only to Claude).
+ */
+export interface ConnectorEntry {
+    name: string;
+    source: 'openfolk' | 'browser' | 'folder' | 'userProject' | 'user' | 'claudeAi';
+}
+
 export interface BotInfo {
     skills: string[];
     /**
@@ -1716,6 +1885,8 @@ export interface BotInfo {
     skillList?: SkillEntry[];
     /** The connectors (MCP servers) its Claude sessions get, by name (files.ts connectorsFor); missing before 2026-12-10. */
     connectors?: string[];
+    /** The same with their sources, for the block "Connectors" of the bot's page (2026-12-16); missing before, then `connectors`. */
+    connectorList?: ConnectorEntry[];
     claudeMd: string;
     /**
      * The user's RULES.md files that hold for the bot's folder, the outermost first, as they stand in its prompt
@@ -1913,6 +2084,11 @@ export interface SuggestionRequest {
     previous?: string[];
     /** Profile picture: what it should show beyond name and role (a bot's make_avatar). */
     wish?: string;
+    /**
+     * The picture of a group instead of a bot's (what 'avatar', `name` the group's): a symbolic motif from the members'
+     * fields of work and roles, no person. Older backends ignore it and make a portrait.
+     */
+    group?: { members: { name: string; role: string }[] };
 }
 
 export type SuggestionResult =
@@ -2184,6 +2360,8 @@ export type ClientFrame =
     /** Rename within the same folder; `name` is the new name. */
     | { type: 'file_rename'; botId: string; path: string; name: string }
     | { type: 'file_delete'; botId: string; path: string }
+    /** Shows the file in the machine's file manager (Explorer, Finder), selected; the account of the machine only. An error comes back as "error". */
+    | { type: 'file_reveal'; botId: string; path: string }
     /** What the bot gets at the start of a session, as text: the answer is bot_prompt with its parts. */
     | { type: 'bot_prompt'; botId: string }
     /** Deletes one skill of the bot's list (its folder in .claude/skills), admins only (wish of the user, 2026-12-10). */
@@ -2263,6 +2441,9 @@ export type ClientFrame =
     | { type: 'engine_default_model'; engine: DefaultModelEngine; model: string }
     /** The default thinking effort written into the engine's settings ('' removes it: the model's own). Admins only. */
     | { type: 'engine_default_effort'; engine: DefaultModelEngine; effort: EffortLevel | '' }
+    /** The account's Claude sign-ins and key fallback on this machine; answer "claude_signins". */
+    | { type: 'claude_signins' }
+    | { type: 'claude_signins_save'; change: ClaudeSignInsChange }
     | { type: 'machine_settings_save'; settings: Partial<MachineSettings>; anthropicKey?: string; gitPushToken?: string; engineKeys?: Partial<Record<KeyEngine, string>> }
     /** Set up voice messages on the machine (`machine`): Python environment and packages; progress in "machine_settings". */
     | { type: 'voice_setup' }
@@ -2346,6 +2527,21 @@ export type ClientFrame =
     | { type: 'vault_folder_save'; botId: string; name: string; value?: string; secret?: boolean }
     /** Remove a variable from the folder's .env; answer "vault_folder". */
     | { type: 'vault_folder_delete'; botId: string; name: string }
+    /**
+     * Moves a credential between a bot folder's .env and the account's vault (admins only), to the bot's machine:
+     * `to: 'global'` takes the variable `name` out of the .env into a new entry for the bots of that folder, `to: 'folder'`
+     * writes every field of the entry `entryId` into the .env and deletes the entry. Answer "vault" and "vault_folder".
+     */
+    | { type: 'vault_move'; botId: string; to: 'global' | 'folder'; name?: string; entryId?: string }
+    /** The password managers of a machine (admins only), to that machine; answer "password_managers". */
+    | { type: 'password_managers' }
+    /**
+     * The access of a password manager on a machine: `secret` (a token, KeePassXC's password; '' removes it) and
+     * KeePassXC's files. Write-only like the API keys; answer "password_managers".
+     */
+    | { type: 'password_manager_save'; manager: PasswordManager; secret?: string; database?: string; keyFile?: string }
+    /** The lead of all bots sets a password manager up with the user in its chat, to the lead's machine. */
+    | { type: 'password_manager_setup'; manager: PasswordManager; machine: string }
     | { type: 'ping' }
     /** Ask the plan's usage endpoint for the Claude limits now, without a turn; answer "usage" or "usage_refresh_failed". */
     | { type: 'usage_refresh' }
@@ -2589,6 +2785,8 @@ export type AgentFrame =
     | { type: 'tool_output'; chatId: string; entryId: string; toolId: string; result?: string }
     | { type: 'user'; chatId: string; entry: HistoryEntry }
     | { type: 'read'; chatId: string; id: string; ts: string }
+    /** A voice message's text, turned into text after it was stored (person chats: each side transcribes its own copy). */
+    | { type: 'transcript'; chatId: string; entryId: string; text: string }
     /** `since` and `files` as asked, so the web app can tell the answers to its searches apart. */
     | { type: 'search_result'; text: string; chatId?: string; since?: string; files?: boolean; hits: SearchHit[] }
     /** A waiting message was moved into the conversation `to`. */
@@ -2650,6 +2848,8 @@ export type AgentFrame =
         handover?: HandoverTarget[];
         /** Name of the IDE "Open in the IDE" opens (the machine setting); missing when the .env sets its own command or from older backends. */
         ide?: string;
+        /** The file manager "Show in folder" opens on this machine, for the account of the machine; missing where there is none. */
+        reveal?: RevealTarget;
         /** Version of OpenFolk the backend runs (local/package.json); missing = backend before 0.2.1. */
         version?: string;
         /** Version of the relay this backend is connected to, from its relay_hello; missing = relay before 1.1.0 or backend before it. */
@@ -2705,12 +2905,14 @@ export type AgentFrame =
     | { type: 'usage'; usage: Usage; /** missing = Claude subscription */ engine?: Engine }
     /** The usage endpoint could not be asked (API key, not signed in, older CLI). */
     | { type: 'usage_refresh_failed'; message: string }
+    /** The account's Claude sign-ins on this machine (machine set by the relay), after claude_signins and every change. */
+    | { type: 'claude_signins'; state: ClaudeSignInsState }
     | { type: 'routines'; routines: Routine[] }
     | { type: 'bot_info'; botId: string; info: BotInfo }
     | { type: 'bot_prompt'; botId: string; engine: Engine; parts: BasePreview[] }
     /** What a "knowledge_import" kept (names of the facts) and left out, with why; both empty: no facts found. */
     | { type: 'knowledge_imported'; botId: string; saved: string[]; skipped: { name: string; reason: KnowledgeImportSkip }[] }
-    | { type: 'bot_suggestion'; what: SuggestionRequest['what']; result?: SuggestionResult; error?: string }
+    | { type: 'bot_suggestion'; what: SuggestionRequest['what']; result?: SuggestionResult; error?: string; /** for a group's picture */ group?: boolean }
     /**
      * `asked`: the folder as sent; `folder`: as this machine stores it; `remote`: its repository's origin; `push`
      * false: git here has no credentials to push there
@@ -2840,6 +3042,8 @@ export type AgentFrame =
     | ({ type: 'vault_folder'; error?: string } & VaultFolderView)
     /** The vault's entries without their values, to the admin's browsers on connect and after every change. */
     | { type: 'vault'; entries: VaultEntryView[] }
+    /** The password managers of the sending machine, asked for or after a change, to the admin's browsers. */
+    | { type: 'password_managers'; managers: PasswordManagerStatus[] }
     /** The chat the voice conversation runs in (talk_start). */
     | { type: 'talk_started'; botId: string; chatId: string }
     /**
@@ -2898,8 +3102,27 @@ export type AgentFrame =
     | { type: 'setup_status'; relay: 'embedded' | 'remote'; container: boolean; engines: EngineStatuses;
         /** How this account signs in to Claude Code on this machine; missing = the plain `claude` (the machine's owner) */
         claudeCommand?: string;
+        /** The account (e-mail) Claude Code's subscription login runs on here; missing = not signed in, on the key, or not known */
+        claudeEmail?: string;
         /** The backend can sign in to Claude Code here ("claude_sign_in"): in the browser on this machine, or in a terminal */
         claudeTerminal?: boolean;
+        /**
+         * A container: the owner signs in to Claude with this command, typed in a terminal of the container (Coolify's
+         * terminal, docker compose exec), also from a phone or tablet. The web app shows it in steps instead of the
+         * button. Missing from older backends and for other accounts.
+         */
+        claudeLogin?: string;
+        /**
+         * A turn failed on the Claude sign-in although the stored login looks fine (its token expired or was revoked):
+         * `engines.claude` is 'sign_in' then and the settings offer to sign in again. Gone after a sign-in or a turn
+         * that works.
+         */
+        claudeExpired?: boolean;
+        /**
+         * `engines.claude` is 'missing' and OpenFolk's own Claude Code is not installed here: the command that brings it
+         * (a checkout whose npm left out the optional package), '' where none helps (desktop app, container: install anew)
+         */
+        claudeRepair?: string;
         /** Every engine is switched off here (a new installation): the main account picks first */
         noEngine?: boolean;
         /** Git hosts of this machine's bots' repositories that git here cannot push to without asking */
@@ -2920,7 +3143,7 @@ export type AgentFrame =
      * Sign-in with a device code: `code` with the link and the code to enter there, then `done` or `failed`. To all
      * browsers, so the one that started it sees the outcome even after a reconnect.
      */
-    | { type: 'engine_login'; engine: DeviceLoginEngine; state: 'code' | 'done' | 'failed'; url?: string; code?: string; message?: string }
+    | { type: 'engine_login'; engine: DeviceLoginEngine; state: 'fetching' | 'code' | 'done' | 'failed'; percent?: number; url?: string; code?: string; message?: string }
     /**
      * The sign-in to Claude Code runs on the machine (to the asking browser only): `browser` = `claude auth login` has
      * opened the browser there and the backend notices the outcome itself; `view` = a machine without a desktop (a server
@@ -2945,9 +3168,23 @@ export interface MachineStatus {
     error?: string;
 }
 
+/** A backend turned away under the name of a connected machine (RelayFrame 'agents'). */
+export interface MachineClash {
+    /** the name it signed in with, the one already connected */
+    machine: string;
+    /** its own computer name (header X-Host) */
+    host: string;
+    /** ISO time of its last attempt */
+    at: string;
+}
+
 export type RelayFrame =
-    /** `gone`: machines not connected, with the time (ISO) their backend was last connected. */
-    | { type: 'agents'; online: string[]; gone?: Record<string, string> }
+    /**
+     * `gone`: machines not connected, with the time (ISO) their backend was last connected. `clashes`: computers whose
+     * backend the relay turns away because it signs in under the name of a machine already connected (a .env copied
+     * with MACHINE_NAME), with the time of the last attempt; missing with relays before it.
+     */
+    | { type: 'agents'; online: string[]; gone?: Record<string, string>; clashes?: MachineClash[] }
     | { type: 'auth'; ok: boolean; message?: string; code?: MessageCode; /** TOTP code needed */ totp?: boolean; /** device logged out, key deleted */ loggedOut?: boolean;
         /** new device key after password login */ device?: { id: string; token: string; name: string };
         /** the account this device belongs to; missing = relay without accounts */ account?: { id: string; name: string; admin: boolean } }
@@ -3518,6 +3755,8 @@ export type PeerData =
         files?: Record<string, string> }
     /** Person route: account `from` likes a message this account wrote to it (the same entry id in both halves), or no longer. */
     | { kind: 'person_like'; entryId: string; on: boolean; at: string }
+    /** Person route: account `from` opened the chat and has read what this account wrote to it up to `until` (ISO). */
+    | { kind: 'person_read'; until: string }
     /** Person route, admin -> account set up: its setup with the token per bot key; the account's machine applies it. */
     | { kind: 'setup'; setup: AccountSetup; tokens: Record<string, string> }
     /** Person route, account set up -> its admin: send my setup (on connecting). */

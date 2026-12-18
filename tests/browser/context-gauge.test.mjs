@@ -93,7 +93,16 @@ export default async function ({ start, check }) {
         const m = document.querySelector('.pane:not([hidden]) [data-el=header-menu]');
         return { info: m?.querySelector('.menu-info strong')?.textContent, actions: [...(m?.querySelectorAll('[data-action]') || [])].map((x) => x.getAttribute('data-action')) };
     });
-    check('its menu: says there is no figure, offers "Clear context", no "Compact"', items.info === 'The engine reports no context size.' && items.actions.join() === 'restart', items);
+    check('its menu: says there is no figure, offers "Clear" and "Details", no "Compact"', items.info === 'The engine reports no context size.' && items.actions.join() === 'restart,context_detail', items);
+    // "Details" of an engine without figures: only what the buttons do, nothing asked of the machine (2026-12-14)
+    await p.click('.pane:not([hidden]) [data-action=context_detail]');
+    await c.wait(200);
+    const help = await p.locator('.overlay.ask .context-help p b').allTextContents();
+    check('… "Details": the explanation without "Compact", no request for figures', help.join('|') === 'Handover|Clear|Details' && !c.sent.some((f) => f.type === 'context_detail'), help);
+    await p.keyboard.press('Escape');
+    await c.wait(150);
+    await p.click('.pane:not([hidden]) [data-el=context-ring]');
+    await c.wait(100);
     await p.click('.pane:not([hidden]) [data-action=restart]');
     await c.wait(200);
     check('"Clear context" goes to the machine', c.sent.some((f) => f.type === 'restart' && f.botId === 'cur'), c.sent.filter((f) => f.type === 'restart'));

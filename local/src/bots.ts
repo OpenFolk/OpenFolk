@@ -44,6 +44,19 @@ export function mayMessage(from: Pick<Bot, 'canMessage'>, to: Pick<Bot, 'id'>): 
     return !from.canMessage || from.canMessage.includes(to.id);
 }
 
+/**
+ * The bots of this machine under a name it had before (its host name, before the name stayed in the .env): they move to
+ * `machine`, so they no longer sleep "on" a machine that never comes back (2026-12-15). Only bots whose folder is here;
+ * the caller makes sure no other machine shares the relay. The ids of those moved.
+ */
+export function adoptBots(machine: string, here: (folder: string) => boolean = (f) => Boolean(f) && fs.existsSync(f)): string[] {
+    const bots = loadBots();
+    const moved = new Set(bots.filter((b) => b.machine && b.machine !== machine && here(b.folder)).map((b) => b.id));
+    if (!moved.size) return [];
+    saveBots(bots.map((b) => (moved.has(b.id) ? { ...b, machine } : b)));
+    return [...moved];
+}
+
 export function findBot(id: string): Bot | undefined {
     return loadBots().find((b) => b.id === id);
 }
@@ -172,6 +185,8 @@ export function saveBot(input: BotInput, managed?: string): Bot {
         talkFast: input.talkFast === undefined ? existing?.talkFast : input.talkFast ? undefined : false,
         // stored only when on; an app without the field leaves it as it is
         branches: input.branches === undefined ? existing?.branches : input.branches || undefined,
+        ownFolderOnly: input.ownFolderOnly === undefined ? existing?.ownFolderOnly : input.ownFolderOnly || undefined,
+        allSkills: input.allSkills === undefined ? existing?.allSkills : input.allSkills || undefined,
         // set by the hosting page only (one per account); an app without the field leaves it
         cloudAgent: input.cloudAgent === undefined ? existing?.cloudAgent : input.cloudAgent || undefined,
         // '' = found by itself; an app without the field leaves it as it is

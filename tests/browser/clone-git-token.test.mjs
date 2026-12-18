@@ -31,7 +31,7 @@ export default async function ({ start, check }) {
 
     await save();
     const error = await p.textContent('#editor-error');
-    check('the reason and where the token goes', error.includes('Repository not found') && error.includes('git token for git.example.com') && error.includes('settings of DESK'), error);
+    check('the reason and where the token goes', error.includes('Repository not found') && error.includes('no credentials for git.example.com') && error.includes('GIT_PUSH_TOKEN to the vault'), error);
     check('a button to the settings of the machine', await p.isVisible('#editor-error button:has-text("Settings of DESK")'));
     await p.click('#editor-error button');
     await h.wait(300);

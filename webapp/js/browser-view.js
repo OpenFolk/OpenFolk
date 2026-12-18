@@ -99,7 +99,12 @@ const LINK = 'a[href="#browser"]';
 /** chat-features.js: the bot behind each browser link of a message. @param {HTMLElement} content @param {string | null} botId */
 export function browserLinks(content, botId) {
     if (!botId) return;
-    for (const a of content.querySelectorAll(LINK)) /** @type {HTMLElement} */ (a).dataset.browserBot = botId;
+    const name = bot(botId)?.name || '';
+    for (const a of content.querySelectorAll(LINK)) {
+        /** @type {HTMLElement} */ (a).dataset.browserBot = botId;
+        // not an address: say what it opens (#114)
+        /** @type {HTMLElement} */ (a).title = t('browser.linkTip', { name });
+    }
 }
 
 /** A "browser_show" on its way: the chat it came from and the time limit. */

@@ -1,8 +1,10 @@
 /* OpenFolk web app: images and videos of attachments shown in the app, fetched from the machine that holds them. */
 import { t } from './i18n.js';
-import { el, md, node } from './core.js';
+import { el, md, node, toast } from './core.js';
+import { canShareFiles, shareFileData } from './platform.js';
 import { codeBlocks } from './code-blocks.js';
 import { send } from './e2e.js';
+import { base64, setViewSource, viewBar } from './view-bar.js';
 
 /** Object URLs of files fetched for display, by path; kept for the page's life so a re-render does not fetch again. */
 const cache = new Map();
@@ -65,6 +67,12 @@ export async function showMarkdown(a) {
     el.docContent.innerHTML = md(text);
     codeBlocks(el.docContent);
     el.docSave.onclick = () => send({ type: 'file_get', path: a.path }, a.machine);
+    el.docCopy.onclick = () => navigator.clipboard?.writeText(text).then(() => toast(t('files.copied')), (e) => toast(t('view.failed', { error: e.message }), 4000));
+    el.docShare.hidden = !canShareFiles();
+    el.docShare.onclick = () => {
+        const file = blobs.get(a.path);
+        if (file) void base64(file).then((data) => shareFileData({ name: a.name, mime: file.type || 'text/markdown', data })).catch((e) => toast(t('view.failed', { error: e.message }), 4000));
+    };
     el.docView.hidden = false;
     el.docContent.parentElement.scrollTop = 0;
 }
@@ -96,11 +104,14 @@ export function showVideo(url, name) {
         video.playsInline = true;
         o.appendChild(video);
         o.addEventListener('click', (ev) => { if (ev.target === o) closeVideo(); });
+        // the row of buttons above it as over a picture (wish of the user, 2026-12-16): share, download, close
+        viewBar(o, () => { closeVideo(); });
         document.body.appendChild(o);
     }
     const video = /** @type {HTMLVideoElement} */ (o.querySelector('video'));
     video.src = url;
     video.title = name || '';
+    setViewSource(o, { name: name || '', url, kind: 'video' });
     o.hidden = false;
     void video.play().catch(() => undefined);
 }

@@ -5,7 +5,7 @@
 
 import { KEY_PATTERNS } from './package-export.ts';
 import { factName, MAX_TEXT, readFact, saveFact } from './knowledge.ts';
-import { fieldsOf, vaultEntries } from './vault.ts';
+import { usableFields, vaultEntries } from './vault.ts';
 import { KNOWLEDGE_TYPES, type KnowledgeFact, type KnowledgeImportSkip, type KnowledgeLocation, type KnowledgeType } from '../../shared/protocol.ts';
 
 export interface ImportResult {
@@ -65,7 +65,7 @@ function looksSecret(f: Omit<KnowledgeFact, 'updatedAt'>, values: string[]): boo
  */
 export function importFacts(location: KnowledgeLocation, text: string): ImportResult {
     const result: ImportResult = { saved: [], skipped: [] };
-    const values = vaultEntries().flatMap((e) => fieldsOf(e).filter((f) => f.secret && f.value.length >= 8).map((f) => f.value));
+    const values = vaultEntries().flatMap((e) => usableFields(e).filter((f) => f.secret && f.value.length >= 8).map((f) => f.value));
     for (const f of parseImport(text)) {
         if ('invalid' in f) result.skipped.push({ name: f.name, reason: 'invalid' });
         else if (looksSecret(f, values)) result.skipped.push({ name: f.name, reason: 'secret' });

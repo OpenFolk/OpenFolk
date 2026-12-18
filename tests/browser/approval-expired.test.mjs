@@ -61,5 +61,40 @@ export default async function ({ start, check }) {
     await h.wait(100);
     const applied = h.sent.findLast((f) => f.type === 'approval_reply');
     check('… "Apply" allows it', applied?.id === 'ap6' && applied.allow === true && !applied.always, applied);
+
+    // A question past the time limit stays answerable (2026-12-14): the note, options and "Answer" still there
+    const q = { id: 'ap7', chatId: 'dev', botId: 'dev', kind: 'question', tool: 'AskUserQuestion', summary: 'Question', detail: '', ts: new Date().toISOString(),
+        questions: [{ question: 'Which colour?', header: 'Colour', multiSelect: false, options: [{ label: 'Blue', description: '' }, { label: 'Red', description: '' }] }] };
+    await h.push({ type: 'approval', machine: 'desk', approval: q });
+    await h.wait(100);
+    await h.push({ type: 'approval', machine: 'desk', approval: { ...q, late: true } });
+    await h.wait(200);
+    const lateCard = p.locator('.approval[data-approval=ap7]');
+    check('late question: one card, with the note', (await lateCard.count()) === 1 && /new message/.test((await lateCard.locator('.approval-late').textContent()) ?? ''));
+    await lateCard.locator('.option', { hasText: 'Red' }).click();
+    await h.wait(100);
+    const lateReply = h.sent.findLast((f) => f.type === 'approval_reply');
+    check('… still answerable', lateReply?.id === 'ap7' && lateReply.allow === true && lateReply.answers?.['Which colour?'] === 'Red', lateReply);
+
+    // A redraw (another card, the list of bots) keeps what was picked and typed on an open question (2026-12-15)
+    await h.push({ type: 'approval', machine: 'desk', approval: { ...q, id: 'ap8', questions: [q.questions[0], { question: 'Which size?', header: 'Size', multiSelect: false, options: [{ label: 'S', description: '' }, { label: 'L', description: '' }] }] } });
+    await h.wait(100);
+    const two = p.locator('.approval[data-approval=ap8]');
+    await two.locator('.option', { hasText: 'Blue' }).click();
+    await two.locator('input[data-question="Which size?"]').fill('XL');
+    await h.push({ type: 'approval', machine: 'desk', approval: { ...q, id: 'ap9' } });
+    await h.wait(200);
+    check('redraw: the pick and the typed answer stay', (await two.locator('.option.selected').allTextContents()).join('|') === 'Blue'
+        && (await two.locator('input[data-question="Which size?"]').inputValue()) === 'XL');
+    await two.locator('button', { hasText: 'Answer' }).click();
+    await h.wait(100);
+    const both = h.sent.findLast((f) => f.type === 'approval_reply');
+    check('… and go out with the answer', both?.id === 'ap8' && both.answers?.['Which colour?'] === 'Blue' && both.answers?.['Which size?'] === 'XL', both);
+    // the machine still lists it open a while later: the answer was lost on the way and goes again
+    const count = () => h.sent.filter((f) => f.type === 'approval_reply' && f.id === 'ap8').length;
+    await h.wait(3200);
+    await h.push({ type: 'approval', machine: 'desk', approval: { ...q, id: 'ap10' } });
+    await h.wait(200);
+    check('a lost answer goes again on the next redraw', count() === 2 && (await two.count()) === 1, count());
     check('no errors', h.errors.length === 0, h.errors);
 }

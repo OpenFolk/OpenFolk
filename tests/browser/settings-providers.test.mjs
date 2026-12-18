@@ -34,7 +34,7 @@ export default async function ({ start, check }) {
     await h.wait(100);
     const top = await p.evaluate(() => ({
         first: document.querySelector('#settings .dialog h3')?.textContent,
-        agentsFirst: document.querySelector('#settings-ai h3 + h4')?.textContent,
+        agentsFirst: document.querySelector('#settings-ai > .info-card > h4:first-child')?.textContent,
         inMachine: Boolean(document.querySelector('#settings-machines .settings-engine, #settings-machines [data-engine]')),
         name: Boolean(document.querySelector('#settings-agents .settings-agents-name')),
     }));
@@ -68,6 +68,28 @@ export default async function ({ start, check }) {
     check('closed: the dialog gone', !(await p.isVisible('#settings-dialog')));
     await open('claude');
     check('Claude on the subscription: no key field', !(await part('claude')).key);
+    c = await part('claude');
+    check('signed in, no e-mail known, no sign-in here: the command for another account', c.text.includes('claude auth login') && !c.text.includes('Signed in as'), c);
+    await close();
+    // the backend knows the account and can sign in here: the e-mail and the button
+    await h.push({ type: 'setup_status', machine: 'desk', relay: 'embedded', container: false, claudeEmail: 'one@example.com', claudeTerminal: true, engines: { claude: 'ready', codex: 'sign_in', cursor: 'missing', copilot: 'ready', antigravity: 'ready', opencode: 'ready' } });
+    await open('claude');
+    c = await part('claude');
+    check('the account Claude runs on, and "Sign in with another account"', c.text.includes('Signed in as one@example.com') && await p.isVisible('#settings-dialog .settings-claude-switch'), c);
+    h.sent.length = 0;
+    await p.click('#settings-dialog .settings-claude-switch');
+    await h.wait(100);
+    check('… starts the sign-in on that machine', h.sent.some((x) => x.type === 'claude_sign_in' && x.machine === 'desk'), h.sent);
+    await h.push({ type: 'claude_sign_in', machine: 'desk', via: 'browser' });
+    c = await part('claude');
+    check('… says the browser there shows it', c.text.includes('The browser on DESK shows the Claude sign-in'), c);
+    await h.push({ type: 'setup_status', machine: 'desk', relay: 'embedded', container: false, claudeEmail: 'two@example.com', claudeTerminal: true, engines: { claude: 'ready', codex: 'sign_in', cursor: 'missing', copilot: 'ready', antigravity: 'ready', opencode: 'ready' } });
+    c = await part('claude');
+    check('… signed in with the other one: its e-mail, the note gone', c.text.includes('Signed in as two@example.com') && !c.text.includes('shows the Claude sign-in'), c);
+    // a server in a container: the steps for its terminal instead of the button
+    await h.push({ type: 'setup_status', machine: 'desk', relay: 'remote', container: true, claudeEmail: 'two@example.com', claudeTerminal: true, claudeLogin: 'openfolk-login', engines: { claude: 'ready', codex: 'sign_in', cursor: 'missing', copilot: 'ready', antigravity: 'ready', opencode: 'ready' } });
+    c = await part('claude');
+    check('server: the steps with the command, no button', c.text.includes('openfolk-login') && c.text.includes('Coolify') && !(await p.isVisible('#settings-dialog .settings-claude-switch')), c);
     await close();
     await open('opencode');
     c = await part('opencode');

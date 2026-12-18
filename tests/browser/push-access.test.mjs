@@ -30,8 +30,8 @@ export default async function ({ start, check }) {
     await p.click('[data-tab=machines]');
     await h.wait(200);
     const container = (await hint())[0] || '';
-    check('page: host, bots and the git token in the settings for the container', container.startsWith('CLOUD cannot push to git.example.com')
-        && container.includes('Skool Sven, Mail Mia') && container.includes('git token for git.example.com in the settings of CLOUD'), container);
+    check('page: host, bots and the git sign-in in the vault for the container', container.startsWith('CLOUD cannot push to git.example.com')
+        && container.includes('Skool Sven, Mail Mia') && container.includes('GIT_PUSH_HOST (git.example.com), GIT_PUSH_USER and GIT_PUSH_TOKEN for these bots to the vault'), container);
     await back();
 
     await h.push({ type: 'setup_status', machine: 'desk', relay: 'remote', container: false, engines, push: [{ host: 'github.com', bots: ['pdf'] }] });

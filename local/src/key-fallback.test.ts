@@ -1,4 +1,4 @@
-// Tests for Claude on subscription and key (claudeAuth 'both'): when the sessions move to the key, the daily cap and
+// Tests for Claude on subscription and key (claudeAuth 'both'): when the sessions move to the key, the daily and monthly cap and
 // the way back:  node local/src/key-fallback.test.ts
 import fs from 'node:fs';
 import os from 'node:os';
@@ -7,7 +7,7 @@ import path from 'node:path';
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-fallback-'));
 process.env.DATA_DIR = dir;
 process.env.ROUTINES_FILE ??= 'off';
-process.env.E2E_KEY = 'off';
+process.env.E2E_KEY = ''; // no key before the backend's start: these tests run unencrypted
 
 let failures = 0;
 const check = (name: string, ok: boolean, info?: unknown) => { console.log(`${ok ? 'ok    ' : 'FAILED'} ${name}${ok || info === undefined ? '' : ' ' + JSON.stringify(info)}`); if (!ok) failures++; };
@@ -50,6 +50,26 @@ check('daily cap reached: back to the subscription, sessions told', !fallback.cl
 check('spending kept in the data folder', JSON.parse(fs.readFileSync(path.join(dir, 'claude-key-spent.json'), 'utf8')).usd === 2.25);
 machine.saveMachineSettings({ claudeKeyBudgetUsd: 0 });
 check('without a cap the key counts again', fallback.claudeOnKey());
+
+// the monthly cap (a Team plan's monthly API credit): counted over the days of the calendar month
+const month = new Date().toLocaleDateString('sv-SE').slice(0, 7);
+check('the month counts what the day counted', fallback.spentThisMonth() === 2.25 && fallback.keyFallbackState().spentMonthUsd === 2.25, fallback.keyFallbackState());
+const spentFile = path.join(dir, 'claude-key-spent.json');
+fs.writeFileSync(spentFile, JSON.stringify({ day: `${month}-00`, usd: 7, month, monthUsd: 9 }));
+check('another day of the month: the day starts at 0, the month keeps its sum', fallback.spentToday() === 0 && fallback.spentThisMonth() === 9);
+machine.saveMachineSettings({ claudeKeyBudgetMonthUsd: 10 });
+fallback.keyTurnCost(0.5);
+check('below the monthly cap: stays on the key', fallback.claudeOnKey() && fallback.spentThisMonth() === 9.5 && fallback.spentToday() === 0.5);
+const beforeMonth = changes;
+fallback.keyTurnCost(0.75);
+check('monthly cap reached: back to the subscription, sessions told', !fallback.claudeOnKey() && fallback.keyFallbackState().budgetReached && changes === beforeMonth + 1, fallback.keyFallbackState());
+fs.writeFileSync(spentFile, JSON.stringify({ day: '2001-01-01', usd: 50, month: '2001-01', monthUsd: 50 }));
+check('a new month starts at 0', fallback.spentThisMonth() === 0 && fallback.claudeOnKey());
+fs.writeFileSync(spentFile, JSON.stringify({ day: `${month}-00`, usd: 4 }));
+check('a file from before the monthly cap: its day counts for the month', fallback.spentThisMonth() === 4);
+machine.saveMachineSettings({ claudeKeyBudgetMonthUsd: 0 });
+check('frame: monthly cap accepted, fractions refused', checkClientFrame({ type: 'machine_settings_save', settings: { claudeKeyBudgetMonthUsd: 120 } }).ok
+    && !checkClientFrame({ type: 'machine_settings_save', settings: { claudeKeyBudgetMonthUsd: 0.5 } }).ok);
 
 fallback.resetKeyFallback();
 fallback.subscriptionLimit('rejected', inSeconds(0.2));

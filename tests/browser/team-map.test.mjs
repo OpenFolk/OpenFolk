@@ -48,8 +48,9 @@ export default async function ({ start, check }) {
     })));
     const m = await map();
     check('the lead of all bots and the mission\'s lead side by side', m.length === 2 && m[0].head === 'Charlotte' && m[1].head === 'Thomas', m);
-    check('the sections under the lead of all bots: their lead first, the lead of all not again, the mission\'s bots not here',
-        JSON.stringify(m[0].boxes) === JSON.stringify(['Agents: Carlo,Marie', 'Leads: ', 'Trading: ', 'No section: Fred']), m[0].boxes);
+    // "Trading" has only the mission's bots: no empty box for it (#107); "Leads" holds the lead of all, drawn on top
+    check('the sections under the lead of all bots: their lead first, the lead of all not again, the mission\'s bots and their section not here',
+        JSON.stringify(m[0].boxes) === JSON.stringify(['Agents: Carlo,Marie', 'Leads: ', 'No section: Fred']), m[0].boxes);
     check('the mission\'s team under its lead, the box marked "Mission"', JSON.stringify(m[1].boxes) === JSON.stringify(['MissionDaytrading: Julia']), m[1].boxes);
     check('the mission\'s lead named as such', await p.evaluate(() => document.querySelector('.team-branch.mission > .team-node .sub.lead')?.textContent) === 'Mission lead');
     await p.click('.team-group.mission .team-group-name');
@@ -58,17 +59,17 @@ export default async function ({ start, check }) {
     await p.click('[data-tab=team]');
     await h.wait(200);
     check('the user on top', await p.evaluate(() => document.querySelector('#team-canvas .team-top .team-node strong').textContent) === 'You');
-    check('a line from the user to each lead and from each lead to its boxes', await p.evaluate(() => document.querySelectorAll('#team-canvas .team-lines path').length) === 2 + 4 + 1);
+    check('a line from the user to each lead and from each lead to its boxes', await p.evaluate(() => document.querySelectorAll('#team-canvas .team-lines path').length) === 2 + 3 + 1);
     // editing the map: an empty section shows the dashed place of its lead and "New bot", which opens the bot's page
     // with the section chosen; "New section" asks for a name
     check('a section without a lead: the dashed place, "New bot" at the end', await p.evaluate(() => {
-        const box = document.querySelector('.team-group[data-category="trading"]');
+        const box = document.querySelector('.team-group[data-category="lead"]');
         return box?.querySelector('.team-node.lead.empty')?.textContent === 'Choose a lead' && box.querySelector('.team-members > .team-add') !== null;
     }));
     check('a mission\'s box has no "New bot"', await p.evaluate(() => !document.querySelector('.team-group.mission .team-add')));
-    await p.click('.team-group[data-category="trading"] .team-add');
+    await p.click('.team-group[data-category="lead"] .team-add');
     await h.wait(300);
-    check('"New bot": the bot\'s page, the section chosen', await p.evaluate(() => !document.getElementById('editor').hidden && document.getElementById('editor-category').value === 'trading'));
+    check('"New bot": the bot\'s page, the section chosen', await p.evaluate(() => !document.getElementById('editor').hidden && document.getElementById('editor-category').value === 'lead'));
     await p.evaluate(() => closeDialog(document.getElementById('editor')));
     await h.wait(200);
     await p.click('[data-tab=team]');

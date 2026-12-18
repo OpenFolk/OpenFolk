@@ -34,6 +34,14 @@ async function open(h) {
     await h.wait(300);
 }
 
+/** Taps a routine's card: its page opens. */
+async function openCard(p, name) {
+    const card = p.locator('#info-routines li.routine', { hasText: name });
+    // past the first three the list folds: "Show more" first
+    if (await card.isHidden()) await p.click('#info-routines + .list-more');
+    await card.locator('.r-text').click();
+    await p.waitForSelector('#detail-dialog:not([hidden])');
+}
 const rows = (p) => p.evaluate(() => [...document.querySelectorAll('#info-routines li.routine')].map((l) => l.querySelector('.r-text').textContent));
 
 export default async function ({ start, check }) {
@@ -62,17 +70,19 @@ export default async function ({ start, check }) {
     const list = await rows(p);
     check('a row per routine of this bot only', list.length === 8 && !list.some((r) => r.includes('Other bot')), list);
     const tomorrow = new Date(day(1, 8)).toLocaleString('en-US', { weekday: 'short' });
+    // ordered by the next run by default: the one with a next run first, the others by name (routines-sort covers it)
+    const of = (name) => list.find((r) => r.startsWith(name)) || '';
     check('when in words, next run and last run', list[0].startsWith('Report') && list[0].includes('weekdays 8:00 · next ') && list[0].includes(tomorrow) && list[0].includes('last '), list[0]);
-    check('a paused one says so instead of a next run', list[1].includes('every 2 hours · paused') && !list[1].includes('next'), list[1]);
-    check('hourly at a minute', list[2].includes('hourly at :30'), list[2]);
-    check('every 15 minutes on weekdays within hours', list[3].includes('weekdays, every 15 minutes between 9:00 and 17:00'), list[3]);
-    check('monthly', list[4].includes('monthly on day 1, 9:00'), list[4]);
-    check('weekends', list[5].includes('weekends 10:00'), list[5]);
-    check('a list of weekdays', list[6].includes('Mon, Wed, Fri 7:00'), list[6]);
-    check('anything else stays the cron expression', list[7].includes('5 4 1-3 */2 *'), list[7]);
+    check('a paused one says so instead of a next run', list[1].startsWith('Backup') && list[1].includes('every 2 hours · paused') && !list[1].includes('next'), list[1]);
+    check('hourly at a minute', of('Half past').includes('hourly at :30'), list);
+    check('every 15 minutes on weekdays within hours', of('Office hours').includes('weekdays, every 15 minutes between 9:00 and 17:00'), list);
+    check('monthly', of('Rent').includes('monthly on day 1, 9:00'), list);
+    check('weekends', of('Weekend').includes('weekends 10:00'), list);
+    check('a list of weekdays', of('Gym').includes('Mon, Wed, Fri 7:00'), list);
+    check('anything else stays the cron expression', of('Odd').includes('5 4 1-3 */2 *'), list);
     const switches = await p.$$eval('#info-routines input.switch', (k) => k.map((x) => `${x.checked}:${x.getAttribute('role')}`));
     check('a switch per row, on for active, off for paused', switches[0] === 'true:switch' && switches[1] === 'false:switch', switches);
-    check('closed rows show no details', (await p.locator('#info-routines .r-body').count()) === 0);
+    check('cards show no details, the page of one is closed', (await p.locator('#info-routines .r-body').count()) === 0 && await p.isHidden('#detail-dialog'));
 
     // the switch resumes the paused one: the whole routine goes out with enabled
     await p.locator('#info-routines li.routine', { hasText: 'Backup' }).locator('input.switch').click();
@@ -85,10 +95,12 @@ export default async function ({ start, check }) {
     await h.wait(200);
     check('and pauses it again', h.sent.findLast((f) => f.type === 'routine_save').routine.enabled === false);
 
-    // opened: instruction, actions, last runs
-    await p.locator('#info-routines li.routine', { hasText: 'Report' }).locator('.r-text').click();
-    await h.wait(100);
-    const body = p.locator('#info-routines li.routine.open .r-body');
+    // a tap on the card opens its page: instruction, actions, last runs, Delete with what it means
+    await openCard(p, 'Report');
+    const body = p.locator('#detail-dialog .r-body');
+    check('the page: the name and when', (await p.textContent('#detail-title')) === 'Report' && (await p.textContent('#detail-sub')).includes('weekdays 8:00'));
+    const del = p.locator('#detail-delete');
+    check('Delete says in its tooltip what it means', await del.isVisible() && (await del.getAttribute('title')).includes('never runs again'), await del.getAttribute('title'));
     check('opened: the instruction as written', (await body.locator('.r-prompt').textContent()) === 'Summarize the inbox.\nOnly what matters.');
     const runs = await body.locator('.r-run').evaluateAll((k) => k.map((x) => ({
         status: x.querySelector('.r-status').textContent, took: x.querySelector('.r-took').textContent,
@@ -101,12 +113,15 @@ export default async function ({ start, check }) {
     await body.locator('button[data-action=run]').click();
     await h.wait(100);
     check('run now', h.sent.findLast((f) => f.type === 'routine_run')?.id === 'r1');
-    await p.locator('#info-routines li.routine', { hasText: 'Half past' }).locator('.r-text').click();
-    await h.wait(100);
-    check('a routine without runs says so', (await p.locator('#info-routines li.routine', { hasText: 'Half past' }).locator('.r-body .hint').textContent()) === 'No runs yet.');
+    await p.click('#detail-dialog [data-close]');
+    await openCard(p, 'Half past');
+    check('a routine without runs says so', (await body.locator('.hint').textContent()) === 'No runs yet.');
     await h.push({ type: 'routines', machine: 'desk', routines });
     await h.wait(100);
-    check('opened rows stay open when the list comes again', (await p.locator('#info-routines li.routine.open').count()) === 2);
+    check('the page stays open when the list comes again', await p.isVisible('#detail-dialog') && (await p.textContent('#detail-title')) === 'Half past');
+    await p.keyboard.press('Escape');
+    check('Escape closes the page, the bot\'s page stays', await p.isHidden('#detail-dialog') && await p.isVisible('#info'));
+    await openCard(p, 'Report');
     // the jump to the answer: the page gives way to the chat, which loads far enough back
     await body.locator('.r-run').first().locator('button').click();
     await h.wait(400);
@@ -116,31 +131,36 @@ export default async function ({ start, check }) {
 
     // edit in chat: the composer of the bot's chat gets the start of the request
     await open(h);
-    await p.locator('#info-routines li.routine.open', { hasText: 'Report' }).locator('button[data-action=chat]').click();
+    await openCard(p, 'Report');
+    await body.locator('button[data-action=chat]').click();
     await h.wait(300);
     const composer = () => p.evaluate(() => window.activePane().el.text.value);
     check('edit in chat: the chat with the request started in the composer', !(await p.isVisible('#info')) && (await composer()) === 'Change the routine “Report”: ', await composer());
     // a draft stays, the request follows on a line of its own
     await p.evaluate(() => { window.activePane().el.text.value = 'A draft'; });
     await open(h);
-    await p.locator('#info-routines li.routine.open', { hasText: 'Report' }).locator('button[data-action=chat]').click();
+    await openCard(p, 'Report');
+    await body.locator('button[data-action=chat]').click();
     await h.wait(300);
     check('a draft stays in front', (await composer()) === 'A draft\nChange the routine “Report”: ', await composer());
 
-    // a routine from the folder's routines.md that waits for approval: open by itself, the reason, "Approve" instead of "Run now"
+    // a routine from the folder's routines.md that waits for approval: marked, its page with the reason and "Approve" instead of "Run now"
     routines = [...routines, { id: 'r9', botId: 'anna', name: 'From the file', cron: '0 6 * * *', prompt: 'New.', enabled: true, check: 'git status', pending: 'check', updatedAt: '' }];
     await open(h);
     await h.wait(200);
     const waiting = p.locator('#info-routines li.routine', { hasText: 'From the file' });
-    check('waiting: shown as such, open, greyed', (await waiting.textContent()).includes('waits for approval') && /\bopen\b/.test(await waiting.getAttribute('class')) && /\boff\b/.test(await waiting.getAttribute('class')));
-    check('waiting: says why, no "Run now"', (await waiting.locator('.r-pending').textContent()).includes('check of this routine was changed') && (await waiting.locator('button[data-action=run]').count()) === 0);
-    await waiting.locator('button[data-action=approve]').click();
+    check('waiting: shown as such, marked, greyed', (await waiting.textContent()).includes('waits for approval') && /\bpending\b/.test(await waiting.getAttribute('class')) && /\boff\b/.test(await waiting.getAttribute('class')));
+    await openCard(p, 'From the file');
+    check('waiting: says why, no "Run now"', (await body.locator('.r-pending').textContent()).includes('check of this routine was changed') && (await body.locator('button[data-action=run]').count()) === 0);
+    await body.locator('button[data-action=approve]').click();
     await h.wait(100);
     check('"Approve" sends routine_approve', h.sent.findLast((f) => f.type === 'routine_approve')?.id === 'r9');
 
     // edit opens the editor
+    await p.keyboard.press('Escape');
     await open(h);
-    await p.locator('#info-routines li.routine.open', { hasText: 'Report' }).locator('button[data-action=edit]').click();
+    await openCard(p, 'Report');
+    await body.locator('button[data-action=edit]').click();
     await h.wait(100);
     check('edit opens the routine editor', await p.isVisible('#routine-editor') && (await p.inputValue('#routine-name')) === 'Report');
     const choices = await p.$$eval('#routine-model option', (o) => o.map((x) => `${x.value}=${x.textContent}`));
@@ -163,10 +183,18 @@ export default async function ({ start, check }) {
     check('trigger: "None" sends null', h.sent.findLast((f) => f.type === 'routine_save')?.routine.trigger === null);
     await p.keyboard.press('Escape');
     await h.wait(200);
+    check('closing the editor leads back to the routine\'s page', await p.isVisible('#detail-dialog') && (await p.textContent('#detail-title')) === 'Report');
+    await p.keyboard.press('Escape');
     routines = [...routines, { id: 'r10', botId: 'anna', name: 'After the limit', cron: '', prompt: 'Go on.', enabled: true, trigger: { event: 'reset', engine: 'claude' }, updatedAt: '' }];
     await open(h);
     await h.wait(200);
     check('trigger: the row says when it starts', (await p.locator('#info-routines li.routine', { hasText: 'After the limit' }).textContent()).includes('When the Claude limit is reset'));
+    // Delete on its page asks, then sends routine_delete and closes the page
+    await openCard(p, 'After the limit');
+    await p.click('#detail-delete');
+    await p.click('.overlay.ask button[type=submit]');
+    await h.wait(100);
+    check('Delete asks, sends routine_delete, the page closes', h.sent.findLast((f) => f.type === 'routine_delete')?.id === 'r10' && await p.isHidden('#detail-dialog'));
 
 
     // German
@@ -179,14 +207,15 @@ export default async function ({ start, check }) {
     });
     await open(de);
     const deRows = await rows(de.page);
-    check('German: when in words, next run, paused', deRows[0].includes('werktags 8:00 · nächster Lauf') && deRows[1].includes('alle 2 Stunden · pausiert')
-        && deRows[3].includes('werktags, alle 15 Minuten von 9 bis 17 Uhr') && deRows[4].includes('monatlich am 1., 9:00') && deRows[5].includes('am Wochenende 10:00')
-        && deRows[6].includes('Mo, Mi, Fr 7:00'), deRows);
-    await de.page.locator('#info-routines li.routine', { hasText: 'Report' }).locator('.r-text').click();
-    await de.wait(100);
-    const deStatus = await de.page.locator('#info-routines .r-run .r-status').allTextContents();
-    check('German: status words and actions', deStatus.join() === 'ok,Fehler,läuft' && (await de.page.locator('#info-routines button[data-action=chat]').textContent()) === 'Im Chat ändern', deStatus);
-    await de.page.locator('#info-routines button[data-action=chat]').click();
+    const deOf = (name) => deRows.find((r) => r.startsWith(name)) || '';
+    check('German: when in words, next run, paused', deOf('Report').includes('werktags 8:00 · nächster Lauf') && deOf('Backup').includes('alle 2 Stunden · pausiert')
+        && deOf('Office hours').includes('werktags, alle 15 Minuten von 9 bis 17 Uhr') && deOf('Rent').includes('monatlich am 1., 9:00') && deOf('Weekend').includes('am Wochenende 10:00')
+        && deOf('Gym').includes('Mo, Mi, Fr 7:00'), deRows);
+    await openCard(de.page, 'Report');
+    const deStatus = await de.page.locator('#detail-dialog .r-run .r-status').allTextContents();
+    check('German: status words and actions', deStatus.join() === 'ok,Fehler,läuft' && (await de.page.locator('#detail-dialog button[data-action=chat]').textContent()) === 'Im Chat ändern', deStatus);
+    check('German: Delete says what it means', (await de.page.getAttribute('#detail-delete', 'title')).includes('läuft danach nie wieder'));
+    await de.page.locator('#detail-dialog button[data-action=chat]').click();
     await de.wait(300);
     check('German: the request in the composer', (await de.page.evaluate(() => window.activePane().el.text.value)) === 'Ändere die Routine „Report“: ');
 }

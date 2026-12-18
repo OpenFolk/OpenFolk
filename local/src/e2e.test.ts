@@ -79,8 +79,14 @@ check('generated key stored', fs.readFileSync(keyFile, 'utf8').trim() === a.link
 if (process.platform !== 'win32') check('key file only readable by the owner', (fs.statSync(keyFile).mode & 0o077) === 0);
 const b = run({ E2E_KEY: '' });
 check('next start uses the same key', b.before === true && b.setup === 'file' && b.link === a.link);
+// E2E_KEY=off from before no longer switches the encryption off: the key of this machine stays in use
 const c = run({ E2E_KEY: 'off' });
-check('E2E_KEY=off switches it off', c.before === false && c.setup === 'off' && c.after === false);
+check('E2E_KEY=off is ignored: the key of this machine', c.before === true && c.setup === 'file' && c.after === true && c.link === a.link);
+const fresh = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-e2e-off-'));
+const d = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', probe],
+    { env: { ...process.env, DATA_DIR: fresh, E2E_KEY: 'off' }, encoding: 'utf8' }).trim().split('\n').pop()!);
+check('… and without one a key is generated', d.setup === 'generated' && d.after === true && d.link.length === 43);
+fs.rmSync(fresh, { recursive: true, force: true });
 fs.rmSync(dir, { recursive: true, force: true });
 
 if (failures) process.exit(1);

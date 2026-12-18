@@ -100,6 +100,13 @@ export default async function ({ start, check }) {
     await p.click(`${step2} button`);
     await h.wait(100);
     check('the button asks that machine for a device code', h.sent.some((x) => x.type === 'engine_login' && x.engine === 'codex' && x.machine === 'desk'), h.sent);
+    await h.push({ type: 'setup_status', machine: 'desk', relay: 'embedded', container: false, engines: { claude: 'sign_in', codex: 'sign_in', copilot: 'missing', opencode: 'fetching' } });
+    // the list renders again only after the lock of the tap above
+    await h.wait(600);
+    check('OpenCode switched on and not on the machine yet: its download is said', (await p.textContent(step2)).includes('Downloading OpenCode to the machine'), await p.textContent(step2));
+    await h.push({ type: 'engine_login', machine: 'desk', engine: 'codex', state: 'fetching', percent: 40 });
+    await h.wait(100);
+    check('an engine not on the machine yet: its download with the progress', (await p.textContent(`${step2} .welcome-login`)) === 'Downloading Codex to the machine … 40 %', await p.textContent(`${step2} .welcome-login`));
     await h.push({ type: 'engine_login', machine: 'desk', engine: 'codex', state: 'code', url: 'https://auth.openai.com/codex/device', code: 'AB12-CD34E' });
     await h.wait(100);
     check('device code: link and code shown', (await p.getAttribute(`${step2} .welcome-login a`, 'href')) === 'https://auth.openai.com/codex/device' && (await p.textContent(`${step2} .welcome-login code`)) === 'AB12-CD34E');
@@ -109,6 +116,19 @@ export default async function ({ start, check }) {
     await h.push({ type: 'setup_status', machine: 'desk', relay: 'embedded', container: true, engines: { claude: 'sign_in' } });
     await h.wait(100);
     check('in a container: the docker compose command', (await p.textContent(`${step2} code`)).startsWith('docker compose') && (await p.textContent(`${step2} code`)).endsWith('exec -u node local claude'));
+    // a container that names its sign-in command: three steps for its terminal, no button for the server's browser
+    await h.push({ type: 'setup_status', machine: 'desk', relay: 'remote', container: true, engines: { claude: 'sign_in', codex: 'sign_in' }, claudeTerminal: true, claudeLogin: 'openfolk-login' });
+    await h.wait(100);
+    const steps = await p.$$eval(`${step2} .terminal-login > li`, (l) => l.map((x) => x.textContent));
+    check('server: three steps, the command to copy in the second', steps.length === 3 && steps[0].includes('Coolify') && (await p.textContent(`${step2} .terminal-login-code code`)) === 'openfolk-login', steps);
+    check('server: no sign-in button for the browser of the server, Codex keeps its own', !(await p.$$eval(`${step2} button`, (b) => b.some((x) => x.textContent === 'Sign in to Claude')))
+        && (await p.$$eval(`${step2} button`, (b) => b.some((x) => x.textContent.includes('Codex')))));
+    // The test page has no clipboard of its own: catch what goes there
+    await p.evaluate(() => { window.copied = ''; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (x) => { window.copied = x; return Promise.resolve(); } } }); });
+    await p.click(`${step2} .terminal-login-code button`);
+    // past the list's tap lock (350 ms), which holds back the next render
+    await h.wait(500);
+    check('server: the button copies the command', (await p.evaluate(() => window.copied)) === 'openfolk-login');
 
     // ---- a new installation: no engine on until the main account ticks its own
     await h.push({ type: 'setup_status', machine: 'desk', relay: 'remote', container: false, engines: {}, noEngine: true });

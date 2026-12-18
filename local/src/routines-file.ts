@@ -21,7 +21,6 @@ import { makeHook } from './hooks.ts';
 import { language, t } from './i18n.ts';
 import { loadRoutines, onRoutinesSaved, saveRoutines } from './routines.ts';
 import { readJson, setTombstone, writeJson } from './store.ts';
-import { plain } from './todos.ts';
 import { LIMIT_ENGINES, engineOf, type Bot, type Language, type LimitEngine, type Routine, type RoutineTrigger } from '../../shared/protocol.ts';
 
 export const ROUTINES_FILE = 'routines.md';
@@ -41,13 +40,10 @@ const ALIASES: Record<string, Field> = {
     enabled: 'enabled', wecken: 'wake', wake: 'wake', webhook: 'webhook', vorprüfung: 'check', vorpruefung: 'check', check: 'check',
     leermeldung: 'notify', 'skip note': 'notify', notiz: 'notify', note: 'notify', notifyskipped: 'notify',
 };
-const WORDS: Record<Language, { yes: string; no: string; none: string; content: string; signed: string; limit: string; reset: string; fresh: string; main: string }> = {
-    de: { yes: 'ja', no: 'nein', none: 'keiner', content: 'mit Inhalt', signed: 'signiert', limit: 'Limit erreicht', reset: 'Limit zurückgesetzt', fresh: 'leer', main: 'Hauptchat' },
-    en: { yes: 'yes', no: 'no', none: 'none', content: 'with content', signed: 'signed', limit: 'limit reached', reset: 'limit reset', fresh: 'empty', main: 'main chat' },
+const WORDS: Record<Language, { yes: string; no: string; none: string; content: string; signed: string; limit: string; reset: string}> = {
+    de: { yes: 'ja', no: 'nein', none: 'keiner', content: 'mit Inhalt', signed: 'signiert', limit: 'Limit erreicht', reset: 'Limit zurückgesetzt' },
+    en: { yes: 'yes', no: 'no', none: 'none', content: 'with content', signed: 'signed', limit: 'limit reached', reset: 'limit reset' },
 };
-/** "Sitzung: leer" / "Session: empty" (Routine.fresh) or "Hauptchat" / "main chat". */
-const FRESH = /^(leer|leere sitzung|eigene|neu|frisch|empty|fresh|new|own|ja|yes)$/i;
-const MAIN = /^(hauptchat|haupt-chat|main|main chat|nein|no)$/i;
 const ENGINE_NAMES: Record<LimitEngine, string> = { claude: 'Claude', codex: 'Codex' };
 
 /** "Claude-Limit erreicht", "Codex limit reset" …: engine by name, reset by its word, else reached. */
@@ -102,7 +98,6 @@ export function renderRoutinesFile(routines: Routine[], bots: Bot[], lang: Langu
         out.push(`- ${L.cron}: ${r.cron.trim() ? code(r.cron.trim()) : W.none}`);
         if (r.trigger) out.push(`- ${L.trigger}: ${ENGINE_NAMES[r.trigger.engine]}${lang === 'de' ? '-' : ' '}${r.trigger.event === 'reset' ? W.reset : W.limit}`);
         if (r.model) out.push(`- ${L.model}: ${r.model}`);
-        out.push(`- ${L.session}: ${r.fresh ? W.fresh : W.main}`);
         out.push(`- ${L.enabled}: ${r.enabled ? W.yes : W.no}`);
         if (r.wake) out.push(`- ${L.wake}: ${W.yes}`);
         if (r.hook) out.push(`- ${L.webhook}: ${r.hook.payload ? `${W.content}${r.hook.signed ? `, ${W.signed}` : ''}` : W.yes}`);
@@ -144,7 +139,10 @@ export function parseRoutinesFile(text: string): FileRoutine[] {
         const head = lines[i].match(HEADING)![1];
         const line = i + 1;
         const id = head.match(ID)?.[1];
-        const name = plain(head.replace(/<!--[\s\S]*?-->/g, '')).replace(/\s+#+$/, '').trim();
+        // comments out, until none is left: a comment that opens without closing takes the rest of the line with it
+        let name = head;
+        for (let prev = ''; prev !== name;) { prev = name; name = name.replace(/<!--[\s\S]*?(?:--!?>|$)/g, ''); }
+        name = name.replace(/--!?>/g, '').replace(/\s+#+$/, '').replace(/\s+/g, ' ').trim();
         i++;
         const body: string[] = [];
         while (i < lines.length && !HEADING.test(lines[i])) body.push(lines[i++]);
@@ -172,7 +170,7 @@ const yesNo = (v: string | undefined, fallback: boolean): boolean | null => {
 };
 
 /** The definition of a routine as the file holds it, to tell whether anything changed. */
-const definition = (r: Routine) => JSON.stringify([r.botId, r.name, r.cron, r.prompt, r.enabled, !!r.wake, !!r.fresh, r.model ?? '', r.check ?? '', !!r.notifySkipped,
+const definition = (r: Routine) => JSON.stringify([r.botId, r.name, r.cron, r.prompt, r.enabled, !!r.wake, r.model ?? '', r.check ?? '', !!r.notifySkipped,
     r.hook ? [!!r.hook.payload, !!r.hook.signed] : null, r.trigger ? [r.trigger.event, r.trigger.engine] : null]);
 
 interface Taken {
@@ -258,14 +256,8 @@ export function takeRoutinesFile(text: string, own: Routine[], bots: Bot[], now 
             keep();
             continue;
         }
-        // missing: as it was, and for a new routine an empty session of its own (decided by the user, 2026-12-10)
-        const sessionRaw = s.fields.session === undefined ? undefined : unquote(s.fields.session);
-        const fresh = sessionRaw === undefined ? (existing ? !!existing.fresh : true) : FRESH.test(sessionRaw) ? true : MAIN.test(sessionRaw) ? false : null;
-        if (fresh === null) {
-            problem(s, 'routinesFile.badValue', { value: sessionRaw ?? '' });
-            keep();
-            continue;
-        }
+        // "Sitzung:" / "Session:" of an older file is ignored: every routine runs in an empty session of its own
+        // (decided by the user, 2026-12-17)
         const check = s.fields.check === undefined ? '' : unquote(s.fields.check);
         const checkOn = !NONE.test(check) ? check : '';
         const payload = /inhalt|content/.test(hookRaw);
@@ -284,7 +276,6 @@ export function takeRoutinesFile(text: string, own: Routine[], bots: Bot[], now 
         };
         for (const k of ['wake', 'hook', 'trigger', 'model', 'check', 'pending', 'fresh', 'notifySkipped'] as const) delete r[k];
         if (wake) r.wake = true;
-        if (fresh) r.fresh = true;
         if (hook) r.hook = hook;
         if (trigger) r.trigger = trigger;
         if (model) r.model = model;

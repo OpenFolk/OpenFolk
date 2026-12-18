@@ -10,7 +10,7 @@ import { cleanTerms, DEFAULT_SPEECH_TERMS } from './speech-terms.ts';
 import { setLanguageSource } from './i18n.ts';
 import { currentAccount, readJson, writeJson } from './store.ts';
 import { cleanCommands } from './terminal.ts';
-import { MACHINE_NAME_MAX, MACHINE_ORDER_MAX, REGISTRATION_FIELDS, TERMINAL_BOTS_MAX, TERMINAL_COMMAND_MAX, TERMINAL_COMMANDS_MAX,
+import { MACHINE_LABEL_MAX, MACHINE_NAME_MAX, MACHINE_ORDER_MAX, REGISTRATION_FIELDS, TERMINAL_BOTS_MAX, TERMINAL_COMMAND_MAX, TERMINAL_COMMANDS_MAX,
     APPROVALS, AVATAR_MODELS, LANGUAGES, OPENFOLK_RULES, PUSH_PREVIEWS, READ_ALOUD_VOICES, SHARED_API_KEYS, TALK_MODES, type AvatarModel, type Language, type PushPreview, type ReadAloudVoice, type SharedApiKey,
     type ApprovalPolicy, type OpenFolkRule, type TalkMode,
     type SharedSettings, type SharedSettingsInput, type Snapshot,
@@ -36,6 +36,7 @@ function clean(s: Partial<SharedSettings>): SharedSettings {
     if (typeof s.gitHook === 'string' && GIT_HOOK_TOKEN.test(s.gitHook)) r.gitHook = s.gitHook;
     if (typeof s.tasksAutoTick === 'boolean') r.tasksAutoTick = s.tasksAutoTick;
     if (typeof s.jobQueue === 'boolean') r.jobQueue = s.jobQueue;
+    if (typeof s.restStay === 'boolean') r.restStay = s.restStay;
     if (typeof s.pauseHintTokens === 'number' && Number.isInteger(s.pauseHintTokens) && s.pauseHintTokens >= 0 && s.pauseHintTokens <= 2_000_000) r.pauseHintTokens = s.pauseHintTokens;
     if (oneOf(PUSH_PREVIEWS, s.pushPreview)) r.pushPreview = s.pushPreview;
     if (oneOf(READ_ALOUD_VOICES, s.readAloud)) r.readAloud = s.readAloud;
@@ -56,6 +57,7 @@ function clean(s: Partial<SharedSettings>): SharedSettings {
     if (Array.isArray(s.terminalCommands)) r.terminalCommands = cleanCommands(s.terminalCommands, TERMINAL_COMMANDS_MAX, TERMINAL_COMMAND_MAX);
     if (s.terminalCommandsByBot && typeof s.terminalCommandsByBot === 'object') r.terminalCommandsByBot = cleanCommandsByBot(s.terminalCommandsByBot);
     if (Array.isArray(s.machineOrder)) r.machineOrder = cleanMachineOrder(s.machineOrder);
+    if (s.machineLabels && typeof s.machineLabels === 'object' && !Array.isArray(s.machineLabels)) r.machineLabels = cleanMachineLabels(s.machineLabels);
     // '' (removed) is kept as such: a missing field means a backend before it, whose state must not take the lead away
     if (typeof s.lead === 'string') r.lead = s.lead.trim().slice(0, 200);
     return r;
@@ -80,6 +82,18 @@ function cleanMachineOrder(list: unknown[]): string[] {
         if (seen.size >= MACHINE_ORDER_MAX) break;
     }
     return [...seen];
+}
+
+/** Shown names by relay name (lower case): trimmed, empty ones dropped (back to the relay name), at most MACHINE_ORDER_MAX. */
+function cleanMachineLabels(map: object): Record<string, string> {
+    const r: Record<string, string> = {};
+    for (const [key, v] of Object.entries(map)) {
+        const name = key.trim().toLowerCase();
+        const label = typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, MACHINE_LABEL_MAX) : '';
+        if (name && name.length <= MACHINE_NAME_MAX && label) r[name] = label;
+        if (Object.keys(r).length >= MACHINE_ORDER_MAX) break;
+    }
+    return r;
 }
 
 export function loadSettings(): SharedSettings {

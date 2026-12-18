@@ -18,7 +18,7 @@ self.addEventListener('push', (e) => {
         requireInteraction: high,
         silent: quiet,
         icon: 'icons/icon-192.png',
-        badge: 'icons/icon-192.png',
+        badge: 'icons/badge-96.png',
         data: { url: d.url || '/' },
     }));
 });

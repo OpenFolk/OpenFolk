@@ -214,7 +214,7 @@ export function paneOf(target) {
 /** Room for two chats side by side next to the sidebar (and the docked column, when one is open). */
 export const canSplit = () => window.innerWidth > NARROW_PX && window.innerWidth >= sidebarSpace() + 2 * MIN_SPLIT_PX + (sideDocked() ? Math.min(sidePx, INFO_PX) : 0);
 /** One of the panels docks as a column next to the chats right now. */
-const sideDocked = () => [infoDocked, filesDocked, changesDocked, terminalDocked, browserDocked, knowledgeDocked, vaultDocked, chatsDocked, explainDocked, todosDocked, setupDocked].some((f) => f());
+const sideDocked = () => [infoDocked, filesDocked, changesDocked, terminalDocked, browserDocked, knowledgeDocked, vaultDocked, chatsDocked, explainDocked, personDocked, todosDocked, setupDocked].some((f) => f());
 
 /** Takes a pane away (closing a split); the other one becomes the active one. @param {Pane} p */
 export function removePane(p) {
@@ -286,6 +286,11 @@ function chatsDocked() {
 /** The notes of the explain mode (explain.js) dock the same way. */
 function explainDocked() {
     return !el.explain.hidden && sidePinned && canDockInfo();
+}
+
+/** The person of a person chat (person-side.js) docks the same way. */
+function personDocked() {
+    return !el.personSide.hidden && sidePinned && canDockInfo();
 }
 
 /** Setup opened from the chat menu (settings.js openSettingsInSide) docks the same way. */
@@ -389,6 +394,7 @@ export function layoutPanes() {
     el.app.classList.toggle('vault-docked', vaultDocked());
     el.app.classList.toggle('knowledge-docked', knowledgeDocked());
     el.app.classList.toggle('explain-docked', explainDocked());
+    el.app.classList.toggle('person-docked', personDocked());
     el.app.classList.toggle('chats-docked', chatsDocked());
     el.app.classList.toggle('setup-docked', setupDocked());
     renderTabs();

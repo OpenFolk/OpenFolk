@@ -33,8 +33,19 @@ export default async function ({ start, check }) {
     await h.push({ type: 'approval', machine: 'desk', approval: { id: 'ap1', chatId: 'anna', botId: 'anna', kind: 'tool', tool: 'Bash', summary: 'Run', detail: 'ls', ts: '2026-12-08T09:03:00Z' } });
     await h.wait(200);
     check('an approval counts too', (await p.textContent('#list-waiting')) === '2' && (await p.getAttribute('#list-waiting', 'title')) === '2 chats wait for you');
+    // waiting for you: the picture framed, on the team map too with the number of open questions (wish of the user, 2026-12-14)
+    check('the row\'s picture gets the frame of waiting', await p.locator('.chat-list li[data-chat="anna"] .avatar').evaluate((x) => x.classList.contains('waiting'))
+        && !(await p.locator('.chat-list li[data-chat="ben"] .avatar').evaluate((x) => x.classList.contains('waiting'))));
+    await p.click('[data-tab=team]');
+    await h.wait(200);
+    const node = p.locator('#team-canvas .team-node[data-bot="anna"]');
+    check('the team map: the node waiting, its open questions on the ring', /\bwaiting\b/.test(await node.getAttribute('class')) && (await node.locator('.team-ring > .badge').textContent()) === '1'
+        && !(await p.locator('#team-canvas .team-node[data-bot="ben"] .team-ring > .badge').count()));
+    await p.click('[data-tab=bots]');
+    await h.wait(200);
     await h.push({ type: 'approval_done', id: 'ap1', chatId: 'anna', result: 'approved' });
     await h.wait(200);
+    check('answered: the frame goes', !(await p.locator('.chat-list li[data-chat="anna"] .avatar').evaluate((x) => x.classList.contains('waiting'))));
 
     // answered: the person chat no longer waits, the chip goes
     await p.evaluate(async () => {

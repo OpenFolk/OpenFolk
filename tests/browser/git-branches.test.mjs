@@ -34,7 +34,7 @@ export default async function ({ start, check }) {
 
     // ---- Switch off: a clean repo two people share shows only the hint, which points to the switch
     await openChanges();
-    check('switch off: the hint with the way to the switch', (await text()).includes('2 people commit to this repo') && (await text()).includes('Work with branches'), await text());
+    check('switch off: the hint with the way to the switch', (await text()).includes('2 people commit to this repo') && (await text()).includes('Enable Git branches'), await text());
     check('switch off: no branch buttons', (await buttons()).length === 0, await buttons());
 
     // ---- The switch in the bot settings saves by itself
@@ -42,11 +42,20 @@ export default async function ({ start, check }) {
     await h.wait(150);
     await p.evaluate(() => openEditor(bot('dev')));
     await h.wait(300);
-    check('switch in the settings, off', await p.$eval('#editor-branches', (x) => !x.checked && x.closest('label').textContent.includes('Work with branches')));
+    check('switch in the settings, off', await p.$eval('#editor-branches', (x) => !x.checked && x.closest('label').textContent.includes('Enable Git branches')));
     await p.click('#editor-branches');
     await h.wait(600);
     const saved = h.sent.findLast((f) => f.type === 'bot_save');
     check('switch on: saved by itself with branches', saved && saved.bot.branches === true, { saved: saved && saved.bot, types: h.sent.map((f) => f.type).slice(-6), checked: await p.isChecked('#editor-branches') });
+    // the switch beside it: only in its own folder (Bot.ownFolderOnly, folder-only.ts)
+    check('"Only in its own folder": off, with its text', await p.$eval('#editor-own-folder', (x) => !x.checked && x.closest('label').textContent.includes('Only in its own folder')));
+    await p.click('#editor-own-folder');
+    await h.wait(600);
+    const fenced = h.sent.findLast((f) => f.type === 'bot_save');
+    check('… on: saved by itself', fenced && fenced.bot.ownFolderOnly === true && fenced.bot.branches === true, fenced && fenced.bot);
+    await p.click('#editor-own-folder');
+    await h.wait(600);
+    check('… off again: saved by itself', h.sent.findLast((f) => f.type === 'bot_save')?.bot.ownFolderOnly === false);
     // what the backend's answer would bring: the bot with the switch on
     await p.evaluate(() => { bot('dev').branches = true; });
     await p.keyboard.press('Escape');

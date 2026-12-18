@@ -375,7 +375,7 @@ export class RelayClient {
     private connect(): void {
         if (this.stopped) return;
         const ws = new WebSocket(config.relayUrl, {
-            headers: { authorization: `Bearer ${agentToken()}`, 'x-machine': config.machine, 'x-accounts': '1' },
+            headers: { authorization: `Bearer ${agentToken()}`, 'x-machine': config.machine, 'x-accounts': '1', ...(config.host ? { 'x-host': config.host } : {}) },
             // After a deploy the first attempt otherwise hung for 10 s on a container that was not ready yet
             handshakeTimeout: 5_000,
             maxPayload: 64 * 1024 * 1024,
@@ -531,6 +531,8 @@ export class RelayClient {
                     // Another backend is already connected as this machine: retry rarely
                     this.retryDelay = Math.max(this.retryDelay, 5 * 60_000);
                     this.log(`REJECTED: a backend is already connected to the relay as ${config.machine} (is it running twice, or is someone using AGENT_TOKEN?)`);
+                    // A name that is not this computer's own came from somewhere, most often a .env copied from that machine
+                    if (config.host && config.host !== config.machine) this.log(t('setup.nameTaken', { machine: config.machine, host: config.host }));
                 }
             }
             if (code === 4004) {

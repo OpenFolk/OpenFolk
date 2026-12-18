@@ -230,7 +230,7 @@ export default async function ({ start, check }) {
     await admin.wait(200);
     check('… "Show QR code" asks a backend for a pairing link and shows its code in the dialog', admin.sent.some((f) => f.type === 'pair_link')
         && await m.isVisible('#settings-dialog #pair-box .pair-qr svg') && (await m.textContent('#settings-dialog-title')) === 'Sign in one more device'
-        && await m.evaluate(() => document.getElementById('devices-pair').parentElement.id === 'settings-devices'));
+        && await m.evaluate(() => document.getElementById('devices-pair').closest('.settings-block')?.id === 'settings-devices'));
     await m.keyboard.press('Escape');
     await admin.wait(100);
     await m.evaluate(() => document.getElementById('pair-send').click());
@@ -265,7 +265,7 @@ export default async function ({ start, check }) {
     await m.fill('#accounts-new-name', 'Kunde');
     await m.click('#accounts-create');
     await admin.wait(300);
-    check('created: the form is back in its block, hidden', await m.isHidden('#accounts-new-form') && await m.evaluate(() => document.getElementById('accounts-new-form').parentElement.id === 'settings-accounts'));
+    check('created: the form is back in its block, hidden', await m.isHidden('#accounts-new-form') && await m.evaluate(() => document.getElementById('accounts-new-form').closest('.settings-block')?.id === 'settings-accounts'));
     check('create goes to the relay', admin.sent.some((f) => f.type === 'account_create' && f.name === 'Kunde' && f.admin === false));
     check('… no invitation popping up: no link asked for, no dialog, the list fresh', !admin.sent.some((f) => f.type === 'pair_link')
         && await m.isHidden('#settings-dialog') && await m.isHidden('#invite-box') && admin.sent.filter((f) => f.type === 'accounts').length >= 2);
@@ -278,7 +278,7 @@ export default async function ({ start, check }) {
         && (await m.textContent('#settings-dialog-title')) === 'Invitation for Work' && await m.isVisible('#settings-dialog-actions'));
     await m.click('#settings-dialog-actions [data-close]');
     await admin.wait(100);
-    check('closed: the box is back in its block, hidden', await m.isHidden('#settings-dialog') && await m.isHidden('#invite-box') && await m.evaluate(() => document.getElementById('invite-box').parentElement.id === 'settings-accounts'));
+    check('closed: the box is back in its block, hidden', await m.isHidden('#settings-dialog') && await m.isHidden('#invite-box') && await m.evaluate(() => document.getElementById('invite-box').closest('.settings-block')?.id === 'settings-accounts'));
     oldBackend = true;
     await m.locator('#accounts-list li').nth(2).locator('button').first().click();
     await admin.wait(300);
@@ -317,7 +317,9 @@ export default async function ({ start, check }) {
     check('a customer account: tagged, with the same two buttons', (await rows())[2] === 'Work *: Create invitation link,Edit', await rows());
     await m.locator('#accounts-list li').nth(2).locator('button', { hasText: 'Edit' }).click();
     await admin.wait(200);
-    check('… "Reaches everyone" in its dialog, and the bots below', await m.locator('#setup-box button', { hasText: 'Reaches everyone' }).isVisible() && await m.locator('#setup-box .setup-bot').count() === 2);
+    // no bot cards until one is added (#109), "Add a bot" below
+    check('… "Reaches everyone" in its dialog, and the bots below', await m.locator('#setup-box button', { hasText: 'Reaches everyone' }).isVisible() && await m.locator('#setup-box .setup-bot').count() === 0
+        && await m.locator('#setup-box button', { hasText: 'Add a bot' }).isVisible());
     await m.locator('#setup-box button', { hasText: 'Reaches everyone' }).click();
     await admin.wait(100);
     check('… which goes to the relay as reach "all"', admin.sent.some((f) => f.type === 'account_update' && f.id === 'work' && f.reach === 'all'));

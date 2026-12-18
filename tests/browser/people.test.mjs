@@ -45,6 +45,35 @@ export default async function ({ start, check }) {
     check('header: the person, no model', head.name === 'Kunde Müller' && head.sub === 'Person' && head.model && head.placeholder === 'Message to Kunde Müller', head);
     check('the open chat stands in the list', (await rows()).includes('p:kunde'));
 
+    // The person's panel (wish of the user, 2026-12-17): from the head's menu button, a short profile, the chat's
+    // actions, block and delete apart, and for an admin the account's settings from Setup
+    await h.push({ type: 'accounts', list: [{ id: 'main', name: 'Marco', admin: true, reach: 'all' }, { id: 'kunde', name: 'Kunde Müller', admin: false, reach: 'admins' }], current: 'main' });
+    await p.evaluate(() => document.querySelector('.pane:not([hidden]) [data-el=chat-menu]').click());
+    await h.wait(300);
+    const panel = await p.evaluate(() => {
+        const s = document.getElementById('person-side');
+        return {
+            shown: !s.hidden, name: document.getElementById('person-name').textContent, role: document.getElementById('person-role').textContent,
+            actions: [...document.querySelectorAll('#person-actions [data-action]')].map((b) => b.dataset.action),
+            danger: [...document.querySelectorAll('#person-danger [data-action]')].map((b) => b.dataset.action),
+            account: !document.getElementById('person-account-block').hidden, nameField: document.querySelector('#person-account input')?.value,
+            tab: !document.querySelector('#side-tabs [data-side=person]').hidden,
+        };
+    });
+    check('the menu button opens the person\'s panel with name and role', panel.shown && panel.name === 'Kunde Müller' && panel.role === 'Customer, writes to the admins only' && panel.tab, panel);
+    check('… the chat\'s actions, block and delete apart at the end', panel.actions.includes('mute') && panel.actions.includes('favorite') && panel.actions.includes('category')
+        && panel.danger.join() === 'person_block,person_delete', panel);
+    check('… and for an admin the account as in Setup', panel.account && panel.nameField === 'Kunde Müller', panel);
+    await p.click('#person-actions [data-action=mute]');
+    await h.wait(200);
+    const muted = await p.evaluate(() => document.querySelector('#person-actions [data-action=mute]')?.textContent || '');
+    check('muting from the panel: the entry turns into its undo', muted === 'Notify again', muted);
+    await p.click('#person-actions [data-action=mute]');
+    await h.wait(100);
+    await p.evaluate(() => document.querySelector('.pane:not([hidden]) [data-el=chat-menu]').click());
+    await h.wait(200);
+    check('a second tap closes it', await p.evaluate(() => document.getElementById('person-side').hidden));
+
     await p.fill('[data-el=text]', 'Hello, your invoice is on its way');
     await p.evaluate(() => document.querySelector('[data-el=composer]').requestSubmit());
     await h.wait(200);
@@ -56,6 +85,32 @@ export default async function ({ start, check }) {
     await h.wait(200);
     const answer = await p.evaluate(() => { const b = document.querySelector('.bubble[data-eid="k1"]'); return b ? { cls: b.className, sender: !!b.querySelector('.sender') } : null; });
     check('the person\'s answer on the left, without a "job from" head', answer && answer.cls.includes('person') && !answer.cls.includes('me') && !answer.sender, answer);
+
+    // Read receipt: the other side read it, the ticks turn read
+    const ownId = await p.evaluate(() => document.querySelector('.bubble.me[data-eid]')?.dataset.eid);
+    await h.push({ type: 'read', machine: 'desk', chatId: 'p:kunde', id: ownId, ts: new Date().toISOString() });
+    await h.wait(150);
+    check('the other person read it: the ticks turn read', await p.evaluate((id) => !!document.querySelector(`.bubble[data-eid="${id}"] .read-ticks.read`), ownId));
+    // A voice message transcribed after it arrived: the text takes the place of "(not transcribed)"
+    await h.push({ type: 'user', machine: 'desk', chatId: 'p:kunde', entry: { id: 'v1', role: 'user', from: 'person:kunde', text: '', voice: true, ts: new Date().toISOString(),
+        attachments: [{ name: 'voice.webm', type: 'audio/webm', size: 10, path: 'x/voice.webm', durationMs: 2000 }] } });
+    await h.wait(150);
+    const before = await p.evaluate(() => document.querySelector('.bubble[data-eid="v1"] .transcript')?.textContent);
+    await h.push({ type: 'transcript', machine: 'desk', chatId: 'p:kunde', entryId: 'v1', text: 'Kurz gesagt: passt.' });
+    await h.wait(150);
+    const after = await p.evaluate(() => document.querySelector('.bubble[data-eid="v1"] .transcript')?.textContent);
+    check('a voice message gets its text once transcribed', before === '(not transcribed)' && after === 'Kurz gesagt: passt.', { before, after });
+    // A bot working in this pane before: its working line goes with the switch to the person (it kept "(0 s)")
+    await p.evaluate(() => openChat('anna'));
+    await h.wait(200);
+    await h.push({ type: 'state', machine: 'desk', botId: 'anna', state: 'thinking', chatId: 'anna', activity: 'Reading' });
+    await h.wait(200);
+    const busy = await p.evaluate(() => !document.querySelector('.pane:not([hidden]) [data-el=working]').hidden);
+    await p.evaluate(() => openChat('p:kunde'));
+    await h.wait(300);
+    const line = await p.evaluate(() => document.querySelector('.pane:not([hidden]) [data-el=working]').hidden);
+    check('no working line in a person chat, also after a working bot in the same pane', busy && line, { busy, line });
+    await h.push({ type: 'state', machine: 'desk', botId: 'anna', state: 'idle' });
 
     await p.click('[data-el=btn-back]');
     await h.wait(300);

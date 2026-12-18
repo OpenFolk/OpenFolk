@@ -40,7 +40,9 @@ export default async function ({ start, check }) {
     });
     check('the breakdown per bot', !!detail && detail.text.includes('Messages in the chat') && detail.text.includes('2 jobs') && detail.text.includes('Routines') && detail.text.includes('20.0k from the cache') && detail.text.includes('4.0k written to the cache'), detail);
     check('the base load: measured, with the model', !!detail && detail.text.includes('Base load') && detail.text.includes('24.5k tokens on the first job of a new chat'), detail && detail.text);
-    check('its parts in characters, the largest first, with the share', !!detail && detail.parts.length === 3 && detail.parts[0].startsWith('knowledge Knowledge index') && detail.parts[0].includes('6.0k characters · 60 %') && detail.parts[2].includes('10 %'), detail && detail.parts);
+    // in tokens, estimated from the characters, the rest of the measurement the engine's own (wish of the user, 2026-12-15)
+    check('its parts in tokens, the largest first, with the share', !!detail && detail.parts.length === 4 && detail.parts[0].startsWith('engine The engine’s own prompt')
+        && detail.parts[0].includes('21.6k tokens · 88 %') && detail.parts[1].startsWith('knowledge Knowledge index') && detail.parts[1].includes('1.7k tokens · 7 %'), detail && detail.parts);
     check('the MCP servers named', !!detail && detail.text.includes('MCP servers: openfolk, playwright'));
     check('a bot with only a base load: not measured yet, no other breakdown', !!detail && detail.carlo.includes('Not measured yet') && !detail.carlo.includes('By what started it'), detail && detail.carlo);
     const top = await p.evaluate(() => [...document.querySelectorAll('#settings-usage-top li')].map((li) => li.textContent.replace(/\s+/g, ' ').trim()));

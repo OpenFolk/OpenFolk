@@ -14,14 +14,17 @@ import { closeTodos, openTodos } from './todos.js';
 import { closeExplain, explainOpenFor, hasExplain, openExplain } from './explain.js';
 import { closeTerminal, openTerminal, terminalAllowed, terminalOpenFor } from './terminal.js';
 import { browserAllowed, browserOpenFor, closeBrowser, openBrowser } from './browser-view.js';
-import { chatsOpenFor, closeChats, openChats } from './chats.js';
+import { closeChats } from './chats.js';
 import { closeDialog } from './menus.js';
 import { closeVaultSide, mayManageVault, openVaultSide, vaultSideOpenFor } from './vault.js';
 import { conversationsOf } from './connection.js';
 import { openSettingsInSide, settingsInSide } from './settings.js';
 import { isUnread } from './chat-features.js';
+import { keyboardAtHand } from './platform.js';
+import { watchBlockTabs } from './block-tabs.js';
+import { closePersonSide, openPersonSide, personSideOpenFor } from './person-side.js';
 
-/** @typedef {'chats' | 'info' | 'files' | 'vault' | 'todos' | 'changes' | 'terminal' | 'browser' | 'explain' | 'setup'} SideView */
+/** @typedef {'chats' | 'info' | 'files' | 'vault' | 'todos' | 'changes' | 'terminal' | 'browser' | 'explain' | 'setup' | 'person'} SideView */
 
 /** @type {SideView[]} */
 /** In the order of the icons in the chat's head; the bot's page last (wish of the user, 2026-11-29), the terminal after
@@ -30,14 +33,15 @@ import { isUnread } from './chat-features.js';
     folder after its files (wish of the user, 2026-11-30), a tab only and for those who manage the vault. The bot's
     browser after the terminal (wish of the user, 2026-12-05), a tab only, for the same people. The bot's knowledge is a
     block of the bot's page again (wish of the user, 2026-12-10; 2026-12-08 to then a tab of its own). */
-const VIEWS = ['chats', 'files', 'vault', 'todos', 'changes', 'terminal', 'browser', 'explain', 'info', 'setup'];
+// The bot's chats are a block of its page again (wish of the user, 2026-12-17): no tab of their own any more
+const VIEWS = ['files', 'vault', 'todos', 'changes', 'terminal', 'browser', 'explain', 'info', 'setup'];
 // Setup right of the bot's settings (wish of the user, 2026-12-10): the whole of Setup as a panel of the column
 
 /** @returns {{ view: SideView, pinned: boolean, folded: boolean }} */
 function load() {
     try {
         const v = JSON.parse(storage.get(SIDE_KEY) || '{}');
-        return { view: VIEWS.includes(v.view) ? v.view : 'info', pinned: v.pinned === true, folded: v.folded === true };
+        return { view: [...VIEWS, 'person'].includes(v.view) ? v.view : 'info', pinned: v.pinned === true, folded: v.folded === true };
     } catch {
         return { view: 'info', pinned: false, folded: false };
     }
@@ -63,14 +67,14 @@ function pageCovers() {
 }
 
 /**
- * What the column can show for a chat: a bot's chats the first four, a group its members' points, a person nothing;
+ * What the column can show for a chat: a bot's chats the first four, a group its members' points, a person their panel;
  * the notes of the explain mode wherever the chat has some, but not on the phone (wish of the user, 2026-12-02).
  * @returns {SideView[]}
  */
 function viewsOf(chatId) {
     if (!chatId) return [];
     const phone = window.innerWidth <= NARROW_PX;
-    const own = /** @type {SideView[]} */ (isGroup(chatId) ? ['todos', 'explain', 'setup'] : bot(chatId) ? VIEWS : ['explain']);
+    const own = /** @type {SideView[]} */ (isGroup(chatId) ? ['todos', 'explain', 'setup'] : bot(chatId) ? VIEWS : isPerson(chatId) ? ['person'] : ['explain']);
     return own.filter((v) => (v !== 'explain' || (hasExplain(chatId) && !phone))
         && (v !== 'terminal' || terminalAllowed()) && (v !== 'browser' || browserAllowed()) && (v !== 'vault' || mayManageVault()));
 }
@@ -80,7 +84,6 @@ function shownFor(chatId) {
     if (chatId && settingsInSide() && viewsOf(chatId).includes('setup')) return 'setup';
     const b = bot(chatId);
     if (b && !el.info.hidden && state.infoChat === b.id) return 'info';
-    if (chatsOpenFor(chatId)) return 'chats';
     if (filesOpenFor(chatId)) return 'files';
     if (vaultSideOpenFor(chatId)) return 'vault';
     if (!el.todos.hidden && el.todos.dataset.scope === chatId) return 'todos';
@@ -88,21 +91,37 @@ function shownFor(chatId) {
     if (terminalOpenFor(chatId)) return 'terminal';
     if (browserOpenFor(chatId)) return 'browser';
     if (explainOpenFor(chatId)) return 'explain';
+    if (personSideOpenFor(chatId)) return 'person';
     return null;
 }
 
 /** @param {SideView} view */
 function show(view, chatId) {
     if (view === 'info') openInfo(chatId);
-    else if (view === 'chats') openChats(chatId);
     else if (view === 'files') openFiles(chatId);
     else if (view === 'vault') openVaultSide(chatId);
     else if (view === 'changes') openBotChanges(chatId);
     else if (view === 'terminal') openTerminal(chatId);
     else if (view === 'browser') openBrowser(chatId);
     else if (view === 'explain') openExplain(chatId);
+    else if (view === 'person') openPersonSide(chatId);
     else if (view === 'setup') { closeSideExcept('setup'); openSettingsInSide(); }
     else openTodos(chatId);
+}
+
+/**
+ * A panel opened by a tap or click: with a real keyboard (desktop, no touch screen alone) the cursor goes into its
+ * search, ready to type (wish of the user, 2026-12-14). Not when it only comes back by itself with another chat, which
+ * would take the keys from the composer. Without a view: the one the open chat shows now (after an icon in its head).
+ * @param {SideView | ''} [view]
+ */
+export function focusSearch(view = shownFor(activePane()?.chatId)) {
+    if (!view || !keyboardAtHand()) return;
+    requestAnimationFrame(() => {
+        const box = PANELS[view]?.node();
+        const field = /** @type {HTMLInputElement | null} */ (box && !box.hidden ? box.querySelector('input[type=search]') : null);
+        if (field && field.offsetParent) field.focus({ preventScroll: true });
+    });
 }
 
 /** The panels of the column: its element and how it closes. A further one adds itself here and to VIEWS. */
@@ -116,6 +135,7 @@ const PANELS = {
     terminal: { node: () => el.terminal, close: () => closeTerminal() },
     browser: { node: () => el.browser, close: () => closeBrowser() },
     explain: { node: () => el.explain, close: () => closeExplain() },
+    person: { node: () => el.personSide, close: () => closePersonSide() },
     // Setup's own page (from the tab bar) is no panel: only the one opened from the chat menu closes with them
     setup: { node: () => el.settings, close: () => { if (settingsInSide()) closeSettings(); } },
 };
@@ -235,7 +255,9 @@ export function openSideFor(chatId) {
     }
     const views = viewsOf(chatId);
     if (!views.length) return false;
-    show(lastShown && views.includes(lastShown) ? lastShown : views.includes('info') ? 'info' : views[0], chatId);
+    const view = lastShown && views.includes(lastShown) ? lastShown : views.includes('info') ? 'info' : views[0];
+    show(view, chatId);
+    focusSearch(view);
     return true;
 }
 
@@ -276,8 +298,8 @@ function renderTabBadges() {
 export function renderSideButton(p) {
     const k = p.el.chatMenu;
     if (!k) return;
-    // a person's chat has no chat menu: the button opens the person's menu (start.js)
-    k.hidden = !p.chatId || (!viewsOf(p.chatId).length && !isPerson(p.chatId));
+    // a person's chat: the button opens the person's panel
+    k.hidden = !p.chatId || !viewsOf(p.chatId).length;
     k.setAttribute('aria-pressed', String(Boolean(p.chatId) && Boolean(shownFor(p.chatId))));
     const n = countsOf(p);
     setBadge(/** @type {HTMLElement} */ (k.querySelector('.badge')), n.chats + n.todos + n.changes);
@@ -301,11 +323,19 @@ function renderSideTabs() {
     const back = top?.querySelector(':scope > [data-page-back]');
     const before = back ? back.nextSibling : top?.firstChild;
     if (top && (el.sideTabs.parentElement !== top || el.sideTabs.previousSibling !== (back || null))) top.insertBefore(el.sideTabs, before ?? null);
+    // the panel's tabs to its blocks right below, joined to them (block-tabs.js; Setup's by the style sheet)
+    const blocks = top?.querySelector(':scope > .block-tabs');
+    if (blocks && el.sideTabs.nextElementSibling !== blocks) el.sideTabs.after(blocks);
     const pin = /** @type {HTMLElement} */ (el.sideTabs.querySelector('[data-side-pin]'));
     pin.hidden = !canDockInfo();
     pin.classList.toggle('on', side.pinned);
     pin.setAttribute('aria-pressed', String(side.pinned));
     const groupChat = isGroup(chatId);
+    // a bot's page leads the row (wish of the user, 2026-12-14); a team chat's settings stay its last tab, before Setup
+    const row = /** @type {HTMLElement} */ (el.sideTabs.querySelector('.side-tab-row'));
+    const infoTab = /** @type {HTMLElement} */ (row.querySelector('[data-side=info]'));
+    const infoBefore = groupChat ? row.querySelector('[data-side=setup]') : row.firstElementChild;
+    if (infoTab !== infoBefore && infoTab.nextElementSibling !== infoBefore) row.insertBefore(infoTab, infoBefore);
     for (const b of /** @type {NodeListOf<HTMLElement>} */ (el.sideTabs.querySelectorAll('[data-side]'))) {
         const on = b.dataset.side === shown;
         // a team chat's settings: the last tab, opening its editor (the title no longer does, wish of the user, 2026-12-01)
@@ -319,6 +349,13 @@ function renderSideTabs() {
 }
 
 export function setupSide() {
+    // the panels with several blocks get a row of tabs to them below the chat menu's tabs (wish of the user, 2026-12-15);
+    // Setup has its own (settings.js), the files, the terminal, the browser and the notes are one block each
+    const text = (/** @type {Element | null} */ k) => (k?.textContent || '').trim();
+    watchBlockTabs({ overlay: el.info, heads: '.info-block > h3', label: (h) => text(h.querySelector('span') || h) });
+    watchBlockTabs({ overlay: el.todos, heads: '.task-block-head', label: (h) => text(h.querySelector('.task-block-name')) });
+    watchBlockTabs({ overlay: el.changes, heads: '.git-repo > strong' });
+    watchBlockTabs({ overlay: el.vaultSide, heads: '.vault-side-head' });
     // Only a page coming or going matters here: every other layout follows a tap that chose what the column shows
     onLayout(() => {
         if (!syncing && pinnedHere() && pageCovers() !== covered) syncSide();
@@ -336,6 +373,7 @@ export function setupSide() {
         // mark goes when the panel closes, taken off while shown the slide would start then
         const view = /** @type {SideView} */ (tab.dataset.side);
         show(view, chatId);
+        focusSearch(view);
         PANELS[view].node().classList.add('no-slide');
         noteSide();
     });

@@ -18,6 +18,13 @@ const ROUTINES = [
 ];
 
 const row = (p, name) => p.locator('#info-routines li.routine', { hasText: name });
+/** Taps a routine's card (closing the page of another) and gives the details on its page. */
+async function openRoutine(p, name) {
+    if (await p.isVisible('#detail-dialog')) await p.click('#detail-dialog [data-close]');
+    await row(p, name).locator('.r-text').click();
+    await p.waitForSelector('#detail-dialog:not([hidden])');
+    return p.locator('#detail-dialog .r-body');
+}
 
 export default async function ({ start, check }) {
     let routines = structuredClone(ROUTINES);
@@ -41,22 +48,18 @@ export default async function ({ start, check }) {
     check('schedule and webhook: both', texts[1].startsWith('daily 8:00 · and by webhook'), texts[1]);
     check('no webhook: nothing about it', !texts[2].includes('webhook'), texts[2]);
 
-    await row(p, 'Issues').locator('.r-text').click();
-    await h.wait(100);
-    const body = row(p, 'Issues').locator('.r-body');
+    const body = await openRoutine(p, 'Issues');
     const fields = await body.locator('.pair-url input').evaluateAll((k) => k.map((x) => x.value));
     check('opened: the address and, with content, the key to copy', fields[0] === ROUTINES[0].hookUrl && fields[1] === HOOK.secret, fields);
     const via = await body.locator('.r-run .r-via').allTextContents();
     check('runs a webhook started are marked, a refused one with its reason', via.length === 2 && (await body.locator('.r-run .r-error').textContent()).includes('not signed'), via);
 
-    await row(p, 'Local').locator('.r-text').click();
-    await h.wait(100);
-    const local = row(p, 'Local').locator('.r-body');
+    const local = await openRoutine(p, 'Local');
     check('an address on this computer only: warned', (await local.locator('.hint.warn').count()) === 1);
     check('without content: no key shown', (await local.locator('.pair-url').count()) === 1);
 
     // the editor of the routine without schedule
-    await row(p, 'Issues').locator('button[data-action=edit]').click();
+    await (await openRoutine(p, 'Issues')).locator('button[data-action=edit]').click();
     await h.wait(150);
     check('editor: schedule "none", the webhook on with its switches', (await p.inputValue('#routine-kind')) === 'none' && await p.isChecked('#routine-hook')
         && await p.isChecked('#routine-hook-payload') && await p.isChecked('#routine-hook-signed') && !(await p.isVisible('#routine-time-field')));
@@ -103,6 +106,9 @@ export default async function ({ start, check }) {
     // "Add webhook": the same editor, set to "only by webhook"; on a phone no field takes the focus (no keyboard)
     await p.evaluate(() => { document.querySelector('#routine-editor [data-close]').click(); });
     await h.wait(100);
+    // back on the page of the routine "Issues": it closes onto the bot's page
+    await p.tap('#detail-dialog [data-page-back]');
+    await h.wait(100);
     await p.tap('#info-hook-new');
     await h.wait(150);
     check('"Add webhook": the editor titled so, no schedule, the webhook on', (await p.textContent('#routine-title')) === 'New webhook' && (await p.inputValue('#routine-kind')) === 'none'
@@ -133,7 +139,6 @@ export default async function ({ start, check }) {
     await de.wait(300);
     const deTexts = await de.page.$$eval('#info-routines li.routine .r-text span', (k) => k.map((x) => x.textContent));
     check('German: only by webhook, and by webhook', deTexts[0].startsWith('Nur per Webhook') && deTexts[1].startsWith('täglich 8:00 · und per Webhook'), deTexts);
-    await row(de.page, 'Issues').locator('.r-text').click();
-    await de.wait(100);
-    check('German: copy buttons', (await row(de.page, 'Issues').locator('.pair-url button').allTextContents()).join() === 'Adresse kopieren,Schlüssel kopieren');
+    const deBody = await openRoutine(de.page, 'Issues');
+    check('German: copy buttons', (await deBody.locator('.pair-url button').allTextContents()).join() === 'Adresse kopieren,Schlüssel kopieren');
 }

@@ -13,6 +13,7 @@ import { currentRelayName, goToRelay, isCurrentRelay, otherRelays, ownRelayAddre
 import { accountsOf, openOtherChat, showAllAccounts } from './others.js';
 import { confirmDialog } from './dialogs.js';
 import { accountAvatarField, hasSetup, inviteWithSetup, machinePicker, openSetup, setupAccountsChanged, takeSetupLink } from './setups.js';
+import { renderPersonSide } from './person-side.js';
 import { approvalFor, approvalLink, scanForAccount, startApproval, takeApproval } from './qr-login.js';
 import { chooseMethod, focusMethod } from './login-method.js';
 
@@ -356,6 +357,9 @@ export async function scanAny() {
 /** What the relay last answered to "accounts": all of them for an admin, otherwise the own one; [] before or without accounts. */
 let relayAccounts = [];
 
+/** The relay's accounts as last listed (the person's panel takes its account's settings from them). */
+export const listedAccounts = () => relayAccounts;
+
 /**
  * Rows grouped by relay: a head per relay, then its accounts. On the page's own relay every account this device is
  * signed in to or the relay listed (an admin sees them all), elsewhere only the accounts of this device. The browser's
@@ -636,6 +640,7 @@ export function renderAccounts(list, current) {
     showCustomerChoice();
     renderAccountList();
     setupAccountsChanged(list);
+    renderPersonSide();
 }
 
 /**

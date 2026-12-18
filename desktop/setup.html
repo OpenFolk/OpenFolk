@@ -85,6 +85,11 @@
     button.fork strong { font-size: 16px; }
     button.fork span { font-size: 13px; font-weight: 400; color: var(--muted); }
     button.fork.on { border-color: var(--accent); }
+    /* Grow the card with the window: wider, and everything in it scaled (zoom keeps the proportions) */
+    @media (min-width: 760px) and (min-height: 620px) { main { max-width: 460px; zoom: 1.1; } }
+    @media (min-width: 1000px) and (min-height: 740px) { main { max-width: 480px; zoom: 1.2; } }
+    @media (min-width: 1400px) and (min-height: 900px) { main { max-width: 500px; zoom: 1.35; } }
+    @media (min-width: 1900px) and (min-height: 1100px) { main { max-width: 520px; zoom: 1.5; } }
 </style>
 </head>
 <body>

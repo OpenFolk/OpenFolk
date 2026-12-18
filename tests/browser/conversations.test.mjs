@@ -127,19 +127,19 @@ export default async function ({ start, check }) {
     await p.evaluate(() => openTitlePage());
     await h.wait(200);
     check('the bot page has no entry for the earlier chats any more', (await p.locator('#info-actions [data-action="archive"]').count()) === 0);
-    await p.click('#side-tabs [data-side="chats"]');
-    await h.wait(200);
-    const rows = (await p.locator('#chats-list .chats-open').allTextContents()).slice(0, 3);
-    check('the tab "Chats" lists the main chat and the open one, then the closed one with its date', await p.isVisible('#chats') && await p.isHidden('#info')
+    // the chats are a block of the bot's page since 2026-12-17
+    const rows = (await p.locator('#chats-list .chats-title').allTextContents()).slice(0, 3);
+    check('the block "Chats" lists the main chat and the open one, then the closed one', await p.isVisible('#info-chats')
         && rows.length === 3 && rows[0] === 'Main chat' && rows[1] === 'New chat' && rows[2].startsWith('Webstore release')
         && (await p.locator('#chats-list .chats-section').allTextContents()).slice(0, 2).join('|') === 'Active chats (2)|Closed chats (1)', rows);
-    check('… and "New chat" at its bottom', (await p.locator('#chats .panel-foot button').textContent()) === 'New chat');
+    // no "New chat" below the block (wish of the user, 2026-12-17): the "+" beside the chat's tabs starts one
+    check('… and no "New chat" below it', (await p.locator('#info-chats .btn', { hasText: 'New chat' }).count()) === 0);
     // a tap only unfolds its last message; "Take over" brings it back (wish of the user, 2026-12-03)
     await p.locator('#chats-list .chats-row', { hasText: 'Webstore release' }).hover();
     await p.locator('#chats-list .chats-row', { hasText: 'Webstore release' }).locator('.chats-take').click();
     await h.wait(300);
     const b = requests('conversation_archive');
-    check('"Take over" brings it back, opens it and leaves the panel', b.length === 2 && b[1].on === false && (await head()).startsWith('Webstore release') && await p.isHidden('#chats'), await head());
+    check('"Take over" brings it back and opens it', b.length === 2 && b[1].on === false && (await head()).startsWith('Webstore release'), await head());
     await p.click('[data-el=btn-back]');
     await h.wait(300);
     check('in the overview again', (await list()).includes('↳Webstore release'), await list());

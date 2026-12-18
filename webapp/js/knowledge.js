@@ -70,6 +70,8 @@ export function showKnowledgeOf(botId) {
         sections = null;
         query = '';
         el.knowledgeSearch.value = '';
+        el.knowledgeSearchBox.hidden = true;
+        el.knowledgeSearchButton.setAttribute('aria-pressed', 'false');
     }
     state.knowledgeBot = botId;
     renderKnowledge();
@@ -168,7 +170,7 @@ export function renderKnowledge() {
         head.title = t(HINTS[section.location.scope]) + (section.location.scope === 'bot' ? ' ' + t('knowledge.hint.botLearns') : '');
         el.knowledgeList.appendChild(head);
         for (const f of facts) {
-            const li = node('li');
+            const li = node('li', 'card');
             const text = node('button', 'r-text');
             text.type = 'button';
             const top = node('span', 'k-head');
@@ -183,7 +185,10 @@ export function renderKnowledge() {
             }
             text.append(top, node('span', '', `${typeText(f.type)} · ${shortDate(f.updatedAt)} · ${f.description}`));
             text.addEventListener('click', () => openKnowledgeEditor(section, f));
-            li.append(text);
+            // a card like the routines and skills: the text in its head, the fact's page on a tap
+            const head = node('div', 'r-head');
+            head.append(text);
+            li.append(head);
             el.knowledgeList.appendChild(li);
         }
     }
@@ -225,6 +230,8 @@ export function openKnowledgeEditor(section, f, preset = {}) {
     el.kDescription.value = f ? f.description : '';
     el.kText.value = f ? f.text : '';
     el.kDelete.hidden = !f;
+    // what deleting means, as for every card of the bot's page: gone for everyone who sees this scope
+    el.kDelete.title = t('knowledge.deleteTip', { who: scopeHead(section) });
     el.kError.hidden = true;
     el.kEditor.hidden = false;
     fillLinks(f ? f.name : '');

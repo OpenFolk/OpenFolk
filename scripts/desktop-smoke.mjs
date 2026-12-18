@@ -97,7 +97,8 @@ const machineConnected = (win) => win.waitForSelector('#agent-status.online', { 
 
 /**
  * Step 1 of the setup page: OpenCode's free models instead of a sign-in to an AI provider (needs no backend yet); the
- * fork of step 2 shows after it. An engine connected before counts as done, then step 1 is over already.
+ * fork of step 2 shows after it. An engine connected before counts as done, then step 1 is over already. The app
+ * downloads OpenCode first (80 MB, once per user of the machine).
  */
 async function engineFree(win) {
     await win.waitForSelector('#ai-provider', { state: 'attached', timeout: 60_000 });
@@ -105,7 +106,7 @@ async function engineFree(win) {
         await win.selectOption('#ai-provider', 'free', { timeout: 10_000 });
         await win.click('#ai-try', { timeout: 10_000 });
     } catch { /* an engine was ready */ }
-    await win.waitForSelector('#fork-new', { timeout: 60_000 });
+    await win.waitForSelector('#fork-new', { timeout: 300_000 });
 }
 
 /** Step 3 of the setup page after a way in: "Set up this computer" with the folders as they are. */

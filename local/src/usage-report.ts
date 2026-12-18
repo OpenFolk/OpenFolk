@@ -5,6 +5,7 @@
 // bot sees the figures of the machine it runs on.
 
 import { PLAN_ENGINES, type PlanEngine } from './plan-share.ts';
+import { limitLogKeys, limitLogText } from './limit-log.ts';
 import { loadBots } from './bots.ts';
 import { loadRoutines } from './routines.ts';
 import { monthOf, usageOf, weightOf } from './usage.ts';
@@ -67,6 +68,16 @@ export function usageReport(o: {
     if (o.quota && (o.quota.fiveHour || o.quota.sevenDay)) {
         const w = (x: { utilization: number; resetsAt?: number } | undefined) => (x ? `${Math.round(x.utilization * 100)} %${x.resetsAt ? `, resets ${new Date(x.resetsAt * 1000).toISOString().slice(0, 16)}Z` : ''}` : 'unknown');
         out.push('', `Claude subscription now: 5-hour window ${w(o.quota.fiveHour)}; week ${w(o.quota.sevenDay)}.`);
+    }
+    const credits = o.quota?.overage;
+    if (credits) {
+        const state = credits.active ? 'in use now' : credits.status === 'rejected' ? `not usable${credits.disabledReason ? ` (${credits.disabledReason})` : ''}` : 'not in use';
+        out.push(`Claude usage credits of this sign-in: ${state}; this month about $${(credits.spentMonthUsd ?? 0).toFixed(2)} at API prices.`);
+    }
+    for (const key of limitLogKeys()) {
+        const name = key === 'claude' ? 'Claude' : key === 'codex' ? 'Codex' : key.startsWith('claude:') ? `Claude (further sign-in ${key.slice(7)})` : key;
+        const lines = limitLogText(key, month, name);
+        if (lines.length) out.push('', ...lines);
     }
     return out.join('\n');
 }

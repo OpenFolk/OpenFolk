@@ -1,6 +1,7 @@
 // Puts what "on this computer" runs into desktop/build/openfolk, which electron-builder ships as resources/openfolk:
 // backend, relay, shared protocol and web app as sources (Electron's Node runs the TypeScript itself) and their
-// production dependencies. Codex and Copilot stay out (about 600 MB); the app offers Claude Code. npm installs the
+// production dependencies. Codex, Copilot and OpenCode stay out (about 800 MB): the backend fetches the one a user
+// signs in to or switches on (local/src/engine-install.ts, from the lockfile shipped here). npm installs the
 // optional dependencies (the Claude Code binary) of the system it runs on, so each app is bundled on its own system.
 //   node scripts/desktop-bundle.mjs            reuses the dependencies of the last bundle when nothing changed
 //   node scripts/desktop-bundle.mjs --clean    installs them afresh
@@ -46,7 +47,8 @@ function bundleDependencies() {
             fs.rmdirSync(p);
         }
     }
-    // Optional engines with CLIs of their own; the Claude Code binary (also an optional dependency) stays
+    // Optional engines with CLIs of their own, fetched on the user's machine when asked for; the Claude Code binary
+    // (also an optional dependency) stays
     for (const scope of ['@openai', '@github']) {
         const dir = path.join(out, 'node_modules', scope);
         if (!fs.existsSync(dir)) continue;
@@ -55,19 +57,9 @@ function bundleDependencies() {
     // On Linux and macOS their commands in .bin are symbolic links, now pointing nowhere
     const bin = path.join(out, 'node_modules', '.bin');
     for (const name of fs.existsSync(bin) ? fs.readdirSync(bin) : []) if (/^(codex|copilot)/.test(name)) fs.rmSync(path.join(bin, name), { force: true });
-    // OpenCode comes as one binary of about 180 MB per variant, and npm installs several: the platform package, its
-    // baseline (CPUs without AVX2) and on Linux musl builds, plus a copy in opencode-ai/bin made by its postinstall. The
-    // backend (opencodeBinary in local/src/acp.ts) takes the first variant present in this order, so only that one stays.
-    {
-        const nm = path.join(out, 'node_modules');
-        const base = `opencode-${process.platform === 'win32' ? 'windows' : process.platform}-${process.arch}`;
-        const used = ['', '-baseline', '-musl', '-baseline-musl'].map((v) => base + v).find((name) => fs.existsSync(path.join(nm, name)));
-        for (const name of fs.readdirSync(nm)) if (name.startsWith(`${base}-`) && name !== used) fs.rmSync(path.join(nm, name), { recursive: true, force: true });
-        if (used) {
-            fs.rmSync(path.join(nm, 'opencode-ai', 'bin'), { recursive: true, force: true });
-            for (const name of fs.existsSync(bin) ? fs.readdirSync(bin) : []) if (/^opencode(\.|$)/.test(name)) fs.rmSync(path.join(bin, name), { force: true });
-        }
-    }
+    // OpenCode too (one binary of about 200 MB per variant, and npm installs several, plus a copy in opencode-ai/bin)
+    for (const name of fs.readdirSync(path.join(out, 'node_modules'))) if (name.startsWith('opencode-')) fs.rmSync(path.join(out, 'node_modules', name), { recursive: true, force: true });
+    for (const name of fs.existsSync(bin) ? fs.readdirSync(bin) : []) if (/^opencode(\.|$)/.test(name)) fs.rmSync(path.join(bin, name), { force: true });
     // npm installs the musl build of the Claude Code binary next to the glibc one; a desktop Linux has glibc
     if (process.platform === 'linux' && process.report.getReport().header.glibcVersionRuntime) {
         for (const name of fs.readdirSync(path.join(out, 'node_modules', '@anthropic-ai'))) if (name.endsWith('-musl')) fs.rmSync(path.join(out, 'node_modules', '@anthropic-ai', name), { recursive: true, force: true });

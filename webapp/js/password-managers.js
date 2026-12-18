@@ -1,0 +1,163 @@
+/* OpenFolk web app: password managers behind the vault (local/src/password-managers.ts; wish of the user, 2026-12-15).
+   Setup › Vault lists 1Password, Bitwarden Secrets Manager and KeePassXC with what each machine awake reports: its
+   command line installed, an access stored, whether it works. A manager's page shows how to set it up, takes the access
+   (write-only, like the API keys: typed in, sent to that machine, never shown again) and lets the lead of all bots do
+   the setup with the user in its chat. A vault field then holds a reference in place of its value. */
+import { el, node, state } from './core.js';
+import { t } from './i18n.js';
+import { responsibleMachine, send } from './e2e.js';
+import { alertDialog } from './dialogs.js';
+import { openSettingsDialog } from './menus.js';
+import { openChat } from './chat.js';
+
+const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id));
+const input = (/** @type {string} */ id) => /** @type {HTMLInputElement} */ (document.getElementById(id));
+
+/** @typedef {'1password' | 'bitwarden' | 'keepassxc'} Manager */
+/** @type {Manager[]} */
+const MANAGERS = ['1password', 'bitwarden', 'keepassxc'];
+/** The reference as it looks, per manager; also how the vault's form recognises one (shared/protocol.ts refManager). */
+const REF = { '1password': /^op:\/\/[^/\s]+\/[^/\s][^\n]*\/[^/\n]+$/, bitwarden: /^bws:\/\/[0-9a-f-]{36}$/i, keepassxc: /^keepass:\/\/[^\n]+\/[^/\n]+$/ };
+const STEPS = { '1password': 3, bitwarden: 3, keepassxc: 3 };
+
+/** The manager a value refers to, '' for an ordinary value. @param {string} value */
+export const refManager = (value) => MANAGERS.find((m) => REF[m].test(value || '')) || '';
+/** @param {string} value */
+export const refManagerName = (value) => { const m = refManager(value); return m ? t(`pm.name.${m}`) : ''; };
+
+/** What each machine reported, by its name. */
+const byMachine = new Map();
+/** When each machine was asked last: not with every redraw. */
+const asked = new Map();
+/** The manager whose page is open, and the machine it shows. */
+let open = /** @type {{ manager: Manager, machine: string } | null} */ (null);
+
+const upper = (/** @type {string} */ m) => m.toUpperCase();
+const statusOf = (/** @type {string} */ machine, /** @type {Manager} */ m) => (byMachine.get(machine) || []).find((x) => x.id === m);
+
+/** @param {{ installed: boolean, connected: boolean } | undefined} s */
+function stateText(s) {
+    if (!s) return t('pm.state.unknown');
+    return t(s.connected ? 'pm.state.connected' : s.installed ? 'pm.state.installed' : 'pm.state.missing');
+}
+
+function ask(force = false) {
+    for (const machine of state.online) {
+        if (!force && Date.now() - (asked.get(machine) || 0) < 60_000) continue;
+        asked.set(machine, Date.now());
+        send({ type: 'password_managers' }, machine);
+    }
+}
+
+/** connection.js: a machine reports its password managers. */
+export function receivePasswordManagers(f) {
+    byMachine.set(f.machine || '', f.managers || []);
+    renderPasswordManagers(false);
+    if (open) renderPage();
+}
+
+/** The list in Setup › Vault: each manager with its state on every machine awake. */
+export function renderPasswordManagers(mayAsk = true) {
+    const list = $('settings-pm-list');
+    if (!list || el.vaultBlock.hidden) return;
+    if (mayAsk) ask();
+    list.replaceChildren();
+    for (const m of MANAGERS) {
+        const li = node('li');
+        li.dataset.manager = m;
+        const text = node('div', 'd-text');
+        const states = state.online.map((machine) => `${upper(machine)}: ${stateText(statusOf(machine, m))}`);
+        text.append(node('strong', '', t(`pm.name.${m}`)), node('span', '', states.join(' · ') || t('settings.botsAsleep')));
+        const connected = state.online.some((machine) => statusOf(machine, m)?.connected);
+        const edit = node('button', 'btn small', t(connected ? 'vault.edit' : 'pm.setUp'));
+        edit.type = 'button';
+        edit.disabled = !state.online.length;
+        edit.addEventListener('click', () => openPage(m));
+        const actions = node('div', 'account-actions');
+        actions.append(edit);
+        li.append(node('span', 'vault-logo', t(`pm.name.${m}`).charAt(0)), text, actions);
+        list.appendChild(li);
+    }
+}
+
+/** @param {Manager} manager */
+function openPage(manager) {
+    const machine = open && state.online.includes(open.machine) ? open.machine : state.online[0] || '';
+    open = { manager, machine };
+    const select = /** @type {HTMLSelectElement} */ ($('settings-pm-machine'));
+    select.replaceChildren(...state.online.map((m) => { const o = document.createElement('option'); o.value = m; o.textContent = upper(m); return o; }));
+    select.value = machine;
+    $('settings-pm-machine-row').hidden = state.online.length < 2;
+    input('settings-pm-secret').value = '';
+    $('settings-pm-steps').replaceChildren(...Array.from({ length: STEPS[manager] }, (_, i) => node('li', '', t(`pm.steps.${manager}.${i + 1}`))));
+    $('settings-pm-ref').textContent = t(`pm.ref.${manager}`);
+    $('settings-pm-secret-label').textContent = t(`pm.secret.${manager}`);
+    const keepass = manager === 'keepassxc';
+    $('settings-pm-database-row').hidden = !keepass;
+    $('settings-pm-keyfile-row').hidden = !keepass;
+    renderPage(true);
+    ask(true);
+    openSettingsDialog(t(`pm.name.${manager}`), $('settings-pm-page'));
+}
+
+/** The state of the open manager on the chosen machine. `fill`: also the fields (not while the user types in them). */
+function renderPage(fill = false) {
+    if (!open) return;
+    const s = statusOf(open.machine, open.manager);
+    const line = [`${upper(open.machine)}: ${stateText(s)}`, s?.version || '', s && !s.connected && s.error ? s.error : ''].filter(Boolean).join(' · ');
+    const status = $('settings-pm-status');
+    status.textContent = line;
+    status.classList.toggle('pm-ok', Boolean(s?.connected));
+    const secret = input('settings-pm-secret');
+    secret.placeholder = s?.hasSecret ? t('vault.valueKeep') : t('vault.valueEnter');
+    $('settings-pm-remove').hidden = !s?.hasSecret;
+    const typing = document.activeElement === input('settings-pm-database') || document.activeElement === input('settings-pm-keyfile');
+    if (fill || !typing) {
+        input('settings-pm-database').value = s?.database || '';
+        input('settings-pm-keyfile').value = s?.keyFile || '';
+    }
+    const lead = state.bots.find((b) => b.id === el.settingsLead.value);
+    const button = $('settings-pm-lead');
+    button.hidden = !lead;
+    if (lead) button.textContent = t('pm.byLead', { name: lead.name });
+}
+
+/** Sends what changed on the page to the chosen machine; it answers with its state again. */
+function save(change) {
+    if (!open || !open.machine) return;
+    send({ type: 'password_manager_save', manager: open.manager, ...change }, open.machine);
+}
+
+/** The page's controls (start.js). */
+export function setupPasswordManagers() {
+    $('settings-pm-machine').addEventListener('change', (ev) => {
+        if (!open) return;
+        open.machine = /** @type {HTMLSelectElement} */ (ev.target).value;
+        renderPage(true);
+    });
+    const secret = input('settings-pm-secret');
+    // a secret typed blind: saved when the field is left or with Enter, then empty again
+    const commit = () => {
+        if (!secret.value.trim()) return;
+        save({ secret: secret.value });
+        secret.value = '';
+    };
+    secret.addEventListener('change', commit);
+    secret.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); commit(); } });
+    input('settings-pm-database').addEventListener('change', (ev) => save({ database: /** @type {HTMLInputElement} */ (ev.target).value }));
+    input('settings-pm-keyfile').addEventListener('change', (ev) => save({ keyFile: /** @type {HTMLInputElement} */ (ev.target).value }));
+    $('settings-pm-remove').addEventListener('click', () => save({ secret: '' }));
+    $('settings-pm-check').addEventListener('click', () => {
+        $('settings-pm-status').textContent = t('files.loading');
+        ask(true);
+    });
+    // the lead of all bots sets it up with the user: its chat opens and its turn starts there
+    $('settings-pm-lead').addEventListener('click', () => {
+        const lead = state.bots.find((b) => b.id === el.settingsLead.value);
+        if (!lead || !open) return;
+        const where = responsibleMachine(lead);
+        if (!where) { void alertDialog(t('settings.leadAsleep', { name: lead.name })); return; }
+        send({ type: 'password_manager_setup', manager: open.manager, machine: open.machine }, where);
+        openChat(lead.id);
+    });
+}

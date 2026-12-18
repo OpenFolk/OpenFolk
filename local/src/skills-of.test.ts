@@ -11,8 +11,8 @@ const codex = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-skills-codex-'));
 process.env.CLAUDE_CONFIG_DIR = claude;
 process.env.CODEX_HOME = codex;
 process.env.MACHINE_NAME = 'workstation';
-process.env.E2E_KEY = 'off';
-const { deleteSkill, skillsOf } = await import('./files.ts');
+process.env.E2E_KEY = ''; // no key before the backend's start: these tests run unencrypted
+const { deleteSkill, ownSkillNames, skillsOf } = await import('./files.ts');
 
 let failures = 0;
 const check = (name: string, ok: boolean, info?: unknown) => { console.log(`${ok ? 'ok    ' : 'FAILED'} ${name}${ok || info === undefined ? '' : ` (is ${JSON.stringify(info)})`}`); if (!ok) failures++; };
@@ -55,6 +55,14 @@ check('Codex\'s user skills not with Claude', !by('codex-only'));
 const cx = skillsOf(folder, 'codex');
 check('on Codex: its user skills, not Claude\'s', cx.some((s) => s.name === 'codex-only' && s.engine === 'codex') && !cx.some((s) => s.name === 'brainstorming'), cx);
 check('another engine: folder and folders above only', skillsOf(folder, 'cursor').every((s) => s.source === 'folder' || s.source === 'parent'));
+
+// ---- the skills a Claude session lists unless the bot gets all (Bot.allSkills): its own, by Claude Code's names
+const own = ownSkillNames(folder);
+check('its own skills: folder, folders above, user', ['deploy', 'review', 'release', 'brainstorming'].every((n) => own.includes(n)), own);
+check('a plugin\'s skill under the plugin\'s name', own.includes('stripe:stripe-docs') && !own.includes('stripe-docs'), own);
+check('none from outside the repository, another project\'s plugin or Codex', !own.some((n) => /beyond|not-here|codex-only/.test(n)), own);
+check('each name once, none of Claude Code\'s own', new Set(own).size === own.length && !own.includes('workflow-authoring'), own);
+check('another folder: its own and the user\'s, not this bot\'s', ownSkillNames(outside).toSorted().join() === 'beyond,brainstorming', ownSkillNames(outside));
 
 // deleting one (wish of the user, 2026-12-10): the skill's folder goes; a plugin's, an unknown one or a path never
 const keys = skillsOf(folder, 'claude');

@@ -10,7 +10,7 @@ process.env.ROUTINES_FILE ??= 'off';
 process.env.E2E_KEY = Buffer.alloc(32, 3).toString('base64');
 const folder = path.resolve(import.meta.dirname, '..', '..');
 process.env.ALLOWED_ROOTS = folder;
-const { deleteVaultEntry, nameProblem, redact, resetVaultCache, saveVaultEntry, vaultEntries, vaultEnv, vaultErrorText, vaultForSync, vaultNames, vaultViews, VaultError } = await import('./vault.ts');
+const { deleteVaultEntry, nameProblem, redact, resetVaultCache, saveVaultEntry, vaultEntries, vaultEnv, vaultErrorText, vaultForSync, vaultGitFor, vaultNames, vaultViews, VaultError } = await import('./vault.ts');
 const { inAccount, tombstones, accountPath, dataPath } = await import('./store.ts');
 const { persona } = await import('./session.ts');
 const { merge, snapshot } = await import('./sync.ts');
@@ -62,6 +62,15 @@ inAccount('main', () => {
     // The rule for plans also before the first one: the bot names the path of the plan it writes, the app links it
     const noPlans = persona({ ...bot, folder: fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-noplans-')) }, '', 'claude', []);
     check('a folder without plans: the prompt has the rule to name a plan\'s path', noPlans.includes('.claude/plans/YYYY-MM-DD-name.md') && noPlans.includes('"Files"'));
+
+    // ---- git sign-in from the vault (2026-12-17): three entries make one, for the bot and for cloning
+    const gits = [['GIT_PUSH_HOST', 'git.example.test', ['mail']], ['GIT_PUSH_USER', 'botuser', ['mail']], ['GIT_PUSH_TOKEN', 'fake-push-token', ['mail']]] as const;
+    const made = gits.map(([name, value, bots]) => saveVaultEntry({ id: '', name, note: '', bots: [...bots], value }));
+    const env = vaultEnv('mail');
+    check('git: the bot with the three gets the helper for that host', env.GIT_CONFIG_KEY_0 === 'credential.https://git.example.test.helper' && env.GIT_PUSH_TOKEN === 'fake-push-token' && !(env.GIT_CONFIG_VALUE_1 || '').includes('fake-push-token'), Object.keys(env)); // gitleaks:allow
+    check('git: a bot without them gets none', !('GIT_CONFIG_COUNT' in vaultEnv('chief')));
+    check('git: cloning finds them by host, not for another', vaultGitFor('git.example.test').GIT_CONFIG_COUNT === '2' && Object.keys(vaultGitFor('other.example.test')).length === 0);
+    for (const e of made) deleteVaultEntry(e.id);
 
     // ---- redaction
     check('a value is blacked out wherever it stands, the longest first', redact('token hz-secret-0123456789 and pw-abcdef!') === 'token [vault:HETZNER_API_TOKEN] and [vault:MAIL_PASSWORD]!');

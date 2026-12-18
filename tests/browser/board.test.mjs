@@ -65,8 +65,11 @@ export default async function ({ start, check }) {
     await p.click('.board-card[data-task="c3d4"] .board-card-head');
     await h.wait(150);
     check('a tap opens the details as a window, the card does not unfold', await p.isVisible('.board-detail') && !(await p.$('.board-card[data-task="c3d4"] .todo-steps')));
-    check('the details of a point: its steps and the answer, no text asked for', (await p.textContent('.board-detail .todo-steps')).includes('Vault')
-        && await p.isVisible('.board-detail textarea.todo-answer') && !h.sent.some((f) => f.type === 'task_detail' && f.key === 'c3d4'));
+    check('the details of a point: its steps and the answer', (await p.textContent('.board-detail .todo-steps')).includes('Vault') && await p.isVisible('.board-detail textarea.todo-answer'));
+    // in Review as in the other columns (wish of the user, 2026-12-14): title, text and the properties to change
+    check('… and title, text, priority, due date and assignee to change, as in the other columns', await p.isVisible('.board-detail .board-detail-title-field')
+        && await p.isVisible('.board-detail .board-detail-text') && await p.isVisible('.board-detail select.board-prio') && await p.isVisible('.board-detail input.board-due')
+        && await p.isVisible('.board-detail select.board-assign') && h.sent.some((f) => f.type === 'task_detail' && f.key === 'c3d4'));
     await p.fill('.board-detail textarea.todo-answer', 'Entered');
     await p.click('.board-detail .todo-actions button.primary');
     await h.wait(150);
@@ -89,7 +92,7 @@ export default async function ({ start, check }) {
     await h.push({ type: 'people', machine: 'desk', list: [{ id: 'sven', name: 'Sven', admin: false, reach: 'all' }, { id: 'anna', name: 'Anna', admin: false, reach: 'all' }], chats: [{ id: 'sven', category: 'team', updatedAt: '' }] });
     await h.wait(200);
     check('a card assigned to a person: their avatar', (await p.getAttribute('.board-card[data-task="#70"] .board-card-who .avatar', 'title')) === 'Sven');
-    check('in Review without one: me, faded', (await p.getAttribute('.board-card[data-task="#41"] .board-card-who.assumed .avatar', 'title')) === 'Me' && !(await p.$('.board-card[data-task="#65"] .board-card-who')));
+    check('in Review without one: no assumed picture, the card looks like the others', !(await p.$('.board-card[data-task="#41"] .board-card-who')) && !(await p.$('.board-card[data-task="#65"] .board-card-who')));
     await p.click('.agent-pick-btn');
     const menu = await p.$$eval('.agent-menu li', (xs) => xs.map((x) => x.classList.contains('agent-menu-head') ? `[${x.textContent}]` : x.querySelector('.agent-name')?.textContent));
     check('the picker grouped like the chat list: all, each section with its agents and people, the rest, then me and the people',

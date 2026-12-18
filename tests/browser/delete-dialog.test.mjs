@@ -35,7 +35,7 @@ export default async function ({ start, check }) {
     await h.wait(100);
     const bot = await dialog();
     check('bot: title and the red button named after the action', bot && bot.title === 'Delete bot “Skool Sven”?' && bot.action === 'Delete bot', bot);
-    check('bot: lists what goes', bot && JSON.stringify(bot.items) === JSON.stringify(['The chat history', '2 further chats with their history', '1 routine', 'The membership in 1 team chat']), bot);
+    check('bot: lists what goes', bot && JSON.stringify(bot.items) === JSON.stringify(['The chat history', '2 further chats with their history', '1 routine', 'The membership in 1 group']), bot);
     check('bot: the working folder stays', bot && bot.notes.length === 1 && bot.notes[0] === 'The working folder C:/www/skool is not deleted.', bot);
     check('bot: no name to type, the red button ready and focused', bot && !bot.typed && !bot.disabled
         && await p.evaluate(() => document.activeElement === document.querySelector('.overlay.ask button[type=submit]')));
@@ -48,7 +48,7 @@ export default async function ({ start, check }) {
     await p.click('#group-actions button[data-action="group_delete"]');
     await h.wait(100);
     const group = await dialog();
-    check('group: no name to type, history listed, bots stay', group && group.title === 'Delete team chat “Team”?' && group.action === 'Delete team chat' && !group.typed && !group.disabled
+    check('group: no name to type, history listed, bots stay', group && group.title === 'Delete group “Team”?' && group.action === 'Delete group' && !group.typed && !group.disabled
         && JSON.stringify(group.items) === '["The chat history"]' && group.notes[0] === 'The bots stay.', group);
     await p.keyboard.press('Escape');
     await h.wait(100);

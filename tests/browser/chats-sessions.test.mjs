@@ -1,4 +1,5 @@
-// The panel "Chats" of the chat menu ends with the bot's sessions on its machines: asked when the panel opens. A tap on
+// The block "Chats" of the bot's page (a panel of the chat menu until 2026-12-17) ends with the bot's sessions on its
+// machines: asked when the page opens. A tap on
 // a closed chat or a session unfolds its last message, "Take over" at the row's end goes on with it here (a session:
 // adopted as a new chat of the bot); no "All and handover", every title alike (wishes of the user, 2026-12-03). Not
 // while the panel's search has text. "Take over" always shown, "…" shows the whole of a long message (2026-12-11).
@@ -17,22 +18,20 @@ export default async function ({ start, check }) {
     const p = h.page;
     await h.openChat('Skool');
     await h.wait(300);
-    await p.click('.pane:not([hidden]) [data-el=chat-menu]');
-    await h.wait(200);
-    await p.click('#side-tabs [data-side=chats]');
-    await h.wait(300);
-    check('asked of the machine when the panel opens', h.sent.some((f) => f.type === 'vscode_sessions' && f.botId === 'skool'));
+    const block = async () => { await p.evaluate(() => openChatsBlock('skool')); await h.wait(300); };
+    await block();
+    check('asked of the machine when the bot\'s page opens', h.sent.some((f) => f.type === 'vscode_sessions' && f.botId === 'skool'));
     const shown = await p.evaluate(() => ({
         rows: [...document.querySelectorAll('#chats-list > .chats-list:last-child .chats-title')].map((s) => s.textContent),
         last: document.querySelector('#chats-list').lastElementChild?.className,
-        heads: [...document.querySelectorAll('#chats .chats-section')].map((h) => h.textContent),
-        links: document.querySelectorAll('#chats .link-button').length,
-        weights: [...new Set([...document.querySelectorAll('#chats .chats-title')].map((s) => getComputedStyle(s).fontWeight))],
-        colors: [...new Set([...document.querySelectorAll('#chats .chats-title')].map((s) => getComputedStyle(s).color))],
+        heads: [...document.querySelectorAll('#info-chats .chats-section')].map((h) => h.textContent),
+        links: document.querySelectorAll('#info-chats .link-button').length,
+        weights: [...new Set([...document.querySelectorAll('#info-chats .chats-title')].map((s) => getComputedStyle(s).fontWeight))],
+        colors: [...new Set([...document.querySelectorAll('#info-chats .chats-title')].map((s) => getComputedStyle(s).color))],
     }));
     check('the last section: the sessions, without "All and handover"', shown.rows.join() === 'Test the web app locally' && shown.last === 'chats-list' && shown.links === 0
         && shown.heads.join('|') === 'Active chats (1)|Closed chats (1)|Chats on the machine (1)', shown);
-    check('every title alike: none bold, none grey', shown.weights.length === 1 && shown.weights[0] === '400' && shown.colors.length === 1, shown);
+    check('every title alike: all bold like the knowledge\'s names, none grey', shown.weights.length === 1 && shown.weights[0] === '600' && shown.colors.length === 1, shown);
     // a tap on the row unfolds; a second one folds again
     const session = '#chats-list > .chats-list:last-child .chats-open';
     await p.click(session);
@@ -66,9 +65,9 @@ export default async function ({ start, check }) {
     });
     check('… "Continue" stands right before the bin', resume.text === 'Continue' && resume.next && resume.gap >= 0 && resume.gap < 16, resume);
     // "Take over" always shown after the date; the bin of a closed chat never in the row (wish of the user, 2026-12-12)
-    const takes = () => p.$$eval('#chats .chats-take', (a) => a.map((x) => x.title + ':' + getComputedStyle(x).visibility));
+    const takes = () => p.$$eval('#info-chats .chats-take', (a) => a.map((x) => x.title + ':' + getComputedStyle(x).visibility));
     check('"Take over" an icon, always shown', (await takes()).join('|') === 'Take over:visible|Take over:visible', await takes());
-    check('… no bin in the rows', (await p.locator('#chats .chats-row .chats-delete').count()) === 0);
+    check('… no bin in the rows', (await p.locator('#info-chats .chats-row .chats-delete').count()) === 0);
     const edge = await p.$eval('#chats-list > .chats-list:last-child .chats-row', (r) => ({
         take: r.getBoundingClientRect().right - r.querySelector('.chats-take').getBoundingClientRect().right,
         date: r.querySelector('.chats-take').getBoundingClientRect().left - r.querySelector('.chats-date').getBoundingClientRect().right,
@@ -79,21 +78,16 @@ export default async function ({ start, check }) {
     await h.wait(200);
     const adopt = h.sent.find((f) => f.type === 'vscode_adopt');
     check('"Take over" adopts the session for the bot', adopt && adopt.botId === 'skool' && adopt.sessionId === 's1', adopt);
-    await p.click('.pane:not([hidden]) [data-el=chat-menu]');
-    await h.wait(200);
-    await p.click('#side-tabs [data-side=chats]');
-    await h.wait(200);
+    await block();
     // "Take over" on the closed chat: opened again
     await p.click('.chats-open[data-chat="skool~old1"] ~ .chats-take');
     await h.wait(200);
     check('"Take over" on a closed chat opens it again', h.sent.some((f) => f.type === 'conversation_archive' && f.chatId === 'skool~old1' && f.on === false), h.sent.filter((f) => f.chatId === 'skool~old1').map((f) => f.type));
-    await p.click('.pane:not([hidden]) [data-el=chat-menu]');
-    await h.wait(200);
-    await p.click('#side-tabs [data-side=chats]');
-    await h.wait(200);
+    await block();
+    await p.click('#chats-search-button');
     await p.fill('#chats-search', 'xyz');
     await h.wait(100);
-    check('while searching: no sessions', !((await p.textContent('#chats')) || '').includes('Chats on the machine'));
+    check('while searching: no sessions', !((await p.textContent('#info-chats')) || '').includes('Chats on the machine'));
     check('no errors', h.errors.length === 0, h.errors);
     await h.close();
 }

@@ -125,7 +125,7 @@ const RISKY = [
 ];
 
 /** Sensitive file names ('zugangsdaten' is German for credentials, a common name in existing setups). */
-const SENSITIVE = /\.env(\.|$)|\.(pem|key|pfx|p12|ppk)$|zugangsdaten|credentials|secrets\.|(^|[\\/])vault(\.json|-key)$/i;
+const SENSITIVE = /\.env(\.|$)|\.(pem|key|pfx|p12|ppk)$|zugangsdaten|credentials|secrets\.|(^|[\\/])vault(\.json|-key)$|(^|[\\/])password-manager-(1password|bitwarden|keepassxc)$/i;
 /** Templates of .env files, without values (AGENTS.md: .env.sample may be read). */
 const TEMPLATE = /\.env\.(sample|example|tpl|template|dist)$/i;
 

@@ -11,7 +11,7 @@ process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-bot-edit-
 process.env.ROUTINES_FILE ??= 'off';
 process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-bot-edit-claude-'));
 process.env.MACHINE_NAME = 'workstation';
-process.env.E2E_KEY = 'off';
+process.env.E2E_KEY = ''; // no key before the backend's start: these tests run unencrypted
 const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-bot-edit-bot-'));
 const other = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-bot-edit-other-'));
 process.env.ALLOWED_ROOTS = [folder, other].join(';');
@@ -92,6 +92,20 @@ check('allowed tools: only come off the list', !r10.error && JSON.stringify(bot(
 
 const r11 = await call({ bot: 'cid', folder: other });
 check('folder: behind a card, saved', !r11.error && bot('cid').folder === other.replace(/\\/g, '/'), { r11, folder: bot('cid').folder });
+
+asked.length = 0;
+const r12 = await call({ own_folder_only: true });
+check('own folder only on: at once, without a card', !r12.error && asked.length === 0 && bot('ada').ownFolderOnly === true && r12.text.includes('"own_folder_only":true'), { r12, ada: bot('ada') });
+const r13 = await call({ own_folder_only: false });
+check('… off again: behind a card, a bot does not lift its own fence', !r13.error && asked.length === 1 && bot('ada').ownFolderOnly === undefined, { r13, ada: bot('ada') });
+
+// ---- all skills of Claude Code instead of its own only (Bot.allSkills): saved at once, stored only when on
+const rs1 = await call({ all_skills: true });
+check('all skills switched on: saved at once', !rs1.error && bot('ada').allSkills === true, { rs1, ada: bot('ada') });
+check('get_settings shows it', (await run('get_settings', { bot: 'ada' })).text.includes('"all_skills":true'));
+const rs2 = await call({ all_skills: false });
+check('… and off again: the field is gone', !rs2.error && bot('ada').allSkills === undefined, { rs2, ada: bot('ada') });
+check('all_skills must be a switch', (await call({ all_skills: 'yes' })).error);
 
 // ---- a smaller base load (wish of the user, 2026-12-12): the rare tools load on demand, the rest at once
 const listed = serverTools(s as never, m.toolHost as never);

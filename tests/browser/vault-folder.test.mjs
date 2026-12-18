@@ -53,6 +53,15 @@ export default async function ({ start, check }) {
     check('… never by the value of a secret', (await rows()).length === 0 && (await p.textContent('#vault-folder-vars')).includes('No variable matches'));
     await p.fill('#vault-folder-search', '');
 
+    // a card per variable: name and value (a secret as dots), "Edit" opens it
+    const cards = await p.evaluate(() => [...document.querySelectorAll('#vault-folder-vars li[data-name]')].map((li) => ({
+        shown: li.querySelector('.vault-folder-shown').textContent, closed: li.querySelector('.vault-folder-input').hidden })));
+    check('a card per variable, closed: the host readable, the token as dots', cards.length === 2 && cards.every((c) => c.closed) && cards[0].shown === 'localhost' && cards[1].shown.includes('••••') && !cards[1].shown.includes('tok'), cards);
+    await p.click('#vault-folder-vars li[data-name=API_TOKEN] .vf-edit');
+    check('"Edit" opens the card, the cursor in the value', await p.isVisible('#vault-folder-vars li[data-name=API_TOKEN] .vf-value')
+        && await p.evaluate(() => document.activeElement?.classList.contains('vf-value')));
+    await p.click('#vault-folder-vars li[data-name=DB_HOST] .vf-edit');
+
     // a value typed over: saved when the field is left
     await p.fill('#vault-folder-vars li[data-name=API_TOKEN] .vf-value', 'tok-new-value-1');
     await p.press('#vault-folder-vars li[data-name=API_TOKEN] .vf-value', 'Tab');
@@ -142,6 +151,47 @@ export default async function ({ start, check }) {
     await p.click('#side-tabs [data-side=vault]');
     await h.wait(250);
     check('the tab "Vault" opens the vault of that bot\'s folder', h.sent.findLast((f) => f.type === 'vault_folder').botId === 'carl' && await p.isVisible('#vault-side') && (await p.textContent('#vault-folder-path')).includes('C:/www/blog'));
+    check('… under two headings: the folder\'s .env and the global vault', await p.isVisible('#vault-folder-head') && await p.isVisible('#vault-side-global'));
+
+    // the global vault of the panel: the entries this bot may use, never the others, no value
+    const now = new Date().toISOString();
+    await h.push({ type: 'vault', entries: [
+        { id: 'g1', name: 'HOSTER_TOKEN', title: 'Hoster', note: '', bots: null, createdAt: now, updatedAt: now },
+        { id: 'g2', name: 'BLOG_PASSWORD', title: 'Blog-Login', note: '', bots: ['carl'], createdAt: now, updatedAt: now },
+        { id: 'g3', name: 'SHOP_KEY', title: 'Shop-API', note: '', bots: ['anna'], createdAt: now, updatedAt: now },
+    ] });
+    await h.wait(150);
+    const globals = await p.evaluate(() => [...document.querySelectorAll('#vault-side-global-list li strong')].map((s) => s.textContent));
+    check('the global vault lists the entries for all bots and for this bot, not another bot\'s', globals.join('|') === 'Blog-Login|Hoster', globals);
+    await p.fill('#vault-folder-search', 'blog');
+    await p.dispatchEvent('#vault-folder-search', 'input');
+    await h.wait(100);
+    const found = await p.evaluate(() => [...document.querySelectorAll('#vault-side-global-list li strong')].map((s) => s.textContent));
+    check('… and follows the search', found.join('|') === 'Blog-Login', found);
+    await p.fill('#vault-folder-search', '');
+    await p.dispatchEvent('#vault-folder-search', 'input');
+    // moving between the .env and the global vault, in the column only, after a question
+    const moves = () => h.sent.filter((x) => x.type === 'vault_move');
+    check('a variable of the .env has a button "Move into the global vault"', await p.isVisible('#vault-folder-vars li[data-name=API_TOKEN] .vault-move'));
+    await p.click('#vault-folder-vars li[data-name=API_TOKEN] .vault-move');
+    await h.wait(250);
+    const toGlobal = moves().at(-1);
+    check('… asked first, then sent to the folder\'s machine', toGlobal?.to === 'global' && toGlobal.name === 'API_TOKEN' && toGlobal.botId === 'carl', toGlobal);
+    check('a global entry of this bot has "Move into the .env"', await p.isVisible('#vault-side-global-list li[data-id=g2] .vault-move'));
+    await p.click('#vault-side-global-list li[data-id=g1] .vault-move');
+    await h.wait(250);
+    const toFolder = moves().at(-1);
+    check('… that entry into this folder', toFolder?.to === 'folder' && toFolder.entryId === 'g1' && toFolder.botId === 'carl', toFolder);
+    const firstVar = await p.$eval('#vault-folder-vars li[data-name]', (li) => li.dataset.name);
+    await p.click(`#vault-folder-vars li[data-name="${firstVar}"] .vf-edit`);
+    const row = await p.evaluate(() => {
+        const r = document.querySelector('#vault-folder-vars li.open .vault-folder-input');
+        const box = (s) => r.querySelector(s).getBoundingClientRect();
+        const value = box('.vf-value');
+        const secret = box('label.check');
+        return Math.abs(value.top + value.height / 2 - (secret.top + secret.height / 2)) < 8 && secret.left > value.right;
+    });
+    check('an open card: value and "secret" on one line, "secret" right of the value', row);
 
     // from the settings the same page, then back in the column
     await p.keyboard.press('Escape');

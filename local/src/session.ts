@@ -19,15 +19,19 @@ import {
 import { checkSignIn, claudeSignedIn, keyRejected, type AuthMode } from './auth.ts';
 import { config } from './config.ts';
 import { accountAuth, claudeConfigDir, claudeEnv, claudeSettings, engineAvailable, engineHome } from './engine-home.ts';
+import { activeSignIn, OWN_LOGIN } from './claude-signins.ts';
 import { DEMO_MODEL, isDemoAccount } from './demo-limits.ts';
 import { effortOf, isFreshKey, planOf, readSessionId, roleLine, setSessionId, thriftyOf } from './bots.ts';
-import { ACP_AGENTS, AcpRun, acpModels, type AcpAgent } from './acp.ts';
+import { ACP_AGENTS, AcpRun, acpModels, opencodeBinary, type AcpAgent } from './acp.ts';
 import { claudeEnvFor as langdockClaudeEnv, defaultModel as langdockDefault, langdockModels, LangdockKeyError } from './langdock.ts';
 import type { StdioMcp } from './browser-automation.ts';
 import { claudeInstructions, CodexRun, codexBinary, codexModels, type CodexLimits, type EngineStart, type EngineTool, type EngineTarget } from './codex.ts';
 import { t } from './i18n.ts';
 import { knowledgeIndex } from './knowledge.ts';
+import { ownSkillNames } from './files.ts';
+import { promptChange, readRecord, recordOf, saveRecord, type PromptChange, type PromptState } from './prompt-record.ts';
 import { machineDefaultModel, withClaudeEfforts, withDefaultModel } from './engine-default.ts';
+import { fetchable, fetchEngine, fetchingNow } from './engine-install.ts';
 import { ensureClaudeBridge } from './claude-md.ts';
 import { packagePromptLines } from './package-source.ts';
 import { personName } from './people.ts';
@@ -35,7 +39,8 @@ import { keyTurnCost } from './key-fallback.ts';
 import { readMachineJson, writeMachineJson } from './store.ts';
 import { engineEnabled } from './machine-settings.ts';
 import { branchAsk, foreignMcp, guardrailWrite, needsApproval, rulesWrite, secretRead } from './policy.ts';
-import { transcriptStoreError, transcriptPath } from './vscode.ts';
+import { projectDir, transcriptStoreError, transcriptPath } from './vscode.ts';
+import { folderOnlyCheck } from './folder-only.ts';
 import { explainMode, openfolkRules } from './settings.ts';
 import { vaultEnv, vaultNames } from './vault.ts';
 import { missionTempEnv } from './missions.ts';
@@ -47,6 +52,7 @@ import { factOfPath, recordUse } from './knowledge-use.ts';
 import { rulesPrompt } from './rules.ts';
 import { hardRuleCheck } from './rules-hard.ts';
 import { findTasksFile } from './tasks-file.ts';
+import { bundledClaude } from './handover.ts';
 import {
     ENGINE_NAMES, OTHER_ENGINES, engineModelId, engineOf, isGroup, langdockOnClaude, runtimeOf, type Attachment, type Bot, type BotState, type Engine, type EngineStatus, type EngineStatuses, type LiveTurn, type ModelInfo, type ModelWindow, type Usage, type UsageWindow,
     type Conversation, type EffortLevel, type JobOrigin, type ToolCall, type TurnUsage, type ContextDetail, type RewindResult,
@@ -59,6 +65,13 @@ function engineOfSession(id: string): Engine {
 
 /** After this many minutes without a message the CLI process is stopped; the next message continues via `resume`. */
 const IDLE_MINUTES = 15;
+/**
+ * Tools of Claude Code a bot does not get (decision of the user, 2026-12-15): their descriptions went into every
+ * request, some 5,300 tokens of a fresh session (measured), and OpenFolk has its own way for each: jobs between bots
+ * and routines instead of workflows and self-paced loops, list_bots instead of the list of other sessions; the list
+ * of review findings is drawn by no client.
+ */
+export const UNUSED_TOOLS: readonly string[] = ['Workflow', 'ReportFindings', 'ScheduleWakeup', 'ListAgents'];
 const MAX_RESULT = 4000;
 
 /** The cost total the CLI last reported per session, a file of this machine (the transcripts are too). */
@@ -136,6 +149,8 @@ export interface TurnResult {
     quotaPct?: number;
     plan?: 'claude' | 'codex';
     error?: string;
+    /** The error is the machine's missing or expired Claude sign-in: the chat offers to sign in again there. */
+    signIn?: boolean;
     /** Stopped by the user: no error in the chat; requesters (bots, routines) see it as not done via `error`. */
     stopped?: boolean;
     /** The answer's history entry; the bot manager sets it when it records the answer, before `onDone`. */
@@ -153,6 +168,10 @@ export interface AccountInfo {
 
 export type RateLimitInfo = SDKRateLimitInfo & {
     unifiedWindows?: Record<string, { utilization?: number; resetsAt?: number }>;
+    /** The account's sign-in the reporting process runs on (claude-signins.ts); missing = its own login. */
+    signIn?: string;
+    /** The chat of the turn it came in, if any. */
+    chatId?: string;
     /** Weekly windows per model (Fable) from the usage endpoint; only the start of a session asks for them. */
     modelWindows?: ModelWindow[];
 };
@@ -176,7 +195,9 @@ export interface SessionHooks {
      * The first model request of a fresh session (Claude without resume, a new Codex thread): its context is what every
      * turn carries before the bot does anything, plus that first message (base-load.ts). `model` as the session runs it.
      */
-    baseLoad?(s: BotSession, tokens: number, model: string): void;
+    baseLoad?(s: BotSession, tokens: number, model: string, max?: number): void;
+    /** A compaction (/compact or automatic) shrank the context from `before` to `after` tokens. */
+    compacted?(s: BotSession, before: number, after: number, auto: boolean): void;
     /** The bot starts with the job (not for turns the CLI starts by itself). */
     started(s: BotSession, turn: Turn): void;
     /** A message of the user went into the running turn (BotSession.fold) instead of the queue. */
@@ -209,7 +230,7 @@ export interface SessionHooks {
  * setup checklist shows the engines that still need a sign-in). Starts the CLIs without a message (no tokens) and
  * stops them again. Engines switched off in the machine settings are not started and missing from both.
  */
-export async function queryModels(): Promise<{ models: ModelInfo[]; engines: EngineStatuses }> {
+export async function queryModels(): Promise<{ models: ModelInfo[]; engines: EngineStatuses; claudeEmail?: string }> {
     const on = (engine: Engine, status: () => Promise<EngineModels>) => (engineEnabled(engine) ? status() : Promise.resolve(null));
     const results = await Promise.all([
         on('claude', claudeModels),
@@ -219,13 +240,17 @@ export async function queryModels(): Promise<{ models: ModelInfo[]; engines: Eng
         on('langdock', langdockStatus),
     ]);
     const all = results.filter((e): e is EngineModels => e !== null);
-    return { models: all.flatMap((e) => e.models), engines: Object.fromEntries(all.map((e) => [e.engine, e.status])) };
+    const claudeEmail = all.find((e) => e.engine === 'claude')?.email;
+    return { models: all.flatMap((e) => e.models), engines: Object.fromEntries(all.map((e) => [e.engine, e.status])), ...(claudeEmail ? { claudeEmail } : {}) };
 }
 
-type EngineModels = { engine: Engine; models: ModelInfo[]; status: EngineStatus };
+/** email: Claude only, the account of the subscription login */
+type EngineModels = { engine: Engine; models: ModelInfo[]; status: EngineStatus; email?: string };
 
 /** Claude's models and whether the CLI is signed in: the subscription login, or the API key in the machine settings. */
 export async function claudeModels(): Promise<EngineModels> {
+    // Without the SDK's own Claude Code nothing starts: 'missing', not 'sign_in', or the app asks for a sign-in that cannot help
+    if (!bundledClaude()) return { engine: 'claude', models: [], status: 'missing' };
     // A prompt that never arrives: the query only has to start the CLI so it reports its models
     // eslint-disable-next-line require-yield
     async function* noMessage(): AsyncGenerator<SDKUserMessage> {
@@ -239,7 +264,9 @@ export async function claudeModels(): Promise<EngineModels> {
         const models = withDefaultModel(list.map((m) => ({ value: m.value, resolvedModel: m.resolvedModel ?? m.value, displayName: m.displayName })), machineDefaultModel());
         // the efforts each model takes, and the one a chat without its own really runs at
         const supported = Object.fromEntries(list.map((m) => [m.value, m.supportsEffort ? m.supportedEffortLevels : undefined]));
-        return { engine: 'claude', models: withClaudeEfforts(models, supported), status: signedIn ? 'ready' : 'sign_in' };
+        // the e-mail of the subscription login: the settings show it, and a change from outside restarts the sessions
+        const email = signedIn && accountAuth() !== 'apikey' && account?.email ? account.email : undefined;
+        return { engine: 'claude', models: withClaudeEfforts(models, supported), status: signedIn ? 'ready' : 'sign_in', ...(email ? { email } : {}) };
     } finally {
         q.close();
     }
@@ -282,6 +309,7 @@ async function langdockStatus(): Promise<EngineModels> {
         const first = langdockDefault(m);
         const models: ModelInfo[] = m.models.map((x) => ({ value: `langdock:${x.id}`, resolvedModel: `langdock:${x.id}`, displayName: `${x.name} (Langdock)` }));
         if (first) models.unshift({ value: 'langdock', resolvedModel: `langdock:${first}`, displayName: 'Langdock' });
+        if (models.length) fetchOpencode();
         return { engine: 'langdock', models, status: models.length ? 'ready' : 'sign_in' };
     } catch (e) {
         if (!(e instanceof LangdockKeyError)) console.log(`langdock-models: ${(e as Error).message}`);
@@ -294,7 +322,8 @@ async function codexStatus(): Promise<EngineModels> {
     try {
         codexBinary();
     } catch {
-        return { engine: 'codex', models: [], status: 'missing' };
+        // not here yet, but the sign-in fetches it (engine-install.ts): offered like an installed one
+        return { engine: 'codex', models: [], status: fetchable('codex') ? 'sign_in' : 'missing' };
     }
     try {
         const models = await codexModels();
@@ -305,11 +334,28 @@ async function codexStatus(): Promise<EngineModels> {
     }
 }
 
+/**
+ * OpenCode switched on (or Langdock, whose other models run on it) but not on the machine: fetched in the background,
+ * it needs no sign-in to hang the download on. The bot managers ask again when it is there (onEngineFetched). False =
+ * it is there, or cannot be fetched here.
+ */
+function fetchOpencode(): boolean {
+    try {
+        opencodeBinary();
+        return false;
+    } catch {
+        if (!fetchable('opencode')) return false;
+    }
+    if (!fetchingNow('opencode')) fetchEngine('opencode').then(() => console.log('opencode: fetched'), (e: Error) => console.log(`opencode: ${e.message}`));
+    return true;
+}
+
 async function acpStatus(a: AcpAgent): Promise<EngineModels> {
     try {
         a.command();
     } catch {
-        return { engine: a.engine, models: [], status: 'missing' };
+        if (a.engine === 'opencode' && fetchOpencode()) return { engine: a.engine, models: [], status: 'fetching' };
+        return { engine: a.engine, models: [], status: a.engine === 'copilot' && fetchable('copilot') ? 'sign_in' : 'missing' };
     }
     try {
         const models = await acpModels(a);
@@ -360,6 +406,10 @@ export class BotSession {
     /** The user's messages folded into the running turn (fold()); its answer answers them too. */
     private folded: Turn[] = [];
     private answerText = '';
+    /** Length of answerText at the last question let through (askNeedsText). */
+    private askMark = 0;
+    /** A question without text before it was sent back once since askMark; the next one goes through. */
+    private askRefused = false;
     private tools: ToolCall[] = [];
     private toolStart = new Map<string, number>();
     private attachments: Attachment[] = [];
@@ -379,6 +429,9 @@ export class BotSession {
     /** The sign-in the running CLI process was started with ('both' in the settings switches between processes). */
     /** How the running Claude process signs in: 'langdock' = a Langdock model with Langdock's address and key. */
     private auth: AuthMode | 'langdock' = 'subscription';
+    /** The account's sign-in the Claude process started on (claude-signins.ts). */
+    private signIn = OWN_LOGIN;
+    private signInRetried = false;
     private keyRetried = false;
     /** The API refused the turn's sign-in (an expired OAuth session looks signed in at the start). */
     private signInFailed = false;
@@ -408,6 +461,8 @@ export class BotSession {
     private toldTitle: string | undefined;
     /** Whether the bot was last told thrifty mode is on (system prompt or a note before a message), as toldTitle. */
     private toldThrifty: boolean | undefined;
+    /** OpenFolk's part of the prompt the running Claude process was started with: what a compaction records anew. */
+    private launched: PromptState | null = null;
     constructor(bot: Bot, hooks: SessionHooks, key: string = bot.id) {
         this.bot = bot;
         this.hooks = hooks;
@@ -683,7 +738,9 @@ export class BotSession {
         this.beginTurn(turn);
         this.hooks.started(this, turn);
         // the explain mode once more with every message: a single paragraph of the system prompt fades over a long session
-        const notes = [this.renamedNote(), this.thriftyNote(), explainMode() ? t('prompt.explain') : ''].filter(Boolean).join('\n\n');
+        // Claude keeps the system prompt it recorded (promptNote); the other engines the instructions of their first message
+        const recorded = this.runtime === 'claude';
+        const notes = [recorded ? this.promptNote() : '', recorded ? '' : this.renamedNote(), recorded ? '' : this.thriftyNote(), explainMode() ? t('prompt.explain') : ''].filter(Boolean).join('\n\n');
         if (notes) turn.content = typeof turn.content === 'string' ? `${notes}\n\n${turn.content}` : [{ type: 'text', text: notes }, ...turn.content];
         const engine = this.engine;
         if (!engineAvailable(engine)) {
@@ -734,11 +791,25 @@ ${turn.content}` : [{ type: 'text', text: carried }, ...turn.content];
             });
     }
 
+    /**
+     * A question with no text before it (since the turn began or the last question) goes back once with the request to
+     * explain first: the card alone does not say what it is about, e.g. "the post above" with no post in the chat
+     * (wish of the user, 2026-12-15). Asked again without text, it goes through, so a bot never loops on it.
+     */
+    askNeedsText(): string | null {
+        const r = askGate(this.answerText, this.askMark, this.askRefused);
+        this.askMark = r.mark;
+        this.askRefused = r.refused;
+        return r.message;
+    }
+
     private beginTurn(turn: Turn, fromCli = false): void {
         this.active = turn;
         this.fromCli = fromCli;
         this.lastChat = turn.chatId;
         this.answerText = '';
+        this.askMark = 0;
+        this.askRefused = false;
         this.tools = [];
         this.toolStart.clear();
         this.attachments = [];
@@ -746,6 +817,7 @@ ${turn.content}` : [{ type: 'text', text: carried }, ...turn.content];
         this.turnUsage = undefined;
         this.retried = false;
         this.keyRetried = false;
+        this.signInRetried = false;
         this.signInFailed = false;
         this.stopped = false;
         this.activity = t('session.thinking');
@@ -789,8 +861,8 @@ ${turn.content}` : [{ type: 'text', text: carried }, ...turn.content];
 
     /**
      * Which chat this is, for the system prompt, so the bot does not guess it from what it reads in the history. The
-     * title named there is kept: a rename later reaches the bot with its next message (renamedNote). Claude gets the
-     * system prompt anew with every start of its process; an ACP agent keeps the instructions of the session's first
+     * title named there is kept: a rename later reaches the bot with its next message (renamedNote; Claude: promptNote,
+     * whose record says what its recorded prompt named). An ACP agent keeps the instructions of the session's first
      * message, so for the other engines only the first title counts as told.
      */
     private whereLine(engine: Engine): string {
@@ -937,6 +1009,60 @@ ${turn.content}` : [{ type: 'text', text: carried }, ...turn.content];
 ${t('persona.thrifty')}` : t('prompt.thriftyOff');
     }
 
+    /** Whether the bot gets the browser tools and the paragraph about them. */
+    private get browserOn(): boolean {
+        return Boolean(this.hooks.browserEnv?.(this).PLAYWRIGHT_MCP_CDP_ENDPOINT) || Boolean(this.hooks.browserTools?.(this).length);
+    }
+
+    /** OpenFolk's part of a Claude prompt as it stands now, split as prompt-record.ts compares it. */
+    private promptState(auth: AuthMode | 'langdock'): PromptState {
+        return {
+            base: `${persona(this.bot, '', 'claude', vaultNames(this.bot.id, this.bot.folder), '', this.browserOn)}\n\n${signInLine(auth)}`,
+            knowledge: knowledgeIndex(this.bot),
+            title: isFreshKey(this.key) ? undefined : this.conversation?.title,
+            thrifty: this.thrifty,
+        };
+    }
+
+    /**
+     * The text Claude's prompt gets appended. Claude Code records the prompt on a conversation's first request and keeps
+     * that record until a compaction (snapshot, decided 2026-12-15): a prompt changed between two starts of the process
+     * no longer makes the whole conversation be written to the cache anew. The lines of the chat come last, so the
+     * chats of a bot share the longest possible beginning. A new session is recorded as it starts; a resumed one keeps
+     * its record, which tells what the bot was told (promptNote).
+     */
+    private claudeAppend(auth: AuthMode | 'langdock'): string {
+        const state = this.promptState(auth);
+        this.launched = state;
+        const append = [persona(this.bot, state.knowledge, 'claude', vaultNames(this.bot.id, this.bot.folder), '', this.browserOn), signInLine(auth), this.chatLines('claude')].join('\n\n');
+        const record = this.claudeSessionId ? readRecord(this.key) : undefined;
+        if (record) {
+            if (record.title !== undefined) this.toldTitle = record.title;
+            this.toldThrifty = record.thrifty;
+        } else {
+            saveRecord(this.key, recordOf(state));
+        }
+        return append;
+    }
+
+    /**
+     * What changed in OpenFolk's part of the prompt since the conversation's record (instructions, rules, settings,
+     * knowledge, the chat's title, thrifty mode): once in front of the next message, then it is the record. '' for a new
+     * session, which gets the prompt as it is.
+     */
+    private promptNote(): string {
+        if (!this.claudeSessionId) return '';
+        const record = readRecord(this.key);
+        if (!record) return '';
+        const state = this.promptState(this.claudeAuth());
+        const change = promptChange(record, state);
+        if (!change) return '';
+        saveRecord(this.key, recordOf(state));
+        if (change.title !== undefined) this.toldTitle = change.title;
+        if (change.thrifty !== undefined) this.toldThrifty = change.thrifty;
+        return promptChangeText(change);
+    }
+
     /** The effort switched: the running Claude process follows from its next request; Codex gets it with every job. */
     async applyEffort(): Promise<void> {
         if (this.runtime === 'claude' && this.running) await this.running.applyFlagSettings({ effortLevel: claudeEffort(this.effort) ?? null });
@@ -950,6 +1076,7 @@ ${t('persona.thrifty')}` : t('prompt.thriftyOff');
     private options(): Options {
         const auth = this.claudeAuth();
         this.auth = auth;
+        this.signIn = auth === 'subscription' ? activeSignIn() : OWN_LOGIN;
         const model = this.model;
         this.processModel = this.model;
         return {
@@ -962,6 +1089,10 @@ ${t('persona.thrifty')}` : t('prompt.thriftyOff');
             canUseTool: async (tool, input, opt) => {
                 const turn = this.active;
                 if (!turn) return { behavior: 'allow', updatedInput: input };
+                if (tool === 'AskUserQuestion') {
+                    const refused = this.askNeedsText();
+                    if (refused) return { behavior: 'deny', message: refused };
+                }
                 return this.hooks.approval(this, turn, tool, input, opt.signal, opt.suggestions);
             },
             // Reads never reach canUseTool, and an allow rule in the user's settings lets a shell command skip it:
@@ -1000,6 +1131,9 @@ ${t('persona.thrifty')}` : t('prompt.thriftyOff');
                     matcher: 'Read|Grep|Glob|LS|NotebookRead|Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell|WebFetch|mcp__.*',
                     hooks: [async (input) => {
                         if (input.hook_event_name !== 'PreToolUse') return {};
+                        // a bot fenced into its folder (folder-only.ts); its own Claude project folder holds its memory
+                        const fence = this.bot.ownFolderOnly ? folderOnlyCheck(input.tool_name, (input.tool_input ?? {}) as Record<string, unknown>, this.bot.folder, [projectDir(this.bot.folder)]) : null;
+                        if (fence) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: fence } };
                         const hard = hardRuleCheck(input.tool_name, (input.tool_input ?? {}) as Record<string, unknown>, this.bot.folder);
                         if (hard?.deny) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: hard.deny } };
                         return hard?.ask ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: hard.ask } } : {};
@@ -1020,15 +1154,20 @@ ${t('persona.thrifty')}` : t('prompt.thriftyOff');
             includePartialMessages: true,
             // the predicted next prompt the IDE plugins show; rides on the turn's prompt cache. The option alone is
             // not enough: the CLI's feature flag keeps suggestions off for SDK callers unless the env var below says on
-            promptSuggestions: true,
+            // not in a routine's own empty session: nobody types a next message there, the suggestion would be a request for
+            // nothing (2026-12-15)
+            promptSuggestions: !isFreshKey(this.key),
             // a subagent's one-line status every ~30 s; forks on its prompt cache, so it costs little (taskProgress)
             agentProgressSummaries: true,
             // backups of the files the edit tools change, so the app can rewind them to before a message (rewind)
             enableFileCheckpointing: true,
             settingSources: ['user', 'project', 'local'],
-            systemPrompt: { type: 'preset', preset: 'claude_code', append: persona(this.bot, knowledgeIndex(this.bot), 'claude', vaultNames(this.bot.id, this.bot.folder), this.chatLines('claude'), Boolean(this.hooks.browserEnv?.(this).PLAYWRIGHT_MCP_CDP_ENDPOINT) || Boolean(this.hooks.browserTools?.(this).length)) + `\n\n${signInLine(auth)}`, snapshot: false },
+            // only the bot's own skills in the list every request carries, unless it gets all (Bot.allSkills)
+            ...(this.bot.allSkills ? {} : { skills: ownSkillNames(this.bot.folder) }),
+            disallowedTools: [...UNUSED_TOOLS],
+            systemPrompt: { type: 'preset', preset: 'claude_code', append: this.claudeAppend(auth), snapshot: true },
             // the browser before the vault: an own PLAYWRIGHT_MCP_CDP_ENDPOINT there wins
-            env: { ...(auth === 'langdock' ? langdockClaudeEnv(model ?? '') : claudeEnv(auth)), CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: 'true', ...this.hooks.browserEnv?.(this), ...vaultEnv(this.bot.id, this.bot.folder), ...this.hooks.hostingEnv?.(this), ...missionTempEnv(this.bot.id, this.bot.folder) },
+            env: { ...(auth === 'langdock' ? langdockClaudeEnv(model ?? '') : claudeEnv(auth, this.signIn)), ...(isFreshKey(this.key) ? {} : { CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: 'true' }), ...this.hooks.browserEnv?.(this), ...vaultEnv(this.bot.id, this.bot.folder), ...this.hooks.hostingEnv?.(this), ...missionTempEnv(this.bot.id, this.bot.folder) },
             // Langdock: no apiKeyHelper (its key would go as x-api-key besides the bearer token) and no claude.ai connectors
             settings: auth === 'langdock' ? { disableClaudeAiConnectors: true } : claudeSettings(auth),
             stderr: (line) => {
@@ -1176,6 +1315,27 @@ ${t('persona.thrifty')}` : t('prompt.thriftyOff');
     }
 
     /**
+     * The sign-in this turn ran on reached its limit and the account moved to another own sign-in since
+     * (claude-signins.ts): ask the same again there, in the same session (the transcript stays in the account's folder,
+     * only the token changes).
+     */
+    private retryOnSignIn(): boolean {
+        if (this.auth !== 'subscription' || accountAuth() !== 'subscription' || !this.active || this.signInRetried || this.stopped) return false;
+        if (activeSignIn() === this.signIn) return false;
+        console.log(`${this.key}: sign-in at its limit, the turn runs again on another own sign-in`);
+        this.signInRetried = true;
+        const q = this.running;
+        this.running = null;
+        this.generatorNr++;
+        this.wake?.();
+        q?.close();
+        this.hooks.state(this, 'thinking', t('session.signInSwitch'));
+        this.inbox = [this.message(this.active), ...this.folded.map((x) => ({ ...this.message(x), priority: 'next' as const }))];
+        this.start();
+        return true;
+    }
+
+    /**
      * The plan's weekly windows per model (Fable) come only from the usage endpoint, not with the rate_limit_event of a
      * turn. Asked once per CLI start; the answer arrives as a usage report of its own and keeps the turn's windows.
      */
@@ -1206,7 +1366,7 @@ ${t('persona.thrifty')}` : t('prompt.thriftyOff');
         return t('session.oldNotResumable');
     }
 
-    private finishTurn(extra: { error?: string; costUsd?: number; resultText?: string }): void {
+    private finishTurn(extra: { error?: string; costUsd?: number; resultText?: string; signIn?: boolean }): void {
         const turn = this.active;
         if (!turn) return;
         // after a stop the CLI's error (error_during_execution, process end) is only its consequence
@@ -1222,10 +1382,19 @@ ${t('persona.thrifty')}` : t('prompt.thriftyOff');
             ...(this.engine === 'claude' && this.auth === 'subscription' ? { subscription: true } : {}),
             error: stopped ? t('session.stoppedByUser') : extra.error,
             stopped: stopped || undefined,
+            ...(extra.signIn && !stopped ? { signIn: true } : {}),
         };
         this.active = null;
         this.ended = turn;
+        // messages folded into a turn that failed (an expired sign-in, an error of the CLI) were never answered: they
+        // go back to the front of the queue instead of getting lost (2026-12-17, five of them vanished so); after a
+        // stop they go, as the queue does
+        const unanswered = extra.error && !stopped ? this.folded : [];
         this.folded = [];
+        if (unanswered.length) {
+            console.log(`${this.key}: ${unanswered.length} message(s) folded into a failed turn go back to the queue`);
+            this.pending.unshift(...unanswered);
+        }
         if (this.auth === 'apikey') keyTurnCost(result.costUsd);
         if (extra.error && !stopped) this.setState('error', extra.error);
         else this.setState('idle');
@@ -1251,7 +1420,13 @@ ${t('persona.thrifty')}` : t('prompt.thriftyOff');
                 } else if (m.subtype === 'task_progress') {
                     this.taskProgress(m.task_id, m.tool_use_id, m.summary?.trim());
                 } else if (m.subtype === 'compact_boundary') {
-                    this.afterCompact(m.compact_metadata.post_tokens);
+                    // a compaction records the prompt anew, with what this process was started with
+                    if (this.launched && this.claudeSessionId) {
+                        saveRecord(this.key, recordOf(this.launched));
+                        if (this.launched.title !== undefined) this.toldTitle = this.launched.title;
+                        this.toldThrifty = this.launched.thrifty;
+                    }
+                    this.afterCompact(m.compact_metadata.post_tokens, m.compact_metadata.pre_tokens, m.compact_metadata.trigger === 'auto');
                 } else if (m.subtype === 'init' && !this.initReceived) {
                     this.initReceived = true;
                     this.effortModel = m.model;
@@ -1273,7 +1448,7 @@ ${t('persona.thrifty')}` : t('prompt.thriftyOff');
                         this.hooks.error(this, turn, wrong);
                         this.discardQueue();
                         this.close();
-                        this.finishTurn({ error: this.auth === 'subscription' ? t('session.noSubscriptionLogin') : t('session.apiKeyInactive') });
+                        this.finishTurn({ error: this.auth === 'subscription' ? t('session.noSubscriptionLogin') : t('session.apiKeyInactive'), signIn: this.auth === 'subscription' });
                     }
                 } else if (m.subtype === 'api_retry') {
                     const rejected = this.auth === 'langdock' ? keyRejected('apikey', m.error_status, m.error) && t('langdock.keyRefused') : keyRejected(this.auth, m.error_status, m.error);
@@ -1287,7 +1462,7 @@ ${t('persona.thrifty')}` : t('prompt.thriftyOff');
                 break;
 
             case 'rate_limit_event':
-                this.hooks.usage(m.rate_limit_info as RateLimitInfo);
+                this.hooks.usage({ ...(m.rate_limit_info as RateLimitInfo), ...(this.signIn !== OWN_LOGIN ? { signIn: this.signIn } : {}), ...(this.active ? { chatId: this.active.chatId } : {}) });
                 break;
 
             case 'stream_event':
@@ -1358,13 +1533,13 @@ ${t('persona.thrifty')}` : t('prompt.thriftyOff');
                 }
                 const resultText = m.subtype === 'success' ? m.result : '';
                 const error = m.is_error ? (resultText || m.subtype) : undefined;
-                if (error && this.retryOnKey()) break;
+                if (error && (this.retryOnKey() || this.retryOnSignIn())) break;
                 if (this.signInFailed) {
                     // the process ran without a valid sign-in: after the next one it must start anew, else it keeps
                     // working without the claude.ai account's connectors (#95)
                     this.reloadNeeded = true;
                     this.answerText = '';
-                    this.finishTurn({ error: this.auth === 'langdock' ? t('langdock.keyRefused') : t(this.auth === 'apikey' ? 'session.keySignInFailed' : 'session.signInExpired', { machine: config.machine.toUpperCase() }), costUsd: turnCost(m.session_id, m.total_cost_usd, this.resumed) });
+                    this.finishTurn({ error: this.auth === 'langdock' ? t('langdock.keyRefused') : t(this.auth === 'apikey' ? 'session.keySignInFailed' : 'session.signInExpired', { machine: config.machine.toUpperCase() }), costUsd: turnCost(m.session_id, m.total_cost_usd, this.resumed), signIn: this.auth === 'subscription' });
                     break;
                 }
                 if (error && this.retryWithoutSession(m.subtype === 'success' ? error : [m.subtype, ...(m.errors ?? [])].join(': '))) break;
@@ -1441,14 +1616,21 @@ ${t('persona.thrifty')}` : t('prompt.thriftyOff');
      * After a compaction (/compact or automatic) the context shrinks at once, not only with the next answer: the size
      * the boundary names, else the one the process reports now.
      */
-    private afterCompact(postTokens: number | undefined): void {
+    private afterCompact(postTokens: number | undefined, preTokens?: number, auto = false): void {
+        const report = (after: number) => {
+            if (preTokens && preTokens > 0) this.hooks.compacted?.(this, preTokens, after, auto);
+        };
         if (postTokens && postTokens > 0) {
             this.setContext(postTokens);
+            report(postTokens);
             return;
         }
         const q = this.runtime === 'claude' ? this.running : null;
         q?.getContextUsage({ detail: 'summary' }).then((u) => {
-            if (this.running === q && u.totalTokens > 0) this.setContext(u.totalTokens, u.maxTokens || undefined);
+            if (this.running === q && u.totalTokens > 0) {
+                this.setContext(u.totalTokens, u.maxTokens || undefined);
+                report(u.totalTokens);
+            }
         }, () => { /* the next answer brings the size */ });
     }
 
@@ -1463,7 +1645,7 @@ ${t('persona.thrifty')}` : t('prompt.thriftyOff');
     private setContext(tokens: number, max = tokens ? this.contextMax : 0): void {
         if (this.baseOpen && tokens > 0) {
             this.baseOpen = false;
-            this.hooks.baseLoad?.(this, tokens, this.model ?? 'default');
+            this.hooks.baseLoad?.(this, tokens, this.model ?? 'default', max || undefined);
         }
         if (tokens && tokens === this.context && max === this.contextMax) return;
         this.context = tokens;
@@ -1486,6 +1668,17 @@ ${t('persona.thrifty')}` : t('prompt.thriftyOff');
     }
 }
 
+
+/** The note in front of a message that tells a Claude bot what changed in its prompt since the conversation's record. */
+export function promptChangeText(change: PromptChange): string {
+    const parts: string[] = [];
+    if (change.title !== undefined) parts.push(t('prompt.renamed', { title: change.title }));
+    if (change.thrifty !== undefined) parts.push(change.thrifty ? `${t('prompt.thriftyOn')}\n\n${t('persona.thrifty')}` : t('prompt.thriftyOff'));
+    if (change.blocks.length) parts.push([t('prompt.instructionsChanged'), ...change.blocks].join('\n\n'));
+    else if (change.gone) parts.push(t('prompt.instructionsRemoved'));
+    if (change.facts.length) parts.push([t('prompt.knowledgeAdded'), ...change.facts].join('\n'));
+    return parts.join('\n\n');
+}
 
 /**
  * What a Claude process signs in with, said in the prompt: asked about a sign-out, a bot named the cause wrongly by
@@ -1547,6 +1740,8 @@ export function persona(bot: Bot, knowledge: string, engine: Engine = 'claude', 
     if (bot.userChrome) lines.push('', t('persona.userChrome'));
     // branches by the user's buttons (git.ts branchAction); the bot only commits on the branch that is checked out
     if (bot.branches) lines.push('', t('persona.branches'));
+    // fenced into its folder (folder-only.ts): said up front, so it does not try one path after another
+    if (bot.ownFolderOnly) lines.push('', t('persona.ownFolderOnly'));
     if (bot.cloudAgent) {
         // the skills the prompt names are put back where they are missing (a moved folder, another machine; 2026-12-10)
         if (bot.folder && fs.existsSync(bot.folder)) ensureHostingSkills(bot.folder);
@@ -1566,6 +1761,25 @@ export function persona(bot: Bot, knowledge: string, engine: Engine = 'claude', 
 
 function displayName(name: string): string {
     return name.startsWith('mcp__') ? name.split('__').slice(1).join(' › ') : name;
+}
+
+/** Characters of text (without blanks) a bot writes before a question for it to count as explained. */
+const ASK_TEXT_MIN = 20;
+
+/**
+ * Whether a question may go out (Session.askNeedsText): `text` is the turn's answer so far, `mark` its length at the
+ * last question let through, `refused` whether one was sent back since. Gives the new mark and flag, and the message
+ * for the bot when the question goes back.
+ */
+export function askGate(text: string, mark: number, refused: boolean): { message: string | null; mark: number; refused: boolean } {
+    const from = text.length < mark ? 0 : mark;
+    const said = text.slice(from).replace(/\s+/g, '').length >= ASK_TEXT_MIN;
+    if (said || refused) return { message: null, mark: text.length, refused: false };
+    return {
+        message: 'Not shown to the user: you wrote no text before this question, and the card alone does not explain it. First write in the chat, in a few sentences, what you found and what the question is about; show there what it refers to (a draft, a post or a plan the question mentions: its text, not only a file path). Then ask the same question again.',
+        mark: from,
+        refused: true,
+    };
 }
 
 function shorten(s: string, max = 90): string {

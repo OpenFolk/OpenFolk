@@ -132,7 +132,7 @@ export default async function ({ start, check }) {
     await h.wait(100);
     check('choosing it saves the folder', sent('bot_save').at(-1)?.bot.category === 'intern', sent('bot_save').at(-1));
     await openMenu('#chat-list li[data-chat="g:team"]');
-    await p.locator('#row-menu button', { hasText: 'Edit team chat' }).click();
+    await p.locator('#row-menu button', { hasText: 'Edit group' }).click();
     await h.wait(200);
     check('group editor: no folder chosen', (await p.inputValue('#group-category')) === '');
     await p.selectOption('#group-category', 'kunden');

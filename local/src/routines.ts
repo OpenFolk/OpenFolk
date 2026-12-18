@@ -64,8 +64,6 @@ export function saveRoutine(input: RoutineInput): Routine {
     else if (!hook && !trigger) throw new Error(t('routines.scheduleOrHook'));
     const model = input.model === undefined ? existing?.model : routineModel(input.botId, input.model);
     const check = input.check === undefined ? existing?.check : input.check.trim() || undefined;
-    // missing: unchanged, and for a new routine an empty session of its own (decided by the user, 2026-12-10)
-    const fresh = input.fresh ?? (existing ? existing.fresh : true);
     const notifySkipped = input.notifySkipped ?? existing?.notifySkipped;
     const routine: Routine = {
         id: existing?.id ?? randomUUID().slice(0, 8),
@@ -80,7 +78,6 @@ export function saveRoutine(input: RoutineInput): Routine {
         model,
         ...(check ? { check } : {}),
         ...(notifySkipped ? { notifySkipped: true } : {}),
-        ...(fresh ? { fresh: true } : {}),
         modelHintOff: existing?.modelHintOff,
         // a save from the app or the bot does not approve what came from the file: only routine_approve does
         ...(existing?.pending ? { pending: existing.pending } : {}),

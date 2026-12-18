@@ -25,8 +25,8 @@ import { MAIN } from './accounts.ts';
 import { cleanPush } from './push-service.ts';
 import type { MachinesSeen } from './machines-seen.ts';
 import {
-    reaches, type AgentInbound, type AgentOutbound, type ClientFrame, type ClientMessage, type E2eFrame, type NativePushChannel, type NativePushMessage,
-    type NativePushSubscription, type PairBox, type Person, type RelayRequest, type ServerFrame, type WakeEntry,
+    reaches, type AgentInbound, type AgentOutbound, type ClientFrame, type ClientMessage, type E2eFrame, type MachineClash, type NativePushChannel,
+    type NativePushMessage, type NativePushSubscription, type PairBox, type Person, type RelayRequest, type ServerFrame, type WakeEntry,
 } from '../../shared/protocol.ts';
 
 type HookFrame = Extract<AgentInbound, { type: 'hook' }>;
@@ -64,7 +64,15 @@ interface Agent {
     ip: string;
     /** Joined by a setup link: serves this account only. */
     bound?: string;
+    /** Its own computer name (X-Host); missing with backends before it and in containers. */
+    host?: string;
 }
+
+/**
+ * How long the app names a computer turned away under the name of a connected machine. Such a backend knocks again
+ * every 30 minutes at the latest, so the notice stays while it goes on, and goes an hour after it stopped.
+ */
+const CLASH_KEEP_MS = 60 * 60_000;
 
 /** Bytes waiting for a client before the relay gives up on it: a few file downloads (20 MB each, base64). */
 const MAX_BUFFERED = 96 * 1024 * 1024;
@@ -101,6 +109,8 @@ export class Bridge {
     /** Machines bound to an account, also those not connected: name -> account. */
     boundMachines: () => Map<string, string> = () => new Map();
     private lastWarning = new Map<string, number>();
+    /** Computers turned away under the name of a connected machine, by their own name (connectAgent). */
+    private clashes = new Map<string, MachineClash>();
     private relayRequest: RelayRequestHandler;
     private seen?: MachinesSeen;
     constructor(relayRequest: RelayRequestHandler, seen?: MachinesSeen) {
@@ -320,7 +330,9 @@ export class Bridge {
     private agentsFrame(account: string): ServerFrame {
         const online = this.online().filter((m) => this.visibleTo(m, account));
         const gone = Object.fromEntries(Object.entries(this.seen?.gone(this.online()) ?? {}).filter(([m]) => this.visibleTo(m, account)));
-        return { type: 'agents', online, gone };
+        const since = Date.now() - CLASH_KEEP_MS;
+        const clashes = [...this.clashes.values()].filter((c) => Date.parse(c.at) > since && this.visibleTo(c.machine, account));
+        return { type: 'agents', online, gone, ...(clashes.length ? { clashes } : {}) };
     }
 
     /** Does the connection answer a ping within a short time? */
@@ -340,15 +352,22 @@ export class Bridge {
      * intercept its messages. A dead connection (network loss) is replaced. A second sign-in from the address the
      * machine is already connected from is a restart overlapping its predecessor (a container being redeployed, the
      * backend started twice): rejected the same way, but only logged, as it would warn about itself.
+     * With the computer names of both (`host`, X-Host) the relay tells another computer from a restart, also behind one
+     * router: such a computer took the name with a copied .env (MACHINE_NAME), and the app names it with the way out.
      */
-    async connectAgent(ws: WebSocket, ip: string, machine: string, accounts = false, bound?: string): Promise<void> {
+    async connectAgent(ws: WebSocket, ip: string, machine: string, accounts = false, bound?: string, host?: string): Promise<void> {
         const old = this.agents.get(machine);
         if (old) {
             if (await this.isAlive(old.ws)) {
-                const same = old.ip === ip;
-                this.log(`Agent ${machine}: second sign-in from ${ip} rejected, the connected machine answers${same ? ' (same address: a restart, no warning)' : ''}`);
+                const other = Boolean(host && host !== (old.host ?? machine));
+                const same = old.ip === ip && !other;
+                this.log(`Agent ${machine}: second sign-in from ${ip}${host ? ` (computer ${host})` : ''} rejected, the connected machine answers${same ? ' (same address: a restart, no warning)' : ''}`);
                 ws.close(4009, 'Machine name is already connected');
-                if (!same) this.warn('duplicate_agent', { machine, ip }, machine, `duplicate:${machine}`);
+                if (other && host) {
+                    this.clashes.set(host, { machine, host, at: new Date().toISOString() });
+                    for (const c of this.clients.values()) this.toClient(c.ws, this.agentsFrame(c.account));
+                }
+                if (!same) this.warn('duplicate_agent', { machine, ip, ...(other && host ? { host } : {}) }, machine, `duplicate:${machine}`);
                 return;
             }
             this.log(`Agent ${machine}: old connection no longer answers, replacing it`);
@@ -362,8 +381,10 @@ export class Bridge {
             ws.close(4010, 'Update OpenFolk on this machine');
             return;
         }
-        const agent: Agent = { ws, name: machine, accounts, ip, ...(bound ? { bound } : {}) };
+        const agent: Agent = { ws, name: machine, accounts, ip, ...(bound ? { bound } : {}), ...(host ? { host } : {}) };
         this.agents.set(machine, agent);
+        // in under a name of its own now (or the other machine went): nothing to name any more
+        if (host) this.clashes.delete(host);
         this.seen?.record([machine]);
         this.log(`Agent ${machine} connected from ${ip}${accounts ? '' : ' (without accounts, serves main only)'}${bound ? ` (bound to account ${bound})` : ''} (${this.online().join(', ')})`);
         const list = this.accountList();

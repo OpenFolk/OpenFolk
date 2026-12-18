@@ -246,6 +246,18 @@ const far = history('kunde', 'p:main').find((e) => e.id === theirId)?.like;
 check('arriving there it is stored, a time from the future cut to now', far?.on === true && far.at < '2999', far);
 inAccount('kunde', () => managers.kunde.personInbound('main', { kind: 'person_like', entryId: reply.id!, on: true, at: new Date().toISOString() }));
 check('… but not on a message the other person wrote themselves', !history('kunde', 'p:main').find((e) => e.id === reply.id)?.like);
+// Read receipt: Marco opens the chat, the customer's ticks turn read, only on what the customer wrote
+const readAt = new Date(Date.now() + 1000).toISOString();
+handle('main', { type: 'seen', state: { 'p:kunde': { updatedAt: readAt, until: readAt } } });
+const readOut = routed.at(-1);
+check('opening a person chat sends a read receipt through the relay', readOut?.to === 'kunde' && readOut.data.kind === 'person_read' && readOut.data.until === readAt, readOut);
+const routedBefore = routed.length;
+handle('main', { type: 'seen', state: { 'p:kunde': { updatedAt: new Date(Date.now() + 2000).toISOString(), unread: true } } });
+check('marking it unread sends none', routed.length === routedBefore);
+inAccount('kunde', () => managers.kunde.personInbound('main', { kind: 'person_read', until: readAt }));
+const kundeHalf = history('kunde', 'p:main');
+check('arriving there: the customer\'s own messages read, the other person\'s untouched', kundeHalf.filter((e) => e.from === 'me').every((e) => !!e.readAt)
+    && kundeHalf.some((e) => e.from === 'me') && !kundeHalf.find((e) => e.id === reply.id)?.readAt, kundeHalf.map((e) => [e.from, e.readAt]));
 const count = history('main', 'p:anna').length;
 inAccount('main', () => managers.main.personInbound('anna', { kind: 'person_message', entry: { id: 'x1', role: 'user', text: 'Hi', ts: new Date().toISOString(), from: 'me' }, message: 'message' }));
 check('from an account this one does not reach: dropped', history('main', 'p:anna').length === count);

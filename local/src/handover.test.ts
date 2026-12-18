@@ -10,7 +10,7 @@ process.env.USERPROFILE = home;
 process.env.HOME = home;
 process.env.DATA_DIR = path.join(home, 'data');
 process.env.ROUTINES_FILE ??= 'off';
-const { desktopAppAlive, handoverCommand, handoverIdeName, handoverTargets, handoverJobs, handOverByJob, ideFromEnv, runHandover, signInCommand } = await import('./handover.ts');
+const { desktopAppAlive, handoverCommand, handoverIdeName, handoverTargets, handoverJobs, handOverByJob, ideFromEnv, revealCommand, runHandover, signInCommand } = await import('./handover.ts');
 const { saveMachineSettings } = await import('./machine-settings.ts');
 
 let failures = 0;
@@ -22,6 +22,13 @@ const fails = (fn: () => unknown) => { try { fn(); return ''; } catch (e) { retu
 
 const ID = '11111111-1111-4111-8111-111111111111';
 const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-handover-folder-'));
+
+// ---- Show a file in the file manager (Explorer, Finder, the folder on Linux)
+check('reveal on Windows: Explorer with the file selected', revealCommand('C:\\a b\\x.md', 'win32') === 'start "" explorer.exe /select,"C:\\a b\\x.md"');
+check('reveal on Windows: a path cmd.exe would expand is refused', revealCommand('C:\\%PATH%\\x.md', 'win32') === null);
+check('reveal on macOS: Finder, the quote of the name kept', revealCommand("/u/it's.md", 'darwin') === "open -R '/u/it'\\''s.md'");
+check('reveal on Linux: the folder', revealCommand('/home/a/x.md', 'linux') === "xdg-open '/home/a'");
+check('reveal: a line break is refused', revealCommand('/a\nb', 'darwin') === null);
 
 // ---- Templates
 check('targets: both by default', handoverTargets().join() === 'ide,terminal', handoverTargets());
@@ -59,6 +66,12 @@ delete process.env.OPENFOLK_CONTAINER;
 const signIn = signInCommand() ?? '';
 // Linux names no folder: openSignInTerminal runs the command in the home folder
 check('sign-in terminal: Claude Code in the home folder, nothing to resume', (signIn.includes(home) || process.platform === 'linux') &&/claude/i.test(signIn) && !signIn.includes('--resume'), signIn);
+check('sign-in terminal: starts the subscription sign-in at once, no /login to type', signIn.includes('auth login --claudeai'), signIn);
+// OpenFolk's own Claude Code: found here; on a system npm brought no package for, missing ('missing', not 'sign_in')
+const { bundledClaude, claudeRepairCommand } = await import('./handover.ts');
+check('bundled Claude Code: found where npm installed it', /claude(\.exe)?$/.test(bundledClaude() ?? ''), bundledClaude());
+check('… missing where no package came along', bundledClaude('aix', 'ppc64') === null);
+check('… in a working copy npm with the optional packages brings it', claudeRepairCommand() === 'npm install --include=optional');
 process.env.HANDOVER_TERMINAL = 'my-term -- claude -r {session}';
 check('sign-in terminal: an own handover template does not change it', signInCommand() === signIn);
 delete process.env.HANDOVER_TERMINAL;

@@ -44,7 +44,7 @@ export default async function ({ start, check }) {
     await p.click(ring);
     await h.wait(100);
     const chips = await p.locator(`${menu} .context-actions button`).allTextContents();
-    check('"Compact", "Details", "New session with handover" and "Clear context" as chips', chips.join('|') === 'Compact|Details|New session with handover|Clear context', chips);
+    check('one word each, "Details" last: "Compact", "Handover", "Clear", "Details"', chips.join('|') === 'Compact|Handover|Clear|Details', chips);
     await p.click(`${menu} [data-action=compact]`);
     await h.wait(100);
     check('"Compact" sends /compact and closes the menu', h.sent.some((f) => f.type === 'send' && f.chatId === 'pdf' && f.text === '/compact')
@@ -58,6 +58,7 @@ export default async function ({ start, check }) {
     // "Clear context": the figure goes at once, before the machine's frame
     await p.click(ring);
     await h.wait(100);
+    check('"Clear" says what it costs', ((await p.getAttribute(`${menu} [data-action=restart]`, 'title')) || '').includes('base load again'));
     await p.click(`${menu} [data-action=restart]`);
     await h.wait(200);
     check('after "Clear context" a new session and no ring, at once', h.sent.some((f) => f.type === 'restart' && f.chatId === 'pdf') && (await sub()) === '', await sub());

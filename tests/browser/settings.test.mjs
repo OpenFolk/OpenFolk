@@ -6,11 +6,23 @@ export default async function ({ start, check }) {
     const h = await start({ online: ['desk', 'workstation'] });
     const p = h.page;
     await h.push({ type: 'machine_status', configured: true, hosts: { desk: { active: true }, workstation: { active: true }, laptop: { active: false } } });
+    const caps = { type: 'machine_capabilities', shutdown: true, shutdownSeconds: 60, cancelShutdown: true, autologon: true };
+    await h.push({ ...caps, machine: 'desk' });
     await p.click('[data-tab=settings]');
     await h.wait(100);
     check('dialog open', await p.isVisible('#settings'));
-    const queries = h.sent.filter((f) => f.type === 'machine_autologon' && f.on === undefined).map((f) => f.machine).sort();
-    check('state queried from every machine that is awake when opening', queries.join() === 'desk,workstation', queries);
+    const queries = () => h.sent.filter((f) => f.type === 'machine_autologon' && f.on === undefined).map((f) => f.machine).sort();
+    check('state queried only from machines that reported autologin (#112)', queries().join() === 'desk', queries());
+    // WORKSTATION reports what it can after Setup opened (right after a reload): asked then
+    await h.push({ ...caps, machine: 'workstation' });
+    await h.wait(100);
+    check('… a machine reporting later is asked then', queries().join() === 'desk,workstation', queries());
+    // A failed query is no failed switch: no message (#112)
+    let early = null;
+    await onDialog(p, (d) => { early = d.message(); return d.dismiss(); });
+    await h.push({ type: 'machine_autologon_status', machine: 'workstation', ok: false, message: 'not possible here (AUTOLOGON_METHOD)' });
+    await h.wait(200);
+    check('a failed query shows no message (#112)', early === null, early);
 
     const machines = () => p.evaluate(() => Object.fromEntries([...document.querySelectorAll('#settings-machines li')].map((li) => {
         const box = li.querySelector('input');
@@ -58,6 +70,15 @@ export default async function ({ start, check }) {
     r = await machines();
     check('after the answer: on', r.workstation.on && !r.workstation.locked, r.workstation);
 
+    // a switch the user started that fails still gets its message
+    dialog = null;
+    await tap('workstation');
+    await h.wait(100);
+    dialog = null;
+    await h.push({ type: 'machine_autologon_status', machine: 'workstation', ok: false, message: 'no password' });
+    await h.wait(200);
+    check('a failed switch shows its message', dialog !== null && dialog.includes('WORKSTATION') && dialog.includes('no password'), dialog);
+
     // a machine without AUTOLOGON_METHOD: not queried, locked with a hint
     await h.push({ type: 'machine_capabilities', machine: 'desk', shutdown: true, shutdownSeconds: 60, cancelShutdown: true, autologon: false });
     await h.wait(100);
@@ -85,7 +106,7 @@ export default async function ({ start, check }) {
     check('approvals for new bots: saved with the shared settings', h.sent.some((f) => f.type === 'settings_save' && f.settings.botApproval === 'write'));
     // explain mode: off until the backend reports it on, a tick goes to every machine that is awake
     check('explain mode: off until switched on, next to the approvals', !(await p.isChecked('#settings-explain'))
-        && await p.evaluate(() => document.getElementById('settings-explain').closest('label').previousElementSibling.querySelector('select')?.id === 'settings-bot-approval'));
+        && await p.evaluate(() => document.getElementById('settings-explain').closest('.field-row').previousElementSibling.querySelector('select')?.id === 'settings-bot-approval'));
     await p.click('#settings-explain');
     await h.wait(100);
     const explainSaves = h.sent.filter((f) => f.type === 'settings_save' && f.settings.explain === true).map((f) => f.machine).sort();
@@ -231,22 +252,15 @@ export default async function ({ start, check }) {
     await h.wait(100);
     const after = await p.evaluate(() => ({
         voice: document.querySelector('#settings-machine-form .settings-voice-setup').textContent,
-        token: [...document.querySelectorAll('#settings-machine-form .settings-key')].map((b) => b.querySelector('.settings-hint').textContent),
+        git: document.querySelector('#settings-machine-form .settings-git + .hint')?.textContent || '',
     }));
     check('without Python: says what is missing, offers to try again', after.voice.includes('Python 3.9') && after.voice.includes('Try again'), after);
-    check('git token stored; with the subscription no field for an Anthropic key', after.token.join() === 'stored', after);
-    // The git host typed as an address: the field and the frame carry the host only (older backends refuse the rest)
-    const hostTyped = await p.evaluate(() => {
-        const label = [...document.querySelectorAll('#settings-machine-form label')].find((l) => l.querySelector('span')?.textContent === 'Git host');
-        const input = label?.querySelector('input');
-        if (!input) return null;
-        input.value = 'https://Git.Example.com/team/repo.git';
-        input.dispatchEvent(new Event('change'));
-        return input.value;
-    });
+    // since 2026-12-17 the git sign-in belongs in the vault: a machine that still has one says so and can drop it
+    check('git sign-in still on the machine: named, no fields for it', after.git.includes('git.example.test') && !(await p.locator('#settings-machine-form .settings-key').count()), after);
+    await p.locator('#settings-machine-form button', { hasText: 'Remove from this machine' }).click();
     await h.wait(50);
-    const hostSaved = h.sent.findLast((f) => f.type === 'machine_settings_save' && f.settings && 'gitPushHost' in f.settings);
-    check('git host typed as an address: cut down to the host in the field and in the frame', hostTyped === 'git.example.com' && hostSaved?.settings.gitPushHost === 'git.example.com', [hostTyped, hostSaved]);
+    const dropped = h.sent.findLast((f) => f.type === 'machine_settings_save');
+    check('… "Remove" clears host, user and token on that machine', dropped?.machine === 'desk' && dropped.settings.gitPushHost === '' && dropped.settings.gitPushUser === '' && dropped.gitPushToken === '', dropped);
 
     // The folder for bots: none from an older backend; empty shows the first allowed folder, a change goes to that machine
     const botFolder = () => p.evaluate(() => {

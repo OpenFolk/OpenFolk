@@ -124,6 +124,31 @@ export function markRead(chatId: string, id: string, ts: string): boolean {
     });
 }
 
+/**
+ * Marks all unread entries `pick` chooses that were written up to `until` as read at `ts` (one rewrite of the file);
+ * returns the entries changed.
+ */
+export function markReadUntil(chatId: string, until: string, ts: string, pick: (e: HistoryEntry) => boolean): HistoryEntry[] {
+    const all = readAll(chatId);
+    const changed = all.filter((e) => !e.readAt && !e.deletedAt && e.ts <= until && pick(e));
+    if (!changed.length) return [];
+    for (const e of changed) e.readAt = ts;
+    const p = file(chatId);
+    const tmp = p + '.tmp';
+    fs.writeFileSync(tmp, all.map((x) => JSON.stringify(x)).join('\n') + '\n', { mode: PRIVATE });
+    fs.renameSync(tmp, p);
+    return changed;
+}
+
+/** The text of a voice message, turned into text after it was stored; only while it has none. Returns the entry. */
+export function setTranscript(chatId: string, id: string, text: string): HistoryEntry | undefined {
+    return changeEntry(chatId, id, (e) => {
+        if (!e.voice || e.text || !text) return false;
+        e.text = text;
+        return true;
+    });
+}
+
 /** Sets or takes back the like on an entry; an older `at` than the stored one changes nothing. Returns the entry if it changed. */
 export function markLiked(chatId: string, id: string, on: boolean, at: string): HistoryEntry | undefined {
     return changeEntry(chatId, id, (e) => {
@@ -208,6 +233,11 @@ export function mergeHistory(chatId: string, others: HistoryEntry[]): number {
         for (const k of MARKS) {
             if (e[k] || typeof o[k] !== 'string' || !o[k]) continue;
             e[k] = o[k];
+            changed++;
+        }
+        // a voice message transcribed later (person chats) on another machine of the account
+        if (e.voice && !e.text && typeof o.text === 'string' && o.text) {
+            e.text = o.text;
             changed++;
         }
     }

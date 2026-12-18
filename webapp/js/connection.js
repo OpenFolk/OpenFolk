@@ -9,8 +9,10 @@ import { cachedLast, saveListCache } from './list-cache.js';
 import { BRIEFLY_GONE_MS, closeChat, splitChat, conversationCreated, keepNewChats, loadingBar, openChat, renderChatHeader, renderHeaders, updateSendAllowed } from './chat.js';
 import { BACKEND_GONE_MS, refreshMachinesPage, renderMachines, scheduleWakePoll } from './machines.js';
 import { renderExtension, vaultLoginDone } from './extension.js';
-import { historyUnchanged, markSeen, receiveCommands, noteIncoming, receiveRewindResult, receiveSeen, renderEntry, renderHistory, renderPinned, reportFailed, reportSent, scroll, setLike, setRead } from './chat-features.js';
+import { renderPersonSide } from './person-side.js';
+import { historyUnchanged, markSeen, receiveCommands, noteIncoming, receiveRewindResult, receiveSeen, renderEntry, renderHistory, renderPinned, reportFailed, reportSent, scroll, setLike, setRead, setTranscript } from './chat-features.js';
 import { receiveContextDetail } from './context-detail.js';
+import { takeSignIns } from './claude-signins.js';
 import { approvalsToBottom, attachmentBar, composerButtons, dropStaleLive, expireApprovalCard, finishLiveText, getLive, isQueued, dropPauseHint, offerPauseHint, liveWrap, receiveToolOutput, renderApprovals, renderJobs, renderLiveText, renderQueue, setDeleted, setDiscarded, setMoved, setSuggestion, showEvent, toolRow } from './queue.js';
 import { dictationDone, dictationRefused, imageRequested, playback, removeVoicePending, startPlayback } from './voice.js';
 import { mediaArrived } from './media.js';
@@ -20,11 +22,11 @@ import { answerFolderAsk, closeDialog, contextShare, gitError, listContextLevel,
 import { previewCame, receiveChatsSessions } from './chats.js';
 import { importError, knowledgeError, receiveImported, receiveKnowledge } from './knowledge.js';
 import { receiveVscodeHistory, receiveVscodeSessions, vs, vscodeError, vscodeReconnected, vscodeShown } from './vscode.js';
-import { receivePrompt } from './editors.js';
 import {
     continueMove, fillInfo, folderRequestUnknown, moveRequestFailed, openInfo, pickerFailed, receiveCloned, receiveFolderChecked, receiveFolderCreated, receiveFolderListed, receiveFolderProposed, receiveFolderReposListed, receiveMoved, refreshInfo, rulesError,
-    receiveSuggestion, refreshRoutineEditor, renderRoutines, suggestButton,
+    receiveSuggestion, refreshRoutineEditor, renderRoutines, suggestButton, browserToolsMissing,
 } from './editors.js';
+import { groupAvatarPending, receiveGroupAvatar } from './group-members.js';
 import { checkPush, renderPushSettings } from './push.js';
 import { focusMethod, renderMethods, takeDesktopPassword } from './login-method.js';
 import { presenceToNewMachines, presenceUnknown } from './activity.js';
@@ -34,6 +36,7 @@ import {
 } from './settings.js';
 import { accountError, dropCurrentAccount, newAccountFailed, receiveAccountCreated, receiveInvite, rememberAccount, renderAccountList, renderAccounts, renderChooser } from './accounts.js';
 import { receiveSetupLink, receiveSetups, setRelayMachines } from './setups.js';
+import { receivePasswordManagers } from './password-managers.js';
 import { receiveVault, receiveVaultFolder, renderVault, vaultError, vaultFolderError } from './vault.js';
 import { receiveUsage, weekReport } from './usage.js';
 import { receiveNotifications, receiveTaskDetail, receiveTaskWork, receiveTasks, receiveTasksArchive, receiveTodos, renderTodos } from './todos.js';
@@ -50,7 +53,7 @@ import { talkAnswerSdp, talkRefused } from './talk-realtime.js';
 import { missionError, missionSaved, receiveMissionDetail, receiveMissions, receiveProposal, refreshMissionsPage } from './missions.js';
 import { receiveJobStats, refreshJobLines } from './team-map.js';
 import { refused, resendWaiting, stored } from './outbox.js';
-import { filesAfterTurn, filesBotsChanged, filesError, receiveFileContent, receiveFilesFound, receiveFilesListed, receiveFileWritten } from './files.js';
+import { filesAfterTurn, filesBotsChanged, fileForShare, filesError, receiveFileContent, receiveFilesFound, receiveFilesListed, receiveFileWritten } from './files.js';
 import { terminalDone, terminalError, terminalOutput } from './terminal.js';
 import { browserChooser, browserClosed, browserCopied, browserCursor, browserDownload, browserFields, browserFocus, browserError, browserFrame, browserShowFailed, browserShown, browserState } from './browser-view.js';
 
@@ -394,6 +397,9 @@ function receive(f) {
         case 'vault_folder':
             receiveVaultFolder(f);
             break;
+        case 'password_managers':
+            receivePasswordManagers(f);
+            break;
         case 'setup_link':
             receiveSetupLink(f);
             break;
@@ -428,6 +434,7 @@ function receive(f) {
         case 'agents': {
             const before = state.online;
             state.online = f.online;
+            state.clashes = Array.isArray(f.clashes) ? f.clashes : [];
             resendWaiting();
             state.onlineKnown = true;
             presenceToNewMachines();
@@ -505,6 +512,8 @@ function receive(f) {
         case 'machine_capabilities': {
             const r = f.machine || '?';
             state.capabilities[r] = { shutdown: f.shutdown, shutdownSeconds: f.shutdownSeconds, cancelShutdown: f.cancelShutdown, autologon: f.autologon, restart: f.restart, userChrome: f.userChrome };
+            // Setup opened before the machine reported what it can (right after a reload): ask now, only if it can (#112)
+            if (f.autologon && !el.settings.hidden && !state.autologon[r]) send({ type: 'machine_autologon' }, r);
             renderMachines();
             // the browser extension's hint about the switch for the user's Chrome (extension.js)
             renderExtension();
@@ -512,6 +521,9 @@ function receive(f) {
         }
         case 'vault_login':
             vaultLoginDone(f.id, f.result);
+            break;
+        case 'claude_signins':
+            takeSignIns(f.machine || '?', f.state);
             break;
         case 'machine_settings': {
             const r = f.machine || '?';
@@ -525,15 +537,17 @@ function receive(f) {
             refreshMachinesPage();
             // The microphone follows the machine's voice setup (#75)
             for (const x of panes) composerButtons(x);
+            // the bot's form warns while its machine has no browser automation (#115)
+            browserToolsMissing();
             // The first steps offer the choice of engines only to whoever receives the machine settings
             if (!state.bots.length) renderChatList();
             break;
         }
         case 'machine_autologon_status': {
             const r = f.machine || '?';
-            if (!f.ok) void alertDialog(t('machine.autologonFailed', { machine: upper(r), error: f.message || t('error.unknown') }));
-            else state.autologon[r] = { on: f.on, password: f.password };
-            autologonReported(r, f.ok);
+            if (f.ok) state.autologon[r] = { on: f.on, password: f.password };
+            // Only a switch the user started gets a message; a failed query of the state is none (#112)
+            if (autologonReported(r, f.ok) && !f.ok) void alertDialog(t('machine.autologonFailed', { machine: upper(r), error: f.message || t('error.unknown') }));
             renderMachines();
             break;
         }
@@ -609,6 +623,7 @@ function receive(f) {
             for (const id of personChatIds()) if (!(id in state.last)) send({ type: 'history', chatId: id, limit: 1 });
             renderChatList();
             for (const p of panes) if (p.chatId && isPerson(p.chatId)) renderChatHeader(p);
+            renderPersonSide();
             if (state.openAfterBots && allChats().includes(state.openAfterBots)) {
                 openChat(state.openAfterBots);
                 state.openAfterBots = null;
@@ -670,6 +685,9 @@ function receive(f) {
             break;
         case 'read':
             setRead(f.chatId, f.id, f.ts);
+            break;
+        case 'transcript':
+            setTranscript(f.chatId, f.entryId, f.text);
             break;
         case 'liked':
             setLike(f.chatId, f.entryId, f.on);
@@ -990,7 +1008,7 @@ function receive(f) {
                 vaultError(message);
                 break;
             }
-            if (f.request === 'vault_folder' || f.request === 'vault_folder_save' || f.request === 'vault_folder_delete') {
+            if (f.request === 'vault_folder' || f.request === 'vault_folder_save' || f.request === 'vault_folder_delete' || f.request === 'vault_move') {
                 vaultFolderError(message);
                 break;
             }
@@ -1089,7 +1107,7 @@ function receive(f) {
                 gitError(message);
                 break;
             }
-            if (['files_list', 'file_read', 'file_write', 'file_create', 'file_rename', 'file_delete', 'file_upload'].includes(f.request)) {
+            if (['files_list', 'file_read', 'file_write', 'file_create', 'file_rename', 'file_delete', 'file_upload', 'file_reveal'].includes(f.request)) {
                 filesError(f.request, message);
                 break;
             }
@@ -1107,6 +1125,7 @@ function receive(f) {
                 break;
             }
             if (f.request === 'bot_suggest') {
+                if (groupAvatarPending()) void receiveGroupAvatar({ error: message });
                 for (const what of Object.keys(suggestButton)) if (suggestButton[what]().disabled) receiveSuggestion({ what, error: message });
                 break;
             }
@@ -1123,7 +1142,8 @@ function receive(f) {
             break;
         }
         case 'bot_suggestion':
-            receiveSuggestion(f);
+            if (f.group || groupAvatarPending()) void receiveGroupAvatar(f);
+            else receiveSuggestion(f);
             break;
         case 'folder_checked':
             receiveFolderChecked(f);
@@ -1245,9 +1265,6 @@ function receive(f) {
             receiveKnowledge(f.botId, f.info.knowledge);
             if (state.infoBot === f.botId) fillInfo(f.info);
             break;
-        case 'bot_prompt':
-            receivePrompt(f);
-            break;
         case 'knowledge_imported':
             receiveImported(f);
             break;
@@ -1264,6 +1281,7 @@ function receive(f) {
             // the last piece of a file sent in pieces: the whole text from here on
             f = fileDone(f);
             if (mediaArrived(f)) break;
+            if (fileForShare(f)) break;
             if (playback.has(f.path)) startPlayback(f);
             else if (imageRequested.delete(f.path)) imageOriginal(f);
             else saveFile(f).catch((e) => showEvent(t('file.saveFailed', { error: e.message }), true));
@@ -1458,9 +1476,11 @@ function restorePanes() {
     if (wanted && isPerson(wanted) && !allChats().includes(wanted)) state.openAfterBots = wanted;
     // a split of the last visit comes back where it has room, also when the address names one of its two chats
     const split = canDockInfo() ? rememberedChats().filter((c) => allChats().includes(c)) : [];
-    if (split.length > 1 && canSplit() && (!wanted || split.includes(wanted))) {
+    // a split shows one bot's chats only (2026-12-16): one remembered from before with two bots opens the first alone
+    if (split.length > 1 && canSplit() && (!wanted || split.includes(wanted)) && bot(split[0]) && !isGroup(split[0]) && !isPerson(split[0])
+        && bot(split[0]) === bot(split[1]) && !isGroup(split[1]) && !isPerson(split[1])) {
         openChat(split[0]);
-        splitChat(split[1], activePane());
+        splitChat(split[1], activePane(), true);
         if (wanted) openChat(wanted);
         return;
     }

@@ -67,7 +67,7 @@ per QR-Code. Alles Weitere steht unter [Loslegen](#loslegen).
 
 ## Funktionen
 
-- **Bots und Vorlagen.** „Neuer Bot, Teamchat oder Chat“ am Ende der Chatliste öffnet eine kurze Seite: Rolle, Name, Ordner und Repository, mehr nicht. Die Vorlagen
+- **Bots und Vorlagen.** „Neuer Bot, Gruppe oder Chat“ am Ende der Chatliste öffnet eine kurze Seite: Rolle, Name, Ordner und Repository, mehr nicht. Die Vorlagen
   (Chief of Staff, Entwickler, Infrastruktur, Social Media, Landingpages, Produkt-Scout, Mail) stehen als Chips unter der
   Rolle; ein Tipp übernimmt die Rolle und, unsichtbar, Arbeitsanweisungen und Freigabe-Stufe der Vorlage. Unter dem Namen
   erscheinen drei Vornamen, die mit der Rolle alliterieren („Andere“ bringt drei weitere); der Rechner zeigt sich nur,
@@ -158,19 +158,19 @@ per QR-Code. Alles Weitere steht unter [Loslegen](#loslegen).
   einige eingebaute wie `/compact` und `/context`. Claude Code führt sie aus wie im Terminal. Eine Nachricht, die mit
   `/name` beginnt, geht unverändert an den Bot, ohne Zitat oder Gruppenhinweis davor; das wirkt auch in Gruppen und
   Routinen. Codex und die anderen Engines bekommen keine Liste.
-- **Teamchats:** „Neuer Bot, Teamchat oder Chat“ → „Neuer Teamchat“: mehrere Bots in einem Chat, mit `@id` und `@all`; Bots können sich per @
+- **Gruppen:** „Neuer Bot, Gruppe oder Chat“ → „Neue Gruppe“: mehrere Bots in einem Chat, Teilnehmer nach Bereichen angekreuzt, mit Gruppenname und Gruppenbild (hochgeladen oder „Mit KI erstellen“), mit `@id` und `@all`; Bots können sich per @
   weiterreichen.
-- **Bereiche** in der Chatliste: „Neuer Bot, Teamchat oder Chat“ → „Neuer Bereich“ legt eine Überschrift an, die Bots und Teamchats in der Liste
-  sortiert (kein Ordner auf der Platte; das ist der Arbeitsordner des Bots); ein Bot oder Teamchat kommt über das Menü
+- **Bereiche** in der Chatliste: „Neuer Bot, Gruppe oder Chat“ → „Neuer Bereich“ legt eine Überschrift an, die Bots und Gruppen in der Liste
+  sortiert (kein Ordner auf der Platte; das ist der Arbeitsordner des Bots); ein Bot oder eine Gruppe kommt über das Menü
   („Bereich“) oder die Einstellungen hinein. Ein Tipp auf die Überschrift klappt den Bereich zu, langes Drücken benennt
-  ihn um, verschiebt ihn (nach oben, nach unten) oder löscht ihn. Mit der Maus zieht man einen Bot oder Teamchat auf die
+  ihn um, verschiebt ihn (nach oben, nach unten) oder löscht ihn. Mit der Maus zieht man einen Bot oder eine Gruppe auf die
   Überschrift eines Bereichs (auf „Ohne Bereich“, um ihn herauszunehmen) und einen Bereich auf einen anderen, um seinen
   Platz zu tauschen. Laufende Bots und ungelesene Antworten stehen derweil oben, egal in welchem Bereich, außer der
   Bereich hält seine Bots („Bots bleiben im Bereich“ in seinem Menü). Der Schalter in der Zeile unter der Suche
   („Bereiche“ / „Chats“) listet stattdessen jeden Chat einzeln ohne Überschriften nach der letzten Aktion: die weiteren
   Chats eines Bots als eigene Zeilen mit seinem Bild, der Bereich hinter der Rolle; „Ungelesen“ daneben zeigt in beiden
   Ordnungen nur die Chats mit Ungelesenem. Jedes Gerät merkt sich beides. Auf Wunsch sortiert ein Bot die Liste selbst mit
-  `set_folder` (Bots und Teamchats nach Id oder Name, ein neuer Bereich wird angelegt) und zeigt sie mit
+  `set_folder` (Bots und Gruppen nach Id oder Name, ein neuer Bereich wird angelegt) und zeigt sie mit
   `list_folders`; sein Chat sagt, was er verschoben hat.
 - **Bot an Bot** über die Werkzeuge `message_bot`, `list_bots` und `list_conversations`: Ein Bot gibt einem anderen
   Bot oder einem bestimmten Chat einen Auftrag (auch einem eigenen, etwa vom Brainstorming zum Coden), auch auf
@@ -213,7 +213,7 @@ per QR-Code. Alles Weitere steht unter [Loslegen](#loslegen).
   Hosting-Skills (Hetzner-Server mit Coolify, App aus einem Git-Repository, DNS-Eintrag oder `sslip.io`, Health-Check)
   in seinen Ordner, die anderen Bots geben ihm Aufträge wie „stell <Repo> online“. Der erste Durchlauf dauert 15 bis
   25 Minuten und endet mit einer Ergebnis-Karte und einem Link, der 200 antwortet.
-- **Chats mit Personen:** „Neuer Bot, Teamchat oder Chat“ → „Person“ öffnet einen Chat mit jemandem auf demselben Relay, einem Teammitglied oder
+- **Chats mit Personen:** „Neuer Bot, Gruppe oder Chat“ → „Person“ öffnet einen Chat mit jemandem auf demselben Relay, einem Teammitglied oder
   einem Kunden (siehe Konten). Texte, Dateien und Sprachnachrichten gehen hin und her, mit Benachrichtigung, Ungelesen,
   Favorit, Stumm und Suche wie bei jedem Chat. „Gefällt mir“ im ⋯-Menü einer Nachricht der anderen Person setzt ein
   Herz daran, das ihr beide seht; „Gefällt mir nicht mehr“ nimmt es zurück. Ein Bot mit „Übergabe an“ in seinen Einstellungen bekommt das
@@ -368,6 +368,81 @@ per QR-Code. Alles Weitere steht unter [Loslegen](#loslegen).
   Schlüssel hinterlegt ist; zu den anderen Rechnern reisen Schlüssel nur Ende-zu-Ende-verschlüsselt. Was Befehle
   ausführt oder eine Sicherheitsgrenze zieht (Skripte, Befehle, erlaubte Ordner), bleibt in der `.env`.
 
+## Kostenkontrolle
+
+OpenFolk verkauft keine Tokens: Jede Engine läuft mit deinem eigenen Abo oder deinem eigenen Schlüssel, auf deinem
+eigenen Rechner. Dazu kommen der Blick darauf, was die Bots verbrauchen, und ein paar Grenzen, die halten, ohne dass
+jemand zusieht.
+
+- **Zuerst dein Abo.** Der Tab „Status“ zeigt, wie viel vom 5-Stunden- und vom Wochenfenster von Claude und Codex
+  verbraucht ist und wann jedes zurückgesetzt wird; eine Benachrichtigung meldet, wenn ein Limit erreicht ist.
+- **Ein Deckel für den API-Schlüssel.** Mit Abo und Schlüssel zusammen nutzen die Bots das Abo, bis es sein Limit
+  meldet, und machen mit dem Schlüssel weiter, bis das Limit zurückgesetzt ist, höchstens bis zu einem Tages- und
+  einem Monatsbetrag, den du festlegst (etwa das monatliche API-Guthaben eines Team-Plans). Der Auftrag, den das Limit gestoppt hat, läuft noch einmal; ohne Schlüssel macht der Chat nach
+  dem Reset von selbst weiter.
+- **Ein Budget je Mission.** Eine Mission hat ein Token-Budget, geprüft vor jedem Zyklus, und getrennt davon ein
+  Budget für echtes Geld. Beide änderst nur du in der App, nie ein Bot, und der Notaus stoppt alles, bis du
+  fortsetzt.
+- **Nutzung je Bot.** Tokens und Kosten je Bot und Monat, aufgeteilt danach, was sie ausgelöst hat (Chat, Routinen,
+  Aufträge anderer Bots, Missionen), mit den teuersten Aufträgen des Monats. Nur Zahlen, wie die Engines sie melden,
+  nie geschätzt.
+- **Wo ein Bot leichter wird.** Die Grundlast, die jeder Auftrag mitnimmt, bevor der Bot etwas tut, aufgeteilt in
+  die Teile seines Systemprompts und seine MCP-Server.
+- **Ein kleineres Modell, wo es reicht.** Eine Routine kann mit einem kleineren Modell laufen als ihr Bot. Arbeitet
+  eine Routine oder ein Bot eine Weile leicht auf einem großen Modell, schlägt OpenFolk das nächstkleinere vor; es
+  wechselt nie von selbst.
+- **Ein Sparmodus je Chat** und ein Wochenbericht eines Bots deiner Wahl, der in einer ruhigen Woche nichts kostet.
+
+Ein Budget je Bot und je Bereich der Liste gibt es noch nicht.
+
+### Mehrere Claude-Anmeldungen
+
+Jedes OpenFolk-Konto meldet sich mit seinem eigenen Plan bei Claude an, auf jedem Rechner für sich: Eine zweite
+Person mit eigenem Konto lässt ihre Bots über ihren eigenen Sitz laufen, nie über deinen. Ihre Limits, die Balken im
+Tab „Status“ und das Protokoll der 5-Stunden-Fenster (`get_usage`) zählen je Konto und je Anmeldung.
+
+Hast du selbst mehr als einen Plan, etwa ein Einzelabo und einen Team-Sitz, füge die weitere Anmeldung unter Setup ›
+KI › Claude-Anmeldungen hinzu: `claude setup-token` in einem Terminal ausführen, das bei diesem Plan angemeldet ist,
+und einfügen, was der Befehl ausgibt. Das Token bleibt in einer privaten Datei deines Kontos auf diesem Rechner und
+geht nie zurück an einen Browser. Jede Anmeldung dort muss dir selbst gehören: Einen Team-Sitz darf nur die Person
+nutzen, für die er gebucht ist; die Anmeldung einer anderen Person gehört in deren eigenes Konto, und OpenFolk
+wechselt nie auf die Anmeldung eines anderen Kontos.
+
+Erreicht Claude ein Limit, geht es in dieser Reihenfolge weiter:
+
+1. **Deine nächste freie Anmeldung**, nur mit „Am Limit auf meine nächste freie Anmeldung wechseln“ (standardmäßig
+   aus). Der Auftrag, den das Limit gestoppt hat, läuft dort in derselben Sitzung noch einmal, und der Chat sagt,
+   welche Anmeldung jetzt läuft und warum; ist das Limit der ersten zurückgesetzt, gehen die Bots zu ihr zurück, auch
+   das steht im Chat. Eine Anmeldung, die mit bezahltem Nutzungsguthaben weitermachen würde, zählt als am Limit,
+   solange eine andere deiner Anmeldungen frei ist: Das Guthaben kommt nach deinen Anmeldungen.
+2. **Das Nutzungsguthaben** der Anmeldung („extra usage“ eines Team-Sitzes), wenn keine deiner Anmeldungen mehr frei
+   ist: Claude macht darüber von selbst weiter, wo deine Organisation es erlaubt. Der Tab „Status“ zeigt das mit der
+   Summe dieses Monats zu API-Preisen, oder warum nicht (aufgebraucht, für den Sitz nicht freigegeben); die Grenze
+   setzt du bei Anthropic.
+3. **Der API-Schlüssel** mit Tages- und Monatsgrenze: für den Eigentümer der Schlüssel des Rechners (Setup › Rechner ›
+   Claude „Abo und API-Schlüssel, nach Regeln“), für jedes andere Konto ein eigener unter Setup › KI ›
+   Claude-Anmeldungen. Ein anderes Konto nutzt nie den Schlüssel des Rechners.
+
+Ohne all das wartet der Chat auf den Reset und macht dann von selbst weiter.
+
+## Für Agenturen: ein abgeschlossener Bereich je Kunde
+
+Wer Bots für mehrere Kunden betreibt, hält sie auf einem von drei Wegen auseinander, von leicht bis streng:
+
+- **Ein Konto je Kunde** auf deinem Relay: eigene Bots, Chats, eigenes Wissen, eigene Geräte und eigene Anmeldungen
+  bei Claude und Codex, Abos und Verbrauch bleiben also getrennt. Du hakst an, auf welchen Rechnern das Konto läuft,
+  und mit „Kunde: Chats nur mit den Admins“ erreicht ein Kunde sein Team und keinen anderen Kunden.
+- **Ein Relay je Kunde:** Jedes Relay behält seine eigenen Rechner, Konten, Geräte und seinen eigenen
+  Ende-zu-Ende-Schlüssel. Die Apps sind in mehreren Relays gleichzeitig angemeldet und zeigen die Bots aller in einer
+  Liste, mit dem Namen des Relays als Kennzeichen.
+- **Der eigene Computer des Kunden:** Du bereitest Konto und Bots vor und schickst einen Link; die Bots laufen auf
+  dem Rechner des Kunden mit dessen Abo. Deine Bots, Chats und Rechner erreichen diesen Computer nie, und seine Chats
+  erreichen deine nicht.
+
+In jedem Fall reicht das Relay nur weiter, was es nicht lesen kann, und speichert keine Nachrichten, und die
+Anmeldungen bei den KI-Anbietern verlassen die Rechner nie. Einzelheiten stehen unter [Konten](#konten) und
+[Sicherheit](#sicherheit); dort steht auch, was sich Konten auf einem Rechner teilen.
+
 ## Voraussetzungen
 
 - Node 22.18 oder neuer und npm (nicht für die Desktop-Apps, die ihr eigenes mitbringen).
@@ -457,8 +532,11 @@ Tray-Menü; unter Linux als systemd-Benutzerdienst, mit dem .deb-Paket, nicht de
 Rechner sich von selbst meldet. Der Rechner bekommt ein eigenes Token und lässt sich in den Einstellungen wieder abmelden; die Schlüssel
 kommen verschlüsselt von den anderen Rechnern. Von Hand: `npm run env` schreibt die erzeugten Werte (`E2E_KEY`,
 `AGENT_TOKEN`, Push-Schlüssel) in die `.env` des ersten Rechners, die dann auf die anderen kopiert wird.
-`E2E_KEY=off` schaltet die Verschlüsselung ab; dann kann der Relay-Host jeden Chat lesen. Codex und Copilot sind
-optionale npm-Abhängigkeiten (etwa 600 MB); wer nur Claude nutzt, installiert mit `npm install --omit=optional`.
+Die Verschlüsselung lässt sich nicht abschalten; ein früheres `E2E_KEY=off` wird ignoriert. Codex und Copilot sind
+optionale npm-Abhängigkeiten (etwa 600 MB); wer nur Claude nutzt, installiert mit `npm install --omit=optional`. Die Desktop-App lässt alle drei
+aus ihrem Installer; fehlt eines, lädt die App es zuerst (Codex 170 MB, Copilot 100 MB, OpenCode 80 MB; die
+festgelegte Version aus der npm-Registry, gegen die Prüfsumme des Lockfiles geprüft): Codex und Copilot bei der
+Anmeldung, OpenCode beim Einschalten.
 
 ## Dauerbetrieb
 
@@ -525,12 +603,12 @@ Das erste Gerät braucht kein Terminal: Das Backend schreibt bei jedem Start ein
 solange der Hauptzugang kein Gerät hat. Das Relay sieht den Code nie. Wer den Code vorher weitergeben will (etwa an
 jemanden, der nur ein Handy hat), setzt ihn selbst als `FIRST_DEVICE_CODE` (mindestens 16 Buchstaben und Ziffern);
 dann bleibt er aus dem Log. Jeder Code gilt nur für das erste Gerät. Claude meldet sich mit einem
-Anthropic-API-Schlüssel direkt in der Anmeldung der Startansicht an, oder mit Abo vom Handy aus: „Bei Claude anmelden“
-in den ersten Schritten öffnet die Anmeldung von Anthropic in einem Browser auf dem Server (Chromium auf einem
-virtuellen Bildschirm, im Image enthalten; `--build-arg BROWSER=0` lässt ihn weg), den die App als Browser-Ansicht
-zeigt. Die CLI nimmt die Antwort selbst entgegen, OpenFolk sieht weder Code noch Token, und das Profil des Browsers wird
-danach verworfen. Im Terminal geht es weiter mit
-`docker compose -f docker-compose.server.yml exec -u node local claude`; `… exec -u node local npm run pair` liefert
+Anthropic-API-Schlüssel direkt in der Anmeldung der Startansicht an, oder mit Abo auch vom Handy oder iPad aus: Die
+ersten Schritte zeigen drei Schritte für ein Terminal des Containers (in Coolify das Terminal der Anwendung, sonst
+`docker compose -f docker-compose.server.yml exec local sh`): `openfolk-login` eingeben, den ausgegebenen Link öffnen,
+bei Anthropic anmelden und den Code zurück ins Terminal kopieren. Das ist der Ablauf von Anthropic im eigenen Terminal;
+OpenFolk sieht weder Code noch Token und merkt die Anmeldung von selbst. Ein Browser auf dem Server taugt dafür nicht,
+die Prüfung von claude.ai weist ihn ab. `… exec -u node local npm run pair` liefert
 weiterhin einen Pairing-Link. In Coolify stattdessen `docker-compose.coolify.yml` nehmen (fertige Images, kein
 Host-Port, den Setup-Code erzeugt Coolify): dem Dienst `relay` die Domain mit Port 8787 geben und `APP_URL` auf
 dieselbe Adresse ohne Port setzen. Mit `latest` holt Coolify ein neues Image erst beim nächsten *Redeploy*: nach
@@ -569,11 +647,12 @@ klonen und pushen können, braucht es Zugangsdaten, die ohne Nachfrage da sind:
 
 - **HTTPS-Remotes** auf dem eigenen PC: einmal in einem Terminal pushen, damit der Credential Manager von Windows oder
   macOS die Anmeldung kennt; das reicht, solange das Backend in deiner angemeldeten Sitzung läuft. Als Aufgabe ohne
-  Anmeldung, im Container und auf dem Linux-Server stattdessen ein Git-Token (GitHub, GitLab, Forgejo, Gitea) in den
-  Einstellungen des Rechners unter „Pushen mit git“: Host (etwa `git.example.com`; eine eingefügte Adresse wird auf den
-  Hostnamen gekürzt), Benutzer, Token. Das Token geht nur Ende-zu-Ende-verschlüsselt an den Rechner und steht dort nur
-  in der Umgebung der Bot-Sessions, nie in `.git/config`. „Offene Änderungen“ warnt, solange der Host eines Bot-Repos
-  keinen Zugang hat.
+  Anmeldung, im Container und auf dem Linux-Server stattdessen ein Git-Token (GitHub, GitLab, Forgejo, Gitea) im
+  Tresor (Setup › Zugänge): `GIT_PUSH_HOST` (etwa `git.example.com`; eine Adresse wird auf den Hostnamen gekürzt),
+  `GIT_PUSH_USER` und `GIT_PUSH_TOKEN`, freigegeben für die Bots, die pushen sollen. Das Backend richtet daraus für
+  deren Sessions die Git-Anmeldung ein und nutzt sie auch beim Klonen eines neuen Bot-Repos; das Token steht nur in der
+  Umgebung, nie in `.git/config`. Ein früher in den Einstellungen des Rechners eingetragenes Token gilt weiter.
+  „Offene Änderungen“ warnt, solange der Host eines Bot-Repos keinen Zugang hat.
 - **SSH-Remotes** brauchen einen Schlüssel ohne Passphrase-Abfrage: einen SSH-Agenten, der in der Sitzung des Backends
   läuft. Auf dem Mac nimmt die Desktop-App (Backend auf diesem Rechner) den Agenten von launchd mit; ein Schlüssel
   im Schlüsselbund (`ssh-add --apple-use-keychain ~/.ssh/id_ed25519`) lädt ohne Nachfrage. Unter Windows hält der Dienst
@@ -734,8 +813,8 @@ Was der Betreiber des Relays kann und was nicht, mit Ende-zu-Ende-Verschlüsselu
   dem das Relay nur einen Hash kennt. Geräte lassen sich einzeln abmelden, unbenutzte verfallen nach 90 Tagen.
   Fehlversuche werden gebremst, TOTP ist optional.
 - **Ende-zu-Ende-Verschlüsselung:** AES-256-GCM zwischen Browser und Backend und zwischen den Backends; jede
-  Nachricht trägt Zähler und Sendezeit, das Relay kann nichts erneut zustellen. `E2E_KEY=off` schaltet ab, dann
-  kann der Relay-Host jeden Chat lesen.
+  Nachricht trägt Zähler und Sendezeit, das Relay kann nichts erneut zustellen. Sie ist immer an; ein früheres
+  `E2E_KEY=off` wird ignoriert.
 - **Der Tresor:** Zugangsdaten, die Bots für ihre Arbeit brauchen (der API-Token des Hosters, das Passwort eines
   Mailkontos), kommen unter Einstellungen › „Tresor“ hinein, nur für Admins, statt in eine `.env` oder den Chat.
   Jeder Eintrag hat einen Namen wie eine Umgebungsvariable, eine Notiz, einen Wert und die Bots, die ihn nutzen dürfen
@@ -803,6 +882,24 @@ sehen wir nicht als von der AGPL erfasst an; eine zusätzliche Erlaubnis gestatt
 SDK und der GitHub Copilot CLI; Versionen bis 0.8.x bleiben unter der MIT-Lizenz; das Paketformat steht im eigenen
 Repository unter Apache-2.0; Name und Logo „OpenFolk“ sind Kennzeichen der Flowdesk GmbH und nicht mitlizenziert;
 andere Lizenzbedingungen gibt es auf Anfrage.
+
+### Kurz gefragt
+
+Eine Zusammenfassung von [LICENSING.md](../LICENSING.md) (englisch), die maßgeblich ist; keine Rechtsberatung.
+
+- **Darf ich OpenFolk in meiner Firma oder für meine Kunden einsetzen, auch gegen Geld?** Ja.
+- **Darf ich es für Kunden hosten?** Ja. Unverändert lässt du nur die Lizenz- und Urheberhinweise stehen. Hast du es
+  geändert, bietest du den Nutzern dieses Dienstes den Quelltext deiner Fassung an.
+- **Erfasst die AGPL, was meine Bots bauen, oder die Projekte in ihren Ordnern?** Nein. Code, Texte und Dateien, die
+  die Bots erzeugen, gehören dir, und ein Repository, in dem ein Bot arbeitet, fällt dadurch nicht unter die AGPL.
+- **Und meine eigenen Agenten-Pakete, Skills und MCP-Server?** Das sind eigenständige Werke unter der Lizenz, die du
+  wählst, frei oder bezahlt, solange sie keinen Code dieses Repositorys enthalten. Das Paketformat selbst steht unter
+  Apache-2.0.
+- **Ich will den Code von OpenFolk in ein geschlossenes Produkt einbauen oder eine geänderte Fassung anbieten, ohne
+  die Änderungen zu veröffentlichen.** Das passt nicht zur AGPL; andere Lizenzbedingungen gibt es auf Anfrage
+  (<support@openfolk.app>).
+- **Darf ich meine geänderte Fassung „OpenFolk“ nennen?** Nein, gib ihr einen anderen Namen und ein anderes Logo;
+  „basiert auf OpenFolk“ ist in Ordnung.
 
 **Beiträge** kommen über eine kurze [Beitragsvereinbarung](../CLA.md): Du behältst dein Urheberrecht und erlaubst
 Flowdesk, deinen Beitrag auch unter anderen Bedingungen zu lizenzieren. Details in

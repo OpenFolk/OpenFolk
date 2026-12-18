@@ -34,8 +34,8 @@ export function generated(v, name) {
  */
 export function values() {
     const v = { ...parse(relayEnvFile), ...parse(envFile), ...process.env };
-    if (!v.E2E_KEY) v.E2E_KEY = generated(v, 'e2e-key');
-    else if (v.E2E_KEY.trim().toLowerCase() === 'off') v.E2E_KEY = '';
+    // E2E_KEY=off from before is ignored like in the backend (local/src/e2e.ts): the key it generated
+    if (!v.E2E_KEY || v.E2E_KEY.trim().toLowerCase() === 'off') v.E2E_KEY = generated(v, 'e2e-key');
     v.AGENT_TOKEN ||= generated(v, 'agent-token');
     v.USER_PASSWORD ||= v.CLIENT_TOKEN || generated(v, 'client-token');
     return v;

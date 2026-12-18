@@ -75,17 +75,22 @@ export default async function ({ start, check }) {
     check('the bot\'s page shows the hint too', (await p.locator('#info-facts .model-hint').count()) === 1 && (await p.locator('#info-facts .model-hint').getAttribute('data-to')) === 'sonnet');
     // five routines fold to three: unfold them first
     await p.click('#info-routines + .list-more');
-    for (const name of ['Report', 'Long', 'Few', 'Declined', 'Already small']) await p.locator('#info-routines li.routine', { hasText: name }).locator('.r-text').click();
-    await h.wait(100);
-    const at = async (name) => (await p.locator('#info-routines li.routine', { hasText: name }).locator('.model-hint p').allTextContents())[0] ?? '';
+    // the hint stands on a routine's page: a tap on its card
+    const at = async (name) => {
+        if (await p.isVisible('#detail-dialog')) await p.click('#detail-dialog [data-close]');
+        await p.locator('#info-routines li.routine', { hasText: name }).locator('.r-text').click();
+        await p.waitForSelector('#detail-dialog:not([hidden])');
+        return (await p.locator('#detail-dialog .model-hint p').allTextContents())[0] ?? '';
+    };
     check('a routine whose last 5 runs were short and fine: one step smaller', (await at('Report')) === 'The last 5 runs were short and without errors: Sonnet would likely do. It spares your plan\'s limits.', await at('Report'));
     check('none after a long run, with fewer than 5 runs, declined, or on the smallest model already',
         !(await at('Long')) && !(await at('Few')) && !(await at('Declined')) && !(await at('Already small')));
-    await p.locator('#info-routines li.routine', { hasText: 'Report' }).locator('.model-hint button[data-action=switch]').click();
+    await at('Report');
+    await p.locator('#detail-dialog .model-hint button[data-action=switch]').click();
     await h.wait(100);
     const saved = h.sent.findLast((f) => f.type === 'routine_save');
     check('"Switch" gives the routine its own model, the rest unchanged', saved?.routine.id === 'r1' && saved.routine.model === 'sonnet' && saved.routine.prompt === 'Report.' && saved.routine.enabled === true, saved);
-    await p.locator('#info-routines li.routine', { hasText: 'Report' }).locator('.model-hint button[data-action=off]').click();
+    await p.locator('#detail-dialog .model-hint button[data-action=off]').click();
     await h.wait(100);
     const offRoutine = h.sent.findLast((f) => f.type === 'model_hint_off');
     check('"Do not suggest again" for the routine names it', offRoutine?.botId === 'hugo' && offRoutine.routineId === 'r1' && offRoutine.model === 'opus', offRoutine);

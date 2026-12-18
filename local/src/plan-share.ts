@@ -25,7 +25,13 @@ interface Week {
     bots: Record<string, number>;
 }
 
-/** engine -> window end (Unix seconds, as reported) -> what was counted in it. */
+/**
+ * A window's key: its end to the minute. The turns report it in whole seconds, the usage endpoint parses it from a
+ * timestamp with fractions and can land a second early; without this one week split into two.
+ */
+const keyOf = (resetsAt: number): string => String(Math.round(resetsAt / 60) * 60);
+
+/** engine -> window end (Unix seconds, to the minute) -> what was counted in it. */
 type Stored = Partial<Record<PlanEngine, Record<string, Week>>>;
 
 /** Notes the weekly window's fill as an engine reported it. */
@@ -33,7 +39,7 @@ export function noteWeek(engine: PlanEngine, w: UsageWindow | undefined): void {
     if (!w?.resetsAt || typeof w.utilization !== 'number') return;
     const all = readJson<Stored>(FILE, {});
     const weeks = all[engine] ?? {};
-    const key = String(w.resetsAt);
+    const key = keyOf(w.resetsAt);
     const week = weeks[key] ?? { u: 0, w: 0, bots: {} };
     if (week.u === w.utilization) return;
     weeks[key] = { ...week, u: w.utilization };
@@ -53,7 +59,7 @@ export function planTurn(engine: PlanEngine, botId: string, weight: number, wind
     if (!window?.resetsAt || !(weight > 0)) return undefined;
     const all = readJson<Stored>(FILE, {});
     const weeks = all[engine] ?? {};
-    const key = String(window.resetsAt);
+    const key = keyOf(window.resetsAt);
     const week = weeks[key] ?? { u: window.utilization ?? 0, w: 0, bots: {} };
     week.u = window.utilization ?? week.u;
     week.w += weight;
@@ -66,13 +72,46 @@ export function planTurn(engine: PlanEngine, botId: string, weight: number, wind
 
 const pct = (share: number): number => Math.round(share * 10_000) / 100;
 
+/** The 5-hour windows, counted the same way as the weeks, for the rate of the base load table (planRate). */
+const FILE_5H = 'plan-five-hours.json';
+
+/** Counts a turn's weight in the plan's 5-hour window and notes its fill. */
+export function planFiveHour(engine: PlanEngine, weight: number, window: UsageWindow | undefined): void {
+    if (!window?.resetsAt || !(weight > 0)) return;
+    const all = readJson<Stored>(FILE_5H, {});
+    const windows = all[engine] ?? {};
+    const key = keyOf(window.resetsAt);
+    const w = windows[key] ?? { u: 0, w: 0, bots: {} };
+    windows[key] = { u: window.utilization ?? w.u, w: w.w + weight, bots: {} };
+    all[engine] = keep(windows);
+    writeJson(FILE_5H, all);
+}
+
+/**
+ * Fill of a window per unit of weight (usage.ts weightOf) in the running 5-hour and weekly window, from the turns
+ * counted in them: what a request of a given weight costs of the plan, about. Missing while a window has no turns.
+ */
+export function planRate(engine: PlanEngine, fiveHour: UsageWindow | undefined, sevenDay: UsageWindow | undefined): { fiveHour?: number; sevenDay?: number } {
+    const rate = (file: string, window: UsageWindow | undefined): number | undefined => {
+        const x = window?.resetsAt ? readJson<Stored>(file, {})[engine]?.[keyOf(window.resetsAt)] : undefined;
+        const u = window?.utilization ?? x?.u;
+        return x && x.w > 0 && typeof u === 'number' && u > 0 ? u / x.w : undefined;
+    };
+    const out: { fiveHour?: number; sevenDay?: number } = {};
+    const h = rate(FILE_5H, fiveHour);
+    const w = rate(FILE, sevenDay);
+    if (h !== undefined) out.fiveHour = h;
+    if (w !== undefined) out.sevenDay = w;
+    return out;
+}
+
 /** Per bot its share in percent of the current weekly window of each engine on the plan (`now` in Unix seconds). */
 export function weekShares(windows: Partial<Record<PlanEngine, UsageWindow | undefined>>): Record<string, Partial<Record<PlanEngine, number>>> {
     const all = readJson<Stored>(FILE, {});
     const out: Record<string, Partial<Record<PlanEngine, number>>> = {};
     for (const engine of PLAN_ENGINES) {
         const window = windows[engine];
-        const week = window?.resetsAt ? all[engine]?.[String(window.resetsAt)] : undefined;
+        const week = window?.resetsAt ? all[engine]?.[keyOf(window.resetsAt)] : undefined;
         if (!week || !week.w) continue;
         const u = window?.utilization ?? week.u;
         for (const [botId, w] of Object.entries(week.bots)) (out[botId] ??= {})[engine] = pct(w / week.w * u);

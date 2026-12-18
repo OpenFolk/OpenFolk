@@ -60,8 +60,6 @@ export interface RoutineChange {
     check?: string;
     /** "claude-limit", "claude-reset", "codex-limit", "codex-reset"; '' = none */
     trigger?: string;
-    /** true: each run in an empty session of its own (the default of a new routine); false: in the main chat */
-    fresh?: boolean;
     /** true: a short note in the chat when the check finds nothing to do (no model, no push); false: silent */
     notify_skipped?: boolean;
 }
@@ -428,8 +426,8 @@ export function botTools(s: BotSession, host: ToolHost) {
             'set_bot_settings',
             'Changes a bot\'s settings as its settings page in the app does: your own, or those of a bot you may give jobs (on this machine). Only when '
             + 'the user asks for it or agrees. A field left out stays. Saved at once: name, area, role, website, model, effort, thrifty, browser_tools, '
-            + 'voice, voices, talk_fast, branches, favorite, muted. approval, allowed_tools, can_message, contact, folder and working instructions that replace '
-            + 'others show the user a card (Apply / Not now) and wait for it. Values as get_settings with bot shows them. Your own picture: set_avatar; '
+            + 'voice, voices, talk_fast, branches, all_skills, favorite, muted, own_folder_only switched on. approval, allowed_tools, can_message, contact, folder, '
+            + 'own_folder_only switched off and working instructions that replace others show the user a card (Apply / Not now) and wait for it. Values as get_settings with bot shows them. Your own picture: set_avatar; '
             + 'the section of the chat list: set_folder; a move to another machine stays with the user.',
             {
                 bot: z.string().max(100).optional().describe('Id or name of the bot (list_bots); missing = you'),
@@ -445,6 +443,8 @@ export function botTools(s: BotSession, host: ToolHost) {
                 voices: z.record(z.string(), z.string().max(60)).optional().describe('A voice of its own per provider (openai, gemini, elevenlabs, inworld, local), "" takes one off'),
                 talk_fast: z.boolean().optional().describe('true: the voice conversation runs in a fast conversation of its own; false: in the chat on its model'),
                 branches: z.boolean().optional().describe('true: works with git branches (branch buttons in "Open changes"; its own branch switches and merges ask the user)'),
+                all_skills: z.boolean().optional().describe('Claude only. true: every skill Claude Code finds (built-in and synced from claude.ai too); false: only its own (folder, user, plugins), a smaller base load'),
+                own_folder_only: z.boolean().optional().describe('true: reads, searches and writes only inside its own folder; anything outside is refused'),
                 favorite: z.boolean().optional().describe('Pinned to the top of the chat list'),
                 muted: z.boolean().optional().describe('No push for its answers and routines'),
                 approval: z.enum(APPROVALS).optional().describe('What it asks before: never, risky, write (every change) or read (only reads)'),
@@ -532,8 +532,6 @@ export function botTools(s: BotSession, host: ToolHost) {
                     .describe('true: you get what the call sent (e.g. the GitHub event), which the relay then sees; false: only that it came, you fetch details yourself'),
                 trigger: z.enum(['', 'claude-limit', 'claude-reset', 'codex-limit', 'codex-reset']).optional()
                     .describe('Also start it when the Claude or Codex subscription of this machine reaches its limit (…-limit) or when that limit is reset again (…-reset), e.g. to go on with work the limit stopped; a routine on the engine at its limit cannot run then. "" removes it'),
-                fresh: z.boolean().optional()
-                    .describe('true (the default of a new routine): each run starts an empty session without your main chat’s history, which saves tokens; its answer still goes into your main chat. false: the run continues your main chat, for a routine that needs what was said there'),
                 check: z.string().max(1000).optional()
                     .describe('A command run in your folder before each run, without a model (no tokens): exit 0 = the run happens and the output of the command is added to your instruction, exit 1 = nothing to do, the run is skipped, else an error. For routines that mostly find nothing (a version check, new mails). The user approves the command on a card before it is saved, whatever your approval level; "" removes it'),
                 notify_skipped: z.boolean().optional()
@@ -561,13 +559,13 @@ export function botTools(s: BotSession, host: ToolHost) {
         ),
         tool(
             'list_folders',
-            'Lists the sections of the user\'s chat list ("Bereiche" in German) and the bots and team chats in each, and those in none.',
+            'Lists the sections of the user\'s chat list ("Bereiche" in German) and the bots and groups in each, and those in none.',
             {},
             async () => host.listFolders(),
         ),
         tool(
             'set_folder',
-            'Sorts bots, team chats and people of the user\'s chat list into a section of the list ("Bereich" in German, not a '
+            'Sorts bots, groups and people of the user\'s chat list into a section of the list ("Bereich" in German, not a '
             + 'folder on the disk), which is created if it does not exist yet; an empty name takes them out of theirs. Only when the user asks for it. The chat shows the change, the '
             + 'user can move them again with a long press in the list.',
             {

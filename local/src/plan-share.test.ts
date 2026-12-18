@@ -26,6 +26,19 @@ check('a bot on both plans: a share each', shares.ada?.claude === 10 && shares.a
 check('a new window starts from nothing', Object.keys(weekShares({ claude: week(0.01, 2_000_604_800) })).length === 0);
 check('nothing for no weight', planTurn('claude', 'ada', 0, week(0.4)) === undefined);
 
+// the rate per weight for the base load table (wish of the user, 2026-12-15)
+const { planFiveHour, planRate } = await import('./plan-share.ts');
+const five = (utilization: number) => ({ utilization, resetsAt: 1_999_990_000 });
+check('no 5-hour turns yet: only the weekly rate', planRate('claude', five(0.3), week(0.4)).fiveHour === undefined
+    && Math.abs((planRate('claude', five(0.3), week(0.4)).sevenDay ?? 0) - 0.4 / 4000) < 1e-12, planRate('claude', five(0.3), week(0.4)));
+planFiveHour('claude', 2000, five(0.1));
+planFiveHour('claude', 2000, five(0.2));
+check('the 5-hour rate: its fill over the weight counted in it', Math.abs((planRate('claude', five(0.2), undefined).fiveHour ?? 0) - 0.2 / 4000) < 1e-12, planRate('claude', five(0.2), undefined));
+// the usage endpoint reports the end a second early: still the same week (one week split into two before)
+check('a second off is the same window', Math.abs((planRate('claude', undefined, { utilization: 0.4, resetsAt: 1_999_999_999 }).sevenDay ?? 0) - 0.4 / 4000) < 1e-12
+    && weekShares({ claude: { utilization: 0.4, resetsAt: 1_999_999_999 } }).ada?.claude === 10);
+check('an empty window has no rate', planRate('claude', five(0), undefined).fiveHour === undefined);
+
 if (failures) {
     console.log(`\n${failures} FAILED`);
     process.exit(1);

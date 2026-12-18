@@ -19,6 +19,29 @@ const s1 = browserSecret('/p/a');
 check('a profile keeps its secret', s1 === browserSecret('/p/a') && /^[0-9a-f]{48}$/.test(s1) && s1 !== browserSecret('/p/b'));
 check('the secret names the profile, an unknown one nothing', profileOfSecret(s1) === '/p/a' && profileOfSecret('00') === null);
 
+// A browser that quits before it answers (no display for its window, #118): the start fails at once, saying why
+{
+    const gone = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-browser-gone-'));
+    const began = Date.now();
+    // Node refuses Chrome's flags and exits at once, as Chromium does without a display
+    const error = await startBotBrowser(path.join(gone, 'bot'), { exe: process.execPath, headless: false }).then(() => null, (e: Error) => e);
+    check('a browser that quits: the start fails at once, not after the time limit', Boolean(error?.message.startsWith('browser exited')) && Date.now() - began < 10_000, `${error?.message} after ${Date.now() - began} ms`);
+    check('… and may be started again', !browserRunning(path.join(gone, 'bot')));
+    fs.rmSync(gone, { recursive: true, force: true });
+}
+
+// The address the bot's tool asks: a browser that cannot start answers with the reason, not a bare 404 (#118)
+{
+    const { localPort, setBrowserVersion } = await import('./mcp-http.ts');
+    setBrowserVersion(async () => { throw new Error('browser exited (code 1)'); });
+    const port = await localPort();
+    const r = await fetch(`http://127.0.0.1:${port}/browser/ab12/json/version/`);
+    const body = await r.json().catch(() => null) as { error?: string } | null;
+    check('a failed start: 502 with the reason', r.status === 502 && Boolean(body?.error?.includes('browser exited (code 1)')), `${r.status} ${JSON.stringify(body)}`);
+    setBrowserVersion(async () => null);
+    check('unknown browser: still 404', (await fetch(`http://127.0.0.1:${port}/browser/ab12/json/version/`)).status === 404);
+}
+
 const exe = findBrowser(process.env);
 if (!exe || process.env.CI) {
     console.log('ok     skipped: no browser here (or CI)');

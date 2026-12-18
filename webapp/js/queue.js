@@ -5,7 +5,7 @@ import { codeBlocks } from './code-blocks.js';
 import { fileLinks } from './file-links.js';
 import { browserAllowed, showBrowserOf } from './browser-view.js';
 import { activePane, paneFor, paneOf, panes } from './panes.js';
-import { bot, botIdOf, clockTime, colorOf, conversationTitle, duration, fileSize, fillAvatar, isGroup, isPerson, openApprovals, pictureUrl, responsibleMachine, send, senderName, showImageLarge, upper } from './e2e.js';
+import { bot, botIdOf, clockTime, colorOf, timeStamp, conversationTitle, duration, fileSize, fillAvatar, isGroup, isPerson, openApprovals, pictureUrl, responsibleMachine, send, senderName, showImageLarge, upper } from './e2e.js';
 import { setLast } from './connection.js';
 import { chatStatus, renderChatList } from './list.js';
 import { machineToWake, openChat } from './chat.js';
@@ -139,7 +139,9 @@ export function renderQueue(p, settled = false) {
             footer.appendChild(remove);
             li.dataset.id = e.id;
         }
-        footer.appendChild(node('span', 'time', clockTime(e.ts)));
+        const time = node('span', 'time');
+        time.appendChild(timeStamp(e.ts));
+        footer.appendChild(time);
         li.appendChild(footer);
         p.el.queueList.appendChild(li);
     }
@@ -547,8 +549,31 @@ export function finishLiveText(l) {
 export function renderApprovals(p) {
     if (!p) return;
     const messages = p.el.messages;
-    messages.querySelectorAll('.approval:not(.expired)').forEach((k) => k.remove());
-    for (const a of openApprovals(p.chatId)) messages.appendChild(approvalCard(a));
+    const open = openApprovals(p.chatId);
+    const ids = new Set(open.map((a) => a.id));
+    /** @type {Map<string, HTMLElement>} */
+    const shown = new Map();
+    messages.querySelectorAll('.approval:not(.expired)').forEach((k) => {
+        const el = /** @type {HTMLElement} */ (k);
+        if (ids.has(el.dataset.approval || '')) shown.set(el.dataset.approval || '', el);
+        else el.remove();
+    });
+    // A card already on screen stays as it is: every list of bots redraws this, and a new card would lose the options
+    // picked and the text typed so far (and the focus of a field being typed into)
+    for (const a of open) {
+        const k = shown.get(a.id);
+        if (!k) messages.appendChild(approvalCard(a));
+        else {
+            if (a.late && !k.classList.contains('late')) markLate(k, a);
+            // answered, and the machine still lists it open: the answer went out while the connection was down, so
+            // it goes again (the machine takes only the first answer to a card)
+            const reply = replies.get(k);
+            if (reply && k.classList.contains('sent') && Date.now() - reply.at > 3000) {
+                reply.at = Date.now();
+                send(reply.frame, reply.machine);
+            }
+        }
+    }
     scroll(p);
 }
 
@@ -611,6 +636,22 @@ function speakable(field) {
     return row;
 }
 
+/** The answer given on a card, to send again if it got lost (see renderApprovals). */
+const replies = /** @type {WeakMap<HTMLElement, {frame: object, machine: string | undefined, at: number}>} */ (new WeakMap());
+
+/** Sends the answer to a card and dims the card until the machine closes it. */
+function reply(k, frame, machine) {
+    replies.set(k, { frame, machine, at: Date.now() });
+    send(frame, machine);
+    k.classList.add('sent');
+}
+
+/** A question past the time limit: marked, with the note right under the head (also on a card already shown). */
+function markLate(k, a) {
+    k.classList.add('late');
+    k.querySelector('.approval-head')?.after(node('p', 'approval-late', t('approval.lateNote', { name: senderName(a.botId) })));
+}
+
 function approvalCard(a) {
     const k = node('div', 'approval');
     k.dataset.approval = a.id;
@@ -622,6 +663,8 @@ function approvalCard(a) {
     k.appendChild(head);
 
     if (a.kind === 'question') {
+        // past the time limit: still answerable, the answer goes to the bot as a new message (wish of the user, 2026-12-14)
+        if (a.late) markLate(k, a);
         const choice = {};
         for (const q of a.questions || []) {
             const block = node('div', 'question');
@@ -652,6 +695,14 @@ function approvalCard(a) {
             const free = /** @type {HTMLInputElement} */ (node('input', 'free'));
             free.placeholder = t('approval.ownAnswer');
             free.dataset.question = q.question;
+            // Enter goes on like a tap on "next" (wish of the user, 2026-12-17): to the next question, after the last one it answers
+            free.addEventListener('keydown', (e) => {
+                if (e.key !== 'Enter' || e.isComposing || e.shiftKey) return;
+                e.preventDefault();
+                const fields = [...k.querySelectorAll('input.free[data-question]')];
+                const next = fields[fields.indexOf(free) + 1];
+                if (next) next.focus(); else submit();
+            });
             block.appendChild(canRecord() ? speakable(free) : free);
             k.appendChild(block);
         }
@@ -662,8 +713,7 @@ function approvalCard(a) {
                 const text = free && free.value.trim();
                 answers[q.question] = text || [...choice[q.question]].join(', ');
             }
-            send({ type: 'approval_reply', id: a.id, allow: true, answers }, a.machine);
-            k.classList.add('sent');
+            reply(k, { type: 'approval_reply', id: a.id, allow: true, answers }, a.machine);
         };
         const actions = node('div', 'actions');
         const cancel = node('button', 'btn', t('common.cancel'));
@@ -705,8 +755,7 @@ function approvalCard(a) {
         const b = node('button', cls, text);
         b.type = 'button';
         b.addEventListener('click', () => {
-            send(Object.assign({ type: 'approval_reply', id: a.id, message: reason.value.trim() || undefined }, frame), a.machine);
-            k.classList.add('sent');
+            reply(k, Object.assign({ type: 'approval_reply', id: a.id, message: reason.value.trim() || undefined }, frame), a.machine);
         });
         return b;
     };
@@ -786,7 +835,7 @@ export function loadDraft(p) {
 
 /**
  * A long chat after a pause: offers compacting before anything is typed, once per pause (pause-hint.js), on opening
- * the chat and on entering its input (a chat left open through the pause). "Compact now" sends `/compact` at once;
+ * the chat and on entering its input (a chat left open through the pause). "Compact" sends `/compact` at once;
  * the next message waits for it. "Clear context" starts a new session, as in the menu of the context ring.
  * @param {Pane} p
  */
@@ -822,7 +871,7 @@ export function dropPauseHint(chatId) {
     for (const p of panes) if (p.chatId === chatId) showPauseHint(p.el.pauseHint, null);
 }
 
-/** chat -> when "Compact now" sent `/compact`: a message typed meanwhile comes after it, not folded into it. */
+/** chat -> when "Compact" sent `/compact`: a message typed meanwhile comes after it, not folded into it. */
 const compacting = new Map();
 /** How long after sending the compaction counts as running before the chat reports it is working. */
 const COMPACT_GRACE_MS = 10000;

@@ -10,14 +10,15 @@ import { config } from './config.ts';
 import { pushAccess, subRepos } from './git.ts';
 import { t } from './i18n.ts';
 import { machineSettings, saveMachineSettings } from './machine-settings.ts';
+import { vaultGitFor } from './vault.ts';
 import type { BotPlace, MoveAction } from '../../shared/protocol.ts';
 
 const CLONE_TIMEOUT_MS = 10 * 60_000;
 
-function git(cwd: string, args: string[], timeout = 15_000): Promise<string> {
+function git(cwd: string, args: string[], timeout = 15_000, extra: Record<string, string> = {}): Promise<string> {
     return new Promise((resolve, reject) => {
         // No prompt: without credentials the clone fails instead of waiting for input nobody can give
-        execFile('git', args, { cwd, timeout, windowsHide: true, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } }, (e, out, err) => {
+        execFile('git', args, { cwd, timeout, windowsHide: true, env: { ...process.env, ...extra, GIT_TERMINAL_PROMPT: '0' } }, (e, out, err) => {
             if (e) reject(new Error(String(err).trim() || e.message));
             else resolve(out);
         });
@@ -282,7 +283,14 @@ export async function cloneRepository(url: string, folder?: string): Promise<str
         throw new Error(t('folders.exists', { folder: slashes(target) }));
     }
     fs.mkdirSync(path.dirname(target), { recursive: true });
-    await git(path.dirname(target), ['clone', '--', url.trim(), path.basename(target)], CLONE_TIMEOUT_MS).catch((e: Error) => {
+    // a git sign-in for the host in the vault counts (vault.ts vaultGitFor); SSH addresses have no host to match
+    let host = '';
+    try {
+        host = new URL(url.trim()).host;
+    } catch {
+        // SSH form: the keys live in an agent
+    }
+    await git(path.dirname(target), ['clone', '--', url.trim(), path.basename(target)], CLONE_TIMEOUT_MS, host ? vaultGitFor(host) : {}).catch((e: Error) => {
         throw new Error(t('folders.cloneFailed', { error: e.message }));
     });
     return checkFolder(target);

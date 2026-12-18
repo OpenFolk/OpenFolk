@@ -31,12 +31,13 @@ export default async function ({ start, check }) {
     });
     const p = h.page;
 
+    // no button leads here any more (wish of the user, 2026-12-15: agents come through the marketplace); the page stays for it
     await p.evaluate(() => openEditor(null));
     await h.wait(150);
-    check('a new bot offers "Install from a package"', await p.isVisible('#editor-from-package'));
-    await p.click('#editor-from-package');
+    check('a new bot offers no "Install from a package"', !(await p.isVisible('#editor-from-package')));
+    await p.evaluate(() => { closeDialog(document.getElementById('editor')); openPackagePage(); });
     await h.wait(150);
-    check('the package page opens instead of the editor', await p.isVisible('#package') && !(await p.isVisible('#editor')));
+    check('the package page opens', await p.isVisible('#package') && !(await p.isVisible('#editor')));
 
     await p.fill('#package-url', 'http://insecure.example.com/x');
     await p.click('#package-fetch');

@@ -8,7 +8,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-hard-'));
 const tree = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-hard-tree-'));
 process.env.DATA_DIR = dir;
 process.env.ROUTINES_FILE ??= 'off';
-process.env.E2E_KEY = 'off';
+process.env.E2E_KEY = ''; // no key before the backend's start: these tests run unencrypted
 process.env.ALLOWED_ROOTS = tree;
 
 let failures = 0;

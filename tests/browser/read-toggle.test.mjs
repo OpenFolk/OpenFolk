@@ -1,6 +1,6 @@
 // A chat's tab has no switch on hover (wish of the user, 2026-12-10): its menu (right click) marks it read or unread, and a
-// double click renames it. The row of a further chat in the list keeps the switch left of its x; a click switches it
-// without opening the chat.
+// double click renames it. The row of a further chat in the list has no buttons on hover either (2026-12-17); its menu
+// switches it without opening the chat.
 import { bot } from './harness.mjs';
 
 export default async function ({ start, check }) {
@@ -30,12 +30,15 @@ export default async function ({ start, check }) {
     await p.keyboard.press('Escape');
     await markUnread();
     check('… which marks it unread, the open chat stays, the tab shows the dot', (await unread()) && (await p.evaluate(() => activePane().chatId)) === 'skool' && await p.locator(`${tab} .conv-dot .dot.new`).count() === 1);
+    // the row in the list has no buttons on hover (wish of the user, 2026-12-17): its menu of a right click does it
     const row = '#chat-list li.sub[data-chat="skool~aa11"]';
     await p.hover(row);
-    check('list row on hover: the switch shows the orange dot, left of the x', await p.isVisible(`${row} .row-read .dot.new`) && await p.evaluate((s) => document.querySelector(`${s} .row-read`).getBoundingClientRect().right <= document.querySelector(`${s} .row-close`).getBoundingClientRect().left + 1, row));
-    await p.click(`${row} .row-read`);
+    check('list row on hover: no switch, no x', await p.locator(`${row} .row-read, ${row} .row-close, ${row} .row-tools`).count() === 0);
+    await p.click(row, { button: 'right' });
+    await h.wait(150);
+    await p.locator('#row-menu button', { hasText: 'Mark as read' }).click();
     await h.wait(200);
-    check('a click in the list marks it read again, nothing opens', !(await unread()) && (await p.evaluate(() => activePane().chatId)) === 'skool');
+    check('its menu in the list marks it read again, nothing opens', !(await unread()) && (await p.evaluate(() => activePane().chatId)) === 'skool');
 
     // "All read" beside "+ New", only while something is unread (wish of the user, 2026-12-05; a button since 2026-12-11)
     const readAll = '#new-bar .read-all';

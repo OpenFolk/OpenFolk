@@ -12,11 +12,16 @@ if (!dir) {
     process.exit(2);
 }
 const files = fs.readdirSync(dir).filter((n) => n.endsWith('.test.ts') && n.includes(filter)).sort();
+// Run from a bot session or a terminal of the desktop app, the environment points at the real installation: its
+// .env (OPENFOLK_ENV_FILE), data folder, relay and keys. A test never inherits them, so it cannot change the
+// installation it runs in (#106); each test sets what it needs itself.
+const INSTALLATION = ['OPENFOLK_ENV_FILE', 'DATA_DIR', 'RELAY_URL', 'RELAY_PORT', 'AGENT_TOKEN', 'E2E_KEY'];
+const testEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => !INSTALLATION.includes(k)));
 const failed = [];
 const t0 = Date.now();
 for (const file of files) {
     const started = Date.now();
-    const r = spawnSync(process.execPath, [path.join(dir, file)], { stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', env: { ROUTINES_FILE: 'off', ...process.env, NODE_NO_WARNINGS: '1' } });
+    const r = spawnSync(process.execPath, [path.join(dir, file)], { stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', env: { ROUTINES_FILE: 'off', ...testEnv, NODE_NO_WARNINGS: '1' } });
     const out = `${r.stdout ?? ''}${r.stderr ?? ''}`;
     const ok = r.status === 0 && !/^FAIL/m.test(out);
     const checks = (out.match(/^ok /gm) ?? []).length;

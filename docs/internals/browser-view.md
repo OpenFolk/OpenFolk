@@ -97,8 +97,11 @@ with `BROWSER` pointing to a small opener that writes the link into a file; a br
 profile in the temp folder opens it, and the app shows that browser as a view with the botId `@claude-sign-in`
 (machine owner only, no bot, no website, not shared with a tool). The redirect goes to the CLI on localhost in the
 same machine. With the sign-in's outcome browser and profile go, which closes the view (`browser_view_closed` with
-reason `browser`). Headless Chrome does not pass claude.ai's Cloudflare check, a window on Xvfb does: hence the
-display in the image.
+reason `browser`). Headless Chrome does not pass claude.ai's Cloudflare check, a window on Xvfb sometimes does: hence
+the display in the image. On a server's address it keeps failing all the same (the box ticks itself off again), so a
+web app that knows `claudeLogin` (setup_status, containers) shows the steps for the container's terminal instead
+(`openfolk-login`, `local/src/claude-login-cli.ts`): the user runs Anthropic's flow there and pastes the code into the
+CLI themselves. OpenFolk does not write into that terminal and never sees the code. The view stays for older web apps.
 
 ## The relay
 

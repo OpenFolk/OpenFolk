@@ -91,6 +91,43 @@ frames.length = 0;
 m.handle({ type: 'approval_reply', id: mcpCard?.id, allow: true, remember: true }, 'c1');
 check('… only once', !frames.some((f) => f.type === 'approval_done'), frames.map((f) => f.type));
 
+// ---- a question nobody answers in time stays open; a later answer reaches the bot as a new message (2026-12-14)
+const turns: { chatId: string; text: string; content: string }[] = [];
+(m as unknown as { startTurn: (b: unknown, spec: { chatId: string; text: string; content: string }) => void }).startTurn = (_b, spec) => { turns.push(spec); };
+globalThis.setTimeout = ((fn: () => void, ms?: number) => {
+    if (ms === 30 * 60_000) expire = fn;
+    return realTimeout(() => undefined, 0);
+}) as typeof setTimeout;
+frames.length = 0;
+const question = { questions: [{ question: 'Which colour?', header: 'Colour', multiSelect: false, options: [{ label: 'Blue', description: '' }, { label: 'Red', description: '' }] }] };
+const asking = m.approval(session('poster'), { chatId: 'poster', from: 'me' }, 'AskUserQuestion', question, new AbortController().signal);
+globalThis.setTimeout = realTimeout;
+const qCard = frames.find((f) => f.type === 'approval')?.approval as { id: string } | undefined;
+frames.length = 0;
+expire?.();
+const qResult = await settled(asking);
+const reopened = frames.find((f) => f.type === 'approval')?.approval as { id: string; late?: boolean } | undefined;
+check('question past the limit: the turn ends', qResult?.behavior === 'deny' && /answer comes as a new message/.test(qResult?.message ?? ''), qResult);
+check('… the card stays open, marked late, no approval_done', reopened?.id === qCard?.id && reopened?.late === true && !frames.some((f) => f.type === 'approval_done'), frames.map((f) => f.type));
+frames.length = 0;
+m.handle({ type: 'approval_reply', id: qCard?.id, allow: true, answers: { 'Which colour?': 'Red' } }, 'c1');
+const answeredLate = frames.find((f) => f.type === 'approval_done');
+check('late answer: the card closes as answered', answeredLate !== undefined && !answeredLate.expired && answeredLate.result === 'Red', answeredLate);
+check('… and the bot gets question and answer as a new turn', turns.length === 1 && turns[0].chatId === 'poster' && /Which colour\?\n→ Red/.test(turns[0].text) && /AskUserQuestion/.test(turns[0].content), turns);
+frames.length = 0;
+m.handle({ type: 'approval_reply', id: qCard?.id, allow: true, answers: { 'Which colour?': 'Blue' } }, 'c1');
+check('… only once', turns.length === 1 && !frames.some((f) => f.type === 'approval_done'), frames.map((f) => f.type));
+
+// ---- "Cancel" on an open question stops the asking bot's turn, as its stop button would (2026-12-14)
+let interrupted = 0;
+frames.length = 0;
+const cancelling = m.approval({ ...session('poster'), interrupt: async () => { interrupted++; } }, { chatId: 'poster', from: 'me' }, 'AskUserQuestion', question, new AbortController().signal);
+const cCard = frames.find((f) => f.type === 'approval')?.approval as { id: string } | undefined;
+m.handle({ type: 'approval_reply', id: cCard?.id, allow: false, message: 'The user does not want to answer the question.' }, 'c1');
+const cResult = await settled(cancelling) as (Result & { interrupt?: boolean }) | null;
+check('cancelled question: denied with interrupt', cResult?.behavior === 'deny' && cResult?.interrupt === true, cResult);
+check('… and the bot\'s turn is stopped', interrupted === 1, interrupted);
+
 try { removeTree(root); removeTree(process.env.DATA_DIR!); removeTree(process.env.CLAUDE_CONFIG_DIR!); } catch { /* left for the system's temp cleanup */ }
 if (failures) process.exit(1);
 console.log('all tests passed');

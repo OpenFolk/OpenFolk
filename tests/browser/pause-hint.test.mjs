@@ -32,16 +32,31 @@ export default async function ({ start, check }) {
     await h.wait(200);
     let n = sends().length;
     check('long context, 90 minutes later: offered on opening, before typing', await hint() && sends().length === n
-        && (await p.textContent('.pane:not([hidden]) [data-el=pause-hint]')).includes('Compact now'));
+        && (await p.textContent('.pane:not([hidden]) [data-el=pause-hint]')).includes('Compact'));
     const tip = await p.getAttribute('.pane:not([hidden]) [data-el=pause-hint] .pause-hint-text', 'title');
     check('the conditions with the chat\'s figures as its tooltip', !!tip && tip.includes('from 100,000 tokens (set under Setup › Bots)') && tip.includes('Now: 150,000 of 200,000 tokens (75 %)') && tip.includes('60 minutes on the subscription') && /Last message 9\d minutes ago/.test(tip), tip);
     await p.click('.pane:not([hidden]) [data-el=pause-hint] button[data-compact=true]');
     await h.wait(150);
     let out = sends().slice(n);
-    check('"Compact now": /compact at once, the line gone', out.length === 1 && out[0].text === '/compact' && !(await hint()), out);
+    check('"Compact": /compact at once, the line gone', out.length === 1 && out[0].text === '/compact' && !(await hint()), out);
     await type('Go on');
     out = sends().slice(n);
     check('the message typed then: after the compaction, not asked again', out.length === 2 && out[1].text === 'Go on' && out[1].later === true && !(await hint()), out);
+
+    // the ring's tooltip says how long the prompt cache lasts (wish of the user, 2026-12-17), reckoned anew on pointing
+    const ringTip = async () => {
+        await p.mouse.move(0, 0);
+        await p.hover('.pane:not([hidden]) [data-el=context-ring]');
+        return p.getAttribute('.pane:not([hidden]) [data-el=context-ring]', 'title');
+    };
+    const goneTip = await ringTip();
+    check('the ring\'s tooltip: the cache ran out, since when', !!goneTip && goneTip.includes('75%') && /Prompt cache ran out (29|30) min\. ago/.test(goneTip), goneTip);
+    await p.evaluate(() => openChat('bea'));
+    await h.wait(150);
+    const leftTip = await ringTip();
+    check('… still active: the minutes left and until when', !!leftTip && /Prompt cache active for (50|51) more min\. \(until \d\d:\d\d/.test(leftTip), leftTip);
+    await p.evaluate(() => openChat('ada'));
+    await h.wait(150);
 
     // a new pause: offered again on opening; "Not needed" sends nothing, and the message goes out as it is
     await p.evaluate(() => { state.history.ada.push({ id: 'e9', role: 'assistant', text: 'old', ts: new Date(Date.now() - 90 * 60000).toISOString() }); });
@@ -163,7 +178,7 @@ export default async function ({ start, check }) {
     await p.click('.pane:not([hidden]) [data-el=pause-hint] button[data-action=clear]');
     await h.wait(150);
     const cleared = h.sent.slice(k);
-    check('"Clear context": three buttons, a restart of the session, the line gone', labels.join('|') === 'Compact now|Clear context|Not needed'
+    check('"Clear": three buttons named as in the ring\'s menu, a restart of the session, the line gone', labels.join('|') === 'Compact|Clear|Not needed'
         && cleared.length === 1 && cleared[0].type === 'restart' && cleared[0].chatId === 'bea' && !(await hint()), { labels, cleared });
     check('no errors', h.errors.length === 0, h.errors);
 }

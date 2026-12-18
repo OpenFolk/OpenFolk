@@ -22,6 +22,7 @@ import type { HistoryEntry, PeerData, Person } from '../../shared/protocol.ts';
 export interface PersonInbox {
     fromPerson(from: string, entry: HistoryEntry, kind?: 'message' | 'handover'): void;
     likeFromPerson(from: string, entryId: string, on: boolean, at: string): void;
+    readByPerson(from: string, until: string): void;
 }
 
 /** What the router needs of a BotManager; agent.ts implements it. */
@@ -43,6 +44,7 @@ export interface AccountManager extends RelayHandler {
     peopleChanged(): void;
     fromPerson(from: string, entry: HistoryEntry, kind?: 'message' | 'handover'): void;
     likeFromPerson(from: string, entryId: string, on: boolean, at: string): void;
+    readByPerson(from: string, until: string): void;
 }
 
 /** Days a deleted account's data stays in deleted-accounts/ before it is removed. */

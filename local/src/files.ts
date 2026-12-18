@@ -8,7 +8,7 @@ import { claudeConfigDir, engineHome } from './engine-home.ts';
 import { t } from './i18n.ts';
 import { accountPath, PRIVATE } from './store.ts';
 import { isUnder, loadBots, realPath } from './bots.ts';
-import type { Attachment, Engine, SkillEntry, UploadInput } from '../../shared/protocol.ts';
+import type { Attachment, ConnectorEntry, Engine, SkillEntry, UploadInput } from '../../shared/protocol.ts';
 
 export const MAX_FILE = 20 * 1024 * 1024;
 /** Size of one piece of a download in Base64 characters (768 KiB of the file): small enough for a bar that moves on a phone. */
@@ -347,6 +347,24 @@ export function skillsOf(folder: string, engine: Engine): SkillEntry[] {
     return list.map((s) => ({ ...s, run: runText(s, engine) }));
 }
 
+/**
+ * The skills a Claude session of the bot lists unless it gets all (Bot.allSkills; decision of the user, 2026-12-15):
+ * its own, the ones its page shows (skillsOf: its folder, the folders above, the user's folder, plugins, with their
+ * slash commands), by the names Claude Code's `skills` option takes (a plugin's as "plugin:skill"). Left out: the
+ * skills Claude Code brings along and the ones synced from the user's claude.ai account, whose list weighed some
+ * 7,000 tokens on every fresh session. Only together with UNUSED_TOOLS (session.ts): the Workflow tool's description
+ * grows by the whole text of its skill (some 6,500 tokens, measured 2026-12-15) once that skill is hidden.
+ */
+export function ownSkillNames(folder: string): string[] {
+    let own: SkillEntry[] = [];
+    try {
+        own = skillsOf(folder, 'claude');
+    } catch {
+        own = [];
+    }
+    return [...new Set(own.map((s) => (s.source === 'plugin' && s.from ? `${s.from}:${s.name}` : s.name)))];
+}
+
 /** The names of the MCP servers in a config's "mcpServers" (never their settings: those may hold keys). */
 function serverNames(file: string, project?: string): { all: string[]; project: string[] } {
     try {
@@ -366,20 +384,25 @@ function serverNames(file: string, project?: string): { all: string[]; project: 
  * known only to Claude). Each name once.
  */
 export function connectorsFor(folder: string, o: { browser: boolean; claudeAi: boolean }): string[] {
+    return connectorListFor(folder, o).map((c) => (c.source === 'folder' ? t('files.projectSkill', { name: c.name }) : c.name));
+}
+
+/** The same with where each comes from (the block "Connectors" of the bot's page, 2026-12-16); each name once, the first wins. */
+export function connectorListFor(folder: string, o: { browser: boolean; claudeAi: boolean }): ConnectorEntry[] {
     const own = serverNames(path.join(folder, '.mcp.json')).all;
     const dir = claudeConfigDir();
     // Claude Code keeps its user config next to its folder (~/.claude.json), inside it with CLAUDE_CONFIG_DIR
     const userFile = process.env.CLAUDE_CONFIG_DIR || dir !== path.join(os.homedir(), '.claude') ? path.join(dir, '.claude.json') : path.join(os.homedir(), '.claude.json');
     const user = serverNames(userFile, folder);
     const seen = new Set<string>();
-    const out: string[] = [];
-    const add = (name: string) => { if (!seen.has(name.toLowerCase())) { seen.add(name.toLowerCase()); out.push(name); } };
-    add('OpenFolk');
-    if (o.browser) add(t('files.connectorBrowser'));
-    for (const n of own) add(t('files.projectSkill', { name: n }));
-    for (const n of user.project) add(n);
-    for (const n of user.all) add(n);
-    if (o.claudeAi) add(t('files.connectorClaudeAi'));
+    const out: ConnectorEntry[] = [];
+    const add = (name: string, source: ConnectorEntry['source']) => { if (!seen.has(name.toLowerCase())) { seen.add(name.toLowerCase()); out.push({ name, source }); } };
+    add('OpenFolk', 'openfolk');
+    if (o.browser) add(t('files.connectorBrowser'), 'browser');
+    for (const n of own) add(n, 'folder');
+    for (const n of user.project) add(n, 'userProject');
+    for (const n of user.all) add(n, 'user');
+    if (o.claudeAi) add(t('files.connectorClaudeAi'), 'claudeAi');
     return out;
 }
 

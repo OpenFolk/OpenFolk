@@ -8,7 +8,7 @@
 Everything that matters happens on the user's machines. A backend (`local/`) owns the agent sessions, the history,
 the knowledge, the uploads, git and the approvals of the bots on that machine. The relay (`relay/`) connects
 browsers and apps with the backends and is deliberately dumb: it stores no messages, keeps no model credentials
-and, with end-to-end encryption (on unless `E2E_KEY=off`), sees only routing. Clients (web app, desktop apps, mobile apps) show what the
+and, with end-to-end encryption (always on), sees only routing. Clients (web app, desktop apps, mobile apps) show what the
 backends send and never substitute their own state for a backend's.
 
 ## Trust boundaries

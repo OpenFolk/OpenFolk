@@ -163,6 +163,11 @@ export function startBotBrowser(profile: string, opts: StartOptions): Promise<Bo
                 clearInterval(look);
                 fail(e);
             });
+            // gone before it answered (no display to open its window on, #118): at once, not after the time limit
+            child.once('exit', (code, signal) => {
+                clearInterval(look);
+                fail(new Error(`browser exited (${signal ?? `code ${code}`})`));
+            });
             const look = setInterval(() => {
                 void alive(profile).then((b) => {
                     if (b) {

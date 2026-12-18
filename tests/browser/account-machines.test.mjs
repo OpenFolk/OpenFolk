@@ -30,6 +30,16 @@ export default async function ({ start, check }) {
     const ticks = () => p.evaluate(() => [...document.querySelectorAll('#settings-dialog .machine-picker-list input')]
         .map((c) => `${c.value}:${c.checked}`).join());
 
+    // ---- on a phone the buttons of an account wrap instead of running over the edge of its card (#111)
+    await p.setViewportSize({ width: 230, height: 860 });
+    await h.wait(150);
+    const cut = await p.evaluate(() => [...document.querySelectorAll('#accounts-list li .account-actions button')]
+        .filter((b) => b.getBoundingClientRect().right > b.closest('li').getBoundingClientRect().right + 0.5).map((b) => b.textContent));
+    const erikButtons = await p.locator('#accounts-list li').filter({ hasText: 'Erik' }).locator('.account-actions button').count();
+    check('phone: no button of an account card is cut off (#111)', cut.length === 0 && erikButtons >= 2, { cut, erikButtons });
+    await p.setViewportSize({ width: 400, height: 860 });
+    await h.wait(150);
+
     // ---- Erik: no choice yet, so all machines
     await p.locator('#accounts-list li').filter({ hasText: 'Erik' }).locator('button', { hasText: 'Edit' }).click();
     await h.wait(200);

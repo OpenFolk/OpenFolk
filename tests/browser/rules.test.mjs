@@ -1,4 +1,4 @@
-// Bot page: the user's RULES.md files that stand in the bot's prompt, the note without one, nothing from an older
+// Bot page, block "Instructions": the bot's own instructions (a card with a field) and the user's RULES.md files that stand in the bot's prompt, the note without one, nothing from an older
 // backend; "Create rules" with the templates, the error of the backend, the new file afterwards with "Edit".
 import { bot } from './harness.mjs';
 
@@ -40,11 +40,22 @@ export default async function ({ start, check }) {
     const hidden = () => p.evaluate(() => document.getElementById('info-rules-block').hidden);
 
     await open('anna');
-    const a = await text();
-    check('both files with path and text, the outer one first', !(await hidden()) && a.indexOf('C:/www/RULES.md') < a.indexOf('Never mail') && a.indexOf('Never mail') < a.indexOf('C:/www/anna/RULES.md') && a.includes('Orders hold'), a);
-    check('a cut file says so, the other does not', a.includes('C:/www/anna/RULES.md (too long, cut in the prompt)') && !a.includes('C:/www/RULES.md (too long'), a);
-    check('"Edit" only at the file in the bot\'s own folder', (await p.locator('#info-rules details', { hasText: 'C:/www/anna/RULES.md' }).locator('button', { hasText: 'Edit' }).count()) === 1
-        && (await p.locator('#info-rules details', { hasText: 'C:/www/RULES.md' }).first().locator('button').count()) === 0);
+    // a card per file: its folder, below it whose it is; a tap shows the text on the card's page
+    const cards = await p.$$eval('#info-rules .rules-files li.rules-file', (l) => l.map((x) => `${x.querySelector('strong').textContent}|${x.querySelector('.r-text span').textContent}`));
+    check('a card per file, the outer one first, whose it is below', !(await hidden()) && cards.length === 2 && cards[0] === 'C:/www|In a folder above, holds for every bot below it'
+        && cards[1].startsWith('C:/www/anna|In this bot\'s folder'), cards);
+    check('a cut file says so, the other does not', cards[1].endsWith('(too long, cut in the prompt)') && !cards[0].includes('too long'), cards);
+    const card = async (folder) => {
+        if (await p.isVisible('#detail-dialog')) await p.click('#detail-dialog [data-close]');
+        await p.locator('#info-rules .rules-files strong').getByText(folder, { exact: true }).click();
+        await p.waitForSelector('#detail-dialog:not([hidden])');
+    };
+    await card('C:/www');
+    check('the page of the outer file: its text, no "Edit", no Delete', (await p.textContent('#detail-body pre')).includes('Never mail')
+        && (await p.locator('#detail-body button').count()) === 0 && await p.isHidden('#detail-delete'));
+    await card('C:/www/anna');
+    check('"Edit" only at the file in the bot\'s own folder', (await p.textContent('#detail-body pre')).includes('Orders hold') && (await p.locator('#detail-body button', { hasText: 'Edit' }).count()) === 1);
+    await p.click('#detail-dialog [data-close]');
     const facts = await p.evaluate(() => [...document.querySelectorAll('#info-rules .rules-hard dt, #info-rules .rules-hard dd')].map((x) => x.textContent).join('|'));
     check('what the heads enforce, in three lines', facts === 'Blocked|c:/www/anna/kunden|Always asks|git push|Only these hosts|github.com', facts);
     check('a Claude bot gets no Codex note', !(await text()).includes('Codex runs'));
@@ -72,8 +83,25 @@ export default async function ({ start, check }) {
 
     await p.click('#info-rules button[type=submit]');
     await h.wait(300);
-    check('created: the new file listed, the folder no longer offered', (await text()).includes('C:/www/RULES.md') && !(await text()).includes('basic rules hold'), await text());
+    check('created: the new file listed, the folder no longer offered', (await p.locator('#info-rules .rules-files strong').allTextContents()).includes('C:/www') && !(await text()).includes('basic rules hold'), await text());
 
     await open('carl');
-    check('an older backend names no rules: the block stays away', await hidden());
+    check('an older backend names no rules: only the bot\'s own instructions', !(await hidden()) && (await p.locator('#info-rules li').count()) === 1
+        && (await p.textContent('#info-rules .tone-card strong')) === 'This bot\'s instructions' && (await p.textContent('#info-rules .tone-card .r-text span')) === 'None yet. Tap to write some.');
+
+    // the bot's own instructions (Bot.tone) as the first card of the block: a tap opens a field that saves with the settings
+    await p.keyboard.press('Escape');
+    await h.wait(200);
+    await h.openChat('Carl');
+    await p.evaluate(() => openTitlePage());
+    await h.wait(300);
+    check('the field "Instructions" is no longer in the profile', await p.isHidden('#editor-tone'));
+    await p.click('#info-rules .tone-card .r-text');
+    await h.wait(200);
+    check('a tap opens its page with the field', await p.isVisible('#detail-dialog .tone-text') && (await p.textContent('#detail-title')) === 'This bot\'s instructions');
+    await p.fill('#detail-dialog .tone-text', 'Answer briefly.\nAsk before deleting.');
+    await h.wait(100);
+    check('what is typed goes into the bot\'s settings, the card shows its first line', (await p.inputValue('#editor-tone')) === 'Answer briefly.\nAsk before deleting.'
+        && (await p.textContent('#info-rules .tone-card .r-text span')) === 'Answer briefly.');
+    await p.keyboard.press('Escape');
 }

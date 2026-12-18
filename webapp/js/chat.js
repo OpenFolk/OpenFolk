@@ -3,7 +3,7 @@ import { renderTodoBar, renderTodoButton } from './todos.js';
 import { missionsBack } from './missions.js';
 import { marketBack } from './market.js';
 import { t } from './i18n.js';
-import { $, el, node, state, closest, TAB_ORDER_KEY, storage } from './core.js';
+import { $, el, node, state, closest, SPLIT_TABS_KEY, TAB_ORDER_KEY, storage } from './core.js';
 import { MAX_PANES, activePane, canSplit, closeSettings, createPane, layoutPanes, paneFor, paneOf, panes, removePane, savePanes, setActivePane } from './panes.js';
 import { askHistory, bot, conversationTitle, fillAvatar, group, isConversation, isGroup, isPerson, modelOf, modelsOfChat, person, planOf, effortInfo, thriftyOf, responsibleMachine, send, senderName, upper, clockTime } from './e2e.js';
 import { backgroundOf, backgroundText, backgroundTitle, chatStatus, closeChatSearch, latest, renderChatList, revealInList } from './list.js';
@@ -15,7 +15,7 @@ import { allChats, conversationsOf, isBlocked } from './connection.js';
 import { composerButtons, draftOf, loadDraft, saveDraft } from './queue.js';
 import { hasPending } from './outbox.js';
 import { confirmDialog } from './dialogs.js';
-import { filesOpenFor, leaveFilePage } from './files.js';
+import { fileShownIn, fileTabsOf, filesOpenFor, leaveFilePage } from './files.js';
 import { renderSideButton, syncSide } from './side.js';
 import { chatsChanged } from './chats.js';
 
@@ -44,7 +44,11 @@ export function openChat(id, jumpTo, searchWord, target) {
         paneActivated();
         return;
     }
-    const p = open || target || activePane();
+    const p = open || target || sidePane(id) || activePane();
+    // a split shows one bot's chats (wish of the user, 2026-12-16): another bot, a group or a person ends it
+    const other = panes.length > 1 ? panes.find((x) => x !== p) : null;
+    if (other?.chatId && botOfChat(other.chatId)?.id !== (botOfChat(id)?.id ?? '-')) closeSplit(other);
+    else assignTab(id, p);
     setActivePane(p);
     // A voice message belongs to the chat it was started in
     if (rec.pane === p && p.chatId !== id) stopRecording(false);
@@ -90,13 +94,17 @@ export function openChat(id, jumpTo, searchWord, target) {
  * moves on to another chat of the bot (its main chat, else its first further one); without one the chat just moves.
  * @param {string} id @param {Pane} from
  */
-export function splitChat(id, from) {
-    if (!canSplit()) return;
-    const other = panes.find((x) => x !== from) || (panes.length < MAX_PANES ? createPane() : null);
+export function splitChat(id, from, restore = false) {
+    if (!canSplit() || !botOfChat(id)) return;
+    let other = panes.find((x) => x !== from);
+    if (!other && panes.length < MAX_PANES) {
+        // a new split starts with every tab on the left, the one split off goes right; a reload keeps the sides
+        if (!restore) clearSides();
+        other = createPane();
+    }
     if (!other) return;
     if (from.chatId === id) {
-        const b = bot(id);
-        const alt = b ? [b.id, ...tabOrder(b)].find((cid) => cid !== id && !paneFor(cid)) : null;
+        const alt = sideAlternative(from, id);
         if (alt) openChat(alt, undefined, undefined, from);
         else {
             saveDraft(from);
@@ -111,11 +119,75 @@ export function splitChat(id, from) {
 /** "Close the split" in a tab's menu: this pane goes, the other one stays with its chat. @param {Pane} p */
 export function closeSplit(p) {
     if (panes.length < 2) return;
+    clearSides();
     if (p.chatId) saveDraft(p);
     if (rec.pane === p) stopRecording(false);
+    // the file page stands in the pane that goes: back to where it waits first
+    if (fileShownIn(p)) leaveFilePage();
     removePane(p);
     savePanes();
     paneActivated();
+}
+
+// ---- The two sides of a split (wish of the user, 2026-12-16): a split shows the chats of one bot only, and each of its
+// tabs stands in one of the two rows, the left pane's or the right one's, never in both. A tab goes to the side where its
+// chat opens; dragging it into the other row (or "To the other side" in its menu) moves it. Kept on this device as the
+// keys of the right side (chat ids, "file:<path>" for a file); everything else stands left.
+const rightTabs = new Set(loadSides());
+
+function loadSides() {
+    try {
+        const list = JSON.parse(storage.get(SPLIT_TABS_KEY) || '[]');
+        return Array.isArray(list) ? list.filter((x) => typeof x === 'string') : [];
+    } catch {
+        return [];
+    }
+}
+
+function clearSides() {
+    rightTabs.clear();
+    storage.set(SPLIT_TABS_KEY, '[]');
+}
+
+/** The bot of a chat; null for a group or a person. */
+const botOfChat = (id) => (id && !isGroup(id) && !isPerson(id) ? bot(id) : null);
+
+/** The bot whose chats stand in two panes side by side right now; null without a split or where it has no room. */
+export function splitBot() {
+    if (panes.length < 2 || !canSplit()) return null;
+    const [a, b] = panes.map((p) => botOfChat(p.chatId));
+    return a && b && a.id === b.id ? a : null;
+}
+
+/** Whether the tab `key` (a chat id, "file:<path>") stands in the row of `p`; without a split every tab does. */
+export function tabInRow(p, key) {
+    return !splitBot() || (panes.indexOf(p) === 1) === rightTabs.has(key);
+}
+
+/** files.js too: the tab `key` goes to the side of `p` (a chat or file opened there); the rows follow. */
+export function assignTab(key, p) {
+    if (panes.length < 2) return;
+    const right = panes.indexOf(p) === 1;
+    if (right === rightTabs.has(key)) return;
+    if (right) rightTabs.add(key);
+    else rightTabs.delete(key);
+    storage.set(SPLIT_TABS_KEY, JSON.stringify([...rightTabs]));
+    for (const x of panes) if (x !== p) renderConversationTabs(x);
+}
+
+/** The pane of the side a chat of the split's bot stands on, for opening it without a pane named (list, search). */
+function sidePane(id) {
+    const b = splitBot();
+    if (!b || botOfChat(id)?.id !== b.id || panes.some((x) => !x.chatId)) return null;
+    return panes[rightTabs.has(id) ? 1 : 0];
+}
+
+/** menus.js too: another chat of the bot on the side of `p` that no pane shows, to take the place of `except`; else ''. */
+export function sideAlternative(p, except) {
+    const b = botOfChat(p.chatId || except);
+    if (!b) return '';
+    const right = panes.length > 1 && panes.indexOf(p) === 1;
+    return [b.id, ...tabOrder(b)].find((cid) => cid !== except && !paneFor(cid) && (panes.length < 2 || rightTabs.has(cid) === right)) || '';
 }
 
 // The chats opened one after the other, for back and forward (Ctrl+[ and Ctrl+]), like a browser's history
@@ -213,7 +285,7 @@ function renderWorkingIn(p) {
     const waiting = st === 'waiting' || (st === 'thinking' && state.states[id] === 'waiting');
     const running = st === 'thinking' && !waiting;
     // Nothing runs in the foreground, but a background agent: calm line without animation and without stop
-    const behind = !running && !waiting ? backgroundOf(id) : [];
+    const behind = !running && !waiting && id && !isPerson(id) ? backgroundOf(id) : [];
     p.el.working.hidden = !running && !waiting && !behind.length;
     p.el.working.classList.toggle('waiting', waiting);
     p.el.working.classList.toggle('background', behind.length > 0);
@@ -262,6 +334,7 @@ export function loadingBar(p, on) {
 /** Closes the chat: the empty page shows (phone: the list). */
 export function closeChat(p = activePane()) {
     const left = p.chatId;
+    if (fileShownIn(p)) leaveFilePage();
     markSeen(p.chatId);
     if (rec.pane === p) stopRecording(false);
     loadingBar(p, false);
@@ -418,7 +491,8 @@ export function startConversation(b) {
     send({ type: 'conversation_new', botId: b.id, id }, responsibleMachine(b) || undefined);
     // nothing to fetch: a new chat is empty
     state.history[chatId] = [];
-    openChat(chatId);
+    // in the pane whose "+" was tapped: in a split the new tab stands on that side
+    openChat(chatId, undefined, undefined, activePane());
     loadingBar(activePane(), false);
 }
 
@@ -524,6 +598,8 @@ export function setupTabDrag() {
     let dragged = '';
     let dropped = false;
     let from = { x: 0, y: 0 };
+    /** The pane whose row the tab was dragged from. @type {Pane | null} */
+    let source = null;
     // While a button or finger is down on the tabs they are not drawn anew (a status frame would replace the pressed
     // tab and the click would be lost, so a tab sometimes needed a second click); afterwards they catch up
     el.panes.addEventListener('pointerdown', (ev) => {
@@ -537,32 +613,54 @@ export function setupTabDrag() {
     for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, () => { if (tabPress.pane) setTimeout(releaseTabs, 0); });
     const target = (ev) => /** @type {HTMLElement | null} */ (ev.target instanceof Element ? ev.target.closest('.conv-tab[data-chat]') : null);
     const after = (ev, k) => { const r = k.getBoundingClientRect(); return ev.clientX > r.left + r.width / 2; };
-    const clear = () => { for (const k of document.querySelectorAll('.conv-tab.drop-before, .conv-tab.drop-after')) k.classList.remove('drop-before', 'drop-after'); };
+    const clear = () => { for (const k of document.querySelectorAll('.drop-before, .drop-after, .drop-into')) k.classList.remove('drop-before', 'drop-after', 'drop-into'); };
+    // the pane whose row is under the pointer: in a split a tab may go into the other row (wish of the user, 2026-12-16)
+    const rowPane = (ev) => {
+        const nav = ev.target instanceof Element ? ev.target.closest('[data-el=conv-tabs]') : null;
+        return nav ? panes.find((x) => x.el.convTabs === nav) || null : null;
+    };
     el.panes.addEventListener('dragstart', (ev) => {
         const k = target(ev);
         if (!k || !k.draggable) return;
         dragged = k.dataset.chat || '';
         dropped = false;
+        source = paneOf(ev);
         from = { x: ev.clientX, y: ev.clientY };
         ev.dataTransfer?.setData(TAB_DRAG, dragged);
         if (ev.dataTransfer) ev.dataTransfer.effectAllowed = 'move';
     });
     el.panes.addEventListener('dragover', (ev) => {
         const k = target(ev);
-        if (!dragged || !k || !k.draggable || k.dataset.chat === dragged || bot(k.dataset.chat || '')?.id !== bot(dragged)?.id) return;
-        ev.preventDefault();
-        clear();
-        k.classList.add(after(ev, k) ? 'drop-after' : 'drop-before');
+        const to = rowPane(ev);
+        const b = dragged ? bot(dragged) : null;
+        if (!b || !to || botOfChat(to.chatId)?.id !== b.id) return;
+        const across = to !== source && splitBot()?.id === b.id;
+        // in its own row the main chat stays first; into the other row it may go
+        if (!across && dragged === b.id) return;
+        if (k && k.dataset.chat !== dragged && (k.draggable || across)) {
+            ev.preventDefault();
+            clear();
+            k.classList.add(after(ev, k) ? 'drop-after' : 'drop-before');
+        } else if (across) {
+            ev.preventDefault();
+            clear();
+            to.el.convTabs.classList.add('drop-into');
+        }
     });
     el.panes.addEventListener('dragleave', (ev) => { if (target(ev)) clear(); });
     el.panes.addEventListener('drop', (ev) => {
         const k = target(ev);
+        const to = rowPane(ev);
         const b = dragged ? bot(dragged) : null;
-        if (!k || !b || !k.classList.contains('drop-before') && !k.classList.contains('drop-after')) { clear(); return; }
+        const onTab = Boolean(k && (k.classList.contains('drop-before') || k.classList.contains('drop-after')));
+        if (!b || !to || !onTab && !to.el.convTabs.classList.contains('drop-into')) { clear(); return; }
         ev.preventDefault();
         dropped = true;
+        const behind = Boolean(k?.classList.contains('drop-after'));
         clear();
-        placeTab(b, dragged, k.dataset.chat || '', k.classList.contains('drop-after'));
+        // into the other row: the chat changes sides and opens there, its old pane goes on with another of its side
+        if (source && to !== source) splitChat(dragged, source);
+        if (onTab && k && dragged !== b.id) placeTab(b, dragged, k.dataset.chat || '', behind);
     });
     el.panes.addEventListener('dragend', (ev) => {
         // a click with a slightly moving mouse starts a drag and the browser drops the click: a drag that went nowhere
@@ -581,7 +679,8 @@ export function setupTabDrag() {
  */
 function placeTab(b, dragged, onto, behind) {
     const order = tabOrder(b).filter((cid) => cid !== dragged);
-    const at = order.indexOf(onto) + (behind ? 1 : 0);
+    // the main chat stands first in its row: dropped on it, the tab goes first of the further ones
+    const at = onto === b.id ? 0 : order.indexOf(onto) + (behind ? 1 : 0);
     order.splice(at, 0, dragged);
     b.tabOrder = order.map((cid) => cid.slice(b.id.length + 1));
     const all = loadTabOrder();
@@ -659,6 +758,8 @@ function releaseTabs() {
     }
 }
 
+const FILE_ICON = '<path d="M14 3H7a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5"/>';
+
 export function renderConversationTabs(p) {
     chatsChanged();
     // a tab's name being edited in place (desktop, start.js) keeps its field until Enter, Escape or leaving it
@@ -673,8 +774,10 @@ export function renderConversationTabs(p) {
         p.el.convTabs.replaceChildren();
         return;
     }
-    const tabs = [b.id, ...tabOrder(b)].map((cid) => {
-        const on = cid === id;
+    // a file shown in this pane (files.js) has the open tab; its chat's tab leads back to the messages
+    const shownFile = fileShownIn(p);
+    const tabs = [b.id, ...tabOrder(b)].filter((cid) => tabInRow(p, cid)).map((cid) => {
+        const on = cid === id && !shownFile;
         // the name in an element of its own: the tab has a fixed width, a long name is cut there
         const k = node('button', 'conv-tab' + (on ? ' on' : ''));
         k.appendChild(node('span', 'conv-label', cid === b.id ? t('chat.tabMain') : conversationTitle(cid)));
@@ -699,8 +802,8 @@ export function renderConversationTabs(p) {
             flag.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS.flag}</svg>`;
             k.firstElementChild?.after(flag);
         }
-        // a further chat moves with the mouse; the main chat stays first
-        if (cid !== b.id && FINE.matches) k.draggable = true;
+        // a further chat moves with the mouse; the main chat stays first, in a split it may change sides
+        if ((cid !== b.id || splitBot()) && FINE.matches) k.draggable = true;
         // with a mouse, on hover: the x that closes a conversation (it goes to the archive, from where it comes back); the
         // main chat stays
         const tools = node('span', 'conv-tools');
@@ -716,6 +819,29 @@ export function renderConversationTabs(p) {
         if (tools.firstChild) k.appendChild(tools);
         return k;
     });
+    // the bot's open files after its chats (wish of the user, 2026-12-14): the name with the file icon, x closes it
+    for (const path of fileTabsOf(b.id)) {
+        if (!tabInRow(p, `file:${path}`)) continue;
+        const on = path === shownFile;
+        const k = node('button', 'conv-tab file-tab' + (on ? ' on' : ''));
+        k.innerHTML = `<svg class="file-tab-icon" viewBox="0 0 24 24" aria-hidden="true">${FILE_ICON}</svg>`;
+        k.appendChild(node('span', 'conv-label', path.slice(path.lastIndexOf('/') + 1)));
+        k.title = path;
+        k.type = 'button';
+        k.dataset.file = path;
+        k.setAttribute('role', 'tab');
+        k.setAttribute('aria-selected', String(on));
+        const tools = node('span', 'conv-tools');
+        const x = node('span', 'conv-close');
+        x.dataset.closeFile = path;
+        x.setAttribute('role', 'button');
+        x.title = t('files.closeTab');
+        x.setAttribute('aria-label', t('files.closeTab'));
+        x.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg>';
+        tools.appendChild(x);
+        k.appendChild(tools);
+        tabs.push(k);
+    }
     const add = node('button', 'conv-tab conv-new', '+');
     add.type = 'button';
     add.title = t('conversation.new');
@@ -729,7 +855,7 @@ export function renderConversationTabs(p) {
     const shownBefore = p.el.convTabs.dataset.open;
     p.el.convTabs.replaceChildren(...tabs, add);
     p.el.convTabs.scrollLeft = left;
-    const openNow = id || '';
+    const openNow = shownFile ? `file:${shownFile}` : id || '';
     p.el.convTabs.dataset.open = openNow;
     const on = /** @type {HTMLElement | null} */ (p.el.convTabs.querySelector('.on'));
     if (on && shownBefore !== openNow) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -757,6 +883,8 @@ export function renderChatHeader(p) {
     renderTodoButton(p.el.chatTodos);
     if (isPerson(id)) {
         renderPersonHeader(p);
+        // the working line of a bot shown before in this pane goes, else it kept ticking with "(0 s)" (2026-12-17)
+        renderWorking();
         return;
     }
     const g = isGroup(id) ? group(id) : null;

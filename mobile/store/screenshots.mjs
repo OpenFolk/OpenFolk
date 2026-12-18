@@ -35,11 +35,13 @@ const args = Object.fromEntries(process.argv.slice(2).map((a) => a.replace(/^--/
 const only = (args.only || Object.keys(DEVICES).join(',')).split(',');
 const langs = (args.lang || 'en,de').split(',');
 
-function password() {
+/** The password and the pairing link of the demo's backend (E2E is always on since 2026-12-15, so the app asks for it). */
+function secrets() {
     const item = JSON.parse(execFileSync('op', ['item', 'get', 'OpenFolk Demo (App-Prüfung)', '--vault', 'Dev', '--format', 'json'], { encoding: 'utf8' }));
-    const field = item.fields.find((f) => f.label === 'Passwort');
-    if (!field?.value) throw new Error('no password in the 1Password item');
-    return field.value;
+    const value = (label) => item.fields.find((f) => f.label === label)?.value;
+    if (!value('Passwort')) throw new Error('no password in the 1Password item');
+    if (!value('Kopplungslink')) throw new Error('no pairing link (field "Kopplungslink") in the 1Password item');
+    return { password: value('Passwort'), link: value('Kopplungslink') };
 }
 
 async function signIn(page, secret) {
@@ -50,10 +52,17 @@ async function signIn(page, secret) {
         if (await method.isVisible()) await method.selectOption('password').catch(() => {});
         await page.click('#login-other-account');
         await page.fill('#login-account', ACCOUNT);
-        await page.fill('#login-token', secret);
+        await page.fill('#login-token', secret.password);
         await page.fill('#login-name', 'Store screenshots');
         await page.click('#login-form button[type=submit]');
         await page.waitForSelector('#login', { state: 'hidden', timeout: 30000 });
+    }
+    // The key of the demo's machine, asked for once per device
+    const key = page.locator('#key-dialog:not([hidden])');
+    if (await key.waitFor({ timeout: 5000 }).then(() => true, () => false)) {
+        await page.fill('#key-input', secret.link);
+        await page.click('#key-form button[type=submit]');
+        await page.waitForSelector('#key-dialog', { state: 'hidden', timeout: 15000 });
     }
     await page.waitForTimeout(2500);
 }
@@ -65,7 +74,7 @@ const shot = async (page, dir, name) => {
     console.log(path.relative(HERE, file));
 };
 
-const secret = password();
+const secret = secrets();
 const asked = new Set();
 const browser = await chromium.launch();
 try {

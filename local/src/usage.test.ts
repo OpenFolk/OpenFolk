@@ -49,6 +49,7 @@ check('by chat', ada.chats?.ada?.turns === 2 && ada.chats?.['ada~c1']?.outputTok
 check('by routine', ada.routines?.r1?.turns === 1 && Object.keys(ada.routines ?? {}).length === 1, ada.routines);
 check('costliest turns, heaviest first, pointing at their entry', ada.top?.length === 3 && ada.top[0].entryId === 'e2' && ada.top[0].tools === 4 && ada.top[0].source === 'routine', ada.top);
 check('a reported cost outweighs tokens', weightOf({ costUsd: 0.01 }) > weightOf({ inputTokens: 5000 }));
+check('a cache write weighs twice the input (an hour\'s cache), a cache read a tenth', weightOf({ cacheWriteTokens: 1000 }) === 2000 && weightOf({ cacheReadTokens: 1000 }) === 100);
 for (let i = 0; i < USAGE_CHATS + 5; i++) recordUsage('many', { inputTokens: i + 1 }, oct(1), undefined, { source: 'user', chatId: `c${i}` });
 const many = usageOf('2026-10').bots.many;
 check('at most USAGE_CHATS chats, the smallest under "*"', Object.keys(many.chats ?? {}).length === USAGE_CHATS + 1 && many.chats?.['*']?.turns === 5 && !many.chats?.c0 && !!many.chats?.[`c${USAGE_CHATS + 4}`], Object.keys(many.chats ?? {}).length);

@@ -72,18 +72,33 @@ try { bots.setModel('test', 'opus; rm -rf'); } catch { invalid = true; }
 check('invalid model rejected', invalid && bots.findBot('test')!.model === 'opus');
 
 // Each session knows which chat it is from its start (Claude's system prompt, the other engines' instructions)
-type Inner = { bot: unknown; options(): { systemPrompt: { append: string } }; engineStart(e: string): { instructions: string }; renamedNote(): string };
+type Inner = { bot: unknown; options(): { systemPrompt: { append: string; snapshot?: boolean } }; engineStart(e: string): { instructions: string }; renamedNote(): string; promptNote(): string };
 const stub = { tools: () => undefined, engineTools: () => [] };
 const inner = (key: string) => new BotSession(bots.findBot('test')!, stub as never, key) as unknown as Inner;
 const side = inner(chatId);
 check('a conversation knows its name and id', side.options().systemPrompt.append.includes(`This is your conversation "Web store release" (${chatId}), not your main chat`));
 check('the main chat knows it is the main chat', inner('test').options().systemPrompt.append.includes('This is your main chat (test)'));
 check('… on the other engines too', inner(chatId).engineStart('codex').instructions.includes(`"Web store release" (${chatId})`) && inner('test').engineStart('cursor').instructions.includes('This is your main chat (test)'));
-check('not renamed: nothing in front of the next message', side.renamedNote() === '');
+// Claude keeps the prompt it recorded (snapshot): what changed since reaches it in front of the next message, once
+check('Claude records its prompt, the chat\'s lines last', side.options().systemPrompt.snapshot === true && side.options().systemPrompt.append.trimEnd().endsWith('list_conversations shows the current name.'));
+check('not renamed: nothing in front of the next message', side.promptNote() === '' && side.renamedNote() === '');
 bots.renameConversation(chatId, 'Release 3.2');
 side.bot = bots.findBot('test')!;
-check('renamed: the next message says the new name, once', side.renamedNote() === '[This conversation is now called "Release 3.2".]' && side.renamedNote() === '');
-check('a new start names the new title', side.options().systemPrompt.append.includes('"Release 3.2"') && side.renamedNote() === '');
+check('renamed: the next message says the new name, once', side.promptNote() === '[This conversation is now called "Release 3.2".]' && side.promptNote() === '');
+check('a new start of the process keeps the record: nothing told twice', side.options().systemPrompt.append.includes('"Release 3.2"') && side.promptNote() === '' && side.renamedNote() === '');
+bots.saveBot({ ...bots.findBot('test')!, tone: 'Always answer in rhymes.' });
+side.bot = bots.findBot('test')!;
+const changed = side.promptNote();
+check('changed instructions: the new paragraph in front of the next message, once', changed.includes('Parts of your instructions changed') && changed.includes('Always answer in rhymes.') && !changed.includes('is now called') && side.promptNote() === '');
+bots.saveBot({ ...bots.findBot('test')!, tone: '' });
+side.bot = bots.findBot('test')!;
+check('removed instructions: said without the old text', side.promptNote().includes('were removed'));
+// another engine keeps the instructions of its first message: renamedNote as before
+const other = inner(chatId);
+other.engineStart('codex');
+bots.renameConversation(chatId, 'Release 3.3');
+other.bot = bots.findBot('test')!;
+check('another engine: the rename note as before', other.renamedNote() === '[This conversation is now called "Release 3.3".]');
 bots.renameConversation(chatId, 'Web store release');
 
 // History: the file keeps the '~', allChats returns the chatId

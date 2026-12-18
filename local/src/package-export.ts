@@ -12,7 +12,7 @@ import { git } from './git.ts';
 import { readFacts } from './knowledge.ts';
 import { loadRoutines } from './routines.ts';
 import { slug } from './store.ts';
-import { fieldsOf, vaultEntries } from './vault.ts';
+import { fieldsOf, usableFields, vaultEntries } from './vault.ts';
 import { engineOf, type Bot, type KnowledgeFact } from '../../shared/protocol.ts';
 
 const MAX_SCAN_BYTES = 1_000_000;
@@ -59,7 +59,7 @@ function mcpOf(folder: string): Manifest['mcp'] {
     try {
         servers = (JSON.parse(fs.readFileSync(path.join(folder, '.mcp.json'), 'utf8')) as { mcpServers?: Record<string, unknown> }).mcpServers ?? {};
     } catch { /* none */ }
-    const values = vaultEntries().flatMap((e) => fieldsOf(e).filter((f) => f.secret && f.value.length >= 8).map((f) => [f.value, f.name] as const)).sort((a, b) => b[0].length - a[0].length);
+    const values = vaultEntries().flatMap((e) => usableFields(e).filter((f) => f.secret && f.value.length >= 8).map((f) => [f.value, f.name] as const)).sort((a, b) => b[0].length - a[0].length);
     const back = (v: string) => values.reduce((s, [value, name]) => s.split(value).join(`\${${name}}`), v);
     const out: Manifest['mcp'] = {};
     for (const [name, raw] of Object.entries(servers)) {
@@ -146,7 +146,7 @@ export function planExport(bot: Bot, facts?: string[]): ExportPlan {
 
 /** Findings of the secret search, one line each (`file: what`); never the value itself. */
 export async function scanPackage(folder: string, files: Record<string, string | Buffer>): Promise<string[]> {
-    const values = vaultEntries().flatMap((e) => fieldsOf(e).filter((f) => f.secret && f.value.length >= 8).map((f) => [f.name, f.value] as const));
+    const values = vaultEntries().flatMap((e) => usableFields(e).filter((f) => f.secret && f.value.length >= 8).map((f) => [f.name, f.value] as const));
     const tracked = (await git(folder, ['ls-files', '-z', '--cached', '--others', '--exclude-standard']).catch(() => '')).split('\0').filter(Boolean).slice(0, MAX_SCAN_FILES);
     const texts = new Map<string, string>();
     for (const rel of tracked) {

@@ -1,5 +1,5 @@
-// Closing a conversation with a mouse: the x on its tab and on its row in the list shows only on hover and sends it to the
-// bot's earlier conversations (conversation_archive).
+// Closing a conversation with a mouse: the x on its tab shows only on hover and sends it to the bot's earlier
+// conversations (conversation_archive); its row in the list has no x (2026-12-17), its menu closes it.
 import { bot } from './harness.mjs';
 export default async function ({ start, check }) {
     const h = await start({ bots: [bot('skool', 'Skool Sven', { conversations: [{ id: 'aa11', title: 'Webstore release', createdAt: '' }, { id: 'bb22', title: 'A very long name of a conversation that cannot fit', createdAt: '' }] })], context: { isMobile: false, hasTouch: false } });
@@ -35,23 +35,21 @@ export default async function ({ start, check }) {
     await h.wait(200);
     const viaTab = h.sent.findLast((f) => f.type === 'conversation_archive');
     check('the x over the name closes that conversation', viaTab && viaTab.chatId === 'skool~bb22', viaTab);
+    // the row in the list has no x on hover (wish of the user, 2026-12-17): its menu of a right click closes it
     const metaBefore = await p.locator('#chat-list li.sub[data-chat="skool~aa11"] .meta').boundingBox();
     await p.hover('#chat-list li.sub[data-chat="skool~aa11"]');
     const metaAfter = await p.locator('#chat-list li.sub[data-chat="skool~aa11"] .meta').boundingBox();
-    check('the x shows on hover without moving time and model', Math.abs(metaBefore.x - metaAfter.x) < 1, [metaBefore, metaAfter]);
-    check('mouse: the row x on hover', await vis(rowX));
+    const metaShown = await p.$eval('#chat-list li.sub[data-chat="skool~aa11"] .meta', (n) => getComputedStyle(n).visibility !== 'hidden');
+    check('mouse: no row x on hover, time and model stay', !(await vis(rowX)) && metaShown && Math.abs(metaBefore.x - metaAfter.x) < 1, [metaBefore, metaAfter]);
     const av = await p.locator('#chat-list li[data-chat="skool"] .avatar').boundingBox();
     const info = await p.locator('#chat-list li.sub[data-chat="skool~aa11"] .sub-mark').boundingBox();
     const meta = await p.locator('#chat-list li.sub[data-chat="skool~aa11"] .meta').boundingBox();
-    const xBox = await p.locator(rowX).boundingBox();
     const mainMeta = await p.locator('#chat-list li[data-chat="skool"] .meta').boundingBox();
-    const metaHidden = await p.$eval('#chat-list li.sub[data-chat="skool~aa11"] .meta', (n) => getComputedStyle(n).visibility === 'hidden');
     check('the arrow starts flush with the avatar above', Math.abs(av.x - info.x) < 2, { av, info });
-    check('no gap kept for the x: time and model end where the bot row\'s do, the x takes their place on hover',
-        Math.abs((meta.x + meta.width) - (mainMeta.x + mainMeta.width)) < 2 && Math.abs((xBox.x + xBox.width) - (meta.x + meta.width)) < 2 && metaHidden, { meta, mainMeta, xBox, metaHidden });
-    await p.click(rowX);
-    await h.wait(200);
-    const a = h.sent.findLast((f) => f.type === 'conversation_archive');
-    check('the row x closes the conversation', a && a.chatId === 'skool~aa11' && a.on === true, a);
+    check('time and model end where the bot row\'s do', Math.abs((meta.x + meta.width) - (mainMeta.x + mainMeta.width)) < 2, { meta, mainMeta });
+    await p.click('#chat-list li.sub[data-chat="skool~aa11"]', { button: 'right' });
+    await h.wait(150);
+    const items = await p.locator('#row-menu button').allTextContents();
+    check('its menu of a right click offers closing it', items.some((x) => x.startsWith('Close')), items);
     await h.close();
 }

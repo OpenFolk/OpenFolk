@@ -12,7 +12,7 @@
     "android": "npm run sync && cap open android",
     "ios": "npm run sync && cap open ios",
     "run:android": "npm run sync && cap run android",
-    "assets": "node scripts/make-assets.mjs && capacitor-assets generate --ios --android --iconBackgroundColor \"#d97757\" --iconBackgroundColorDark \"#d97757\" --splashBackgroundColor \"#d97757\" --splashBackgroundColorDark \"#1f1e1d\""
+    "assets": "node scripts/make-assets.mjs && capacitor-assets generate --ios --android --iconBackgroundColor \"#ffffff\" --iconBackgroundColorDark \"#ffffff\" --splashBackgroundColor \"#ffffff\" --splashBackgroundColorDark \"#1f1e1d\""
   },
   "dependencies": {
     "@capacitor/android": "8.5.3",

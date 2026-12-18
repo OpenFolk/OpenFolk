@@ -1,4 +1,4 @@
-// Setup has a second way in: a tab in the chat menu, right of the bot's settings (wish of the user, 2026-12-10). Opened
+// Setup has a second way in: a tab in the chat menu, last in the row (wish of the user, 2026-12-10; the bot's settings lead it since 2026-12-14). Opened
 // there, Setup is a panel of the chat menu: over the chat, pinned a column next to it, on the phone a page; the chat
 // stays, the chat menu's tabs stay on top. From the tab bar it is its own page as before. The icon is the same in both.
 import { bot } from './harness.mjs';
@@ -12,8 +12,8 @@ export default async function ({ start, check }) {
         await h.wait(300);
         await p.click('.pane:not([hidden]) [data-el=chat-menu]');
         await h.wait(300);
-        const order = await p.evaluate(() => [...document.querySelectorAll('#side-tabs .side-tab-row .tab')].filter((b) => !b.hidden).map((b) => b.dataset.side).slice(-2).join());
-        check(`${name}: "Setup" right after the bot's settings`, order === 'info,setup', order);
+        const order = await p.evaluate(() => { const v = [...document.querySelectorAll('#side-tabs .side-tab-row .tab')].filter((b) => !b.hidden).map((b) => b.dataset.side); return `${v[0]}…${v[v.length - 1]}`; });
+        check(`${name}: the bot's settings first, "Setup" last`, order === 'info…setup', order);
         check(`${name}: the same icon as the tab bar's`, await p.evaluate(() => document.querySelector('#side-tabs [data-side=setup] svg').innerHTML === document.querySelector('.tab-bar [data-tab=settings] svg').innerHTML));
         await p.click('#side-tabs [data-side=setup]');
         await h.wait(400);
@@ -35,17 +35,18 @@ export default async function ({ start, check }) {
         check(`${name}: Setup opens in the chat menu, its tabs on top, "Setup" marked`, s.inSide && s.tabs && s.setupOn, s);
         check(`${name}: the chat beside it dimmed like under the other panels`, s.dimmed, s);
         check(`${name}: at the right edge, the chat stays underneath; the tab bar keeps the chat`, s.right && s.chat && !s.tabBarSetup && (name === 'phone' ? s.width === width : s.width <= 460), s);
-        // no head of its own, the search fixed right below the chat menu's tabs (2026-12-10)
+        // no head of its own; the tabs of its blocks right below the chat menu's tabs (2026-12-15), the search fixed below them
         const head = await p.evaluate(() => {
             const top = document.querySelector('#settings .settings-panel-top').getBoundingClientRect();
+            const blocks = document.querySelector('#settings .settings-tabs').getBoundingClientRect();
             const search = document.querySelector('#settings .settings-search');
             const r = search.getBoundingClientRect();
             const box = document.querySelector('#settings > .dialog');
             box.scrollTop = 600;
-            return { bar: document.querySelector('#settings .settings-bar').getBoundingClientRect().height, below: Math.round(r.top - top.bottom), shown: r.height > 0,
+            return { bar: document.querySelector('#settings .settings-bar').getBoundingClientRect().height, blocks: Math.round(blocks.top - top.bottom), below: Math.round(r.top - blocks.bottom), shown: r.height > 0,
                 fixed: Math.round(search.getBoundingClientRect().top) === Math.round(r.top), close: document.getElementById('settings-search-close').getBoundingClientRect().height };
         });
-        check(`${name}: no button bar, the search right below the tabs and fixed`, head.bar === 0 && head.shown && head.below <= 2 && head.fixed && head.close === 0, head);
+        check(`${name}: no button bar, the block tabs right below the tabs, the search below them and fixed`, head.bar === 0 && head.shown && Math.abs(head.blocks) <= 1 && head.below <= 2 && head.fixed && head.close === 0, head);
         await p.fill('#settings-search', 'keyboard');
         await h.wait(100);
         check(`${name}: the search finds`, (await p.locator('#settings-search-hits .settings-hit').first().textContent()).startsWith('Keyboard shortcuts'));

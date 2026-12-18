@@ -10,7 +10,7 @@ are done or need an approval.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/desktop-dark.png">
-  <img src="docs/screenshots/desktop.png" alt="OpenFolk on the desktop: the list of bots on the left, a chat with an approval card in the middle, the bot's page with its open changes on the right." width="940">
+  <img src="docs/screenshots/desktop.png" alt="OpenFolk on the desktop: the list of bots on the left, a chat with an approval card on the right." width="940">
 </picture>
 
 <img src="docs/screenshots/phone-list.png" alt="The list of bots on a phone, with the ones working right now at the top" width="230"> <img src="docs/screenshots/phone-chat.png" alt="A chat on a phone with an answer, a code block and an approval card" width="230"> <img src="docs/screenshots/phone-changes.png" alt="Open changes of all bots on a phone" width="230"> <img src="docs/screenshots/demo.gif" alt="A bot asks for approval before it pushes; one tap allows it, and its answer follows" width="230">
@@ -66,7 +66,7 @@ phone with a QR code. Everything else is in [Getting started](#getting-started).
 
 ## Features
 
-- **Bots and templates.** "New bot, team chat or chat" at the end of the chat list opens a short page: role, name, folder and repository, nothing more. The templates
+- **Bots and templates.** "New bot, group or chat" at the end of the chat list opens a short page: role, name, folder and repository, nothing more. The templates
   (Chief of Staff, Developer, Infrastructure, Social Media, Landing Pages, Product Scout, Mail) stand under the role as
   chips; a tap takes the role and, unseen, the template's working instructions and approval level. Under the name three
   first names appear that alliterate with the role ("Others" for three more); the machine shows only when there is a
@@ -155,18 +155,18 @@ phone with a QR code. Everything else is in [Getting started](#getting-started).
   built-in ones such as `/compact` and `/context`. Claude Code runs them as in the terminal. A message that starts
   with `/name` goes to the bot exactly as typed, without the quote or group note OpenFolk otherwise puts in front, so
   this also works in groups and in routines. Codex and the other engines get no list.
-- **Team chats.** "New bot, team chat or chat" → "New team chat": several bots in one chat; `@id` addresses one bot, `@all` everyone. Bots can
+- **Groups.** "New bot, group or chat" → "New group": several bots in one chat, the participants ticked by section, with a name and a picture (uploaded or "Create with AI"); `@id` addresses one bot, `@all` everyone. Bots can
   hand over to each other with @ (up to four hops per message).
-- **Sections.** "New bot, team chat or chat" → "New section" adds a section to the chat list, a heading that sorts bots and team chats (not a
-  folder on the disk; that is the bot's working folder); a bot or team chat goes into one from its menu ("Section") or
+- **Sections.** "New bot, group or chat" → "New section" adds a section to the chat list, a heading that sorts bots and groups (not a
+  folder on the disk; that is the bot's working folder); a bot or group goes into one from its menu ("Section") or
   its settings. A tap on the heading folds the section, a long press renames, moves (up, down) or deletes it. With a
-  mouse a bot or team chat is dragged onto a section's heading (onto "No section" to take it out), and a section onto
+  mouse a bot or group is dragged onto a section's heading (onto "No section" to take it out), and a section onto
   another to take its place; the order syncs like the sections. Running bots and unread answers sit at the top of the
   list meanwhile, whatever section they are in, unless the section keeps its bots ("Keep its bots in the section" in
   its menu); sections sync like bots. The switch in the row below the search ("Sections" / "Chats") lists every
   chat on its own by its last action instead, without any heading: a bot's further chats as rows with its picture, the
   section after the role; "Unread" next to it shows only the chats with something unread, in either order. Each device
-  keeps both. Asked to, a bot sorts the list itself with `set_folder` (bots and team chats by
+  keeps both. Asked to, a bot sorts the list itself with `set_folder` (bots and groups by
   id or name, a new section is created) and shows it with `list_folders`; its chat says what it moved.
 - **Bot to bot.** With `message_bot`, `list_bots` and `list_conversations` a bot gives another bot a job, or a
   specific chat (also another one of its own, say from brainstorming to coding), also on another machine.
@@ -212,7 +212,7 @@ phone with a QR code. Everything else is in [Getting started](#getting-started).
   of yours or let OpenFolk make one); it gets the hosting skills (Hetzner server with Coolify, app from a git
   repository, DNS record or `sslip.io`, health check) in its folder, and the other bots give it jobs like "put <repo>
   online". The first run takes 15 to 25 minutes; it ends with a result card and a link that answers 200.
-- **Chats with people.** "New bot, team chat or chat" → "Person" opens a chat with someone on the same relay, a team member or a customer
+- **Chats with people.** "New bot, group or chat" → "Person" opens a chat with someone on the same relay, a team member or a customer
   (see Accounts). Text, files and voice messages go both ways, with notifications, unread, favorite, mute and search
   like any chat. "Like" in the ⋯ menu of a message the other person wrote puts a heart on it that both of you see;
   "Unlike" takes it back. A bot with "Hand over to" set in its settings gets the tool `hand_over`: it sends that person its
@@ -363,6 +363,74 @@ phone with a QR code. Everything else is in [Getting started](#getting-started).
   backend, its version, protocol version and start. When the relay is older than the app or a backend, the status page
   says so above the machines.
 
+## Cost control
+
+OpenFolk sells no tokens: every engine runs on your own subscription or your own key, on your own machine. What it
+adds is a view of what the bots use and a few limits that hold without anyone watching.
+
+- **Your subscription first.** The status tab shows how much of the 5-hour and the weekly window of Claude and Codex
+  is used and when each resets; a notification tells you when a limit is reached.
+- **A cap on the API key.** With subscription and key together, bots use the subscription until it reports its limit
+  and continue on the key until the limit resets, at most up to a daily and a monthly amount you set (e.g. a Team
+  plan's monthly API credit). The job the limit stopped runs again; without a key, the chat carries on by itself after
+  the reset.
+- **A budget per mission.** A mission has a token budget, checked before every cycle, and a separate budget for real
+  money. Only you change them in the app, never a bot, and the kill switch stops everything until you resume.
+- **Usage per bot.** Tokens and cost per bot and month, split by what caused them (chat, routines, jobs from other
+  bots, missions), with the most expensive jobs of the month. Only numbers the engines report, never estimates.
+- **Where a bot gets lighter.** The base load every job carries before the bot does anything, split into the parts
+  of its system prompt and its MCP servers.
+- **A smaller model where it is enough.** A routine can run on a smaller model than its bot. When a routine or a bot
+  works lightly on a large model for a while, OpenFolk suggests the next smaller one; it never switches by itself.
+- **A saver mode per chat** and a weekly report by a bot of your choice, which costs nothing in a quiet week.
+
+A budget per bot and per area of the list is not there yet.
+
+### Several Claude sign-ins
+
+Every OpenFolk account signs in to Claude with its own plan, on every machine apart: a second person with an account
+of their own runs their bots on their own seat, never on yours. Their limits, the status tab's bars and the log of
+the 5-hour windows (`get_usage`) are counted per account, and per sign-in.
+
+If you have more than one plan of your own, say a personal plan and a Team seat, add the further sign-in in Setup ›
+AI services › Claude sign-ins: run `claude setup-token` in a terminal signed in to that plan and paste what it prints.
+The token stays in a private file of your account on that machine and never goes back to a browser. Every sign-in
+there must be your own: a Team seat may only be used by the person it is booked for, so another person's sign-in
+belongs in their own account; OpenFolk never moves to a sign-in of another account.
+
+When Claude reaches a limit, the ways on come in this order:
+
+1. **Your next free sign-in**, only with "At a limit, move to my next free sign-in" switched on (off by default). The
+   job the limit stopped runs again there in the same session, and the chat says which sign-in runs now and why; once
+   the first one's limit is reset, the bots go back to it and the chat says that too. A sign-in that would go on on
+   paid usage credits counts as at its limit while another of yours is free, so the credits come after your sign-ins.
+2. **The usage credits** of the sign-in (a Team seat's "extra usage"), once no sign-in of yours is free: Claude goes
+   on on them by itself where your organisation allows it. The status tab shows when that happens and this month's
+   sum at API prices, or why it did not (used up, not allowed for the seat); the cap is set at Anthropic.
+3. **The API key**, with its daily and monthly cap: the machine's key for its owner (Setup › machine › Claude
+   "Subscription and API key, by rules"), for any other account a key of its own in Setup › AI services › Claude
+   sign-ins. Another account never uses the machine's key.
+
+Without any of them the chat waits for the reset and goes on by itself.
+
+## For agencies: one closed space per customer
+
+Whoever runs bots for several customers keeps them apart in one of three ways, from light to strict:
+
+- **An account per customer** on your relay: its own bots, chats, knowledge, devices and its own sign-ins to Claude
+  and Codex, so subscriptions and usage stay apart. You tick which machines the account runs on, and "Customer:
+  chats with the admins only" lets a customer reach their team and no other customer.
+- **A relay per customer:** each relay keeps its own machines, accounts, devices and its own end-to-end key. The
+  apps are signed in to several relays at once and show the bots of all of them in one list, with the relay's name as
+  a badge.
+- **The customer's own computer:** you prepare the account and its bots and send a link; the bots run on the
+  customer's machine with the customer's subscription. Your bots, chats and machines never reach that computer, and
+  its chats never reach yours.
+
+In every case the relay only forwards what it cannot read and stores no messages, and the sign-ins to the AI
+providers never leave the machines. Details are under [Accounts](#accounts) and [Security](#security); what accounts
+on one machine share is named there too.
+
 ## Layout
 
 ```
@@ -432,7 +500,7 @@ check incoming frames with Zod (`local/src/frames.ts`) and answer malformed ones
   workspace's models before storing it; EU region; Claude models run on Claude Code with Langdock's address and the key,
   the others on OpenCode with Langdock as its only provider; without the Model Gateway only Anthropic's and OpenAI's
   models). An engine appears in the model list once its login is present; restart the
-  backend afterwards. The Codex, Copilot and OpenCode CLIs come as optional npm dependencies (about 750 MB); `npm install --omit=optional` leaves them out for Claude-only use.
+  backend afterwards. The Codex, Copilot and OpenCode CLIs come as optional npm dependencies (about 750 MB); `npm install --omit=optional` leaves them out for Claude-only use. The desktop app leaves all three out of its installer; where one is missing, the app downloads it first (Codex 170 MB, Copilot 100 MB, OpenCode 80 MB; the pinned version from the npm registry, checked against the lockfile's hash): Codex and Copilot when you sign in to them, OpenCode when it is switched on.
 - Optional: a host for the relay with HTTPS (any Docker host, e.g. Coolify, Fly, a VPS behind a reverse proxy),
   for your phone from anywhere and for several machines. Without one the relay runs inside the backend. The relay
   alone fits on the smallest VPS; with a backend in a container next to it take at least 2 GB of memory and 10 GB
@@ -655,8 +723,8 @@ What the host of the relay can and cannot do, with end-to-end encryption on (the
   invitation), and each device gets it through a pairing link
   (`npm run pair`, link and QR code). Every frame carries a counter and its sending time, so a
   relay that records frames cannot deliver them a second time; with the key on a device, the app ignores unencrypted
-  frames apart from the relay's own. `E2E_KEY=off` switches the encryption off, then the relay host can read every
-  chat. Limitation: whoever controls the relay could serve manipulated JavaScript; the mobile apps bring the web app
+  frames apart from the relay's own. The encryption cannot be switched off; an `E2E_KEY=off` from before is ignored.
+  Limitation: whoever controls the relay could serve manipulated JavaScript; the mobile apps bring the web app
   along and are not affected by that. They keep the key in the iOS Keychain or the Android Keystore.
 - **The vault:** credentials the bots need for their work (an API token of your hosting provider, the password of a
   mail account) go into the vault under Settings › "Vault", admins only, instead of into a `.env` or the chat. It works
@@ -739,6 +807,21 @@ packages, skills, MCP servers, programs talking to it from outside) are not rega
 additional permission allows combining it with the Claude Agent SDK and the GitHub Copilot CLI; versions up to 0.8.x
 stay under the MIT License; the package format is Apache-2.0 in its own repository; the name "OpenFolk" and its logo
 belong to Flowdesk GmbH and are not licensed with the code; and other license terms are available on request.
+
+### In short
+
+A summary of [LICENSING.md](LICENSING.md), which is what counts; it is no legal advice.
+
+- **May I use OpenFolk in my company or for my customers, also for money?** Yes.
+- **May I host it for customers?** Yes. Unchanged, you only keep the license and copyright notices in place. If you
+  changed it, you offer the users of that service the source of your version.
+- **Does the AGPL reach what my bots build, or the projects in their folders?** No. Code, texts and files the bots
+  produce are yours, and a repository a bot works in does not come under the AGPL by that.
+- **And my own agent packages, skills and MCP servers?** They are separate works under the license you choose, free
+  or paid, as long as they contain no code of this repository. The package format itself is Apache-2.0.
+- **I want to build OpenFolk's code into a closed product, or offer a changed version without publishing the
+  changes.** That does not fit the AGPL; other license terms are available on request (<support@openfolk.app>).
+- **May I call my changed version "OpenFolk"?** No, give it another name and logo; "based on OpenFolk" is fine.
 
 **Contributions** come in under a short [contributor agreement](CLA.md): you keep your copyright and allow Flowdesk
 to license your contribution under other terms as well. See [CONTRIBUTING.md](CONTRIBUTING.md).

@@ -61,12 +61,19 @@ function setProfileEnv(key, value) {
 
 /**
  * The names this computer may have at a relay, normalized as local/src/machine-name.ts does: the one of the app's own
- * backend (its .env), the one of a backend started outside the app (MACHINE_NAME in the user's environment, e.g. the
- * scheduled task of a working copy) and the host name. The web app takes the first one its relay knows.
+ * backend (its .env, otherwise the name it keeps in its data folder, local/src/config.ts PINNED_NAME_FILE), the one of
+ * a backend started outside the app (MACHINE_NAME in the user's environment, e.g. the scheduled task of a working copy)
+ * and the host name. The web app takes the first one its relay knows.
  */
 function machineNames() {
     const v = profileEnv();
-    const raw = [v.MACHINE_NAME, v.RECHNER, process.env.MACHINE_NAME, process.env.RECHNER, process.env.COMPUTERNAME, os.hostname()];
+    let pinned = '';
+    try {
+        pinned = String(JSON.parse(fs.readFileSync(path.join(dataDir(), 'machine-name.json'), 'utf8')).name || '');
+    } catch {
+        // no name kept yet
+    }
+    const raw = [v.MACHINE_NAME, v.RECHNER, pinned, process.env.MACHINE_NAME, process.env.RECHNER, process.env.COMPUTERNAME, os.hostname()];
     const norm = (s) => String(s).toLowerCase().replace(/[^a-z0-9-]/g, '-').slice(0, 32).replace(/-+$/, '');
     return [...new Set(raw.filter((s) => s && String(s).trim()).map(norm).filter(Boolean))];
 }
@@ -327,7 +334,9 @@ class Backend {
         const read = (name) => { try { return fs.readFileSync(path.join(dataDir(), name), 'utf8').trim(); } catch { return ''; } };
         const env = profileEnv();
         const token = env.AGENT_TOKEN || read('agent-token');
-        const key = (env.E2E_KEY || '').toLowerCase() === 'off' ? '' : (env.E2E_KEY || read('e2e-key')).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+        // E2E_KEY=off from before is ignored like in the backend (local/src/e2e.ts): the key of this machine
+        const own = (env.E2E_KEY || '').trim().toLowerCase() === 'off' ? '' : (env.E2E_KEY || '').trim();
+        const key = (own || read('e2e-key')).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
         const base = this.url;
         const r = await fetch(`${base}pair`, { method: 'POST', headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(10_000) });
         if (!r.ok) throw new Error(`relay answered ${r.status}`);

@@ -2,18 +2,20 @@
 // of the bot editor, for itself and for the bots it may give jobs, harmless ones at once and the rest behind a card).
 // At once: profile fields, model, effort, thrifty mode, browser tools, voice, favorite and mute. Behind "Apply": the
 // approval level, the tools allowed for good, whom the bot may give jobs, the hand-over contact, working instructions
-// that replace others and the folder. Saved through the frames the app sends (agent.ts), so nothing has a way of its own.
+// that replace others, the folder and switching "own folder only" off (switching it on is at once). Saved through the frames the app sends (agent.ts), so nothing has a way of its own.
 // Checked here and not only by the tool's schema: the other engines hand the arguments over unparsed.
 
 import { APPROVALS, BOT_BROWSER_TOOLS, BOT_VOICES, EFFORT_LEVELS, type Bot, type BotInput, type EffortLevel } from '../../shared/protocol.ts';
 
 /** Fields saved with bot_save, at once. */
-const DIRECT = ['name', 'area', 'role', 'website', 'model', 'browser_tools', 'voice', 'voices', 'talk_fast', 'branches'] as const;
+const DIRECT = ['name', 'area', 'role', 'website', 'model', 'browser_tools', 'voice', 'voices', 'talk_fast', 'branches', 'all_skills'] as const;
 /** Fields saved with frames of their own (main chat), at once. */
 const OWN_FRAME = ['effort', 'thrifty', 'favorite', 'muted'] as const;
 /** Fields behind the card. tone only when it replaces instructions the bot has. */
 const CARD = ['approval', 'allowed_tools', 'can_message', 'contact', 'tone', 'folder'] as const;
-export const BOT_EDIT_FIELDS: readonly string[] = ['bot', ...DIRECT, ...OWN_FRAME, ...CARD];
+/** At once when switched on, behind the card when switched off. */
+const NARROWING = ['own_folder_only'] as const;
+export const BOT_EDIT_FIELDS: readonly string[] = ['bot', ...DIRECT, ...OWN_FRAME, ...CARD, ...NARROWING];
 
 const VOICE_PROVIDERS = ['openai', 'gemini', 'elevenlabs', 'inworld', 'local'] as const;
 
@@ -91,6 +93,19 @@ export function botEdit(args: Record<string, unknown>, target: Bot, findBot: (id
         if (typeof args.branches !== 'boolean') return 'branches must be true or false.';
         if (args.branches !== (target.branches === true)) { e.input.branches = args.branches; e.lines.push(`works with branches: ${args.branches ? 'on' : 'off'}`); }
     }
+    if (has('all_skills')) {
+        if (typeof args.all_skills !== 'boolean') return 'all_skills must be true or false.';
+        if (args.all_skills !== (target.allSkills === true)) { e.input.allSkills = args.all_skills; e.lines.push(`skills: ${args.all_skills ? 'all Claude Code finds' : 'its own only'}`); }
+    }
+    if (has('own_folder_only')) {
+        if (typeof args.own_folder_only !== 'boolean') return 'own_folder_only must be true or false.';
+        if (args.own_folder_only !== (target.ownFolderOnly === true)) {
+            e.input.ownFolderOnly = args.own_folder_only;
+            // narrowing a bot is harmless; widening it again is the user's (a bot must not lift its own fence)
+            if (!args.own_folder_only) e.card = true;
+            e.lines.push(`works in its own folder only: ${args.own_folder_only ? 'on' : 'off'}`);
+        }
+    }
 
     // ------------------------------------------------------------ own frames
     if (has('effort')) {
@@ -165,7 +180,7 @@ export function botSettingsLine(b: Bot, nameOf: (id: string) => string): string 
     return JSON.stringify({
         bot: b.id, name: b.name, area: b.area ?? '', role: b.role, folder: b.folder, machine: b.machine, model: b.model,
         effort: b.effort ?? '', thrifty: b.thrifty === true, browser_tools: b.browserTools ?? '', voice: b.voice ?? '', voices: b.voices ?? {},
-        talk_fast: b.talkFast !== false, branches: b.branches === true, favorite: b.favorite === true, muted: b.muted === true, website: b.website ?? '',
+        talk_fast: b.talkFast !== false, branches: b.branches === true, all_skills: b.allSkills === true, own_folder_only: b.ownFolderOnly === true, favorite: b.favorite === true, muted: b.muted === true, website: b.website ?? '',
         approval: b.approval, allowed_tools: b.allowedTools ?? [], can_message: b.canMessage ? b.canMessage.map(nameOf) : null,
         contact: b.contact ?? '', tone: b.tone, ...(b.managed ? { managed: true } : {}),
     });

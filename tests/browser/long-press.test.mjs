@@ -43,7 +43,7 @@ export default async function ({ start, check }) {
     check('finger moved (scrolling): no menu', (await menu()) === null);
 
     await hold('Team', 700);
-    check('group: its menu', JSON.stringify(await menu()) === '["Edit team chat","Mark as unread","Flag","Mark as favorite","Mute","Section","Delete team chat"]', await menu());
+    check('group: its menu', JSON.stringify(await menu()) === '["Edit group","Mark as unread","Flag","Mark as favorite","Mute","Section","Delete group"]', await menu());
     check('group: no model switch', (await chips()).length === 0);
     const page = await p.locator('#row-menu').boundingBox();
     check('phone: the menu is a page over the whole screen', page && page.x === 0 && page.y === 0 && page.width === 400 && page.height >= 858, page);

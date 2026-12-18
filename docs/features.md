@@ -53,9 +53,10 @@ cards, so you see at a glance who is talking. It can be switched off per device 
 
 The page is the same from whichever of the bot's chats you open it, and a search at its top finds blocks, fields,
 facts and routines as you type. It also lists the bot's skills, commands and connectors, its routines and its
-knowledge; long lists show the first three and "Show N more", the knowledge per group. "What the bot gets at the start" unfolds the texts a new session begins with: OpenFolk's part (role, house
-rules, working instructions, the list of what it knows), the CLAUDE.md files and rules of its folder, and on Claude
-its MEMORY.md. So you see exactly what the bot is told before you say anything.
+knowledge; long lists show the first three and "Show N more", the knowledge per group. Routines, skills, rules and
+facts are cards of the same kind: the name and a line below it; a tap opens the card's page with its details, its
+actions and "Delete", whose tooltip says what deleting means. The first answer of a new chat says how much context the
+session loaded, which share of the window that is, and lists what went in.
 
 "Duplicate bot" makes a copy under a new name with the same profile, model, folder and picture. Its routines come
 along paused; history, knowledge and further chats stay with the original.
@@ -190,19 +191,19 @@ Text you typed and did not send stays with its chat. Look into another chat and 
 again, also after a reload. The list shows "Draft: …" for such a chat, so you do not forget the half-written
 message.
 
-## 10. Team chats
+## 10. Groups
 
-Several bots in one chat ("New team chat"). You address one bot with @ and its name, or everyone with @all, and each
+Several bots in one chat ("New group"), like a group in WhatsApp: tick the participants, sorted by section (one tick takes a whole section), give the group a name and a picture, uploaded or made by the image model ("Create with AI"). You address one bot with @ and its name, or everyone with @all, and each
 answers from its own folder with its own knowledge: the developer about the code, the infrastructure bot about the
 server.
 
-Bots can hand over to each other in the team chat with @, up to four times per message. A question about a failing
+Bots can hand over to each other in the group with @, up to four times per message. A question about a failing
 deploy goes from the developer to the infrastructure bot and back without you passing messages between two chats.
 
 ## 11. Sections
 
 With ten or twenty bots the list needs order. "+" → "New section" adds a section to the list, a heading of your own
-(not a folder on the disk; that is the bot's working folder); bots and team chats go in from their menu or by dragging
+(not a folder on the disk; that is the bot's working folder); bots and groups go in from their menu or by dragging
 them onto the section's heading. A tap on the heading folds the section, and sections can be renamed, moved and
 deleted. A section's name is shown as you typed it. A folded section shows next to its count, as one dot, what goes on
 inside: a chat waiting for you, a bot working or something unread. "No section" folds like the others.
@@ -210,7 +211,7 @@ inside: a chat waiting for you, a bot working or something unread. "No section" 
 Bots that are working or have an unread answer move to the top of the list, whatever section they are in. For a
 section where that is not wanted, "Keep its bots in the section" leaves them where they are.
 
-You can also just ask a bot to tidy up: it sorts bots and team chats into sections, creates new ones and says in its
+You can also just ask a bot to tidy up: it sorts bots and groups into sections, creates new ones and says in its
 chat what it moved. Sections are the same on all your devices.
 
 The tab "Agents" at the bottom, under "Team", draws the same bots as an organisation chart: you on top, below you the bot that leads all
@@ -276,10 +277,8 @@ A routine can run on a model of its own, for example Sonnet or Haiku for a short
 works on Opus. Only models of the bot's engine can be chosen, so the routine stays in the bot's session; the bot's next
 message runs on its own model again. On an API key this saves money, on a subscription it spares the plan's limits.
 
-A new routine runs each time in an empty session of its own, without the main chat's history, so a daily check does
-not carry a long conversation along. Its messages still show in the main chat. A routine that builds on what was
-said there can run in the main chat instead ("Each run in an empty session of its own" off); routines from before
-keep the main chat.
+Every routine runs each time in an empty session of its own, without the main chat's history, so a daily check does
+not carry a long conversation along. Its messages still show in the main chat.
 
 OpenFolk also suggests it, but never switches by itself. When the last five runs of a routine were short and without
 errors, the routine shows "Sonnet would likely do" with "Switch to Sonnet" and "Do not suggest again". The same for a
@@ -314,9 +313,9 @@ few built-in ones.
 They run exactly as in the terminal, also in group chats and inside routines. So a routine can start a command you
 already wrote instead of repeating a long prompt.
 
-The bot's page lists its skills and commands one per row, with where each comes from: the bot's folder, a folder
-above it, your own skills of the engine or a plugin. A play button runs one in a new chat with the bot, a trash can
-deletes it after asking (not a plugin's; a shared one warns that the other bots lose it too). Skills of Codex show
+The bot's page lists its skills and commands as cards, with where each comes from: the bot's folder, a folder
+above it, your own skills of the engine or a plugin. A card's page runs one in a new chat with the bot or deletes it
+after asking (not a plugin's; a shared one warns that the other bots lose it too). Skills of Codex show
 there as well, and its play button asks Codex for the skill in a sentence.
 
 The "/" list in the chat is for bots on Claude, and for Cursor and the other agents that announce their commands for a running session.
@@ -329,8 +328,8 @@ often the fastest bug report. Bots send files back: the finished export, the gen
 Pictures show in the chat and open large with a tap, videos play in the app, and Markdown files such as a plan a bot
 wrote open formatted to read, with "Save" for the file.
 
-The folder icon in a bot's header opens its working folder as a tree: folders unfold, a file opens in the main area.
-Text is edited right there and saves by itself; Markdown shows formatted first, "Edit" switches to the text. Images
+The folder icon in a bot's header opens its working folder as a tree: folders unfold, a file opens as a tab next to
+the bot's chats, and several can stay open. Text is edited right there and saves by itself; Markdown shows formatted first, "Edit" switches to the text. Images
 show, other files download. New file, new folder, upload, rename and delete sit in the tools and the row menu. The
 tree hides `.git`, `node_modules` and secret files, and a file the bot changed since you opened it is not overwritten
 without asking.
@@ -350,7 +349,7 @@ folder for the knowledge of all bots in the settings of a machine, say the folde
 everyone knows lies there as Markdown too; your machines keep syncing it, so no bot loses anything.
 
 The block "Knowledge" on the bot's page, below its routines, shows everything a bot knows in one list, grouped by who
-sees it: "Only this bot", "All bots in this folder", a team chat, "All bots". A new fact asks who should see it. The
+sees it: "Only this bot", "All bots in this folder", a group, "All bots". A new fact asks who should see it. The
 list is searchable and sorted by when a fact was last changed or last used, or by how often. Facts point to each other with `[[name]]`, as in Obsidian, and
 each fact's page shows what it links to, which facts mention it and which bot read it when. So you see what your bots
 actually use, and which facts nobody has needed in weeks.
@@ -386,6 +385,12 @@ A bot never reads or writes a blocked path, a command or tool on the list always
 upload to any other host asks too, on every approval level. A folder further down can tighten the rules above it,
 never loosen them. On Codex, harmless read commands such as `cat` run without asking, so there a blocked path holds
 for its file tools and every other command; the bot's page says so.
+
+The other way round, a bot can be kept inside its folder: "Only in its own folder" in its settings refuses every read,
+search and write outside, also a path a shell command names, whatever its approval level. That suits a bot working in
+an Obsidian vault on a computer that holds other private files. A bot can switch it on for itself, but switching it
+off asks you. It is best effort, not a sandbox: a program the bot writes itself gets past it, and so does Codex for the
+read commands it runs without asking.
 
 Bots can also search the earlier messages of all chats on their machine. "What did we decide about the deploy?" gets
 answered from the chat in which it was decided, even if that was another bot's chat weeks ago.
@@ -515,7 +520,7 @@ pulled yet, for every repository in a bot's folder. A badge counts them.
 Per repository you commit and push, or pull, with one tap, from the phone too. So the last step of a job no longer
 waits until you are back at your desk.
 
-Working on a project with someone else? Switch on "Work with branches" in the bot's settings. "Branch of my own" then
+Working on a project with someone else? Switch on "Enable Git branches" in the bot's settings. "Branch of my own" then
 starts a git branch from the current main branch, with your open changes along. The list shows how far the main
 branch has moved on, catches up with it in one tap and merges the branch back when it is done, pushes it and tidies
 the branch away. If both of you changed the same lines, nothing is merged half: the button hands the bot the job, in
@@ -589,13 +594,17 @@ first job of a new chat (Claude and Codex), split into the parts of its system p
 servers whose tools weigh as well. It shows where a bot gets lighter: a long knowledge index, a big CLAUDE.md.
 A bot that works no web pages can do without the browser tools (bot page, "Browser tools"); the usage suggests it
 when a bot used none in a month.
+A Claude bot lists only its own skills (its folder, the folders above, your user folder, plugins), not the ones Claude
+Code brings along or the ones of your claude.ai account; "Load all of Claude's skills" on the bot page brings them back.
 
 Every message carries the chat so far; the engine keeps it in a cache for a while (Claude: an hour on the
 subscription, five minutes on an API key), after that it is read in anew at full price. When you open a long Claude
-chat after such a pause, a line above the input offers "Compact now" before you type. The menu of
-the context ring also has "New session with handover", for every engine: the bot writes itself a short note (goal,
+chat after such a pause, a line above the input offers "Compact" and "Clear" before you type. The menu of
+the context ring has one-word buttons: "Compact" (Claude), "Handover", "Clear" and "Details" last. "Handover" works
+for every engine: the bot writes itself a short note (goal,
 state, open points, files), and your next message starts a new session with it instead of the whole chat. The history
-stays visible. "Details" (Claude) shows what fills the context, by system prompt, tools, MCP servers, memory files and
+stays visible. "Details" explains what the four buttons do and when each fits; with Claude the page also shows what
+fills the context, by system prompt, tools, MCP servers, memory files and
 messages, and lists the MCP servers with what their tools weigh: switch one off for this chat until it starts afresh,
 or reconnect one that failed, without restarting the chat.
 
@@ -649,8 +658,9 @@ weekly window is full.
 A chat whose job stopped at the Claude or Codex limit goes on by itself once the limit resets. A
 line in the chat says so, with "Do not continue" if you would rather it waited for you.
 
-The subscription also works on a server without a screen: "Sign in to Claude" in the first steps shows Anthropic's
-sign-in page in the app, on the phone too. You sign in there, and OpenFolk never sees a code or a token.
+The subscription also works on a server without a screen, from a phone or iPad too: the first steps show three steps
+for the server's terminal (in Coolify one tap away). Type `openfolk-login`, sign in at Anthropic and paste the code
+back; OpenFolk never sees a code or a token and ticks the step off by itself.
 
 ## 35. Chats with people
 
@@ -712,6 +722,12 @@ If there is no `.env` yet, the first variable creates it and keeps it out of git
 When a bot needs a credential only you have, it prepares the entry itself, with name, title and website. The vault
 shows it as "Value missing", and all that is left for you is to type in the value. You never paste a password into a
 chat.
+
+If you already use a password manager, connect it under Setup › Vault › Password managers: 1Password, Bitwarden
+Secrets Manager or KeePassXC. A field of the vault then holds a reference in place of the password (for example
+`op://vault/item/field`), and the machine fetches the value only when a bot needs it. The password lives in the
+password manager alone, with its backup and history. The page shows the steps, or the lead of your bots sets it up with
+you in its chat.
 
 ## 40. End-to-end encryption
 

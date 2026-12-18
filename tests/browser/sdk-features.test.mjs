@@ -68,6 +68,8 @@ export default async function ({ start, check }) {
     check('the categories, used first', rows.join('|') === 'Messages|MCP tools|Free space', rows);
     const servers = await p.locator('.overlay.ask .context-server b').allTextContents();
     check('the MCP servers', servers.join('|') === 'playwright|hub', servers);
+    const help = await p.locator('.overlay.ask .context-help p b').allTextContents();
+    check('below: what the buttons do, "Compact" included', help.join('|') === 'Compact|Handover|Clear|Details', help);
     check('a failed server offers a reconnect', (await p.locator('.overlay.ask .context-server', { hasText: 'hub' }).locator('button', { hasText: 'Reconnect' }).count()) === 1);
     await p.locator('.overlay.ask .context-server', { hasText: 'playwright' }).locator('input.switch').click();
     await h.wait(250);

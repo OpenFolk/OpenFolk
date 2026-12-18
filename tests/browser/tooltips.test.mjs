@@ -28,7 +28,7 @@ export default async function ({ start, check }) {
 
     // an explaining hint folds into the "i" after the heading above it; its text is that one's tooltip (wish 2026-12-09)
     const keys = await p.evaluate(() => {
-        const hint = document.querySelector('#settings-keys > .hint.explain');
+        const hint = document.querySelector('#settings-keys > .info-card > .hint.explain');
         const head = document.querySelector('#settings-keys > h3');
         return { folded: hint.classList.contains('folded') && getComputedStyle(hint).display === 'none', anchor: head.classList.contains('tip-anchor') };
     });
@@ -81,6 +81,38 @@ export default async function ({ start, check }) {
     check('a heading with data-tip: the "i", its text as the tooltip', own.tip === 'Own explanation' && own.icon === '13px', own);
     check('the static ones are translated: Setup › Machines has its tooltip', (await p.getAttribute('[data-i18n="settings.machines"]', 'data-tip') || '').includes('machine of your account'));
     await p.screenshot({ path: 'local/tmp/tooltip-hint.png', clip: { x: 250, y: 250, width: 400, height: 200 } });
+
+    // checked 2026-12-16: an empty title inside (a status ring without a state) leaves the word to the element around it,
+    // and an SVG shape's <title> (the lines of the team map) shows in the app's design, the browser's own aside meanwhile
+    const probe = async (sel) => {
+        await p.mouse.move(0, 0);
+        await h.wait(400);
+        await p.hover(sel, { force: true });
+        await h.wait(700);
+        return p.evaluate(() => (document.querySelector('.tooltip').hidden ? '' : document.querySelector('.tooltip').textContent));
+    };
+    await p.evaluate(() => {
+        const b = document.createElement('button');
+        b.id = 'tip-outer';
+        b.title = 'Outer word';
+        b.style.cssText = 'position:fixed;left:300px;top:300px;width:60px;height:60px;z-index:99';
+        const ring = document.createElement('span');
+        ring.title = '';
+        ring.style.cssText = 'display:block;width:60px;height:60px';
+        b.append(ring);
+        document.body.append(b);
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svg.id = 'tip-svg';
+        svg.setAttribute('style', 'position:fixed;left:450px;top:300px;width:60px;height:60px;z-index:99');
+        svg.innerHTML = '<rect width="60" height="60" fill="red"><title>Line word</title></rect>';
+        document.body.append(svg);
+    });
+    check('an empty title inside: the tooltip of the element around it', await probe('#tip-outer span') === 'Outer word');
+    check('an SVG shape: its <title> as the app\'s tooltip', await probe('#tip-svg rect') === 'Line word');
+    check('… the <title> aside while shown, so the browser shows none', await p.evaluate(() => document.querySelectorAll('#tip-svg title').length) === 0);
+    await p.mouse.move(0, 0);
+    await h.wait(200);
+    check('… and back when the pointer leaves', await p.evaluate(() => document.querySelectorAll('#tip-svg title').length) === 1);
     check('no errors', h.errors.length === 0, h.errors);
     await h.close();
 

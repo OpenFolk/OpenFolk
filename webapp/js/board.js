@@ -78,9 +78,8 @@ function inFilter(c) {
 }
 /** The column on a phone, '' = the one that matters most right now. */
 let phoneCol = '';
-/** Columns showing all their cards, whether the form "New task" is open. */
+/** Columns showing all their cards. */
 const expanded = new Set();
-let formOpen = false;
 /** Bots whose tasks were asked for, with the machine asked (a machine waking up is asked again). */
 const asked = new Map();
 /** A card being dragged (wide screens). @type {Card | null} */
@@ -321,6 +320,29 @@ function cardOf(ids, owner, f, b, x, index, todos) {
     return c;
 }
 
+/**
+ * The tasks of a bot's folder that are not done, each with its column as on the board, whatever the board filters
+ * (the panel groups them so, wish of the user 2026-12-15). @param {string} botId @returns {Card[]}
+ */
+export function openCardsOf(botId) {
+    const b = bot(botId);
+    if (!b) return [];
+    const folder = (/** @type {typeof b} */ x) => `${x.machine || ''}|${String(x.folder || '').toLowerCase().replace(/[\\/]+$/, '')}`;
+    const ids = [botId, ...state.bots.filter((x) => x.id !== botId && folder(x) === folder(b)).map((x) => x.id)];
+    const owner = ids.find((id) => taskFiles.get(id)?.file);
+    const f = owner ? taskFiles.get(owner) : undefined;
+    if (!f || !owner) return [];
+    const todos = openPoints();
+    let i = 0;
+    /** @type {Card[]} */
+    const out = [];
+    for (const blk of f.blocks) for (const x of blk.tasks) {
+        const c = cardOf(ids, owner, f, blk, x, i++, todos);
+        if (c && c.col !== 'done') out.push(c);
+    }
+    return out;
+}
+
 /** @param {Card[]} list @param {string} how */
 function sorted(list, how) {
     const due = (/** @type {Card} */ a, /** @type {Card} */ b) => (a.item.due || '9999').localeCompare(b.item.due || '9999');
@@ -359,7 +381,6 @@ export function renderTasksPage() {
     el.tasksPage.classList.toggle('board-view', view() === 'board');
     el.tasksTools.replaceChildren(...tools());
     const body = view() === 'board' ? boardOf() : listOf();
-    if (formOpen) body.unshift(formOf());
     el.tasksBody.replaceChildren(...body);
     keepScroll();
     if (detailId) renderDetail();
@@ -601,65 +622,12 @@ function tools() {
     });
     archive.setAttribute('aria-pressed', String(withArchive));
     archive.title = t('board.archiveHint');
-    const add = button('', 'btn small tasks-new', () => {
-        formOpen = !formOpen;
-        renderTasksPage();
-        /** @type {HTMLInputElement | null} */ (el.tasksBody.querySelector('.task-form input[type=text]'))?.focus();
-    });
+    const add = button('', 'btn small tasks-new', () => openNewTask(filter));
     add.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
     add.appendChild(node('span', '', t('tasks.foot.new')));
     add.title = t('tasks.new');
-    add.setAttribute('aria-expanded', String(formOpen));
+    add.setAttribute('aria-haspopup', 'dialog');
     return [who, views, order, archive, add];
-}
-
-/** "New task" for the bot of the filter, or one chosen here: title, description, block, due date. */
-function formOf() {
-    const form = node('div', 'task-form board-form');
-    const withFile = state.bots.filter((b) => taskFiles.get(b.id)?.file);
-    let botId = filter && taskFiles.get(filter)?.file ? filter : withFile[0]?.id || '';
-    if (!botId) {
-        form.append(node('p', 'empty-small', t('board.noFiles')), button(t('common.cancel'), 'btn small', () => { formOpen = false; renderTasksPage(); }));
-        return form;
-    }
-    const title = /** @type {HTMLInputElement} */ (document.createElement('input'));
-    title.type = 'text';
-    title.maxLength = 200;
-    title.placeholder = t('tasks.titlePlaceholder');
-    const text = /** @type {HTMLTextAreaElement} */ (document.createElement('textarea'));
-    text.rows = 2;
-    text.maxLength = 4000;
-    text.placeholder = t('tasks.textPlaceholder');
-    const block = /** @type {HTMLSelectElement} */ (document.createElement('select'));
-    block.setAttribute('aria-label', t('tasks.block'));
-    const fillBlocks = () => {
-        const f = taskFiles.get(botId);
-        const open = (f?.blocks || []).filter((b) => !b.done);
-        block.replaceChildren(...(open.length ? open : f?.blocks || []).map((b) => new Option(b.name || t('tasks.noBlock'), b.name)));
-    };
-    fillBlocks();
-    const due = /** @type {HTMLInputElement} */ (document.createElement('input'));
-    due.type = 'date';
-    due.setAttribute('aria-label', t('board.dueLabel'));
-    const row = node('div', 'board-form-row');
-    if (!filter) {
-        const who = select(t('board.bot'), withFile.map((b) => /** @type {[string, string]} */ ([b.id, b.name])), botId, (v) => { botId = v; fillBlocks(); });
-        row.appendChild(who);
-    }
-    row.append(block, due);
-    const actions = node('div', 'todo-actions');
-    actions.append(
-        button(t('tasks.submit'), 'primary small', () => {
-            if (!title.value.trim()) { title.focus(); return; }
-            formOpen = false;
-            /** @type {HTMLElement} */ (document.activeElement)?.blur?.();
-            askBot(botId, { action: 'add', title: title.value.trim(), ...(text.value.trim() ? { text: text.value.trim() } : {}), block: block.value, ...(due.value ? { due: due.value } : {}) });
-            renderTasksPage();
-        }),
-        button(t('common.cancel'), 'btn small', () => { formOpen = false; renderTasksPage(); }),
-    );
-    form.append(title, text, row, actions);
-    return form;
 }
 
 /** Bots whose machine sleeps and, for one bot, a folder without tasks.md: a line each instead of cards. */
@@ -952,9 +920,11 @@ function cardEl(c) {
     if (c.item.marks?.length) top.appendChild(node('span', 'task-marks', c.item.marks.join(' ')));
     if (c.item.tag) top.appendChild(node('span', 'task-tag', c.item.tag));
     if (c.archived) top.appendChild(node('span', 'task-archived', t('board.archived')));
+    // only who is named in the file: in Review the user is assumed, a pale picture of them made those cards look
+    // different from the others (wish of the user, 2026-12-14)
     const who = whoOf(c);
-    if (who.names.length) {
-        const box = node('span', 'board-card-who' + (who.assumed ? ' assumed' : ''));
+    if (who.names.length && !who.assumed) {
+        const box = node('span', 'board-card-who');
         for (const n of who.names.slice(0, 3)) box.appendChild(personAvatar(n));
         box.title = `${t('board.assignee')}: ${who.names.join(', ')}`;
         top.appendChild(box);
@@ -971,6 +941,7 @@ function cardEl(c) {
     else if (c.note) {
         const note = node('div', 'board-card-note', c.note);
         if (c.col === 'work') note.prepend(node('i', 'board-pulse'));
+        else if (c.col === 'review') note.prepend(node('i', 'board-waits'));
         head.appendChild(note);
     }
     // the bot at the foot of the card, as in the picker: avatar, name and role (not when the board shows one bot only)
@@ -987,6 +958,8 @@ function cardEl(c) {
 
 /** The task whose details are open (bot|key), the window and what was typed in its fields. */
 let detailId = '';
+/** Whether the window shows "New task" instead of a card. */
+let creating = false;
 /** @type {HTMLElement | null} */
 let detailBox = null;
 /** @type {Element | null} */
@@ -1014,9 +987,15 @@ export function openTaskCard(botId, key) {
 function openDetail(c) {
     if (c.pending) return;
     detailId = `${c.archived ? 'archive:' : ''}${c.botId}|${c.key}`;
+    if (!c.archived && taskText(c.botId, c.key) === undefined) requestText(c.botId, c.key);
+    showOverlay();
+    renderDetail(true);
+}
+
+/** The window over the page, made once: a tap beside it, Escape or a swipe to the right closes it. */
+function showOverlay() {
     detailBefore = document.activeElement;
     detailScroll = el.tasksPage.scrollTop;
-    if (!c.todo && !c.archived && taskText(c.botId, c.key) === undefined) requestText(c.botId, c.key);
     if (!detailBox) {
         const overlay = node('div', 'overlay page board-detail-overlay');
         overlay.setAttribute('role', 'dialog');
@@ -1035,7 +1014,81 @@ function openDetail(c) {
     detailBox.replaceChildren();
     document.body.appendChild(detailBox);
     document.addEventListener('keydown', detailKey, true);
-    renderDetail(true);
+}
+
+/**
+ * "New task" in the window of a card (wish of the user, 2026-12-15): title and text on top, then bot, block and due
+ * date with a label each, the same as when a card is opened; for the given bot, or one chosen here.
+ * @param {string} [forBot]
+ */
+export function openNewTask(forBot = '') {
+    const withFile = state.bots.filter((b) => taskFiles.get(b.id)?.file);
+    let botId = forBot && taskFiles.get(forBot)?.file ? forBot : withFile[0]?.id || '';
+    detailId = '';
+    creating = true;
+    showOverlay();
+    const box = node('div', 'dialog board-detail board-new');
+    const head = node('div', 'board-detail-head');
+    const close = button('', 'icon-btn board-detail-close', closeDetail);
+    close.setAttribute('aria-label', t('common.close'));
+    close.title = t('common.close');
+    close.innerHTML = '<svg class="x" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg><svg class="back" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>';
+    const meta = node('div', 'board-detail-meta');
+    meta.append(node('span', 'board-detail-col col-open', t('tasks.new')));
+    head.append(meta, close);
+    box.appendChild(head);
+    detailBox?.appendChild(box);
+    if (!botId) {
+        box.appendChild(node('p', 'empty-small', t('board.noFiles')));
+        close.focus();
+        return;
+    }
+    const title = /** @type {HTMLInputElement} */ (document.createElement('input'));
+    title.type = 'text';
+    title.className = 'board-detail-title-field';
+    title.maxLength = 200;
+    title.placeholder = t('tasks.titlePlaceholder');
+    title.setAttribute('aria-label', t('board.detailTitle'));
+    const text = /** @type {HTMLTextAreaElement} */ (document.createElement('textarea'));
+    text.className = 'board-detail-text';
+    text.rows = 6;
+    text.maxLength = 4000;
+    text.placeholder = t('tasks.textPlaceholder');
+    text.setAttribute('aria-label', t('board.detailText'));
+    const grid = node('div', 'board-detail-props');
+    const row = (label, control) => {
+        const value = node('div', 'board-detail-value');
+        value.appendChild(control);
+        grid.append(node('span', 'board-detail-label', label), value);
+    };
+    const block = /** @type {HTMLSelectElement} */ (document.createElement('select'));
+    block.setAttribute('aria-label', t('tasks.block'));
+    const fillBlocks = () => {
+        const f = taskFiles.get(botId);
+        const open = (f?.blocks || []).filter((b) => !b.done);
+        block.replaceChildren(...(open.length ? open : f?.blocks || []).map((b) => new Option(b.name || t('tasks.noBlock'), b.name)));
+    };
+    fillBlocks();
+    if (!forBot && withFile.length > 1) {
+        row(t('board.bot'), select(t('board.bot'), withFile.map((b) => /** @type {[string, string]} */ ([b.id, b.name])), botId, (v) => { botId = v; fillBlocks(); }));
+    }
+    row(t('tasks.block'), block);
+    const due = /** @type {HTMLInputElement} */ (document.createElement('input'));
+    due.type = 'date';
+    due.className = 'board-due';
+    due.setAttribute('aria-label', t('board.dueLabel'));
+    row(t('board.dueLabel'), due);
+    const submit = () => {
+        if (!title.value.trim()) { title.focus(); return; }
+        askBot(botId, { action: 'add', title: title.value.trim(), ...(text.value.trim() ? { text: text.value.trim() } : {}), block: block.value, ...(due.value ? { due: due.value } : {}) });
+        closeDetail();
+        refreshBoard();
+    };
+    title.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); submit(); } });
+    const actions = node('div', 'todo-actions board-actions');
+    actions.append(button(t('tasks.submit'), 'primary small', submit), button(t('common.cancel'), 'btn small', closeDetail));
+    box.append(title, text, grid, actions);
+    title.focus();
 }
 
 /** Escape closes the window, wherever the focus is (a button it had may be drawn anew); not while a dialog asks above it. @param {KeyboardEvent} ev */
@@ -1048,6 +1101,7 @@ function detailKey(ev) {
 
 export function closeDetail() {
     document.removeEventListener('keydown', detailKey, true);
+    creating = false;
     if (!detailBox) return;
     detailBox.remove();
     const [botId, key] = detailId.replace(/^archive:/, '').split(/\|(.*)/s);
@@ -1072,7 +1126,7 @@ function detailCard() {
  * @param {boolean} [first]
  */
 function renderDetail(first = false) {
-    if (!detailBox || !detailBox.isConnected) return;
+    if (!detailBox || !detailBox.isConnected || creating) return;
     const active = document.activeElement;
     if (!first && active && detailBox.contains(active) && /^(TEXTAREA|INPUT|SELECT)$/.test(active.tagName)) {
         // a moment later, so a click that took the focus away (a button of the window) still lands on its button
@@ -1105,47 +1159,46 @@ function renderDetail(first = false) {
     const badges = taskBadges(c.item, c.block);
     // clearer when open (wish of the user, 2026-12-12): title and text, then the properties with a label each, then the
     // buttons, "Evaluate" with its note in a box of its own, "Delete" alone at the bottom
-    const props = !c.todo && !c.pending && c.col !== 'done' && !c.archived ? propsOf(c) : null;
+    // in Review as in the other columns (wish of the user, 2026-12-14): title, text and every property can be changed,
+    // also on a card a point of ask_user hangs on; the point's question and answer come below the text
+    const props = !c.pending && c.col !== 'done' && !c.archived ? propsOf(c) : null;
+    const editable = c.col !== 'done' && !!state.online.length;
+    const title = /** @type {HTMLInputElement} */ (document.createElement('input'));
+    title.type = 'text';
+    title.className = 'board-detail-title-field';
+    title.maxLength = 200;
+    title.value = c.item.title;
+    title.readOnly = !editable;
+    title.setAttribute('aria-label', t('board.detailTitle'));
+    const text = /** @type {HTMLTextAreaElement} */ (document.createElement('textarea'));
+    text.className = 'board-detail-text';
+    text.rows = 6;
+    text.maxLength = 4000;
+    const full = c.archived ? (taskArchives.get(c.botId)?.texts[c.key] ?? '') : taskText(c.botId, c.key);
+    text.value = full === undefined ? '' : descriptionOf(full);
+    text.placeholder = full === undefined ? t('board.loading') : t('tasks.textPlaceholder');
+    text.readOnly = !editable || full === undefined;
+    text.setAttribute('aria-label', t('board.detailText'));
+    const was = { title: title.value, text: text.value };
+    const save = () => {
+        const newTitle = title.value.trim();
+        const changedTitle = !!newTitle && newTitle !== was.title;
+        const changedText = !text.readOnly && text.value.trim() !== was.text;
+        if (!changedTitle && !changedText) return;
+        askBot(c.botId, { action: 'edit', key: c.key, title: c.item.title, ...(changedTitle ? { newTitle } : {}), ...(changedText ? { text: text.value.trim() } : {}) });
+        if (changedTitle) was.title = newTitle;
+        if (changedText) was.text = text.value.trim();
+    };
+    title.addEventListener('change', save);
+    title.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') title.blur(); });
+    text.addEventListener('change', save);
+    // the hint as a tooltip of the fields, no line of its own
+    if (editable) title.title = text.title = t('board.detailHint');
+    box.append(title, text);
     if (c.todo) {
-        // a point of ask_user: what the bot asks and the answer, nothing to rewrite
-        box.appendChild(node('h3', 'board-detail-title', c.item.title));
         const body = node('div', 'board-todo');
         body.append(...todoBody(c.todo));
         box.appendChild(body);
-    } else {
-        const editable = c.col !== 'done' && !!state.online.length;
-        const title = /** @type {HTMLInputElement} */ (document.createElement('input'));
-        title.type = 'text';
-        title.className = 'board-detail-title-field';
-        title.maxLength = 200;
-        title.value = c.item.title;
-        title.readOnly = !editable;
-        title.setAttribute('aria-label', t('board.detailTitle'));
-        const text = /** @type {HTMLTextAreaElement} */ (document.createElement('textarea'));
-        text.className = 'board-detail-text';
-        text.rows = 6;
-        text.maxLength = 4000;
-        const full = c.archived ? (taskArchives.get(c.botId)?.texts[c.key] ?? '') : taskText(c.botId, c.key);
-        text.value = full === undefined ? '' : descriptionOf(full);
-        text.placeholder = full === undefined ? t('board.loading') : t('tasks.textPlaceholder');
-        text.readOnly = !editable || full === undefined;
-        text.setAttribute('aria-label', t('board.detailText'));
-        const was = { title: title.value, text: text.value };
-        const save = () => {
-            const newTitle = title.value.trim();
-            const changedTitle = !!newTitle && newTitle !== was.title;
-            const changedText = !text.readOnly && text.value.trim() !== was.text;
-            if (!changedTitle && !changedText) return;
-            askBot(c.botId, { action: 'edit', key: c.key, title: c.item.title, ...(changedTitle ? { newTitle } : {}), ...(changedText ? { text: text.value.trim() } : {}) });
-            if (changedTitle) was.title = newTitle;
-            if (changedText) was.text = text.value.trim();
-        };
-        title.addEventListener('change', save);
-        title.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') title.blur(); });
-        text.addEventListener('change', save);
-        // the hint as a tooltip of the fields, no line of its own
-        if (editable) title.title = text.title = t('board.detailHint');
-        box.append(title, text);
     }
     if (c.pending) box.appendChild(node('p', 'board-card-note', t('tasks.pending')));
     else if (c.note && !c.todo) box.appendChild(node('p', 'board-card-note', c.note));

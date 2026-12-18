@@ -16,8 +16,8 @@ import { KEY_ENGINES, REGISTRATION_FIELDS, SHARED_API_KEYS, type KeyEngine, type
     type SharedSettingsInput } from '../../shared/protocol.ts';
 
 /** Account settings saved at once. */
-const ACCOUNT_DIRECT = ['language', 'avatarModel', 'voiceLanguage', 'speechTerms', 'tasksAutoTick', 'jobQueue', 'pauseHintTokens', 'readAloud', 'talkMode', 'explain', 'rulesOff', 'catalog',
-    'registrationProfile', 'machineOrder', 'lead'] as const;
+const ACCOUNT_DIRECT = ['language', 'avatarModel', 'voiceLanguage', 'speechTerms', 'tasksAutoTick', 'jobQueue', 'restStay', 'pauseHintTokens', 'readAloud', 'talkMode', 'explain', 'rulesOff', 'catalog',
+    'registrationProfile', 'machineOrder', 'machineLabels', 'lead'] as const;
 /** Account settings behind the card: approval levels, push content, pulls into every repo, commands for the terminal. */
 const ACCOUNT_CARD = ['botApproval', 'pushPreview', 'gitAutoPull', 'terminalCommands', 'terminalCommandsByBot'] as const;
 export const ACCOUNT_FIELDS: readonly string[] = [...ACCOUNT_DIRECT, ...ACCOUNT_CARD];
@@ -26,7 +26,7 @@ export const ACCOUNT_FIELDS: readonly string[] = [...ACCOUNT_DIRECT, ...ACCOUNT_
 const MACHINE_DIRECT = ['idleMinutes', 'handoverIde', 'handoverTerminal', 'handoverIdeApp', 'voiceModel', 'voiceDevice', 'voicePreload', 'voiceElsewhere',
     'shutdownDelaySeconds', 'afterWakeSeconds', 'afterWakeWaitMinutes', 'botBrowser'] as const;
 /** Behind the card: sign-ins, engines, shutting the machine down, the claude.ai connectors, git pushes and folders. */
-const MACHINE_CARD = ['claudeAuth', 'claudeFallback', 'claudeKeyBudgetUsd', 'engineAuth', 'disabledEngines', 'shutdown', 'afterWake',
+const MACHINE_CARD = ['claudeAuth', 'claudeFallback', 'claudeKeyBudgetUsd', 'claudeKeyBudgetMonthUsd', 'engineAuth', 'disabledEngines', 'shutdown', 'afterWake',
     'gitPushUser', 'gitPushHost', 'claudeAiConnectors', 'botFolder', 'knowledgeFolder'] as const;
 export const MACHINE_FIELDS: readonly string[] = [...MACHINE_DIRECT, ...MACHINE_CARD];
 

@@ -51,6 +51,7 @@ export default async function ({ start, check }) {
     check('… and folds it again', await shown(facts) === 5);
 
     // a search shows every hit
+    await p.click('#knowledge-search-button');
     await p.fill('#knowledge-search', 'a');
     await h.wait(400);
     check('a search shows all hits, no button', await shown(facts) === 9 && (await p.locator('#knowledge-list .list-more').count()) === 0, await shown(facts));

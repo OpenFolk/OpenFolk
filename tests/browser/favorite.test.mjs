@@ -57,12 +57,22 @@ export default async function ({ start, check }) {
     check('list without favorites, no tiles', (await sections()) === 'Anna Cloud Carlo' && (await tiles()).length === 0, await sections());
     check('no star in the overview any more', (await p.locator('#chat-list .star').count()) === 0);
 
-    // to the right: mark as unread and back
-    const isUnread = () => p.evaluate(() => [...document.querySelectorAll('#chat-list li[data-chat]')].find((l) => l.textContent.includes('Anna')).classList.contains('unread'));
+    // to the right: the flag on and off (wish of the user, 2026-12-17; was read/unread)
+    const flagged = () => p.evaluate(() => isFlagged('anna'));
     z = await row('Anna');
     await h.swipe(z.x + 40, z.y, z.x + 170, z.y, 8, 20);
     await h.wait(300);
-    check('swiped to the right: marked as unread, chat stays closed', await isUnread() && !(await open()) && favRequests().length === 2);
+    check('swiped to the right: flagged, chat stays closed', await flagged() && !(await open()) && favRequests().length === 2);
+    z = await row('Anna');
+    await h.swipe(z.x + 40, z.y, z.x + 170, z.y, 8, 20);
+    await h.wait(300);
+    check('to the right again: the flag off', !(await flagged()));
+
+    // unread (from its menu or its dot): on top while done, under "Running now" while it works
+    const isUnread = () => p.evaluate(() => [...document.querySelectorAll('#chat-list li[data-chat]')].find((l) => l.textContent.includes('Anna')).classList.contains('unread'));
+    await p.evaluate(() => toggleUnread('anna'));
+    await h.wait(150);
+    check('marked as unread', await isUnread());
     check('unread stays after re-rendering', await p.evaluate(() => { renderChatList(); return [...document.querySelectorAll('#chat-list li.unread')].length === 1; }));
     check('finished and unread: on top of the list', (await sections()) === '[Done, unread] Anna [All] Cloud Carlo', await sections());
     await h.push({ type: 'state', machine: 'desk', botId: 'anna', state: 'thinking', chatId: 'anna' });
@@ -70,10 +80,9 @@ export default async function ({ start, check }) {
     check('unread but working again: under "Running now"', (await sections()) === '[Running now] Anna [All] Cloud Carlo', await sections());
     await h.push({ type: 'state', machine: 'desk', botId: 'anna', state: 'idle' });
     await h.wait(150);
-    z = await row('Anna');
-    await h.swipe(z.x + 40, z.y, z.x + 170, z.y, 8, 20);
-    await h.wait(300);
-    check('to the right again: read again', !(await isUnread()));
+    await p.evaluate(() => toggleUnread('anna'));
+    await h.wait(150);
+    check('read again', !(await isUnread()));
 
     // queue: hourglass with count as long as something waits
     const badge = () => p.evaluate(() => { const m = [...document.querySelectorAll('#chat-list li[data-chat]')].find((l) => l.textContent.includes('Cloud Carlo')).querySelector('.queue-badge'); return m ? m.textContent : ''; });

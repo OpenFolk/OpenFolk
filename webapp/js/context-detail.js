@@ -4,7 +4,7 @@ import { node } from './core.js';
 import { bot, botIdOf, responsibleMachine, send } from './e2e.js';
 import { panelDialog } from './dialogs.js';
 
-/** The open view: which chat, and the element it fills; null while closed. */
+/** The open view: which chat, and the element the machine's figures fill; null while closed. */
 let shown = null;
 
 /** The states of an MCP server the CLI reports (McpServerStatus), each with a text; another one shows as it comes. */
@@ -16,15 +16,37 @@ function ask(frame) {
     send(frame, responsibleMachine(bot(botIdOf(frame.chatId))) || undefined);
 }
 
-/** Opens the view and asks the bot's machine for the figures (context_detail). @param {string} chatId */
-export function openContextDetail(chatId) {
+/**
+ * What the buttons of the context menu do, below the figures (wish of the user, 2026-12-14: the buttons have one word
+ * each, the explanation is here). "Compact" only where the engine has it.
+ */
+function help(claude) {
+    const box = node('div', 'context-help');
+    box.append(node('h4', '', t('context.helpTitle')));
+    for (const key of [...(claude ? ['helpCompact'] : []), 'helpHandover', 'helpClear', 'helpDetails']) {
+        const [name, ...rest] = t(`context.${key}`).split(': ');
+        const p = node('p', '');
+        p.append(node('b', '', name), document.createTextNode(`: ${rest.join(': ')}`));
+        box.append(p);
+    }
+    box.append(node('p', 'muted', t('context.helpVisible')));
+    return box;
+}
+
+/**
+ * Opens the view; with Claude it asks the bot's machine for the figures (context_detail), the other engines have none.
+ * @param {string} chatId @param {boolean} claude
+ */
+export function openContextDetail(chatId, claude = true) {
     const view = { chatId, body: /** @type {HTMLElement|null} */ (null) };
-    shown = view;
+    shown = claude ? view : null;
     void panelDialog((body) => {
-        view.body = body;
-        body.replaceChildren(node('h3', '', t('context.title')), node('p', 'muted', t('context.loading')));
+        const figures = node('div', 'context-figures');
+        view.body = figures;
+        if (claude) figures.append(node('p', 'muted', t('context.loading')));
+        body.replaceChildren(node('h3', '', t('context.title')), figures, help(claude));
     }).then(() => { if (shown === view) shown = null; });
-    ask({ type: 'context_detail', chatId });
+    if (claude) ask({ type: 'context_detail', chatId });
 }
 
 /** The machine's answer (also after a switch or a reconnect). */
@@ -32,7 +54,7 @@ export function receiveContextDetail(f) {
     if (!shown || shown.chatId !== f.chatId || !shown.body) return;
     const body = shown.body;
     const d = f.detail;
-    body.replaceChildren(node('h3', '', t('context.title')));
+    body.replaceChildren();
     if (f.error) body.append(node('p', 'context-error', f.error));
     if (!d) {
         if (!f.error) body.append(node('p', 'muted', t('context.noProcess')));

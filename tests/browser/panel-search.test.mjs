@@ -41,7 +41,7 @@ export default async function ({ start, check }) {
     await h.push({ type: 'tasks', machine: 'desk', botId: 'anna', file: 'tasks.md', mtime: '2026-11-29T08:00:00Z', blocks, pending: [] });
     await h.wait(200);
     const shown = () => p.evaluate(() => [...document.querySelectorAll('#todo-list .task-block')].map((b) => `${b.querySelector('.task-block-name').textContent}:${b.querySelectorAll('.task-item').length}`).join());
-    check('Tasks: all blocks without a search', await shown() === 'High:1,Medium:1,Done:0', await shown());
+    check('Tasks: the open ones by status without a search', await shown() === 'Open:2', await shown());
     check('… the search first, right below the tabs', await p.evaluate(() => {
         const s = document.getElementById('todos-search').getBoundingClientRect();
         const l = document.getElementById('todo-list').getBoundingClientRect();
@@ -49,16 +49,16 @@ export default async function ({ start, check }) {
     }));
     await p.fill('#todos-search', 'profiles');
     await h.wait(200);
-    check('… a word shows only the block with the hit', await shown() === 'Medium:1', await shown());
+    check('… a word shows only the hit', await shown() === 'Open:1', await shown());
     await p.fill('#todos-search', 'dark');
     await h.wait(200);
-    check('… a done task is found, its block unfolded', await shown() === 'Done:1', await shown());
+    check('… a done task is not in the panel (the board has it)', (await p.textContent('#todo-list')).includes('Nothing found.'), await shown());
     await p.fill('#todos-search', 'nothing like it');
     await h.wait(200);
     check('… no hit: a line says so', (await p.textContent('#todo-list')).includes('Nothing found.'));
     await p.fill('#todos-search', '');
     await h.wait(200);
-    check('… emptied: everything again', await shown() === 'High:1,Medium:1,Done:0', await shown());
+    check('… emptied: everything again', await shown() === 'Open:2', await shown());
 
     // Setup there: the same width, head and search field as the other panels
     const look = async (view, sel) => {
@@ -72,8 +72,9 @@ export default async function ({ start, check }) {
             return { headW: Math.round(head?.width || 0), y: Math.round(r.y), h: Math.round(r.height), bg: cs.backgroundColor, radius: cs.borderRadius };
         }, sel);
     };
-    const files = await look('files', '#files-search');
+    // Setup has block tabs above its search (2026-12-15), so its search lines up with the bot page's, which has them too
+    const info = await look('info', '#info-find');
     const setup = await look('setup', '#settings-search');
-    check('Setup: head and search field like the other panels', Math.abs(files.headW - setup.headW) <= 1 && Math.abs(files.y - setup.y) <= 1 && files.h === setup.h && files.bg === setup.bg && files.radius === setup.radius, { files, setup });
+    check('Setup: head and search field like the other panels (below the block tabs, as on the bot page)', Math.abs(info.headW - setup.headW) <= 1 && Math.abs(info.y - setup.y) <= 1 && info.h === setup.h && info.bg === setup.bg && info.radius === setup.radius, { info, setup });
     check('no errors', h.errors.length === 0, h.errors);
 }

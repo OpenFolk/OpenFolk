@@ -34,6 +34,14 @@ export default async function ({ start, check }) {
     await p.selectOption('#editor-browser-tools', '');
     await h.wait(300);
     check('"as the machine" saves an empty choice', h.sent.findLast((f) => f.type === 'bot_save')?.bot.browserTools === '');
+    // all of Claude's skills instead of the bot's own only (Bot.allSkills): a switch, off for a bot without the field
+    check('the skills switch is off', await p.$eval('#editor-all-skills', (x) => !x.checked && x.closest('label').textContent.includes('Load all of Claude')));
+    await p.click('#editor-all-skills');
+    await h.wait(300);
+    check('switched on: saved by itself', h.sent.findLast((f) => f.type === 'bot_save')?.bot.allSkills === true, h.sent.findLast((f) => f.type === 'bot_save')?.bot);
+    await p.click('#editor-all-skills');
+    await h.wait(300);
+    check('… and off again', h.sent.findLast((f) => f.type === 'bot_save')?.bot.allSkills === false);
     await p.keyboard.press('Escape');
     await h.wait(200);
 

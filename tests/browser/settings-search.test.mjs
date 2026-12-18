@@ -23,7 +23,7 @@ export default async function ({ start, check }) {
     await p.fill(field, 'explain');
     await h.wait(100);
     const found = await hits();
-    check('a field by its name, with its block', found.some((x) => x.startsWith('Explain mode') && x.endsWith('Bots')), found);
+    check('a field by its name, with its block', found.some((x) => x.startsWith('Explain mode') && x.endsWith('For all bots')), found);
     await p.fill(field, 'whisper spells');
     await h.wait(100);
     check('a field by the words of its hint', (await hits()).some((x) => x.startsWith('Words for voice messages')), await hits());

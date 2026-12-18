@@ -203,7 +203,10 @@ const TEXTS = {
         setupAiSignIn: { claude: 'Sign in to Claude', codex: 'Sign in to Codex', copilot: 'Sign in to Copilot' },
         setupAiCode: 'Enter the code at {url}:',
         setupAiBrowser: 'Sign-in opened in the browser …',
+        setupAiSlow: 'Nothing arrived yet? If the browser shows a code after the sign-in instead of a confirmation, its answer did not reach this computer: switch a VPN or an ad blocker off for a moment and click the button again. If Claude Code is installed on this computer, signing in there (claude in a terminal) is enough too; this window notices it by itself.',
         setupAiFailed: 'The sign-in did not work: {message}',
+        setupAiFetching: 'Downloading {engine} … {percent} %',
+        setupAiFetchFailed: 'OpenCode could not be downloaded: {message}',
         setupAiKeyLink: 'Create an API key',
         setupAiKeyLabel: 'Anthropic API key',
         setupAiKeySave: 'Check and continue',
@@ -430,7 +433,10 @@ const TEXTS = {
         setupAiSignIn: { claude: 'Bei Claude anmelden', codex: 'Bei Codex anmelden', copilot: 'Bei Copilot anmelden' },
         setupAiCode: 'Den Code eingeben unter {url}:',
         setupAiBrowser: 'Anmeldung im Browser geöffnet …',
+        setupAiSlow: 'Noch nichts angekommen? Zeigt der Browser nach der Anmeldung einen Code statt einer Bestätigung, kam seine Antwort nicht bis zu diesem Rechner: VPN oder Werbeblocker kurz ausschalten und den Knopf noch einmal klicken. Ist Claude Code auf diesem Rechner installiert, reicht auch die Anmeldung dort (claude im Terminal); dieses Fenster bemerkt sie von selbst.',
         setupAiFailed: 'Die Anmeldung hat nicht geklappt: {message}',
+        setupAiFetching: '{engine} wird geladen … {percent} %',
+        setupAiFetchFailed: 'OpenCode ließ sich nicht laden: {message}',
         setupAiKeyLink: 'API-Schlüssel erstellen',
         setupAiKeyLabel: 'Anthropic-API-Schlüssel',
         setupAiKeySave: 'Prüfen und weiter',
@@ -1854,7 +1860,13 @@ if (!app.requestSingleInstanceLock() || quitRequest) {
     });
     // Step 1: connect a coding engine for the backend on this computer (local/tools/ai-setup.mjs). Signing in needs no
     // backend; what it switches on waits for one (engineChoice, applyEngine)
-    ipcMain.handle('ai-status', (e) => (fromSetup(e) ? aiSetup('status').done : { ok: false }));
+    ipcMain.handle('ai-status', async (e) => {
+        if (!fromSetup(e)) return { ok: false };
+        const r = await aiSetup('status').done;
+        // Claude Code signed in on this computer before the app came: step 1 is done with it, unless another way was taken meanwhile
+        if (r.ok && r.signedIn && !engineChoice && !aiLogin) engineChoice = { engine: 'claude' };
+        return r;
+    });
     // Claude with the subscription in the browser, Codex and Copilot with a device code (link and code on the page)
     ipcMain.handle('ai-login', (e, engine) => {
         if (!fromSetup(e) || !['claude', 'codex', 'copilot'].includes(engine)) return;
@@ -1886,8 +1898,17 @@ if (!app.requestSingleInstanceLock() || quitRequest) {
         if (r.ok && r.state === 'ready') engineChoice = { engine: 'hermes' };
         return r.ok ? { state: r.state } : { error: r.message || r.error || 'error' };
     });
-    ipcMain.handle('ai-try', (e) => {
+    // The free models need no sign-in; OpenCode itself is not in the installer and is fetched here (the page shows the progress)
+    ipcMain.handle('ai-try', async (e) => {
         if (!fromSetup(e)) return { error: 'not allowed' };
+        if (aiLogin) aiLogin.stop();
+        const sender = e.sender;
+        const run = aiSetup('fetch opencode', { onLine: (r) => { if (r.state === 'fetching' && !sender.isDestroyed()) sender.send('ai-state', r); } });
+        aiLogin = run;
+        const r = await run.done;
+        if (aiLogin !== run) return { error: '' };
+        aiLogin = null;
+        if (!r.ok) return { error: t('setupAiFetchFailed').replace('{message}', r.message || r.error || '') };
         engineChoice = { engine: 'opencode' };
         return {};
     });

@@ -7,10 +7,11 @@ import { PAUSE_HINT_CHOICES, PAUSE_HINT_TOKENS } from './pause-hint.js';
 import { $, BUBBLE_DEFAULT, BUBBLE_KEY, PROTOCOL_VERSION, SUPPORT_MAIL, THEME_KEY, deviceAccounts, el, md, node, sortMachines, state, storage, toast } from './core.js';
 import { botAccentOn } from './bot-accent.js';
 import { clockTime, e2e, modelsOf, send, upper } from './e2e.js';
-import { RELAY_VERSION_SINCE, askAutologon, machineCan, relayStatus, renderMachines } from './machines.js';
+import { RELAY_VERSION_SINCE, askAutologon, clashText, machineCan, relayStatus, renderMachines, strayClashes } from './machines.js';
 import { makeSortable, sorting } from './sortable.js';
 import { setShowAllAccounts } from './others.js';
 import { qrSvg } from './qr-login.js';
+import { askSignIns, renderSignIns } from './claude-signins.js';
 import { layoutPanes } from './panes.js';
 import { desktopUpdates, desktopVersion, focusFirst, iosBrowserTab, platformKind, relayAddress, relayHost } from './platform.js';
 import { loadPushSettings } from './push.js';
@@ -31,6 +32,7 @@ import { refreshTeamMap } from './team-map.js';
 import { explainChanged } from './explain.js';
 import { resetClampLists } from './clamp-list.js';
 import { terminalSettingsChanged } from './terminal.js';
+import { claudeSignInNote, startClaudeSignIn, terminalLoginSteps } from './welcome.js';
 
 // ================================================================ Settings
 
@@ -99,9 +101,11 @@ export function openSettings() {
     el.settingsDictation.checked = dictationOn();
     el.settingsLanguage.value = readSetting(LANGUAGE_KEY);
     // Query the state fresh: the backend caches it for up to a minute, a password stored just now would be missing
-    for (const h of state.online) if (machineCan(h, 'autologon')) send({ type: 'machine_autologon' }, h);
+    // Only machines that reported they can: an unknown one is asked once it reports (connection.js, #112)
+    for (const h of state.online) if (state.capabilities[h]?.autologon === true) send({ type: 'machine_autologon' }, h);
     // Answered for the main account only; then "Add machine" and "Log out" for joined machines appear
     send({ type: 'machine_tokens' });
+    askSignIns();
     renderMachineJoin(null);
     renderSettings();
     renderVault();
@@ -119,11 +123,23 @@ export function openSettings() {
 
 // ---------------------------------------------------------------- Tabs: anchors to the blocks
 
-/** The headings of the blocks this device shows; the tabs and the palette's hits lead to them. */
+/** The headings of the groups and blocks this device shows; the palette's hits lead to them. */
 export function settingsHeadings() {
-    return /** @type {HTMLElement[]} */ ([...el.settings.querySelectorAll('.dialog h3')])
+    return /** @type {HTMLElement[]} */ ([...el.settings.querySelectorAll('.dialog h2, .dialog h3')])
         .filter((h) => !h.parentElement.closest('[hidden]:not(#settings)'));
 }
+
+/**
+ * The headings of the groups shown, one tab each (wish of the user, 2026-12-17: seven groups instead of fifteen blocks);
+ * a group whose blocks are all hidden on this device has none.
+ */
+function groupHeadings() {
+    return /** @type {HTMLElement[]} */ ([...el.settings.querySelectorAll('.dialog .settings-group h2')])
+        .filter((h) => !h.parentElement.closest('[hidden]:not(#settings)') && groupShows(/** @type {HTMLElement} */ (h.parentElement)));
+}
+
+/** Whether a group has something shown besides its heading. @param {HTMLElement} group */
+const groupShows = (group) => [...group.children].some((c) => c.tagName !== 'H2' && !(/** @type {HTMLElement} */ (c).hidden));
 
 /** The headings behind the tabs, in their order. */
 let tabHeads = [];
@@ -135,7 +151,9 @@ let tabsFrame = 0;
 function renderSettingsTabs() {
     tabsFrame = 0;
     if (el.settings.hidden) return;
-    const heads = settingsHeadings();
+    const heads = groupHeadings();
+    // a group without anything shown hides its heading as well
+    for (const g of /** @type {NodeListOf<HTMLElement>} */ (el.settings.querySelectorAll('.dialog .settings-group'))) g.classList.toggle('settings-group-empty', !groupShows(g));
     const same = heads.length === tabHeads.length && heads.every((h, i) => h === tabHeads[i] && h.textContent === el.settingsTabs.children[i]?.textContent);
     if (!same) {
         tabHeads = heads;
@@ -211,6 +229,8 @@ function openMachineForm(host) {
 function fillMachineForm() {
     const ms = state.machineSettings[machineOpen];
     if (ms) el.machineForm.replaceChildren(machineForm(machineOpen, ms));
+    // a new name for the machine shows in the title at once
+    if (!el.machineForm.hidden) el.settingsDialogTitle.textContent = `${t('settings.machineMore')} · ${upper(machineOpen)}`;
 }
 
 /** A new state of the machines: the open dialog follows; a machine gone asleep closes it, a closed one is forgotten. */
@@ -229,6 +249,13 @@ export const openGitSettings = (host) => openMachineSettingsAt(host, '.settings-
 
 /** At the voice setup (the microphone of a bot whose machine cannot transcribe leads here, #75). */
 export const openVoiceSettings = (host) => openMachineSettingsAt(host, '.settings-voice-setup');
+
+/** "Speech recognition per machine" in the group Voice: the one machine awake at its voice part, else the list of machines. */
+export function openVoiceMachines() {
+    const awake = state.online.filter((h) => state.machineSettings[h]);
+    if (awake.length === 1) openVoiceSettings(awake[0]);
+    else openSettingsAt(el.settingsMachines);
+}
 
 /** The devices block: the list, the end-to-end key and the second factor, fresh from the relay. */
 function loadDevices() {
@@ -261,10 +288,12 @@ function renderRelayClaim() {
 export function renderSettings() {
     // while a machine is dragged, a new state of the machines waits for the drop (which draws it all anew)
     if (sorting(el.settingsMachines)) return;
+    renderSignIns();
     const st = state.machineStatus;
     // A machine bound to an account by a setup link is that person's: it leaves with the account, not from this list
     const joined = (state.machineTokens || []).filter((x) => !x.account).map((x) => x.machine);
-    const hosts = sortMachines(new Set([...state.online, ...(st ? Object.keys(st.hosts || {}) : []), ...joined]));
+    const known = new Set([...state.online, ...(st ? Object.keys(st.hosts || {}) : []), ...joined]);
+    const hosts = sortMachines(new Set([...known, ...strayClashes(known)]));
     el.machineAddRow.hidden = !state.machineTokens || !state.online.length;
     el.settingsMachines.innerHTML = '';
     if (!hosts.length) el.settingsMachines.appendChild(node('li', 'empty-small', t('settings.noMachine')));
@@ -295,7 +324,11 @@ export function renderSettings() {
             renderSettings();
         });
         label.append(box, node('strong', '', upper(h)), node('span', '', t('settings.autologon')));
-        const hint = !connected ? t('settings.autologonAsleep')
+        const clash = connected ? '' : clashText(h);
+        if (clash) li.classList.add('machine-clash');
+        // turned away under another machine's name: why it is away and the way out, instead of "asleep"
+        const hint = clash ? clash
+            : !connected ? t('settings.autologonAsleep')
             : !available ? t('settings.autologonUnavailable')
             : pending ? t('settings.autologonSwitching')
                 : !auto ? t('settings.autologonQuerying')
@@ -375,8 +408,8 @@ const enginesOn = (ms) => (engineChoice(ms) ? ENGINES.filter((e) => !ms.settings
 function engineLine(host, ms, engine) {
     const s = ms.settings;
     const status = ((state.setupPerMachine[host] || {}).engines || {})[engine];
-    const ready = t(status === 'ready' ? 'settings.engineReady' : status === 'sign_in' ? 'settings.engineSignIn'
-        : status === 'missing' ? 'settings.engineMissing' : 'settings.engineChecking');
+    const ready = t(status === 'ready' ? 'settings.engineReady' : status === 'sign_in' ? (claudeExpired(host, engine) ? 'settings.engineExpired' : 'settings.engineSignIn')
+        : status === 'missing' ? 'settings.engineMissing' : status === 'fetching' ? 'settings.engineFetching' : 'settings.engineChecking');
     if (engine === 'opencode') return `${t('ai.engineFree')} · ${ready}`;
     if (engine === 'hermes') return `${t('ai.engineOwnSetup')} · ${ready}`;
     const claude = engine === 'claude';
@@ -384,6 +417,29 @@ function engineLine(host, ms, engine) {
     const auth = engine === 'langdock' ? 'apikey' : (claude ? s.claudeAuth : (s.engineAuth || {})[engine]) || 'subscription';
     const how = t(auth === 'both' ? 'ai.authBoth' : auth === 'apikey' ? 'ai.authKey' : 'ai.authSubscription');
     return auth !== 'subscription' && !stored ? `${how} · ${t('ai.keyMissing')}` : `${how} · ${ready}`;
+}
+
+/** Claude's sign-in on the machine expired: a turn failed on it although the stored login looked fine. */
+const claudeExpired = (host, engine) => engine === 'claude' && Boolean(state.setupPerMachine[host]?.claudeExpired);
+
+/**
+ * "Sign in again" in Claude's row while its sign-in is missing (wish of the user, 2026-12-17): Anthropic's sign-in on
+ * the machine as in the first steps; in a container, and where the app cannot open it, the engine's dialog with the
+ * steps or the command. Null while the subscription is not the way Claude signs in there.
+ */
+function signInAgainButton(host, ms, engine) {
+    const status = ((state.setupPerMachine[host] || {}).engines || {})[engine];
+    if (engine !== 'claude' || status !== 'sign_in' || (ms.settings.claudeAuth || 'subscription') === 'apikey') return null;
+    const setup = state.setupPerMachine[host] || {};
+    const button = node('button', 'primary small settings-engine-sign-in', t('chat.signInAgain'));
+    button.type = 'button';
+    button.addEventListener('click', () => {
+        if (setup.claudeTerminal && !setup.claudeLogin) {
+            startClaudeSignIn(host);
+            renderSettings();
+        } else openEngineForm(host, engine);
+    });
+    return button;
 }
 
 /** The logo files of the engines and AI providers (icons/brands, fetched once from their websites like a vault logo). */
@@ -414,6 +470,12 @@ function agentsList(host, ms, box) {
         const text = node('div', 'd-text');
         text.append(node('strong', '', ENGINE_NAMES[engine]), node('span', '', engineLine(host, ms, engine)));
         const actions = node('div', 'account-actions');
+        const again = signInAgainButton(host, ms, engine);
+        if (again) {
+            actions.appendChild(again);
+            const note = claudeSignInNote(host, true);
+            if (note) text.appendChild(node('span', 'hint', note));
+        }
         const change = node('button', 'btn small settings-engine-change', t('ai.change'));
         change.type = 'button';
         change.addEventListener('click', () => openEngineForm(host, engine));
@@ -880,9 +942,6 @@ function checkField(textKey, checked, onChange, disabled = false) {
 }
 
 /** A text field, sent when it is left with a changed value. */
-/** The host of an address typed as the git host (gitHostOf in shared/protocol.ts). */
-const gitHostOf = (text) => text.trim().replace(/^[a-z][a-z0-9+.-]*:\/\//i, '').replace(/^[^@/]*@/, '').replace(/[/?#].*$/, '').replace(/:(?!\d+$).*$/, '').toLowerCase();
-
 function textField(textKey, value, onChange, placeholderKey = '') {
     const label = node('label', '');
     const input = /** @type {HTMLInputElement} */ (node('input'));
@@ -972,12 +1031,18 @@ function fallbackRules(host, ms) {
     box.appendChild(selectField('settings.fallbackWhen', s.claudeFallback, [['limit', 'settings.fallbackLimit'], ['warning', 'settings.fallbackWarning']],
         (v) => sendMachine(host, { claudeFallback: v })));
     box.appendChild(numberField('settings.keyBudget', s.claudeKeyBudgetUsd, 10000, (v) => sendMachine(host, { claudeKeyBudgetUsd: v })));
+    // a backend before 1.5 knows no monthly cap: no field
+    if (typeof s.claudeKeyBudgetMonthUsd === 'number') {
+        box.appendChild(numberField('settings.keyBudgetMonth', s.claudeKeyBudgetMonthUsd, 100000, (v) => sendMachine(host, { claudeKeyBudgetMonthUsd: v })));
+    }
     const f = ms.keyFallback;
     if (f) {
-        const usd = f.spentUsd.toLocaleString(locale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-        const now = f.budgetReached ? t('settings.fallbackBudget', { usd })
-            : f.active ? t('settings.fallbackOnKey', { until: clockTime(new Date((f.until || 0) * 1000).toISOString()), usd })
-                : t('settings.fallbackOnSubscription', { usd });
+        const money = (n) => n.toLocaleString(locale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        const usd = money(f.spentUsd);
+        const month = money(f.spentMonthUsd ?? f.spentUsd);
+        const now = f.budgetReached ? t('settings.fallbackBudget', { usd, month })
+            : f.active ? t('settings.fallbackOnKey', { until: clockTime(new Date((f.until || 0) * 1000).toISOString()), usd, month })
+                : t('settings.fallbackOnSubscription', { usd, month });
         box.appendChild(node('p', 'settings-fallback-now', now));
     }
     return box;
@@ -994,7 +1059,7 @@ function enginePart(host, ms, engine) {
     part.dataset.engine = engine;
     const status = statuses[engine];
     part.appendChild(node('span', 'settings-hint', t(status === 'ready' ? 'settings.engineReady' : status === 'sign_in' ? 'settings.engineSignIn'
-        : status === 'missing' ? 'settings.engineMissing' : 'settings.engineChecking')));
+        : status === 'missing' ? 'settings.engineMissing' : status === 'fetching' ? 'settings.engineFetching' : 'settings.engineChecking')));
     if (engine === 'opencode') {
         part.appendChild(node('p', 'hint explain', t('settings.opencodeTraining')));
         return part;
@@ -1051,14 +1116,48 @@ function enginePart(host, ms, engine) {
         });
         part.append(key);
         if (claude && auth === 'both') part.appendChild(fallbackRules(host, ms));
+    } else if (claude && status === 'sign_in') {
+        part.appendChild(claudeAccountPart(host, true));
     } else if (status === 'sign_in' || status === 'missing') {
         const how = node('p', 'hint', t('settings.engineHow') + ' ');
         how.appendChild(node('code', '', SIGN_IN_COMMANDS[engine]));
         part.appendChild(how);
-    }
+    } else if (claude && status === 'ready') part.appendChild(claudeAccountPart(host));
     const choice = defaultModelField(host, ms, engine);
     if (choice) part.appendChild(choice);
     return part;
+}
+
+/**
+ * The Claude account the machine's subscription login runs on, and switching to another one through Anthropic's own
+ * sign-in there (`claude auth login`, the same as in the first steps). The backend notices a login swapped from outside
+ * too and starts its sessions anew, so none goes on with the old account.
+ */
+function claudeAccountPart(host, again = false) {
+    const setup = state.setupPerMachine[host] || {};
+    const box = node('div', 'settings-claude-account');
+    if (setup.claudeEmail) box.appendChild(node('p', 'hint', t('settings.claudeAccount', { email: setup.claudeEmail })));
+    if (again && setup.claudeExpired) box.appendChild(node('p', 'hint', t('settings.claudeExpired')));
+    // a server in a container: in its terminal, as in the first steps (claude.ai's check turns its browser away)
+    if (setup.claudeLogin) {
+        box.append(node('p', 'hint', t(again ? 'settings.claudeAgainServer' : 'settings.claudeSwitchServer')), terminalLoginSteps(setup.claudeLogin));
+    } else if (setup.claudeTerminal) {
+        const button = node('button', again ? 'primary small settings-claude-switch' : 'btn small settings-claude-switch', t(again ? 'chat.signInAgain' : 'settings.claudeSwitch'));
+        button.type = 'button';
+        button.addEventListener('click', () => {
+            startClaudeSignIn(host);
+            renderSettings();
+        });
+        box.appendChild(button);
+        const note = claudeSignInNote(host, again);
+        if (note) box.appendChild(node('p', 'hint', note));
+    } else {
+        const how = node('p', 'hint', t(again ? 'settings.engineHow' : 'settings.claudeSwitchHow') + ' ');
+        const claude = setup.claudeCommand || (setup.container ? 'docker compose -f docker-compose.server.yml exec -u node local claude' : 'claude');
+        how.appendChild(node('code', '', `${claude} auth login`));
+        box.appendChild(how);
+    }
+    return box;
 }
 
 /**
@@ -1161,6 +1260,16 @@ function machineForm(host, ms) {
     const details = node('div', 'settings-machine');
     details.dataset.host = host;
 
+    // The name the app shows for the machine, first (wish of the user, 2026-12-15): only a label, shared by the
+    // account; the machine keeps its name at the relay, in bots, chats and waking. Empty = back to the relay name
+    details.appendChild(tipHead('h4', 'settings.machineLabel', 'settings.machineLabelTip'));
+    const labelField = textField('settings.machineLabelField', state.settings?.machineLabels?.[host] || '', (v) => saveMachineLabel(host, v));
+    const labelInput = /** @type {HTMLInputElement} */ (labelField.querySelector('input'));
+    labelInput.placeholder = host.toUpperCase();
+    labelInput.maxLength = MACHINE_LABEL_MAX;
+    labelField.classList.add('settings-machine-label');
+    details.appendChild(labelField);
+
     // Older backends do not know the folder for bots. The allowed folders are only shown: they change at the machine
     // itself (the desktop app's tray, ALLOWED_ROOTS), the default folder for new bots is one inside them (#62).
     if ('botFolder' in s) {
@@ -1203,19 +1312,17 @@ function machineForm(host, ms) {
     details.appendChild(checkField('settings.shutdownAllowed', s.shutdown && !noShutdown, (v) => set({ shutdown: v }), noShutdown));
     if (noShutdown) details.appendChild(node('p', 'hint explain', t('settings.shutdownUnavailable')));
     const off = noShutdown || !s.shutdown;
-    details.appendChild(numberField('settings.shutdownDelay', s.shutdownDelaySeconds, 3600, (v) => set({ shutdownDelaySeconds: v }), off));
     details.appendChild(withTip(selectField('settings.afterWake', s.afterWake, [['ifIdle', 'settings.afterWakeIfIdle'], ['always', 'settings.afterWakeAlways'], ['never', 'settings.afterWakeNever']],
         (v) => set({ afterWake: v }), off), 'settings.afterWakeTip'));
     const afterOff = off || s.afterWake === 'never';
-    details.appendChild(numberField('settings.afterWakeSeconds', s.afterWakeSeconds, 3600, (v) => set({ afterWakeSeconds: v }), afterOff));
-    details.appendChild(numberField('settings.afterWakeWait', s.afterWakeWaitMinutes, 1440, (v) => set({ afterWakeWaitMinutes: v }), afterOff));
-    details.appendChild(numberField('settings.idleMinutes', s.idleMinutes, 1440, (v) => set({ idleMinutes: v }), afterOff || s.afterWake !== 'ifIdle'));
+    // the times, rarely changed, folded (wish of the user, 2026-12-17)
+    details.appendChild(moreFold('settings.shutdownTimes', [
+        numberField('settings.shutdownDelay', s.shutdownDelaySeconds, 3600, (v) => set({ shutdownDelaySeconds: v }), off),
+        numberField('settings.afterWakeSeconds', s.afterWakeSeconds, 3600, (v) => set({ afterWakeSeconds: v }), afterOff),
+        numberField('settings.afterWakeWait', s.afterWakeWaitMinutes, 1440, (v) => set({ afterWakeWaitMinutes: v }), afterOff),
+        numberField('settings.idleMinutes', s.idleMinutes, 1440, (v) => set({ idleMinutes: v }), afterOff || s.afterWake !== 'ifIdle'),
+    ]));
 
-    // Older backends do not know the switch; their sessions get the connectors anyway
-    if ('claudeAiConnectors' in s) {
-        details.appendChild(tipHead('h4', 'settings.connectors', 'settings.connectorsTip'));
-        details.appendChild(checkField('settings.claudeAiConnectors', s.claudeAiConnectors, (v) => set({ claudeAiConnectors: v })));
-    }
     // The bots' browser (tab "Browser"): only where the backend knows it; locked without a browser on the machine
     if ('botBrowser' in s) {
         details.appendChild(node('h4', '', t('browser.title')));
@@ -1224,31 +1331,6 @@ function machineForm(host, ms) {
         // Playwright and Chrome DevTools for every engine, set up like the voice messages (wish of the user, 2026-12-06)
         if (ms.browserAutomation && ms.offers.browser !== false) details.appendChild(automationSetupRow(host, ms.browserAutomation, Boolean(s.botBrowser)));
     }
-
-    details.appendChild(tipHead('h4', 'settings.handover', 'settings.handoverTip'));
-    details.appendChild(checkField('settings.handoverIde', s.handoverIde && ms.offers.ide, (v) => set({ handoverIde: v }), !ms.offers.ide));
-    // Which IDE: a choice among the ones the backend knows; older backends do not know it. An own command in the
-    // .env wins, then the choice is shown locked with the reason
-    if ('handoverIdeApp' in s) {
-        const fromEnv = Boolean(ms.offers.ideFromEnv);
-        details.appendChild(selectField('settings.handoverIdeApp', s.handoverIdeApp, HANDOVER_IDES.map((ide) => [ide, `settings.ide.${ide}`]),
-            (v) => set({ handoverIdeApp: v }), !ms.offers.ide || !s.handoverIde || fromEnv));
-        if (fromEnv) details.appendChild(node('p', 'hint explain', t('settings.handoverIdeFromEnv')));
-    }
-    details.appendChild(checkField('settings.handoverTerminal', s.handoverTerminal && ms.offers.terminal, (v) => set({ handoverTerminal: v }), !ms.offers.terminal));
-
-    details.appendChild(tipHead('h4', 'settings.git', 'settings.gitTip')).classList.add('settings-git');
-    // An address is cut down to its host here already: older backends refuse anything else
-    const hostField = textField('settings.gitPushHost', s.gitPushHost, (v) => {
-        const host = gitHostOf(v);
-        /** @type {HTMLInputElement} */ (hostField.querySelector('input')).value = host;
-        if (host !== s.gitPushHost) set({ gitPushHost: host });
-    }, 'settings.gitPushHostExample');
-    details.appendChild(hostField);
-    details.appendChild(textField('settings.gitPushUser', s.gitPushUser, (v) => set({ gitPushUser: v })));
-    const gitKey = node('div', 'settings-key');
-    keyField(gitKey, 'settings.gitPushToken', ms.gitPushToken, (v) => sendMachine(host, {}, { gitPushToken: v }));
-    details.appendChild(gitKey);
 
     details.appendChild(tipHead('h4', 'settings.voice', 'settings.voiceTip'));
     if (ms.voice) details.appendChild(voiceSetupRow(host, ms.voice));
@@ -1259,7 +1341,49 @@ function machineForm(host, ms) {
     details.appendChild(withTip(checkField('settings.voicePreload', s.voicePreload, (v) => set({ voicePreload: v })), 'settings.voicePreloadTip'));
     // missing from older backends, which do not send elsewhere (#96)
     if (s.voiceElsewhere !== undefined) details.appendChild(withTip(checkField('settings.voiceElsewhere', s.voiceElsewhere, (v) => set({ voiceElsewhere: v })), 'settings.voiceElsewhereTip'));
+    // Git sign-in for pushes comes from the vault since 2026-12-17 (vault.ts vaultEnv); what this machine still has
+    // keeps working and is shown, with a way to remove it
+    if (s.gitPushHost || ms.gitPushToken) {
+        details.appendChild(tipHead('h4', 'settings.git', 'settings.gitTip')).classList.add('settings-git');
+        details.appendChild(node('p', 'hint', t('settings.gitMachineOld', { host: s.gitPushHost || '?' })));
+        const drop = node('button', 'btn small', t('settings.gitMachineRemove'));
+        drop.type = 'button';
+        drop.addEventListener('click', () => sendMachine(host, { gitPushHost: '', gitPushUser: '' }, { gitPushToken: '' }));
+        details.appendChild(drop);
+    }
+    /** @type {HTMLElement[]} */
+    const more = [];
+    // Older backends do not know the switch; their sessions get the connectors anyway
+    if ('claudeAiConnectors' in s) {
+        more.push(tipHead('h4', 'settings.connectors', 'settings.connectorsTip'));
+        more.push(checkField('settings.claudeAiConnectors', s.claudeAiConnectors, (v) => set({ claudeAiConnectors: v })));
+    }
+    more.push(tipHead('h4', 'settings.handover', 'settings.handoverTip'));
+    more.push(checkField('settings.handoverIde', s.handoverIde && ms.offers.ide, (v) => set({ handoverIde: v }), !ms.offers.ide));
+    // Which IDE: a choice among the ones the backend knows; older backends do not know it. An own command in the
+    // .env wins, then the choice is shown locked with the reason
+    if ('handoverIdeApp' in s) {
+        const fromEnv = Boolean(ms.offers.ideFromEnv);
+        more.push(selectField('settings.handoverIdeApp', s.handoverIdeApp, HANDOVER_IDES.map((ide) => [ide, `settings.ide.${ide}`]),
+            (v) => set({ handoverIdeApp: v }), !ms.offers.ide || !s.handoverIde || fromEnv));
+        if (fromEnv) more.push(node('p', 'hint explain', t('settings.handoverIdeFromEnv')));
+    }
+    more.push(checkField('settings.handoverTerminal', s.handoverTerminal && ms.offers.terminal, (v) => set({ handoverTerminal: v }), !ms.offers.terminal));
+
+    if (more.length) details.appendChild(moreFold('settings.more', more));
     return details;
+}
+
+/**
+ * A fold for the rarely changed (wish of the user, 2026-12-17): closed, the search of the settings opens it.
+ * @param {string} key the summary's text @param {HTMLElement[]} parts
+ */
+function moreFold(key, parts) {
+    const fold = node('details', 'settings-more');
+    const body = node('div', 'settings-more-body');
+    body.append(...parts);
+    fold.append(node('summary', '', t(key)), body);
+    return fold;
 }
 
 /** The IDEs of the machine setting, as HANDOVER_IDES in shared/protocol.ts; their names are i18n keys settings.ide.<id>. */
@@ -1336,7 +1460,7 @@ export function renderSharedSettings() {
     const asleep = !state.online.length;
     el.settingsBotsAsleep.hidden = !asleep;
     el.settingsAiAsleep.hidden = !asleep;
-    for (const c of [el.settingsAvatarModel, el.settingsReadAloud, el.settingsVoiceLanguage, el.settingsSpeechTerms, el.settingsBotApproval, el.settingsLead, el.settingsExplain, el.settingsCatalog, el.settingsPushPreview, el.settingsGitPull, el.settingsTasksAutoTick]) c.disabled = asleep;
+    for (const c of [el.settingsAvatarModel, el.settingsReadAloud, el.settingsVoiceLanguage, el.settingsSpeechTerms, el.settingsBotApproval, el.settingsLead, el.settingsExplain, el.settingsPushPreview, el.settingsGitPull, el.settingsTasksAutoTick]) c.disabled = asleep;
     el.settingsAvatarModel.value = s.avatarModel || 'gemini-3.1-flash-image';
     el.settingsReadAloud.value = s.readAloud || 'auto';
     el.settingsTalkMode.value = s.talkMode || 'app';
@@ -1348,7 +1472,6 @@ export function renderSharedSettings() {
     refreshTeamMap();
     el.settingsExplain.checked = s.explain === true;
     renderOpenfolkRules(s.rulesOff || [], asleep);
-    el.settingsCatalog.checked = s.catalog !== false;
     el.settingsPushPreview.value = s.pushPreview || 'title';
     el.settingsGitPull.checked = s.gitAutoPull !== false;
     el.settingsTasksAutoTick.checked = s.tasksAutoTick !== false;
@@ -1573,10 +1696,29 @@ export function chooseShared(field, value) {
     sendShared({ [field]: value });
 }
 
-/** New state from a backend (or an error): switching is finished for this machine. */
+/** The longest name shown for a machine (shared/protocol.ts MACHINE_LABEL_MAX). */
+const MACHINE_LABEL_MAX = 40;
+
+/** A machine's shown name, shared by the account ('' = its relay name again); every place that shows it follows. */
+function saveMachineLabel(host, label) {
+    const machineLabels = { ...state.settings?.machineLabels };
+    const clean = label.replace(/\s+/g, ' ').trim().slice(0, MACHINE_LABEL_MAX);
+    if (clean && clean !== host.toUpperCase()) machineLabels[host] = clean;
+    else delete machineLabels[host];
+    state.settings = { ...state.settings, machineLabels };
+    chooseShared('machineLabels', machineLabels);
+    machineLabelsChanged();
+}
+
+/** Machine names appear in nearly every view: they all draw anew, as after a change of language. */
+const machineLabelsChanged = () => document.dispatchEvent(new Event('openfolk:language'));
+
+/** New state from a backend (or an error): switching is finished for this machine. True when the user had started a switch. */
 export function autologonReported(host, ok = false) {
-    if (autologonPending.delete(host) && ok) showSaved();
+    const switching = autologonPending.delete(host);
+    if (switching && ok) showSaved();
     if (!el.settings.hidden) renderSettings();
+    return switching;
 }
 
 /** The shared chat list of all accounts this device is signed in to, on or off (others.js). */
@@ -1614,12 +1756,15 @@ export function receiveSettings(settings, machine) {
     }
     if (state.settings && (state.settings.updatedAt || '') > settings.updatedAt) return;
     const reordered = (state.settings?.machineOrder || []).join() !== (settings.machineOrder || []).join();
+    const relabeled = JSON.stringify(state.settings?.machineLabels || {}) !== JSON.stringify(settings.machineLabels || {});
     // a backend before the lead of all bots leaves it out: that is no removal ('' is)
     if (!('lead' in settings) && state.settings?.lead !== undefined) settings = { ...settings, lead: state.settings.lead };
     state.settings = settings;
     if (!el.settings.hidden) renderSharedSettings();
     // another device moved the machines: every list of them follows
     if (reordered) renderMachines();
+    // another device renamed a machine: every place that shows it follows
+    if (relabeled) machineLabelsChanged();
     // the explain mode puts its button into every bot's head
     explainChanged();
     terminalSettingsChanged();

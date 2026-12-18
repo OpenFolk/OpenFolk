@@ -17,7 +17,7 @@ import path from 'node:path';
 import { withoutBackendSecrets } from './engine-home.ts';
 import { t } from './i18n.ts';
 import { machineSettings } from './machine-settings.ts';
-import { HANDOVER_IDE_NAMES, type HandoverIde, type HandoverTarget } from '../../shared/protocol.ts';
+import { HANDOVER_IDE_NAMES, type HandoverIde, type HandoverTarget, type RevealTarget } from '../../shared/protocol.ts';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const JOB_TIMEOUT_MS = 45_000;
@@ -73,13 +73,15 @@ export function handoverIdeName(): string | null {
 }
 
 /**
- * A terminal with Claude Code and nothing to resume, for the sign-in of the first steps. Its own defaults: an own
- * HANDOVER_TERMINAL carries a session id, and the desktop apps bring Claude Code without putting `claude` on the PATH.
+ * A terminal with Claude's sign-in to the subscription and nothing to resume, for the sign-in of the first steps and a
+ * sign-in again: it starts the sign-in at once and the browser opens, no `/login` to type (wish of the user,
+ * 2026-12-17); done, the terminal closes. Its own defaults: an own HANDOVER_TERMINAL carries a session id, and the
+ * desktop apps bring Claude Code without putting `claude` on the PATH.
  */
 const SIGN_IN: Partial<Record<NodeJS.Platform, string>> = {
-    win32: 'start "Claude Code" /D "{folder}" "{claude}"',
-    darwin: `osascript -e 'tell application "Terminal" to do script "cd \\"{folder}\\" && \\"{claude}\\""' -e 'tell application "Terminal" to activate'`,
-    linux: 'x-terminal-emulator -e "{claude}"',
+    win32: 'start "Claude-Anmeldung" /D "{folder}" "{claude}" auth login --claudeai',
+    darwin: `osascript -e 'tell application "Terminal" to do script "cd \\"{folder}\\" && \\"{claude}\\" auth login --claudeai"' -e 'tell application "Terminal" to activate'`,
+    linux: 'x-terminal-emulator -e "{claude}" auth login --claudeai',
 };
 
 /** The command template for a target, whatever the settings say; null when this setup has no desktop at all. */
@@ -98,16 +100,36 @@ export function handoverTargets(): HandoverTarget[] {
     return (['ide', 'terminal'] as const).filter((x) => handoverTemplate(x) !== null);
 }
 
+/**
+ * The SDK's own Claude Code, in the packages the SDK looks in for this system (Linux: glibc and musl); null when npm
+ * left the optional package out. Without it no Claude session starts at all, whatever the sign-in says (2026-12-17).
+ */
+export function bundledClaude(platform: NodeJS.Platform = process.platform, arch = process.arch): string | null {
+    const base = `@anthropic-ai/claude-agent-sdk-${platform}-${arch}`;
+    for (const pkg of platform === 'linux' ? [base, `${base}-musl`] : [base]) {
+        try {
+            const dir = path.dirname(createRequire(import.meta.url).resolve(`${pkg}/package.json`));
+            const bin = path.join(dir, platform === 'win32' ? 'claude.exe' : 'claude');
+            if (fs.existsSync(bin)) return bin;
+        } catch {
+            // not installed for this system
+        }
+    }
+    return null;
+}
+
 /** Claude Code as the backend runs it (the SDK's own binary), so it works without `claude` installed; else from PATH. */
 export function claudeBinary(): string {
-    try {
-        const dir = path.dirname(createRequire(import.meta.url).resolve(`@anthropic-ai/claude-agent-sdk-${process.platform}-${process.arch}/package.json`));
-        const bin = path.join(dir, process.platform === 'win32' ? 'claude.exe' : 'claude');
-        if (fs.existsSync(bin)) return bin;
-    } catch {
-        // no binary package for this system
-    }
-    return 'claude';
+    return bundledClaude() ?? 'claude';
+}
+
+/**
+ * What brings the SDK's Claude Code back where it is missing: in a checkout npm with the optional packages; '' for the
+ * desktop app and a container, which bring it along (installing anew is the way there).
+ */
+export function claudeRepairCommand(): string {
+    if (process.versions.electron || process.env.OPENFOLK_CONTAINER === '1') return '';
+    return 'npm install --include=optional';
 }
 
 export function handoverCommand(target: HandoverTarget, folder: string, sessionId: string): string {
@@ -268,4 +290,31 @@ export async function openSignInTerminal(): Promise<void> {
     if (!command) throw new Error(t('handover.unavailable'));
     if (await hasDesktop()) await runHandover(command, os.homedir());
     else await handOverByJob(command, os.homedir());
+}
+
+/** The file manager that shows a file on this machine; null in a container, where nobody sees its windows. */
+export function revealTarget(): RevealTarget | null {
+    if (process.env.OPENFOLK_CONTAINER === '1') return null;
+    return ({ win32: 'explorer', darwin: 'finder', linux: 'files' } as const)[process.platform as 'win32' | 'darwin' | 'linux'] ?? null;
+}
+
+/**
+ * The command that shows `abs` in the file manager: selected in Explorer and Finder, its folder elsewhere (Linux has no
+ * common way to select). Null for a path the shell would read itself (cmd.exe expands % even in quotes).
+ */
+export function revealCommand(abs: string, platform: NodeJS.Platform = process.platform): string | null {
+    if (/[\r\n\0]/.test(abs)) return null;
+    if (platform === 'win32') return /["%]/.test(abs) ? null : `start "" explorer.exe /select,"${abs}"`;
+    const quoted = (p: string) => `'${p.replace(/'/g, `'\\''`)}'`;
+    if (platform === 'darwin') return `open -R ${quoted(abs)}`;
+    if (platform === 'linux') return `xdg-open ${quoted(path.posix.dirname(abs))}`;
+    return null;
+}
+
+/** Shows a file in the file manager of the user's desktop: directly, or through the desktop app from session 0. */
+export async function revealFile(abs: string): Promise<void> {
+    const command = revealTarget() ? revealCommand(abs) : null;
+    if (!command) throw new Error(t('files.revealUnavailable'));
+    if (await hasDesktop()) await runHandover(command, os.homedir(), 5_000);
+    else await handOverByJob(command, os.homedir(), 15_000);
 }

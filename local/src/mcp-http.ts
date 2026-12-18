@@ -66,7 +66,13 @@ async function request(req: http.IncomingMessage, res: http.ServerResponse): Pro
     if (browser) {
         // as below: no web page may ask, only the bot's browser tool
         if (req.method !== 'GET' || req.headers.origin) return respond(res, 404);
-        const answer = await browserVersion(browser).catch(() => null);
+        // a browser that would not start says why, for the bot's tool to show, instead of a bare 404 (#118)
+        let answer: Awaited<ReturnType<BrowserVersion>>;
+        try {
+            answer = await browserVersion(browser);
+        } catch (e) {
+            return respond(res, 502, { error: `The bot's browser could not start: ${(e as Error).message}` });
+        }
         return answer ? respond(res, 200, answer) : respond(res, 404);
     }
     const secret = /^\/mcp\/([0-9a-f]+)$/.exec(req.url ?? '')?.[1];

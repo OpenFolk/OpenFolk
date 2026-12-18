@@ -60,9 +60,9 @@ export default async function ({ start, check }) {
     check('no count line leading elsewhere, no tab "Knowledge"', (await p.locator('#info-facts .info-knowledge-open').count()) === 0 && (await p.locator('#side-tabs [data-side="knowledge"]').count()) === 0);
     check('"New fact" in the block', await p.isVisible('#info #knowledge-new'));
 
-    check('one list, a heading per scope with facts, no tabs or kind chips', (await heads()) === 'Only this bot2 | Team chat "Team"1'
+    check('one list, a heading per scope with facts, no tabs or kind chips', (await heads()) === 'Only this bot2 | Group "Team"1'
         && (await p.locator('#knowledge-tabs, #knowledge-types').count()) === 0, await heads());
-    check('the heading explains in its tooltip who sees it', (await p.getAttribute('#knowledge-list li.k-section >> nth=1', 'title')).includes('members of the team chat'));
+    check('the heading explains in its tooltip who sees it', (await p.getAttribute('#knowledge-list li.k-section >> nth=1', 'title')).includes('members of the group'));
     check('rows with kind, description, use and backlinks', (await rows()).includes('about you') && (await rows()).includes('What the user drinks'), await rows());
     check('a fact read 3 times, mentioned once', (await row('tea').textContent()).includes('3×') && (await row('tea').textContent()).includes('↩ 1'), await row('tea').textContent());
     check('a fact never read', (await row('coffee').textContent()).includes('never'), await row('coffee').textContent());
@@ -76,12 +76,20 @@ export default async function ({ start, check }) {
 
     // the search narrows the one list, the headings follow
     await p.selectOption('#knowledge-sort', 'changed');
+    // the search field hides behind a magnifier in the block's head (wish of the user, 2026-12-16)
+    check('the search field is hidden, the magnifier and the order in the head', await p.isHidden('#knowledge-search')
+        && await p.isVisible('#info-knowledge > .block-tools #knowledge-search-button') && await p.isVisible('#info-knowledge > .block-tools #knowledge-sort'));
+    await p.click('#knowledge-search-button');
+    check('the magnifier shows the field and focuses it', await p.isVisible('#knowledge-search') && await p.evaluate(() => document.activeElement?.id === 'knowledge-search'));
     await p.fill('#knowledge-search', 'daily');
-    check('search finds a fact under its scope', (await names()) === 'standup' && (await heads()) === 'Team chat "Team"1', await heads());
+    check('search finds a fact under its scope', (await names()) === 'standup' && (await heads()) === 'Group "Team"1', await heads());
     await p.fill('#knowledge-search', 'nothing like it');
     check('no hits', (await rows()) === 'Nothing found.', await rows());
     await p.fill('#knowledge-search', '');
     check('empty search: everything again', (await names()) === 'coffee,tea,standup', await names());
+    await p.fill('#knowledge-search', 'daily');
+    await p.click('#knowledge-search-button');
+    check('the magnifier again hides the field and ends the search', await p.isHidden('#knowledge-search') && (await names()) === 'coffee,tea,standup', await names());
 
     // the order is kept on the device, the search is not
     await p.selectOption('#knowledge-sort', 'most');
@@ -108,7 +116,7 @@ export default async function ({ start, check }) {
     await p.locator('#knowledge-backlinks-list .k-chip', { hasText: 'standup' }).click();
     await p.locator('#knowledge-links-list .k-chip', { hasText: 'agenda' }).click();
     check('a missing link opens a new fact with its name', (await p.textContent('#knowledge-title')) === 'New fact' && (await p.inputValue('#knowledge-name')) === 'agenda'
-        && (await p.textContent('#knowledge-location')).includes('Team chat "Team"'));
+        && (await p.textContent('#knowledge-location')).includes('Group "Team"'));
     await p.click('#knowledge-editor [data-close]');
     await h.wait(200);
 
@@ -145,6 +153,7 @@ export default async function ({ start, check }) {
     await row('tea').click();
     check('an existing fact: no choice of who sees it', await p.isHidden('#knowledge-scope'));
     check('editing fills the dialog', (await p.inputValue('#knowledge-text')) === 'Green tea.' && await p.isVisible('#knowledge-delete'));
+    check('Delete says in its tooltip what it means, for whom', (await p.getAttribute('#knowledge-delete', 'title')).startsWith('Deletes this fact for good. No bot that saw it so far ('), await p.getAttribute('#knowledge-delete', 'title'));
     check('editing: no Save button', !(await p.isVisible('#knowledge-form button[type=submit]')));
     await p.fill('#knowledge-text', 'Green tea, no sugar.');
     await h.wait(1200);

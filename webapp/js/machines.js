@@ -24,6 +24,21 @@ export function machineCan(host, what) {
     return !c || c[what] !== false;
 }
 
+/**
+ * Why a computer the relay turns away is away: it signs in under the name of a machine already connected (a .env copied
+ * with MACHINE_NAME), with the way out. '' when the relay names none for it.
+ * @param {string} host
+ */
+export function clashText(host) {
+    const c = state.clashes.find((x) => x.host === host);
+    return c ? t('machine.nameTaken', { host: upper(host), machine: upper(c.machine), name: c.machine }) : '';
+}
+
+/** The computers the relay turns away that no list of machines knows under their own name. */
+export function strayClashes(hosts) {
+    return state.clashes.filter((c) => !hosts.has(c.host)).map((c) => c.host);
+}
+
 /** Text for a machine that runs according to the wake service, but whose backend is not connected. */
 function runsWithoutBackend(host) {
     const gone = state.goneSince[host];
@@ -164,7 +179,9 @@ export function renderMachines() {
     el.machinesSignin.replaceChildren(...(card ? [card] : []));
     el.machinesSignin.hidden = !card;
     const st = state.machineStatus;
-    const hosts = new Set([...state.online, ...(st ? Object.keys(st.hosts || {}) : [])]);
+    const known = new Set([...state.online, ...(st ? Object.keys(st.hosts || {}) : [])]);
+    // a computer the relay turns away under another name shows here under its own, with why it is away
+    const hosts = new Set([...known, ...strayClashes(known)]);
     el.machines.innerHTML = '';
     el.machines.hidden = hosts.size === 0;
     el.machinesNone.hidden = hosts.size > 0;
@@ -204,6 +221,8 @@ export function renderMachines() {
             });
         }
         el.machines.appendChild(row);
+        const clash = connected ? '' : clashText(h);
+        if (clash) el.machines.appendChild(node('div', 'machines-error machine-clash', clash));
         const details = machineDetails(h, connected);
         if (details.length) el.machines.appendChild(node('div', 'machine-details', details.join(' · ')));
     }

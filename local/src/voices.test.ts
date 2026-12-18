@@ -9,7 +9,7 @@ import { pathToFileURL } from 'node:url';
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-voices-'));
 process.env.DATA_DIR = dir;
 process.env.ROUTINES_FILE ??= 'off';
-process.env.E2E_KEY = 'off';
+process.env.E2E_KEY = ''; // no key before the backend's start: these tests run unencrypted
 process.env.MACHINE_NAME = 'desk';
 process.env.OPENFOLK_ENV_FILE = path.join(dir, '.env');
 process.env.OPENFOLK_CONTAINER = '1';

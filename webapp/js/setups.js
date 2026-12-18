@@ -29,16 +29,15 @@ let inviting = /** @type {{ id: string, name: string } | null} */ (null);
 let rows = [];
 /** Keys of the bots whose card is open; the others show only their head. @type {Set<string>} */
 let expanded = new Set();
+/**
+ * What the admin chose in the open dialog and did not save yet, kept over a redraw such as "Remove bot" (#109); null:
+ * nothing chosen, the stored value holds. '' as hand-over is "nobody".
+ */
+let picked = /** @type {{ contacts: string[] | null, handover: string | null }} */ ({ contacts: null, handover: null });
+/** Why the bots were not saved, shown until the next save; it stays when the dialog is drawn anew on the backend's answer. */
+let problemShown = '';
 
 const APPROVALS = ['read', 'risky', 'write', 'never'];
-
-/** The two bots a setup starts with: one that answers from the code, one that changes it. */
-function defaultBots() {
-    return [
-        { key: 'support', name: t('setup.supportName'), role: t('setup.supportRole'), tone: '', approval: 'read', repo: '', gitUser: '', token: '' },
-        { key: 'dev', name: t('setup.devName'), role: t('setup.devRole'), tone: '', approval: 'risky', repo: '', gitUser: '', token: '' },
-    ];
-}
 
 /**
  * The setup dialog for an account of this relay (admins only): the account itself (name, admin, reach, delete) and,
@@ -52,9 +51,11 @@ function defaultBots() {
 export function openSetup(account, accounts, me, hooks = {}) {
     const known = setups.find((s) => s.account === account.id);
     open = { account, accounts, me, forget: hooks.forget, deleting: hooks.deleting };
-    rows = known ? known.bots.map((b) => ({ ...b, token: '' })) : defaultBots();
-    // A stored setup's bots closed; a new setup's open, they are to be filled in
-    expanded = new Set(known ? [] : rows.map((r) => r.key));
+    // no bot until the admin adds one (#109): whom the person can write to is saved without any
+    rows = known ? known.bots.map((b) => ({ ...b, token: '' })) : [];
+    expanded = new Set();
+    picked = { contacts: null, handover: null };
+    problemShown = '';
     render();
     openSettingsDialog(t('setup.title', { name: account.name }), el.setupBox, true);
     send({ type: 'setups' });
@@ -114,7 +115,7 @@ export function receiveSetups(list) {
     setups = Array.isArray(list) ? list : [];
     // A setup that arrives for the open dialog fills it, unless the admin typed into it already
     const now = open && setups.find((s) => s.account === open.account.id);
-    if (open && now && !before && rows.every((r) => !r.repo)) {
+    if (open && now && !before && rows.length === 0) {
         rows = now.bots.map((b) => ({ ...b, token: '' }));
         expanded = new Set();
     }
@@ -306,7 +307,7 @@ function render() {
 
     // Whom the person can write to; the admin who sets up is ticked from the start
     const others = accounts.filter((a) => a.id !== account.id);
-    const chosen = new Set(account.reach === 'listed' ? account.contacts || [] : [me]);
+    const chosen = new Set(picked.contacts ?? (account.reach === 'listed' ? account.contacts || [] : [me]));
     box.appendChild(node('h4', '', t('setup.contacts', { name: account.name })));
     const contacts = node('div', 'setup-contacts');
     for (const a of others) {
@@ -315,7 +316,10 @@ function render() {
         c.type = 'checkbox';
         c.value = a.id;
         c.checked = chosen.has(a.id);
-        c.addEventListener('change', () => fillHandover());
+        c.addEventListener('change', () => {
+            picked.contacts = [...contacts.querySelectorAll('input:checked')].map((x) => /** @type {HTMLInputElement} */ (x).value);
+            fillHandover();
+        });
         l.append(c, node('span', '', ` ${a.name}`));
         contacts.appendChild(l);
     }
@@ -323,7 +327,8 @@ function render() {
     const handover = /** @type {HTMLSelectElement} */ (node('select'));
     const fillHandover = () => {
         const ticked = [...contacts.querySelectorAll('input:checked')].map((c) => /** @type {HTMLInputElement} */ (c).value);
-        const was = handover.value || stored?.handover || me;
+        // "nobody" is a choice: only a value never chosen nor stored falls back to the admin
+        const was = handover.options.length ? handover.value : picked.handover ?? stored?.handover ?? me;
         handover.replaceChildren(node('option', '', t('setup.handoverNone')));
         /** @type {HTMLOptionElement} */ (handover.firstChild).value = '';
         for (const a of others.filter((x) => ticked.includes(x.id))) {
@@ -334,6 +339,7 @@ function render() {
         handover.value = ticked.includes(was) ? was : '';
     };
     fillHandover();
+    handover.addEventListener('change', () => { picked.handover = handover.value; });
     box.appendChild(labelled(t('setup.handover'), handover));
 
     box.appendChild(node('h4', '', t('setup.bots')));
@@ -371,7 +377,7 @@ function render() {
             labelled(t('setup.approval'), level),
             labelled(t('setup.avatarFrom'), avatarChoice(r)),
         );
-        if (rows.length > 1) fields.appendChild(button(t('setup.removeBot'), ' small danger', () => { rows.splice(i, 1); expanded.delete(r.key); render(); }));
+        fields.appendChild(button(t('setup.removeBot'), ' small danger', () => { rows.splice(i, 1); expanded.delete(r.key); render(); }));
         card.append(head, fields);
         cards.set(r.key, card);
         box.appendChild(card);
@@ -386,25 +392,32 @@ function render() {
     }));
 
     const error = node('p', 'error');
-    error.hidden = true;
+    error.textContent = problemShown;
+    error.hidden = !problemShown;
     const actions = node('div', 'actions left');
     actions.append(
         button(t('setup.save'), '', () => {
             const ticked = [...contacts.querySelectorAll('input:checked')].map((c) => /** @type {HTMLInputElement} */ (c).value);
             const { problem, key } = check(stored);
-            error.textContent = problem;
+            problemShown = problem ? `${problem} ${t('setup.botsNotSaved')}` : '';
+            error.textContent = problemShown;
             error.hidden = !problem;
+            // Whom the person reaches is the relay's; the setup with the tokens the backend's. Contacts and hand-over
+            // are saved even while a bot's card is incomplete (#109): the bots then stay as they were stored
+            send({ type: 'account_update', id: account.id, reach: 'listed', contacts: ticked });
+            account.reach = 'listed';
+            account.contacts = ticked;
+            picked = { contacts: null, handover: null };
+            const bots = problem
+                ? (stored?.bots || []).map((b) => ({ ...b, token: '' }))
+                : rows.map((r) => ({ ...r, name: r.name.trim(), repo: r.repo.trim(), token: String(r.token || '') }));
+            send({ type: 'setup_save', setup: { account: account.id, handover: handover.value, bots } });
             if (problem) {
                 // The bot with what is missing opens
                 const card = cards.get(key);
                 if (card) card.open = true;
                 return;
             }
-            // Whom the person reaches is the relay's; the setup with the tokens the backend's
-            send({ type: 'account_update', id: account.id, reach: 'listed', contacts: ticked });
-            account.reach = 'listed';
-            account.contacts = ticked;
-            send({ type: 'setup_save', setup: { account: account.id, handover: handover.value, bots: rows.map((r) => ({ ...r, name: r.name.trim(), repo: r.repo.trim(), token: String(r.token || '') })) } });
             toast(t('setup.saved'));
         }),
     );
@@ -415,7 +428,7 @@ function render() {
  * The account itself: its name, admin rights, whom it reaches, and deleting it (or removing it from this device).
  * @param {AccountRow} account
  */
-function accountPart(account) {
+export function accountPart(account) {
     const part = node('div', 'setup-account');
     // Saved as the field is left, like everything else in this dialog; an empty name goes back to the old one
     const name = input(account.name, () => undefined, { maxLength: 60 });
@@ -526,7 +539,7 @@ export function showSetupLanding() {
     const page = node('div', 'start');
     const card = node('div', 'start-card');
     const icon = /** @type {HTMLImageElement} */ (node('img'));
-    icon.src = 'icons/logo.svg';
+    icon.src = 'icons/icon.svg';
     icon.alt = '';
     icon.width = icon.height = 84;
     const openApp = /** @type {HTMLAnchorElement} */ (node('a', 'primary', t('setupLanding.open')));

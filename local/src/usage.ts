@@ -65,11 +65,12 @@ const plus = (s: UsageSum | undefined, u: TurnUsage): UsageSum => ({ ...addUsage
 
 /**
  * How heavy a turn was, to rank the costliest: the cost where reported, else the tokens that are not plain cache
- * reads (output counts five times, like the price; a cache write a quarter more than input).
+ * reads (output counts five times, like the price; a cache write twice: Claude Code writes the cache of a subscription for
+ * an hour, which costs twice the input, measured 2026-12-15 as ephemeral_1h_input_tokens; before, a quarter more).
  */
 export function weightOf(u: TurnUsage): number {
     if (u.costUsd) return u.costUsd * 1_000_000;
-    return (u.inputTokens ?? 0) + (u.outputTokens ?? 0) * 5 + (u.cacheWriteTokens ?? 0) * 1.25 + (u.cacheReadTokens ?? 0) * 0.1;
+    return (u.inputTokens ?? 0) + (u.outputTokens ?? 0) * 5 + (u.cacheWriteTokens ?? 0) * 2 + (u.cacheReadTokens ?? 0) * 0.1;
 }
 
 /** Folds the smallest chats beyond USAGE_CHATS into '*'. */

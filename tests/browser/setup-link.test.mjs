@@ -78,11 +78,14 @@ export default async function ({ start, check }) {
     check('an account that is no admin can be set up', await kunde.locator('button', { hasText: 'Edit' }).isVisible());
     await kunde.locator('button', { hasText: 'Edit' }).click();
     await h.wait(200);
-    check('the dialog opens with a support and a development bot', await p.isVisible('#setup-box') && (await p.locator('#setup-box .setup-bot').count()) === 2
-        && (await p.textContent('#settings-dialog-title')) === 'Edit Kunde');
+    // no bot to begin with (#109): whom the person can write to is saved without one
+    check('the dialog opens without bots, "Add a bot" offered', await p.isVisible('#setup-box') && (await p.locator('#setup-box .setup-bot').count()) === 0
+        && await p.locator('#setup-box button', { hasText: 'Add a bot' }).isVisible() && (await p.textContent('#settings-dialog-title')) === 'Edit Kunde');
+    await p.locator('#setup-box button', { hasText: 'Add a bot' }).click();
+    await h.wait(100);
     // Per bot two choices: its approval level, then whose picture it shows (none to begin with)
     const levels = await p.locator('#setup-box .setup-bot select').evaluateAll((s) => s.map((x) => x.value));
-    check('support only reads, development asks before what is risky; no picture yet', levels.join() === 'read,,risky,', levels);
+    check('a new bot: open, it only reads, no picture yet', levels.join() === 'read,' && await p.locator('#setup-box .setup-bot').evaluateAll((c) => c[0].open), levels);
     const pictures = await p.locator('#setup-box .setup-bot').first().locator('select').nth(1).locator('option').allTextContents();
     check('the picture: none, or like one of my bots', pictures[0] === 'None (initials)' && pictures.some((x) => x.startsWith('Like my bot ')), pictures);
     const ticked = await p.locator('#setup-box .setup-contacts input:checked').evaluateAll((l) => l.map((x) => x.value));
@@ -90,13 +93,18 @@ export default async function ({ start, check }) {
 
     await p.locator('#setup-box').getByRole('button', { name: 'Save', exact: true }).click();
     await h.wait(100);
-    check('without repository and token: not saved, the reason shown', !h.sent.some((f) => f.type === 'setup_save') && await p.locator('#setup-box .error').isVisible());
+    const early = h.sent.findLast((f) => f.type === 'setup_save');
+    check('a bot without repository and token: the reason shown, its card open', await p.locator('#setup-box .error').isVisible() && (await p.textContent('#setup-box .error')).includes('the bots stay as they were'));
+    check('… contacts and hand-over saved all the same, without the bot', h.sent.some((f) => f.type === 'account_update' && f.id === 'kunde') && early?.setup.handover === 'main' && early.setup.bots.length === 0, early?.setup);
 
     const cards = p.locator('#setup-box .setup-bot');
-    for (const [i, token] of [[0, 'read-tok'], [1, 'write-tok']]) {
+    await p.locator('#setup-box button', { hasText: 'Add a bot' }).click();
+    for (const [i, name, token] of [[0, 'Support', 'read-tok'], [1, 'Dev', 'write-tok']]) {
+        await cards.nth(i).locator('input').first().fill(name);
         await cards.nth(i).locator('input[type="url"]').fill('https://git.example.com/team/dashboard.git');
         await cards.nth(i).locator('input[type="password"]').fill(token);
     }
+    await cards.nth(1).locator('select').first().selectOption('risky');
     // The support bot shows the picture of one of the admin's bots
     const pictureOf = cards.nth(0).locator('select').nth(1);
     await pictureOf.selectOption({ index: 1 });
@@ -104,11 +112,11 @@ export default async function ({ start, check }) {
     await p.locator('#setup-box .setup-contacts input[value="anna"]').check();
     await p.locator('#setup-box').getByRole('button', { name: 'Save', exact: true }).click();
     await h.wait(300);
-    const reach = h.sent.find((f) => f.type === 'account_update' && f.id === 'kunde');
+    const reach = h.sent.findLast((f) => f.type === 'account_update' && f.id === 'kunde');
     check('saved: whom the person reaches goes to the relay', reach?.reach === 'listed' && reach.contacts.sort().join() === 'anna,main', reach);
-    const saved = h.sent.find((f) => f.type === 'setup_save');
+    const saved = h.sent.findLast((f) => f.type === 'setup_save');
     check('… the bots with their tokens to the backend, the hand-over to the admin',
-        saved?.setup.account === 'kunde' && saved.setup.handover === 'main' && saved.setup.bots.map((b) => `${b.key}:${b.approval}:${b.token}`).join() === 'support:read:read-tok,dev:risky:write-tok', saved?.setup);
+        saved?.setup.account === 'kunde' && saved.setup.handover === 'main' && saved.setup.bots.map((b) => `${b.name}:${b.approval}:${b.token}`).join() === 'Support:read:read-tok,Dev:risky:write-tok', saved?.setup);
     check('… the support bot names whose picture it shows, the other none', saved?.setup.bots[0].avatarFrom === followed && !!followed && !('avatarFrom' in saved.setup.bots[1]), saved?.setup.bots);
     check('a stored token shows as stored, not as text', (await cards.nth(0).locator('input[type="password"]').getAttribute('placeholder'))?.includes('stored'));
 
@@ -143,5 +151,17 @@ export default async function ({ start, check }) {
     check('a tap opens it', await cards.nth(1).locator('input[type="url"]').isVisible());
     await p.locator('#setup-box button', { hasText: 'Add a bot' }).click();
     check('a new bot opens, the others stay as they were', await p.locator('#setup-box .setup-bot').evaluateAll((c) => c.map((x) => x.open).join() === 'false,true,true'));
+
+    // "nobody" as hand-over and an unticked contact stay over a redraw ("Remove bot") and are saved (#109)
+    await p.locator('#setup-box .setup-contacts input[value="anna"]').uncheck();
+    await p.locator('#setup-box > label > select').selectOption('');
+    await cards.nth(2).locator('button', { hasText: 'Remove bot' }).click();
+    await h.wait(100);
+    check('after "Remove bot": "nobody" and the unticked contact kept', (await p.locator('#setup-box > label > select').inputValue()) === ''
+        && !(await p.locator('#setup-box .setup-contacts input[value="anna"]').isChecked()) && (await cards.count()) === 2);
+    await p.locator('#setup-box').getByRole('button', { name: 'Save', exact: true }).click();
+    await h.wait(300);
+    const nobody = h.sent.findLast((f) => f.type === 'setup_save');
+    check('… saved: hand-over to nobody, the two bots', nobody?.setup.handover === '' && nobody.setup.bots.length === 2, nobody?.setup);
     await h.close();
 }

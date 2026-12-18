@@ -3,6 +3,13 @@
 // entry's run text, and a command is deleted as one (kind 'command').
 import { bot } from './harness.mjs';
 
+/** Taps a skill's card (closing the page of another): its page opens. */
+async function openSkill(p, name) {
+    if (await p.isVisible('#detail-dialog')) await p.click('#detail-dialog [data-close]');
+    await p.locator('#info-skill-list li strong').getByText(name, { exact: true }).click();
+    await p.waitForSelector('#detail-dialog:not([hidden])');
+}
+
 export default async function ({ start, check }) {
     let skillList = [
         { name: 'deploy', description: 'Puts it online', source: 'folder', key: 'deploy', run: '/deploy' },
@@ -24,24 +31,32 @@ export default async function ({ start, check }) {
     await p.setViewportSize({ width: 1400, height: 1000 });
     await p.evaluate(() => openInfo('hugo'));
     await h.wait(400);
-    const rows = await p.$$eval('#info-skill-list li', (l) => l.map((x) => ({
-        name: x.querySelector('strong').textContent, line: x.querySelector('.r-text span').textContent, run: Boolean(x.querySelector('.skill-run')),
-    })));
+    const rows = await p.$$eval('#info-skill-list li', (l) => l.map((x) => ({ name: x.querySelector('strong').textContent, line: x.querySelector('.r-text span').textContent })));
     check('the command with its slash and the word for it', rows[1]?.name === '/review' && rows[1].line.startsWith('Command · '), rows);
-    check('a run button where there is a run text', rows.map((r) => r.run).join() === 'true,true,false', rows);
+    const runs = [];
+    for (const r of rows) {
+        await openSkill(p, r.name);
+        runs.push(await p.isVisible('#detail-dialog button[data-action=run]'));
+    }
+    check('its page: a run button where there is a run text', runs.join() === 'true,true,false', runs);
+    await openSkill(p, '/review');
+    check('its page: the name, where it comes from, what it is for', (await p.textContent('#detail-title')) === '/review' && (await p.textContent('#detail-sub')).startsWith('Command · ')
+        && (await p.textContent('#detail-body .r-prompt')) === 'Reviews the diff');
     check('the heading names the commands', (await p.textContent('#info-skills-block h3, h3[data-i18n="info.skills"]'))?.includes('commands'));
 
-    await p.locator('#info-skill-list li', { hasText: '/review' }).locator('.skill-run').click();
+    await p.click('#detail-dialog button[data-action=run]');
     await h.wait(400);
     const made = h.sent.find((f) => f.type === 'conversation_new');
     const sent = h.sent.find((f) => f.type === 'send');
     check('a new chat with the bot', made && made.botId === 'hugo', made);
     check('… whose first message is the command', sent && sent.chatId === `hugo~${made?.id}` && sent.text === '/review', sent);
-    check('… and it is open', await p.evaluate(() => activePane().chatId) === `hugo~${made?.id}`);
+    check('… and it is open, the pages gone', await p.evaluate(() => activePane().chatId) === `hugo~${made?.id}` && await p.isHidden('#detail-dialog'));
 
     await p.evaluate(() => openInfo('hugo'));
     await h.wait(400);
-    await p.locator('#info-skill-list li', { hasText: '/review' }).locator('.skill-delete').click();
+    await openSkill(p, '/review');
+    check('a command\'s Delete says so in its tooltip', (await p.getAttribute('#detail-delete', 'title')).includes('command\'s file'));
+    await p.click('#detail-delete');
     await h.wait(200);
     check('deleting a command asks about the command', (await p.textContent('.overlay.ask')).includes('Delete command "/review"?'));
     await p.locator('.overlay.ask button[type=submit]').last().click();

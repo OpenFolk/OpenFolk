@@ -29,6 +29,8 @@ export default async function ({ start, check }) {
         },
     });
     const p = h.page;
+    // the clipboard's pictures need a secure origin, which the test page is not; the app runs on https or in the desktop app
+    await p.evaluate(() => { if (typeof ClipboardItem === 'undefined') window.ClipboardItem = function ClipboardItem(o) { this.types = Object.keys(o); }; });
     await h.openChat('Anna');
     await h.wait(500);
 
@@ -49,6 +51,34 @@ export default async function ({ start, check }) {
     check('the arrow keys page back to the first', JSON.stringify(await view()) === JSON.stringify({ open: true, w: 1, count: '1 / 3', prev: false, next: true }), await view());
     await p.keyboard.press('ArrowLeft');
     check('… and no further', (await view()).count === '1 / 3');
+
+    // the row of buttons above the picture (wish of the user, 2026-12-16): its name, copy, download, close
+    const bar = () => p.evaluate(() => {
+        const b = document.querySelector('#image-view > .view-bar');
+        return b && { name: b.querySelector('.view-name').textContent, acts: [...b.querySelectorAll('button[data-act]:not([hidden])')].map((x) => x.dataset.act) };
+    });
+    check('a row of buttons above the picture: its name, copy, download, close', JSON.stringify(await bar()) === JSON.stringify({ name: 'one.png', acts: ['copy', 'download', 'close'] }), await bar());
+    await p.evaluate(() => {
+        window.__downloads = [];
+        const click = HTMLAnchorElement.prototype.click;
+        HTMLAnchorElement.prototype.click = function () { if (this.download) window.__downloads.push(this.download); else click.call(this); };
+        window.__copied = [];
+        Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { write: async (items) => { for (const i of items) window.__copied.push(...i.types); } } });
+    });
+    await p.click('#image-view .view-bar [data-act="download"]');
+    await h.wait(300);
+    check('download hands over the picture, the view stays open', JSON.stringify(await p.evaluate(() => window.__downloads)) === '["one.png"]' && (await view()).open);
+    await p.click('#image-view .view-bar [data-act="copy"]');
+    await h.wait(300);
+    check('copy puts the picture on the clipboard as PNG', JSON.stringify(await p.evaluate(() => window.__copied)) === '["image/png"]', await p.evaluate(() => window.__copied));
+    await p.click('#image-view .view-bar .view-name');
+    await h.wait(400);
+    check('a click on the row does not close the view', (await view()).open);
+    await p.click('#image-view .view-bar [data-act="close"]');
+    await h.wait(100);
+    check('its x closes the view', !(await view()).open);
+    await p.locator('.bubble[data-eid="a1"] .attachment.image').first().click();
+    await h.wait(200);
 
     // touch: one finger sideways pages, up and down does not; the end of a swipe does not close the view
     const swipe = (dx, dy = 0) => p.evaluate(([dx, dy]) => {

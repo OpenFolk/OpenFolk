@@ -6,12 +6,12 @@ import { cachedSubscription } from './list-cache.js';
 import { CHAT_DRAG, activePane, paneFor, panes } from './panes.js';
 import { askHistory, bot, clockTime, conversationTitle, fillAvatar, group, isConversation, isGroup, isPerson, modelOf, modelsOfChat, openApprovals, person, responsibleMachine, send, senderName, shortFolder, upper } from './e2e.js';
 import { allChats, baseChats, categoryOf, collapsed, conversationsOf, isFavorite, isMuted, moveCategory, setCategory, sortedCategories, toggleAllConversations, toggleCollapsed, toggleConversations, toggleFavorite } from './connection.js';
-import { loadingBar, openChat, readToggle, renderConversationTabs, swipeBack } from './chat.js';
-import { isFlagged, isUnread, markAllRead, renderReadDots, toggleUnread } from './chat-features.js';
+import { loadingBar, openChat, renderConversationTabs, swipeBack } from './chat.js';
+import { isFlagged, isUnread, markAllRead, renderReadDots, toggleFlag, toggleUnread } from './chat-features.js';
 import { draftOf, draftSince } from './queue.js';
 
 /** @typedef {import('./panes.js').Pane} Pane */
-import { ICONS, archiveConversation, gitCountLabel, gitCountOf, openGitPage, chatMenuAction, contextFigures, contextShare, listContextLevel, deleteCategory, percent, toggleCategoryStay, fillChatMenu, menuButton, modelDisplay, renameCategory, withoutVersion } from './menus.js';
+import { ICONS, archiveConversation, gitCountLabel, gitCountOf, openGitPage, chatMenuAction, contextFigures, contextShare, listContextLevel, deleteCategory, percent, toggleCategoryStay, toggleRestStay, fillChatMenu, menuButton, modelDisplay, renameCategory, withoutVersion } from './menus.js';
 import { desktopMachine, setBadge } from './platform.js';
 import { openBotChanges, openEditor, openInfo, openRoutineEditor } from './editors.js';
 import { RECENT_DAYS, renderPaletteResult } from './palette.js';
@@ -120,6 +120,8 @@ function renderWaitingChip() {
 
 export function chatStatus(chatId) {
     // waiting: open question in exactly this chat; thinking: a bot has a running job here
+    // A chat with a person: no bot works there, so never a working line or a stop
+    if (isPerson(chatId)) return { state: 'idle', activity: '' };
     if (openApprovals(chatId).length) return { state: 'waiting', activity: '' };
     const ids = isGroup(chatId) ? ((group(chatId) || {}).members || []) : [chatId];
     for (const id of ids) {
@@ -207,26 +209,38 @@ el.listSort.addEventListener('click', (ev) => {
     renderChatList();
 });
 
-/** The filter beside it (wish of the user, 2026-12-01): only the chats with something unread, in either order. */
-let onlyUnread = storage.get(LIST_UNREAD_KEY) === '1';
-el.listUnread.addEventListener('click', () => {
-    onlyUnread = !onlyUnread;
-    storage.set(LIST_UNREAD_KEY, onlyUnread ? '1' : '');
+/**
+ * The filters beside it, in either order: only the chats with something unread (wish of the user, 2026-12-01) or only
+ * the flagged ones (2026-12-17), at most one at a time; '' shows every chat. Kept on this device ('1' was "unread").
+ */
+const kept = storage.get(LIST_UNREAD_KEY);
+/** @type {'' | 'unread' | 'flagged'} */
+let listFilter = kept === '1' || kept === 'unread' ? 'unread' : kept === 'flagged' ? 'flagged' : '';
+el.listFilter.addEventListener('click', (ev) => {
+    const k = /** @type {HTMLElement | null} */ (closest(ev, '[data-filter]'));
+    if (!k) return;
+    const f = /** @type {'unread' | 'flagged'} */ (k.dataset.filter);
+    listFilter = listFilter === f ? '' : f;
+    storage.set(LIST_UNREAD_KEY, listFilter);
     renderChatList();
 });
 
 function renderUnreadFilter() {
-    el.listUnread.setAttribute('aria-pressed', String(onlyUnread));
-    el.listUnread.title = t(onlyUnread ? 'list.filterUnreadOff' : 'list.filterUnreadOn');
+    for (const [k, f] of /** @type {const} */ ([[el.listUnread, 'unread'], [el.listFlagged, 'flagged']])) {
+        k.setAttribute('aria-pressed', String(listFilter === f));
+        k.title = t(listFilter === f ? 'list.filterUnreadOff' : f === 'unread' ? 'list.filterUnreadOn' : 'list.filterFlaggedOn');
+    }
 }
 
-/** Whether a row stays while the filter is on: something unread in the chat, for a bot in one of its chats. */
+/** Whether a row stays while a filter is on: something unread (or a flag) in the chat, for a bot in one of its chats. */
 function keptByFilter(id, other, single = false) {
-    if (!onlyUnread) return true;
-    if (other) return other.section === 0;
+    if (!listFilter) return true;
+    if (other) return listFilter === 'unread' && other.section === 0;
     const b = single || isGroup(id) || isPerson(id) ? null : bot(id);
+    const chats = [id, ...(b ? conversationsOf(b) : [])];
+    if (listFilter === 'flagged') return chats.some(isFlagged);
     // a flagged chat stays visible whatever is filtered or folded (wish of the user, 2026-12-12)
-    return [id, ...(b ? conversationsOf(b) : [])].some((c) => isUnread(c) || isFlagged(c));
+    return chats.some((c) => isUnread(c) || isFlagged(c));
 }
 
 /** Whether the chat or one of the bot's further chats is flagged: it stays visible in a folded section. */
@@ -285,8 +299,9 @@ export function renderChatList() {
         const b = isGroup(id) ? null : bot(id);
         const chats = [id, ...(b ? conversationsOf(b) : [])];
         const k = cats.findIndex((c) => c.id === categoryOf(id));
-        // A folder set to keep its bots: they stay in it, whatever they do
+        // A folder set to keep its bots: they stay in it, whatever they do; "No section" too, by its own setting (#113)
         if (k >= 0 && cats[k].stay) return 3 + k;
+        if (k < 0 && cats.length && state.settings?.restStay) return REST;
         const running = chats.some((c) => {
             const st = chatStatus(c).state;
             return st === 'thinking' || st === 'waiting' || backgroundOf(c).length > 0;
@@ -307,8 +322,8 @@ export function renderChatList() {
     const favRank = (s) => Math.min(s, 2);
     const favorites = sorted.filter((x) => !x.foreign && isFavorite(x.id))
         .sort((x, y) => favRank(x.s) - favRank(y.s) || y.ts.localeCompare(x.ts) || x.i - y.i).map((x) => x.id);
-    if (favorites.length && !onlyUnread) el.chatList.appendChild(favoriteStrip(favorites));
-    if (onlyUnread && !sorted.some((x) => keptByFilter(x.id, x.foreign))) el.chatList.appendChild(node('li', 'empty-hint', t('list.noUnread')));
+    if (favorites.length && !listFilter) el.chatList.appendChild(favoriteStrip(favorites));
+    if (listFilter && !sorted.some((x) => keptByFilter(x.id, x.foreign))) el.chatList.appendChild(node('li', 'empty-hint', t(listFilter === 'flagged' ? 'list.noFlagged' : 'list.noUnread')));
     if (byRecent) {
         // one list without headings, every chat on its own (a bot's further chats too), the newest action first
         const flat = sorted.flatMap((x) => {
@@ -332,7 +347,7 @@ export function renderChatList() {
         const cat = cats[s - 3];
         const inSection = (rows[s] || []).filter((x) => keptByFilter(x.id, x.foreign));
         // filtered: a section without anything unread leaves no empty heading behind
-        if (onlyUnread && !inSection.length) continue;
+        if (listFilter && !inSection.length) continue;
         if (cat) el.chatList.appendChild(categoryHeading(cat, inSection));
         else if (s === REST && cats.length) {
             // "No section": also the place to drop a chat that is to leave its section, so it stands while sections
@@ -438,6 +453,8 @@ function chatRow(id, flat = false) {
     showDraft(last, id);
     if (st === 'thinking' || behind.length) last.classList.add('working');
     if (st === 'waiting') last.classList.add('waiting');
+    // the picture framed too, like the tiles and the team map (wish of the user, 2026-12-14)
+    if (st === 'waiting') av.classList.add('waiting');
     if (out.length) last.classList.add('delegated');
     info.append(name, last);
     const meta = node('div', 'meta');
@@ -813,8 +830,10 @@ export function setupListSwipe() {
             g.right = dx > 0;
             // strip behind the row, same height and position
             const c = g.li.dataset.chat;
+            // to the right: the flag, set or taken off (wish of the user, 2026-12-17; was read/unread, which the row's
+            // dot already switches); to the left a further chat closes, a bot's row becomes a favorite
             g.strip = g.right
-                ? node('div', 'swipe-favorite swipe-read', isUnread(c) ? t('list.markRead') : t('list.markUnread'))
+                ? node('div', 'swipe-favorite swipe-flag', isFlagged(c) ? t('list.unflag') : t('list.flag'))
                 : g.li.classList.contains('sub') ? node('div', 'swipe-favorite swipe-archive', '🗄 ' + t('list.archive'))
                     : node('div', 'swipe-favorite', isFavorite(c) ? '☆ ' + t('list.unfavorite') : '★ ' + t('list.favorite'));
             g.strip.style.top = g.li.offsetTop + 'px';
@@ -834,7 +853,7 @@ export function setupListSwipe() {
         swipeEnd = Date.now();
         reset(li, strip);
         if (Math.abs(dx) < SWIPE_FAVORITE_PX) return;
-        if (right) toggleUnread(li.dataset.chat);
+        if (right) toggleFlag(li.dataset.chat);
         // only once the row has sprung back; then it disappears from the list
         else if (li.classList.contains('sub')) setTimeout(() => archiveConversation(li.dataset.chat, true), 200);
         else toggleFavorite(li.dataset.chat);
@@ -971,7 +990,7 @@ function categoryHeading(c, items) {
     li.innerHTML = '<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
     li.appendChild(node('span', 'name', c.name));
     // the folder keeps its bots in place (its menu): a pin after the name
-    if (c.stay) {
+    if (c.id ? c.stay : state.settings?.restStay) {
         const pin = node('span', 'stay-pin');
         pin.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS.pin}</svg>`;
         pin.title = t('category.stayInFolder');
@@ -1041,7 +1060,7 @@ export function setupFolderDrop() {
 
 /** Head of a folder's menu as a page: back, folder icon, name. */
 function categoryHead(id) {
-    const c = state.categories.find((x) => x.id === id);
+    const c = id ? state.categories.find((x) => x.id === id) : { name: t('list.unfiled') };
     const head = node('div', 'menu-head');
     const back = node('button', 'menu-back');
     back.type = 'button';
@@ -1058,10 +1077,21 @@ function categoryHead(id) {
 }
 
 function openCategoryMenu(id, x, y) {
-    if (!state.categories.some((c) => c.id === id)) return;
+    if (id && !state.categories.some((c) => c.id === id)) return;
     customAction = null;
     delete rowMenu.dataset.chat;
     rowMenu.dataset.category = id;
+    // "No section" (#113): only whether its bots stay in place; it cannot be renamed, moved, deleted or led
+    if (!id) {
+        const on = Boolean(state.settings?.restStay);
+        const stay = menuButton(on ? 'check' : 'folder', t('category.stayInFolder'), on ? 'on' : '');
+        stay.dataset.action = 'stay';
+        stay.setAttribute('role', 'menuitemcheckbox');
+        stay.setAttribute('aria-checked', String(on));
+        rowShow = rowMenuAt(() => categoryHead(''), x, y);
+        rowShow(stay);
+        return;
+    }
     const rename = menuButton('pencil', t('category.rename'));
     rename.dataset.action = 'rename';
     const remove = menuButton('delete', t('category.delete'), 'danger');
@@ -1106,8 +1136,12 @@ export function setupListLongPress() {
             f(action.dataset.action);
             return;
         }
-        if (rowMenu.dataset.category) {
+        if (rowMenu.dataset.category !== undefined) {
             const id = rowMenu.dataset.category;
+            if (!id) {
+                if (action.dataset.action === 'stay') toggleRestStay();
+                return;
+            }
             const at = sortedCategories().findIndex((c) => c.id === id);
             if (action.dataset.action === 'rename') renameCategory(id);
             else if (action.dataset.action === 'stay') toggleCategoryStay(id);
@@ -1123,7 +1157,7 @@ export function setupListLongPress() {
     });
     let g = null;
     const rowOf = (ev) => (ev.target.closest && ev.target.closest('li[data-chat], li.section[data-category]')) || null;
-    const openMenuFor = (li, x, y) => (li.dataset.category ? openCategoryMenu(li.dataset.category, x, y) : openRowMenu(li.dataset.chat, x, y));
+    const openMenuFor = (li, x, y) => (li.dataset.category !== undefined ? openCategoryMenu(li.dataset.category, x, y) : openRowMenu(li.dataset.chat, x, y));
     let pointer = 'mouse';
     // the chat list and the hits of the search above it (an agent found there has the same menu; 2026-12-10)
     for (const list of [el.chatList, el.searchResults]) {
@@ -1503,21 +1537,9 @@ function conversationRow(chatId) {
     queueBadge(icons, chatId);
     contextBadge(icons, chatId);
     meta.appendChild(icons);
-    // an x closes the conversation (it goes to the bot's earlier conversations); with a mouse it shows on hover
-    const close = node('button', 'round row-close');
-    close.type = 'button';
-    close.title = t('conversation.close');
-    close.setAttribute('aria-label', t('conversation.close'));
-    close.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg>';
-    close.addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        archiveConversation(chatId, true);
-    });
-    // with a mouse, on hover, read or unread to switch left of the x (wish of the user, 2026-12-01)
-    const tools = node('div', 'row-tools');
-    tools.append(readToggle(chatId, 'row-read'));
-    tools.append(close);
-    li.append(node('div', 'sub-mark', '↳'), info, meta, tools);
+    // no buttons on hover (wish of the user, 2026-12-17): closing and read/unread are in the menu of a right click or a
+    // long press; a touch screen closes by swiping left
+    li.append(node('div', 'sub-mark', '↳'), info, meta);
     openOnClick(li, chatId);
     return li;
 }
@@ -1618,7 +1640,28 @@ export function renderUsage() {
             const until = u.resetsAt ? new Date(u.resetsAt * 1000).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' }) : t('usage.later');
             el.usage.appendChild(node('div', 'limit', t(name === 'Codex' ? 'usage.codexLimit' : 'usage.planLimit', { time: until })));
         }
+        // several own sign-ins: which one the bars show (claude-signins.js lists all of them in Setup)
+        if (name === 'Claude' && u.signIns?.length > 1) {
+            const active = u.signIns.find((x) => x.active);
+            el.usage.appendChild(node('div', 'usage-signin', t('usage.signInActive', { name: !active || active.id === 'main' ? t('signIns.own') : active.label })));
+        }
+        const credits = name === 'Claude' ? overageText(u.overage) : '';
+        if (credits) el.usage.appendChild(node('div', 'usage-credits' + (u.overage.active ? '' : ' limit'), credits));
     }
+}
+
+/**
+ * The line about the sign-in's usage credits (a Claude Team seat, 2026-12-17): on them right now with the month's sum,
+ * or why they did not carry on (used up, not allowed); '' for a plan without credits.
+ * @param {any} o Usage.overage
+ */
+export function overageText(o) {
+    if (!o) return '';
+    const usd = (o.spentMonthUsd || 0).toLocaleString(locale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    if (o.active) return t('usage.creditsActive', { usd });
+    if (o.reason === 'empty') return t('usage.creditsEmpty');
+    if (o.reason === 'off') return t('usage.creditsOff');
+    return o.spentMonthUsd ? t('usage.creditsMonth', { usd }) : '';
 }
 
 /** This device's choice of the limits in the sidebar's head (ids of planWindows), missing = by the subscription. */

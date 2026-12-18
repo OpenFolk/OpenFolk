@@ -56,9 +56,10 @@ Freigabekarten, so siehst du auf einen Blick, wer spricht. Je Gerät lässt sie 
 
 Die Seite ist dieselbe, egal aus welchem Chat des Bots du sie öffnest, und eine Suche oben findet beim Tippen Blöcke,
 Felder, Fakten und Routinen. Sie listet auch die Skills, Commands und Konnektoren des Bots, seine Routinen und sein
-Wissen; lange Listen zeigen die ersten drei und „Weitere zeigen“, das Wissen je Gruppe. „Was der Bot zum Start bekommt“ klappt die Texte auf, mit denen eine neue Sitzung beginnt: den Teil von
-OpenFolk (Rolle, Hausregeln, Arbeitsanweisungen, die Liste dessen, was er weiß), die CLAUDE.md-Dateien und Regeln
-seines Ordners und bei Claude seine MEMORY.md. So siehst du genau, was dem Bot gesagt wird, bevor du etwas sagst.
+Wissen; lange Listen zeigen die ersten drei und „Weitere zeigen“, das Wissen je Gruppe. Routinen, Skills, Regeln und
+Fakten sind Karten derselben Art: Name und eine Zeile darunter; ein Tipp öffnet die Seite der Karte mit Details,
+Aktionen und „Löschen“, dessen Tooltip sagt, was Löschen bedeutet. Die erste Antwort eines neuen Chats sagt, wie viel
+Kontext die Sitzung geladen hat, welcher Anteil am Fenster das ist, und listet, was hineinging.
 
 „Bot duplizieren“ legt eine Kopie unter neuem Namen an, mit demselben Profil, Modell, Ordner und Bild. Seine Routinen
 kommen pausiert mit; Verlauf, Wissen und weitere Chats bleiben beim Original.
@@ -205,19 +206,19 @@ Text, den du getippt und nicht abgeschickt hast, bleibt bei seinem Chat. Schau i
 zurück, und der Text ist wieder da, auch nach einem Neuladen. Die Liste zeigt für so einen Chat „Entwurf: …“, damit
 du die halb geschriebene Nachricht nicht vergisst.
 
-## 10. Teamchats
+## 10. Gruppen
 
-Mehrere Bots in einem Chat („Neuer Teamchat“). Einen Bot sprichst du mit @ und seinem Namen an, alle mit @all, und
+Mehrere Bots in einem Chat („Neue Gruppe“), wie eine Gruppe in WhatsApp: Teilnehmer ankreuzen, nach Bereichen sortiert (ein Häkchen nimmt einen ganzen Bereich), Gruppenname und Gruppenbild dazu, hochgeladen oder vom Bildmodell gemacht („Mit KI erstellen“). Einen Bot sprichst du mit @ und seinem Namen an, alle mit @all, und
 jeder antwortet aus seinem Ordner mit seinem Wissen: der Entwickler zum Code, der Infrastruktur-Bot zum Server.
 
-Bots können sich im Teamchat per @ weiterreichen, bis zu viermal je Nachricht. Eine Frage zu einem gescheiterten
+Bots können sich in der Gruppe per @ weiterreichen, bis zu viermal je Nachricht. Eine Frage zu einem gescheiterten
 Deploy geht vom Entwickler zum Infrastruktur-Bot und zurück, ohne dass du Nachrichten zwischen zwei Chats hin- und
 herträgst.
 
 ## 11. Bereiche
 
 Bei zehn oder zwanzig Bots braucht die Liste Ordnung. „+“ → „Neuer Bereich“ legt eine eigene Überschrift in der Liste
-an (kein Ordner auf der Platte; das ist der Arbeitsordner des Bots); Bots und Teamchats kommen über ihr Menü hinein
+an (kein Ordner auf der Platte; das ist der Arbeitsordner des Bots); Bots und Gruppen kommen über ihr Menü hinein
 oder indem du sie auf die Überschrift des Bereichs ziehst. Ein Tipp auf die Überschrift klappt den Bereich zu, und
 Bereiche lassen sich umbenennen, verschieben und löschen. Der Name eines Bereichs steht so da, wie du ihn getippt hast.
 Ein zugeklappter Bereich zeigt neben seiner Zahl als einen Punkt, was darin los ist: ein Chat wartet auf dich, ein Bot
@@ -226,7 +227,7 @@ arbeitet oder etwas ist ungelesen. „Ohne Bereich“ klappt wie die anderen zu.
 Bots, die arbeiten oder eine ungelesene Antwort haben, rücken in der Liste nach oben, egal in welchem Bereich sie
 stehen. Für einen Bereich, bei dem du das nicht willst, gibt es „Bots bleiben im Bereich“.
 
-Du kannst auch einfach einen Bot bitten aufzuräumen: Er sortiert Bots und Teamchats in Bereiche, legt neue an und sagt
+Du kannst auch einfach einen Bot bitten aufzuräumen: Er sortiert Bots und Gruppen in Bereiche, legt neue an und sagt
 in seinem Chat, was er verschoben hat. Die Bereiche sind auf allen deinen Geräten gleich.
 
 Der Tab „Agenten“ unten zeigt unter „Team“ dieselben Bots als Organigramm: du oben, darunter der Bot, der alle Bots leitet
@@ -300,10 +301,8 @@ Bot selbst mit Opus arbeitet. Zur Wahl stehen nur Modelle der Engine des Bots, s
 Sitzung; die nächste Nachricht an den Bot läuft wieder mit seinem Modell. Mit API-Schlüssel spart das Geld, im Abo
 schont es das Kontingent.
 
-Eine neue Routine läuft jedes Mal in einer eigenen, leeren Sitzung, ohne den Verlauf des Hauptchats; eine tägliche
-Prüfung schleppt so kein langes Gespräch mit. Ihre Nachrichten erscheinen trotzdem im Hauptchat. Eine Routine, die
-auf dem aufbaut, was dort besprochen wurde, kann stattdessen im Hauptchat laufen („Jeden Lauf in eigener leerer
-Sitzung“ aus); Routinen von vorher bleiben im Hauptchat.
+Jede Routine läuft jedes Mal in einer eigenen, leeren Sitzung, ohne den Verlauf des Hauptchats; eine tägliche
+Prüfung schleppt so kein langes Gespräch mit. Ihre Nachrichten erscheinen trotzdem im Hauptchat.
 
 OpenFolk schlägt das auch vor, wechselt aber nie von selbst. Waren die letzten fünf Läufe einer Routine kurz und ohne
 Fehler, zeigt die Routine „Sonnet würde wahrscheinlich reichen“ mit „Auf Sonnet umstellen“ und „Nicht mehr
@@ -341,10 +340,10 @@ Plugins und einige eingebaute.
 Sie laufen genau wie im Terminal, auch in Gruppenchats und in Routinen. So startet eine Routine einen Command, den
 du schon geschrieben hast, statt einen langen Auftrag zu wiederholen.
 
-Die Seite des Bots listet seine Skills und Commands einzeln, jeweils mit ihrer Herkunft: Ordner des Bots, ein Ordner
-darüber, deine eigenen Skills der Engine oder ein Plugin. Ein Play-Knopf führt einen davon in einem neuen Chat mit dem
-Bot aus, ein Papierkorb löscht ihn nach Rückfrage (nicht den eines Plugins; bei einem geteilten mit dem Hinweis, dass er
-auch den anderen Bots fehlt). Skills von Codex stehen dort ebenfalls, und sein Play-Knopf bittet Codex in einem Satz um
+Die Seite des Bots listet seine Skills und Commands als Karten, jeweils mit ihrer Herkunft: Ordner des Bots, ein Ordner
+darüber, deine eigenen Skills der Engine oder ein Plugin. Die Seite einer Karte führt ihn in einem neuen Chat mit dem
+Bot aus oder löscht ihn nach Rückfrage (nicht den eines Plugins; bei einem geteilten mit dem Hinweis, dass er auch den
+anderen Bots fehlt). Skills von Codex stehen dort ebenfalls, und sein Play-Knopf bittet Codex in einem Satz um
 den Skill.
 
 Die „/“-Liste im Chat gibt es für Bots mit Claude und für Cursor und die anderen Agenten, die ihre Befehle für die laufende Sitzung melden.
@@ -359,7 +358,7 @@ Bilder stehen im Chat und öffnen sich mit einem Tipp groß, Videos laufen in de
 Plan, den ein Bot geschrieben hat, öffnen sich formatiert zum Lesen, mit „Speichern“ für die Datei.
 
 Das Ordner-Icon im Kopf eines Bots öffnet seinen Arbeitsordner als Baum: Ordner klappen auf, eine Datei öffnet sich
-im Hauptbereich. Text wird direkt dort bearbeitet und speichert sich selbst; Markdown zeigt sich zuerst formatiert,
+als Tab neben den Chats des Bots, mehrere bleiben offen. Text wird direkt dort bearbeitet und speichert sich selbst; Markdown zeigt sich zuerst formatiert,
 „Bearbeiten“ schaltet auf den Text. Bilder werden angezeigt, andere Dateien heruntergeladen. Neue Datei, neuer
 Ordner, Hochladen, Umbenennen und Löschen stehen in der Werkzeugleiste und im Zeilenmenü. Der Baum verbirgt `.git`,
 `node_modules` und geheime Dateien, und eine Datei, die der Bot seit dem Öffnen geändert hat, wird nicht ungefragt
@@ -382,7 +381,7 @@ einen Ordner für das Wissen aller Bots, etwa den Ordner über all deinen Projek
 dort als Markdown; deine Rechner gleichen es weiter ab, kein Bot verliert etwas.
 
 Der Block „Wissen“ auf der Seite des Bots, unter seinen Routinen, zeigt alles, was ein Bot weiß, in einer Liste,
-gruppiert danach, wer es sieht: „Nur dieser Bot“, „Alle Bots in diesem Ordner“, ein Teamchat, „Alle Bots“. Ein neuer
+gruppiert danach, wer es sieht: „Nur dieser Bot“, „Alle Bots in diesem Ordner“, eine Gruppe, „Alle Bots“. Ein neuer
 Fakt fragt, wer ihn sehen soll. Die Liste ist durchsuchbar und sortiert danach, wann ein Fakt zuletzt geändert oder
 gebraucht wurde oder wie oft. Fakten verweisen mit `[[name]]` aufeinander, wie in
 Obsidian, und die Seite jedes Fakts zeigt, worauf er verweist, welche Fakten ihn erwähnen und welcher Bot ihn wann
@@ -420,6 +419,12 @@ Einen gesperrten Pfad liest und schreibt ein Bot nie, ein Befehl oder Werkzeug a
 und ein Download oder Upload zu einem anderen Ziel fragt ebenfalls, auf jeder Freigabestufe. Ein Ordner weiter unten
 kann die Regeln darüber verschärfen, nie lockern. Codex führt harmlose Lesebefehle wie `cat` ohne Rückfrage aus;
 dort gilt ein gesperrter Pfad für die Datei-Werkzeuge und alle anderen Befehle, und die Seite des Bots sagt das.
+
+Umgekehrt lässt sich ein Bot in seinem Ordner halten: „Nur im eigenen Ordner“ in seinen Einstellungen lehnt jedes
+Lesen, Suchen und Schreiben außerhalb ab, auch einen Pfad in einem Shell-Befehl, egal auf welcher Freigabestufe. Das
+passt für einen Bot in einem Obsidian-Vault auf einem Rechner mit anderen privaten Dateien. Einschalten darf ein Bot
+das selbst, Ausschalten fragt dich. Es ist kein harter Schutz: Ein Programm, das der Bot selbst schreibt, kommt daran
+vorbei, ebenso Codex bei Lesebefehlen, die es ohne Rückfrage ausführt.
 
 Bots durchsuchen außerdem die früheren Nachrichten aller Chats auf ihrem Rechner. „Was haben wir zum Deploy
 entschieden?“ wird aus dem Chat beantwortet, in dem es entschieden wurde, auch wenn das vor Wochen der Chat
@@ -557,7 +562,7 @@ sind.
 Je Repository committest und pushst du, oder holst den neuen Stand, mit einem Tipp, auch vom Handy. Der letzte
 Schritt eines Auftrags wartet so nicht mehr, bis du wieder am Schreibtisch sitzt.
 
-Arbeitest du mit jemandem am selben Projekt? Schalte in den Einstellungen des Bots „Mit Zweigen arbeiten“ ein.
+Arbeitest du mit jemandem am selben Projekt? Schalte in den Einstellungen des Bots „GIT Branches aktivieren“ ein.
 „Eigener Zweig“ legt dann einen Git-Zweig vom aktuellen Hauptzweig an, deine offenen Änderungen kommen mit. Die
 Liste zeigt, wie weit der Hauptzweig inzwischen ist, holt seinen Stand mit einem Tipp und führt den Zweig zurück,
 wenn er fertig ist, pusht und räumt ihn weg. Habt ihr beide dieselben Zeilen geändert, wird nichts halb
@@ -637,13 +642,18 @@ Zeichen, mit den MCP-Servern, deren Werkzeuge ebenfalls zählen. So sieht man, w
 Wissens-Index, eine große CLAUDE.md.
 Ein Bot, der keine Webseiten bedient, kommt ohne die Browser-Werkzeuge aus (Bot-Seite, „Browser-Werkzeuge“); die
 Nutzung schlägt es vor, wenn ein Bot im Monat keines benutzt hat.
+Ein Claude-Bot listet nur seine eigenen Skills (sein Ordner, die Ordner darüber, dein Nutzerordner, Plugins), nicht die,
+die Claude Code mitbringt, und nicht die deines claude.ai-Kontos; „Alle Skills von Claude laden“ auf der Bot-Seite holt
+sie zurück.
 
 Jede Nachricht trägt den bisherigen Chat mit; die Engine hält ihn eine Weile im Cache (Claude: im Abo eine Stunde,
 mit API-Schlüssel fünf Minuten), danach wird er zum vollen Preis neu eingelesen. Öffnest du nach so einer Pause einen
-langen Claude-Chat, bietet eine Zeile über dem Eingabefeld „Jetzt komprimieren“ an, bevor du tippst. Das
-Menü des Kontext-Rings hat außerdem „Neue Sitzung mit Übergabe“, für alle Engines: Der Bot schreibt sich eine kurze
+langen Claude-Chat, bietet eine Zeile über dem Eingabefeld „Komprimieren“ und „Leeren“ an, bevor du tippst. Das
+Menü des Kontext-Rings hat Knöpfe mit je einem Wort: „Komprimieren“ (Claude), „Übergabe“, „Leeren“ und zuletzt
+„Details“. „Übergabe“ gibt es für alle Engines: Der Bot schreibt sich eine kurze
 Übergabe (Ziel, Stand, offene Punkte, Dateien), und deine nächste Nachricht beginnt damit eine neue Sitzung statt mit
-dem ganzen Chat. Der Verlauf bleibt sichtbar. „Details“ (Claude) zeigt, was den Kontext füllt, nach Systemprompt,
+dem ganzen Chat. Der Verlauf bleibt sichtbar. „Details“ erklärt, was die vier Knöpfe tun und wann welcher passt; bei
+Claude zeigt die Seite dazu, was den Kontext füllt, nach Systemprompt,
 Werkzeugen, MCP-Servern, Gedächtnisdateien und Nachrichten, und listet die MCP-Server mit dem Gewicht ihrer
 Werkzeuge: einen für diesen Chat abschalten, bis er neu beginnt, oder einen fehlgeschlagenen neu verbinden, ohne den
 Chat neu zu starten.
@@ -702,9 +712,9 @@ drei Uhr nachts, weil das Wochenfenster voll ist.
 Ein Chat, dessen Auftrag am Limit von Claude oder Codex abbrach, macht nach dem Reset von selbst weiter. Eine Zeile im
 Chat sagt das, mit „Nicht weitermachen“, wenn er lieber auf dich warten soll.
 
-Das Abo funktioniert auch auf einem Server ohne Bildschirm: „Bei Claude anmelden“ in den ersten Schritten zeigt die
-Anmeldeseite von Anthropic in der App, auch auf dem Handy. Du meldest dich dort an, und OpenFolk sieht nie einen Code
-oder ein Token.
+Das Abo funktioniert auch auf einem Server ohne Bildschirm, auch vom Handy oder iPad aus: Die ersten Schritte zeigen
+drei Schritte für das Terminal des Servers (in Coolify ein Tipp entfernt). `openfolk-login` eingeben, bei Anthropic
+anmelden und den Code zurückkopieren; OpenFolk sieht nie einen Code oder ein Token und hakt den Schritt selbst ab.
 
 ## 35. Chats mit Personen
 
@@ -768,6 +778,12 @@ dasselbe sehen. Gibt es noch keine `.env`, legt die erste Variable sie an und h�
 
 Braucht ein Bot einen Zugang, den nur du hast, legt er den Eintrag selbst an, mit Name, Titel und Webseite. Der Tresor
 zeigt ihn als „Wert fehlt“, und dir bleibt nur, den Wert einzutragen. Ein Passwort fügst du nie in einen Chat ein.
+
+Nutzt du schon einen Passwortmanager, verbindest du ihn unter Setup › Tresor › Passwortmanager: 1Password, Bitwarden
+Secrets Manager oder KeePassXC. Ein Feld im Tresor hält dann statt des Passworts einen Verweis (etwa
+`op://Tresor/Eintrag/Feld`), und der Rechner holt den Wert erst, wenn ein Bot ihn braucht. Das Passwort liegt nur noch
+im Passwortmanager, mit dessen Backup und Verlauf. Die Seite zeigt die Schritte, oder die Leitung deiner Bots richtet es
+mit dir im Chat ein.
 
 ## 40. Ende-zu-Ende-Verschlüsselung
 

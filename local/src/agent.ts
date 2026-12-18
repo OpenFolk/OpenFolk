@@ -18,6 +18,7 @@ import { joinDone, joinPending } from './join.ts';
 import { appUrl, newMachineInvite, newPairingLink, newSetupLink, pairingSvg, pairingUrl } from './pairing.ts';
 import { applySetup, deleteSetup, freshen, loadSetups, saveSetup, setupMessage, setupPictures, setupViews } from './setups.ts';
 import { startClaudeLogin, startDeviceLogin } from './engine-login.ts';
+import { onEngineFetched } from './engine-install.ts';
 import { SIGN_IN_VIEW, startViewLogin, viewLoginBrowser, viewLoginPossible } from './claude-view-login.ts';
 import { accountAuth, claudeSignInCommand, engineAvailable, engineEnv, engineKeyFor } from './engine-home.ts';
 import { runTerminal, type TerminalRun } from './terminal.ts';
@@ -40,20 +41,20 @@ import {
     checkFolder, botHintOff, setBrowserTools,
 } from './bots.ts';
 import { autologon, canAutologon, type AutologonState } from './autologon.ts';
-import { BACKEND_VERSION, config } from './config.ts';
+import { BACKEND_VERSION, config, projectRoot } from './config.ts';
 import { relayInfo } from './relay-info.ts';
 import { pin, pinnedForBrowser } from './pinned.ts';
 import { applySeen, loadSeen, seenSince } from './seen.ts';
 import { chatCommands, folderCommands, isCommand } from './commands.ts';
-import { branchAction, commitAndPush, fastForward, listChanges, openRepos, overlaps, pullRepo, pullRepos, pullText, pushAccess, type PullOutcome } from './git.ts';
+import { branchAction, commitAndPush, fastForward, listChanges, openRepos, overlaps, pullRepo, pullRepos, pullText, pushAccess, vaultGitEnv, type PullOutcome } from './git.ts';
 import { changedSince, requestRestart, requested } from './restart.ts';
 import { canRestart, canShutdown, shutdown } from './shutdown.ts';
 import {
-    appendEntry, countEntries, deleteHistory, dropUntil, markDeleted, markDiscarded, markLiked, markMoved, markRead, readEntry, readHistory, readVisible, searchHistory, toolOutput,
-    withoutToolOutput,
+    appendEntry, countEntries, deleteHistory, dropUntil, markDeleted, markDiscarded, markLiked, markMoved, markRead, markReadUntil, readEntry, readHistory, readVisible, searchHistory, setTranscript,
+    toolOutput, withoutToolOutput,
 } from './history.ts';
-import { claudeMdExcerpt, FILE_PART, freshUploadPath, readFile, saveUploads, connectorsFor, deleteSkill, skillsFor, skillsOf, splitBase64 } from './files.ts';
-import { createEntry, deleteEntry, findFiles, listDir, parentOf, readText, renameEntry, uploadFiles, writeText } from './file-tree.ts';
+import { claudeMdExcerpt, FILE_PART, freshUploadPath, readFile, saveUploads, connectorListFor, connectorsFor, deleteSkill, skillsFor, skillsOf, splitBase64 } from './files.ts';
+import { createEntry, deleteEntry, findFiles, listDir, parentOf, readText, renameEntry, resolveIn, uploadFiles, writeText } from './file-tree.ts';
 import { locale, t } from './i18n.ts';
 import {
     allKnowledgeFolder, deleteFact, isValidLocation, moveAllKnowledge, readFact, sameLocation, saveFact, sees,
@@ -71,14 +72,20 @@ import { apiKey, botApproval, gitAutoPull, jobQueue, loadSettings, saveGitHook, 
 import { explainMode } from './settings.ts';
 import { takeChiefSetup } from './setup-bots.ts';
 import { connectRealtime, realtimeSession } from './realtime.ts';
-import { claudeOnKey, keyFallbackState, onKeyFallbackChange, resetKeyFallback, subscriptionLimit } from './key-fallback.ts';
+import { noteOverageCost, overageOf, overageReason } from './overage.ts';
+import {
+    accountAnthropicKey, accountKeyRules, activeSignIn, addSignIn, limitedUntil, onSignInChange, otherSignInFree, OWN_LOGIN, removeSignIn, renameSignIn, resumeSignInTimers,
+    rotateOn, saveAccountAnthropicKey, saveAccountKeyRules, setRotate, signInLabel, signInLimit, signInList, type SignInChange,
+} from './claude-signins.ts';
+import { limitLogKey, noteFiveHour, noteLimitHit, windowOf, type LimitWindow } from './limit-log.ts';
+import { claudeOnKey, keyFallbackOn, keyFallbackState, onKeyFallbackChange, resetKeyFallback, subscriptionLimit } from './key-fallback.ts';
 import { checkAnthropicKey } from './anthropic-key.ts';
 import { fetchModels as fetchLangdockModels, LangdockKeyError } from './langdock.ts';
 import {
     anthropicKey, applyGitPush, engineEnabled, engineKey, gitPushToken, machineSettings, noEngine, saveAnthropicKey, saveEngineKey, saveGitPushToken, saveMachineSettings,
 } from './machine-settings.ts';
 import { CodexWatcher, codexTitle, forkCodexThread, lastCodexEntries, listCodexSessions, stopCodexSessions } from './codex-sessions.ts';
-import type { BrowserDownload, ChatHome, TaskChange, VscodeSession } from '../../shared/protocol.ts';
+import type { BrowserDownload, ChatHome, ClaudeSignIn, ClaudeSignInsChange, ClaudeSignInsState, TaskChange, VscodeSession } from '../../shared/protocol.ts';
 import { chatHomeOf } from './chat-homes.ts';
 import { archiveTasksFile, markPlanFile, readArchive, readPlans, readTasks, removeTaskFile, markDoingFile, tasksMtime, tickTaskFile, today } from './tasks-file.ts';
 import { checkClientFrame } from './frames.ts';
@@ -90,6 +97,7 @@ import {
 import { CHECK_OUTPUT_MAX, runCheck, type CheckResult } from './routine-check.ts';
 import { createRules, rulesFiles, rulesPlaces } from './rules.ts';
 import { hardRulesOf } from './rules-hard.ts';
+import { folderOnlyCheck } from './folder-only.ts';
 import { ROUTINES_FILE, syncRoutineFiles, type RoutineFilesResult } from './routines-file.ts';
 import { RESUME_TRIES, dropResume, dueLimits, limitReached, queueResume } from './limits.ts';
 import { approveRoutine, mayRun, copyRoutines, deleteBotRoutines, deleteRoutine, loadRoutines, routineHintOff, routinesWithNextRun, runChecked, runFinished, runModel, runRefused, runStarted, saveRoutine, startScheduler, wakeSchedule } from './routines.ts';
@@ -103,7 +111,7 @@ import { applyWork, packWork, pendingWork, scheduleWork, stashWork, WorkReceiver
 import { accountPath, bindAccount, currentAccount, DEFAULT_ACCOUNT, machineBinding, ownerAccount, PRIVATE, readJson, readMachineJson, writeJson, writeMachineJson } from './store.ts';
 import { cleanResult, fallbackText, matchChecks } from './result-card.ts';
 import { speechPrompt } from './speech-terms.ts';
-import { noteWeek, planTurn, weekShares, type PlanEngine } from './plan-share.ts';
+import { noteWeek, planFiveHour, planRate, planTurn, weekShares, type PlanEngine } from './plan-share.ts';
 import { storeNames, usageReport, USAGE_WEEK_CHECK, WEIGHT_NOTE, weekCompare } from './usage-report.ts';
 import { monthOf, recordUsage, serverCalls, usageOf, usageSource, weightOf } from './usage.ts';
 import { baseLoadOf, forgetBaseLoad, promptPreview, recordBaseLoad } from './base-load.ts';
@@ -121,7 +129,7 @@ import { HostingGate } from './hosting-gate.ts';
 import { installHostingSkills } from './hosting-skills.ts';
 import { historyParts, merge, snapshot } from './sync.ts';
 import { deleteFolderVar, envFile, envStamp, FolderVaultError, readFolderVars, setFolderSecret, setFolderVar } from './vault-folder.ts';
-import { deleteVaultEntry, entryNames, fieldsOf, findByName, missionEntries, nameProblem, ofMission, redact, redactor, saveVaultEntry, setMissionEntries, setVaultIcon, VaultError, vaultEntries, vaultEnv, vaultErrorText, vaultFor, vaultNames, vaultViews } from './vault.ts';
+import { deleteVaultEntry, entryNames, fieldsOf, isRef, usableFields, warmVaultRefs, findByName, missionEntries, nameProblem, ofMission, redact, redactor, saveVaultEntry, setMissionEntries, setVaultIcon, VaultError, vaultEntries, vaultEnv, vaultErrorText, vaultFor, vaultNames, vaultViews } from './vault.ts';
 import { fetchFavicon } from './favicon.ts';
 import { keywordTitle } from './title.ts';
 import { avatarDataUrl, suggest } from './suggestions.ts';
@@ -130,8 +138,9 @@ import { transcriber } from './voice.ts';
 import { onVoiceStatusChange, setupVoice, voiceStatus } from './voice-setup.ts';
 import { automationServers, automationStatus, botBrowserServers, setupAutomation, userChromeServers, type StdioMcp } from './browser-automation.ts';
 import { fillLogin, loginAllowed, loginValues, userChromeState } from './user-chrome.ts';
+import { CLI as PASSWORD_MANAGER_CLI, passwordManagerStatus, savePasswordManager } from './password-managers.ts';
 import { isInside, MAX_ENTRIES, MAX_LIST, projectDir, listMachineSessions, listVscodeSessions, showSessionToIde, transcriptStoreError, transcriptPath, Watcher } from './vscode.ts';
-import { availableTemplate, desktopAppRunning, handOver, handoverIdeName, handoverTargets, hasDesktop, ideFromEnv, launchOnDesktop, openSignInTerminal, signInCommand } from './handover.ts';
+import { availableTemplate, claudeRepairCommand, desktopAppRunning, handOver, handoverIdeName, handoverTargets, hasDesktop, ideFromEnv, launchOnDesktop, openSignInTerminal, revealFile, revealTarget, signInCommand } from './handover.ts';
 import { bookedRelayAccount, forgetRelayAccount, keepRelayAccount, keptRelayAccount, relayOrders, relayShopUrl } from './relay-order.ts';
 import { claimRelay, leaveRelay, relayLeavable } from './relay-switch.ts';
 
@@ -141,7 +150,7 @@ import {
     type KnowledgeLocation, type BotInfo, type EngineStatuses, type HandoverTarget,
     type AgentFrame, type PackageInstallInput, type Approval, type ApprovalPolicy, type PushKind, type Attachment, type Bot, type BotState, type BrowserTab, type ClientFrame, type GitRepo, type Group,
     type HistoryEntry, type PushGap, type RelayOrderView, type LiveTurn, type NativePushSubscription, type PeerData, type Question, type Routine, type RoutineTrigger, type LimitEngine, type TurnSpec, type UploadInput, type Usage, type WakeEntry, type HookEntry, type AgentInbound, type Quote, type ReportReason,
-    type JobOrigin, type TurnResultData, type BaseLoad, type DefaultModelEngine, type EffortLevel,
+    gitHostOf, type JobOrigin, type TurnResultData, type BaseLoad, type DefaultModelEngine, type EffortLevel,
 } from '../../shared/protocol.ts';
 import { addJob, closeJob, endedHere, keepResult, openJobs, dropResult, findJob, resultsFor, startedHere, takeInterrupted, updateJob, waitsForJob, type StoredJob } from './jobs.ts';
 import { jobStats } from './job-stats.ts';
@@ -166,6 +175,25 @@ export type WakeScheduleSender = (schedule: WakeEntry[]) => void;
 export type HooksSender = (hooks: HookEntry[]) => void;
 
 const APPROVAL_TIMEOUT_MIN = 30;
+/** Tools that only read: their result does not make the open changes look again (toolResult). */
+const READ_ONLY_TOOLS = new Set(['Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch', 'ToolSearch', 'TodoWrite', 'AskUserQuestion', 'Skill', 'Monitor', 'read_file', 'list_dir', 'grep', 'web_search']);
+/** How often the plan's limits are asked while no bot works (refreshPlanUsage). */
+const PLAN_USAGE_IDLE_MS = 10 * 60_000;
+/**
+ * Questions past the time limit stay answerable (wish of the user, 2026-12-14): kept in the account's data, so a
+ * restart does not lose them, and dropped after this many days unanswered.
+ */
+const LATE_QUESTIONS_FILE = 'late-questions.json';
+const LATE_QUESTIONS_DAYS = 30;
+
+function lateQuestions(): Approval[] {
+    const now = Date.now();
+    return readJson<Approval[]>(LATE_QUESTIONS_FILE, []).filter((a) => now - Date.parse(a.ts) < LATE_QUESTIONS_DAYS * 86_400_000);
+}
+
+function saveLateQuestions(list: Approval[]): void {
+    writeJson(LATE_QUESTIONS_FILE, list);
+}
 const BOT_ANSWER_TIMEOUT_MIN = 20;
 /** How long a recording waits for another machine's graphics card before this machine transcribes it itself (#96). */
 const VOICE_ELSEWHERE_TIMEOUT_MS = 120_000;
@@ -220,7 +248,7 @@ export function machineOfChat(bot: Pick<Bot, 'id' | 'machine' | 'conversations'>
 }
 
 /** Frames about the machine and its logins, which only its owner's account ('main') may send. */
-const MAIN_ONLY = new Set<string>(['claude_sign_in', 'relay_claim', 'relay_order', 'relay_leave', 'machine_shutdown', 'machine_autologon', 'machine_settings_save', 'voice_setup', 'browser_automation_setup', 'machine_join_link', 'backend_restart', 'vscode_sessions', 'vscode_open', 'vscode_close', 'vscode_adopt', 'vscode_show']);
+const MAIN_ONLY = new Set<string>(['claude_sign_in', 'relay_claim', 'relay_order', 'relay_leave', 'machine_shutdown', 'machine_autologon', 'machine_settings_save', 'voice_setup', 'browser_automation_setup', 'machine_join_link', 'backend_restart', 'vscode_sessions', 'vscode_open', 'vscode_close', 'vscode_adopt', 'vscode_show', 'file_reveal']);
 
 /** How much of a liked answer the bot is reminded of with the like. */
 const LIKE_EXCERPT = 300;
@@ -268,7 +296,20 @@ export class BotManager implements SessionHooks {
     /** Which engines can run on this machine (setup checklist); from the last model query, kept across restarts. */
     private engines: EngineStatuses = readJson<EngineStatuses>('engines.json', {});
     private claudeHintShown = false;
+    /** The e-mail of the Claude subscription login, as the last check found it ('' = none known) */
+    private claudeEmail = '';
+    /**
+     * A turn failed on the Claude sign-in (TurnResult.signIn) while the check of the stored login still says ready: the
+     * token behind it expired. Until a sign-in or a turn that works, Claude counts as signed out (setup_status).
+     */
+    private claudeExpired = false;
     private usageClaude: Usage | null = null;
+    /** The last usage of each of the account's Claude sign-ins (claude-signins.ts); the bars show the active one's. */
+    private usageBySignIn = new Map<string, Usage>();
+    /** Per chat the sign-in its last Claude turn started on: a change is said in the chat (claude-signins.ts). */
+    private chatSignIn = new Map<string, string>();
+    private offSignIns?: () => void;
+    private offFetched?: () => void;
     private usageCodex: Usage | null = null;
     private limitReported = false;
     private limitReportedCodex = false;
@@ -313,6 +354,8 @@ export class BotManager implements SessionHooks {
     private offVoiceDevice: (() => void) | null = null;
     /** Machines of the account whose speech recognition runs on a graphics card (#96), as they last said. */
     private voiceGpu = new Set<string>();
+    /** Bots whose missing browser automation was logged already (#115). */
+    private toolsMissingLogged = new Set<string>();
     /** Recordings sent to such a machine, waiting for their text. */
     private voiceJobs = new Map<string, { resolve: (text: string) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>();
     /** Whether another account on this machine is busy or watched (accounts.ts); the machine is shared. */
@@ -355,6 +398,8 @@ export class BotManager implements SessionHooks {
 
     start(): void {
         this.ensureGate();
+        // values behind references into a password manager, fetched ahead of the first session
+        warmVaultRefs();
         if (this.accountId === ownerAccount()) {
             // The booked relay is claimed while nobody may look: every browser of the owner gets the link to follow
             const orders = relayOrders();
@@ -392,17 +437,42 @@ export class BotManager implements SessionHooks {
             if (this.online.length > 1) this.peer({ kind: 'voice_gpu', ready: transcriber.device === 'cuda' });
             this.sendMachineSettings();
         });
-        if (this.accountId === ownerAccount()) this.offKeyFallback = onKeyFallbackChange(() => {
+        // every account has its key fallback: the owner's on the machine's key, any other on its own (key-fallback.ts)
+        this.offKeyFallback = onKeyFallbackChange((account) => {
+            if (account !== this.accountId) return;
             console.log(`claude: ${claudeOnKey() ? 'on the API key' : 'back on the subscription'}`);
             for (const s of this.sessions.values()) s.reload();
-            this.sendMachineSettings();
+            if (this.accountId === ownerAccount()) this.sendMachineSettings();
+            this.sendSignIns();
         });
+        this.offSignIns = onSignInChange((c) => {
+            if (c.account === this.accountId) this.signInChanged(c);
+        });
+        resumeSignInTimers();
+        // OpenCode downloaded (or not): its status and models anew
+        this.offFetched = onEngineFetched(() => { if (this.engines.opencode === 'fetching') this.refreshModels(); });
         const every = (fn: () => void, ms: number) => this.intervals.push(setInterval(fn, ms).unref());
-        // Someone signs in to Claude in a terminal while the app shows the step: notice it without a restart
+        // Someone signs in to Claude in a terminal while the app shows the step, or installs the missing Claude Code
+        // (npm install): notice it without a restart
+        let tick = 0;
         every(() => {
-            if (this.engines.claude !== 'sign_in') return;
-            claudeModels().then((c) => { if (c.status === 'ready') this.refreshModels(); }, () => undefined);
+            tick++;
+            if (this.engines.claude === 'sign_in' || this.engines.claude === 'missing') {
+                claudeModels().then((c) => { if (c.status === 'ready') this.refreshModels(); }, () => undefined);
+                return;
+            }
+            // Another account signed in from outside (a terminal, a script swapping the login): every 2 minutes, so the
+            // running processes do not go on with the old login and write it back when they refresh their token
+            if (this.engines.claude !== 'ready' || !this.claudeEmail || tick % 4) return;
+            claudeModels().then((c) => { if (c.email && c.email !== this.claudeEmail) this.refreshModels(); }, () => undefined);
         }, 30_000);
+        // The plan's limits while no bot works: the subscription is used elsewhere too (a terminal, the website), and
+        // without this the first turn after a long pause would show that use as if OpenFolk caused it (wish of the
+        // user, 2026-12-15); the usage endpoint costs no tokens
+        if (this.accountId === ownerAccount()) every(() => {
+            if (this.engines.claude !== 'ready' || claudeOnKey() || [...this.sessions.values()].some(working)) return;
+            this.refreshPlanUsage();
+        }, PLAN_USAGE_IDLE_MS);
         // The schedule reaches 14 days ahead; renewed hourly so it does not run out
         every(() => this.reportWakeSchedule(), 3600_000);
         this.checkTranscriptStore();
@@ -433,6 +503,7 @@ export class BotManager implements SessionHooks {
      * the old ones kept running without them until the backend restarted (#95).
      */
     private claudeSignedIn(): void {
+        this.claudeExpired = false;
         let n = 0;
         for (const s of this.sessions.values()) {
             s.reload();
@@ -540,16 +611,26 @@ export class BotManager implements SessionHooks {
     /** Models and engine states again (on start, after a sign-in); to all browsers. */
     private refreshModels(): void {
         queryModels().then(
-            ({ models, engines }) => {
+            ({ models, engines, claudeEmail = '' }) => {
                 writeJson('models.json', models);
                 this.send({ type: 'models', models });
                 // Signed in again (in a terminal, noticed by the check every 30 s): the sessions start anew (#95)
                 if (engines.claude === 'ready' && this.engines.claude && this.engines.claude !== 'ready') this.claudeSignedIn();
+                // Signed in with another account while signed in: the same, or the sessions run on with the old one
+                else if (engines.claude === 'ready' && claudeEmail && this.claudeEmail && claudeEmail !== this.claudeEmail) {
+                    console.log('claude: another account signed in');
+                    this.claudeSignedIn();
+                }
+                this.claudeEmail = claudeEmail;
                 if (engines.claude === 'sign_in' && !this.claudeHintShown) {
                     this.claudeHintShown = true;
                     // Every account has a sign-in of its own: the log says whose is missing and how to make it
                     if (this.accountId !== ownerAccount()) console.log(t('setup.claudeSignInAccount', { account: this.accountId, command: claudeSignInCommand() ?? 'claude' }));
                     else console.log(t(process.env.OPENFOLK_CONTAINER === '1' ? 'setup.claudeContainer' : 'setup.claudeSignIn'));
+                }
+                if (engines.claude === 'missing' && this.engines.claude !== 'missing') {
+                    const command = claudeRepairCommand();
+                    console.log(command ? t('setup.claudeMissing', { command, folder: projectRoot }) : t('setup.claudeMissingApp'));
                 }
                 this.engines = engines;
                 writeJson('engines.json', engines);
@@ -562,10 +643,16 @@ export class BotManager implements SessionHooks {
 
     private sendSetupStatus(cid?: string): void {
         this.send({
-            type: 'setup_status', relay: config.relay.mode, container: process.env.OPENFOLK_CONTAINER === '1', engines: this.engines,
+            type: 'setup_status', relay: config.relay.mode, container: process.env.OPENFOLK_CONTAINER === '1',
+            engines: this.claudeExpired && this.engines.claude === 'ready' ? { ...this.engines, claude: 'sign_in' } : this.engines,
+            ...(this.claudeExpired ? { claudeExpired: true } : {}),
+            ...(this.engines.claude === 'missing' ? { claudeRepair: claudeRepairCommand() } : {}),
             ...(claudeSignInCommand() ? { claudeCommand: claudeSignInCommand() } : {}),
+            ...(this.claudeEmail ? { claudeEmail: this.claudeEmail } : {}),
             // Another account signs in into a folder of its own, with the command; the browser and the terminal here are the owner's
             ...(this.accountId === ownerAccount() && (signInCommand() || viewLoginPossible()) ? { claudeTerminal: true } : {}),
+            // claude.ai's check turns the browser of a server away; the terminal of the container works from any device
+            ...(this.accountId === ownerAccount() && process.env.OPENFOLK_CONTAINER === '1' ? { claudeLogin: 'openfolk-login' } : {}),
             ...(noEngine() ? { noEngine: true } : {}),
             ...(this.pushGaps.length ? { push: this.pushGaps } : {}),
             ...(this.accountId === ownerAccount() ? this.relaySetup() : {}),
@@ -612,6 +699,9 @@ export class BotManager implements SessionHooks {
                 // SSH form (git@host:path): the keys live in an agent, nothing to check
             }
             if (!remote || !host) continue;
+            // the bot's vault signs it in to this host (vault.ts vaultEnv, since 2026-12-17): nothing to warn about
+            const vault = vaultEnv(b.id, b.folder);
+            if (Object.keys(vaultGitEnv(vault)).length && gitHostOf(vault.GIT_PUSH_HOST || '') === host.toLowerCase()) continue;
             const h = hosts.get(host);
             if (h) h.bots.push(b.id);
             else hosts.set(host, { remote, folder: b.folder, bots: [b.id] });
@@ -620,7 +710,7 @@ export class BotManager implements SessionHooks {
         for (const [host, h] of hosts) if (await pushAccess(h.remote, h.folder) === false) gaps.push({ host, bots: h.bots });
         if (JSON.stringify(gaps) === JSON.stringify(this.pushGaps)) return;
         this.pushGaps = gaps;
-        for (const g of gaps) console.log(`git: no credentials to push to ${g.host} (bots ${g.bots.join(', ')}); set a git token in the settings of this machine or sign in to git once`);
+        for (const g of gaps) console.log(`git: no credentials to push to ${g.host} (bots ${g.bots.join(', ')}); add GIT_PUSH_HOST, GIT_PUSH_USER and GIT_PUSH_TOKEN to the vault or sign in to git once`);
         this.sendSetupStatus();
     }
 
@@ -636,6 +726,8 @@ export class BotManager implements SessionHooks {
         };
         const ide = this.accountId === ownerAccount() ? handoverIdeName() : null;
         if (ide) Object.assign(status, { ide });
+        const reveal = this.accountId === ownerAccount() ? revealTarget() : null;
+        if (reveal) Object.assign(status, { reveal });
         const json = JSON.stringify(status);
         if (!cid && json === this.backendStatusJson) return;
         if (!cid) this.backendStatusJson = json;
@@ -823,7 +915,7 @@ export class BotManager implements SessionHooks {
             for (const s of this.sessionsOf(bot.id)) {
                 s.bot = bot;
                 // Persona, folder or model changed: restart the process (context stays, except for another folder)
-                if (old.folder !== bot.folder || old.model !== bot.model || old.tone !== bot.tone || old.name !== bot.name || old.area !== bot.area || old.role !== bot.role || old.cloudAgent !== bot.cloudAgent || old.browserTools !== bot.browserTools
+                if (old.folder !== bot.folder || old.model !== bot.model || old.tone !== bot.tone || old.name !== bot.name || old.area !== bot.area || old.role !== bot.role || old.cloudAgent !== bot.cloudAgent || old.browserTools !== bot.browserTools || old.allSkills !== bot.allSkills
                     || old.userChrome !== bot.userChrome || (old.userChromeSites ?? []).join() !== (bot.userChromeSites ?? []).join()) s.reload();
             }
         }
@@ -897,7 +989,7 @@ export class BotManager implements SessionHooks {
         }
         this.send({
             type: 'bots', bots: loadBots(), groups: loadGroups(), categories: loadCategories(), states: this.states(), activity: this.activity(), activeChats: this.activeChats(),
-            approvals: [...this.approvals.values()].map((f) => f.approval), ...contextFrames(), defaultModels: this.folderDefaultModels(),
+            approvals: [...[...this.approvals.values()].map((f) => f.approval), ...lateQuestions()], ...contextFrames(), defaultModels: this.folderDefaultModels(),
             background: Object.fromEntries([...this.sessions].filter(([, s]) => s.backgroundTasks.length).map(([k, s]) => [k, s.backgroundTasks])),
             queues: Object.fromEntries([...this.sessions].filter(([, s]) => s.waiting() > 0).map(([k, s]) => [k, s.waitingPerChat()])),
         }, cid);
@@ -1051,7 +1143,7 @@ export class BotManager implements SessionHooks {
         const body = code === 'new_device'
             ? t('warning.newDevice', { name: params.name ?? '?', ip: params.ip ?? '?' })
             : code === 'duplicate_agent'
-                ? t('warning.duplicateAgent', { machine: (params.machine ?? '?').toUpperCase(), ip: params.ip ?? '?' })
+                ? t(params.host ? 'warning.duplicateHost' : 'warning.duplicateAgent', { machine: (params.machine ?? '?').toUpperCase(), ip: params.ip ?? '?', host: (params.host ?? '').toUpperCase() })
                 : `${code} ${JSON.stringify(params)}`;
         console.log(`warning: ${code} ${JSON.stringify(params)}`);
         void sendPush({ title: t('warning.title'), body, url: '/', tag: `warning-${Date.now()}` })
@@ -1384,6 +1476,7 @@ export class BotManager implements SessionHooks {
         const finish = key ? (e: TurnResult) => { this.endFresh(key); onDone?.(e); } : onDone;
         const go = () => {
             this.starting.delete(turn.chatId);
+            this.noteSignIn(bot, turn.chatId);
             this.session(bot, turn.chatId, key).send(newTurn({ ...turn, onDone: finish }));
         };
         // The bot works on what is upstream (a support bot of a setup with its own rule, freshen); meanwhile the chat
@@ -1679,6 +1772,12 @@ export class BotManager implements SessionHooks {
                 case 'usage_refresh':
                     this.refreshPlanUsage(cid);
                     break;
+                case 'claude_signins':
+                    this.sendSignIns(cid);
+                    break;
+                case 'claude_signins_save':
+                    this.saveSignIns(frame.change);
+                    break;
                 case 'presence': {
                     this.clients.set(cid, { visible: frame.visible, desktop: frame.desktop, active: frame.active, at: Date.now() });
                     break;
@@ -1852,17 +1951,19 @@ export class BotManager implements SessionHooks {
                 }
                 case 'bot_suggest': {
                     const { what } = frame.request;
+                    // a group's picture says so in the answer, so the web app puts it into the group's editor
+                    const group = frame.request.group ? { group: true } : {};
                     const begin = Date.now();
                     const duration = () => `${((Date.now() - begin) / 1000).toFixed(1)} s`;
                     suggest(frame.request).then(
                         (result) => {
                             console.log(`suggestion ${what}: done after ${duration()} (${Math.round(JSON.stringify(result).length / 1024)} KB)`);
-                            this.send({ type: 'bot_suggestion', what, result }, cid);
+                            this.send({ type: 'bot_suggestion', what, result, ...group }, cid);
                         },
                         (e) => {
                             const message = e instanceof Error ? e.message : String(e);
                             console.log(`suggestion ${what}: error after ${duration()}: ${message}`);
-                            this.send({ type: 'bot_suggestion', what, error: message }, cid);
+                            this.send({ type: 'bot_suggestion', what, error: message, ...group }, cid);
                         },
                     );
                     break;
@@ -2025,7 +2126,7 @@ export class BotManager implements SessionHooks {
                         else transcriber.idleLater();
                     }
                     // Sessions pick up a new sign-in on their next turn; which engines are ready shows after a new query
-                    const signIn = changed.includes('claudeAuth') || changed.includes('claudeKeyBudgetUsd') || changed.includes('engineAuth') || frame.anthropicKey !== undefined || engineKeys.length > 0;
+                    const signIn = changed.includes('claudeAuth') || changed.includes('claudeKeyBudgetUsd') || changed.includes('claudeKeyBudgetMonthUsd') || changed.includes('engineAuth') || frame.anthropicKey !== undefined || engineKeys.length > 0;
                     if (signIn) for (const s of this.sessions.values()) s.reload();
                     if (signIn || changed.includes('disabledEngines')) this.refreshModels();
                     // The places of the bots here are relative to the folder for bots
@@ -2125,7 +2226,7 @@ export class BotManager implements SessionHooks {
                     break;
                 case 'send': {
                     const uploads = frame.attachments ?? [];
-                    // A person reads the message, no bot: voice messages go as they are, without transcription
+                    // A person reads the message, no bot: voice messages go at once, each side transcribes its copy after
                     if (isPerson(frame.chatId)) {
                         this.messageToPerson(frame.chatId, frame.text, uploads, frame.replyTo);
                         break;
@@ -2280,6 +2381,8 @@ export class BotManager implements SessionHooks {
                         this.send({ type: 'seen', state: changed });
                         if (this.online.length > 1) this.peer({ kind: 'seen', state: changed });
                     }
+                    // A person chat opened here: the other side's ticks turn green (read receipt, as in WhatsApp)
+                    for (const [chatId, s] of Object.entries(changed)) if (isPerson(chatId) && s.until && !s.unread) this.readPersonChat(chatId, s.until);
                     break;
                 }
                 case 'like':
@@ -2784,6 +2887,13 @@ export class BotManager implements SessionHooks {
                 case 'file_upload':
                     this.handleFiles(frame, cid);
                     break;
+                case 'file_reveal': {
+                    const bot = findBot(frame.botId);
+                    if (!bot) throw new Error(t('bots.botNotFound'));
+                    const abs = resolveIn(bot, frame.path);
+                    void revealFile(abs).catch((e: Error) => this.send({ type: 'error', request: frame.type, message: e.message }, cid));
+                    break;
+                }
                 case 'file_get': {
                     const d = readFile(frame.path);
                     // large files in pieces, so the app can show how far the download is (#wish 2026-12-09)
@@ -2923,6 +3033,31 @@ export class BotManager implements SessionHooks {
                 case 'vault_folder_delete':
                     this.handleVaultFolder(frame, cid);
                     break;
+                case 'vault_move':
+                    this.vaultMove(frame, cid);
+                    break;
+                case 'password_managers':
+                    if (!this.mayVault()) throw new Error(t('vault.adminOnly'));
+                    void this.sendPasswordManagers(cid);
+                    break;
+                case 'password_manager_save':
+                    if (!this.mayVault()) throw new Error(t('vault.adminOnly'));
+                    savePasswordManager(frame.manager, { secret: frame.secret, database: frame.database, keyFile: frame.keyFile });
+                    console.log(`password manager: access of ${frame.manager} changed`);
+                    // the bots get what can be read now with their next session
+                    this.vaultChanged(false);
+                    void this.sendPasswordManagers();
+                    break;
+                case 'password_manager_setup': {
+                    if (!this.mayVault()) throw new Error(t('vault.adminOnly'));
+                    const bot = findBot(loadSettings().lead || '');
+                    if (!bot) throw new Error(t('errors.botNotFoundId', { bot: loadSettings().lead || '' }));
+                    const name = t(`passwordManager.${frame.manager}`);
+                    this.entry(bot.id, { role: 'event', text: t('events.passwordManagerSetup', { name: bot.name, manager: name }), ts: new Date().toISOString() });
+                    const prompt = t('prompt.passwordManagerSetup', { manager: name, machine: frame.machine.toUpperCase(), cli: PASSWORD_MANAGER_CLI[frame.manager], how: t(`prompt.passwordManager.${frame.manager}`) });
+                    this.startTurn(bot, { chatId: bot.id, from: 'me', text: prompt, content: prompt });
+                    break;
+                }
                 case 'vault_delete':
                     if (!this.mayVault()) throw new Error(t('vault.adminOnly'));
                     if (deleteVaultEntry(frame.id)) this.vaultChanged();
@@ -2936,7 +3071,7 @@ export class BotManager implements SessionHooks {
                     // Chrome on this machine, never back to the app (user-chrome.ts)
                     if (!this.mayVault()) throw new Error(t('vault.adminOnly'));
                     const entry = vaultEntries().find((e) => e.id === frame.id);
-                    const values = entry ? loginValues(fieldsOf(entry)) : null;
+                    const values = entry ? loginValues(usableFields(entry)) : null;
                     if (!entry || entry.gate || !values || !entry.url || !loginAllowed(entry.url, frame.url)) {
                         this.send({ type: 'vault_login', id: frame.id, result: 'not_allowed' }, cid);
                         break;
@@ -3134,6 +3269,55 @@ export class BotManager implements SessionHooks {
         const me = this.accountId;
         // On another machine (an account set up with a setup link): through the relay, kept until it got there
         if (!this.otherAccount(other, (m) => m.fromPerson(me, stored))) this.toAccount(other, { kind: 'person_message', entry: stored, message: 'message', ...filesOf(stored) });
+        this.transcribeLater(chatId, stored);
+    }
+
+    /**
+     * A voice message of a person chat as text, after it went: in each half on its own machine, so the receiver needs
+     * no Whisper of the sender's and the message does not wait for it. Without Whisper it stays a recording.
+     */
+    private transcribeLater(chatId: string, e: HistoryEntry): void {
+        const audio = e.voice && !e.text && e.id ? (e.attachments ?? []).filter((a) => a.type.startsWith('audio/') && (!a.machine || a.machine === config.machine)) : [];
+        if (!audio.length) return;
+        const id = e.id!;
+        // the account's context carries over into the async work (store.ts), also when another account's manager called
+        void (async () => {
+            const parts: string[] = [];
+            for (const a of audio) {
+                const text = (await this.transcribe(a.path, chatId)).trim();
+                if (text) parts.push(text);
+            }
+            const text = parts.join('\n\n');
+            if (!text) return;
+            const stored = setTranscript(chatId, id, text);
+            if (!stored) return;
+            this.send({ type: 'transcript', chatId, entryId: id, text });
+            if (this.online.length > 1) this.peer({ kind: 'history', chatId, entries: [stored] });
+        })().catch((err: Error) => console.log(`person chat: voice message not transcribed: ${err.message}`));
+    }
+
+    /**
+     * This account read a person chat up to `until`: the other account's half marks what it wrote up to then as read,
+     * directly on this machine or through the relay (the newest replaces an older one still on its way).
+     */
+    private readPersonChat(chatId: string, until: string): void {
+        const other = personOf(chatId);
+        if (!canReach(this.accountId, other) || isBlocked(other)) return;
+        const me = this.accountId;
+        if (!this.otherAccount(other, (m) => m.readByPerson(me, until))) this.toAccount(other, { kind: 'person_read', until }, true);
+    }
+
+    /** The other half of a read receipt, called in this account's context: what it wrote to `from` up to `until`. */
+    readByPerson(from: string, until: string): void {
+        if (isBlocked(from)) return;
+        const chatId = `p:${from}`;
+        // the devices' clocks: a few seconds ahead still count, a time far ahead not
+        const now = new Date();
+        const limit = new Date(Math.min(Date.parse(until) || 0, now.getTime()) + 10_000).toISOString();
+        const ts = now.toISOString();
+        const read = markReadUntil(chatId, limit, ts, (e) => e.role === 'user' && (e.from ?? 'me') === 'me');
+        for (const e of read) this.send({ type: 'read', chatId, id: e.id!, ts });
+        if (read.length && this.online.length > 1) this.peer({ kind: 'history', chatId, entries: read });
     }
 
     /**
@@ -3166,7 +3350,7 @@ export class BotManager implements SessionHooks {
             ...entry, ...(entry.role === 'user' ? { from: flip(entry.from ?? 'me') } : {}), ...(attachments ? { attachments } : {}),
             ...(entry.replyTo ? { replyTo: { ...entry.replyTo, from: flip(entry.replyTo.from) } } : {}),
         };
-        this.record(chatId, mine, true);
+        this.transcribeLater(chatId, this.record(chatId, mine, true));
         const body = entry.text || (entry.voice ? t('people.voiceMessage') : entry.attachments?.length ? t('people.attachment') : '');
         const n = { title: personName(from), body, url: `/?chat=${encodeURIComponent(chatId)}`, tag: chatId };
         // A hand-over is a request like an approval: it arrives also when the chat is muted
@@ -3297,6 +3481,9 @@ export class BotManager implements SessionHooks {
                 return;
             case 'person_like':
                 if (canReach(this.accountId, from)) this.likeFromPerson(from, data.entryId, data.on, data.at);
+                return;
+            case 'person_read':
+                if (canReach(this.accountId, from)) this.readByPerson(from, data.until);
                 return;
             case 'setup_request': {
                 // The account set up asks its admin, this account, for its setup
@@ -3845,8 +4032,11 @@ ${t('tasks.evaluateNote', { note: note.trim() })}` : '';
         const plan: PlanEngine | undefined = s.engine === 'claude' ? (e.subscription ? 'claude' : undefined) : s.engine === 'codex' && !engineKeyFor('codex') ? 'codex' : undefined;
         if (!plan) return;
         e.plan = plan;
-        const window = (plan === 'claude' ? this.usageClaude : this.usageCodex)?.sevenDay;
-        const pct = planTurn(plan, s.bot.id, weightOf({ ...e.usage, costUsd: undefined }), window);
+        const limits = plan === 'claude' ? this.usageClaude : this.usageCodex;
+        const window = limits?.sevenDay;
+        const weight = weightOf({ ...e.usage, costUsd: undefined });
+        const pct = planTurn(plan, s.bot.id, weight, window);
+        planFiveHour(plan, weight, limits?.fiveHour);
         if (pct !== undefined) e.quotaPct = pct;
         e.costUsd = 0;
         if (e.usage?.costUsd !== undefined) {
@@ -3931,6 +4121,11 @@ ${t('tasks.evaluateNote', { note: note.trim() })}` : '';
     browserTools(s: BotSession): StdioMcp[] {
         const url = this.browserUrl(s.bot.id);
         const own = url ? botBrowserServers(s.bot, automationServers(url, path.join(config.dataDir, 'browser-automation', 'output', this.accountId, s.bot.id))) : [];
+        // chosen but not set up (#115): the bot gets none; said once per bot in the log, the bot's form says it too
+        if (url && !own.length && s.bot.browserTools !== 'none' && automationStatus().state !== 'ready' && !this.toolsMissingLogged.has(s.bot.id)) {
+            this.toolsMissingLogged.add(s.bot.id);
+            console.log(`browser: ${s.bot.name}: browser tools chosen, but browser automation is not set up on this machine (machine settings: "Set up browser automation")`);
+        }
         // the user's own Chrome on this machine (user-chrome.ts): only for a bot allowed it, and only where Chrome is
         return s.bot.userChrome && userChromeState() !== 'none' ? [...own, ...userChromeServers()] : own;
     }
@@ -3948,7 +4143,13 @@ ${t('tasks.evaluateNote', { note: note.trim() })}` : '';
             const profile = profileOfSecret(secret);
             const exe = findBrowser(process.env);
             if (!profile || !exe || !machineSettings().botBrowser) return null;
-            const b = await startBrowser(profile, exe);
+            let b: Awaited<ReturnType<typeof startBrowser>>;
+            try {
+                b = await startBrowser(profile, exe);
+            } catch (e) {
+                console.log(`browser: ${path.basename(profile)}: could not start: ${(e as Error).message}`);
+                throw e;
+            }
             for (const l of browserUses) l(profile);
             // before the tool attaches, so its first step is not overtaken by the website
             const bot = findBot(path.basename(profile));
@@ -4163,7 +4364,7 @@ ${frame.id}`;
         const entry = vaultFor(s.bot.id).find((e) => !e.gate && (e.id === a.entry || (e.title ?? '').toLowerCase() === want || entryNames(e).some((n) => n.toLowerCase() === want)));
         if (!entry) return toolText(`You have no vault entry "${a.entry}". The entries you have are named in your instructions.`, true);
         if (!entry.url) return toolText(`The entry "${entry.title || entry.name}" has no website, so it is not typed into any page. The user can add the website in the vault.`, true);
-        const values = loginValues(fieldsOf(entry));
+        const values = loginValues(usableFields(entry));
         if (!values) return toolText(`The entry "${entry.title || entry.name}" has no value yet.`, true);
         let ws = '';
         if (a.browser === 'user') {
@@ -4300,6 +4501,12 @@ ${frame.id}`;
     }
 
     /** The vault's entries without their values; another account gets an empty list. */
+    /** The password managers of this machine for Setup › Vault: installed, an access stored, whether it works. */
+    private async sendPasswordManagers(cid?: string): Promise<void> {
+        const managers = await passwordManagerStatus();
+        if (this.mayVault()) this.send({ type: 'password_managers', managers }, cid);
+    }
+
     private sendVault(cid?: string): void {
         this.send({ type: 'vault', entries: this.mayVault() ? vaultViews() : [] }, cid);
     }
@@ -4310,6 +4517,7 @@ ${frame.id}`;
      */
     private vaultChanged(local = true): void {
         for (const s of this.sessions.values()) s.reload();
+        warmVaultRefs();
         this.sendVault();
         if (local) this.shareConfig();
     }
@@ -4787,7 +4995,7 @@ ${frame.id}`;
         const calls = hook?.calls.length ? `\n\n${t('prompt.hookCalls')}\n\n${hook.calls.map(callText).join('\n\n')}` : '';
         const checked = checkOutput ? `\n\n${t('prompt.routineCheck')}\n\n${checkOutput}` : '';
         this.startTurn(bot, {
-            chatId: bot.id, from: `routine:${r.name}`, text: r.prompt, routineId: r.id, ...(model ? { model } : {}), ...(r.fresh ? { fresh: true } : {}),
+            chatId: bot.id, from: `routine:${r.name}`, text: r.prompt, routineId: r.id, ...(model ? { model } : {}), fresh: true,
             // a slash command only runs at the very start of the message
             content: isCommand(r.prompt) ? `${r.prompt}${checked}${calls}` : `${intro}\n\n${r.prompt}${checked}${calls}`,
         }, (e) => {
@@ -5029,12 +5237,47 @@ ${frame.id}`;
     }
 
     /** The first request of a fresh session: the bot's base load (base-load.ts). */
-    baseLoad(s: BotSession, tokens: number, model: string): void {
+    baseLoad(s: BotSession, tokens: number, model: string, max?: number): void {
         recordBaseLoad(s.bot.id, tokens, model);
         // a small line in the chat: what the new session loaded (wish of the user, 2026-12-11); not for a routine's
         // own run, whose answer goes into the main chat, and not in a group (one per member would pile up)
         if (isFreshKey(s.key) || s.turnChat() !== s.key) return;
-        this.entry(s.key, { role: 'event', text: t('events.baseLoad', { tokens: tokens.toLocaleString(locale()) }), ts: new Date().toISOString(), baseLoad: tokens });
+        // with the share of the window and what went in, listed under it (wish of the user, 2026-12-14)
+        let baseOf: { parts: BaseLoad['parts']; servers: string[] } | undefined;
+        try {
+            const b = loadBots().find((x) => x.id === s.bot.id) ?? s.bot;
+            const url = this.browserUrl(b.id);
+            const load = baseLoadOf(b, url ? botBrowserServers(b, automationServers(url, '')).map((m) => m.name) : []);
+            baseOf = { parts: load.parts, servers: load.servers };
+        } catch (e) {
+            console.log(`base load of ${s.bot.id}: ${(e as Error).message}`);
+        }
+        // on a plan: what a token of this first request costs of the 5-hour and the weekly window, about (wish of the
+        // user, 2026-12-15); a new session writes its prompt into the cache, hence the weight of a cache write
+        let basePlan: { fiveHour?: number; sevenDay?: number } | undefined;
+        const engine = s.engine === 'claude' && !claudeOnKey() ? 'claude' : s.engine === 'codex' ? 'codex' : undefined;
+        if (engine && this.onPlan(s.bot.id)) {
+            const limits = engine === 'claude' ? this.usageClaude : this.usageCodex;
+            const rate = planRate(engine, limits?.fiveHour, limits?.sevenDay);
+            const perToken = weightOf({ cacheWriteTokens: 1 });
+            if (rate.fiveHour !== undefined || rate.sevenDay !== undefined) basePlan = {
+                ...(rate.fiveHour !== undefined ? { fiveHour: rate.fiveHour * perToken } : {}),
+                ...(rate.sevenDay !== undefined ? { sevenDay: rate.sevenDay * perToken } : {}),
+            };
+        }
+        this.entry(s.key, {
+            role: 'event', text: t('events.baseLoad', { tokens: tokens.toLocaleString(locale()) }), ts: new Date().toISOString(), baseLoad: tokens,
+            ...(max ? { baseMax: max } : {}), ...(baseOf ? { baseOf } : {}), ...(basePlan ? { basePlan } : {}),
+        });
+    }
+
+    /** After a compaction: a small line in the chat with the context before and after (wish of the user, 2026-12-15). */
+    compacted(s: BotSession, before: number, after: number, auto: boolean): void {
+        if (isFreshKey(s.key) || s.turnChat() !== s.key) return;
+        const n = (x: number) => x.toLocaleString(locale());
+        this.entry(s.key, {
+            role: 'event', text: t(auto ? 'events.compactedAuto' : 'events.compacted', { before: n(before), after: n(after) }), ts: new Date().toISOString(),
+        });
     }
 
     /** The base load of the bots that run on this machine, for the usage overview. */
@@ -5119,6 +5362,9 @@ ${frame.id}`;
     toolResult(s: BotSession, turn: Turn, call: Parameters<SessionHooks['toolResult']>[2]): void {
         if (call.result) call.result = redact(call.result);
         this.send({ type: 'tool_result', chatId: turn.chatId, botId: s.bot.id, id: call.id, ok: call.ok ?? true, result: call.result ?? '', durationMs: call.durationMs ?? 0 });
+        // a command or a write may have changed files: the open changes follow within seconds, not only after the turn
+        // (wish of the user, 2026-12-17); at most one query per few seconds while a turn runs many tools
+        if (!READ_ONLY_TOOLS.has(call.name) && !this.gitTimer) this.gitStatusSoon(3000);
     }
 
     toolProgress(s: BotSession, turn: Turn, call: Parameters<SessionHooks['toolResult']>[2]): void {
@@ -5128,7 +5374,20 @@ ${frame.id}`;
     }
 
     done(s: BotSession, turn: Turn, e: TurnResult): void {
+        // a turn on the sign-in's usage credits costs money: its cost at API prices goes into the month's sum, before
+        // planShare turns it into a share of the quota
+        if (e.subscription && this.usageClaude?.overage?.active && e.costUsd > 0) {
+            noteOverageCost(e.costUsd);
+            this.usageClaude = { ...this.usageClaude, overage: overageOf({}, this.usageClaude.overage) };
+            this.send({ type: 'usage', usage: this.usageClaude });
+        }
         this.planShare(s, e);
+        // the settings show the expired sign-in with the way to sign in again, until one works again
+        const expired = e.signIn ? true : e.subscription && !e.error ? false : this.claudeExpired;
+        if (expired !== this.claudeExpired) {
+            this.claudeExpired = expired;
+            this.sendSetupStatus();
+        }
         e.text = redact(e.text);
         if (e.error) e.error = redact(e.error);
         const ts = new Date().toISOString();
@@ -5157,7 +5416,7 @@ ${frame.id}`;
             ...(e.plan ? { plan: e.plan } : {}), ...(e.quotaPct !== undefined ? { quotaPct: e.quotaPct } : {}),
         });
         if (e.stopped) this.record(turn.chatId, { role: 'event', text: isGroup(turn.chatId) ? t('events.botStopped', { bot: s.bot.name }) : t('events.stopped'), ts }, false);
-        else if (e.error) this.record(turn.chatId, { role: 'event', text: t('events.botError', { bot: s.bot.name, error: e.error }), ts }, false);
+        else if (e.error) this.record(turn.chatId, { role: 'event', text: t('events.botError', { bot: s.bot.name, error: e.error }), ts, ...(e.signIn ? { signIn: config.machine } : {}) }, false);
         this.send({ type: 'done', chatId: turn.chatId, botId: s.bot.id, entry, durationMs: e.durationMs });
         this.limitResume(s, turn, e);
         this.autoTick(s, turn.chatId, e);
@@ -5234,8 +5493,10 @@ ${frame.id}`;
     }
 
     /** The engine reached its limit (usage, codexLimits): the routines with the trigger "limit reached" start, once. */
-    private limitHit(engine: LimitEngine, resetsAt?: number): void {
-        if (limitReached(engine, resetsAt)) this.fireTrigger('limit', engine);
+    private limitHit(engine: LimitEngine, resetsAt: number | undefined, window: LimitWindow, logKey: string = engine): void {
+        if (!limitReached(engine, resetsAt)) return;
+        noteLimitHit(logKey, window);
+        this.fireTrigger('limit', engine);
     }
 
     /** The scheduler's look: limits over now start their routines, chats due go on. */
@@ -5314,39 +5575,71 @@ ${frame.id}`;
     /**
      * The Claude limits from the usage endpoint, asked by the status page (e.g. after a window reset while no session
      * ran). Takes the windows; the status follows from them only when the old one is over. Does not move the key
-     * fallback: that stays with the turns' own reports.
+     * fallback: that stays with the turns' own reports. Without `cid` (the idle refresh) a failure stays in the log.
      */
-    private refreshPlanUsage(cid: string): void {
+    private refreshPlanUsage(cid?: string): void {
+        const signIn = activeSignIn();
         claudePlanUsage().then((u) => {
             if (!u) {
-                this.send({ type: 'usage_refresh_failed', message: t('usage.refreshUnavailable') }, cid);
+                if (cid) this.send({ type: 'usage_refresh_failed', message: t('usage.refreshUnavailable') }, cid);
                 return;
             }
             const nowS = Date.now() / 1000;
             const full = [u.fiveHour, u.sevenDay].filter((w) => w && w.utilization >= 1);
-            const old = this.usageClaude;
+            const old = this.usageOfSignIn(signIn);
             const oldOver = !old || old.status !== 'rejected' || !old.resetsAt || old.resetsAt <= nowS;
             const status: Usage['status'] = full.length ? 'rejected' : oldOver
                 ? (Math.max(u.fiveHour?.utilization ?? 0, u.sevenDay?.utilization ?? 0) >= 0.9 ? 'allowed_warning' : 'allowed')
                 : old!.status;
-            this.usageClaude = {
+            const next: Usage = {
                 status,
                 fiveHour: u.fiveHour ?? old?.fiveHour,
                 sevenDay: u.sevenDay ?? old?.sevenDay,
                 resetsAt: status === 'rejected' ? Math.max(...full.map((w) => w!.resetsAt ?? 0), 0) || old?.resetsAt : undefined,
                 models: u.models ?? old?.models,
+                ...(old?.overage ? { overage: old.overage } : {}),
                 updatedAt: new Date().toISOString(),
             };
+            this.usageBySignIn.set(signIn, next);
             if (status !== 'rejected') this.limitReported = false;
-            this.send({ type: 'usage', usage: this.usageClaude });
+            this.showUsage();
+            if (signIn === OWN_LOGIN) noteWeek('claude', next.sevenDay);
+            noteFiveHour(limitLogKey(signIn), next.fiveHour);
         }, (e: unknown) => {
             console.log(`usage refresh: ${(e as Error).message}`);
-            this.send({ type: 'usage_refresh_failed', message: t('usage.refreshUnavailable') }, cid);
+            if (cid) this.send({ type: 'usage_refresh_failed', message: t('usage.refreshUnavailable') }, cid);
+        });
+    }
+
+    /** The last usage of one of the account's sign-ins; the own login's is the one from before there were several. */
+    private usageOfSignIn(id: string): Usage | undefined {
+        return this.usageBySignIn.get(id) ?? (id === OWN_LOGIN && this.usageClaude ? { ...this.usageClaude, signIns: undefined } : undefined);
+    }
+
+    /** The bars show the active sign-in's usage; with further sign-ins all of them come along, apart. */
+    private showUsage(): void {
+        const active = activeSignIn();
+        const list = signInList();
+        // a sign-in just switched to has reported nothing yet: its bars wait, the list shows already
+        const base = this.usageOfSignIn(active) ?? (list.length > 1 ? { status: 'allowed' as const, updatedAt: new Date().toISOString() } : undefined);
+        if (!base) return;
+        this.usageClaude = list.length > 1 ? { ...base, signIns: this.signInRows(), signIn: signInLabel(active, t('signIns.own')) } : { ...base, signIns: undefined, signIn: undefined };
+        this.send({ type: 'usage', usage: this.usageClaude });
+    }
+
+    private signInRows(): ClaudeSignIn[] {
+        const active = activeSignIn();
+        return signInList().map((x) => {
+            const until = limitedUntil(x.id);
+            const u = this.usageBySignIn.get(x.id);
+            return { id: x.id, label: x.label, active: x.id === active, ...(until ? { limitedUntil: Math.round(until) } : {}), ...(u ? { usage: { ...u, signIns: undefined } } : {}) };
         });
     }
 
     usage(info: RateLimitInfo): void {
+        const signIn = info.signIn ?? OWN_LOGIN;
         const w = info.unifiedWindows ?? {};
+        const prev = this.usageOfSignIn(signIn);
         const window = (key: 'five_hour' | 'seven_day', old?: Usage['fiveHour']) => {
             const u = w[key];
             if (u && typeof u.utilization === 'number') return { utilization: u.utilization, resetsAt: u.resetsAt };
@@ -5355,32 +5648,126 @@ ${frame.id}`;
         };
         // The per-model windows arrive on their own (session start); they do not change the status of the plan
         if (info.modelWindows) {
-            this.usageClaude = { ...(this.usageClaude ?? { status: 'allowed', updatedAt: '' }), models: info.modelWindows, updatedAt: new Date().toISOString() };
-            this.send({ type: 'usage', usage: this.usageClaude });
+            this.usageBySignIn.set(signIn, { ...(prev ?? { status: 'allowed', updatedAt: '' }), models: info.modelWindows, updatedAt: new Date().toISOString() });
+            this.showUsage();
             return;
         }
-        this.usageClaude = {
+        // the sign-in's usage credits (a Team seat): whether the turns go on on them, or why not (overage.ts)
+        const overage = overageOf(info, prev?.overage);
+        const next: Usage = {
             status: info.status,
-            fiveHour: window('five_hour', this.usageClaude?.fiveHour),
-            sevenDay: window('seven_day', this.usageClaude?.sevenDay),
+            fiveHour: window('five_hour', prev?.fiveHour),
+            sevenDay: window('seven_day', prev?.sevenDay),
             resetsAt: info.status === 'rejected' ? info.resetsAt : undefined,
-            models: this.usageClaude?.models,
+            models: prev?.models,
+            ...(overage ? { overage } : {}),
             updatedAt: new Date().toISOString(),
         };
-        this.send({ type: 'usage', usage: this.usageClaude });
-        noteWeek('claude', this.usageClaude.sevenDay);
-        // The subscription's limit is the machine owner's; another account's does not move the owner's sessions
-        if (this.accountId === ownerAccount()) subscriptionLimit(info.status, info.resetsAt);
-        if (info.status === 'rejected') this.limitHit('claude', info.resetsAt);
+        this.usageBySignIn.set(signIn, next);
+        if (signIn === OWN_LOGIN) noteWeek('claude', next.sevenDay);
+        noteFiveHour(limitLogKey(signIn), next.fiveHour);
+        // 1. another own sign-in (claude-signins.ts): at the limit, or once this one goes on on paid credits while
+        // another is free; the turn runs again there and the chat says so
+        const onCredits = info.isUsingOverage === true || info.overageInUse === true;
+        // on credits the seat's own window is full: the weekly one if that is, else the 5-hour one
+        const resets = info.resetsAt ?? ((next.sevenDay?.utilization ?? 0) >= 1 ? next.sevenDay?.resetsAt : next.fiveHour?.resetsAt);
+        const wasActive = activeSignIn() === signIn;
+        if (rotateOn() && (info.status === 'rejected' || (onCredits && otherSignInFree(signIn)))) {
+            if (info.status === 'rejected') noteLimitHit(limitLogKey(signIn), windowOf(info.rateLimitType));
+            signInLimit(signIn, info.status === 'rejected' ? info.resetsAt : resets);
+        }
+        this.showUsage();
+        // a report of a sign-in no longer active (a process still on it), or one the switch went past: not the plan's limit
+        if (!wasActive || activeSignIn() !== signIn) {
+            if (wasActive && info.chatId) this.saySignIn(info.chatId, signIn, activeSignIn(), onCredits && info.status !== 'rejected' ? 'credits' : 'limit');
+            return;
+        }
+        // 2. the credits go on by themselves; 3. the key: the current account's (the machine's for its owner)
+        subscriptionLimit(info.status, info.resetsAt);
+        if (info.status === 'rejected') this.limitHit('claude', info.resetsAt, windowOf(info.rateLimitType), limitLogKey(signIn));
         if (info.status === 'rejected' && !this.limitReported) {
             this.limitReported = true;
             const until = info.resetsAt ? new Date(info.resetsAt * 1000).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' }) : t('push.later');
-            const body = this.accountId === ownerAccount() && claudeOnKey() ? t('push.limitBodyKey', { until }) : t('push.limitBody', { until });
+            const reason = overageReason(overage);
+            const why = reason ? ` ${t(reason === 'empty' ? 'push.limitOverageEmpty' : 'push.limitOverageOff')}` : '';
+            const body = (claudeOnKey() ? t('push.limitBodyKey', { until }) : t('push.limitBody', { until })) + why;
             const n = { title: t('push.limitTitle'), body, url: '/', tag: 'limit' };
             void sendPush(n, 'limit').catch(() => undefined);
         } else if (info.status !== 'rejected') {
             this.limitReported = false;
         }
+    }
+
+    // ------------------------------------------------------------------ Several Claude sign-ins (claude-signins.ts)
+
+    /** A line in the chat: Claude runs on another of the account's sign-ins now, and why. */
+    private saySignIn(chatId: string, from: string, to: string, why: 'limit' | 'credits' | 'reset'): void {
+        this.chatSignIn.set(chatId, to);
+        const own = t('signIns.own');
+        const until = limitedUntil(from);
+        const text = why === 'reset' ? t('events.signInBack', { to: signInLabel(to, own) })
+            : why === 'credits' ? t('events.signInCredits', { to: signInLabel(to, own), from: signInLabel(from, own) })
+                : t('events.signInSwitched', { to: signInLabel(to, own), from: signInLabel(from, own),
+                    until: until ? new Date(until * 1000).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' }) : t('push.later') });
+        this.entry(chatId, { role: 'event', text, ts: new Date().toISOString() });
+    }
+
+    /** Before a Claude turn: a chat whose last turn ran on another sign-in says which one runs now, and why. */
+    private noteSignIn(bot: Bot, chatId: string): void {
+        if (engineOf(bot.model) !== 'claude' || accountAuth() !== 'subscription') return;
+        const now = activeSignIn();
+        const last = this.chatSignIn.get(chatId);
+        this.chatSignIn.set(chatId, now);
+        if (!last || last === now || !rotateOn()) return;
+        this.saySignIn(chatId, last, now, limitedUntil(last) ? 'limit' : 'reset');
+    }
+
+    /** The account's active sign-in changed: the sessions start anew on it (same session, other token). */
+    private signInChanged(c: SignInChange): void {
+        console.log(`claude: sign-in ${c.from ?? '?'} -> ${c.to} (${c.reason})`);
+        for (const s of this.sessions.values()) s.reload();
+        this.showUsage();
+        this.sendSignIns();
+    }
+
+    private signInsState(): ClaudeSignInsState {
+        const owner = this.accountId === ownerAccount();
+        const k = accountKeyRules();
+        return {
+            rotate: rotateOn(),
+            signIns: this.signInRows(),
+            ...(owner ? {} : { ownKey: { stored: Boolean(accountAnthropicKey()), fallback: k.fallback, rule: k.rule, budgetDayUsd: k.budgetDayUsd, budgetMonthUsd: k.budgetMonthUsd, state: keyFallbackState() } }),
+        };
+    }
+
+    private sendSignIns(cid?: string): void {
+        this.send({ type: 'claude_signins', state: this.signInsState() }, cid);
+    }
+
+    /** A change from the setup; tokens and the key are written into the account's private files, never sent back. */
+    private saveSignIns(c: ClaudeSignInsChange): void {
+        if (c.add) {
+            try {
+                addSignIn(c.add.label, c.add.token);
+            } catch (e) {
+                const m = (e as Error).message;
+                throw new Error(t(m.startsWith('at most') ? 'signIns.tooMany' : m.includes('there already') ? 'signIns.duplicate' : 'signIns.badToken'), { cause: e });
+            }
+        }
+        if (c.remove) removeSignIn(c.remove);
+        if (c.rename) renameSignIn(c.rename.id, c.rename.label);
+        if (c.rotate !== undefined) setRotate(c.rotate);
+        if (c.key) {
+            // the owner's key and rules are the machine settings'; another account never reaches them
+            if (this.accountId === ownerAccount()) throw new Error(t('signIns.ownerKey'));
+            const { anthropicKey, fallback, rule, budgetDayUsd, budgetMonthUsd } = c.key;
+            if (anthropicKey !== undefined) saveAccountAnthropicKey(anthropicKey);
+            saveAccountKeyRules({ fallback, rule, budgetDayUsd, budgetMonthUsd });
+            if (!keyFallbackOn()) resetKeyFallback();
+            for (const s of this.sessions.values()) s.reload();
+        }
+        this.showUsage();
+        this.sendSignIns();
     }
 
     /** Limits of the ChatGPT subscription for Codex: primary is the 5-hour window, secondary the weekly one. */
@@ -5394,7 +5781,8 @@ ${frame.id}`;
         this.usageCodex = { status, fiveHour, sevenDay, resetsAt, updatedAt: new Date().toISOString() };
         this.send({ type: 'usage', usage: this.usageCodex, engine: 'codex' });
         noteWeek('codex', this.usageCodex.sevenDay);
-        if (status === 'rejected') this.limitHit('codex', resetsAt);
+        noteFiveHour('codex', fiveHour);
+        if (status === 'rejected') this.limitHit('codex', resetsAt, fiveHour && fiveHour.utilization >= 1 ? 'five_hour' : sevenDay && sevenDay.utilization >= 1 ? 'seven_day' : 'other');
         if (status === 'rejected' && !this.limitReportedCodex) {
             this.limitReportedCodex = true;
             const until = resetsAt ? new Date(resetsAt * 1000).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' }) : t('push.later');
@@ -5413,6 +5801,10 @@ ${frame.id}`;
         const review = isReviewConversation(turn.chatId);
         // the hosting gate decides itself that a card is needed, whatever the bot's level
         const level = this.effectivePolicy(s.bot, turn);
+        // a bot fenced into its folder: outside is refused whatever the level (folder-only.ts); the other engines' reads
+        // come here when they ask, Claude's are refused in its PreToolUse hook already
+        const fence = s.bot.ownFolderOnly ? folderOnlyCheck(toolName, input, s.bot.folder, [projectDir(s.bot.folder)]) : null;
+        if (fence) return Promise.resolve({ behavior: 'deny', message: fence });
         const e = OWN_CARDS.has(toolName) || planCard ? { ask: true, deny: false, reason: '' }
             // a second opinion only reads, whatever the bot's level
             : review ? reviewApproval(toolName, input, s.bot.folder, vaultNames(s.bot.id, s.bot.folder))
@@ -5452,8 +5844,12 @@ ${frame.id}`;
 
         return new Promise<PermissionResult>((resolve) => {
             let finished = false;
-            const timer = setTimeout(() => settle({ behavior: 'deny', message: `No answer from the user within ${APPROVAL_TIMEOUT_MIN} minutes.` },
-                t('approval.expired', { minutes: APPROVAL_TIMEOUT_MIN }), true), APPROVAL_TIMEOUT_MIN * 60_000);
+            // a question past the limit ends the turn, but its card stays open and a later answer comes as a new message
+            const timer = setTimeout(() => (isQuestion
+                ? settle({ behavior: 'deny', message: `No answer from the user within ${APPROVAL_TIMEOUT_MIN} minutes. The question stays open on the user's screen; if they answer later, the answer comes as a new message in this chat. Do not act on any of the options now; end this turn briefly.` },
+                    t('approval.lateOpen', { minutes: APPROVAL_TIMEOUT_MIN }), true)
+                : settle({ behavior: 'deny', message: `No answer from the user within ${APPROVAL_TIMEOUT_MIN} minutes.` },
+                    t('approval.expired', { minutes: APPROVAL_TIMEOUT_MIN }), true)), APPROVAL_TIMEOUT_MIN * 60_000);
             const settle = (r: PermissionResult, text: string, expired = false) => {
                 if (finished) return;
                 finished = true;
@@ -5461,7 +5857,12 @@ ${frame.id}`;
                 this.approvals.delete(approval.id);
                 // an expired card of a tool that can be allowed for good keeps that choice for later (#58)
                 if (expired && approval.rememberable) this.keepExpired(approval);
-                this.send({ type: 'approval_done', id: approval.id, chatId: approval.chatId, result: text, ...(expired ? { expired } : {}) });
+                if (expired && isQuestion) {
+                    const late: Approval = { ...approval, late: true };
+                    saveLateQuestions([...lateQuestions().filter((a) => a.id !== late.id), late]);
+                    // the same card again, now marked: the web app draws it anew
+                    this.send({ type: 'approval', approval: late });
+                } else this.send({ type: 'approval_done', id: approval.id, chatId: approval.chatId, result: text, ...(expired ? { expired } : {}) });
                 const symbol = r.behavior === 'allow' ? '✓' : '✗';
                 this.record(approval.chatId, { role: 'event', text: `${symbol} ${s.bot.name}: ${approval.summary} – ${text}`, ts: new Date().toISOString() }, false);
                 if (s.state === 'waiting') s.setState('thinking');
@@ -5564,8 +5965,20 @@ ${frame.id}`;
             this.send({ type: 'approval_done', id: expired.id, chatId: expired.chatId, result: text, expired: true });
             return;
         }
-        if (!open) throw new Error(t('errors.approvalDone'));
+        if (!open) {
+            const late = lateQuestions().find((a) => a.id === f.id);
+            if (!late) throw new Error(t('errors.approvalDone'));
+            this.answerLate(late, f);
+            return;
+        }
         const { approval, input, suggestions } = open;
+        // "Cancel" on a question stops the asking bot's turn, as its stop button would (wish of the user, 2026-12-14):
+        // otherwise the bot goes on without an answer and decides by itself. Only that bot, also in a group.
+        if (!f.allow && approval.kind === 'question') {
+            open.settle({ behavior: 'deny', message: 'The user cancelled the question and stopped this job.', interrupt: true }, t('approval.aborted'));
+            void open.session.interrupt();
+            return;
+        }
         if (!f.allow) {
             const reason = f.message?.trim();
             open.settle({ behavior: 'deny', message: reason ? `Rejected: ${reason}` : 'The user rejected.' }, reason ? t('approval.rejectedWith', { reason }) : t('approval.rejected'));
@@ -5597,6 +6010,30 @@ ${frame.id}`;
             behavior: 'allow', updatedInput: input,
             updatedPermissions: f.always && suggestions?.length ? suggestions : undefined,
         }, f.always ? t('approval.allowedAlways') : t('approval.allowed'));
+    }
+
+    /**
+     * The answer to a question past the time limit: the card closes, and the bot gets the question with the answer as
+     * a new message from the user (like a point of "For you to do"). "Cancel" only closes the card.
+     */
+    private answerLate(late: Approval, f: Extract<ClientFrame, { type: 'approval_reply' }>): void {
+        saveLateQuestions(lateQuestions().filter((a) => a.id !== late.id));
+        const bot = findBot(late.botId);
+        const ts = new Date().toISOString();
+        if (!f.allow || !bot) {
+            const text = t('approval.rejected');
+            this.send({ type: 'approval_done', id: late.id, chatId: late.chatId, result: text });
+            this.record(late.chatId, { role: 'event', text: `✗ ${bot?.name ?? late.botId}: ${late.summary} – ${text}`, ts }, false);
+            return;
+        }
+        const answers = f.answers ?? {};
+        const result = Object.values(answers).join(' · ') || t('approval.answered');
+        this.send({ type: 'approval_done', id: late.id, chatId: late.chatId, result });
+        const lines = (late.questions ?? []).map((q) => `${q.question}\n→ ${redact(answers[q.question] ?? '') || '–'}`);
+        const said = [t('approval.lateAnswer'), ...lines].join('\n\n');
+        console.log(`approval: late answer to ${late.id} for ${bot.name}`);
+        const { id: entryId } = this.record(late.chatId, { role: 'user', from: 'me', text: said, ts }, true);
+        this.startTurn(bot, { chatId: late.chatId, from: 'me', text: said, content: `${said}\n\n${t('prompt.lateAnswer', { minutes: APPROVAL_TIMEOUT_MIN })}`, entryId });
     }
 
     // ------------------------------------------------------------------ Tools of the bots (bot-tools.ts)
@@ -5946,7 +6383,7 @@ ${frame.id}`;
                 `Keys of this machine: anthropic ${anthropicKey() ? 'stored' : 'none'}, git_push ${gitPushToken() ? 'stored' : 'none'}, ${KEY_ENGINES.map((e) => `${e} ${engineKey(e) ? 'stored' : 'none'}`).join(', ')}`,
                 `Relay: ${config.relay.mode === 'remote' ? config.relayUrl : 'the one inside this backend'}${relayLeavable() ? ' (claimed from the app, can be left)' : ''}`,
             ] : ['This machine and its relay belong to another account of it; you cannot change them.']),
-            'Directly saved: language, avatarModel, voiceLanguage, speechTerms, tasksAutoTick, jobQueue, readAloud, talkMode, explain, rulesOff (OpenFolk\'s recommended rules switched off: ' + OPENFOLK_RULES.join(', ') + '), catalog, registrationProfile, machineOrder, lead; '
+            'Directly saved: language, avatarModel, voiceLanguage, speechTerms, tasksAutoTick, jobQueue, readAloud, talkMode, explain, rulesOff (OpenFolk\'s recommended rules switched off: ' + OPENFOLK_RULES.join(', ') + '), catalog, registrationProfile, machineOrder, machineLabels (names the app shows for machines, by relay name), lead; '
             + 'on the machine idleMinutes, handover*, voice*, shutdownDelaySeconds, afterWakeSeconds, afterWakeWaitMinutes, botBrowser. Everything else, keys and the relay need the user\'s "Apply" on a card.',
             'Settings of other machines: give a bot running there the job. People, devices and accounts stay with the user.',
             `Your own bot settings (get_settings with bot shows another's, set_bot_settings changes them): ${botSettingsLine(findBot(s.bot.id) ?? s.bot, nameOf)}`,
@@ -6097,7 +6534,6 @@ ${t('approval.routineCheckDetail', { folder: s.bot.folder })}`,
             if (prompt && prompt !== r.prompt) what.push(t('events.routinePrompt'));
             if (c.enabled !== undefined && c.enabled !== r.enabled) what.push(t(c.enabled ? 'events.routineResumed' : 'events.routinePaused'));
             if (model !== undefined && model !== (r.model ?? '')) what.push(model ? t('events.routineModel', { model }) : t('events.routineModelBot'));
-            if (c.fresh !== undefined && c.fresh !== !!r.fresh) what.push(t(c.fresh ? 'events.routineFresh' : 'events.routineMainChat'));
             if (check !== undefined && check !== (r.check ?? '')) what.push(check ? t('events.routineCheck', { check }) : t('events.routineCheckOff'));
             if (c.notify_skipped !== undefined && c.notify_skipped !== !!r.notifySkipped) what.push(t(c.notify_skipped ? 'events.routineNotifyOn' : 'events.routineNotifyOff'));
             if (trigger !== undefined && JSON.stringify(trigger ?? null) !== JSON.stringify(r.trigger ? { engine: r.trigger.engine, event: r.trigger.event } : null)) what.push(trigger ? t('events.routineTrigger', { trigger: triggerAsked! }) : t('events.routineTriggerOff'));
@@ -6110,7 +6546,6 @@ ${t('approval.routineCheckDetail', { folder: s.bot.folder })}`,
                 enabled: c.enabled ?? r?.enabled ?? true, wake: r?.wake, ...(model !== undefined ? { model } : {}), ...(hook !== undefined ? { hook } : {}),
                 ...(check !== undefined ? { check } : {}),
                 ...(trigger !== undefined ? { trigger } : {}),
-                ...(c.fresh !== undefined ? { fresh: c.fresh } : {}),
                 ...(c.notify_skipped !== undefined ? { notifySkipped: c.notify_skipped } : {}),
             });
         } catch (e) {
@@ -6145,7 +6580,8 @@ ${t('approval.routineCheckDetail', { folder: s.bot.folder })}`,
         return {
             skills: skillsFor(bot.folder),
             skillList: skillsOf(bot.folder, engineOf(bot.model)),
-            connectors: connectorsFor(bot.folder, { browser: Boolean(this.browserUrl(bot.id)), claudeAi: machineSettings().claudeAiConnectors && accountAuth() === 'subscription' }),
+            // the names for apps before the block "Connectors" (2026-12-16), the list with sources for it
+            ...((o) => ({ connectors: connectorsFor(bot.folder, o), connectorList: connectorListFor(bot.folder, o) }))({ browser: Boolean(this.browserUrl(bot.id)), claudeAi: machineSettings().claudeAiConnectors && accountAuth() === 'subscription' }),
             claudeMd: claudeMdExcerpt(bot.folder), rules: rulesFiles(bot.folder), rulesPlaces: rulesPlaces(bot.folder), ...hardRulesOf(bot.folder), knowledge: knowledgeView(bot),
             ...(usageOf().bots[bot.id] ? { usage: usageOf().bots[bot.id] } : {}), routines: loadRoutines().filter((r) => r.botId === bot.id), sessionId: bot.sessionId, messages: countEntries(bot.id),
         };
@@ -7049,6 +7485,52 @@ ${t('approval.routineCheckDetail', { folder: s.bot.folder })}`,
         }
     }
 
+    /**
+     * vault_move: a credential from a bot folder's .env into the account's vault or back (wish of the user, 2026-12-15).
+     * Into the vault: one entry of that variable for the bots of the folder, the line leaves the .env. Into the .env:
+     * every field of the entry as a variable (secret as it was), then the entry is deleted. The value goes from file to
+     * vault on this machine and never through the app. Written first, removed after, so a failure loses nothing.
+     */
+    private vaultMove(frame: Extract<ClientFrame, { type: 'vault_move' }>, cid: string): void {
+        try {
+            if (!this.mayVault()) throw new Error(t('vault.adminOnly'));
+            const bot = findBot(frame.botId);
+            if (!bot?.folder) throw new Error(t('bots.botNotFound'));
+            if (frame.to === 'global') {
+                const name = (frame.name ?? '').trim();
+                const v = readFolderVars(bot.folder).vars.find((x) => x.name === name);
+                if (!v) throw new Error(t('vaultMove.gone', { name }));
+                if (v.reserved || nameProblem(name.toUpperCase())) throw new Error(t('vaultMove.reserved', { name }));
+                const secret = v.secret;
+                const bots = [...new Set(loadBots().filter((b) => b.folder && path.resolve(b.folder) === path.resolve(bot.folder)).map((b) => b.id))];
+                const e = saveVaultEntry({ id: '', name: name.toUpperCase(), title: name.toUpperCase(), note: t('vaultMove.fromFolder', { folder: path.basename(bot.folder) }), bots,
+                    fields: [{ id: '', label: '', name: name.toUpperCase(), secret, value: v.value }] });
+                deleteFolderVar(bot.folder, name);
+                console.log(`vault: ${name} moved from ${envFile(bot.folder)} into the vault (${e.id}, ${bots.length} bot(s))`);
+            } else {
+                const e = vaultEntries().find((x) => x.id === frame.entryId);
+                if (!e || e.gate) throw new Error(t('vaultMove.gone', { name: frame.entryId ?? '' }));
+                const fields = fieldsOf(e);
+                if (fields.some((f) => isRef(f.value))) throw new Error(t('vaultMove.ref', { name: e.title || e.name }));
+                if (fields.some((f) => f.value === '')) throw new Error(t('vaultMove.missing', { name: e.title || e.name }));
+                const there = new Set(readFolderVars(bot.folder).vars.map((x) => x.name));
+                const clash = fields.find((f) => there.has(f.name));
+                if (clash) throw new Error(t('vaultMove.taken', { name: clash.name }));
+                for (const f of fields) {
+                    setFolderVar(bot.folder, f.name, f.value);
+                    setFolderSecret(bot.folder, f.name, f.secret);
+                }
+                deleteVaultEntry(e.id);
+                console.log(`vault: ${e.title || e.name} moved from the vault into ${envFile(bot.folder)} (${fields.length} variable(s))`);
+            }
+            this.vaultChanged();
+            this.folderEnvChanged(bot.folder);
+        } catch (e) {
+            const message = e instanceof FolderVaultError ? t(`vaultFolder.${e.code}`) : e instanceof VaultError ? vaultErrorText(e) : (e as Error).message;
+            this.send({ type: 'error', request: frame.type, message }, cid);
+        }
+    }
+
     /** The vault of a bot's folder without the secret values. */
     private sendVaultFolder(bot: Bot, cid?: string): void {
         const { exists, vars } = readFolderVars(bot.folder);
@@ -7152,6 +7634,8 @@ ${t('approval.routineCheckDetail', { folder: s.bot.folder })}`,
         if (this.scheduler) clearInterval(this.scheduler);
         for (const i of this.intervals) clearInterval(i);
         this.offKeyFallback?.();
+        this.offSignIns?.();
+        this.offFetched?.();
         this.offVoiceStatus?.();
         this.offVoiceDevice?.();
         for (const timer of [this.pushTimer, this.gitTimer, this.offTimer, this.pullTimer]) if (timer) clearTimeout(timer);
@@ -7323,7 +7807,14 @@ const browserUses: ((profile: string) => void)[] = [];
 
 /** A bot's browser: as a window in the user's session through the desktop app where the backend has no desktop. */
 function startBrowser(profile: string, exe: string) {
-    return startBotBrowser(profile, { exe, headless: needsHeadless(), launch: launchOnDesktop, desktop: hasDesktop });
+    const headless = needsHeadless();
+    const started = startBotBrowser(profile, { exe, headless, launch: launchOnDesktop, desktop: hasDesktop });
+    // Linux with a DISPLAY that does not work (a dead Xvfb in a container, #118): without a window it still starts
+    if (headless || process.platform !== 'linux') return started;
+    return started.catch((e: Error) => {
+        console.log(`browser: ${path.basename(profile)}: no window (${e.message}), starting it headless`);
+        return startBotBrowser(profile, { exe, headless: true });
+    });
 }
 
 function working(s: BotSession): boolean {

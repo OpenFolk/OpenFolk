@@ -10,7 +10,7 @@ process.env.ROUTINES_FILE ??= 'off';
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-signin-claude-'));
 process.env.CLAUDE_CONFIG_DIR = dir;
 process.env.MACHINE_NAME = 'workstation';
-process.env.E2E_KEY = 'off';
+process.env.E2E_KEY = ''; // no key before the backend's start: these tests run unencrypted
 const { signInLine } = await import('./session.ts');
 
 let failures = 0;

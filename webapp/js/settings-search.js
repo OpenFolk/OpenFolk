@@ -9,7 +9,7 @@ import { t } from './i18n.js';
 import { el, node } from './core.js';
 
 /** Where a hit can be: headings, labels of fields and switches, legends, the summary of a folded section. */
-const PLACES = 'h3, h4, h5, legend, summary, label';
+const PLACES = 'h2, h3, h4, h5, legend, summary, label';
 const MAX_HITS = 30;
 
 /** Words without case and accents, so "geraet" finds nothing odd and "Gerät" finds "gerät". @param {string} s */
@@ -27,7 +27,10 @@ function nameOf(x) {
 /** The hints that belong to a place: those right after it (or inside its label). @param {Element} x */
 function hintsOf(x) {
     const out = [...x.querySelectorAll(':scope > .hint, :scope > .settings-hint')].map((h) => h.textContent || '');
-    for (let n = x.nextElementSibling; n && n.matches('.hint, .settings-hint'); n = n.nextElementSibling) out.push(n.textContent || '');
+    // a block's heading stands above its card: the hints at the top of the card are its own
+    const next = x.nextElementSibling;
+    const first = x.matches('h2, h3') && next?.matches('.info-card') ? next.firstElementChild : next;
+    for (let n = first; n && n.matches('.hint, .settings-hint'); n = n.nextElementSibling) out.push(n.textContent || '');
     // a tooltip of its own (data-tip), on the place or its label's words
     for (const n of [x, ...x.querySelectorAll(':scope > [data-tip]')]) if (n instanceof HTMLElement && n.dataset.tip) out.push(n.dataset.tip);
     return out.join(' ');
@@ -48,7 +51,7 @@ export function makePageFind(o) {
     /** Shown on this device: not inside a hidden part of the page (a folded <details> counts as shown, it is opened). */
     const shown = (/** @type {Element} */ x) => !x.closest(o.own ? `[hidden]:not(${o.own})` : '[hidden]') && !x.closest('.page-find, .settings-search');
 
-    /** Everything the search can find, in the order of the page, with the block (the h3 above) it belongs to. */
+    /** Everything the search can find, in the order of the page, with the group or block (the h2 or h3 above) it belongs to. */
     function places() {
         const box = o.box();
         if (!box) return [];
@@ -58,8 +61,8 @@ export function makePageFind(o) {
             if (!shown(x)) continue;
             const name = nameOf(x);
             if (!name) continue;
-            if (x.matches('h3')) block = name;
-            out.push({ x, name, block: x.matches('h3') ? '' : block, words: fold(`${name} ${hintsOf(x)}`) });
+            if (x.matches('h2, h3')) block = name;
+            out.push({ x, name, block: x.matches('h2, h3') ? '' : block, words: fold(`${name} ${hintsOf(x)}`) });
         }
         return out;
     }

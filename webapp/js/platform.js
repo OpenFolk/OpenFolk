@@ -357,6 +357,9 @@ const touchOnly = window.matchMedia('(hover: none) and (pointer: coarse)');
  * that exist only to be typed into (search, rename) focus as before.
  * @param {HTMLElement | null | undefined} field
  */
+/** Whether a real keyboard is at hand: no touch screen alone, where a focused field would pull up the on-screen keyboard. */
+export const keyboardAtHand = () => !touchOnly.matches;
+
 export function focusFirst(field) {
     if (!field) return;
     if (touchOnly.matches) {
@@ -657,4 +660,28 @@ export async function saveFile(f) {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+/** Whether this device can hand a file to other apps: the apps' share sheet, or the browser's (Web Share). */
+export function canShareFiles() {
+    return Boolean(plugin('Filesystem') && plugin('Share')) || typeof navigator.share === 'function';
+}
+
+/**
+ * Hands a file ({ name, mime, data } in Base64) to the share sheet (wish of the user, 2026-12-16). In the apps saveFile
+ * already shares; a browser that refuses the file (no Web Share for files, or the click is too long ago) saves it.
+ */
+export async function shareFileData(f) {
+    if (plugin('Filesystem') && plugin('Share')) return saveFile(f);
+    const bytes = Uint8Array.from(atob(f.data), (c) => c.charCodeAt(0));
+    const file = new File([bytes], f.name || 'file', { type: f.mime || 'application/octet-stream' });
+    if (navigator.canShare?.({ files: [file] })) {
+        try {
+            await navigator.share({ files: [file], title: file.name });
+            return;
+        } catch (e) {
+            if (/** @type {Error} */ (e)?.name === 'AbortError') return;
+        }
+    }
+    return saveFile(f);
 }

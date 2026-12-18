@@ -1,27 +1,30 @@
 /* OpenFolk web app: long lists show their first three rows and a button "Show N more" (wish of the user, 2026-12-11; on
-   the bot page too since 2026-12-12). Works on every list matching LISTS inside a watched page (Setup, bot page),
+   the bot page too since 2026-12-12, its chats, each section on its own, since 2026-12-17). Works on every list matching LISTS inside a watched page (Setup, bot page),
    however it is drawn: an observer applies it after each render, so the renderers need no code of their own. A list of
    four still shows all; once opened, a list stays open until its page closes or shows another bot. A list with group
    heads (li.k-section, the knowledge by scope) folds each group on its own, the heads always show, the button is a row
-   at the end of its group. An opened row (li.open) never folds. A list marked data-clamp-off (a search running in it) shows every row. The page searches
+   at the end of its group. An opened row (li.open) and a routine waiting for approval (li.pending) never fold. A list marked data-clamp-off (a search running in it) shows every row. The page searches
    still find a folded row and open its list (openListOf). */
 import { t } from './i18n.js';
 import { node } from './core.js';
 
-const LISTS = 'ul.device-list, #settings-machines, #info-routines, #info-skill-list, #knowledge-list';
+const LISTS = 'ul.device-list, #settings-machines, #info-routines, #info-skill-list, #knowledge-list, ul.rules-files, #chats-list > .chats-list';
 const SHOWN = 3;
 /** A list stays whole up to this many rows: a button for a single row would take as much room as the row. */
 const MAX_WHOLE = 4;
 const HEAD = '.k-section';
-/** Rows that never fold: an opened one (a routine waiting for approval opens by itself). */
-const KEEP = '.open';
+/** Rows that never fold: an opened one (a chat's card with its preview unfolded below it), a routine waiting for
+ * approval, the chat open beside the page. */
+const KEEP = '.open, .pending, .chats-row.on, .chats-row:has(+ .chats-unfold)';
 
 /** The lists (or groups of a list) the user opened, by their key; emptied when their page closes. */
 const opened = new Set();
 
-/** A list's key: its id, else the machine its box belongs to plus its class. @param {HTMLElement} list */
+/** A list's key: its id or data-clamp-key (several lists of one class, the chats' sections), else the machine its box
+ * belongs to plus its class. @param {HTMLElement} list */
 function keyOf(list) {
     if (list.id) return list.id;
+    if (list.dataset.clampKey) return list.dataset.clampKey;
     const host = /** @type {HTMLElement | null} */ (list.closest('[data-host]'))?.dataset.host || '';
     return `${host}|${list.className}`;
 }
@@ -29,8 +32,8 @@ function keyOf(list) {
 /** A group's key: its list's plus the name of its head (not the count beside it). @param {HTMLElement} list @param {Element | null} head */
 const groupKey = (list, head) => head ? `${keyOf(list)}|${head.firstElementChild?.textContent || head.textContent}` : keyOf(list);
 
-/** Whether a row counts: shown, not the "none yet" line, a head or a button row. @param {Element} r */
-const counts = (r) => !r.hasAttribute('hidden') && !r.matches(`.empty-small, ${HEAD}, .list-more-row`);
+/** Whether a row counts: shown, not the "none yet" line, a head, a button row or the preview below a chat's card. @param {Element} r */
+const counts = (r) => !r.hasAttribute('hidden') && !r.matches(`.empty-small, ${HEAD}, .list-more-row, .chats-unfold`);
 
 /** The list's groups: its rows after each head, or all of them under none. @param {HTMLElement} list */
 function groupsOf(list) {

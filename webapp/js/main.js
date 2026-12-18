@@ -29,6 +29,7 @@ import './talk.js';
 import './menus.js';
 import './vscode.js';
 import './editors.js';
+import './chats.js';
 import './knowledge.js';
 import './files.js';
 import './json-view.js';

@@ -5,19 +5,21 @@ import { checkPackageUpdate } from './packages.js';
 import { sendTracked } from './outbox.js';
 import { locale, t, tn } from './i18n.js';
 import { $, MIN_BACKEND_PROTOCOL, PROTOCOL_VERSION, el, node, sortMachines, state, toast } from './core.js';
-import { activePane, layoutPanes, paneFor } from './panes.js';
+import { activePane, layoutPanes, paneFor, panes } from './panes.js';
 import { bot, clockTime, conversation, conversationTitle, group, isConversation, isGroup, isPerson, modelOf, modelsOfChat, person, planOf, effortOf, effortInfo, thriftyOf, responsibleMachine, send, upper } from './e2e.js';
 import { archivedOf, isBlocked, isFavorite, isMuted, toggleFavorite, toggleMuted, categoryOf, setCategory, sortedCategories } from './connection.js';
 import { listTap, renderChatList, rowMenu } from './list.js';
 import { isFlagged, isUnread, toggleFlag, toggleUnread } from './chat-features.js';
-import { closeChat, openChat, startConversation, paneActivated, renderChatHeader, renderHeaders } from './chat.js';
+import { closeChat, closeSplit, openChat, sideAlternative, startConversation, paneActivated, renderChatHeader, renderHeaders } from './chat.js';
 import { refreshMachinesPage, renderMachines, renderStatusBadge, wake } from './machines.js';
 import { closeVscodeSession, ideHandoverLabel, openVscode, showInVscode } from './vscode.js';
 import { closeChanges, editorDialogClosed, editorInline, flushEditor, moveBot, openBotSettings, openGroupEditor, openInfo } from './editors.js';
 import { closeExplain } from './explain.js';
+import { closePersonSide } from './person-side.js';
 import { closeChats } from './chats.js';
 import { closeTerminal } from './terminal.js';
 import { closeKnowledge } from './knowledge.js';
+import { closeDetail } from './detail.js';
 import { closeBrowser } from './browser-view.js';
 import { closeVaultSide } from './vault.js';
 import { alertDialog, confirmDialog, dangerDialog } from './dialogs.js';
@@ -26,6 +28,7 @@ import { autosave, autosaved, flushAutosave } from './autosave.js';
 import { closeFiles, leaveFilePage, openFileOf } from './files.js';
 import { closeTodos } from './todos.js';
 import { openContextDetail } from './context-detail.js';
+import { pauseFacts } from './pause-hint.js';
 
 // ================================================================ Menus
 
@@ -66,6 +69,19 @@ export function contextFigures(id) {
     return share === null ? '' : t('chat.contextOf', { tokens: state.context[id].toLocaleString(locale()), max: state.contextMax[id].toLocaleString(locale()), percent: percent(share) });
 }
 
+/**
+ * How long Claude's prompt cache of the chat lasts (wish of the user, 2026-12-17): the minutes left and until when, or
+ * since when it ran out, so a long pause can be seen coming. Empty for a chat without a cache to judge (not Claude,
+ * at work, nothing sent yet). @param {string} id
+ */
+export function cacheLine(id, now = Date.now()) {
+    const f = pauseFacts(id, now);
+    if (!f) return '';
+    const end = f.lastActive + f.cacheMinutes * 60000;
+    if (end <= now) return t('chat.cacheGone', { minutes: String(Math.floor((now - end) / 60000)) });
+    return t('chat.cacheLeft', { minutes: String(Math.ceil((end - now) / 60000)), time: clockTime(new Date(end).toISOString()) });
+}
+
 /** Engines other than Claude may report no figures at all (Cursor over ACP): their ring and menu show anyway, so
  *  "Clear context" stays reachable (#92). Claude always reports, so there no figure means no session yet. */
 const ringWithoutFigures = (id) => Boolean(bot(id)) && engineOfModel(modelOf(id)) !== 'claude';
@@ -85,8 +101,12 @@ export function fillContextRing(ring, id) {
     const length = 2 * Math.PI * r;
     const filled = share === null ? 0 : Math.min(1, share) * length;
     ring.className = 'context-ring' + (share === null ? '' : ' ' + contextLevel(share));
-    ring.title = share !== null ? contextFigures(id) : tokens ? t('chat.context', { tokens: tokensShort(tokens) }) : t('chat.contextNone');
+    const figures = share !== null ? contextFigures(id) : tokens ? t('chat.context', { tokens: tokensShort(tokens) }) : t('chat.contextNone');
+    const title = () => [figures, cacheLine(id)].filter(Boolean).join('\n');
+    ring.title = title();
     ring.setAttribute('aria-label', ring.title);
+    // the time left of the prompt cache runs on while the ring stands: its tooltip is reckoned again on pointing at it
+    ring.onpointerenter = () => { ring.title = title(); };
     const label = share !== null ? String(Math.round(share * 100)) + '%' : tokens ? tokensShort(tokens) : '–';
     ring.innerHTML = `<svg viewBox="0 0 32 32" aria-hidden="true"><circle class="track" cx="16" cy="16" r="${r}"/>`
         + (filled ? `<circle class="fill" cx="16" cy="16" r="${r}" stroke-dasharray="${filled.toFixed(2)} ${length.toFixed(2)}"/>` : '') + '</svg>';
@@ -142,6 +162,9 @@ export const ICONS = {
     // a window in front of another: "New window" of the desktop app
     windowNew: '<rect x="8" y="8" width="13" height="11" rx="2"/><path d="M16 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h1"/>',
     download: '<path d="M12 4v12M6 10l6 6 6-6M4 20h16"/>',
+    share: '<path d="M12 15V3M7 8l5-5 5 5"/><path d="M5 12v7a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-7"/>',
+    // an open folder: the file in Explorer or Finder
+    reveal: '<path d="M3 18V6a1 1 0 0 1 1-1h5l2 2h8a1 1 0 0 1 1 1v3"/><path d="M3 18l3-7h16l-3 7a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/>',
     git: '<circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="8" r="2.5"/><path d="M6 8.5v7M18 10.5c0 4-6 3-11 5.5"/>',
 };
 
@@ -199,8 +222,9 @@ export function chatMenuButtons(id, onPage = false) {
             ? [...(onPage ? [] : [conversationNew, ['rename', 'pencil', t('menu.renameConversation')]]),
                 // the main chat is the bot's row and the first tab: not in the context menu (wish of the user, 2026-11-30)
                 // "To the main chat" is in the tab's menu (wish of the user, 2026-12-01)
-                ...(onPage ? [] : [...ide, vscode, editBot]), ...flag,
-                // the bot's page has no "Close": the x on the tab and on the row does that (wish of the user, 2026-11-30)
+                // read or unread and the flag here too: the row has no buttons on hover any more (2026-12-17)
+                ...(onPage ? [] : [...ide, vscode, editBot]), ...read,
+                // the bot's page has no "Close": the x on the tab and this menu do that (wish of the user, 2026-11-30)
                 ...(onPage ? [] : [['to_archive', 'archive', t('menu.toArchive')]]),
                 // deleting in the tab's menu and the panel "Chats", not in the list's menu (wish of the user, 2026-11-30)
                 ]
@@ -246,20 +270,24 @@ function contextSwitch(id, picked) {
         k.addEventListener('click', (ev) => { ev.stopPropagation(); picked(); run(); });
         buttons.appendChild(k);
     };
-    if (engineOfModel(modelOf(id)) === 'claude') {
+    // one word each (wish of the user, 2026-12-14); what they do is explained on "Details"
+    const claude = engineOfModel(modelOf(id)) === 'claude';
+    if (claude) {
         chip('compact', t('menu.compactContext'), t('menu.compactExplain'), () => {
             sendTracked({ type: 'send', chatId: id, text: '/compact' }, responsibleMachine(b) || undefined);
         });
-        // what fills the context, and the MCP servers to switch off for this chat (getContextUsage, toggleMcpServer)
-        chip('context_detail', t('context.open'), t('context.openExplain'), () => openContextDetail(id));
     }
     // every engine: the bot writes a note for itself, the next message starts a fresh session with it (plan B6)
     if (tokens) {
-        chip('handover', t('menu.handover'), t('menu.handoverExplain'), () => {
+        chip('handover', t('menu.handoverShort'), t('menu.handoverExplain'), () => {
             send({ type: 'handover', chatId: id }, responsibleMachine(b) || undefined);
         });
     }
-    chip('restart', t('menu.clearContext'), t('menu.newSession'), () => { void chatMenuAction(id, 'restart', box); });
+    // what clearing costs in the tooltip: the bot's base load comes again (2026-12-15)
+    chip('restart', t('menu.clearShort'), `${t('menu.newSession')}. ${t('menu.clearCost')}`, () => { void chatMenuAction(id, 'restart', box); });
+    // last (wish of the user, 2026-12-14), every engine: what the buttons do; with Claude also what fills the context
+    // and the MCP servers to switch off for this chat (getContextUsage, toggleMcpServer)
+    chip('context_detail', t('context.open'), t('context.openExplain'), () => openContextDetail(id, claude));
     box.append(info, buttons);
     return box;
 }
@@ -788,6 +816,8 @@ export function renderInfoChat(force = false) {
 
 /** The info covers the chat on the phone and as an overlay: whatever leads to the chat leaves it; docked it stays. */
 export function leaveInfo() {
+    // the page of a card goes with it: what was chosen there leads elsewhere
+    closeDetail();
     if (!el.app.classList.contains('info-docked')) closeDialog(el.info);
 }
 
@@ -839,6 +869,14 @@ export function toggleCategoryStay(id) {
     state.categoryStayPending = { id, stay: c.stay, until: Date.now() + 15_000 };
     renderChatList();
     send({ type: 'category_save', category: { id, name: c.name, stay: c.stay } });
+}
+
+/** "No section" keeps its bots in place or no longer (#113): a setting of the account, to every machine awake. */
+export function toggleRestStay() {
+    const restStay = !state.settings?.restStay;
+    state.settings = { ...(state.settings || {}), restStay };
+    renderChatList();
+    for (const machine of state.online) send({ type: 'settings_save', settings: { restStay } }, machine);
 }
 
 /** Rename (long press on the heading); shown right away, the backend confirms it. */
@@ -1002,10 +1040,15 @@ export function archiveConversation(chatId, on) {
     else renderChatList();
 }
 
-/** A pane whose conversation goes away shows the bot's main chat instead, or closes if another pane has it. */
+/**
+ * A pane whose conversation goes away shows the bot's main chat instead, in a split another chat of its side; with none
+ * left there the split closes (the other pane has the main chat), else the pane.
+ */
 function toMainChat(p, b) {
-    if (paneFor(b.id)) closeChat(p);
-    else openChat(b.id, undefined, undefined, p);
+    const alt = panes.length > 1 ? sideAlternative(p, p.chatId || '') : paneFor(b.id) ? '' : b.id;
+    if (alt) openChat(alt, undefined, undefined, p);
+    else if (panes.length > 1) closeSplit(p);
+    else closeChat(p);
 }
 
 // Open changes: uncommitted files of the git repos in the bot's folder, according to the machine it runs on.
@@ -1332,7 +1375,14 @@ function gitOpenAll() {
 }
 
 export function receiveGitStatus(f) {
-    state.gitPerMachine[f.machine || '?'] = f.status || {};
+    const machine = f.machine || '?';
+    const shownBot = gitViewOpen() && gitView.botId !== '*' ? gitView.botId : null;
+    const before = shownBot ? JSON.stringify(state.gitPerMachine[machine]?.[shownBot] || []) : '';
+    state.gitPerMachine[machine] = f.status || {};
+    // an open list of a bot follows its changes at once, also those its bot makes while it works (wish of the user,
+    // 2026-12-17); the panel keeps what it shows until the new answer comes
+    const b = shownBot ? bot(shownBot) : null;
+    if (b && responsibleMachine(b) === machine && JSON.stringify(state.gitPerMachine[machine][shownBot] || []) !== before && !gitView.busy) send({ type: 'git_changes', botId: b.id }, machine);
     renderChatList();
     // the headers show the open changes of their bot too
     renderHeaders();
@@ -1700,15 +1750,18 @@ export function closeDialog(o) {
     if (o === el.todos) { closeTodos(); return true; }
     if (o === el.changes) { closeChanges(); return true; }
     if (o === el.explain) { closeExplain(); return true; }
+    if (o === el.personSide) { closePersonSide(); return true; }
     if (o === el.chats) { closeChats(); return true; }
     if (o === el.terminal) { closeTerminal(); return true; }
     if (o === el.browser) { closeBrowser(); return true; }
     if (o === el.vaultSide) { closeVaultSide(); return true; }
     if (o === el.knowledge) { closeKnowledge(); return true; }
+    if (o === el.detail) { closeDetail(); return true; }
     // a change of the bot editor still in its pause is saved before it goes
     if (o === el.editor && !o.hidden) flushEditor();
     // the bot's settings are part of its page: they go with the page, not on their own
     if (o === el.editor && editorInline()) return true;
+    if (o === el.info) closeDetail();
     if (o === el.info && editorInline() && !el.editor.hidden) {
         flushEditor();
         el.editor.hidden = true;

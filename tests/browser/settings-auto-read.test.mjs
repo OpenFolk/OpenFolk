@@ -8,7 +8,7 @@ export default async function ({ start, check }) {
     const where = () => p.evaluate((sel) => {
         const n = document.querySelector(sel);
         const headings = [...document.querySelectorAll('#settings h3')];
-        return { inAi: !!n.closest('#settings-ai'), afterVoice: !!(document.getElementById('settings-read-aloud').compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING), headings: headings.length };
+        return { inAi: !!n.closest('#settings-voice'), afterVoice: !!(document.getElementById('settings-read-aloud').compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING), headings: headings.length };
     }, box);
 
     await p.click('[data-tab=settings]');

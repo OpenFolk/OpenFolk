@@ -11,14 +11,14 @@
    in the file's blocks. Done, back to open (task_tick) and deleting (task_change "delete") the machine writes itself at
    once; a new task and a move go to the bot as a job (task_change), which writes them in the file's own format; until
    then they show as being entered. */
-import { el, md, node, state } from './core.js';
+import { el, md, node, state, storage } from './core.js';
 import { locale, t, tn } from './i18n.js';
 import { bot, botIdOf, group, isGroup, isPerson, responsibleMachine, send, senderName } from './e2e.js';
 import { layoutPanes, panes, visibleChats } from './panes.js';
 import { openChat } from './chat.js';
 import { closeSideExcept, renderSideButton, setPanelFoot } from './side.js';
 import { closeGitPage } from './menus.js';
-import { openTaskCard, openTasksPage, refreshBoard, renderTasksBadge } from './board.js';
+import { openCardsOf, openNewTask, openTaskCard, openTasksPage, refreshBoard, renderTasksBadge } from './board.js';
 import { renderStatusBadge } from './machines.js';
 import { openFileOf } from './files.js';
 import { MISSION_OVER, openMissionApproval } from './missions.js';
@@ -481,9 +481,8 @@ function renderTodoPage() {
 export const taskFiles = new Map();
 /** @type {Map<string, string>} full texts by bot and key, as the backend sent them */
 const taskTexts = new Map();
-/** Blocks folded or unfolded against their default (bot|name), the bot whose form is open. */
+/** Blocks folded or unfolded against their default (bot|name). */
 const blockToggled = new Set();
-let taskForm = '';
 
 /** Asks the bot's machine for its tasks.md; the answer renders. */
 export function loadTasks(botId) {
@@ -597,8 +596,12 @@ function button(label, cls, onClick) {
     return b;
 }
 
-/** The section of the bot's tasks.md below its points; null before the first answer (an older backend never answers). */
-export function tasksSection(botId, searched = false) {
+/**
+ * The section of the bot's tasks.md below its points; null before the first answer (an older backend never answers).
+ * In the panel (`panel`, with its search) the plans come first and only what is open shows, no done tasks or blocks
+ * (wish of the user, 2026-12-15); the board's list keeps the whole file.
+ */
+export function tasksSection(botId, panel = false) {
     const f = taskFiles.get(botId);
     if (!f) return null;
     const box = node('section', 'tasks-file');
@@ -615,16 +618,85 @@ export function tasksSection(botId, searched = false) {
         if (!creating) box.appendChild(button(t('tasks.create'), 'btn small', () => askBot(botId, { action: 'create' })));
         return box;
     }
-    const open = f.blocks.filter((b) => !b.done);
-    if (taskForm === botId) box.appendChild(taskFormOf(botId, open.length ? open : f.blocks));
-    // a search shows the blocks with a hit, unfolded, and in them only the hits (the board's search keeps its own)
-    const q = searched ? panelQuery : '';
-    const shownBlocks = q ? f.blocks.filter((b) => b.tasks.some((x) => taskMatch(x, b))) : f.blocks;
-    for (const b of shownBlocks) box.appendChild(blockOf(f, b, q ? (x) => taskMatch(x, b) : undefined));
+    if (panel) {
+        panelTasks(f, box);
+        return box;
+    }
+    for (const b of f.blocks) box.appendChild(blockOf(f, b));
     if (!f.blocks.length) box.appendChild(node('p', 'empty-small', t('tasks.empty')));
-    else if (!shownBlocks.length) box.appendChild(node('p', 'empty-small', t('todo.noHits')));
+    const plans = plansBlock(f, '');
+    if (plans) box.appendChild(plans);
+    return box;
+}
+
+/** How the panel groups the open tasks: by their column on the board, or by the priority of their block. */
+const PANEL_GROUP_KEY = 'openfolk.panelTaskGroups';
+const panelGroups = () => storage.get(PANEL_GROUP_KEY) === 'prio' ? 'prio' : 'status';
+
+/**
+ * The panel's tasks (wish of the user, 2026-12-15): on top the switch between "Status" and "Priority", then the open
+ * plans, then only what is not done: by status the groups "Review", "In progress", "Open", each task with its
+ * priority as a badge; by priority the blocks of the file, most urgent first. A search unfolds every group and keeps
+ * its hits. @param {TasksFile} f @param {HTMLElement} box
+ */
+function panelTasks(f, box) {
+    const how = panelGroups();
+    const seg = node('div', 'segmented tasks-group');
+    seg.setAttribute('role', 'group');
+    seg.setAttribute('aria-label', t('tasks.groupBy'));
+    for (const [v, label] of [['status', t('tasks.byStatus')], ['prio', t('board.prio')]]) {
+        const b = button(label, 'seg' + (how === v ? ' on' : ''), () => { storage.set(PANEL_GROUP_KEY, v); redrawTasks(); });
+        b.setAttribute('aria-pressed', String(how === v));
+        seg.appendChild(b);
+    }
+    box.appendChild(seg);
+    const q = panelQuery;
     const plans = plansBlock(f, q);
     if (plans) box.appendChild(plans);
+    let shown = 0;
+    if (how === 'status') {
+        const cards = openCardsOf(f.botId).filter((c) => !q || taskMatch(c.item, c.block));
+        const adds = q ? [] : f.pending.filter((c) => c.action === 'add');
+        for (const col of ['review', 'work', 'open']) {
+            const list = cards.filter((c) => c.col === col).sort((a, b) => (a.item.prio || 9) - (b.item.prio || 9) || a.index - b.index);
+            const pending = col === 'open' ? adds : [];
+            if (!list.length && !pending.length) continue;
+            shown++;
+            box.appendChild(groupOf(f, `#col-${col}`, t(`board.col.${col}`), [...pending.map(pendingItem), ...list.map((c) => itemOf(f, c.block, c.item, true))], !q));
+        }
+    } else {
+        /** @type {(x: TaskItem, b: TaskBlock) => boolean} */
+        const shows = (x, b) => !x.checked && (!q || taskMatch(x, b));
+        const adding = (b) => !q && f.pending.some((c) => c.action === 'add' && c.block === b.name);
+        const blocks = f.blocks.filter((b) => !b.done && (b.tasks.some((x) => shows(x, b)) || adding(b)))
+            .map((b, i) => ({ b, i })).sort((x, y) => (x.b.prio || 9) - (y.b.prio || 9) || x.i - y.i).map((x) => x.b);
+        for (const b of blocks) box.appendChild(blockOf(f, b, (x) => shows(x, b), !q));
+        shown = blocks.length;
+    }
+    if (!shown) box.appendChild(node('p', 'empty-small', t(q ? 'todo.noHits' : 'tasks.empty')));
+}
+
+/**
+ * A group of the panel like a block of the file: its name and count, folded by a tap.
+ * @param {TasksFile} f @param {string} key @param {string} name @param {HTMLElement[]} items @param {boolean} foldable
+ */
+function groupOf(f, key, name, items, foldable) {
+    const id = `${f.botId}|${key}`;
+    const folded = foldable && blockToggled.has(id);
+    const box = node('div', 'task-block task-group');
+    box.dataset.group = key.slice(1);
+    const head = button('', 'task-block-head', () => {
+        if (blockToggled.has(id)) blockToggled.delete(id);
+        else blockToggled.add(id);
+        redrawTasks();
+    });
+    head.setAttribute('aria-expanded', String(!folded));
+    head.append(node('span', 'task-block-name', name), node('span', 'task-block-count', String(items.length)));
+    box.appendChild(head);
+    if (folded) return box;
+    const list = node('ul', 'task-items');
+    list.append(...items);
+    box.appendChild(list);
     return box;
 }
 
@@ -679,12 +751,9 @@ function plansBlock(f, q) {
 /** "New task" in the bar at the bottom of the panel, while the file is there and its form is not open. */
 function tasksFoot(botId) {
     const f = taskFiles.get(botId);
-    if (!f || !f.file || taskForm === botId) return [];
-    const b = button('', 'btn small tasks-new', () => {
-        taskForm = botId;
-        redrawTasks();
-        /** @type {HTMLInputElement | null} */ (el.todoList.querySelector('.task-form input'))?.focus();
-    });
+    if (!f || !f.file) return [];
+    // the window of a card, as on the board (wish of the user, 2026-12-15)
+    const b = button('', 'btn small tasks-new', () => openNewTask(botId));
     // an icon and a short label, as every button of the bar (wish of the user, 2026-11-29)
     b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
     b.appendChild(node('span', '', t('tasks.foot.new')));
@@ -697,46 +766,17 @@ function tasksFoot(botId) {
     return [b, board];
 }
 
-/** The form of "New task": a title, a description and the block. @param {TaskBlock[]} blocks */
-function taskFormOf(botId, blocks) {
-    const form = node('div', 'task-form');
-    const title = /** @type {HTMLInputElement} */ (document.createElement('input'));
-    title.type = 'text';
-    title.maxLength = 200;
-    title.placeholder = t('tasks.titlePlaceholder');
-    const text = /** @type {HTMLTextAreaElement} */ (document.createElement('textarea'));
-    text.rows = 2;
-    text.maxLength = 4000;
-    text.placeholder = t('tasks.textPlaceholder');
-    const block = /** @type {HTMLSelectElement} */ (document.createElement('select'));
-    block.setAttribute('aria-label', t('tasks.block'));
-    for (const b of blocks) block.appendChild(new Option(b.name || t('tasks.noBlock'), b.name));
-    const actions = node('div', 'todo-actions');
-    actions.append(
-        button(t('tasks.submit'), 'primary small', () => {
-            if (!title.value.trim()) { title.focus(); return; }
-            const change = { action: 'add', title: title.value.trim(), ...(text.value.trim() ? { text: text.value.trim() } : {}), block: block.value };
-            taskForm = '';
-            /** @type {HTMLElement} */ (document.activeElement)?.blur?.();
-            if (!askBot(botId, change)) redrawTasks();
-        }),
-        button(t('common.cancel'), 'btn small', () => { taskForm = ''; redrawTasks(); }),
-    );
-    form.append(title, text, block, actions);
-    return form;
-}
-
 /** A task of the panel's search: number, title, tag, block, due date. @param {TaskItem} x @param {TaskBlock} b */
 const taskMatch = (x, b) => panelMatch([x.num ? `#${x.num}` : '', x.title, x.tag || '', b.name, x.due || ''].join(' '));
 
 /**
  * One block of the file: its name with the number of open tasks, folded for the block of done ones; with `only` (a
- * search) unfolded and only the tasks it lets through.
- * @param {TasksFile} f @param {TaskBlock} b @param {(x: TaskItem) => boolean} [only]
+ * search) unfolded and only the tasks it lets through, unless `foldable` (the panel's open tasks without a search).
+ * @param {TasksFile} f @param {TaskBlock} b @param {(x: TaskItem) => boolean} [only] @param {boolean} [foldable]
  */
-export function blockOf(f, b, only) {
+export function blockOf(f, b, only, foldable = false) {
     const id = `${f.botId}|${b.name}`;
-    const folded = !only && b.done !== blockToggled.has(id);
+    const folded = (!only || foldable) && b.done !== blockToggled.has(id);
     const box = node('div', 'task-block' + (b.done ? ' done' : ''));
     const open = b.tasks.filter((x) => !x.checked).length;
     const head = button('', 'task-block-head', () => {

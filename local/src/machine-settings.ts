@@ -46,6 +46,7 @@ export function cleanMachineSettings(s: Partial<Record<keyof MachineSettings, un
         claudeAuth: oneOf(CLAUDE_AUTH_MODES, s.claudeAuth) ? s.claudeAuth : d.claudeAuth,
         claudeFallback: oneOf(CLAUDE_FALLBACK, s.claudeFallback) ? s.claudeFallback : d.claudeFallback,
         claudeKeyBudgetUsd: num('claudeKeyBudgetUsd'),
+        claudeKeyBudgetMonthUsd: num('claudeKeyBudgetMonthUsd'),
         engineAuth: cleanEngineAuth(s.engineAuth),
         disabledEngines: cleanDisabled(s.disabledEngines),
         shutdown: bool('shutdown'),

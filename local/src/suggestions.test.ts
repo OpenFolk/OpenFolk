@@ -5,10 +5,10 @@ import { fileURLToPath } from 'node:url';
 // Allowed root for this test: the folder containing this repo (set before the config is loaded)
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 process.env.ALLOWED_ROOTS = path.dirname(projectRoot);
-const { avatarDataUrl, descriptionFrom, resultFrom, photoPrompt, folderContext, prompt, checkSvg, suggestionEngine, jsonIn, photoModel } = await import('./suggestions.ts');
+const { avatarDataUrl, descriptionFrom, resultFrom, photoPrompt, groupPhotoPrompt, folderContext, prompt, checkSvg, suggestionEngine, jsonIn, photoModel } = await import('./suggestions.ts');
 
 let failures = 0;
-const check = (name: string, ok: boolean) => { console.log(`${ok ? 'ok    ' : 'FAILED'} ${name}`); if (!ok) failures++; };
+const check = (name: string, ok: boolean, detail?: string) => { console.log(`${ok ? 'ok    ' : 'FAILED'} ${name}`); if (!ok) { failures++; if (detail) console.log(detail); } };
 const throws = (f: () => unknown) => { try { f(); return false; } catch { return true; } };
 
 const c = folderContext(projectRoot);
@@ -41,8 +41,16 @@ check('result avatar: without a photo it is an error, nothing drawn', throws(() 
 const pairs = (...l: [string, string, string?][]) => ({ suggestions: l.map(([name, area, voice]) => ({ name, area, voice })) });
 check('result name: cleaned, without duplicates, at most three, field of work beside each name',
     JSON.stringify(resultFrom('name', pairs(['„Dan“', 'Deploy', 'male'], ['Dan', 'Other'], [' Ada ', ' Accounting ', 'female'], ['Bo', ''], ['Cy', 'Cloud'])))
-        === JSON.stringify({ what: 'name', names: ['Dan', 'Ada', 'Bo'], areas: ['Deploy', 'Accounting', ''], voices: ['male', 'female', 'female'] }));
+        === JSON.stringify({ what: 'name', names: ['Dan', 'Ada', 'Cy'], areas: ['Deploy', 'Accounting', 'Cloud'], voices: ['male', 'female', 'female'] }));
 check('result name: empty is an error', throws(() => resultFrom('name', pairs())));
+// always an alliteration, on the field of work set (wish of the user, 2026-12-14)
+check('result name: alliterating pairs win, one that does not goes', JSON.stringify(resultFrom('name', pairs(['Dan', 'Deploy'], ['Bo', 'Cloud'], ['Ella', 'Ärger']))) === JSON.stringify({ what: 'name', names: ['Dan'], areas: ['Deploy'], voices: ['female'] })
+    && JSON.stringify(resultFrom('name', pairs(['Ada', 'Accounting'], ['Anna', 'Ärzte']))).includes('"Anna"'));
+check('result name: a field of work set stays on every name, the names alliterate with it', JSON.stringify(resultFrom('name', pairs(['Bernd', 'Books'], ['Britta', 'Other'], ['Paul', 'Bills']), 'Buchhaltung'))
+    === JSON.stringify({ what: 'name', names: ['Bernd', 'Britta'], areas: ['Buchhaltung', 'Buchhaltung'], voices: ['female', 'female'] }));
+check('result name: none alliterates: kept rather than nothing', resultFrom('name', pairs(['Bo', 'Cloud'])).what === 'name');
+check('prompt: always an alliteration; a field of work set is kept', /always \(an alliteration\)/.test(p) && !/not required/.test(p)
+    && prompt({ what: 'name', folder: '', name: '', area: 'Buchhaltung', role: '', tone: '', model: 'default' }, '', 'name', 'de').includes('The field of work is set: "Buchhaltung"'));
 check('result role: period at the end removed', JSON.stringify(resultFrom('role', { role: 'Servers and deploys.' })) === JSON.stringify({ what: 'role', role: 'Servers and deploys' }));
 check('result role: missing is an error', throws(() => resultFrom('role', {})));
 
@@ -75,6 +83,11 @@ check('photo: the chosen model (Gemini by default) with its key', photoModel(key
 check('photo: only an OpenAI key, Gemini chosen: the OpenAI model instead of a drawing', photoModel(keys('openai'), 'gemini-3.1-flash-image') === 'gpt-image-1');
 check('photo: no key: a drawing', photoModel(keys(), 'gemini-3.1-flash-image') === null);
 check('photo: only a Gemini key, OpenAI chosen: the Gemini model', photoModel(keys('gemini'), 'gpt-image-1') === 'gemini-3.1-flash-image');
+
+// a group's picture (2026-12-15): a motif from its name and the members' roles, no person
+const gp = prompt({ what: 'avatar', folder: '', name: 'Website team', role: '', tone: '', model: 'default', group: { members: [{ name: 'Wanda', role: 'Web design' }, { name: 'Fred', role: 'Backend' }] } }, '');
+check('group picture: name and members in the prompt, no portrait', gp.includes('Name of the group: Website team') && gp.includes('- Wanda: Web design') && gp.includes('No people') && !gp.includes('portrait photo'), gp);
+check('group picture: the image prompt keeps the motif whole in a circle and shows nobody', groupPhotoPrompt('A lighthouse').startsWith('A lighthouse') && groupPhotoPrompt('x').includes('circular crop') && groupPhotoPrompt('x').includes('no people'));
 
 if (failures) process.exit(1);
 console.log('all tests passed');

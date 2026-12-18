@@ -20,6 +20,7 @@ import { shellName, withoutShell, type EngineStart, type EngineTarget } from './
 import { isCommand } from './commands.ts';
 import { projectRoot } from './config.ts';
 import { engineKeyFor, withoutBackendSecrets } from './engine-home.ts';
+import { enginePackage, fetchedPackage, fetchingNow } from './engine-install.ts';
 import { KEY_VAR as LANGDOCK_KEY_VAR, knownModels as langdockKnown, langdockKey, langdockModels, opencodeConfig } from './langdock.ts';
 import { t } from './i18n.ts';
 import { toolAccess, type ToolAccess } from './mcp-http.ts';
@@ -134,6 +135,9 @@ export function copilotBinary(): string {
             // next variant
         }
     }
+    // left out of the desktop app and with `npm install --omit=optional`: the sign-in fetches it (engine-install.ts)
+    const fetched = fetchedPackage(enginePackage('copilot'));
+    if (fetched) return path.join(fetched, (JSON.parse(fs.readFileSync(path.join(fetched, 'package.json'), 'utf8')) as { exports: { '.': string } }).exports['.']);
     throw new Error(t('acp.copilotMissing', { platform: `${process.platform}-${process.arch}` }));
 }
 
@@ -258,7 +262,10 @@ export function opencodeBinary(): string {
             // next variant
         }
     }
-    throw new Error(t('acp.opencodeMissing', { platform: `${process.platform}-${process.arch}` }));
+    // left out of the desktop app and with `npm install --omit=optional`: fetched once it is switched on (engine-install.ts)
+    const fetched = fetchedPackage(enginePackage('opencode'));
+    if (fetched) return path.join(fetched, 'bin', exe);
+    throw new Error(t(fetchingNow('opencode') ? 'acp.opencodeFetching' : 'acp.opencodeMissing', { platform: `${process.platform}-${process.arch}` }));
 }
 
 /**

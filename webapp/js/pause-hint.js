@@ -70,7 +70,7 @@ export function pauseHintNeeded(chatId, text, now = Date.now()) {
  * The figures the line judges by, for its tooltip and pauseHintNeeded: the context as the ring shows it, minutes since
  * the chat last worked, how long the cache lasts. Null for a chat it never applies to.
  * @param {string} chatId
- * @returns {{ tokens: number, max: number, minutesAgo: number, cacheMinutes: number, apikey: boolean } | null}
+ * @returns {{ tokens: number, max: number, minutesAgo: number, lastActive: number, cacheMinutes: number, apikey: boolean } | null}
  */
 export function pauseFacts(chatId, now = Date.now()) {
     const b = bot(chatId);
@@ -81,7 +81,7 @@ export function pauseFacts(chatId, now = Date.now()) {
     const host = responsibleMachine(b);
     const apikey = !!(host && state.machineSettings[host] && state.machineSettings[host].settings.claudeAuth === 'apikey');
     return {
-        tokens: state.context[chatId] || 0, max: state.contextMax[chatId] || 0, minutesAgo: Math.floor((now - last) / 60000),
+        tokens: state.context[chatId] || 0, max: state.contextMax[chatId] || 0, minutesAgo: Math.floor((now - last) / 60000), lastActive: last,
         cacheMinutes: apikey ? CACHE_MINUTES.apikey : CACHE_MINUTES.subscription, apikey,
     };
 }
@@ -105,8 +105,8 @@ export function pauseHintTip(chatId) {
 }
 
 /**
- * The line above the input: "Compact now", "Clear context" (wish of the user, 2026-12-11) or "Not needed"; `choose`
- * gets the button's action, null hides the line.
+ * The line above the input: "Compact", "Clear" (wish of the user, 2026-12-11) or "Not needed", named as in the
+ * context ring's menu (2026-12-14); `choose` gets the button's action, null hides the line.
  * @param {HTMLElement} box
  * @param {((action: 'compact' | 'clear' | 'none') => void) | null} choose
  */
@@ -119,7 +119,7 @@ export function showPauseHint(box, choose, tip = '') {
     box.appendChild(text);
     const buttons = node('span', 'pause-hint-buttons');
     /** @type {['compact' | 'clear' | 'none', string, string][]} */
-    const choices = [['compact', 'pauseHint.compactNow', ''], ['clear', 'menu.clearContext', 'pauseHint.clearTip'], ['none', 'pauseHint.notNeeded', '']];
+    const choices = [['compact', 'menu.compactContext', ''], ['clear', 'menu.clearShort', 'pauseHint.clearTip'], ['none', 'pauseHint.notNeeded', '']];
     for (const [action, key, title] of choices) {
         const k = node('button', action === 'compact' ? 'btn small primary' : 'btn small', t(key));
         k.type = 'button';

@@ -19,21 +19,14 @@ export default async function ({ start, check }) {
         return { closed: b.classList.contains('closed'), height: Math.round(b.getBoundingClientRect().height) };
     }, id);
 
-    // the panel's openChats (connection.js exports one of the same name onto window)
-    const showChats = () => p.evaluate(async () => (await import(`${location.origin}/js/chats.js`)).openChats('skool'));
-    await showChats();
+    // the chats are a block of the bot's page since 2026-12-17: their search behind its magnifier like the knowledge's
+    await p.evaluate(() => openChatsBlock('skool'));
     await h.wait(300);
-    const opened = await box('chats-search');
-    check('Chats: the search shown on the phone', !opened.closed && opened.height > 20, opened);
     const heading = await p.evaluate(() => { const c = getComputedStyle(document.querySelector('#chats-list .chats-section')); return `${c.fontSize} ${c.textTransform}`; });
     check('the chats’ section headings: small capitals as on the bot page', heading === '12px uppercase', heading);
-    check('scrolling in the panel stays there', await p.evaluate(() => getComputedStyle(document.getElementById('chats-list')).overscrollBehaviorY === 'contain'));
-    await p.evaluate(() => closeDialog(document.getElementById('chats')));
-    await showChats();
-    await h.wait(300);
-    check('opened again: still shown', (await box('chats-search')).height > 20);
+    check('scrolling in the page stays there', await p.evaluate(() => getComputedStyle(document.getElementById('chats-list')).overscrollBehaviorY === 'contain'));
 
-    await p.evaluate(() => { closeDialog(document.getElementById('chats')); openInfo('skool'); });
+    await p.evaluate(() => { closeDialog(document.getElementById('info')); openInfo('skool'); });
     await h.wait(300);
     const info = await p.evaluate(() => { const c = getComputedStyle(document.querySelector('#info .info-block > h3')); return `${c.fontSize} ${c.textTransform}`; });
     check('the bot page’s headings: the same', info === '12px uppercase', info);

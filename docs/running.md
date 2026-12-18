@@ -177,11 +177,11 @@ the relay knows that one. To hand the code to someone before the server runs, fo
 a phone, set it yourself as `FIRST_DEVICE_CODE` on the backend (at least 16 letters and digits); the log then names the
 variable instead of the code. Either code opens the first device only: once a device of the main account has talked
 to the backend it is used up. Claude signs in with an Anthropic API key in the app's sign-in, or with its subscription
-from the phone: "Sign in to Claude" in the first steps opens Anthropic's sign-in in a browser on the server (Chromium on
-a virtual display, part of the image; `--build-arg BROWSER=0` leaves it out), shown in the app's browser view. The CLI
-takes the answer itself, OpenFolk sees no code or token, and the browser's profile is thrown away afterwards. In a
-terminal the same works with `docker compose -f docker-compose.server.yml exec -u node local claude`; `… exec -u node
-local npm run pair` makes a pairing link as before. The bots on that server see the connectors of the claude.ai account
+from a phone or tablet: the first steps show three steps for a terminal of the container (Coolify's terminal of the
+application, or `docker compose -f docker-compose.server.yml exec local sh`): type `openfolk-login`, open the link it
+prints, sign in at Anthropic and paste the code back into the terminal. That is Anthropic's own flow in your own
+terminal; OpenFolk sees no code or token and notices the sign-in by itself. A browser on the server is no way for this:
+claude.ai's check turns it away. `… exec -u node local npm run pair` makes a pairing link as before. The bots on that server see the connectors of the claude.ai account
 signed in there (Gmail, Drive …) only if the machine settings let them in; an account of its own for the server
 keeps them out for good.
 
@@ -225,8 +225,8 @@ docker compose -f docker-compose.local.yml logs -f local
 Three places keep the state: `/home/node` (the sign-ins; Cursor and Antigravity are installed into it with
 `curl https://cursor.com/install -fsS | bash` and `node local/tools/acp-install.mjs antigravity-acp` inside the
 container, always as `-u node`), `/data` (`DATA_DIR`: bots, history, knowledge) and `/work` (`ALLOWED_ROOTS`: the folders the bots
-work in; set `git config --global user.name` and `user.email` in the container, and a git token in the settings of the machine
-because there is no credential manager; "Open changes" in the app warns while a bot's repository host lacks them). The first two are Docker volumes; `/work` is a folder of the host (`WORK_DIR`, default
+work in; set `git config --global user.name` and `user.email` in the container, and a git token in the vault (`GIT_PUSH_HOST`,
+`GIT_PUSH_USER`, `GIT_PUSH_TOKEN`) because there is no credential manager; "Open changes" in the app warns while a bot's repository host lacks them). The first two are Docker volumes; `/work` is a folder of the host (`WORK_DIR`, default
 `./work` next to the compose file), so you can open the bots' folders over SSH or with VS Code Remote. Its files
 belong to the container's user `node` (uid 1000); work there as that user or with `sudo`. Instead of signing in inside the container you can also copy
 a sign-in file from a machine that is signed in (`~/.claude/.credentials.json`, `~/.codex/auth.json`) into the
@@ -271,6 +271,12 @@ the web push key pair from the other machines, encrypted. Then sign in to Claude
 machine's token counts for its name only (`MACHINE_NAME`, otherwise the computer name), and "Log out" at the machine in
 the settings removes it and disconnects the backend at once.
 
+A machine without `MACHINE_NAME` keeps the computer name it first started with in its data folder
+(`local/data/machine-name.json`), so a Mac that changes its host name with the network stays the same machine. Do not
+copy a `.env` with `MACHINE_NAME` to another computer: that one signs in under the first one's name, and the relay
+turns it away while the first is connected. Setup › Machines and the status page then name the computer and the line
+to remove.
+
 The link counts once. `join.mjs` therefore checks first that it can write the `.env` and the data folder, and stops
 before redeeming the link when it cannot. In a container the `.env` is often mounted read-only from the host
 (`env_file`): point `OPENFOLK_ENV_FILE` at a writable file in the volume, e.g. `OPENFOLK_ENV_FILE=/data/join.env`,
@@ -308,10 +314,11 @@ without a prompt:
 
 - **HTTPS remotes** on your own PC: push once in a terminal so the credential manager of Windows or macOS knows the
   sign-in; that is enough while the backend runs in your signed-in session. As a task without a sign-in, in a container
-  and on a Linux server set a git token (GitHub, GitLab, Forgejo, Gitea) in the settings of the machine under "Pushing
-  with git" instead: host (e.g. `git.example.com`; an address pasted there is cut down to the host name), user, token.
-  The token travels to the machine end-to-end encrypted only and sits in the environment of the bots' sessions there,
-  never in `.git/config`. "Open changes" warns while the host of a bot's repository has no access.
+  and on a Linux server put a git token (GitHub, GitLab, Forgejo, Gitea) in the vault instead (Setup › Access):
+  `GIT_PUSH_HOST` (e.g. `git.example.com`; an address is cut down to the host name), `GIT_PUSH_USER` and
+  `GIT_PUSH_TOKEN`, shared with the bots that push. The backend sets up git's sign-in from them for those bots' sessions
+  and for cloning a new bot's repository; the token sits in the environment only, never in `.git/config`. A token set
+  in the machine's settings before keeps working. "Open changes" warns while the host of a bot's repository has no access.
 - **SSH remotes** need a key that asks for no passphrase: an SSH agent in the backend's session. On a Mac the desktop
   app (its backend on this computer) inherits the agent launchd provides, and a key in the keychain
   (`ssh-add --apple-use-keychain ~/.ssh/id_ed25519`) loads without a prompt. On Windows the service "OpenSSH
@@ -330,8 +337,12 @@ stays and goes when the bot is deleted. Claude sessions get `PLAYWRIGHT_MCP_CDP_
 the user's Claude configuration attaches to that browser instead of starting its own; one set in the vault wins, and
 a Playwright MCP configured with its own `--cdp-endpoint` keeps it. Codex and the ACP engines keep their own browser;
 the tab then shows only the bot's. On Windows the browser runs with a window even in session 0 (the scheduled task),
-on Linux without a display it runs headless. The backend image has no browser: a container needs one in its image
-and `BROWSER_PATH`, or the tab says there is none. The switch "Show the bots' browser in OpenFolk" in the machine's
+on Linux without a display it runs headless, and also when the display does not work (the window fails, the backend
+starts it headless instead and logs why). The backend image brings Chromium on a virtual display (Xvfb, started by the
+entrypoint, which clears a lock left by a restart first); built with `--build-arg BROWSER=0` it has none, and a
+container then needs one in its image and `BROWSER_PATH`, or the tab says there is none. The bots' browser tools
+(Playwright, Chrome DevTools) need "Set up browser automation" in the machine's settings once; until then a bot gets
+none, its settings say so and the log names it. The switch "Show the bots' browser in OpenFolk" in the machine's
 settings turns all of it off.
 
 An empty browser shows the website of the bot's folder: the address under "Website in the browser" in the bot's

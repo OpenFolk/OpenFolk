@@ -94,10 +94,10 @@ function blockedBelow(abs: string, rules: HardRules): string | null {
     return rules.denyPaths.find((d) => d.startsWith(`${p}/`)) ?? null;
 }
 
-const FILE_TOOLS: Record<string, string[]> = {
+export const FILE_TOOLS: Record<string, string[]> = {
     Read: ['file_path'], NotebookRead: ['notebook_path'], Write: ['file_path'], Edit: ['file_path'], MultiEdit: ['file_path'], NotebookEdit: ['notebook_path'],
 };
-const SEARCH_TOOLS: Record<string, string> = { Grep: 'path', Glob: 'path', LS: 'path' };
+export const SEARCH_TOOLS: Record<string, string> = { Grep: 'path', Glob: 'path', LS: 'path' };
 const DOWNLOADERS = /^(curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod|scp|sftp|ftp|rsync|ssh|nc|ncat)(\.exe)?$/i;
 const URL_HOST = /\b(?:https?|ftp|wss?):\/\/(?:[^@/\s"']*@)?([^/\s"':?#]+)/gi;
 /** scp/rsync `user@host:path` and `host.tld:path`, ssh `user@host`. */
@@ -109,7 +109,7 @@ function hostAllowed(host: string, allowed: string[]): boolean {
 }
 
 /** Words of a command that may name a file: the word, a value after `=` or `:` of a flag, without a leading redirect. */
-function pathWords(command: string): string[] {
+export function pathWords(command: string): string[] {
     const out: string[] = [];
     for (const part of shellParts(command)) {
         for (let w of words(part)) {

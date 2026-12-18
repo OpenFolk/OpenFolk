@@ -3,10 +3,11 @@ import { openBaseLoad, pctText, tokensText } from './usage.js';
 import { i18n, locale, readSetting, t, writeSetting } from './i18n.js';
 import { SEEN_KEY, SUPPORT_MAIL, el, mdCached, node, state, storage, closest, toast } from './core.js';
 import { codeBlocks } from './code-blocks.js';
+import { baseTokens } from './base-tokens.js';
 import { fileLinks } from './file-links.js';
 import { browserLinks } from './browser-view.js';
 import { paneFor, paneOf, panes, visibleChats } from './panes.js';
-import { bot, botIdOf, clockTime, colorOf, conversationTitle, duration, fillAvatar, group, isConversation, isGroup, isPerson, modelOf, person, plain, responsibleMachine, send, senderName, upper } from './e2e.js';
+import { bot, botIdOf, clockTime, colorOf, timeStamp, conversationTitle, duration, fillAvatar, group, isConversation, isGroup, isPerson, modelOf, person, plain, responsibleMachine, send, senderName, upper } from './e2e.js';
 import { jumpToEntry, listTap, renderChatList } from './list.js';
 import { openChat } from './chat.js';
 import { allChats, isBlocked } from './connection.js';
@@ -21,6 +22,7 @@ import { isNative } from './platform.js';
 import { readChatNotices } from './todos.js';
 import { explainChanged, explainLine, openExplain } from './explain.js';
 import { noteSide, renderSideButton } from './side.js';
+import { chatSignInButton } from './welcome.js';
 
 /** @typedef {import('./panes.js').Pane} Pane */
 
@@ -288,7 +290,9 @@ export function renderEntry(p, e) {
     }
     if (e.role === 'event') {
         const ev = node('div', 'event' + (e.person || e.from ? ' handover' : ''), typeof e.baseLoad === 'number'
-            ? t('chat.baseLoad', { tokens: e.baseLoad.toLocaleString(locale()) }) : e.text);
+            ? t('chat.baseLoad', { tokens: e.baseLoad.toLocaleString(locale()) }) + (e.baseMax ? ` · ${t('chat.baseShare', { percent: pctText((e.baseLoad / e.baseMax) * 100) })}` : '') : e.text);
+        // what went in, for everyone: the parts of the prompt OpenFolk knows and the MCP servers (wish of the user, 2026-12-14)
+        if (typeof e.baseLoad === 'number' && e.baseOf) ev.appendChild(baseParts(e.baseOf, e.baseLoad, e.baseMax, e.basePlan));
         // a new session began: what it loaded, and the way to the bot's base load (wish of the user, 2026-12-11);
         // the usage is for admins only
         const lb = typeof e.baseLoad === 'number' && chatId && (!state.account || state.account.admin) ? bot(chatId) : null;
@@ -329,6 +333,9 @@ export function renderEntry(p, e) {
             });
             ev.appendChild(cancel);
         }
+        // the Claude sign-in on the machine expired: sign in again right here (wish of the user, 2026-12-17)
+        const again = e.signIn ? chatSignInButton(e.signIn) : null;
+        if (again) ev.appendChild(again);
         messages.appendChild(ev);
         return;
     }
@@ -384,7 +391,8 @@ export function renderEntry(p, e) {
             b.appendChild(node('div', 'text', e.text));
         }
         if (attachments.length) b.appendChild(attachmentBar(attachments));
-        const time = node('span', 'time', clockTime(e.ts));
+        const time = node('span', 'time');
+        time.appendChild(timeStamp(e.ts));
         if (e.id && likeable(chatId, e, entryFrom(chatId, e))) time.prepend(likeButton(e, chatId));
         // own messages: "Copy" only in the message menu, not in the time line (wish of the user, 2026-12-07)
         if (e.text && e.id && !fromMe) time.prepend(copyButton(e));
@@ -422,7 +430,7 @@ export function renderEntry(p, e) {
         if (e.text && e.id) time.appendChild(speakButton(e, chatId));
         if (e.id && likeable(chatId, e, entryFrom(chatId, e))) time.appendChild(likeButton(e, chatId));
         if (e.text && e.id) time.appendChild(copyButton(e));
-        time.appendChild(document.createTextNode(clockTime(e.ts)));
+        time.appendChild(timeStamp(e.ts));
         b.appendChild(time);
         if (e.id) b.dataset.eid = e.id;
         showLike(b, e, chatId);
@@ -1096,7 +1104,7 @@ export async function receiveRewindResult(f) {
 }
 
 /** @param {Pane} p */
-function openMessageMenu(p, bubble, x, y) {
+function openMessageMenu(p, bubble, x, y, link = '') {
     const chatId = p.chatId;
     const e = entryById(chatId, bubble.dataset.eid);
     if (!e) return;
@@ -1123,7 +1131,10 @@ function openMessageMenu(p, bubble, x, y) {
     if (e.text) item('copy', t('message.copy'), () => copyText(e.text));
     // The links of the message: the system's long press on a link is off (chat.css), copying them goes from here
     const links = [...new Set([...bubble.querySelectorAll('.content a[href]')].map((x) => /** @type {HTMLAnchorElement} */ (x).href).filter((h) => /^https?:/.test(h)))];
-    if (links.length) item('link', t(links.length > 1 ? 'message.copyLinks' : 'message.copyLink'), () => { if (navigator.clipboard) navigator.clipboard.writeText(links.join('\n')).then(() => toast(t('message.linkCopied')), () => undefined); });
+    const copyLinks = (list) => { if (navigator.clipboard) navigator.clipboard.writeText(list.join('\n')).then(() => toast(t('message.linkCopied')), () => undefined); };
+    // a right click on a link: that one first (#119), all of them below when there are more
+    if (link) item('link', t('message.copyLink'), () => copyLinks([link]));
+    if (links.length && !(link && links.length === 1)) item('link', t(links.length > 1 ? 'message.copyLinks' : 'message.copyLink'), () => copyLinks(links));
     item('forward', t('message.forward'), () => openForward(chatId, e, from));
     // the chat unread again from here: it moves up in the list and keeps its dot until it is read
     if (!isUnread(chatId)) item('unread', t('list.markUnread'), () => toggleUnread(chatId));
@@ -1159,7 +1170,8 @@ export function setupMessageMenu() {
         const p = paneOf(ev);
         if (!b || !p || pointer === 'touch' || window.getSelection().toString()) return;
         ev.preventDefault();
-        openMessageMenu(p, b, ev.clientX, ev.clientY);
+        const a = /** @type {HTMLAnchorElement | null} */ (/** @type {HTMLElement} */ (ev.target).closest('.content a[href]'));
+        openMessageMenu(p, b, ev.clientX, ev.clientY, a && /^https?:/.test(a.href) ? a.href : '');
     });
     el.panes.addEventListener('click', (ev) => {
         const k = closest(ev, '.messages .more');
@@ -1199,4 +1211,77 @@ export function setRead(chatId, id, ts) {
     const b = p.el.messages.querySelector(`.bubble[data-id="${CSS.escape(id)}"] .read-ticks`);
     if (b) b.replaceWith(ticks(true));
     renderQueue(p);
+}
+
+/** A voice message's text, turned into text after it was shown (person chats): in place of "(not transcribed)". */
+export function setTranscript(chatId, id, text) {
+    const e = (state.history[chatId] || []).find((x) => x.id === id);
+    if (e) e.text = text;
+    const p = paneFor(chatId);
+    const shown = p && p.el.messages.querySelector(`.bubble[data-eid="${CSS.escape(id)}"] .transcript`);
+    if (shown) shown.textContent = text;
+    renderChatList();
+}
+
+/** '1' while the user keeps the base load tables open (baseParts). */
+const BASE_TABLE_KEY = 'openfolk.baseTableOpen';
+
+/**
+ * Under "New session: … loaded": what went in as a small table in tokens, each with its share of the context window in
+ * brackets (wish of the user, 2026-12-15). The engines count only the whole, so the parts are estimated from their
+ * characters; what is left of the whole is the engine's own prompt and tools with the first message, and the sum is
+ * the measured total.
+ * @param {{ parts: Record<string, number>, servers: string[] }} of
+ * @param {number} total tokens of the first request
+ * @param {number} [max] the context window
+ * @param {{ fiveHour?: number, sevenDay?: number }} [plan] share of the plan's windows per token
+ */
+function baseParts(of, total, max, plan) {
+    const n = (x) => x.toLocaleString(locale());
+    const box = node('div', 'event-base-parts');
+    // the biggest part on top, like the breakdown in Setup › Usage (wish of the user, 2026-12-15)
+    const rows = baseTokens(of.parts, total).map((r) => ({ label: t(r.part === 'engine' ? 'chat.baseEngine' : `usage.basePart.${r.part}`), tokens: r.tokens }));
+    if (rows.some((r) => r.label !== t('chat.baseEngine'))) {
+        // on a plan: the share of the 5-hour and the weekly window in columns of their own, else of the context window
+        // in brackets (wishes of the user, 2026-12-15)
+        const windows = plan ? /** @type {const} */ (['fiveHour', 'sevenDay']).filter((k) => typeof plan[k] === 'number') : [];
+        // a new session is often a few hundredths of a week: two significant digits there, not a rounded 0
+        const small = (v) => (v > 0 && v < 0.1 ? v.toLocaleString(locale(), { maximumSignificantDigits: 2 }) : pctText(v));
+        const quota = (x, k) => node('td', 'num', `${small(x * /** @type {number} */ (plan?.[k]) * 100)} %`);
+        const cells = (x) => windows.length
+            ? [node('td', 'num', n(x)), ...windows.map((k) => quota(x, k))]
+            : [node('td', 'num', n(x) + (max ? ` (${pctText((x / max) * 100)} %)` : ''))];
+        const table = node('table', 'event-base-table');
+        const head = node('tr');
+        head.append(node('th', '', t('chat.basePartsHead')), node('th', 'num', windows.length || !max ? 'Tokens' : t('chat.baseTokensShare')),
+            ...windows.map((k) => node('th', 'num', t(k === 'fiveHour' ? 'chat.baseFiveHour' : 'chat.baseWeek'))));
+        const body = node('tbody');
+        for (const r of rows) {
+            const tr = node('tr');
+            tr.append(node('td', '', r.label), ...cells(r.tokens));
+            body.append(tr);
+        }
+        const sum = node('tr');
+        sum.append(node('td', '', t('chat.baseSum')), ...cells(total));
+        const thead = node('thead');
+        thead.append(head);
+        const tfoot = node('tfoot');
+        tfoot.append(sum);
+        table.append(thead, body, tfoot);
+        // folded to its biggest part; open or closed as the user last left it, for every such table (wish of the user,
+        // 2026-12-17)
+        const details = node('details', 'event-base-details');
+        details.open = readSetting(BASE_TABLE_KEY) === '1';
+        details.append(node('summary', '', t('chat.baseTeaser', { part: rows[0].label, tokens: n(rows[0].tokens) })), table,
+            node('p', '', t(windows.length ? 'chat.baseEstimatePlan' : 'chat.baseEstimate')));
+        details.addEventListener('toggle', () => {
+            if ((readSetting(BASE_TABLE_KEY) === '1') === details.open) return;
+            writeSetting(BASE_TABLE_KEY, details.open ? '1' : '');
+            for (const d of document.querySelectorAll('.event-base-details')) if (d !== details) /** @type {HTMLDetailsElement} */ (d).open = details.open;
+        });
+        box.append(details);
+    } else box.append(node('p', '', t('chat.baseEngine')));
+    // no MCP servers here: the engine loads their tools mostly by name only, the rest on demand (decision of the user,
+    // 2026-12-15); Setup › Usage still names them
+    return box;
 }

@@ -27,11 +27,32 @@ export default async function ({ start, check }) {
     check('the page holds the settings, no button to edit', (await inPage()) && (await p.isHidden('#info-edit-top')) && (await p.inputValue('#editor-name')) === 'PDF-Reader');
     check('no field takes the focus, no title, X or Save of a dialog', await p.evaluate(() => !document.getElementById('editor').contains(document.activeElement))
         && (await p.isHidden('#editor-title')) && (await p.isHidden('#editor .editor-close')) && (await p.isHidden('#editor-form .actions')));
-    // routines first, the knowledge below them (back on the page since 2026-12-10), the settings below, the profile last (order of the user, 2026-12-05)
+    // routines first, the knowledge below them (back on the page since 2026-12-10), the settings below, the profile last (order of the user, 2026-12-05) (the start block went 2026-12-14; the connectors a block of their own since 2026-12-16)
     const heads = (await p.locator('#info-panel .info-block > h3').allTextContents()).map((x) => x.trim().split(' ')[0]);
-    check('order of the blocks: routines up, the rules in "Way of working", profile at the end of the settings', heads.join('|') === 'Overview|Routines|Knowledge|Skills,|What|Way|Rules|Working|Voice|Profile|Actions', heads);
+    // the instructions right below the skills (wish of the user, 2026-12-17), no longer inside "Way of working"
+    check('order of the blocks: routines up, the instructions below the skills, profile at the end of the settings', heads.join('|') === 'Chats|Routines|Knowledge|Skills|Instructions|Connectors|Way|Profile|Actions', heads);
+    // fewer blocks (wish of the user, 2026-12-17): the facts a line below the head, whom the bot may give jobs to in "Way
+    // of working", the voice in the profile, what is rarely changed behind "More"
+    const merged = await p.evaluate(() => {
+        const blockOf = (id) => document.getElementById(id)?.closest('.info-block')?.querySelector(':scope > h3')?.textContent;
+        const more = document.querySelector('#editor-form details.settings-more');
+        return {
+            facts: document.getElementById('info-facts').previousElementSibling?.classList.contains('info-head') && !document.getElementById('info-facts').closest('.info-block'),
+            team: blockOf('editor-can-message'), voice: blockOf('editor-voice'),
+            more: more?.querySelector('summary')?.textContent, open: more?.open, moreIn: more?.closest('.info-block')?.querySelector(':scope > h3')?.textContent,
+            folded: ['editor-website', 'editor-browser-tools', 'editor-all-skills', 'editor-user-chrome', 'editor-branches'].every((id) => more?.contains(document.getElementById(id))),
+            kept: ['editor-approval', 'editor-folder', 'editor-repo', 'editor-own-folder'].every((id) => !more?.contains(document.getElementById(id))),
+        };
+    });
+    check('the facts are a line below the head, no block', merged.facts === true, merged);
+    check('"Can give jobs to" in "Way of working", the voice in the profile', merged.team === 'Way of working' && merged.voice === 'Profile', merged);
+    check('"More" at the end of "Way of working", folded, holds what is rarely changed', merged.more === 'More' && merged.open === false && merged.moreIn === 'Way of working' && merged.folded && merged.kept && await p.isHidden('#editor-website'), merged);
+    await p.click('#editor-form details.settings-more > summary');
+    check('… a tap unfolds it', await p.isVisible('#editor-website') && await p.isVisible('#editor-browser-tools'));
     const menu = await p.locator('#info-actions button').allTextContents();
     check('the page\'s menu has no "Edit bot"', !menu.some((x) => x.includes('Edit bot')), menu);
+    // installing from a package makes a new bot: only in the dialog of a new one (2026-12-15)
+    check('no "Install from a package" in a bot\'s settings', await p.isHidden('#editor-from-package'));
     await p.fill('[data-el=text]', 'Still here');
     await p.press('[data-el=text]', 'Enter');
     await h.wait(200);

@@ -37,7 +37,9 @@ bots.saveBots([...bots.loadBots(), { ...base, id: 'far', name: 'Far', folder: aw
 {
     // a nested comment marker cannot survive the stripping of the id comment (code scanning)
     const [r] = parseRoutinesFile('## Daily <!--<!-- x -->-- id: a1 --> report\n\nDo it.\n');
-    check('a heading keeps no comment marker in its name', !!r && !/<!--|-->/.test(r.name), r?.name);
+    check('a heading keeps no comment marker in its name', !!r && !r.name.includes('<!--') && !r.name.includes('-->'), r?.name);
+    const [open] = parseRoutinesFile('## Weekly <!-- id: b2 --> plan <!-- note\n\nDo it.\n');
+    check('… and an unclosed one takes the rest of the line', open?.name === 'Weekly plan', open?.name);
 }
 
 const file = (folder: string) => path.join(folder, 'routines.md');

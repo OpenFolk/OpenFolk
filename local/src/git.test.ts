@@ -3,10 +3,20 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { commitAndPush, fastForward, gitPushCredentials, isSecret, listChanges, openRepos, openSince, overlaps, owner, parseStatus, pullRepo, pullRepos, pullText, pushAccess } from './git.ts';
+import { commitAndPush, fastForward, gitPushCredentials, isSecret, listChanges, openRepos, openSince, overlaps, owner, parseStatus, pullRepo, pullRepos, pullText, pushAccess, vaultGitEnv } from './git.ts';
 
 let failures = 0;
 const check = (name: string, ok: boolean, info?: unknown) => { console.log(`${ok ? 'ok    ' : 'FAILED'} ${name}${ok || info === undefined ? '' : ' ' + JSON.stringify(info)}`); if (!ok) failures++; };
+
+// git sign-in from the vault: appended after the backend's own entries, nothing while one of the three is missing
+{
+    const vars = { GIT_PUSH_HOST: 'https://git.example.org/x', GIT_PUSH_USER: 'bot', GIT_PUSH_TOKEN: 'secret' };
+    const env = vaultGitEnv(vars, { GIT_CONFIG_COUNT: '2' });
+    check('vault git: after own entries', env.GIT_CONFIG_COUNT === '4' && env.GIT_CONFIG_KEY_2 === 'credential.https://git.example.org.helper' && env.GIT_CONFIG_VALUE_2 === '' && env.GIT_CONFIG_VALUE_3.includes('$GIT_PUSH_TOKEN'), env);
+    check('vault git: token not in the config', !JSON.stringify(env).includes('secret'));
+    check('vault git: without own entries', vaultGitEnv(vars, {}).GIT_CONFIG_COUNT === '2');
+    check('vault git: user missing', Object.keys(vaultGitEnv({ ...vars, GIT_PUSH_USER: '' }, {})).length === 0);
+}
 
 const s = parseStatus('## main...origin/main [ahead 2, behind 1]\0 M src/a.ts\0R  new.ts\0old.ts\0?? folder/\0');
 check('head: branch, ahead, behind', s.branch === 'main' && s.ahead === 2 && s.behind === 1, s);

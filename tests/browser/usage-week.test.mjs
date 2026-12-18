@@ -33,17 +33,16 @@ export default async function ({ start, check }) {
         kind: document.getElementById('routine-kind').value,
         check: document.getElementById('routine-check').value,
         checkHint: document.getElementById('routine-check').parentElement.querySelector('small').textContent,
-        fresh: document.getElementById('routine-fresh').checked,
         model: document.getElementById('routine-model').value,
     }));
     check('the editor filled in advance', form.open && form.name === 'Token report' && form.prompt.includes('get_usage') && form.prompt.includes('at most 5'), form);
     check('Mondays at 8:00', form.cron === '0 8 * * 1' && form.kind === 'weekly', form);
     check('the built-in check, with its own hint', form.check === 'openfolk:usage-week' && form.checkHint.includes('Built-in check'), form);
-    check('an empty session and a small model', form.fresh && form.model === 'haiku', form);
+    check('a small model', form.model === 'haiku', form);
     await p.evaluate(() => document.getElementById('routine-form').requestSubmit());
     await h.wait(200);
     const saved = h.sent.findLast((f) => f.type === 'routine_save')?.routine;
-    check('saved for the bot picked', !!saved && saved.botId === 'hub' && saved.check === 'openfolk:usage-week' && saved.fresh === true && saved.model === 'haiku' && saved.cron === '0 8 * * 1', saved);
+    check('saved for the bot picked', !!saved && saved.botId === 'hub' && saved.check === 'openfolk:usage-week' && saved.model === 'haiku' && saved.cron === '0 8 * * 1', saved);
 
     // the bot has it now: shown at once when the routines come, without opening the settings again (2026-12-11)
     await h.push({ type: 'routines', routines: [{ id: 'r9', botId: 'hub', name: 'Token report', cron: '0 8 * * 1', prompt: 'x', enabled: true, check: 'openfolk:usage-week', fresh: true, updatedAt: '', nextRun: '2030-01-07T07:00:00Z' }] });

@@ -791,9 +791,12 @@ export async function startRelay(o: RelayOptions): Promise<RelayHandle> {
             recordSuccess(ip);
             const withAccounts = req.headers['x-accounts'] === '1';
             const bound = machineTokens.accountOf(auth.replace(/^Bearer\s+/i, ''), machine);
+            // the backend's own computer name, only to name it when it is turned away under another (backends before it send none)
+            const hostHeader = String(req.headers['x-host'] ?? '').toLowerCase();
+            const host = /^[a-z0-9-]{1,32}$/.test(hostHeader) ? hostHeader : undefined;
             wss.handleUpgrade(req, socket, head, (ws) => {
                 wss.emit('connection', ws, req);
-                void bridge.connectAgent(ws, ip, machine, withAccounts, bound);
+                void bridge.connectAgent(ws, ip, machine, withAccounts, bound, host);
             });
             return;
         }

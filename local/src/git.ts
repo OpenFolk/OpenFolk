@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { t, type TextKey } from './i18n.ts';
 import { REPO } from './restart.ts';
-import type { GitRepo } from '../../shared/protocol.ts';
+import { gitHostOf, type GitRepo } from '../../shared/protocol.ts';
 
 const MAX_DEPTH = 3;
 const MAX_REPOS = 150;
@@ -405,6 +405,28 @@ export function gitPushCredentials(env: NodeJS.ProcessEnv, c: { user: string; to
     });
     env.GIT_CONFIG_COUNT = String(own + entries.length);
     return true;
+}
+
+/**
+ * The git credentials of a session from its vault (GIT_PUSH_HOST, GIT_PUSH_USER, GIT_PUSH_TOKEN): the helper entries
+ * appended after those the backend's own environment already carries, so the machine's entries stay and the vault's
+ * win for the same host. Empty while one of the three is missing. Since 2026-12-17 the vault is the only place to enter
+ * them in the app; the machine setting still works where it was set before.
+ */
+export function vaultGitEnv(vars: Record<string, string>, base: NodeJS.ProcessEnv = process.env): Record<string, string> {
+    const user = (vars.GIT_PUSH_USER || '').trim();
+    const token = (vars.GIT_PUSH_TOKEN || '').trim();
+    const host = gitHostOf(vars.GIT_PUSH_HOST || '');
+    if (!user || !token || !host || !/^[a-z0-9.:-]+$/i.test(host)) return {};
+    const own = Number(base.GIT_CONFIG_COUNT) || 0;
+    const key = `credential.https://${host}.helper`;
+    return {
+        [`GIT_CONFIG_KEY_${own}`]: key,
+        [`GIT_CONFIG_VALUE_${own}`]: '',
+        [`GIT_CONFIG_KEY_${own + 1}`]: key,
+        [`GIT_CONFIG_VALUE_${own + 1}`]: '!f() { if [ "$1" = get ]; then echo "username=$GIT_PUSH_USER"; echo "password=$GIT_PUSH_TOKEN"; fi; }; f',
+        GIT_CONFIG_COUNT: String(own + 2),
+    };
 }
 
 /**

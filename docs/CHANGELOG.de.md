@@ -5,10 +5,297 @@ dieselben.
 
 ## [Unreleased]
 
+### Neu
+- Mehrere eigene Claude-Anmeldungen (Setup › KI › Claude-Anmeldungen): neben der eigenen Anmeldung des Kontos
+  weitere Pläne derselben Person über ein Token von `claude setup-token`, in einer privaten Datei des Kontos abgelegt
+  und nie zurückgeschickt. Mit „Am Limit auf meine nächste freie Anmeldung wechseln“ (standardmäßig aus) machen die Bots
+  über die nächste freie weiter, der gestoppte Auftrag läuft in derselben Sitzung noch einmal, und der Chat sagt,
+  welche Anmeldung läuft und warum, auch beim Rückwechsel nach dem Reset; eine Anmeldung, die mit bezahltem
+  Nutzungsguthaben weitermachen würde, macht zuerst einer freien Platz. Limits, Balken und das Protokoll der
+  5-Stunden-Fenster zählen je Anmeldung. Nie die Anmeldung eines anderen Kontos (local/src/claude-signins.ts; README,
+  „Mehrere Claude-Anmeldungen“).
+- Der Schlüssel-Ausweich für jedes Konto: Ein Konto, das nicht dem Eigentümer des Rechners gehört, bekommt einen
+  eigenen Anthropic-Schlüssel mit eigener Regel und Tages- und Monatsgrenze; den Schlüssel des Rechners nutzt es nie,
+  der Eigentümer behält den aus den Rechner-Einstellungen.
+- Mehrere Claude-Anmeldungen (z. B. Team-Sitze, einer je Person und Konto): Das Nutzungsguthaben einer Anmeldung
+  („extra usage“) wird aus Claudes Limit-Meldungen gelesen (`Usage.overage`). Die Statusseite zeigt, wenn die Bots
+  darüber laufen, mit der Summe dieses Monats zu API-Preisen, und warum es nicht weiterging (aufgebraucht, für den Sitz
+  nicht freigegeben); die Benachrichtigung am Limit sagt es auch, und `get_usage` berichtet es. Je Konto
+  (local/src/overage.ts).
+- Eine Monatsgrenze für Claude über Abo und Schlüssel (`claudeKeyBudgetMonthUsd`, etwa das monatliche API-Guthaben
+  eines Team-Plans) neben der Tagesgrenze; die Zeile im Setup nennt heute und diesen Monat.
+- Die höchste Füllung jedes 5-Stunden-Fensters und jedes Limit, das die Bots angehalten hat (5 Stunden oder Woche),
+  werden je Konto protokolliert; `get_usage` zeigt, wie viele Fenster 25, 50, 62,5, 75 und 100 % erreichten, etwa um
+  zu sehen, wie oft das 5-Stunden-Limit eines kleineren Plans gegriffen hätte (local/src/limit-log.ts).
+- Ein Chat mit einer Person hat ein eigenes Panel in der Spalte neben dem Chat (Tab „Person“, der Menüknopf im Kopf):
+  ein Kurzprofil wie auf der Bot-Seite (Bild, Name, Rolle), eine Übersicht (Rolle, Status, Chat seit, letzte
+  Nachricht), die Aktionen des Chats (als ungelesen markieren, markieren, Favorit, stummschalten, Bereich) und, abgesetzt
+  am Ende, Blockieren und Löschen. Für Admins folgen die Kontoeinstellungen aus Setup › Konten (Name, Bild, Admin, wen
+  das Konto erreicht, Rechner) mit „Ganzes Setup öffnen“. Bisher öffnete der Knopf nur das Menü des Chats.
+- Chats mit Personen haben Lesebestätigungen: Öffnet die andere Person den Chat, werden die Haken deiner Nachrichten
+  als gelesen markiert, wie bei WhatsApp (`person_read` über die Personen-Route, zwischen Konten desselben Rechners
+  direkt). Sprachnachrichten an eine Person werden ebenfalls mit Whisper umgewandelt, jede Seite ihre eigene Kopie
+  gleich nach dem Senden bzw. Eintreffen (Frame `transcript`); bisher blieben sie „(nicht umgewandelt)“.
+- Bot-Seite mit weniger Blöcken: Rechner, Sitzung, Nachrichten und der Verbrauch des Monats stehen als kleine Zeile unter
+  dem Kopf (kein Block „Übersicht“ mehr), wem der Bot Aufträge geben darf, steht in „Arbeitsweise“, die Stimme im „Profil“;
+  Seltenes in „Arbeitsweise“ (Website, Browser-Werkzeuge, alle Skills von Claude, eigener Chrome, Git-Branches) klappt
+  hinter „Mehr“ ein, die Suche der Seite öffnet es.
+- Bot-Seite und Personen-Panel: Der Block „Aktionen“ steht ganz unten und enthält das Löschen (und das Blockieren einer
+  Person) in seiner Karte, unter den übrigen Einträgen durch eine Linie abgesetzt; vorher stand es für sich unter dem Block.
+- Bot-Seite, Block „Chats“: Kein Knopf „Neuer Chat“ mehr darunter; einen neuen Chat startet das „+“ neben den Tabs des Chats.
+- Bot-Seite, Block „Chats“: Jeder Abschnitt (offen, geschlossen, auf dem Rechner) zeigt drei Chats und „N weitere
+  anzeigen“, wie die anderen Listen der Seite; der offene Chat und eine Karte mit aufgeklappter Vorschau klappen nie
+  ein, eine Suche zeigt alle Treffer.
+- Bot-Seite: Der Block „Arbeitsanweisungen“ (die eigenen Anweisungen des Bots und die RULES.md-Dateien) steht direkt
+  unter „Skills & Commands“, als eigener Block mit eigenem Tab in der Leiste; vorher lag er weiter unten in „Arbeitsweise“.
+- Tab-Leisten, die seitlich scrollen (die des Chat-Menüs, die Tabs zu den Blöcken eines Panels, Setup, Status), folgen
+  der Maus: Das Mausrad schiebt sie seitwärts, mit gedrückter Maustaste lassen sie sich ziehen; das Loslassen nach dem
+  Ziehen öffnet keinen Tab. Die Block-Tabs eines Panels springen nicht mehr bei jedem Neuzeichnen zum markierten zurück.
+- Bot-Seite, Block „Skills & Commands“: Jede Karte, die sich löschen lässt, hat einen eigenen Papierkorb (mit Maus beim
+  Darüberfahren), ein Skill oder Command geht also, ohne erst seine Seite zu öffnen; vorher kommt die Rückfrage wie beim
+  Löschen auf der Seite.
+- Scheitert eine Nachricht, weil die Claude-Anmeldung auf dem Rechner abgelaufen ist, steht direkt unter dem Fehler
+  „Neu anmelden“: Die Anmeldung von Anthropic öffnet sich dort wie in den ersten Schritten (das Ergebnis kommt als
+  Hinweis), auf einem Server im Container zeigt der Chat die Schritte für dessen Terminal (`HistoryEntry.signIn`). Bis
+  zu einer Anmeldung oder einer Nachricht, die wieder klappt, meldet der Rechner Claude als abgemeldet
+  (`setup_status.claudeExpired`): Die Einstellungen zeigen in der Zeile von Claude „Anmeldung abgelaufen“, mit „Neu
+  anmelden“ dort und im Dialog der Engine. Bisher stand dort „bereit“, weil die gespeicherte Anmeldung gültig aussah.
+- README: drei neue Abschnitte. „Kostenkontrolle“ sammelt, was den Verbrauch der Bots begrenzt und zeigt (Abo-Fenster,
+  Tagesdeckel für den API-Schlüssel, Budgets der Missionen, Nutzung je Bot, Modellvorschläge). „Für Agenturen: ein
+  abgeschlossener Bereich je Kunde“ nennt die drei Wege, Kunden auseinanderzuhalten (ein Konto, ein Relay, der eigene
+  Computer des Kunden). „Kurz gefragt“ unter Lizenz beantwortet die üblichen Fragen zur AGPL.
+- Gruppen wie in WhatsApp: Aus „Teamchat“ wird überall wieder „Gruppe“ („Neue Gruppe“, „Gruppenname“, „Teilnehmer“).
+  Die Teilnehmer stehen nach den Bereichen der Chatliste, mit Avatar, Name und Fachgebiet. Das Häkchen eines Bereichs
+  wählt alle seine Bots und zeigt einen Strich, solange nur ein Teil gewählt ist, wie der Agentenfilter der Tasks. Die
+  Reihenfolge des Ankreuzens bleibt, der erste ist mit „antwortet ohne @“ markiert. „Mit KI erstellen“ macht ein
+  Gruppenbild mit dem Bildmodell: ein Symbolbild aus Gruppenname und Fachgebieten der Teilnehmer, ohne Personen
+  (`SuggestionRequest.group`, optional; ältere Backends machen ein Porträt).
+- Claude mit Abo auf einem Server, auch vom Handy oder iPad aus: Die ersten Schritte und Setup › KI-Anbieter zeigen drei
+  Schritte für ein Terminal des Containers (Terminal in Coolify, `docker compose exec`) statt des Knopfs, der den
+  Browser des Servers öffnete, den die Prüfung von claude.ai abweist. Der neue Befehl `openfolk-login` im Image
+  (`local/src/claude-login-cli.ts`) startet `claude auth login` als Benutzer `node` und sagt in der Sprache der App, was
+  zu tun ist; man meldet sich bei Anthropic an und kopiert den Code zurück in die CLI, OpenFolk sieht ihn nie
+  (`setup_status.claudeLogin`).
+- Ein Bot ohne eigenes Bild ist jetzt eine Person statt des Agenten aus dem Logo: Frau oder Mann nach dem Vornamen,
+  einer von fünf Hauttönen und braune oder blonde Haare, fest je Bot; Hut und Kleidung seiner Rolle in der Bot-Farbe,
+  in einem Kreis in zartem Ton dieser Farbe, immer mit Brille. „Avatar wählen“ hat die Hauttöne unter den Farben und
+  jedes Outfit als Frau und als Mann (32); ein gewählter wird als PNG gespeichert.
+- Setup › KI-Anbieter › Claude Code zeigt das Konto, mit dem das Abo angemeldet ist (`setup_status.claudeEmail`), und
+  „Mit anderem Konto anmelden“, die Anmeldung von Anthropic auf diesem Rechner (`claude_sign_in`); ohne Browser oder
+  Terminal dort den Befehl `claude auth login`.
+- „Nur im eigenen Ordner“ in den Einstellungen eines Bots (`Bot.ownFolderOnly`, `local/src/folder-only.ts`): Lesen,
+  Suchen, Schreiben und Pfade in Shell-Befehlen außerhalb seines Ordners werden auf jeder Freigabestufe abgelehnt, etwa
+  für einen Bot in einem Obsidian-Vault. Der Projektordner des Bots bei Claude Code (sein Gedächtnis) bleibt
+  erreichbar. `set_bot_settings` schaltet es sofort ein und nur mit Karte aus. Kein harter Schutz: Ein eigenes Programm
+  des Bots und Lesebefehle von Codex, die niemanden fragen, kommen daran vorbei.
+- Verschieben zwischen den beiden Tresoren im Reiter „Tresor“ neben einem Chat: Eine Variable der Ordner-.env wird
+  ein Eintrag im globalen Tresor für die Bots dieses Ordners, ein globaler Eintrag wandert mit allen Feldern in die .env
+  (`vault_move`); vorher eine Rückfrage, der Wert geht auf dem Rechner von der Datei in den Tresor, nie durch die App.
+  Abgelehnt bei reservierten Namen, einem Namen, den die .env schon hat, und Einträgen aus einem Passwortmanager.
+- Passwortmanager hinter dem Tresor (Setup › Tresor › Passwortmanager): Ein Feld eines Tresoreintrags kann statt seines
+  Werts einen Verweis halten, `op://Tresor/Eintrag/Feld` (1Password), `bws://<ID des Secrets>` (Bitwarden Secrets
+  Manager) oder `keepass://Gruppe/Eintrag/Attribut` (KeePassXC). Der Wert liegt dann nur im Passwortmanager; jeder
+  Rechner holt ihn mit dessen Befehlszeile und seinem eigenen Zugang, wenn ein Bot startet oder sich mit `vault_login`
+  anmeldet, hält ihn nur im Arbeitsspeicher und schwärzt ihn in den Chats wie einen eingetippten Wert. Der Block zeigt
+  je Rechner, ob die Befehlszeile installiert ist und der Zugang funktioniert; die Seite eines Passwortmanagers nennt
+  die Schritte, nimmt den Zugang nur zum Schreiben an (ein Token in der Umgebung des Backends zählt auch) und lässt die
+  Leitung aller Bots die Einrichtung im Chat übernehmen. Die Liste des Tresors sagt, welche Einträge aus einem
+  Passwortmanager kommen. Live geprüft mit 1Password; Bitwarden und KeePassXC gegen einen Ersatz ihrer Befehlszeilen.
+- Rechner lassen sich benennen: Der Name steht als erster Punkt in „Einstellungen dieses Rechners“, und die App zeigt ihn
+  überall, wo sie den Rechnernamen in Großbuchstaben zeigte, auf allen Geräten des Kontos (gemeinsame Einstellung
+  `machineLabels`). Er ist nur ein Anzeigename: Am Relay, bei Bots, Chats und beim Wecken behält der Rechner seinen
+  Namen. Ein leeres Feld kehrt zum Rechnernamen zurück.
+
+### Geändert
+- Ein Computer, der sich unter dem Namen eines schon verbundenen Rechners anmeldet (eine mit `MACHINE_NAME` kopierte
+  `.env`), sieht nicht mehr nur schlafend aus: Das Backend schickt seinen eigenen Computernamen mit (`X-Host`), das Relay
+  nennt ihn der App (`agents.clashes`), und Setup › Rechner sowie die Statusseite sagen, welcher Computer es ist und welche
+  Zeile weg muss; die Push-Warnung sagt es auch, jetzt auch hinter demselben Router. Sein eigenes Log sagt dasselbe.
+- Fehlt das Claude Code von OpenFolk auf einem Rechner (npm hat das optionale Paket weggelassen), heißt es „Auf … fehlt
+  Claude Code“ mit dem Befehl (`npm install --include=optional`, in der Desktop-App: neu installieren) statt „Neu
+  anmelden“, dessen Knopf nicht helfen konnte; das Backend merkt die Installation von selbst.
+- Der aus dem Computernamen genommene Name eines Rechners steht im Datenordner (`machine-name.json`), nicht mehr in der
+  `.env`, und reist mit einer kopierten `.env` nicht mehr mit; ein Name, den das Backend in die `.env` geschrieben hatte,
+  zieht beim nächsten Start dorthin um.
+- Links in Nachrichten zeigen beim Darüberfahren ihre volle Adresse, der Browser-Link nennt, wessen Browser er öffnet
+  (#114). Ein Rechtsklick auf einen Link bietet „Link kopieren“ für genau diesen, darunter „Links kopieren“ für alle
+  (#119).
+- Die Zeit einer Nachricht sagt „heute 09:05“ für heute und sonst das Datum, mit Jahr, wenn es ein anderes ist; ihr
+  Tooltip nennt Wochentag und volles Datum (#116).
+- Ein hoher Dialog über den Einstellungen behält beim Scrollen Titel und X oben, am PC (#110).
+- „Ohne Bereich“ in der Chatliste hat ein Menü: Es kann seine Bots wie jeder Bereich an ihrem Platz halten,
+  gespeichert in den Einstellungen des Kontos (`SharedSettings.restStay`) (#113).
+- Die Agenten-Ansicht lässt einen Bereich weg, dessen Bots alle in einer laufenden Mission sind, statt eines leeren
+  Kastens (#107).
+- „Neu anmelden“ / „Claude anmelden“ auf einem Rechner ohne eigenen Desktop (Backend in Sitzung 0): Das Terminal, das
+  sich öffnet, startet gleich die Anmeldung beim Abo (`claude auth login --claudeai`), und der Browser öffnet sich; kein
+  `/login` mehr in Claude Code.
+- Frage eines Bots: Enter im Feld einer eigenen Antwort geht zur nächsten Frage weiter und schickt nach der letzten
+  die Antworten ab, wie „Antworten“.
+- Desktop-App: OpenCode steckt nicht mehr im Installer (etwa 80 MB weniger Download, 200 MB weniger auf der Platte).
+  Es wird geladen, wenn es gebraucht wird, wie Codex und Copilot: im Einrichtungsfenster durch „Kostenlose Modelle,
+  weiter“ mit Fortschritt, sonst vom Backend, sobald OpenCode eingeschaltet oder ein Langdock-Schlüssel hinterlegt
+  ist; das Setup zeigt bis dahin „wird auf den Rechner geladen …“.
+- Setup hat sieben Reiter statt fünfzehn: KI (Agenten, Schlüssel, Verbrauch), Stimme, Bots (für alle Bots, Git,
+  Missionen, Registrierungsprofil, Hosting), Zugänge (Tresor, Geräte, Konten), Rechner, App (Darstellung,
+  Tastenkürzel, Benachrichtigungen, Datenschutz) und Über. Jede Gruppe hat eine eigene Überschrift; Suche und Palette
+  finden Gruppen und Blöcke. Alles zur Stimme steht jetzt an einer Stelle (Vorlesen, Diktat, Sprachdialog, Sprache,
+  Fachbegriffe, ein Knopf zur Spracherkennung je Rechner), die Push-Vorschau bei den Benachrichtigungen, Auto-Pull und
+  Webhook in einem Block „Git“. Selten Geändertes ist unter „Mehr“ eingeklappt: Job-Warteschlange und Pausen-Hinweis,
+  in den Einstellungen eines Rechners die Connectoren von claude.ai und die Übergabe an IDE oder Terminal; die Zeiten
+  fürs Herunterfahren unter „Zeiten“.
+- Die Git-Anmeldung für Pushes kommt aus dem Tresor: `GIT_PUSH_HOST`, `GIT_PUSH_USER` und `GIT_PUSH_TOKEN` (ein
+  Eintrag oder drei) richten für die Bots, die sie bekommen, die Anmeldung von git ein, bei jeder Engine, und auch das
+  Klonen eines neuen Bot-Repos nutzt sie; „Offene Änderungen“ warnt nicht mehr für einen Host, den der Tresor des Bots
+  abdeckt. Die Felder „Pushen mit git“ sind aus den Einstellungen des Rechners raus; eine dort früher gespeicherte
+  Anmeldung gilt weiter, wird dort genannt und lässt sich entfernen.
+- Chatliste: Die Zeile eines weiteren Chats hat beim Mouseover keine Knöpfe mehr (schließen, gelesen/ungelesen); ihr
+  Menü per Rechtsklick oder langem Drücken hat sie, jetzt auch mit „Als gelesen/ungelesen markieren“. Wischen nach
+  rechts setzt auf Touch-Geräten die Markierung oder nimmt sie weg statt gelesen/ungelesen; nach links schließt
+  weiterhin einen weiteren Chat.
+- Die Fehlermeldung einer abgelaufenen Claude-Anmeldung sagt es in einfachen Worten, ohne Befehle: „Neu anmelden“
+  direkt darunter erledigt den Rest.
+- Bot-Seite, Block „Routinen“: eine Sortierung (nächster Lauf, zuletzt gelaufen, Name; auf dem Gerät gemerkt) und eine
+  Lupe mit Suche über Name, Anweisung und Zeitplan im Blockkopf, wie beim Wissen, ab zwei Routinen. Eine, die auf
+  Freigabe wartet, bleibt oben.
+- Die Chats eines Bots stehen wieder auf seiner Seite, als Block „Chats“ im Stil des Wissens: Sortierung (zuletzt
+  aktiv, Name, zuletzt angelegt) und Lupe mit Suche im Blockkopf, jeder Chat eine Karte mit Chips für seinen Zustand
+  (läuft, wartet, ungelesen, markiert, geschlossen), darunter „Neuer Chat“. Der Reiter „Chats“ der Seitenleiste
+  entfällt; „Alle“ in der Schnellauswahl öffnet den Block.
+- Chatliste: neben „Ungelesen“ ein Filter „Markiert“, beide als zweiteiliger Schalter wie „Bereiche | Chats“; höchstens
+  einer ist an, ein zweiter Tipp zeigt wieder alle Chats.
+- Der Tooltip des Kontext-Rings sagt, wie lange Claudes Prompt-Cache des Chats noch hält: die verbleibenden Minuten und
+  bis wann, oder seit wann er abgelaufen ist (im Abo eine Stunde, mit API-Schlüssel fünf Minuten), beim Zeigen neu
+  berechnet.
+- Offene Änderungen folgen sofort: Ein Befehl oder Schreibzugriff eines Bots lässt seinen Rechner die Repos binnen
+  Sekunden neu ansehen (höchstens alle paar Sekunden, solange er arbeitet), nicht erst nach seiner Antwort oder alle zwei
+  Minuten; eine offene Liste der Änderungen eines Bots lädt neu, wenn sie sich geändert haben.
+- Claude behält den Systemprompt, den es zu Beginn eines Chats festgehalten hat (`snapshot`), bis zur Komprimierung oder
+  einer neuen Session. Eine Änderung an Arbeitsanweisungen, Regeln, Einstellungen oder Wissen zwischen zwei Starts des
+  Prozesses lässt nicht mehr den ganzen Verlauf neu in den Cache schreiben (gemessen: 410 statt 28.974 Tokens beim
+  Fortsetzen eines Chats von 29.000). Was sich geändert hat, erfährt der Bot einmal vor seiner nächsten Nachricht: die
+  neuen Absätze, neue Einträge im Wissens-Index, einen neuen Titel, den Sparmodus (`local/src/prompt-record.ts`). Die
+  Zeilen zum Chat stehen zuletzt im Prompt, so teilen sich die Chats eines Bots einen längeren Anfang.
+- Nutzung: Cache-Schreiben zählt doppelt statt ein Viertel mehr als Eingabe: Claude Code schreibt den Cache eines Abos
+  für eine Stunde, und das kostet das Doppelte. Neue Sessions wiegen in den Anteilen und der Rangfolge dadurch mehr.
+- „Leeren“ im Kontext-Menü und seine Erklärung sagen, was das kostet: Die neue Session lädt die Grundlast des Bots
+  wieder; das lohnt bei einem großen Chat, nicht bei einem kleinen. Für einen neuen Chat-Tab gilt dasselbe.
+- Kleinere Grundlast für Claude-Bots: Eine Session listet nur noch die eigenen Skills des Bots (sein Ordner, die Ordner
+  darüber, der Nutzerordner, Plugins), nicht mehr die, die Claude Code mitbringt (code-review, loop, dataviz und
+  andere), und nicht die aus dem claude.ai-Konto. Deren Liste ging in jede Anfrage mit, mehrere tausend Tokens je neuer
+  Session (gemessen: 41.900 auf 35.100 in einem Ordner mit fünf Befehlen und zwei Plugins). „Alle Skills von Claude
+  laden“ auf der Bot-Seite oder `all_skills` bei `set_bot_settings` holt sie für einen Bot zurück, der sie braucht.
+  Außerdem bekommen Bots vier Werkzeuge von Claude Code nicht mehr, für die OpenFolk eigene Wege hat (Workflow,
+  ReportFindings, ScheduleWakeup, ListAgents): rund 5.300 Tokens weniger je neuer Session; ein Bot kann keinen Workflow
+  mehr starten und `/loop` nicht mehr selbst takten.
+- Neues Logo: drei schlichte Personen in drei Farben statt des Agenten mit Hut auf Orange. Ohne Kachel, transparent,
+  ist es das Logo in der App, Favicon, Tray-Symbol und Symbol der Desktop-App; auf weißer Kachel das PWA-Icon, Icon und Startbild der Apps für iOS und Android und die
+  Store-Grafiken. Die Personen der Bots behalten Hut und Brille.
+- Am Rechner ohne Touchscreen setzt ein per Klick geöffnetes Panel der Seitenleiste (Symbole im Chatkopf, seine Reiter)
+  den Cursor in seine Suche, Tippen sucht sofort; am Handy und Tablet nicht.
+- Auf der Bot-Seite scrollen Bild und Name mit; oben bleiben nur Reiter und Suche stehen (samt der Zeile
+  „Gespeichert“). Der Block „Regeln“ heißt „Arbeitsanweisungen“ und zeigt als Karten zuerst die eigenen Anweisungen des
+  Bots (das frühere Feld „Ton und Arbeitsweise“ im Profil; ein Tipp öffnet ein Feld, das sich selbst speichert und sagt,
+  wofür es da ist: nur dieser Bot, immer ganz im Prompt), dann die RULES.md seines Ordners und darüber.
+- Namensvorschläge für einen neuen Bot richten sich nach seinem Aufgabenfeld, wenn eines gesetzt ist, und bilden immer
+  eine Alliteration (Vorname und Aufgabenfeld mit demselben Anfangsbuchstaben); sie fragen das kleinste, schnellste
+  Modell (Claude: Haiku).
+- Eine Rückfrage eines Bots (AskUserQuestion), die niemand in 30 Minuten beantwortet, geht nicht mehr zu: Der Bot
+  hört auf zu warten und beendet seinen Lauf, die Karte bleibt aber offen und markiert, auch nach dem Neuladen oder
+  einem Neustart des Backends (30 Tage lang). Eine Antwort geht dann als neue Nachricht mit Frage und Antwort an den
+  Bot, und er macht dort weiter.
+- Eine Datei aus dem Ordner eines Bots öffnet sich als Tab in der Tab-Leiste des Bots, nach seinen Chats: Sie steht im
+  Chatbereich unter Kopf und Tabs statt der Nachrichten, ein Chat-Tab führt zurück, ihr × schließt sie; mehrere
+  Dateien bleiben offen, je Bot auf diesem Gerät. Vorher legte sich eine Datei als eigene Seite über die Chats.
+- Die Bot-Seite zeigt Routinen, Skills und Commands, Regeln und Wissen einheitlich als Karten: Name, darunter eine
+  Zeile mit höchstens zwei Reihen; ein Tipp öffnet die Seite der Karte (am PC ein Pop-up, am Handy eine Seite mit
+  Zurück) mit Details, Aktionen und „Löschen“, dessen Tooltip sagt, was Löschen bedeutet (ein Skill aus einem Ordner
+  darüber fehlt dann allen Bots, die ihn von dort haben). Routinen klappen nicht mehr in der Liste auf, Skills haben
+  keine Knöpfe mehr in ihrer Zeile.
+- Ein Bot, der auf dich wartet, hat einen eigenen Rahmen: dicker, mit stehendem Hof, auf den Kacheln und Zeilen der
+  Chatliste und in der Team-Übersicht, dort mit der Zahl offener Fragen. Vorher sah er fast aus wie der Ring eines
+  arbeitenden Bots.
+- Die Zeile „Neue Session: … Tokens Kontext geladen“ nennt den Anteil am Kontextfenster und listet darunter, was
+  hineinging: die Teile des Prompts in Zeichen, die MCP-Server, dazu Grundprompt und Werkzeuge der Engine.
+- Tasks: Eine Karte in „Prüfen“ sieht aus wie die Karten der anderen Spalten (kein blasses Bild von dir als
+  vermutete Zuständigkeit, ihr Hinweis mit einem Punkt wie bei „In Arbeit“), und ihr Detail lässt dort ebenso Titel,
+  Text, Priorität, Fälligkeit und Zuständigkeit ändern, auch wenn eine Frage des Bots daran hängt; Frage und Antwort
+  stehen unter dem Text.
+- Der Reiter „Tresor“ neben einem Chat zeigt zwei Teile: „Ordner-Tresor (.env)“ mit den Variablen des Bot-Ordners und
+  „Globaler Tresor“ mit den Einträgen des Konto-Tresors, die dieser Bot nutzen darf (alle Bots, dieser Bot, eine
+  Mission, in der er mitarbeitet), jeweils mit „Bearbeiten“; die Suche durchsucht beide. Jede Variable der .env ist eine
+  Karte wie ein Eintrag des globalen Tresors (Name, Wert, ein geheimer als Punkte, „Bearbeiten“, Papierkorb);
+  „Bearbeiten“ klappt sie auf: Wert, „Speichern“ und „Geheim“ in einer Zeile.
+
+### Entfernt
+- Setup: der versteckte Schalter für den offiziellen Katalog (versteckt, seit der Weg zu seiner Seite weg ist); die
+  Einstellung selbst bleibt an.
+- Der Schalter „Jeden Lauf in eigener leerer Sitzung“ im Routinen-Editor: Jede Routine läuft jetzt in einer eigenen
+  leeren Sitzung, auch die von vorher, und ihre Antwort erscheint weiter im Hauptchat des Bots. `set_routine` hat kein
+  Feld `fresh` mehr, routines.md keine Zeile „Sitzung:“ (eine alte wird übergangen); `routine_save` nimmt das Feld von
+  älteren Apps weiter an und übergeht es.
+- Der Block „Was der Bot zum Start bekommt“ auf der Bot-Seite; die Grundlast zeigen die Zeile einer neuen Session und
+  Setup › Nutzung.
+- `E2E_KEY=off`: Die Ende-zu-Ende-Verschlüsselung ist immer an. Ein Backend mit dieser Zeile ignoriert sie, nimmt
+  seinen eigenen Schlüssel (oder erzeugt einen) und sagt das in seinem Log; Geräte und weitere Rechner koppeln einmal
+  neu. Der Tresor reist dadurch immer verschlüsselt zwischen den Rechnern mit.
+
+### Behoben
+- Ein Konto bearbeiten, das auf dem Rechner seines Besitzers eingerichtet ist: Wem es schreiben kann und die Übergabe
+  werden gespeichert, auch wenn die Karte eines Bots unvollständig ist (die Bots bleiben dann, wie sie gespeichert
+  sind, der Dialog sagt das), „niemand“ als Übergabe und abgewählte Kontakte bleiben beim Neuzeichnen etwa nach „Bot
+  entfernen“ erhalten, und eine neue Einrichtung beginnt ohne Bots, bis einer hinzukommt; auch der letzte Bot lässt
+  sich entfernen (#109).
+- Container: Nach einem Neustart bleibt der Browser der Bots nicht mehr tot. Der Entrypoint räumt Sperre und Socket
+  des Xvfb von vorher weg (`/tmp` übersteht einen Neustart), wartet auf den neuen und setzt `DISPLAY` erst, wenn er
+  läuft, seine Fehler gehen ins Log; `tini` ist PID 1 und räumt beendete Kindprozesse ab. Ein Browser, der sich beendet,
+  bevor er antwortet, scheitert sofort statt nach 20 Sekunden, unter Linux startet er dann ohne Fenster, das Log nennt
+  den Grund (`browser: <bot>: could not start: …`), und das Werkzeug des Bots bekommt ihn mit einem 502 statt eines
+  leeren 404 (#118).
+- Browser-Werkzeuge für einen Bot gewählt, auf dem Rechner aber keine Browser-Automatisierung eingerichtet: Die
+  Einstellungen des Bots sagen es und nennen den Rechner, das Log einmal je Bot; der Bot bekommt weiter nur die
+  Werkzeuge, die es gibt (#115).
+- Desktop-App, Einrichtungsfenster: Eine Anmeldung bei Claude, die der Browser nicht zurückmeldete, blieb unbemerkt
+  (ein VPN oder eine Erweiterung schluckt die Rückleitung auf diesen Rechner, die Seite zeigt stattdessen einen
+  Code). Das Fenster sieht jetzt selbst nach, ob Claude Code angemeldet ist (`claude auth status`): beim Öffnen,
+  sodass ein Rechner mit schon angemeldetem Claude Code sofort als verbunden gilt, und alle paar Sekunden, während
+  die Anmeldung läuft, sodass eine Anmeldung im Terminal den Schritt abschließt. Nach einer Minute ohne Antwort
+  sagt das Fenster, was zu tun ist.
+- Desktop-App: Die Anmeldung bei Codex oder Copilot scheiterte mit „The Codex CLI is not installed: run npm install …“,
+  weil der Installer beide weglässt (etwa 600 MB), die Einrichtung sie aber anbot. Die Anmeldung lädt das gewählte
+  Programm jetzt zuerst (Codex 170 MB, Copilot 100 MB): die im Lockfile festgelegte Version aus der npm-Registry,
+  gegen die Prüfsumme des Lockfiles geprüft, in den Ordner des Benutzers; Einrichtungsfenster und erste Schritte
+  zeigen den Fortschritt. War Codex auf dem Rechner schon angemeldet, ist danach kein Code nötig. Nach einem Update
+  von OpenFolk holt das Backend die neuere festgelegte Version im Hintergrund. Dasselbe gilt für einen Checkout,
+  der mit `npm install --omit=optional` installiert wurde.
+- Ein Chat mit einer Person zeigt keine Arbeitszeile eines Bots mehr („Entwirrt … (0 s)“): In einem Bereich geöffnet,
+  in dem gerade ein Bot arbeitete, blieb die Zeile stehen und lief weiter, weil der Kopf des Personen-Chats sie nicht
+  neu zeichnete.
+- Das Mausrad scrollt ein Panel des Chat-Menüs überall, wo die Maus steht: Über einem mit „…“ gekürzten Titel (dem
+  Namen einer Karte) tat es nichts, weil jedes Element des Panels die Kette des Mausrads anhielt.
+- Nachrichten, die in die laufende Antwort eines Claude-Bots eingehängt waren, gingen verloren, wenn diese Antwort mit
+  einem Fehler endete (etwa einer abgelaufenen Anmeldung): Sie kommen jetzt in ihrer Reihenfolge vorn in die
+  Warteschlange und werden danach beantwortet.
+- `npm test` aus einer Bot-Sitzung oder einem Terminal der Desktop-App konnte die echte `.env` der Installation
+  überschreiben (`RELAY_URL` auf einen Testport, Backend nach dem nächsten Neustart offline): Der Test-Runner gibt
+  `OPENFOLK_ENV_FILE`, `DATA_DIR`, `RELAY_URL`, `RELAY_PORT`, `AGENT_TOKEN` und `E2E_KEY` nicht mehr weiter, und die
+  Tests für Claim und eingebettetes Relay lassen ihre Werkzeuge in eigene Dateien schreiben (#106).
+- Konten am Handy: Die Knöpfe einer Kontokarte brechen um, statt über den Rand zu laufen (#111).
+- Beim Öffnen des Setups erscheint „Autologin konnte nicht umgeschaltet werden“ nicht mehr für Rechner ohne Autologin:
+  Gefragt werden nur Rechner, die Autologin melden, ein später meldender dann, und eine Meldung gibt es nur, wenn ein
+  vom Nutzer gestartetes Umschalten scheitert (#112).
+- Bots schlafen nicht mehr „auf“ einem Rechner, der an ist: Mit dem eingebetteten Relay (auch „auf diesem Computer“ der
+  Desktop-App) nahm das Backend bei jedem Start den Hostnamen, und ein Mac ändert ihn mit dem Netzwerk. Der Name steht
+  jetzt ab dem ersten Start fest in der `.env` (`MACHINE_NAME`), und Bots dieses Rechners unter einem früheren Namen
+  ziehen zu ihm um, solange kein anderer Rechner das Relay teilt (nicht mit `RELAY_LISTEN`).
+- Eine von außen getauschte Claude-Anmeldung (Terminal, ein Skript, das die Anmeldedateien austauscht) ließ die
+  laufenden Sitzungen beim alten Konto, und deren Token-Erneuerung konnte die alte Anmeldung zurückschreiben. Das
+  Backend prüft das Konto jetzt alle 2 Minuten und startet die Sitzungen bei einem Wechsel neu.
+
 ## [1.4.0] - 2026-12-14
 
 ### Neu
-- Zweige per Knopf (`Bot.branches`, Schalter „Mit Zweigen arbeiten“ in den Bot-Einstellungen und `set_bot_settings`
+- Zweige per Knopf (`Bot.branches`, Schalter „GIT Branches aktivieren“ in den Bot-Einstellungen und `set_bot_settings`
   `branches`): „Offene Änderungen“ bietet einen eigenen Zweig (`<person>/<thema>` vom frischen Hauptzweig, offene
   Änderungen kommen mit, ohne den Hauptzweig zu verfolgen), den Stand vom Hauptzweig, das Zusammenführen (Hauptzweig
   vorher aktualisiert, `--no-ff`, gepusht, Zweig hier und auf dem Server gelöscht), zurück zum Hauptzweig und

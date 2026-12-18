@@ -102,7 +102,13 @@ function teamModel() {
     const inMission = new Set(missions.flatMap((m) => [m.lead, ...m.members]).filter(Boolean));
     const lead = inMission.has(state.settings?.lead) ? '' : known(state.settings?.lead);
     const rest = state.bots.filter((b) => b.id !== lead && !inMission.has(b.id));
-    const sections = sortedCategories().map((c) => {
+    // a section whose bots are all drawn in a mission leaves no empty box behind (#107); one empty anyway stays, the
+    // map is where bots are added to it
+    const away = (c) => {
+        const own = state.bots.filter((b) => b.category === c.id);
+        return own.length > 0 && own.every((b) => inMission.has(b.id));
+    };
+    const sections = sortedCategories().filter((c) => !away(c)).map((c) => {
         const members = rest.filter((b) => b.category === c.id).map((b) => b.id);
         return { id: c.id, name: c.name, lead: members.includes(c.lead) ? c.lead : '', members: members.filter((id) => id !== c.lead) };
     });
@@ -135,6 +141,14 @@ function markStatus(n) {
     for (const c of ['thinking', 'waiting', 'error']) n.classList.toggle(c, s === c);
     const ring = n.querySelector('.team-ring');
     if (ring) ring.title = s ? t(`team.state.${s}`) : '';
+    // waiting: the number of open questions on the ring, as on the tiles of the list (wish of the user, 2026-12-14)
+    const b = bot(n.dataset.bot || '');
+    const open = s === 'waiting' && b ? [b.id, ...conversationsOf(b)].reduce((k, c) => k + openApprovals(c).length, 0) : 0;
+    let badge = ring?.querySelector(':scope > .badge');
+    if (open && ring) {
+        if (!badge) ring.append(badge = node('span', 'badge'));
+        if (badge.textContent !== String(open)) badge.textContent = String(open);
+    } else badge?.remove();
 }
 
 function draw(model) {
