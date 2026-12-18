@@ -5,6 +5,8 @@ dieselben.
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-18
+
 ### Neu
 - Mehrere eigene Claude-Anmeldungen (Setup › KI › Claude-Anmeldungen): neben der eigenen Anmeldung des Kontos
   weitere Pläne derselben Person über ein Token von `claude setup-token`, in einer privaten Datei des Kontos abgelegt
@@ -60,6 +62,12 @@ dieselben.
   zu einer Anmeldung oder einer Nachricht, die wieder klappt, meldet der Rechner Claude als abgemeldet
   (`setup_status.claudeExpired`): Die Einstellungen zeigen in der Zeile von Claude „Anmeldung abgelaufen“, mit „Neu
   anmelden“ dort und im Dialog der Engine. Bisher stand dort „bereit“, weil die gespeicherte Anmeldung gültig aussah.
+- Ein groß gezeigtes Bild oder Video hat oben eine Knopfleiste wie der Kopf der Dateiseite: seinen Namen, Kopieren (ein
+  Bild als PNG), Teilen (wo das Gerät ein Teilen-Menü hat), Herunterladen und Schließen. Die Ansicht eines
+  Markdown-Anhangs hat Kopieren, Teilen und Herunterladen als dieselben runden Knöpfe statt des Knopfs „Speichern“.
+- Dateiseite: Der Name der Datei steht groß im Kopf, ihr Ordner klein darunter. Neue Knöpfe neben „Herunterladen“:
+  den Inhalt kopieren, die Datei teilen (wo das Gerät ein Teilen-Menü hat) und sie im Explorer oder Finder ihres
+  Rechners zeigen (Linux: ihren Ordner im Dateimanager). Das Menü des Tabs einer Datei bietet dasselbe.
 - README: drei neue Abschnitte. „Kostenkontrolle“ sammelt, was den Verbrauch der Bots begrenzt und zeigt (Abo-Fenster,
   Tagesdeckel für den API-Schlüssel, Budgets der Missionen, Nutzung je Bot, Modellvorschläge). „Für Agenturen: ein
   abgeschlossener Bereich je Kunde“ nennt die drei Wege, Kunden auseinanderzuhalten (ein Konto, ein Relay, der eigene
@@ -170,6 +178,20 @@ dieselben.
 - Offene Änderungen folgen sofort: Ein Befehl oder Schreibzugriff eines Bots lässt seinen Rechner die Repos binnen
   Sekunden neu ansehen (höchstens alle paar Sekunden, solange er arbeitet), nicht erst nach seiner Antwort oder alle zwei
   Minuten; eine offene Liste der Änderungen eines Bots lädt neu, wenn sie sich geändert haben.
+- Geteilte Ansicht: Sie zeigt nur die Chats eines Bots, und jeder Tab steht entweder in der linken oder in der rechten
+  Leiste, nie in beiden. Eine neue Teilung beginnt mit allen Tabs links und dem abgetrennten rechts; ein in die andere
+  Leiste gezogener Tab (auch der Hauptchat) wandert dorthin und öffnet sich. Wird der letzte Tab einer Seite
+  hinübergezogen, endet die Teilung; ein Chat eines anderen Bots, eine Gruppe oder eine Person aus der Liste beendet sie
+  ebenfalls.
+- Bot-Seite: Die Konnektoren (MCP-Server) haben einen eigenen Block „Konnektoren“, je eine Karte mit ihrer Herkunft
+  (OpenFolk, der Browser des Bots, die .mcp.json des Ordners, Claude Code für diesen Ordner oder für alle, das
+  claude.ai-Konto); ein Tippen erklärt die Herkunft. Der Block darüber heißt jetzt „Skills & Commands“. Ein Server des
+  Ordners verdeckt einen gleichnamigen aus der Benutzerkonfiguration von Claude Code, wie in Claude Code. Ältere
+  Backends schicken nur die Namen: Karten ohne Herkunft.
+- Bot-Seite, Blöcke „Wissen“, „Skills & Commands“ und „Konnektoren“: Das Suchfeld steckt hinter einer Lupe im Kopf
+  des Blocks; ein Tippen zeigt es und setzt den Cursor hinein, ein zweites Tippen (oder Escape im leeren Feld) blendet es
+  aus und beendet die Suche. Die Sortierung des Wissens steht klein im selben Kopf, ohne ihr Label „Sortierung“ (für
+  Screenreader bleibt es). Skills und Commands werden auch über ihren Zweck gefunden.
 - Claude behält den Systemprompt, den es zu Beginn eines Chats festgehalten hat (`snapshot`), bis zur Komprimierung oder
   einer neuen Session. Eine Änderung an Arbeitsanweisungen, Regeln, Einstellungen oder Wissen zwischen zwei Starts des
   Prozesses lässt nicht mehr den ganzen Verlauf neu in den Cache schreiben (gemessen: 410 statt 28.974 Tokens beim
@@ -226,17 +248,15 @@ dieselben.
   Mission, in der er mitarbeitet), jeweils mit „Bearbeiten“; die Suche durchsucht beide. Jede Variable der .env ist eine
   Karte wie ein Eintrag des globalen Tresors (Name, Wert, ein geheimer als Punkte, „Bearbeiten“, Papierkorb);
   „Bearbeiten“ klappt sie auf: Wert, „Speichern“ und „Geheim“ in einer Zeile.
-
-### Entfernt
-- Setup: der versteckte Schalter für den offiziellen Katalog (versteckt, seit der Weg zu seiner Seite weg ist); die
+- Entfernt: Setup: der versteckte Schalter für den offiziellen Katalog (versteckt, seit der Weg zu seiner Seite weg ist); die
   Einstellung selbst bleibt an.
-- Der Schalter „Jeden Lauf in eigener leerer Sitzung“ im Routinen-Editor: Jede Routine läuft jetzt in einer eigenen
+- Entfernt: Der Schalter „Jeden Lauf in eigener leerer Sitzung“ im Routinen-Editor: Jede Routine läuft jetzt in einer eigenen
   leeren Sitzung, auch die von vorher, und ihre Antwort erscheint weiter im Hauptchat des Bots. `set_routine` hat kein
   Feld `fresh` mehr, routines.md keine Zeile „Sitzung:“ (eine alte wird übergangen); `routine_save` nimmt das Feld von
   älteren Apps weiter an und übergeht es.
-- Der Block „Was der Bot zum Start bekommt“ auf der Bot-Seite; die Grundlast zeigen die Zeile einer neuen Session und
+- Entfernt: Der Block „Was der Bot zum Start bekommt“ auf der Bot-Seite; die Grundlast zeigen die Zeile einer neuen Session und
   Setup › Nutzung.
-- `E2E_KEY=off`: Die Ende-zu-Ende-Verschlüsselung ist immer an. Ein Backend mit dieser Zeile ignoriert sie, nimmt
+- Entfernt: `E2E_KEY=off`: Die Ende-zu-Ende-Verschlüsselung ist immer an. Ein Backend mit dieser Zeile ignoriert sie, nimmt
   seinen eigenen Schlüssel (oder erzeugt einen) und sagt das in seinem Log; Geräte und weitere Rechner koppeln einmal
   neu. Der Tresor reist dadurch immer verschlüsselt zwischen den Rechnern mit.
 
@@ -276,6 +296,9 @@ dieselben.
 - Nachrichten, die in die laufende Antwort eines Claude-Bots eingehängt waren, gingen verloren, wenn diese Antwort mit
   einem Fehler endete (etwa einer abgelaufenen Anmeldung): Sie kommen jetzt in ihrer Reihenfolge vorn in die
   Warteschlange und werden danach beantwortet.
+- Tooltips: Jedes Mouseover erscheint im Design der App. Auf der Team-Karte zeigten die Kreise der Bots den grauen
+  Tooltip des Browsers (ein leerer Titel ihres Status-Rings verdeckte ihren eigenen), ebenso die Linien der Aufträge
+  zwischen Bots (ein SVG-Titel); beide nutzen jetzt den Tooltip der App.
 - `npm test` aus einer Bot-Sitzung oder einem Terminal der Desktop-App konnte die echte `.env` der Installation
   überschreiben (`RELAY_URL` auf einen Testport, Backend nach dem nächsten Neustart offline): Der Test-Runner gibt
   `OPENFOLK_ENV_FILE`, `DATA_DIR`, `RELAY_URL`, `RELAY_PORT`, `AGENT_TOKEN` und `E2E_KEY` nicht mehr weiter, und die
@@ -2382,7 +2405,8 @@ Node 22 oder Docker läuft.
 - Dateien im Datenordner des Backends werden mit Modus 0600 geschrieben (Linux und macOS). Rekursives Löschen läuft
   über `removeTree`, weil `fs.rmSync` unter Windows mit Node 24 Verzeichnis-Junctions folgt.
 
-[Unreleased]: https://github.com/OpenFolk/OpenFolk/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/OpenFolk/OpenFolk/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/OpenFolk/OpenFolk/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/OpenFolk/OpenFolk/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/OpenFolk/OpenFolk/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/OpenFolk/OpenFolk/compare/v1.1.0...v1.2.0

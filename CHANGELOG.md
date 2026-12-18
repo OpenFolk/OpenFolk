@@ -5,6 +5,8 @@ and the project uses [Semantic Versioning](https://semver.org/) once it leaves 0
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-18
+
 ### Added
 - Several Claude sign-ins of one's own (Setup › AI services › Claude sign-ins): besides the account's own login,
   further plans of the same person by a token of `claude setup-token`, kept in a private file of the account and never
@@ -226,17 +228,15 @@ and the project uses [Semantic Versioning](https://semver.org/) once it leaves 0
   "Global vault" with the entries of the account's vault this bot may use (all bots, this bot, a mission it works in),
   each with "Edit"; the search covers both. Each variable of the .env is a card like an entry of the global vault
   (name, value, a secret as dots, "Edit", trash); "Edit" opens it: value, "Save" and "Secret" on one line.
-
-### Removed
-- Setup: the hidden switch for the official catalog (hidden since its page's way in went); the setting itself stays
+- Removed: Setup: the hidden switch for the official catalog (hidden since its page's way in went); the setting itself stays
   on.
-- The switch "Each run in an empty session of its own" in the routine editor: every routine now runs in an empty
+- Removed: The switch "Each run in an empty session of its own" in the routine editor: every routine now runs in an empty
   session of its own, routines from before too, and its answer still shows in the bot's main chat. `set_routine` has
   no `fresh` field any more, routines.md no "Session:" line (an old one is ignored); `routine_save` still accepts the
   field from older apps and ignores it.
-- The block "What the bot gets at the start" on the bot's page; the line of a new session and Setup › Usage show the
+- Removed: The block "What the bot gets at the start" on the bot's page; the line of a new session and Setup › Usage show the
   base load. The backend still answers `bot_prompt`.
-- `E2E_KEY=off`: end-to-end encryption is always on. A backend with that line ignores it, uses its own key (or
+- Removed: `E2E_KEY=off`: end-to-end encryption is always on. A backend with that line ignores it, uses its own key (or
   generates one) and says so in its log; devices and further machines pair once more. The vault therefore always
   travels between the machines, encrypted.
 
@@ -2217,7 +2217,8 @@ Docker runs.
 - Files in the backend's data folder are written with mode 0600 (Linux and macOS). Recursive deletes go through
   `removeTree`, because `fs.rmSync` on Windows under Node 24 follows directory junctions.
 
-[Unreleased]: https://github.com/OpenFolk/OpenFolk/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/OpenFolk/OpenFolk/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/OpenFolk/OpenFolk/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/OpenFolk/OpenFolk/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/OpenFolk/OpenFolk/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/OpenFolk/OpenFolk/compare/v1.1.0...v1.2.0

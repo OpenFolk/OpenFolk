@@ -7,7 +7,7 @@ import { baseTokens } from './base-tokens.js';
 import { fileLinks } from './file-links.js';
 import { browserLinks } from './browser-view.js';
 import { paneFor, paneOf, panes, visibleChats } from './panes.js';
-import { bot, botIdOf, clockTime, colorOf, timeStamp, conversationTitle, duration, fillAvatar, group, isConversation, isGroup, isPerson, modelOf, person, plain, responsibleMachine, send, senderName, upper } from './e2e.js';
+import { bot, botIdOf, colorOf, timeStamp, conversationTitle, duration, fillAvatar, group, isConversation, isGroup, isPerson, modelOf, person, plain, responsibleMachine, send, senderName, upper } from './e2e.js';
 import { jumpToEntry, listTap, renderChatList } from './list.js';
 import { openChat } from './chat.js';
 import { allChats, isBlocked } from './connection.js';

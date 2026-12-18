@@ -874,7 +874,7 @@ export function toggleCategoryStay(id) {
 /** "No section" keeps its bots in place or no longer (#113): a setting of the account, to every machine awake. */
 export function toggleRestStay() {
     const restStay = !state.settings?.restStay;
-    state.settings = { ...(state.settings || {}), restStay };
+    state.settings = { ...state.settings, restStay };
     renderChatList();
     for (const machine of state.online) send({ type: 'settings_save', settings: { restStay } }, machine);
 }

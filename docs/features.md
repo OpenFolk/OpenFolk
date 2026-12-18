@@ -608,6 +608,9 @@ fills the context, by system prompt, tools, MCP servers, memory files and
 messages, and lists the MCP servers with what their tools weigh: switch one off for this chat until it starts afresh,
 or reconnect one that failed, without restarting the chat.
 
+The tooltip of the context ring tells how long the cache of a Claude chat still lasts: the minutes left and until
+what time.
+
 "Thrifty" next to "Plan" in the model switch puts a chat in thrifty mode, on any engine: the bot reads files
 selectively, keeps command output short, reports briefly, suggests a new chat for a new topic, and thinks at a low
 level unless you chose one. The model chip says so while it is on.
@@ -666,6 +669,10 @@ back; OpenFolk never sees a code or a token and ticks the step off by itself.
 
 OpenFolk is a messenger for people too. "+" → "Person" opens a chat with a team member or a customer on the same
 relay. Text, files and voice messages go both ways, with notifications, search and everything a chat has.
+
+A chat with a person has its own panel in the column next to the chat: a short profile, the actions such as blocking,
+and for admins the settings of that account. Read receipts show when the other person has opened the chat: the ticks
+of your messages turn read.
 
 A bot can hand over to a person: it sends them its summary, they get a notification, and you continue the topic with
 them directly. Bots do not read the chats between people. "Block" stops messages in both directions.

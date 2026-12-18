@@ -658,6 +658,9 @@ Werkzeugen, MCP-Servern, Gedächtnisdateien und Nachrichten, und listet die MCP-
 Werkzeuge: einen für diesen Chat abschalten, bis er neu beginnt, oder einen fehlgeschlagenen neu verbinden, ohne den
 Chat neu zu starten.
 
+Der Tooltip des Kontext-Rings sagt, wie lange der Cache eines Claude-Chats noch hält: die verbleibenden Minuten und bis
+wann.
+
 „Sparmodus“ neben „Plan“ in der Modellwahl schaltet einen Chat auf Sparen, mit jeder Engine: Der Bot liest Dateien
 gezielt, hält Ausgaben kurz, berichtet knapp, schlägt bei einem neuen Thema einen neuen Chat vor und denkt auf
 niedriger Stufe, wenn du keine gewählt hast. Der Modell-Knopf zeigt es, solange er an ist.
@@ -721,6 +724,10 @@ anmelden und den Code zurückkopieren; OpenFolk sieht nie einen Code oder ein To
 OpenFolk ist auch ein Messenger für Menschen. „+“ → „Person“ öffnet einen Chat mit einem Teammitglied oder einem
 Kunden auf demselben Relay. Texte, Dateien und Sprachnachrichten gehen hin und her, mit Benachrichtigungen, Suche
 und allem, was ein Chat hat.
+
+Ein Chat mit einer Person hat ein eigenes Panel in der Spalte neben dem Chat: ein Kurzprofil, die Aktionen wie
+Blockieren und für Admins die Einstellungen dieses Kontos. Lesebestätigungen zeigen, wann die andere Person den Chat
+geöffnet hat: Die Häkchen deiner Nachrichten werden zu gelesen.
 
 Ein Bot kann an eine Person übergeben: Er schickt ihr seine Zusammenfassung, sie bekommt eine Benachrichtigung, und
 du machst mit ihr direkt weiter. Bots lesen die Chats zwischen Personen nicht. „Blockieren“ hält Nachrichten in
