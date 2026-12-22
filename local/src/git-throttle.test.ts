@@ -6,7 +6,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-git-throttle-')));
+// native: resolves 8.3 short names (RUNNER~1 on CI), so the path is the one git reports for the repo
+const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-git-throttle-')));
 process.env.DATA_DIR = path.join(tmp, 'data');
 const { fastForward, forgetBranchInfo, listChanges } = await import('./git.ts');
 const { removeTree } = await import('./remove-tree.ts');
