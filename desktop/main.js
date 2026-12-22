@@ -61,11 +61,22 @@ function serveWebApp(request) {
     if (!VENDOR[pathname] && !file.startsWith(WEBAPP() + path.sep)) return new Response('', { status: 403 });
     let body;
     try { body = fs.readFileSync(file); } catch { return new Response('', { status: 404 }); }
+    // the frame of a bot's HTML page, sandboxed by the app: the looser policy of relay.ts HTML_FRAME_CSP
+    if (pathname === '/html-frame.html') {
+        return new Response(body, {
+            headers: {
+                'content-type': 'text/html',
+                'content-security-policy': "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' https:; style-src 'unsafe-inline' https:; "
+                    + "img-src data: blob: https:; media-src data: blob: https:; font-src data: https:; frame-ancestors 'self'; base-uri 'none'; form-action 'none'",
+                'x-content-type-options': 'nosniff',
+            },
+        });
+    }
     // The relay's security headers (relay.ts), with connect-src open: the page talks to relays elsewhere
     return new Response(body, {
         headers: {
             'content-type': TYPES[path.extname(file)] || 'application/octet-stream',
-            'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; "
+            'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; frame-src 'self' blob:; "
                 + "connect-src https: wss: http: ws:; manifest-src 'self'; worker-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'",
             'x-content-type-options': 'nosniff',
         },
@@ -1095,6 +1106,8 @@ function createWindow() {
             nodeIntegration: false,
             sandbox: true,
             spellcheck: true,
+            // Chromium's PDF viewer, for a PDF attachment shown in the app (webapp/js/media.js)
+            plugins: true,
         },
     });
 
@@ -1252,7 +1265,7 @@ function newWindow() {
         backgroundColor: '#111b21',
         autoHideMenuBar: true,
         show: false,
-        webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: true },
+        webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: true, plugins: true },
     });
     extraWins.add(w);
     w.on('closed', () => extraWins.delete(w));

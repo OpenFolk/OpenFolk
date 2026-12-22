@@ -18,6 +18,11 @@ const password = /** @type {HTMLInputElement} */ (document.getElementById('passw
 const error = document.getElementById('error');
 const failed = document.getElementById('failed');
 input.value = params.get('url') || '';
+// Decided before the main process answers (info below): the start shows its loading bar at once, every other page its
+// steps; setup.html keeps both hidden, so a restart never flashes the steps up
+const starting = params.get('starting') === '1';
+document.getElementById('starting').hidden = !starting;
+document.getElementById('choice').hidden = starting;
 
 /** Texts and mode of the app, set once the main process has answered. */
 let texts = {};
@@ -176,9 +181,6 @@ window.openfolkDesktop.info().then((i) => {
     document.getElementById('help-machine').textContent = fill(i.texts.setupHelpMachine || '', { default: i.defaultRoot || '' });
     applyMethod();
     document.getElementById('info').textContent = fill(i.texts.setupHint, { version: i.version });
-    const starting = params.get('starting') === '1';
-    document.getElementById('starting').hidden = !starting;
-    document.getElementById('choice').hidden = starting;
     // Chosen beforehand: the relay's address when that is the way in use or a relay did not answer, this computer when
     // its backend did not start
     const refused = params.get('refused');

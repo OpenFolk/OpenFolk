@@ -10,7 +10,7 @@ export default async function ({ start, check }) {
     const p = h.page;
     const sections = () => p.evaluate(() => [...document.querySelectorAll('#chat-list > li:not(.fav-strip):not(.list-new)')].map((l) => l.classList.contains('section') ? `[${l.querySelector('.cat-name')?.textContent ?? l.textContent}]` : l.querySelector('.name').firstChild.textContent.trim()).join(' '));
     await h.push({ type: 'state', machine: 'desk', botId: 'anna', state: 'thinking', chatId: 'anna' });
-    await h.wait(150);
+    await h.waitList();
     check('by default a working bot moves up', (await sections()).startsWith('[Running now] Anna'), await sections());
 
     await p.locator('#chat-list li.section[data-category="kunden"]').click({ button: 'right' });
@@ -31,7 +31,7 @@ export default async function ({ start, check }) {
     const mark = () => p.evaluate(() => document.querySelector('#chat-list li.section[data-category="kunden"] .dot')?.className || '');
     check('folded with a working bot: a working dot on the heading', (await mark()) === 'dot thinking' && !(await sections()).includes('Anna'), [await mark(), await sections()]);
     await h.push({ type: 'state', machine: 'desk', botId: 'anna', state: 'idle' });
-    await h.wait(150);
+    await h.waitList();
     check('… done and read: no dot', (await mark()) === '', await mark());
     await h.push({ type: 'state', machine: 'desk', botId: 'anna', state: 'thinking', chatId: 'anna' });
     await p.evaluate(() => document.querySelector('#chat-list li.section[data-category="kunden"]').click());
@@ -54,7 +54,7 @@ export default async function ({ start, check }) {
 
     // "No section" has the same choice in its menu, kept in the account's settings (#113)
     await h.push({ type: 'state', machine: 'desk', botId: 'bert', state: 'thinking', chatId: 'bert' });
-    await h.wait(150);
+    await h.waitList();
     check('a working bot without a section moves up', /\[Running now\].*Bert/.test(await sections()) && !/\[No section\].*Bert/.test(await sections()), await sections());
     await p.locator('#chat-list li.section[data-category=""]').click({ button: 'right' });
     await h.wait(150);

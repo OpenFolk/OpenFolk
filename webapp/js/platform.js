@@ -662,6 +662,9 @@ export async function saveFile(f) {
     setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
+/** Whether a PDF shows in a frame of the page: Android's WebView has no PDF viewer, there the file goes to another app. */
+export const canShowPdf = platformKind !== 'android';
+
 /** Whether this device can hand a file to other apps: the apps' share sheet, or the browser's (Web Share). */
 export function canShareFiles() {
     return Boolean(plugin('Filesystem') && plugin('Share')) || typeof navigator.share === 'function';

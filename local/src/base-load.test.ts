@@ -33,6 +33,25 @@ check('nothing kept for no tokens', b.measuredBaseLoad(shop.id) === undefined);
 b.recordBaseLoad(shop.id, 21_000, 'opus', new Date('2026-12-10T09:00:00Z'));
 b.recordBaseLoad(shop.id, 18_500, 'sonnet', new Date('2026-12-10T10:00:00Z'));
 check('the latest measurement, not a sum', JSON.stringify(b.measuredBaseLoad(shop.id)) === '{"tokens":18500,"at":"2026-12-10T10:00:00.000Z","model":"sonnet"}', b.measuredBaseLoad(shop.id));
+// the skill list's lines in tokens, kept with the measurement (2026-12-19); a new measurement starts without them
+b.recordBaseSkills(shop.id, { deploy: 40, 'stripe:stripe-docs': 55 });
+check('skill tokens kept with the measurement', b.measuredBaseLoad(shop.id)?.skills?.deploy === 40 && b.measuredBaseLoad(shop.id)?.tokens === 18_500, b.measuredBaseLoad(shop.id));
+b.recordBaseSkills('nobody', { deploy: 1 });
+check('no measurement, nothing kept', b.measuredBaseLoad('nobody') === undefined);
+b.recordBaseLoad(shop.id, 18_500, 'sonnet', new Date('2026-12-10T10:00:00Z'));
+check('a fresh measurement drops the old skill tokens', b.measuredBaseLoad(shop.id)?.skills === undefined);
+// the instruction files Claude Code really loaded, counted (2026-12-21): kept with the measurement, empty ones left out
+b.recordBaseMemory(shop.id, [{ path: 'C:\\www\\CLAUDE.md', type: 'Project', tokens: 8000.4 }, { path: 'x', type: 'Project', tokens: 0 }, { path: 'M', type: 'AutoMem', tokens: 809 }]);
+check('memory files kept, rounded, empty ones left out', JSON.stringify(b.measuredBaseLoad(shop.id)?.memoryFiles) === '[{"path":"C:\\\\www\\\\CLAUDE.md","type":"Project","tokens":8000},{"path":"M","type":"AutoMem","tokens":809}]', b.measuredBaseLoad(shop.id));
+b.recordBaseMemory(shop.id, Array.from({ length: 50 }, (_, i) => ({ path: `f${i}`, type: 'Project', tokens: 10 })));
+check('at most MEMORY_FILES_MAX files', b.measuredBaseLoad(shop.id)?.memoryFiles?.length === b.MEMORY_FILES_MAX);
+b.recordBaseMemory(shop.id, []);
+check('none reported: none kept', b.measuredBaseLoad(shop.id)?.memoryFiles === undefined && b.measuredBaseLoad(shop.id)?.tokens === 18_500);
+b.recordBaseMemory('nobody', [{ path: 'a', type: 'Project', tokens: 1 }]);
+check('memory files without a measurement: nothing kept', b.measuredBaseLoad('nobody') === undefined);
+b.recordBaseMemory(shop.id, [{ path: 'a', type: 'Project', tokens: 5 }]);
+b.recordBaseLoad(shop.id, 18_500, 'sonnet', new Date('2026-12-10T10:00:00Z'));
+check('a fresh measurement drops the old memory files', b.measuredBaseLoad(shop.id)?.memoryFiles === undefined);
 
 // ---- the parts
 const before = b.promptParts(bots.findBot(shop.id)!);
@@ -50,6 +69,11 @@ const after = b.promptParts(bots.findBot(shop.id)!);
 check('the knowledge index counted', (after.knowledge ?? 0) > 0 && (after.openfolk ?? 0) === (before.openfolk ?? 0), after);
 check('CLAUDE.md with its import', (after.instructions ?? 0) - (before.instructions ?? 0) > 3000, after);
 check('MEMORY.md only as far as Claude Code reads it', after.memory === Array.from({ length: b.MEMORY_LINES }, (_, i) => `- line ${i}`).join('\n').length, after);
+// on Claude MEMORY.md is its own part, not counted in the instructions a second time (2026-12-21)
+const codexParts = b.promptParts({ ...bots.findBot(shop.id)!, model: 'codex:gpt-5.5' }, 'codex');
+check('Claude: the notes\' index not in the instructions; Codex gets it there', (codexParts.instructions ?? 0) - (after.instructions ?? 0) > (after.memory ?? 0) / 2, { codexParts, after });
+const claudePreview = b.promptPreview(bots.findBot(shop.id)!, 'claude');
+check('the preview names MEMORY.md once on Claude', claudePreview.filter((p) => p.text.includes('- line 7')).length === 1, claudePreview.map((p) => p.part));
 check('the project folder as Claude Code names it', path.basename(b.claudeProjectDir('C:\\www\\apps\\openfolk', claudeDir)) === 'C--www-apps-openfolk' || process.platform !== 'win32');
 const codex = b.promptParts({ ...bots.findBot(shop.id)!, model: 'codex:gpt-5.5' }, 'codex');
 check('no Claude memory for another engine', !('memory' in codex) && (codex.instructions ?? 0) > 3000, codex);

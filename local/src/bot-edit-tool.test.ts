@@ -106,6 +106,13 @@ check('get_settings shows it', (await run('get_settings', { bot: 'ada' })).text.
 const rs2 = await call({ all_skills: false });
 check('… and off again: the field is gone', !rs2.error && bot('ada').allSkills === undefined, { rs2, ada: bot('ada') });
 check('all_skills must be a switch', (await call({ all_skills: 'yes' })).error);
+// ---- skills switched off for the bot (Bot.skillsOff, 2026-12-19): the whole list, at once
+const so1 = await call({ skills_off: ['review', 'stripe:stripe-docs', 'review'] });
+check('skills switched off: saved at once, sorted, each once', !so1.error && asked.length === 1 && (bot('ada').skillsOff ?? []).join() === 'review,stripe:stripe-docs', { so1, ada: bot('ada') });
+check('get_settings shows them', (await run('get_settings', { bot: 'ada' })).text.includes('"skills_off":["review","stripe:stripe-docs"]'));
+const so2 = await call({ skills_off: [] });
+check('… an empty list: the field is gone', !so2.error && bot('ada').skillsOff === undefined, { so2, ada: bot('ada') });
+check('skills_off must be a list of names', (await call({ skills_off: 'review' })).error && (await call({ skills_off: [''] })).error);
 
 // ---- a smaller base load (wish of the user, 2026-12-12): the rare tools load on demand, the rest at once
 const listed = serverTools(s as never, m.toolHost as never);

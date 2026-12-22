@@ -91,7 +91,7 @@ const tools: ToolCall[] = [];
 const approvals: { tool: string; input: Record<string, unknown> }[] = [];
 let approvalAnswer: Record<string, unknown> = { behavior: 'allow', updatedInput: {} };
 const target: EngineTarget = {
-    threadId: (id) => log.push(`thread ${id}`), account: () => undefined, limits: () => undefined, notice: (x) => log.push(`notice ${x}`),
+    threadId: (id) => log.push(`thread ${id}`), account: () => undefined, limits: (_l, signIn) => log.push(`limits ${signIn}`), notice: (x) => log.push(`notice ${x}`),
     textStarts: () => log.push('text'), delta: (x) => log.push(`delta ${x}`),
     tool: (c) => tools.push(c), toolResult: (id, ok, r) => log.push(`result ${id} ${ok} ${r}`), context: (n, max) => log.push(`context ${n}${max ? ` of ${max}` : ''}`),
     done: (f) => log.push(`done ${f ?? ''}`),
@@ -172,6 +172,10 @@ l.turnId = 'u2';
 l.notification('error', { threadId: 't1', willRetry: false, error: { message: 'Limit reached' } });
 l.notification('turn/completed', { threadId: 't1', turn: { id: 'u2', status: 'failed', error: null } });
 check('error message from error', log.at(-1) === 'done Limit reached', log.at(-1));
+l.turnId = 'u3';
+(l as unknown as { lastLimits: unknown }).lastLimits = { primary: { usedPercent: 100, resetsAt: null }, secondary: null, rateLimitReachedType: 'rate_limit_reached' };
+l.notification('turn/completed', { threadId: 't1', turn: { id: 'u3', status: 'failed', error: { message: 'usage limit' } } });
+check('a limit is reported before the turn ends, with the sign-in it ran on', log.slice(-2).join('|') === 'limits main|done usage limit', log.slice(-2));
 
 // BotSession: switching between Claude and Codex
 {

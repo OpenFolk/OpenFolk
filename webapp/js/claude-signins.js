@@ -1,11 +1,11 @@
-// Setup › AI services: the Claude sign-ins of the signed-in account per machine (local/src/claude-signins.ts,
+// Setup › AI services › Claude › Change (in the engine's dialog since 2026-12-22, wish of the user): the Claude sign-ins of the signed-in account per machine (local/src/claude-signins.ts,
 // decided by the user, 2026-12-17). The own login and further sign-ins of the same person (a token of
 // `claude setup-token`), the switch "go on on the next own sign-in at a limit" (off by default) with the note that
 // every sign-in must be the person's own, and for an account that is not the machine's owner its own API key with
 // its fallback and caps. Tokens and keys go to the machine once and never come back; every change saves at once.
 import { locale, t } from './i18n.js';
-import { el, node, state } from './core.js';
-import { clockTime, send, upper } from './e2e.js';
+import { node, state } from './core.js';
+import { clockTime, send } from './e2e.js';
 
 /** host → ClaudeSignInsState, from the frame claude_signins. */
 export const signInStates = Object.create(null);
@@ -61,7 +61,7 @@ function addForm(host) {
     l1.append(node('span', '', t('signIns.name')), name);
     const l2 = node('label', '');
     l2.append(node('span', '', t('signIns.token')), token);
-    const how = node('p', 'hint', t('signIns.how'));
+    const how = node('p', 'hint explain', t('signIns.how'));
     const actions = node('div', 'actions left');
     const cancel = node('button', 'btn', t('common.cancel'));
     cancel.type = 'button';
@@ -149,18 +149,24 @@ function ownKey(host, k) {
     return box;
 }
 
-/** The block in Setup › AI services, one part per machine awake that answered. */
-export function renderSignIns() {
-    const root = el.settingsSignIns;
-    if (!root) return;
-    root.replaceChildren();
-    const hosts = state.online.filter((h) => signInStates[h]);
-    root.hidden = !hosts.length;
-    for (const host of hosts) {
-        const s = signInStates[host];
-        const part = node('div', 'signin-machine');
-        part.dataset.host = host;
-        if (hosts.length > 1) part.appendChild(node('h5', '', upper(host)));
+/** How many sign-ins a machine has, for the line of Claude's row in Setup (0 before its answer). @param {string} host */
+export const signInCount = (host) => (state.online.includes(host) && signInStates[host]?.signIns?.length) || 0;
+
+/**
+ * The sign-ins of one machine as a part of Claude's dialog in Setup: a heading, the list, adding one, the switch and
+ * the own key. Hidden until the machine answered; renderSignIns draws it anew in place.
+ * @param {string} host
+ * @returns {HTMLElement}
+ */
+export function signInsPart(host) {
+    const part = node('div', 'signin-machine claude-signins');
+    part.dataset.host = host;
+    const s = state.online.includes(host) ? signInStates[host] : null;
+    part.hidden = !s;
+    if (s) {
+        const title = node('h4', '', t('signIns.title'));
+        title.dataset.tip = t('signIns.tip');
+        part.appendChild(title);
         const list = node('ul', 'device-list signin-list');
         for (const x of s.signIns) list.appendChild(row(host, x));
         part.appendChild(list);
@@ -183,6 +189,11 @@ export function renderSignIns() {
         rotate.append(box, node('span', '', t('signIns.rotate')));
         part.append(rotate, node('p', 'hint signin-own-only', t('signIns.ownOnly')));
         if (s.ownKey) part.appendChild(ownKey(host, s.ownKey));
-        root.appendChild(part);
     }
+    return part;
+}
+
+/** A new state or an open form: the parts shown (in the engine's dialog) are drawn anew, nothing else of the dialog. */
+export function renderSignIns() {
+    for (const old of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('.claude-signins[data-host]'))) old.replaceWith(signInsPart(old.dataset.host || ''));
 }

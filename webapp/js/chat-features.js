@@ -1,6 +1,6 @@
 /* OpenFolk web app: @ mentions, / commands, history rendering, unread, pinned messages, replies (quote). */
 import { openBaseLoad, pctText, tokensText } from './usage.js';
-import { i18n, locale, readSetting, t, writeSetting } from './i18n.js';
+import { i18n, locale, readSetting, t, tn, writeSetting } from './i18n.js';
 import { SEEN_KEY, SUPPORT_MAIL, el, mdCached, node, state, storage, closest, toast } from './core.js';
 import { codeBlocks } from './code-blocks.js';
 import { baseTokens } from './base-tokens.js';
@@ -8,7 +8,7 @@ import { fileLinks } from './file-links.js';
 import { browserLinks } from './browser-view.js';
 import { paneFor, paneOf, panes, visibleChats } from './panes.js';
 import { bot, botIdOf, colorOf, timeStamp, conversationTitle, duration, fillAvatar, group, isConversation, isGroup, isPerson, modelOf, person, plain, responsibleMachine, send, senderName, upper } from './e2e.js';
-import { jumpToEntry, listTap, renderChatList } from './list.js';
+import { jumpToEntry, jumpToMessage, listTap, renderChatList } from './list.js';
 import { openChat } from './chat.js';
 import { allChats, isBlocked } from './connection.js';
 import { attachmentBar, composerButtons, displayTime, getLive, isQueued, liveWrap, renderApprovals, renderLiveText, renderQueue, renderTools, speaker, textHeight, titleFrom, toolRow } from './queue.js';
@@ -229,6 +229,8 @@ export function renderHistory(p, live) {
         .sort((a, b) => a.ts.localeCompare(b.ts) || a.i - b.i).map((x) => x.e);
     p.el.messages.innerHTML = '';
     for (const e of entries) if (!isQueued(e, id) && !e.deletedAt) renderEntry(p, e);
+    // the note on a long chat after a pause stands at the end of the chat (queue.js offerPauseHint)
+    if (!p.el.pauseHint.hidden) p.el.messages.appendChild(p.el.pauseHint);
     // the head's button and the column's tab go with whether this chat has notes of the explain mode
     explainChanged();
     // A conversation without a message yet says what it is for; the style hides it as soon as anything else is in the list
@@ -381,8 +383,9 @@ export function renderEntry(p, e) {
             for (const a of attachments.filter((x) => x.type.startsWith('audio/'))) b.appendChild(voicePlayer(a));
             attachments = attachments.filter((x) => !x.type.startsWith('audio/'));
             b.appendChild(node('div', 'transcript', e.text || t('voice.notTranscribed')));
-        } else if (e.text && !fromMe && !human && !routine) {
-            // a job or an answer of another bot: written as Markdown like every answer of a bot, so shown as one
+        } else if (e.text && ((!fromMe && !human && !routine) || isPerson(chatId))) {
+            // a job or an answer of another bot: written as Markdown like every answer of a bot, so shown as one; in a
+            // person chat both sides too, as texts there often come from a bot (wish of the user, 2026-12-21)
             const content = node('div', 'text content');
             content.innerHTML = mdCached(e.text);
             codeBlocks(content);
@@ -397,12 +400,14 @@ export function renderEntry(p, e) {
         // own messages: "Copy" only in the message menu, not in the time line (wish of the user, 2026-12-07)
         if (e.text && e.id && !fromMe) time.prepend(copyButton(e));
         if (e.id) time.prepend(moreButton());
+        if (markable(chatId, e)) time.prepend(markButton(chatId, e));
         if (fromMe) {
             b.dataset.id = e.id || '';
             time.appendChild(ticks(isRead(e)));
         }
         b.appendChild(time);
         if (e.id) b.dataset.eid = e.id;
+        markBubble(b, chatId, e);
         showLike(b, e, chatId);
         messages.appendChild(b);
         return;
@@ -427,12 +432,14 @@ export function renderEntry(p, e) {
         if (!e.result && e.attachments && e.attachments.length) b.appendChild(attachmentBar(e.attachments));
         const time = node('span', 'time');
         if (e.id) time.appendChild(moreButton());
+        if (markable(chatId, e)) time.appendChild(markButton(chatId, e));
         if (e.text && e.id) time.appendChild(speakButton(e, chatId));
         if (e.id && likeable(chatId, e, entryFrom(chatId, e))) time.appendChild(likeButton(e, chatId));
         if (e.text && e.id) time.appendChild(copyButton(e));
         time.appendChild(timeStamp(e.ts));
         b.appendChild(time);
         if (e.id) b.dataset.eid = e.id;
+        markBubble(b, chatId, e);
         showLike(b, e, chatId);
         wrap.appendChild(b);
     }
@@ -575,8 +582,8 @@ function sendSeen() {
 
 export function markSeen(chatId) {
     if (!chatId) return;
-    // reading a chat leaves its flag (flagged) as it is
-    rememberSeen(chatId, { until: new Date().toISOString(), updatedAt: new Date().toISOString(), ...(isFlagged(chatId) ? { flagged: true } : {}) });
+    // reading a chat leaves its flag (flagged) and its marked messages as they are
+    rememberSeen(chatId, { until: new Date().toISOString(), updatedAt: new Date().toISOString(), ...kept(chatId) });
     // seen means its notifications are read too
     readChatNotices(chatId);
 }
@@ -602,6 +609,8 @@ export function receiveSeen(f) {
     if (!changed) return;
     storage.set(SEEN_KEY, JSON.stringify(seen));
     renderChatList();
+    // marks set on another device
+    for (const id of new Set(panes.map((p) => p.chatId))) if (id && f.state && f.state[id]) paintMarks(id);
 }
 
 export function isUnread(chatId) {
@@ -619,6 +628,7 @@ export function isUnread(chatId) {
  */
 export function renderReadDots() {
     for (const p of panes) {
+        renderMarksChip(p);
         const k = p.el.chatRead;
         if (!k) continue;
         k.hidden = !p.chatId;
@@ -638,7 +648,7 @@ export function toggleUnread(chatId) {
     if (isUnread(chatId)) markSeen(chatId);
     else {
         const e = seen[chatId];
-        rememberSeen(chatId, { until: e && e.until, unread: true, updatedAt: new Date().toISOString(), ...(isFlagged(chatId) ? { flagged: true } : {}) });
+        rememberSeen(chatId, { until: e && e.until, unread: true, updatedAt: new Date().toISOString(), ...kept(chatId) });
     }
     listTap.active = false;
     renderChatList();
@@ -650,15 +660,197 @@ export function toggleUnread(chatId) {
  */
 export function isFlagged(chatId) {
     const e = seen[chatId];
-    return !!(e && typeof e === 'object' && e.flagged);
+    return !!(e && typeof e === 'object' && e.flagged) || openMarks(chatId).length > 0;
 }
 
+/** "Remove flag" means the chat is dealt with: the hand flag goes and its open messages count as done. */
 export function toggleFlag(chatId) {
-    const e = seen[chatId] && typeof seen[chatId] === 'object' ? seen[chatId] : {};
-    const { flagged, ...rest } = e;
-    rememberSeen(chatId, { ...rest, ...(flagged ? {} : { flagged: true }), updatedAt: new Date().toISOString() });
+    const on = isFlagged(chatId);
+    const { flagged: _flagged, marks, ...rest } = seenOf(chatId);
+    const next = on && marks ? Object.fromEntries(Object.entries(marks).map(([id, m]) => [id, m.state === 'open' ? { state: 'done', ts: m.ts } : m])) : marks;
+    rememberSeen(chatId, { ...rest, ...(on ? {} : { flagged: true }), ...(next ? { marks: next } : {}), updatedAt: new Date().toISOString() });
     listTap.active = false;
     renderChatList();
+    paintMarks(chatId);
+}
+
+/** The chat's read state as stored, an empty object if none. @returns {Record<string, any>} */
+function seenOf(chatId) {
+    const e = seen[chatId];
+    return e && typeof e === 'object' ? e : {};
+}
+
+/** What a new read state of the chat carries over from the old one: the hand flag and the marked messages. */
+function kept(chatId) {
+    const { flagged, marks } = seenOf(chatId);
+    return { ...(flagged ? { flagged: true } : {}), ...(marks && Object.keys(marks).length ? { marks } : {}) };
+}
+
+// ---------------------------------------------------------- Marked messages (#117)
+// A single answer marked open or done by hand, for the user only: it travels with the read state to every device
+// (SeenEntry.marks) and never reaches the bot, unlike the like, which the bot hears as praise. Open answers count as the
+// chat's flag (decision of the user, 2026-12-21: one sign, one filter), "Remove flag" sets them done. Per device the
+// marking can be switched off, and new answers can start open on their own.
+
+const MARKS_KEY = 'openfolk-message-marks';
+const MARKS_AUTO_KEY = 'openfolk-message-marks-auto';
+
+/** Whether this device shows the marks (on unless switched off). */
+export const marksOn = () => storage.get(MARKS_KEY) !== 'off';
+/** Whether new answers start open on this device (off unless switched on). */
+export const marksAutoOn = () => marksOn() && storage.get(MARKS_AUTO_KEY) === 'on';
+
+/** Switches the marks on or off for this device; off hides buttons, marks and their part of the flag. @param {boolean} on */
+export function setMarksOn(on) {
+    if (on) {
+        storage.remove(MARKS_KEY);
+        delete document.documentElement.dataset.marks;
+    } else {
+        storage.set(MARKS_KEY, 'off');
+        document.documentElement.dataset.marks = 'off';
+    }
+    renderChatList();
+    renderReadDots();
+}
+
+/** @param {boolean} on */
+export function setMarksAuto(on) {
+    if (on) storage.set(MARKS_AUTO_KEY, 'on');
+    else storage.remove(MARKS_AUTO_KEY);
+}
+
+/** Whether a message can be marked: a bot's answer or what a person wrote. */
+function markable(chatId, e) {
+    return !!e.id && (e.role === 'assistant' || entryFrom(chatId, e).startsWith('person:'));
+}
+
+/** 'open', 'done' or null. @returns {'open' | 'done' | null} */
+function markOf(chatId, eid) {
+    const m = (seenOf(chatId).marks || {})[eid];
+    return m ? m.state : null;
+}
+
+/** The open messages of a chat, oldest first, as [id, mark]; none while the marks are off. */
+export function openMarks(chatId) {
+    if (!marksOn()) return [];
+    return Object.entries(seenOf(chatId).marks || {}).filter(([, m]) => m && m.state === 'open').sort((a, b) => a[1].ts.localeCompare(b[1].ts));
+}
+
+/** Marks a message open or done, or takes the mark away (null). @param {'open' | 'done' | null} mark */
+function setMark(chatId, e, mark) {
+    const { marks: old, ...rest } = seenOf(chatId);
+    const marks = { ...old };
+    if (!mark) delete marks[e.id];
+    else if (mark === 'open') marks[e.id] = { state: 'open', ts: e.ts, text: markText(e) };
+    else marks[e.id] = { state: 'done', ts: e.ts };
+    rememberSeen(chatId, { ...rest, ...(Object.keys(marks).length ? { marks } : {}), updatedAt: new Date().toISOString() });
+    renderChatList();
+    paintMarks(chatId);
+}
+
+/** The excerpt an open mark keeps for the list of open ones. */
+function markText(e) {
+    return (plain(e.text || '') || (e.attachments || []).map((a) => a.name).join(', ')).slice(0, 200);
+}
+
+/** The next state of the button in the time line: none, open, done, and back (with "start open" back to open). */
+function nextMark(state) {
+    return state === null ? 'open' : state === 'open' ? 'done' : marksAutoOn() ? 'open' : null;
+}
+
+/** A new answer that has just come, on a device where answers start open. */
+export function autoMarkOpen(chatId, e) {
+    if (e && e.text && marksAutoOn() && markable(chatId, e) && markOf(chatId, e.id) === null) setMark(chatId, e, 'open');
+}
+
+/** The mark button in a message's time line. */
+function markButton(chatId, e) {
+    const k = node('button', 'mark-btn');
+    k.type = 'button';
+    k.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        setMark(chatId, entryById(chatId, e.id) || e, nextMark(markOf(chatId, e.id)));
+    });
+    paintMark(k, markOf(chatId, e.id));
+    return k;
+}
+
+/** @param {HTMLElement} k @param {'open' | 'done' | null} state */
+function paintMark(k, state) {
+    k.className = 'mark-btn' + (state ? ' ' + state : '');
+    const icon = state === 'done' ? ICONS.check : ICONS.flag;
+    k.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg>` + (state ? `<span>${t(state === 'open' ? 'marks.open' : 'marks.done')}</span>` : '');
+    k.title = t(state === null ? 'marks.markOpen' : state === 'open' ? 'marks.markDone' : nextMark(state) ? 'marks.markOpen' : 'marks.clear');
+    k.setAttribute('aria-label', k.title);
+    const b = k.closest('.bubble');
+    if (b) {
+        b.classList.toggle('marked-open', state === 'open');
+        b.classList.toggle('marked-done', state === 'done');
+    }
+}
+
+/** A new bubble shows its mark (a stroke when open, paler when done). @param {HTMLElement} b */
+function markBubble(b, chatId, e) {
+    const state = e.id ? markOf(chatId, e.id) : null;
+    b.classList.toggle('marked-open', state === 'open');
+    b.classList.toggle('marked-done', state === 'done');
+}
+
+/** Paints the marks of a chat again in every pane showing it, and the head's count. */
+function paintMarks(chatId) {
+    for (const p of panes) {
+        if (p.chatId !== chatId) continue;
+        for (const k of /** @type {NodeListOf<HTMLElement>} */ (p.el.messages.querySelectorAll('.bubble[data-eid] .mark-btn'))) {
+            const b = /** @type {HTMLElement} */ (k.closest('.bubble'));
+            paintMark(k, markOf(chatId, b.dataset.eid || ''));
+        }
+    }
+    renderReadDots();
+}
+
+/** The flag with the number of open messages in a pane's head; hidden without one. @param {Pane} p */
+function renderMarksChip(p) {
+    const k = p.el.chatMarks;
+    if (!k) return;
+    const n = p.chatId ? openMarks(p.chatId).length : 0;
+    k.hidden = !n;
+    if (!n) return;
+    k.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS.flag}</svg><span>${n}</span>`;
+    k.title = tn('marks.openCount', n);
+    k.setAttribute('aria-label', k.title);
+}
+
+/** The list of open messages under the head's flag: a tap jumps there, the last entry sets them all done. @param {Pane} p */
+export function openMarksMenu(p, x, y) {
+    const chatId = p.chatId;
+    if (!chatId) return;
+    const m = el.messageMenu;
+    m.innerHTML = '';
+    for (const [id, mark] of openMarks(chatId)) {
+        const k = menuButton('flag', '');
+        k.classList.add('mark-item');
+        const label = /** @type {HTMLElement} */ (k.lastElementChild);
+        label.textContent = '';
+        label.append(node('span', 'mark-text', mark.text || t('marks.noText')), timeStamp(mark.ts));
+        k.addEventListener('click', (ev) => { ev.stopPropagation(); m.hidden = true; if (p.chatId === chatId) jumpToMessage(p, id); });
+        m.appendChild(k);
+    }
+    const all = menuButton('check', t('marks.allDone'));
+    all.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        m.hidden = true;
+        const { marks, ...rest } = seenOf(chatId);
+        const next = Object.fromEntries(Object.entries(marks || {}).map(([id, mk]) => [id, mk.state === 'open' ? { state: 'done', ts: mk.ts } : mk]));
+        rememberSeen(chatId, { ...rest, ...(Object.keys(next).length ? { marks: next } : {}), updatedAt: new Date().toISOString() });
+        renderChatList();
+        paintMarks(chatId);
+    });
+    m.appendChild(all);
+    m.hidden = false;
+    fx.openSince = Date.now();
+    const r = m.getBoundingClientRect();
+    m.style.left = Math.max(8, Math.min(x - r.width, window.innerWidth - r.width - 8)) + 'px';
+    m.style.top = Math.max(8, Math.min(y, window.innerHeight - r.height - 8)) + 'px';
 }
 
 /** The button at the end of the chat list (wish of the user, 2026-12-05): every own chat with something unread is read. */
@@ -848,6 +1040,16 @@ function quoteHead(q) {
     return q.forwarded ? t('forward.from', { name: senderName(q.from) }) : senderName(q.from);
 }
 
+/**
+ * The text of a quote: a forward is a whole message and shows rendered like one, not with its Markdown marks (bug
+ * report of the user, 2026-12-20); a reply's quote is a short plain line already.
+ */
+function quoteBody(span, q) {
+    if (q.forwarded) span.innerHTML = mdCached(q.text);
+    else span.textContent = q.text;
+    span.classList.toggle('quote-md', Boolean(q.forwarded));
+}
+
 /** Set the quote above the input field of a pane (or remove it with null); it goes out with the next message. */
 export function setReply(p, q) {
     p.replyTo = q;
@@ -860,7 +1062,7 @@ export function setReply(p, q) {
     composerButtons(p);
     if (!q) return;
     p.el.rbWho.textContent = quoteHead(q);
-    p.el.rbText.textContent = q.text;
+    quoteBody(p.el.rbText, q);
     p.el.text.focus();
 }
 
@@ -868,7 +1070,9 @@ export function setReply(p, q) {
 /** @param {(ev: Event) => void} [open] instead of jumping to the quoted message in this chat */
 function quoteNode(p, q, open) {
     const k = node('div', 'quote' + (q.forwarded ? ' forwarded' : ''));
-    k.append(node('strong', '', quoteHead(q)), node('span', '', q.text));
+    const body = node('span');
+    quoteBody(body, q);
+    k.append(node('strong', '', quoteHead(q)), body);
     if (q.forwarded && q.origin) {
         // The line naming the origin leads to that chat at the message, while the chat is still there
         const there = Boolean(q.originChat && allChats().includes(q.originChat));
@@ -1136,6 +1340,14 @@ function openMessageMenu(p, bubble, x, y, link = '') {
     if (link) item('link', t('message.copyLink'), () => copyLinks([link]));
     if (links.length && !(link && links.length === 1)) item('link', t(links.length > 1 ? 'message.copyLinks' : 'message.copyLink'), () => copyLinks(links));
     item('forward', t('message.forward'), () => openForward(chatId, e, from));
+    // marked open or done, for the user only (#117)
+    if (marksOn() && markable(chatId, e)) {
+        const mark = markOf(chatId, e.id);
+        // one step at a time, as the button in the time line goes: open, done, back
+        if (mark === 'open') item('check', t('marks.markDone'), () => setMark(chatId, e, 'done'));
+        else item('flag', t('marks.markOpen'), () => setMark(chatId, e, 'open'));
+        if (mark === 'done' && !marksAutoOn()) item('close', t('marks.clear'), () => setMark(chatId, e, null));
+    }
     // the chat unread again from here: it moves up in the list and keeps its dot until it is read
     if (!isUnread(chatId)) item('unread', t('list.markUnread'), () => toggleUnread(chatId));
     // A bot's answer in its chat or a conversation (not in a team chat, not a second opinion itself)

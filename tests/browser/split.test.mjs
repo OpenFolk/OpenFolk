@@ -82,6 +82,21 @@ export default async function ({ start, check }) {
     await h.openChat('Cloud');
     await h.wait(300);
     check('another bot from the list: the split ends, its chat alone', JSON.stringify(await shown()) === '["cloud"]', await shown());
+    // too few tabs for two sides (wish of the user, 2026-12-21): the chat stays, the other side opens empty for a tab
+    check('a bot with its main chat only offers "Split right" too', (await menu('cloud', 0)).includes('Split right'));
+    await pick('Split right');
+    const empty = () => p.$$eval('.pane:not([hidden])', (ps) => ps.map((x) => x.classList.contains('empty-side')));
+    check('… split: the chat stays left, the right side is empty with its hint', JSON.stringify(await empty()) === '[false,true]'
+        && await p.locator('.pane.empty-side .split-empty').isVisible() && await p.locator('.pane.empty-side [data-el=composer]').isHidden(), await empty());
+    check('… the empty side has the bot\'s row with "+"', await p.locator('.pane.empty-side .conv-tab.conv-new').isVisible());
+    await p.locator('.pane.empty-side [data-el=split-empty-close]').click();
+    await h.wait(300);
+    check('"Close the split" on the empty side: the chat alone again', JSON.stringify(await shown()) === '["cloud"]' && JSON.stringify(await empty()) === '[false]', await shown());
+    await menu('cloud', 0);
+    await pick('Split right');
+    await p.locator('.pane:not([hidden])').nth(0).locator('.conv-tab[data-chat="cloud"]').dragTo(p.locator('.pane.empty-side .split-empty'));
+    await h.wait(300);
+    check('the tab dragged onto the empty side: it opens there, the side left without a chat goes', JSON.stringify(await shown()) === '["cloud"]' && JSON.stringify(await empty()) === '[false]', [await shown(), await empty()]);
     check('no errors', h.errors.length === 0, h.errors);
     await h.close();
 

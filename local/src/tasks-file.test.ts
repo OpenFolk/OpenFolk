@@ -311,7 +311,7 @@ m.handle({ type: 'task_change', botId: 'hub', change: { id: 'e-2', action: 'edit
 const edit = turns.at(-1)?.content ?? '';
 check('edit: the job names the task and line, the new title and the new description', edit.includes('"Parallel work in one folder" (line 17)') && edit.includes('New title: Parallel work') && edit.includes('New description') && edit.includes('Two chats, one folder.'), edit);
 m.handle({ type: 'task_change', botId: 'hub', change: { id: 'e-3', action: 'edit', key: '#65', title: 'Parallel work in one folder', text: '' } }, 'c1');
-check('edit: an emptied description is taken away, the title stays', (turns.at(-1)?.content ?? '').includes('Take the description below the title away') && !(turns.at(-1)?.content ?? '').includes('New title'), turns.at(-1)?.content);
+check('edit: an emptied description is taken away, the title stays', (turns.at(-1)?.content ?? '').includes('Take the description away') && !(turns.at(-1)?.content ?? '').includes('New title'), turns.at(-1)?.content);
 
 // ticked off on its own when the chat working on it ends with nothing open for the user (wish of the user, 2026-12-04)
 type Ticker = { autoTick: (s: { bot: { id: string } }, chatId: string, e: { error?: string; stopped?: boolean; tools: unknown[] }) => void };

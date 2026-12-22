@@ -4,9 +4,10 @@
    colon (:120) is kept in the link's text and left out of the path. A bare name without a folder (chats.js) is not
    linked, it would rarely sit at the folder's root. */
 import { bot } from './e2e.js';
-import { node } from './core.js';
+import { node, state } from './core.js';
 import { t } from './i18n.js';
 import { openFileOf } from './files.js';
+import { isHtml, showHtmlOf } from './media.js';
 
 /** The file types worth a link: code, text, data and images a bot writes about. */
 const EXT = 'ts|tsx|js|mjs|cjs|jsx|json|jsonc|md|mdx|css|scss|less|html|htm|php|phtml|py|go|rs|java|kt|kts|swift|rb|cs|c|h|cc|cpp|hpp|dart|vue|svelte|'
@@ -31,6 +32,22 @@ export function relativeToFolder(path, folder) {
     return rel;
 }
 
+/**
+ * The bot whose folder holds the file at absolute `path` (the innermost folder wins) and the path inside it, or null:
+ * for "Open in files" above a file shown large (view-bar.js).
+ * @param {string} path
+ * @returns {{ botId: string, rel: string } | null}
+ */
+export function locateFile(path) {
+    let best = null;
+    for (const b of state.bots || []) {
+        if (!b.folder || !/^([A-Za-z]:)?[\\/]/.test(path)) continue;
+        const rel = relativeToFolder(path, b.folder);
+        if (rel && (!best || b.folder.length > best.len)) best = { botId: b.id, rel, len: b.folder.length };
+    }
+    return best && { botId: best.botId, rel: best.rel };
+}
+
 function link(text, rel, botId) {
     const a = /** @type {HTMLAnchorElement} */ (node('a', 'file-link', text));
     a.href = '#';
@@ -38,7 +55,9 @@ function link(text, rel, botId) {
     a.addEventListener('click', (ev) => {
         ev.preventDefault();
         ev.stopPropagation();
-        openFileOf(botId, rel);
+        // an HTML page shows as a page in the view (wish of the user, 2026-12-21)
+        if (isHtml({ name: rel })) showHtmlOf(botId, rel);
+        else openFileOf(botId, rel);
     });
     return a;
 }

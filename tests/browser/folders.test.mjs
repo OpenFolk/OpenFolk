@@ -103,7 +103,7 @@ export default async function ({ start, check }) {
 
     // rename and delete by a long press (with the mouse: right click) on the heading
     await openMenu('#chat-list li.section[data-category="kunden"]');
-    check('the heading\'s menu: move (here only up, it is the last folder), keep its bots, its lead, rename, delete', (await menuItems()).join('|') === 'Move up|Keep its bots in the section|Lead …|Rename section|Delete section', await menuItems());
+    check('the heading\'s menu: a new bot in it (#90), move (here only up, it is the last folder), keep its bots, its lead, rename, delete', (await menuItems()).join('|') === 'New bot here|Move up|Keep its bots in the section|Lead …|Rename section|Delete section', await menuItems());
     await p.locator('#row-menu button', { hasText: 'Rename section' }).click();
     await h.wait(100);
     check('the dialog with the name', (await p.inputValue('#text-input')) === 'Kunden');
@@ -115,10 +115,10 @@ export default async function ({ start, check }) {
 
     // a running bot sits at the top meanwhile, whatever folder it is in
     await h.push({ type: 'state', machine: 'desk', botId: 'pdf', state: 'thinking', chatId: 'pdf' });
-    await h.wait(150);
+    await h.waitList();
     check('running: at the top, its folder stays listed', (await sections()) === '[Running now] PDF-Reader [Extern] Anna [Intern] [Kundschaft] Cloud Carlo [No section] Team', await sections());
     await h.push({ type: 'state', machine: 'desk', botId: 'pdf', state: 'idle' });
-    await h.wait(150);
+    await h.waitList();
 
     // the editors
     await openMenu('#chat-list li[data-chat="cloud"]');

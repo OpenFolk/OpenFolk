@@ -14,8 +14,10 @@ export default async function ({ start, check }) {
         onSend: async (f, push) => {
             if (f.type !== 'usage_summary') return;
             await push({ type: 'usage_summary', machine: 'desk', month: f.month, usage: { bots: { hub: { inputTokens: 1000, outputTokens: 100, turns: 1 } } }, base: { hub: {
-                engine: 'claude', servers: ['openfolk'], measured: { tokens: 24_500, at: '2026-12-11T09:00:05Z', model: 'default' },
-                parts: { openfolk: 3000, knowledge: 6000 },
+                engine: 'claude', servers: ['openfolk'], measured: { tokens: 24_500, at: '2026-12-11T09:00:05Z', model: 'default',
+                    // the files Claude Code loaded, counted (2026-12-21): they replace the estimate of 70,000 characters
+                    memoryFiles: [{ path: 'C:\\www\\CLAUDE.md', type: 'Project', tokens: 8000 }, { path: 'C:\\Users\\me\\.claude\\projects\\x\\memory\\MEMORY.md', type: 'AutoMem', tokens: 800 }] },
+                parts: { openfolk: 3000, knowledge: 6000, instructions: 70_000, memory: 9000 },
             } } });
         },
     });
@@ -44,6 +46,17 @@ export default async function ({ start, check }) {
         return { settings: !document.getElementById('settings').hidden, open: !!d && d.open, base: !!(d && d.querySelector('.usage-base')) };
     });
     check('"Optimize context": Setup at the usage, the bot\'s breakdown open at its base load', opened.settings && opened.open && opened.base, opened);
+    const usageBase = await p.evaluate(() => {
+        const box = document.querySelector('#settings-usage-list li[data-bot="hub"] .usage-base');
+        return {
+            rows: [...(box?.querySelectorAll('.usage-base-parts li') || [])].map((li) => `${li.dataset.part} ${li.querySelector('.usage-base-value')?.textContent}`),
+            files: box?.querySelector('.usage-base-files')?.textContent ?? null,
+        };
+    });
+    // counted instead of estimated: the CLAUDE.md files and MEMORY.md as Claude Code loaded them
+    check('usage: the instruction files counted by Claude Code, not estimated from characters',
+        usageBase.rows.some((r) => r.startsWith('instructions 8.0k')) && usageBase.rows.some((r) => r.startsWith('memory 800'))
+        && usageBase.files === 'Instruction files loaded (counted by Claude Code): www/CLAUDE.md 8.0k, memory/MEMORY.md 800', usageBase);
 
     // a newly pushed line shows at once
     await p.evaluate(() => document.querySelector('#settings [data-close], #settings .close')?.dispatchEvent(new MouseEvent('click', { bubbles: true })));

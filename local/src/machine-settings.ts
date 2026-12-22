@@ -67,6 +67,7 @@ export function cleanMachineSettings(s: Partial<Record<keyof MachineSettings, un
         claudeAiConnectors: bool('claudeAiConnectors'),
         botFolder: typeof s.botFolder === 'string' ? s.botFolder.trim().replace(/\\/g, '/') : d.botFolder,
         botBrowser: bool('botBrowser'),
+        botBrowserHidden: bool('botBrowserHidden'),
         knowledgeFolder: typeof s.knowledgeFolder === 'string' ? s.knowledgeFolder.trim().replace(/\\/g, '/') : d.knowledgeFolder,
     };
 }

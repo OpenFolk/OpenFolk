@@ -44,6 +44,19 @@ check('a newer state without the flag takes it away', loadSeen().fritz?.flagged 
 applySeen({ fritz: { flagged: 'yes', updatedAt: '2026-10-10T11:00:02.000Z' } });
 check('only true counts as a flag', loadSeen().fritz?.flagged === undefined);
 
+// Single messages marked open or done (#117): kept and passed on, malformed ones dropped, done ones bounded
+applySeen({ gina: { until: T1, marks: { a1: { state: 'open', ts: T1, text: 'x'.repeat(500) }, a2: { state: 'done', ts: T2, text: 'gone' }, a3: { state: 'later', ts: T1 }, a4: { state: 'open', ts: 'now' } }, updatedAt: '2026-10-10T12:00:00.000Z' } as never });
+const gm = loadSeen().gina?.marks || {};
+check('open and done marks kept, malformed ones dropped', Object.keys(gm).sort().join() === 'a1,a2' && gm.a1.state === 'open' && gm.a2.state === 'done');
+check('an open mark keeps a bounded excerpt, a done one none', gm.a1.text?.length === 200 && gm.a2.text === undefined);
+const many: Record<string, unknown> = { o1: { state: 'open', ts: T1 } };
+for (let i = 0; i < 400; i++) many['d' + i] = { state: 'done', ts: new Date(Date.parse(T1) + i * 1000).toISOString() };
+applySeen({ gina: { marks: many, updatedAt: '2026-10-10T12:00:01.000Z' } as never });
+const gm2 = loadSeen().gina?.marks || {};
+check('done marks bounded, the open one and the newest done ones stay', Object.keys(gm2).length === 300 && !!gm2.o1 && !!gm2.d399 && !gm2.d0);
+applySeen({ gina: { updatedAt: '2026-10-10T12:00:02.000Z' } });
+check('a newer state without marks takes them away', loadSeen().gina?.marks === undefined);
+
 // Sync between machines via the snapshot
 check('snapshot contains the read state', snapshot(false).seen?.skool?.updatedAt === T3);
 const result = merge({ bots: [], groups: [], routines: [], deleted: {}, push: [], seen: { anna: { until: T3, updatedAt: T3 } } });

@@ -6,19 +6,22 @@ import { renderKeySettings } from './shortcuts.js';
 import { PAUSE_HINT_CHOICES, PAUSE_HINT_TOKENS } from './pause-hint.js';
 import { $, BUBBLE_DEFAULT, BUBBLE_KEY, PROTOCOL_VERSION, SUPPORT_MAIL, THEME_KEY, deviceAccounts, el, md, node, sortMachines, state, storage, toast } from './core.js';
 import { botAccentOn } from './bot-accent.js';
+import { marksAutoOn, marksOn } from './chat-features.js';
 import { clockTime, e2e, modelsOf, send, upper } from './e2e.js';
 import { RELAY_VERSION_SINCE, askAutologon, clashText, machineCan, relayStatus, renderMachines, strayClashes } from './machines.js';
 import { makeSortable, sorting } from './sortable.js';
 import { setShowAllAccounts } from './others.js';
 import { qrSvg } from './qr-login.js';
-import { askSignIns, renderSignIns } from './claude-signins.js';
+import { addPasswordManager, managersToAdd, toolsEmptyLine } from './password-managers.js';
+import { askSignIns, renderSignIns, signInCount, signInsPart } from './claude-signins.js';
+import { askCodexSignIns, codexSignInCount, codexSignInsPart, renderCodexSignIns } from './codex-signins.js';
 import { layoutPanes } from './panes.js';
 import { desktopUpdates, desktopVersion, focusFirst, iosBrowserTab, platformKind, relayAddress, relayHost } from './platform.js';
 import { loadPushSettings } from './push.js';
 import { loadAccounts } from './accounts.js';
 import { relayClaimForm } from './relay-claim.js';
 import { relayLeaveBlock, relayOrderBlock } from './relay-order.js';
-import { closeSettingsDialog, openSettingsDialog, withoutVersion } from './menus.js';
+import { closeSettingsDialog, openSettingsDialog, rowButton, rowTrash, withoutVersion } from './menus.js';
 import { copyRow, pickFolderOn } from './editors.js';
 import { autoReadOn } from './read-aloud.js';
 import { dictationOn } from './voice.js';
@@ -32,7 +35,7 @@ import { refreshTeamMap } from './team-map.js';
 import { explainChanged } from './explain.js';
 import { resetClampLists } from './clamp-list.js';
 import { terminalSettingsChanged } from './terminal.js';
-import { claudeSignInNote, startClaudeSignIn, terminalLoginSteps } from './welcome.js';
+import { claudeSignInNote, serverLogin, startClaudeSignIn } from './welcome.js';
 
 // ================================================================ Settings
 
@@ -94,6 +97,10 @@ export function openSettings() {
     for (const note of el.settings.querySelectorAll('.ios-hint')) /** @type {HTMLElement} */ (note).hidden = !iosBrowserTab();
     renderBubbleChoice();
     /** @type {HTMLInputElement} */ (document.getElementById('settings-bot-accent')).checked = botAccentOn();
+    /** @type {HTMLInputElement} */ (document.getElementById('settings-marks')).checked = marksOn();
+    const auto = /** @type {HTMLInputElement} */ (document.getElementById('settings-marks-auto'));
+    auto.checked = marksAutoOn();
+    auto.disabled = !marksOn();
     renderPlanMeterChoice();
     renderKeySettings();
     el.settingsTheme.value = storage.get(THEME_KEY) || 'auto';
@@ -106,6 +113,7 @@ export function openSettings() {
     // Answered for the main account only; then "Add machine" and "Log out" for joined machines appear
     send({ type: 'machine_tokens' });
     askSignIns();
+    askCodexSignIns();
     renderMachineJoin(null);
     renderSettings();
     renderVault();
@@ -289,6 +297,7 @@ export function renderSettings() {
     // while a machine is dragged, a new state of the machines waits for the drop (which draws it all anew)
     if (sorting(el.settingsMachines)) return;
     renderSignIns();
+    renderCodexSignIns();
     const st = state.machineStatus;
     // A machine bound to an account by a setup link is that person's: it leaves with the account, not from this list
     const joined = (state.machineTokens || []).filter((x) => !x.account).map((x) => x.machine);
@@ -338,8 +347,7 @@ export function renderSettings() {
         if (joined.includes(h)) li.appendChild(machineLogout(h));
         const ms = connected ? state.machineSettings[h] : null;
         if (ms) {
-            const open = node('button', 'btn small settings-machine-open', t('settings.machineMore'));
-            open.type = 'button';
+            const open = rowButton('sliders', t('rowOpen.settingsOf', { name: upper(h) }), 'settings-machine-open');
             open.dataset.host = h;
             open.addEventListener('click', () => openMachineForm(h));
             li.appendChild(open);
@@ -416,7 +424,23 @@ function engineLine(host, ms, engine) {
     const stored = engine === 'langdock' ? Boolean(ms.engineKeys?.langdock) : claude ? ms.anthropicKey : Boolean(ms.engineKeys?.[engine]);
     const auth = engine === 'langdock' ? 'apikey' : (claude ? s.claudeAuth : (s.engineAuth || {})[engine]) || 'subscription';
     const how = t(auth === 'both' ? 'ai.authBoth' : auth === 'apikey' ? 'ai.authKey' : 'ai.authSubscription');
-    return auth !== 'subscription' && !stored ? `${how} · ${t('ai.keyMissing')}` : `${how} · ${ready}`;
+    // several own sign-ins (their list is in the engine's dialog): how many, so the row shows there are more
+    const count = claude ? signInCount(host) : engine === 'codex' ? codexSignInCount(host) : 0;
+    const more = count > 1 ? ` · ${t('ai.signInsCount', { n: count })}` : '';
+    return auth !== 'subscription' && !stored ? `${how} · ${t('ai.keyMissing')}` : `${how} · ${ready}${more}`;
+}
+
+/**
+ * The second lines of the engines' rows anew (a new list of sign-ins changes their count), without drawing the page or
+ * the open dialog anew: a form being filled in there keeps what was typed.
+ */
+export function refreshAgentLines() {
+    for (const li of /** @type {NodeListOf<HTMLElement>} */ (el.settingsAgents.querySelectorAll('.settings-agents-machine[data-host] li[data-engine]'))) {
+        const host = /** @type {HTMLElement} */ (li.closest('[data-host]')).dataset.host || '';
+        const ms = state.machineSettings[host];
+        const line = li.querySelector('.settings-engine-line');
+        if (ms && line) line.textContent = engineLine(host, ms, li.dataset.engine || '');
+    }
 }
 
 /** Claude's sign-in on the machine expired: a turn failed on it although the stored login looked fine. */
@@ -468,7 +492,7 @@ function agentsList(host, ms, box) {
         const li = node('li');
         li.dataset.engine = engine;
         const text = node('div', 'd-text');
-        text.append(node('strong', '', ENGINE_NAMES[engine]), node('span', '', engineLine(host, ms, engine)));
+        text.append(node('strong', '', ENGINE_NAMES[engine]), node('span', 'settings-engine-line', engineLine(host, ms, engine)));
         const actions = node('div', 'account-actions');
         const again = signInAgainButton(host, ms, engine);
         if (again) {
@@ -476,13 +500,11 @@ function agentsList(host, ms, box) {
             const note = claudeSignInNote(host, true);
             if (note) text.appendChild(node('span', 'hint', note));
         }
-        const change = node('button', 'btn small settings-engine-change', t('ai.change'));
-        change.type = 'button';
+        const change = rowButton('sliders', t('rowOpen.settingsOf', { name: ENGINE_NAMES[engine] }), 'settings-engine-change');
         change.addEventListener('click', () => openEngineForm(host, engine));
         actions.appendChild(change);
         if (choice) {
-            const remove = node('button', 'btn small danger settings-engine-remove', t('ai.remove'));
-            remove.type = 'button';
+            const remove = rowTrash(t('rowOpen.removeEngine', { name: ENGINE_NAMES[engine] }), 'settings-engine-remove');
             remove.addEventListener('click', () => sendMachine(host, { disabledEngines: [...ms.settings.disabledEngines, engine] }));
             actions.appendChild(remove);
         }
@@ -1125,6 +1147,9 @@ function enginePart(host, ms, engine) {
     } else if (claude && status === 'ready') part.appendChild(claudeAccountPart(host));
     const choice = defaultModelField(host, ms, engine);
     if (choice) part.appendChild(choice);
+    // the account's own sign-ins of this engine and switching between them at a limit (until 2026-12-22 blocks of their own)
+    if (claude) part.appendChild(signInsPart(host));
+    else if (engine === 'codex') part.appendChild(codexSignInsPart(host));
     return part;
 }
 
@@ -1140,7 +1165,7 @@ function claudeAccountPart(host, again = false) {
     if (again && setup.claudeExpired) box.appendChild(node('p', 'hint', t('settings.claudeExpired')));
     // a server in a container: in its terminal, as in the first steps (claude.ai's check turns its browser away)
     if (setup.claudeLogin) {
-        box.append(node('p', 'hint', t(again ? 'settings.claudeAgainServer' : 'settings.claudeSwitchServer')), terminalLoginSteps(setup.claudeLogin));
+        box.append(node('p', 'hint', t(again ? 'settings.claudeAgainServer' : 'settings.claudeSwitchServer')), serverLogin(host, setup.claudeLogin));
     } else if (setup.claudeTerminal) {
         const button = node('button', again ? 'primary small settings-claude-switch' : 'btn small settings-claude-switch', t(again ? 'chat.signInAgain' : 'settings.claudeSwitch'));
         button.type = 'button';
@@ -1328,6 +1353,10 @@ function machineForm(host, ms) {
         details.appendChild(node('h4', '', t('browser.title')));
         details.appendChild(checkField('settings.botBrowser', s.botBrowser && ms.offers.browser !== false, (v) => set({ botBrowser: v }), ms.offers.browser === false));
         details.appendChild(node('p', ms.offers.browser === false ? 'hint' : 'hint explain', t(ms.offers.browser === false ? 'browser.noneHere' : 'settings.botBrowserHint')));
+        // without a window (#120): the bots keep their browser tools; missing from older backends
+        if (s.botBrowserHidden !== undefined && ms.offers.browser !== false) {
+            details.appendChild(withTip(checkField('settings.botBrowserHidden', s.botBrowserHidden, (v) => set({ botBrowserHidden: v }), !s.botBrowser), 'settings.botBrowserHiddenTip'));
+        }
         // Playwright and Chrome DevTools for every engine, set up like the voice messages (wish of the user, 2026-12-06)
         if (ms.browserAutomation && ms.offers.browser !== false) details.appendChild(automationSetupRow(host, ms.browserAutomation, Boolean(s.botBrowser)));
     }
@@ -1617,42 +1646,59 @@ export function renderAiServices() {
     const keys = (state.settings || {}).apiKeys || {};
     const asleep = !state.online.length;
     const stored = AI_PROVIDERS.filter((k) => keys[k]);
-    el.aiList.replaceChildren();
-    if (!stored.length) el.aiList.appendChild(node('li', 'empty-small', t('ai.none')));
+    // one list with the password managers (Setup › Vault › Tools): only the keys' rows are drawn anew, before theirs
+    for (const li of el.aiList.querySelectorAll(':scope > li[data-provider]')) li.remove();
+    const before = el.aiList.querySelector(':scope > li[data-manager], :scope > .empty-small');
     for (const name of stored) {
         const li = node('li');
         li.dataset.provider = name;
         const text = node('div', 'd-text');
         text.append(node('strong', '', t(`ai.${name}`)), node('span', '', t('ai.stored', { uses: aiUses(name, keys) })));
         const actions = node('div', 'account-actions');
-        const replace = node('button', 'btn small', t('ai.replace'));
-        replace.type = 'button';
+        const replace = rowButton('key', t('rowOpen.replaceKey', { name: t(`ai.${name}`) }), 'settings-ai-replace');
         replace.disabled = asleep;
         replace.addEventListener('click', () => openAiForm(name));
-        const remove = node('button', 'btn small danger', t('ai.remove'));
-        remove.type = 'button';
+        const remove = rowTrash(t('rowOpen.removeKey', { name: t(`ai.${name}`) }), 'settings-ai-remove');
         remove.disabled = asleep;
         remove.addEventListener('click', async () => { if (await confirmDialog(t('settings.keyRemoveConfirm'))) sendShared({}, { [name]: '' }); });
         actions.append(replace, remove);
         li.append(brandLogo(name), text, actions);
-        el.aiList.appendChild(li);
+        el.aiList.insertBefore(li, before);
     }
+    toolsEmptyLine(el.aiList);
     const free = AI_PROVIDERS.filter((k) => !keys[k]);
-    el.aiAddRow.hidden = !free.length;
+    if (free.length) el.aiAddRow.dataset.keysFree = '1';
+    else delete el.aiAddRow.dataset.keysFree;
+    el.aiAddRow.hidden = !free.length && !managersToAdd().length;
     el.aiAdd.disabled = asleep;
     // the key just saved arrived: the form for it is done
     if (!el.aiForm.hidden && !el.aiProvider.disabled && !free.includes(el.aiProvider.value)) closeAiForm();
 }
 
-/** The form for one key: for a new provider (those without a key to choose from) or to replace the key of `name`. */
+/**
+ * "Add" in Tools: a key for a provider without one or a password manager not set up, both in one choice (wish of the
+ * user, 2026-12-22); with `name` the form to replace that provider's key.
+ */
 export function openAiForm(name = '') {
     const keys = (state.settings || {}).apiKeys || {};
-    for (const o of el.aiProvider.options) o.hidden = name ? o.value !== name : Boolean(keys[o.value]);
-    el.aiProvider.value = name || AI_PROVIDERS.find((k) => !keys[k]) || AI_PROVIDERS[0];
+    const managers = name ? [] : managersToAdd();
+    for (const o of el.aiProvider.options) o.hidden = o.value.startsWith('pm:') ? !managers.includes(o.value.slice(3)) : name ? o.value !== name : Boolean(keys[o.value]);
+    const pmGroup = /** @type {HTMLOptGroupElement | null} */ (document.getElementById('settings-ai-pm-group'));
+    if (pmGroup) pmGroup.hidden = !managers.length;
+    el.aiProvider.value = name || AI_PROVIDERS.find((k) => !keys[k]) || (managers[0] ? `pm:${managers[0]}` : AI_PROVIDERS[0]);
     el.aiProvider.disabled = Boolean(name);
     el.aiKey.value = '';
-    openSettingsDialog(t('ai.title'), el.aiForm, true);
-    focusFirst(el.aiKey);
+    aiPickChanged();
+    openSettingsDialog(name ? t(`ai.${name}`) : t('tools.add'), el.aiForm, true);
+    focusFirst(el.aiProvider.disabled ? el.aiKey : el.aiProvider);
+}
+
+/** A password manager chosen: no key field here, "Next" leads to its own page. */
+export function aiPickChanged() {
+    const pm = el.aiProvider.value.startsWith('pm:');
+    const row = document.getElementById('settings-ai-key-row');
+    if (row) row.hidden = pm;
+    el.aiSave.textContent = t(pm ? 'tools.next' : 'settings.keySave');
 }
 
 export function closeAiForm() {
@@ -1662,6 +1708,12 @@ export function closeAiForm() {
 }
 
 export function saveAiKey() {
+    if (el.aiProvider.value.startsWith('pm:')) {
+        const manager = el.aiProvider.value.slice(3);
+        closeAiForm();
+        addPasswordManager(manager);
+        return;
+    }
     const v = el.aiKey.value.trim();
     if (!v) { el.aiKey.focus(); return; }
     sendShared({}, { [el.aiProvider.value]: v });

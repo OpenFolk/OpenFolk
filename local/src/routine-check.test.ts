@@ -23,6 +23,9 @@ const bad = await runCheck(node("console.error('boom'); process.exit(2)"), cwd);
 check('another code: an error with stderr', 'error' in bad && bad.error.includes('2') && bad.error.includes('boom'), bad);
 const slow = await runCheck(node('setTimeout(() => {}, 10000)'), cwd, 500);
 check('a timeout is an error', 'error' in slow && slow.error.includes('timed out'), slow);
+const env = { ...process.env, CHECK_API_KEY: 'from-the-vault' };
+const withEnv = await runCheck(node("console.log(process.env.CHECK_API_KEY || 'missing')"), cwd, 5000, env);
+check('the environment given (the bot\'s vault) reaches the check', 'run' in withEnv && withEnv.output === 'from-the-vault', withEnv);
 
 const r = saveRoutine({ id: '', botId: 'ada', name: 'Updates', cron: '30 6 * * *', prompt: 'Update.', enabled: true, check: '  node check.mjs ' });
 check('the check is saved trimmed', r.check === 'node check.mjs', r.check);

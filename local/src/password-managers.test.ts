@@ -12,7 +12,7 @@ process.env.OP_SERVICE_ACCOUNT_TOKEN = 'ops_token_from_the_environment';
 delete process.env.BWS_ACCESS_TOKEN;
 
 const { refManager } = await import('../../shared/protocol.ts');
-const { passwordManagerStatus, readCall, resolveRef, savePasswordManager, setPasswordManagerRunner, valueOf } = await import('./password-managers.ts');
+const { passwordManagerStatus, readCall, resolveRef, savePasswordManager, searchPath, setPasswordManagerRunner, valueOf } = await import('./password-managers.ts');
 const { redact, saveVaultEntry, vaultEnv, vaultForSync, vaultViews } = await import('./vault.ts');
 const { loginValues } = await import('./user-chrome.ts');
 const { usableFields, vaultEntries } = await import('./vault.ts');
@@ -26,6 +26,13 @@ const check = (name: string, ok: boolean, info?: unknown) => { console.log(`${ok
 check('a reference names its manager', refManager('op://Bots/Hoster/password') === '1password' && refManager('op://Bots/My Item/section/field') === '1password'
     && refManager('bws://6c230265-d472-45f7-b763-b02600e0a6b5') === 'bitwarden' && refManager('keepass://Server/Hoster/Password') === 'keepassxc');
 check('an ordinary value is none', [' op://a/b/c', 'op://a/b', 'bws://short', 'keepass://Entry', 'https://example.com/a/b', 'hz-secret-0123456789', ''].every((v) => refManager(v) === null));
+
+// ---- where the command lines are looked for
+check('macOS app from the Dock: Homebrew and the other usual places are added after its bare PATH',
+    searchPath('/usr/bin:/bin:/usr/sbin:/sbin', 'darwin', '/Users/someone') === '/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin:/Users/someone/.local/bin:/snap/bin');
+check('… a place already on the PATH keeps its position and is not added twice',
+    searchPath('/usr/local/bin:/usr/bin', 'linux', '/home/someone') === '/usr/local/bin:/usr/bin:/opt/homebrew/bin:/home/someone/.local/bin:/snap/bin');
+check('… Windows: the PATH as it is', searchPath('C:\\Windows;C:\\Tools', 'win32', 'C:\\Users\\someone') === 'C:\\Windows;C:\\Tools');
 
 // ---- the calls
 const op = readCall('op://Bots/Hoster/password')!;

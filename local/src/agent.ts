@@ -17,16 +17,17 @@ import { e2eEnabled, e2eKeyForLink } from './e2e.ts';
 import { joinDone, joinPending } from './join.ts';
 import { appUrl, newMachineInvite, newPairingLink, newSetupLink, pairingSvg, pairingUrl } from './pairing.ts';
 import { applySetup, deleteSetup, freshen, loadSetups, saveSetup, setupMessage, setupPictures, setupViews } from './setups.ts';
-import { startClaudeLogin, startDeviceLogin } from './engine-login.ts';
+import { startClaudeLogin, startCodexHomeLogin, startDeviceLogin, stopCodexHomeLogin } from './engine-login.ts';
 import { onEngineFetched } from './engine-install.ts';
 import { SIGN_IN_VIEW, startViewLogin, viewLoginBrowser, viewLoginPossible } from './claude-view-login.ts';
+import { startTerminalLogin, stopTerminalLogin, terminalLoginInput, terminalLoginState } from './claude-terminal-login.ts';
 import { accountAuth, claudeSignInCommand, engineAvailable, engineEnv, engineKeyFor } from './engine-home.ts';
 import { runTerminal, type TerminalRun } from './terminal.ts';
-import { bringToFront, browserDownloads, browserOnDesktop, browserPages, browserSecret, findBrowser, needsHeadless, onBrowserExit, profileOfSecret, startBotBrowser, stopBotBrowser, windowsShown } from './bot-browser.ts';
+import { bringToFront, browserDownloads, browserOnDesktop, browserPages, browserSecret, findBrowser, needsHeadless, onBrowserExit, profileOfSecret, runningBrowsers, startBotBrowser, stopBotBrowser, windowsShown } from './bot-browser.ts';
 import { openBrowserView, type BrowserView } from './browser-view.ts';
-import { showWebsite, websiteOf } from './bot-website.ts';
+import { serveFolder, showWebsite, websiteOf } from './bot-website.ts';
 import { connectCdp } from './cdp.ts';
-import { removeTree } from './remove-tree.ts';
+import { SIGN_INS_MAX } from './signin-rotation.ts';
 import { localPort, setBrowserVersion } from './mcp-http.ts';
 import { checkFolderDeletion, deleteBotFolder } from './folder-delete.ts';
 import { botRoot, cloneRepository, createFolder, inspectFolder, listFolder, needsCredentials, originOf, placeOf, planMove, prepareMove, proposeFolder, reposIn, typedFolder } from './folders.ts';
@@ -38,7 +39,7 @@ import { allPeople, canReach, clearPersonChat, contactsOf, dropPersonCategory, i
 import {
     archiveConversation, botSessionIds, clearMainChat, createConversation, jobConversation, createReviewConversation, isReviewConversation, isTalkConversation, talkConversation, tasksConversation, taskWorkConversation, deleteBot, deleteGroup, findBot, findConversation, findGroup, isMuted, isUnder, loadBots, loadGroups, mayMessage,
     readSessionId, refusalOf, removeConversation, renameConversation, roleLine, saveBot, duplicateBot, saveBots, saveGroup, saveCategory, deleteCategory, setCategory, loadCategories, orderCategories, allowTool, setFavorite, setModel, setMuted, planOf, setPlan, setTabOrder, setPlace, setSessionId, forgetSessionId, freshKey, isFreshKey, setEffort, setThrifty, underAllowedRoot,
-    checkFolder, botHintOff, setBrowserTools,
+    checkFolder, botHintOff, setBrowserTools, setSkillOff,
 } from './bots.ts';
 import { autologon, canAutologon, type AutologonState } from './autologon.ts';
 import { BACKEND_VERSION, config, projectRoot } from './config.ts';
@@ -63,7 +64,12 @@ import { importFacts } from './knowledge-import.ts';
 import { renameLinks } from './knowledge-links.ts';
 import { forgetUse, moveUse } from './knowledge-use.ts';
 import { knowledgeView } from './knowledge-view.ts';
-import { codexHome, type CodexLimits, type EngineTool } from './codex.ts';
+import { codexAccountIn, codexHome, type CodexLimits, type EngineTool } from './codex.ts';
+import {
+    activeCodexSignIn, addCodexSignIn, codexLimitedUntil, codexRotateOn, codexSignInInfo, codexSignInKnown, codexSignInLabel, codexSignInLimit, codexSignInList,
+    onCodexSignInChange, ownCodexHome, pendingHome, removeCodexSignIn, removeStalePending, renameCodexSignIn, resumeCodexSignInTimers, setCodexRotate,
+} from './codex-signins.ts';
+import { removeTree } from './remove-tree.ts';
 import { approvalRisk, approvalText, branchAsk, needsApproval, rememberable, reviewApproval, serverPattern } from './policy.ts';
 import { catalogEntry, catalogUrl, loadCatalog } from './catalog.ts';
 import { botEdit, botSettingsLine } from './bot-edit.ts';
@@ -85,7 +91,7 @@ import {
     anthropicKey, applyGitPush, engineEnabled, engineKey, gitPushToken, machineSettings, noEngine, saveAnthropicKey, saveEngineKey, saveGitPushToken, saveMachineSettings,
 } from './machine-settings.ts';
 import { CodexWatcher, codexTitle, forkCodexThread, lastCodexEntries, listCodexSessions, stopCodexSessions } from './codex-sessions.ts';
-import type { BrowserDownload, ChatHome, ClaudeSignIn, ClaudeSignInsChange, ClaudeSignInsState, TaskChange, VscodeSession } from '../../shared/protocol.ts';
+import type { BrowserDownload, ChatHome, ClaudeSignIn, ClaudeSignInsChange, ClaudeSignInsState, CodexSignIn, CodexSignInsChange, CodexSignInsState, SkillEntry, TaskChange, VscodeSession } from '../../shared/protocol.ts';
 import { chatHomeOf } from './chat-homes.ts';
 import { archiveTasksFile, markPlanFile, readArchive, readPlans, readTasks, removeTaskFile, markDoingFile, tasksMtime, tickTaskFile, today } from './tasks-file.ts';
 import { checkClientFrame } from './frames.ts';
@@ -94,13 +100,14 @@ import {
     adoptVapid, attention, publicKey, pushChannels, pushService, pushServiceUrl, pushSettings, removeSubscriptions, savePushSettings, saveSubscription, sendPush, vapidKeys,
     type Presence, type PushMessage,
 } from './push.ts';
-import { CHECK_OUTPUT_MAX, runCheck, type CheckResult } from './routine-check.ts';
+import { CHECK_OUTPUT_MAX, CHECK_TIMEOUT_MS, runCheck, type CheckResult } from './routine-check.ts';
 import { createRules, rulesFiles, rulesPlaces } from './rules.ts';
 import { hardRulesOf } from './rules-hard.ts';
 import { folderOnlyCheck } from './folder-only.ts';
 import { ROUTINES_FILE, syncRoutineFiles, type RoutineFilesResult } from './routines-file.ts';
 import { RESUME_TRIES, dropResume, dueLimits, limitReached, queueResume } from './limits.ts';
-import { approveRoutine, mayRun, copyRoutines, deleteBotRoutines, deleteRoutine, loadRoutines, routineHintOff, routinesWithNextRun, runChecked, runFinished, runModel, runRefused, runStarted, saveRoutine, startScheduler, wakeSchedule } from './routines.ts';
+import { approveRoutine, mayRun, copyRoutines, deleteBotRoutines, deleteRoutine, loadRoutines, routineHintOff, routinesWithNextRun, runChecked, runFinished, runModel, runRefused, runResultFailed, runStarted, saveRoutine, startScheduler, wakeSchedule } from './routines.ts';
+import { postResult, resultBody, resultTarget, type RunResult } from './routine-result.ts';
 import { callText, GIT_HOOK_ID, gitHookEntries, hookEntries, hookHash, HookQueue, hookUrl, newHookToken, refusal, type HookRun } from './hooks.ts';
 import {
     BotSession, claudeModels, claudePlanUsage, newTurn, queryModels, turnUuid, type AccountInfo, type RateLimitInfo, type SessionHooks, type Turn, type TurnResult,
@@ -114,7 +121,7 @@ import { speechPrompt } from './speech-terms.ts';
 import { noteWeek, planFiveHour, planRate, planTurn, weekShares, type PlanEngine } from './plan-share.ts';
 import { storeNames, usageReport, USAGE_WEEK_CHECK, WEIGHT_NOTE, weekCompare } from './usage-report.ts';
 import { monthOf, recordUsage, serverCalls, usageOf, usageSource, weightOf } from './usage.ts';
-import { baseLoadOf, forgetBaseLoad, promptPreview, recordBaseLoad } from './base-load.ts';
+import { baseLoadOf, forgetBaseLoad, measuredBaseLoad, promptPreview, recordBaseLoad, recordBaseMemory, recordBaseSkills } from './base-load.ts';
 import { claudeDefaultModel, claudeSettingsEffort, claudeSettingsEffortLevel, noteSeenEffort, setClaudeSettingsEffort, setCodexConfigEffort, seenEffort, codexConfigEffort, claudeSettingsModel, codexConfigModel, machineDefaultModel, resolveSettingsModel, setClaudeSettingsModel, setCodexConfigModel } from './engine-default.ts';
 import { addTodo, loadTodos, migrateTodos, resolveTodo } from './todos.ts';
 import { saveHandover } from './session-handover.ts';
@@ -150,7 +157,7 @@ import {
     type KnowledgeLocation, type BotInfo, type EngineStatuses, type HandoverTarget,
     type AgentFrame, type PackageInstallInput, type Approval, type ApprovalPolicy, type PushKind, type Attachment, type Bot, type BotState, type BrowserTab, type ClientFrame, type GitRepo, type Group,
     type HistoryEntry, type PushGap, type RelayOrderView, type LiveTurn, type NativePushSubscription, type PeerData, type Question, type Routine, type RoutineTrigger, type LimitEngine, type TurnSpec, type UploadInput, type Usage, type WakeEntry, type HookEntry, type AgentInbound, type Quote, type ReportReason,
-    gitHostOf, type JobOrigin, type TurnResultData, type BaseLoad, type DefaultModelEngine, type EffortLevel,
+    gitHostOf, type JobOrigin, type TurnResultData, type BaseLoad, type BaseMemoryFile, type DefaultModelEngine, type EffortLevel,
 } from '../../shared/protocol.ts';
 import { addJob, closeJob, endedHere, keepResult, openJobs, dropResult, findJob, resultsFor, startedHere, takeInterrupted, updateJob, waitsForJob, type StoredJob } from './jobs.ts';
 import { jobStats } from './job-stats.ts';
@@ -210,6 +217,16 @@ const PULL_EVERY_MS = 15 * 60_000;
 /** Before a bot's turn: its repo at most this often, with a fetch that may take this long (the turn waits for it). */
 const TURN_PULL_EVERY_MS = 3 * 60_000;
 const TURN_FETCH_MS = 15_000;
+/** The quarter-hourly round skips the fetch of a repo fetched this recently (by a turn). */
+const ROUND_FETCH_AGE_MS = 5 * 60_000;
+/**
+ * The overview of open repos (checkGitStatus) runs at most this often, whatever asks for it: every run starts one git
+ * status per repo of every bot, and on Windows each process start costs the virus scanner too (measured 2026-12-21:
+ * some 80 git starts in 40 s while bots worked and the app showed open changes).
+ */
+const GIT_STATUS_GAP_MS = 10_000;
+/** While nobody looks at the app, a bot's tools no longer start a run; the 2-minute round and the next look do. */
+const GIT_STATUS_IDLE_MS = 120_000;
 /** Per machine: the repos a notice already said are stuck, and how (noticeStuckRepo). */
 const GIT_NOTICES = 'git-notices.json';
 
@@ -248,7 +265,7 @@ export function machineOfChat(bot: Pick<Bot, 'id' | 'machine' | 'conversations'>
 }
 
 /** Frames about the machine and its logins, which only its owner's account ('main') may send. */
-const MAIN_ONLY = new Set<string>(['claude_sign_in', 'relay_claim', 'relay_order', 'relay_leave', 'machine_shutdown', 'machine_autologon', 'machine_settings_save', 'voice_setup', 'browser_automation_setup', 'machine_join_link', 'backend_restart', 'vscode_sessions', 'vscode_open', 'vscode_close', 'vscode_adopt', 'vscode_show', 'file_reveal']);
+const MAIN_ONLY = new Set<string>(['claude_sign_in', 'claude_terminal', 'relay_claim', 'relay_order', 'relay_leave', 'machine_shutdown', 'machine_autologon', 'machine_settings_save', 'voice_setup', 'browser_automation_setup', 'machine_join_link', 'backend_restart', 'vscode_sessions', 'vscode_open', 'vscode_close', 'vscode_adopt', 'vscode_show', 'file_reveal']);
 
 /** How much of a liked answer the bot is reminded of with the like. */
 const LIKE_EXCERPT = 300;
@@ -311,6 +328,13 @@ export class BotManager implements SessionHooks {
     private offSignIns?: () => void;
     private offFetched?: () => void;
     private usageCodex: Usage | null = null;
+    /** The last usage of each of the account's Codex sign-ins (codex-signins.ts). */
+    private usageCodexBySignIn = new Map<string, Usage>();
+    /** Per chat the Codex sign-in its last turn started on: a change is said in the chat. */
+    private chatCodexSignIn = new Map<string, string>();
+    private offCodexSignIns?: () => void;
+    /** A further Codex sign-in being added: its name, folder and the step of the device code. */
+    private codexAdding: { label: string; home: string; state: NonNullable<CodexSignInsState['adding']> } | null = null;
     private limitReported = false;
     private limitReportedCodex = false;
     private scheduler: NodeJS.Timeout | null = null;
@@ -340,6 +364,8 @@ export class BotManager implements SessionHooks {
     private gitRun: Promise<void> | null = null;
     private gitAgain = false;
     private gitTimer: NodeJS.Timeout | null = null;
+    /** When the last overview run ended (GIT_STATUS_GAP_MS). */
+    private gitLast = 0;
     /** Start of this backend; backend code changed later means "restart needed" (see sendBackendStatus()). */
     private readonly startedAt = Date.now();
     private backendStatusJson = '';
@@ -449,6 +475,11 @@ export class BotManager implements SessionHooks {
             if (c.account === this.accountId) this.signInChanged(c);
         });
         resumeSignInTimers();
+        this.offCodexSignIns = onCodexSignInChange((c) => {
+            if (c.account === this.accountId) this.codexSignInChanged(c);
+        });
+        resumeCodexSignInTimers();
+        removeStalePending();
         // OpenCode downloaded (or not): its status and models anew
         this.offFetched = onEngineFetched(() => { if (this.engines.opencode === 'fetching') this.refreshModels(); });
         const every = (fn: () => void, ms: number) => this.intervals.push(setInterval(fn, ms).unref());
@@ -477,8 +508,9 @@ export class BotManager implements SessionHooks {
         every(() => this.reportWakeSchedule(), 3600_000);
         this.checkTranscriptStore();
         every(() => this.checkTranscriptStore(), 300_000);
-        // Changes from outside (VS Code, terminal, other machines) are only noticed this way
-        every(() => this.checkGitStatus(), 120_000);
+        // Changes from outside (VS Code, terminal, other machines) are only noticed this way; only while an app looks
+        // (a page in the background or a sleeping phone still holds its connection): the next look asks at once
+        every(() => { if (this.someoneWatching()) this.checkGitStatus(); }, GIT_STATUS_IDLE_MS);
         this.pullSoon('start', 20_000);
         // A gap between two ticks means the machine slept: fetch right away, otherwise every quarter hour
         every(() => {
@@ -652,7 +684,7 @@ export class BotManager implements SessionHooks {
             // Another account signs in into a folder of its own, with the command; the browser and the terminal here are the owner's
             ...(this.accountId === ownerAccount() && (signInCommand() || viewLoginPossible()) ? { claudeTerminal: true } : {}),
             // claude.ai's check turns the browser of a server away; the terminal of the container works from any device
-            ...(this.accountId === ownerAccount() && process.env.OPENFOLK_CONTAINER === '1' ? { claudeLogin: 'openfolk-login' } : {}),
+            ...(this.accountId === ownerAccount() && process.env.OPENFOLK_CONTAINER === '1' ? { claudeLogin: 'openfolk-login', claudeTerminalLogin: true } : {}),
             ...(noEngine() ? { noEngine: true } : {}),
             ...(this.pushGaps.length ? { push: this.pushGaps } : {}),
             ...(this.accountId === ownerAccount() ? this.relaySetup() : {}),
@@ -915,7 +947,7 @@ export class BotManager implements SessionHooks {
             for (const s of this.sessionsOf(bot.id)) {
                 s.bot = bot;
                 // Persona, folder or model changed: restart the process (context stays, except for another folder)
-                if (old.folder !== bot.folder || old.model !== bot.model || old.tone !== bot.tone || old.name !== bot.name || old.area !== bot.area || old.role !== bot.role || old.cloudAgent !== bot.cloudAgent || old.browserTools !== bot.browserTools || old.allSkills !== bot.allSkills
+                if (old.folder !== bot.folder || old.model !== bot.model || old.tone !== bot.tone || old.name !== bot.name || old.area !== bot.area || old.role !== bot.role || old.cloudAgent !== bot.cloudAgent || old.browserTools !== bot.browserTools || old.allSkills !== bot.allSkills || (old.skillsOff ?? []).join() !== (bot.skillsOff ?? []).join()
                     || old.userChrome !== bot.userChrome || (old.userChromeSites ?? []).join() !== (bot.userChromeSites ?? []).join()) s.reload();
             }
         }
@@ -1477,6 +1509,7 @@ export class BotManager implements SessionHooks {
         const go = () => {
             this.starting.delete(turn.chatId);
             this.noteSignIn(bot, turn.chatId);
+            this.noteCodexSignIn(bot, turn.chatId);
             this.session(bot, turn.chatId, key).send(newTurn({ ...turn, onDone: finish }));
         };
         // The bot works on what is upstream (a support bot of a setup with its own rule, freshen); meanwhile the chat
@@ -1568,6 +1601,12 @@ export class BotManager implements SessionHooks {
             return;
         }
         if (!this.clients.size) return;
+        // at most one run per GIT_STATUS_GAP_MS: a request meanwhile waits for the rest of the gap
+        const wait = this.gitLast + GIT_STATUS_GAP_MS - Date.now();
+        if (wait > 0) {
+            if (!this.gitTimer) this.gitStatusSoon(wait);
+            return;
+        }
         const bots = loadBots().filter((b) => responsibleMachine(b, this.online) === config.machine);
         this.gitRun = openRepos(bots).then((status) => {
             const json = JSON.stringify(status);
@@ -1577,6 +1616,7 @@ export class BotManager implements SessionHooks {
             this.send({ type: 'git_status', status });
         }, (e: Error) => console.log(`git: ${e.message}`)).finally(() => {
             this.gitRun = null;
+            this.gitLast = Date.now();
             if (!this.gitAgain) return;
             this.gitAgain = false;
             this.checkGitStatus();
@@ -1625,7 +1665,9 @@ export class BotManager implements SessionHooks {
         if (!bots.length) return;
         const busy = [...this.sessions.values()].filter(working).map((s) => s.bot.folder).concat([...this.applyingWork]);
         if (!only) this.lastPull = Date.now();
-        this.pullRun = pullRepos(bots, (root) => busy.some((f) => overlaps(f, root))).then((results) => {
+        // the quarter-hourly round leaves a repo a turn fetched in the last minutes; a push, the webhook, a wake or the
+        // start fetch every one
+        this.pullRun = pullRepos(bots, (root) => busy.some((f) => overlaps(f, root)), reason === 'interval' ? ROUND_FETCH_AGE_MS : 0).then((results) => {
             for (const r of results) {
                 const o = r.outcome;
                 this.noticeStuckRepo(r.root, r.name, o, bots);
@@ -1778,8 +1820,17 @@ export class BotManager implements SessionHooks {
                 case 'claude_signins_save':
                     this.saveSignIns(frame.change);
                     break;
+                case 'codex_signins':
+                    this.sendCodexSignIns(cid);
+                    break;
+                case 'codex_signins_save':
+                    this.saveCodexSignIns(frame.change);
+                    break;
                 case 'presence': {
+                    const was = this.someoneWatching();
                     this.clients.set(cid, { visible: frame.visible, desktop: frame.desktop, active: frame.active, at: Date.now() });
+                    // the first look after a while: the open changes as they are now (nothing ran while nobody looked)
+                    if (!was && frame.visible) this.gitStatusSoon(0);
                     break;
                 }
                 case 'machine_shutdown': {
@@ -2120,6 +2171,7 @@ export class BotManager implements SessionHooks {
                     if (changed.includes('voiceDevice')) transcriber.forgetDevice();
                     // sessions keep the browser address they started with until their next start
                     if (changed.includes('botBrowser') && !after.botBrowser) for (const v of this.browserViews.values()) v.view.close('browser');
+                    if (changed.includes('botBrowserHidden')) this.restartBrowsers();
                     // Kept loaded: load it now; no longer kept: the idle limit applies from here on
                     if (changed.includes('voicePreload')) {
                         if (after.voicePreload) transcriber.preload();
@@ -2571,8 +2623,9 @@ export class BotManager implements SessionHooks {
                         (repos) => this.send({ type: 'git_changes', botId: bot.id, repos }, cid),
                         (e) => this.send({ type: 'error', request: 'git_changes', message: t('errors.openChanges', { error: (e as Error).message }) }, cid),
                     );
-                    // the mark in the list should match what the browser is about to see
-                    this.gitStatusSoon(0);
+                    // No overview run from here: the app asks for the list because an overview run showed a change, so
+                    // one more run would only answer that again, and while a bot works the two kept starting each other
+                    // (measured 2026-12-21); the next run triggered by the bot's tools or the round follows anyway
                     break;
                 }
                 case 'git_commit': {
@@ -2643,6 +2696,9 @@ export class BotManager implements SessionHooks {
                     break;
                 case 'browser_show':
                     void this.browserShow(frame, cid);
+                    break;
+                case 'browser_open_file':
+                    void this.browserOpenFile(frame, cid);
                     break;
                 case 'browser_view_input':
                 case 'browser_view_ack': {
@@ -2759,6 +2815,21 @@ export class BotManager implements SessionHooks {
                     if (frame.engine === 'claude') this.checkEfforts();
                     else this.refreshModels();
                     this.sendMachineSettings(cid);
+                    break;
+                }
+                case 'bot_skill': {
+                    const old = findBot(frame.botId);
+                    if (!old) throw new Error(t('bots.botNotFound'));
+                    try {
+                        if (!this.mayVault()) throw new Error(t('vault.adminOnly'));
+                        if (old.managed) throw new Error(t('setup.managedBot', { name: old.name }));
+                        this.botSaved(old, setSkillOff(frame.botId, frame.name, frame.on));
+                    } catch (e) {
+                        this.send({ type: 'error', request: frame.type, message: (e as Error).message }, cid);
+                        break;
+                    }
+                    const bot = findBot(frame.botId);
+                    if (bot) this.send({ type: 'bot_info', botId: bot.id, info: this.botInfo(bot) });
                     break;
                 }
                 case 'bot_browser_tools': {
@@ -3164,6 +3235,26 @@ export class BotManager implements SessionHooks {
                         },
                         (e: Error) => this.send({ type: 'error', request: 'relay_leave', message: e.message }, cid),
                     );
+                    break;
+                }
+                case 'claude_terminal': {
+                    // to every device of the account: the phone locked meanwhile comes back under another client id
+                    if (frame.action === 'start') {
+                        startTerminalLogin((r) => {
+                            this.send({ type: 'claude_terminal', ...r });
+                            if (r.state !== 'running') console.log(`claude sign-in in the app: ${r.state}`);
+                            if (r.state === 'done') {
+                                this.claudeSignedIn();
+                                this.refreshModels();
+                            }
+                        });
+                    } else if (frame.action === 'input') {
+                        // the line is the code from Anthropic's page: into the CLI, nowhere else
+                        if (!terminalLoginInput(frame.text ?? '')) this.send({ type: 'claude_terminal', state: 'idle', output: '' }, cid);
+                    } else if (frame.action === 'stop') {
+                        stopTerminalLogin();
+                        this.send({ type: 'claude_terminal', state: 'idle', output: '' });
+                    } else this.send({ type: 'claude_terminal', ...(terminalLoginState() ?? { state: 'idle', output: '' }) }, cid);
                     break;
                 }
                 case 'claude_sign_in': {
@@ -4136,6 +4227,22 @@ ${t('tasks.evaluateNote', { note: note.trim() })}` : '';
         return `http://127.0.0.1:${this.browserPort}/browser/${browserSecret(this.browserProfile(botId))}`;
     }
 
+    /**
+     * With or without a window (#120): this account's browsers nobody uses right now end and start the new way on
+     * their next use; one a working session or a view uses keeps its way until it ends.
+     */
+    private restartBrowsers(): void {
+        const mine = path.join(config.dataDir, 'browser', this.accountId) + path.sep;
+        for (const profile of runningBrowsers()) {
+            if (!profile.startsWith(mine)) continue;
+            const used = [...this.browserViews.values()].some((v) => v.profile === profile) || this.sessionsOf(path.basename(profile)).some(working);
+            if (used) continue;
+            clearTimeout(this.browserTimers.get(profile));
+            this.browserTimers.delete(profile);
+            void stopBotBrowser(profile);
+        }
+    }
+
     /** Once in start(): the address answers, the browsers are watched. */
     private startBrowsers(): void {
         void localPort().then((port) => { this.browserPort = port; }, (e: Error) => console.log(`browser: no local address (${e.message})`));
@@ -4220,12 +4327,17 @@ ${t('tasks.evaluateNote', { note: note.trim() })}` : '';
         const noWindow = () => this.send({ type: 'browser_shown', botId: bot.id, window: false }, cid);
         try {
             let b = await startBrowser(profile, exe);
+            // without a window by choice (#120): the app shows the view instead of a window popping up
+            if (machineSettings().botBrowserHidden) { noWindow(); return; }
             if (!(await browserOnDesktop(profile))) {
                 const used = [...this.browserViews.values()].some((v) => v.profile === profile) || this.sessionsOf(bot.id).some(working);
                 if (used || !(await desktopAppRunning())) { noWindow(); return; }
+                // the pages open out of sight (an HTML file just opened, browser_open_file) come along into the window
+                const pages = ((await browserPages(profile)) ?? []).filter((u) => /^https?:/i.test(u));
                 await stopBotBrowser(profile);
                 b = await startBrowser(profile, exe);
                 if (!(await browserOnDesktop(profile))) { noWindow(); return; }
+                if (pages.length) await this.browserTabs(b.wsUrl, pages);
             }
             const home = await websiteOf(bot).catch(() => null);
             if (home) await this.browserHome(bot, b.wsUrl, home);
@@ -4235,6 +4347,44 @@ ${t('tasks.evaluateNote', { note: note.trim() })}` : '';
             this.send({ type: 'browser_shown', botId: bot.id, window: true }, cid);
         } catch (e) {
             fail(t('browser.failed', { reason: (e as Error).message }));
+        }
+    }
+
+    /**
+     * browser_open_file: an HTML file of the bot's folder as a new tab of its browser (wish of the user, 2026-12-21). Served
+     * from the folder's own static server (bot-website.ts), not file://: its scripts, styles and links work as on a
+     * web server, hidden files stay out. The view or window the app opens next shows the new tab.
+     */
+    private async browserOpenFile(frame: Extract<ClientFrame, { type: 'browser_open_file' }>, cid: string): Promise<void> {
+        const fail = (message: string) => this.send({ type: 'error', request: 'browser_open_file', message }, cid);
+        try {
+            if (!this.mayVault()) throw new Error(t('browser.adminOnly'));
+            const bot = findBot(frame.botId);
+            if (!bot) throw new Error(t('bots.botNotFound'));
+            if (!machineSettings().botBrowser) throw new Error(t('browser.off'));
+            const exe = findBrowser(process.env);
+            if (!exe) throw new Error(t('browser.none'));
+            const abs = resolveIn(bot, frame.path);
+            if (!/\.html?$/i.test(abs) || !fs.statSync(abs).isFile()) throw new Error(t('browser.notHtml'));
+            const rel = path.relative(bot.folder, abs).split(path.sep).map(encodeURIComponent).join('/');
+            const url = (await serveFolder(bot.folder)) + rel;
+            const b = await startBrowser(this.browserProfile(bot.id), exe);
+            await this.browserTabs(b.wsUrl, [url]);
+            this.browserIdle(this.browserProfile(bot.id));
+            console.log(`browser: ${bot.name}: HTML file opened`);
+            this.send({ type: 'browser_file_opened', botId: bot.id, path: frame.path }, cid);
+        } catch (e) {
+            fail((e as Error).message);
+        }
+    }
+
+    /** Opens `urls` as new tabs of the browser at `wsUrl`. */
+    private async browserTabs(wsUrl: string, urls: string[]): Promise<void> {
+        const cdp = await connectCdp(wsUrl, 3000);
+        try {
+            for (const url of urls) await cdp.call('Target.createTarget', { url });
+        } finally {
+            cdp.close();
         }
     }
 
@@ -4938,16 +5088,22 @@ ${frame.id}`;
         this.runningRoutines.add(r.id);
         const ts = new Date().toISOString();
         // the weekly report's own check runs here, without a shell (usage-report.ts)
-        const check = r.check === USAGE_WEEK_CHECK ? Promise.resolve(this.usageWeekCheck()) : runCheck(r.check, bot.folder);
+        const check = r.check === USAGE_WEEK_CHECK ? Promise.resolve(this.usageWeekCheck()) : this.botCheck(r.check, bot);
         void check.then((c) => {
             this.runningRoutines.delete(r.id);
+            const now = loadRoutines().find((x) => x.id === r.id) ?? r;
+            if (now.commandOnly) {
+                this.commandDone(now, ts, c, hook);
+                return;
+            }
             if ('error' in c || !c.run) {
                 const status = 'error' in c ? 'error' : 'skipped';
                 const text = 'error' in c ? c.error : c.output;
                 console.log(`routine ${r.name}: ${status === 'error' ? `check failed: ${text}` : 'check found nothing to do'}`);
                 runChecked(r.id, ts, status, text, hook ? 'hook' : undefined);
+                this.sendResult(now, hook, { start: ts, end: new Date().toISOString(), status, text: status === 'skipped' ? text : '', ...(status === 'error' ? { error: text } : {}) });
                 // a fixed note in the main chat, if the routine asks for one: no model, no push
-                if (status === 'skipped' && (loadRoutines().find((x) => x.id === r.id) ?? r).notifySkipped) {
+                if (status === 'skipped' && now.notifySkipped) {
                     const note = text.trim().slice(0, 500);
                     this.entry(bot.id, {
                         role: 'event', ts: new Date().toISOString(),
@@ -4960,7 +5116,61 @@ ${frame.id}`;
                 if (this.wakeRoutines.has(r.id)) this.wakeRoutineDone(r.id);
                 return;
             }
-            this.startRoutine(loadRoutines().find((x) => x.id === r.id) ?? r, hook, c.output);
+            this.startRoutine(now, hook, c.output);
+        });
+    }
+
+    /**
+     * A routine's check with the bot's environment, as its runs get it: the vault entries released to it and its
+     * folder's .env, without the backend's own secrets. Its output and error pass the redactor, so a value it prints
+     * reaches neither the run's note, the chat nor the prompt.
+     */
+    private async botCheck(command: string, bot: Bot): Promise<CheckResult> {
+        const env: NodeJS.ProcessEnv = engineEnv({ ...process.env }, vaultEnv(bot.id, bot.folder));
+        // the machine's API key is the backend's, not the check's (as for the terminal and the engines, auth.ts)
+        delete env.ANTHROPIC_API_KEY;
+        const c = await runCheck(command, bot.folder, CHECK_TIMEOUT_MS, env);
+        return 'error' in c ? { error: redact(c.error) } : { ...c, output: redact(c.output) };
+    }
+
+    /**
+     * A routine that only runs its command: exit 0 is the whole run, without a model. A failed command hands over to
+     * the bot with the instruction and what it said; without an instruction the run fails and the chat says so.
+     */
+    private commandDone(r: Routine, ts: string, c: CheckResult, hook?: HookRun): void {
+        const bot = findBot(r.botId);
+        const failed = 'error' in c ? c.error : !c.run ? `command exited with 1${c.output ? `: ${c.output.slice(0, 400)}` : ''}` : '';
+        if (failed && r.prompt.trim() && bot) {
+            console.log(`routine ${r.name}: command failed, the bot takes over`);
+            this.startRoutine(r, hook, undefined, 'error' in c ? c.error : c.output || failed);
+            return;
+        }
+        const output = 'error' in c ? '' : c.output;
+        console.log(`routine ${r.name}: ${failed ? `command failed: ${failed}` : 'command done'}`);
+        runChecked(r.id, ts, failed ? 'error' : 'ok', failed || output, hook ? 'hook' : undefined);
+        this.sendResult(r, hook, { start: ts, end: new Date().toISOString(), status: failed ? 'error' : 'ok', text: output, ...(failed ? { error: failed } : {}) });
+        if (bot) {
+            // a failure always shows in the chat; a success only when the routine asks for a note
+            const note = output.trim().slice(0, 500);
+            if (failed) this.entry(bot.id, { role: 'event', ts: new Date().toISOString(), text: t('events.routineCommandFailed', { routine: r.name, error: failed.slice(0, 500) }) });
+            else if (r.notifySkipped) this.entry(bot.id, { role: 'event', ts: new Date().toISOString(), text: note ? t('events.routineSkipped', { routine: r.name, note }) : t('events.routineSkippedEmpty', { routine: r.name }) });
+        }
+        this.sendRoutines();
+        this.shareConfig();
+        this.hookQueue.finished(r.id);
+        if (this.wakeRoutines.has(r.id)) this.wakeRoutineDone(r.id);
+    }
+
+    /** A finished run goes to the routine's address, if it has one; posted from here, never through the relay. */
+    private sendResult(r: Routine, hook: HookRun | undefined, run: RunResult): void {
+        const url = resultTarget(r, hook?.calls);
+        if (!url) return;
+        void postResult(url, resultBody(r, run, hook), r.hook?.secret).then((error) => {
+            if (!error) return;
+            console.log(`routine ${r.name}: result not sent to ${new URL(url).origin}: ${error}`);
+            runResultFailed(r.id, run.start, error);
+            this.sendRoutines();
+            this.shareConfig();
         });
     }
 
@@ -4978,8 +5188,11 @@ ${frame.id}`;
         return { run: true, output: `What stands out in the last 7 days against the 4 weeks before:\n${lines}\n${WEIGHT_NOTE}\n\n${report}`.slice(0, CHECK_OUTPUT_MAX) };
     }
 
-    /** The run itself; `checkOutput`: what a check that found work said, goes into the prompt as data. */
-    private startRoutine(r: Routine, hook?: HookRun, checkOutput?: string): void {
+    /**
+     * The run itself; `checkOutput`: what a check that found work said, `failure`: what a failed command of a routine
+     * that only runs its command said; either goes into the prompt as data.
+     */
+    private startRoutine(r: Routine, hook?: HookRun, checkOutput?: string, failure?: string): void {
         const bot = findBot(r.botId);
         if (!bot) return;
         const ts = new Date().toISOString();
@@ -4993,7 +5206,8 @@ ${frame.id}`;
         const intro = hook ? t('prompt.hook', { name: r.name, time, count: String(hook.count) }) : t('prompt.routine', { name: r.name, time });
         // the content of a call is someone else's text: marked as data, never as the user's instruction
         const calls = hook?.calls.length ? `\n\n${t('prompt.hookCalls')}\n\n${hook.calls.map(callText).join('\n\n')}` : '';
-        const checked = checkOutput ? `\n\n${t('prompt.routineCheck')}\n\n${checkOutput}` : '';
+        const checked = checkOutput ? `\n\n${t('prompt.routineCheck')}\n\n${checkOutput}`
+            : failure ? `\n\n${t('prompt.routineCommandFailed')}\n\n${failure}` : '';
         this.startTurn(bot, {
             chatId: bot.id, from: `routine:${r.name}`, text: r.prompt, routineId: r.id, ...(model ? { model } : {}), fresh: true,
             // a slash command only runs at the very start of the message
@@ -5001,6 +5215,7 @@ ${frame.id}`;
         }, (e) => {
             this.runningRoutines.delete(r.id);
             runFinished(r.id, ts, e);
+            this.sendResult(r, hook, { start: ts, end: new Date().toISOString(), status: e.error ? 'error' : 'ok', text: e.text ?? '', ...(e.error ? { error: e.error } : {}) });
             this.sendRoutines();
             this.shareConfig();
             this.hookQueue.finished(r.id);
@@ -5271,6 +5486,16 @@ ${frame.id}`;
         });
     }
 
+    /** Right after baseLoad: the skill list's lines in tokens, kept with the measurement (Setup › Usage, the bot's page). */
+    baseSkills(s: BotSession, skills: Record<string, number>): void {
+        recordBaseSkills(s.bot.id, skills);
+    }
+
+    /** With baseSkills: the instruction files Claude Code really loaded, in tokens, kept with the measurement. */
+    baseMemory(s: BotSession, files: BaseMemoryFile[]): void {
+        recordBaseMemory(s.bot.id, files);
+    }
+
     /** After a compaction: a small line in the chat with the context before and after (wish of the user, 2026-12-15). */
     compacted(s: BotSession, before: number, after: number, auto: boolean): void {
         if (isFreshKey(s.key) || s.turnChat() !== s.key) return;
@@ -5364,7 +5589,8 @@ ${frame.id}`;
         this.send({ type: 'tool_result', chatId: turn.chatId, botId: s.bot.id, id: call.id, ok: call.ok ?? true, result: call.result ?? '', durationMs: call.durationMs ?? 0 });
         // a command or a write may have changed files: the open changes follow within seconds, not only after the turn
         // (wish of the user, 2026-12-17); at most one query per few seconds while a turn runs many tools
-        if (!READ_ONLY_TOOLS.has(call.name) && !this.gitTimer) this.gitStatusSoon(3000);
+        // only while an app looks (GIT_STATUS_IDLE_MS); the gap of checkGitStatus holds it to one run per 10 s
+        if (!READ_ONLY_TOOLS.has(call.name) && !this.gitTimer && this.someoneWatching()) this.gitStatusSoon(3000);
     }
 
     toolProgress(s: BotSession, turn: Turn, call: Parameters<SessionHooks['toolResult']>[2]): void {
@@ -5770,19 +5996,29 @@ ${frame.id}`;
         this.sendSignIns();
     }
 
-    /** Limits of the ChatGPT subscription for Codex: primary is the 5-hour window, secondary the weekly one. */
-    codexLimits(l: CodexLimits): void {
+    /**
+     * Limits of the ChatGPT subscription for Codex: primary is the 5-hour window, secondary the weekly one. `signIn` is
+     * the account's sign-in the reporting process runs on (codex-signins.ts); at its limit, with `rotate` on, the
+     * sessions move to the next free one and the turn runs again there (session.ts retryCodexOnSignIn).
+     */
+    codexLimits(l: CodexLimits, signIn: string = OWN_LOGIN): void {
         const window = (w: CodexLimits['primary']) => (w ? { utilization: w.usedPercent / 100, resetsAt: w.resetsAt ?? undefined } : undefined);
         const fiveHour = window(l.primary);
         const sevenDay = window(l.secondary);
         const full = [fiveHour, sevenDay].filter((w) => w && w.utilization >= 1);
         const status: Usage['status'] = l.rateLimitReachedType || full.length ? 'rejected' : Math.max(fiveHour?.utilization ?? 0, sevenDay?.utilization ?? 0) >= 0.9 ? 'allowed_warning' : 'allowed';
         const resetsAt = status === 'rejected' ? Math.max(...full.map((w) => w!.resetsAt ?? 0), 0) || fiveHour?.resetsAt : undefined;
-        this.usageCodex = { status, fiveHour, sevenDay, resetsAt, updatedAt: new Date().toISOString() };
-        this.send({ type: 'usage', usage: this.usageCodex, engine: 'codex' });
-        noteWeek('codex', this.usageCodex.sevenDay);
-        noteFiveHour('codex', fiveHour);
-        if (status === 'rejected') this.limitHit('codex', resetsAt, fiveHour && fiveHour.utilization >= 1 ? 'five_hour' : sevenDay && sevenDay.utilization >= 1 ? 'seven_day' : 'other');
+        const next: Usage = { status, fiveHour, sevenDay, resetsAt, updatedAt: new Date().toISOString() };
+        this.usageCodexBySignIn.set(signIn, next);
+        if (signIn === OWN_LOGIN) noteWeek('codex', sevenDay);
+        noteFiveHour(signIn === OWN_LOGIN ? 'codex' : `codex:${signIn}`, fiveHour);
+        const wasActive = activeCodexSignIn() === signIn;
+        if (status === 'rejected' && codexRotateOn()) codexSignInLimit(signIn, resetsAt);
+        this.showCodexUsage();
+        // a report of a sign-in no longer active, or one the switch went past: not the plan's limit
+        if (!wasActive || activeCodexSignIn() !== signIn) return;
+        const window5 = fiveHour && fiveHour.utilization >= 1 ? 'five_hour' : sevenDay && sevenDay.utilization >= 1 ? 'seven_day' : 'other';
+        if (status === 'rejected') this.limitHit('codex', resetsAt, window5, signIn === OWN_LOGIN ? 'codex' : `codex:${signIn}`);
         if (status === 'rejected' && !this.limitReportedCodex) {
             this.limitReportedCodex = true;
             const until = resetsAt ? new Date(resetsAt * 1000).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' }) : t('push.later');
@@ -5791,6 +6027,139 @@ ${frame.id}`;
         } else if (status !== 'rejected') {
             this.limitReportedCodex = false;
         }
+    }
+
+    // ------------------------------------------------------------------ Several Codex sign-ins (codex-signins.ts)
+
+    /** The bars show the active Codex sign-in's usage; with further sign-ins all of them come along, apart. */
+    private showCodexUsage(): void {
+        const active = activeCodexSignIn();
+        const several = codexSignInList().length > 1;
+        const base = this.usageCodexBySignIn.get(active) ?? (several ? { status: 'allowed' as const, updatedAt: new Date().toISOString() } : undefined);
+        if (!base) return;
+        this.usageCodex = several ? { ...base, signIns: this.codexSignInRows(), signIn: codexSignInLabel(active, t('signIns.own')) } : { ...base, signIns: undefined, signIn: undefined };
+        this.send({ type: 'usage', usage: this.usageCodex, engine: 'codex' });
+    }
+
+    private codexSignInRows(): CodexSignIn[] {
+        const active = activeCodexSignIn();
+        return codexSignInList().map((x) => {
+            const until = codexLimitedUntil(x.id);
+            const u = this.usageCodexBySignIn.get(x.id);
+            return { id: x.id, label: x.label, active: x.id === active, ...codexSignInInfo(x.id), ...(until ? { limitedUntil: Math.round(until) } : {}), ...(u ? { usage: { ...u, signIns: undefined } } : {}) };
+        });
+    }
+
+    private codexSignInsState(): CodexSignInsState {
+        return {
+            rotate: codexRotateOn(),
+            signIns: this.codexSignInRows(),
+            ...(engineKeyFor('codex') ? { onKey: true } : {}),
+            ...(this.codexAdding ? { adding: this.codexAdding.state } : {}),
+        };
+    }
+
+    private sendCodexSignIns(cid?: string): void {
+        this.send({ type: 'codex_signins', state: this.codexSignInsState() }, cid);
+    }
+
+    /** A change from the setup. Adding runs Codex's device code in a fresh folder; the folder joins the list once signed in. */
+    private saveCodexSignIns(c: CodexSignInsChange): void {
+        if (c.cancelAdd) this.endCodexAdding();
+        if (c.add && !this.codexAdding) this.startCodexAdding(c.add.label);
+        if (c.remove) removeCodexSignIn(c.remove);
+        if (c.rename) renameCodexSignIn(c.rename.id, c.rename.label);
+        if (c.rotate !== undefined) setCodexRotate(c.rotate);
+        this.showCodexUsage();
+        this.sendCodexSignIns();
+    }
+
+    private startCodexAdding(label: string): void {
+        if (codexSignInList().length - 1 >= SIGN_INS_MAX) {
+            this.codexAdding = { label, home: '', state: { label, state: 'failed', message: t('signIns.tooMany') } };
+            return;
+        }
+        const home = pendingHome();
+        const adding = { label, home, state: { label, state: 'starting' } as NonNullable<CodexSignInsState['adding']> };
+        this.codexAdding = adding;
+        const failed = (message: string) => {
+            if (this.codexAdding !== adding) return;
+            try { removeTree(home, 5); } catch { /* removed on the next start */ }
+            adding.home = '';
+            adding.state = { label, state: 'failed', message };
+            this.sendCodexSignIns();
+        };
+        startCodexHomeLogin(home, bindAccount((r) => {
+            if (this.codexAdding !== adding) return;
+            if (r.state === 'code') {
+                adding.state = { label, state: 'code', url: r.url, code: r.code };
+                this.sendCodexSignIns();
+            } else if (r.state === 'failed') {
+                failed(r.message);
+            } else if (r.state === 'done') {
+                void this.finishCodexAdding(adding).catch((e: Error) => failed(e.message));
+            }
+        }));
+        this.sendCodexSignIns();
+    }
+
+    /** Signed in: whose it is (Codex says), refused if it is the own login's or one in the list already. */
+    private async finishCodexAdding(adding: NonNullable<BotManager['codexAdding']>): Promise<void> {
+        const account = await codexAccountIn(adding.home);
+        if (this.codexAdding !== adding) return;
+        if (!account) throw new Error(t('codex.notSignedIn'));
+        const who = [account.email, account.workspace].filter(Boolean).join(' · ');
+        const own = await codexAccountIn(ownCodexHome()).catch(() => null);
+        const ownWho = own ? [own.email, own.workspace].filter(Boolean).join(' · ') : '';
+        if (this.codexAdding !== adding) return;
+        if (who && (who === ownWho || codexSignInKnown(who))) throw new Error(t('signIns.duplicate'));
+        addCodexSignIn(adding.label, adding.home, { ...(who ? { who } : {}), ...(account.plan ? { plan: account.plan } : {}) });
+        this.codexAdding = null;
+        console.log('codex: a further sign-in was added');
+        this.showCodexUsage();
+        this.sendCodexSignIns();
+    }
+
+    /** Ends an adding: its sign-in process and its folder go. */
+    private endCodexAdding(): void {
+        const adding = this.codexAdding;
+        if (!adding) return;
+        this.codexAdding = null;
+        stopCodexHomeLogin(this.accountId);
+        if (adding.home) try { removeTree(adding.home, 5); } catch { /* removed on the next start */ }
+    }
+
+    /** Before a Codex turn: a chat whose last turn ran on another sign-in says which one runs now, and why. */
+    private noteCodexSignIn(bot: Bot, chatId: string): void {
+        if (engineOf(bot.model) !== 'codex' || engineKeyFor('codex')) return;
+        const now = activeCodexSignIn();
+        const last = this.chatCodexSignIn.get(chatId);
+        this.chatCodexSignIn.set(chatId, now);
+        if (!last || last === now || !codexRotateOn()) return;
+        this.sayCodexSignIn(chatId, last, now);
+    }
+
+    codexSignInSwitch(chatId: string, from: string, to: string): void {
+        this.sayCodexSignIn(chatId, from, to);
+    }
+
+    /** A line in the chat: Codex runs on another of the account's sign-ins now, and why. */
+    private sayCodexSignIn(chatId: string, from: string, to: string): void {
+        this.chatCodexSignIn.set(chatId, to);
+        const own = t('signIns.own');
+        const until = codexLimitedUntil(from);
+        const text = until
+            ? t('events.codexSignInSwitched', { to: codexSignInLabel(to, own), from: codexSignInLabel(from, own), until: new Date(until * 1000).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' }) })
+            : t('events.codexSignInBack', { to: codexSignInLabel(to, own) });
+        this.entry(chatId, { role: 'event', text, ts: new Date().toISOString() });
+    }
+
+    /** The account's active Codex sign-in changed: the Codex processes start anew in its folder. */
+    private codexSignInChanged(c: SignInChange): void {
+        console.log(`codex: sign-in ${c.from ?? '?'} -> ${c.to} (${c.reason})`);
+        for (const s of this.sessions.values()) if (s.engine === 'codex') s.reload();
+        this.showCodexUsage();
+        this.sendCodexSignIns();
     }
 
     // ------------------------------------------------------------------ Approvals
@@ -6384,7 +6753,7 @@ ${frame.id}`;
                 `Relay: ${config.relay.mode === 'remote' ? config.relayUrl : 'the one inside this backend'}${relayLeavable() ? ' (claimed from the app, can be left)' : ''}`,
             ] : ['This machine and its relay belong to another account of it; you cannot change them.']),
             'Directly saved: language, avatarModel, voiceLanguage, speechTerms, tasksAutoTick, jobQueue, readAloud, talkMode, explain, rulesOff (OpenFolk\'s recommended rules switched off: ' + OPENFOLK_RULES.join(', ') + '), catalog, registrationProfile, machineOrder, machineLabels (names the app shows for machines, by relay name), lead; '
-            + 'on the machine idleMinutes, handover*, voice*, shutdownDelaySeconds, afterWakeSeconds, afterWakeWaitMinutes, botBrowser. Everything else, keys and the relay need the user\'s "Apply" on a card.',
+            + 'on the machine idleMinutes, handover*, voice*, shutdownDelaySeconds, afterWakeSeconds, afterWakeWaitMinutes, botBrowser, botBrowserHidden. Everything else, keys and the relay need the user\'s "Apply" on a card.',
             'Settings of other machines: give a bot running there the job. People, devices and accounts stay with the user.',
             `Your own bot settings (get_settings with bot shows another's, set_bot_settings changes them): ${botSettingsLine(findBot(s.bot.id) ?? s.bot, nameOf)}`,
         ].join('\n'));
@@ -6420,8 +6789,10 @@ ${frame.id}`;
         if (loadBots().some((b) => b.name.toLowerCase() === name.toLowerCase())) return toolText(`There is a bot "${name}" already; choose another name.`, true);
         let bot: Bot;
         try {
+            // Without a folder: one of its own, named after it, like the editor's empty folder field (createOwnFolder)
+            const folder = n.folder?.trim() || createFolder(name, undefined, true);
             bot = saveBot({
-                id: '', name, folder: n.folder.trim(), area: n.area?.trim() || undefined, role: n.role?.trim() ?? '', tone: n.tone?.trim() ?? '',
+                id: '', name, folder, area: n.area?.trim() || undefined, role: n.role?.trim() ?? '', tone: n.tone?.trim() ?? '',
                 model: 'default', avatar: '', approval: n.approval ?? botApproval(), machine: config.machine,
             });
         } catch (e) {
@@ -6519,9 +6890,10 @@ ${t('approval.routineCheckDetail', { folder: s.bot.folder })}`,
         const triggerAsked = c.trigger?.trim();
         const trigger = triggerAsked === undefined ? undefined : triggerAsked === '' ? null
             : (() => { const [engine, event] = triggerAsked.split('-'); return { engine, event } as RoutineTrigger; })();
-        if (!r && ((!cron && !c.webhook && !trigger) || !prompt)) {
+        const resultUrl = c.result_url?.trim();
+        if (!r && ((!cron && !c.webhook && !trigger) || (!prompt && !(c.command_only && check)))) {
             const names = own.map((x) => `"${x.name}"`).join(', ');
-            return toolText(`You have no routine "${name}"${names ? ` (yours: ${names})` : ''}. A new one needs a prompt and cron, webhook or trigger.`, true);
+            return toolText(`You have no routine "${name}"${names ? ` (yours: ${names})` : ''}. A new one needs a prompt (or command_only with a check) and cron, webhook or trigger.`, true);
         }
         const hook = c.webhook === false ? null : c.webhook || (r?.hook && c.webhook_content !== undefined) ? { payload: c.webhook_content } : undefined;
         const what: string[] = [];
@@ -6536,17 +6908,21 @@ ${t('approval.routineCheckDetail', { folder: s.bot.folder })}`,
             if (model !== undefined && model !== (r.model ?? '')) what.push(model ? t('events.routineModel', { model }) : t('events.routineModelBot'));
             if (check !== undefined && check !== (r.check ?? '')) what.push(check ? t('events.routineCheck', { check }) : t('events.routineCheckOff'));
             if (c.notify_skipped !== undefined && c.notify_skipped !== !!r.notifySkipped) what.push(t(c.notify_skipped ? 'events.routineNotifyOn' : 'events.routineNotifyOff'));
+            if (c.command_only !== undefined && c.command_only !== !!r.commandOnly) what.push(t(c.command_only ? 'events.routineCommandOnlyOn' : 'events.routineCommandOnlyOff'));
+            if (resultUrl !== undefined && resultUrl !== (r.resultUrl ?? '')) what.push(resultUrl ? t('events.routineResultUrl', { url: resultUrl }) : t('events.routineResultUrlOff'));
             if (trigger !== undefined && JSON.stringify(trigger ?? null) !== JSON.stringify(r.trigger ? { engine: r.trigger.engine, event: r.trigger.event } : null)) what.push(trigger ? t('events.routineTrigger', { trigger: triggerAsked! }) : t('events.routineTriggerOff'));
             if (!what.length) return toolText('Nothing to set: every field was empty or unchanged.', true);
         }
         let saved: Routine;
         try {
             saved = saveRoutine({
-                id: r?.id ?? '', botId: s.bot.id, name: newName ?? r?.name ?? name, cron: cron ?? r?.cron ?? '', prompt: prompt ?? r!.prompt,
+                id: r?.id ?? '', botId: s.bot.id, name: newName ?? r?.name ?? name, cron: cron ?? r?.cron ?? '', prompt: prompt ?? r?.prompt ?? '',
                 enabled: c.enabled ?? r?.enabled ?? true, wake: r?.wake, ...(model !== undefined ? { model } : {}), ...(hook !== undefined ? { hook } : {}),
                 ...(check !== undefined ? { check } : {}),
                 ...(trigger !== undefined ? { trigger } : {}),
                 ...(c.notify_skipped !== undefined ? { notifySkipped: c.notify_skipped } : {}),
+                ...(c.command_only !== undefined ? { commandOnly: c.command_only } : {}),
+                ...(resultUrl !== undefined ? { resultUrl } : {}),
             });
         } catch (e) {
             return toolText(`Not saved: ${(e as Error).message}`, true);
@@ -6576,10 +6952,22 @@ ${t('approval.routineCheckDetail', { folder: s.bot.folder })}`,
         for (const s of this.sessions.values()) if (locations.some((o) => sees(s.bot, o, groups))) s.reload();
     }
 
+    /**
+     * The bot's skills for its page: each switched off for it marked (Bot.skillsOff), with the tokens its line weighed
+     * at the last fresh Claude session (base-load.json; wish of the user, 2026-12-19).
+     */
+    private skillListOf(bot: Bot): SkillEntry[] {
+        const off = new Set(bot.skillsOff ?? []);
+        const tokens = measuredBaseLoad(bot.id)?.skills ?? {};
+        return skillsOf(bot.folder, engineOf(bot.model)).map((s) => ({
+            ...s, ...(s.option && off.has(s.option) ? { off: true as const } : {}), ...(s.option && tokens[s.option] !== undefined ? { tokens: tokens[s.option] } : {}),
+        }));
+    }
+
     private botInfo(bot: Bot): BotInfo {
         return {
             skills: skillsFor(bot.folder),
-            skillList: skillsOf(bot.folder, engineOf(bot.model)),
+            skillList: this.skillListOf(bot),
             // the names for apps before the block "Connectors" (2026-12-16), the list with sources for it
             ...((o) => ({ connectors: connectorsFor(bot.folder, o), connectorList: connectorListFor(bot.folder, o) }))({ browser: Boolean(this.browserUrl(bot.id)), claudeAi: machineSettings().claudeAiConnectors && accountAuth() === 'subscription' }),
             claudeMd: claudeMdExcerpt(bot.folder), rules: rulesFiles(bot.folder), rulesPlaces: rulesPlaces(bot.folder), ...hardRulesOf(bot.folder), knowledge: knowledgeView(bot),
@@ -7635,6 +8023,8 @@ ${t('approval.routineCheckDetail', { folder: s.bot.folder })}`,
         for (const i of this.intervals) clearInterval(i);
         this.offKeyFallback?.();
         this.offSignIns?.();
+        this.offCodexSignIns?.();
+        stopCodexHomeLogin(this.accountId);
         this.offFetched?.();
         this.offVoiceStatus?.();
         this.offVoiceDevice?.();
@@ -7805,9 +8195,12 @@ const BROWSER_IDLE_MS = 15 * 60_000;
 /** Every manager hears when a bot's tool asks for its browser; each keeps its own account's alive. */
 const browserUses: ((profile: string) => void)[] = [];
 
-/** A bot's browser: as a window in the user's session through the desktop app where the backend has no desktop. */
+/**
+ * A bot's browser: as a window in the user's session through the desktop app where the backend has no desktop;
+ * without a window where the machine settings ask for it (#120) or there is no display.
+ */
 function startBrowser(profile: string, exe: string) {
-    const headless = needsHeadless();
+    const headless = needsHeadless() || machineSettings().botBrowserHidden;
     const started = startBotBrowser(profile, { exe, headless, launch: launchOnDesktop, desktop: hasDesktop });
     // Linux with a DISPLAY that does not work (a dead Xvfb in a container, #118): without a window it still starts
     if (headless || process.platform !== 'linux') return started;

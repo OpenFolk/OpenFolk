@@ -67,6 +67,18 @@ export function pauseHintNeeded(chatId, text, now = Date.now()) {
 }
 
 /**
+ * Whether the conditions of the line hold now, for the note in the context ring's menu (wish of the user, 2026-12-19):
+ * also once the line was shown or answered, and with the line switched off (Setup › Bots, "Never") by the default
+ * threshold, so the menu still says why the next message costs more.
+ * @param {string} chatId
+ */
+export function pauseHintApplies(chatId, now = Date.now()) {
+    const f = pauseFacts(chatId, now);
+    if (!f) return false;
+    return f.tokens >= (pauseHintTokens() || PAUSE_HINT_TOKENS) && f.minutesAgo > f.cacheMinutes;
+}
+
+/**
  * The figures the line judges by, for its tooltip and pauseHintNeeded: the context as the ring shows it, minutes since
  * the chat last worked, how long the cache lasts. Null for a chat it never applies to.
  * @param {string} chatId
@@ -98,17 +110,19 @@ export function pauseHintTip(chatId) {
     const context = f.max ? t('pauseHint.tipContextOf', { tokens: n(f.tokens), max: n(f.max), percent: String(Math.round(f.tokens / f.max * 100)) }) : t('pauseHint.tipContext', { tokens: n(f.tokens) });
     return [
         t('pauseHint.tipIntro'),
-        t('pauseHint.tipLong', { min: n(pauseHintTokens()) }) + ' ' + context,
+        t('pauseHint.tipLong', { min: n(pauseHintTokens() || PAUSE_HINT_TOKENS) }) + ' ' + context,
         t(f.apikey ? 'pauseHint.tipCacheKey' : 'pauseHint.tipCacheSub', { minutes: String(f.cacheMinutes) }) + ' ' + t('pauseHint.tipAgo', { minutes: n(f.minutesAgo) }),
         t('pauseHint.tipOnce'),
     ].join('\n');
 }
 
 /**
- * The line above the input: "Compact", "Clear" (wish of the user, 2026-12-11) or "Not needed", named as in the
- * context ring's menu (2026-12-14); `choose` gets the button's action, null hides the line.
+ * The note at the end of the chat, as the line "New session: … tokens loaded" with its link (wish of the user,
+ * 2026-12-19/20): it scrolls with the messages, is not fixed above the input, and offers only "Compact" and "Clear",
+ * named as in the context ring's menu (2026-12-14). Typing on or sending makes it go; "Never" under Setup › Bots
+ * switches it off. `choose` gets the button's action, null hides the note.
  * @param {HTMLElement} box
- * @param {((action: 'compact' | 'clear' | 'none') => void) | null} choose
+ * @param {((action: 'compact' | 'clear') => void) | null} choose
  */
 export function showPauseHint(box, choose, tip = '') {
     box.replaceChildren();
@@ -116,18 +130,16 @@ export function showPauseHint(box, choose, tip = '') {
     if (!choose) return;
     const text = node('span', 'pause-hint-text', t('pauseHint.text'));
     if (tip) text.title = tip;
-    box.appendChild(text);
     const buttons = node('span', 'pause-hint-buttons');
-    /** @type {['compact' | 'clear' | 'none', string, string][]} */
-    const choices = [['compact', 'menu.compactContext', ''], ['clear', 'menu.clearShort', 'pauseHint.clearTip'], ['none', 'pauseHint.notNeeded', '']];
+    /** @type {['compact' | 'clear', string, string][]} */
+    const choices = [['compact', 'menu.compactContext', ''], ['clear', 'menu.clearShort', 'pauseHint.clearTip']];
     for (const [action, key, title] of choices) {
-        const k = node('button', action === 'compact' ? 'btn small primary' : 'btn small', t(key));
+        const k = node('button', 'handover-link', t(key));
         k.type = 'button';
         k.dataset.action = action;
-        if (action !== 'clear') k.dataset.compact = String(action === 'compact');
         if (title) k.title = t(title);
         k.addEventListener('click', () => choose(action));
         buttons.appendChild(k);
     }
-    box.appendChild(buttons);
+    box.append(text, buttons);
 }

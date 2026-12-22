@@ -1,10 +1,10 @@
-/* OpenFolk web app: images and videos of attachments shown in the app, fetched from the machine that holds them. */
+/* OpenFolk web app: images, videos, Markdown, PDF and HTML files of attachments shown in the app, fetched from the machine that holds them. */
 import { t } from './i18n.js';
 import { el, md, node, toast } from './core.js';
-import { canShareFiles, shareFileData } from './platform.js';
+import { canShareFiles, canShowPdf, shareFileData } from './platform.js';
 import { codeBlocks } from './code-blocks.js';
-import { send } from './e2e.js';
-import { base64, setViewSource, viewBar } from './view-bar.js';
+import { bot, responsibleMachine, send } from './e2e.js';
+import { base64, browserOpenerOf, objectUrl, openerOf, revokeObjectUrl, setViewSource, viewBar } from './view-bar.js';
 
 /** Object URLs of files fetched for display, by path; kept for the page's life so a re-render does not fetch again. */
 const cache = new Map();
@@ -49,7 +49,7 @@ export function mediaArrived(f) {
     waiting.delete(f.path);
     const bytes = Uint8Array.from(atob(f.data), (c) => c.charCodeAt(0));
     const blob = new Blob([bytes], { type: f.mime });
-    const url = URL.createObjectURL(blob);
+    const url = objectUrl(blob);
     cache.set(f.path, url);
     blobs.set(f.path, blob);
     for (const w of list) { clearTimeout(w.timer); w.resolve(url); }
@@ -59,22 +59,106 @@ export function mediaArrived(f) {
 /** A Markdown file (plans, notes, READMEs): read in the app instead of downloaded. */
 export const isMarkdown = (a) => /^text\/(markdown|x-markdown)$/.test(a.type || '') || /\.(md|markdown)$/i.test(a.name || '');
 
-/** Shows a Markdown attachment formatted, like a bot's answer; "Save" still hands over the file. */
-export async function showMarkdown(a) {
+/** A PDF: shown in the same view as a Markdown file, in the browser's own PDF viewer (wish of the user, 2026-12-21). */
+export const isPdf = (a) => a.type === 'application/pdf' || /\.pdf$/i.test(a.name || '');
+
+/** An HTML page (a bot's send_file in place of Claude's artifacts): shown in the same view, as a page (wish of the user, 2026-12-21). */
+export const isHtml = (a) => a.type === 'text/html' || /\.html?$/i.test(a.name || '');
+
+/** The object URL the PDF frame shows, given back when the next document opens. */
+let frameUrl = '';
+/** The HTML page waiting for its frame to be ready (html-frame.html says so by postMessage). */
+let framePage = '';
+
+/**
+ * An HTML page runs in webapp/html-frame.html, sandboxed without allow-same-origin: an opaque origin, so its scripts
+ * reach neither the app's page, its storage nor its keys. Not a blob: or srcdoc frame: those inherit the app's strict
+ * Content Security Policy, and the inline scripts and styles such pages are made of would not run. Forms, dialogs and
+ * new windows the page opens are let through; navigating the app is not.
+ */
+const HTML_SANDBOX = 'allow-scripts allow-forms allow-modals allow-popups';
+
+addEventListener('message', (e) => {
+    if (e.data !== 'openfolk-html-frame-ready' || !framePage || e.source !== el.docFrame.contentWindow) return;
+    el.docFrame.contentWindow?.postMessage(framePage, '*');
+    framePage = '';
+});
+
+/**
+ * Shows a Markdown attachment formatted, like a bot's answer, or a PDF in the browser's viewer; "Save" still hands
+ * over the file, "Open in files" opens it in its bot's file manager when it lies in a bot's folder.
+ * @param {{ path: string, name: string, machine?: string, type?: string }} a
+ */
+export async function showDocument(a) {
+    const html = isHtml(a);
+    // a page of a bot's folder changes while the bot works on it: fetched anew each time
+    if (html && cache.has(a.path)) { cache.delete(a.path); blobs.delete(a.path); }
     await fileUrl(a);
-    const text = await blobs.get(a.path).text();
+    const file = /** @type {Blob} */ (blobs.get(a.path));
+    const pdf = isPdf(a);
+    const text = pdf ? '' : await file.text();
+    if (frameUrl) { revokeObjectUrl(frameUrl); frameUrl = ''; }
+    const framed = html || (pdf && canShowPdf);
     el.docTitle.textContent = a.name;
-    el.docContent.innerHTML = md(text);
-    codeBlocks(el.docContent);
+    el.docFrame.removeAttribute('src');
+    // the sandbox before the frame loads: it takes effect on the next navigation; the PDF viewer needs none
+    if (html) el.docFrame.setAttribute('sandbox', HTML_SANDBOX);
+    else el.docFrame.removeAttribute('sandbox');
+    el.docView.classList.toggle('wide', html);
+    el.docFrame.hidden = !framed;
+    el.docContent.parentElement.hidden = framed;
+    framePage = '';
+    if (html) {
+        framePage = text;
+        el.docFrame.title = a.name;
+        el.docFrame.src = 'html-frame.html';
+    } else if (pdf && canShowPdf) {
+        // its own object URL with the type set: the viewer takes the file only as application/pdf
+        frameUrl = objectUrl(new Blob([file], { type: 'application/pdf' }));
+        el.docFrame.title = a.name;
+        el.docFrame.src = frameUrl;
+    } else if (pdf) {
+        el.docContent.replaceChildren(node('p', 'file-notice', t('doc.pdfElsewhere')));
+    } else {
+        el.docContent.innerHTML = md(text);
+        codeBlocks(el.docContent);
+    }
     el.docSave.onclick = () => send({ type: 'file_get', path: a.path }, a.machine);
+    el.docCopy.hidden = pdf;
     el.docCopy.onclick = () => navigator.clipboard?.writeText(text).then(() => toast(t('files.copied')), (e) => toast(t('view.failed', { error: e.message }), 4000));
     el.docShare.hidden = !canShareFiles();
     el.docShare.onclick = () => {
-        const file = blobs.get(a.path);
-        if (file) void base64(file).then((data) => shareFileData({ name: a.name, mime: file.type || 'text/markdown', data })).catch((e) => toast(t('view.failed', { error: e.message }), 4000));
+        void base64(file).then((data) => shareFileData({ name: a.name, mime: file.type || (pdf ? 'application/pdf' : html ? 'text/html' : 'text/markdown'), data })).catch((e) => toast(t('view.failed', { error: e.message }), 4000));
+    };
+    // a page of a bot's folder also in the bot's browser, where its own scripts, styles and links load as on a server
+    const inBrowser = html ? browserOpenerOf(a.path) : null;
+    el.docBrowser.hidden = !inBrowser;
+    el.docBrowser.onclick = () => {
+        el.docView.hidden = true;
+        inBrowser?.();
+    };
+    const open = openerOf(a.path);
+    el.docFiles.hidden = !open;
+    el.docFiles.onclick = () => {
+        el.docView.hidden = true;
+        open?.();
     };
     el.docView.hidden = false;
     el.docContent.parentElement.scrollTop = 0;
+}
+
+/**
+ * An HTML file of a bot's folder (a file link in an answer, a row of the file tree) shown as a page in the view.
+ * @param {string} botId @param {string} rel the path inside the bot's folder
+ */
+export function showHtmlOf(botId, rel) {
+    const b = bot(botId);
+    const machine = b ? responsibleMachine(b) : null;
+    if (!b?.folder) return;
+    if (!machine) { toast(t('files.asleep')); return; }
+    const name = rel.split('/').pop() || rel;
+    showDocument({ path: `${b.folder.replace(/\\/g, '/').replace(/\/+$/, '')}/${rel}`, name, machine, type: 'text/html' })
+        .catch((e) => toast(t('view.failed', { error: e.message }), 4000));
 }
 
 /** The URL if the file is here already (no request). */
@@ -94,7 +178,7 @@ export function loadWhenVisible(img, a) {
 }
 
 /** The large player over the page; a tap beside the video or Escape closes it and stops it. */
-export function showVideo(url, name) {
+export function showVideo(url, name, path = '') {
     let o = document.getElementById('video-view');
     if (!o) {
         o = node('div', 'overlay image-view video-view');
@@ -111,7 +195,7 @@ export function showVideo(url, name) {
     const video = /** @type {HTMLVideoElement} */ (o.querySelector('video'));
     video.src = url;
     video.title = name || '';
-    setViewSource(o, { name: name || '', url, kind: 'video' });
+    setViewSource(o, { name: name || '', url, kind: 'video', path });
     o.hidden = false;
     void video.play().catch(() => undefined);
 }

@@ -107,5 +107,28 @@ export default async function ({ start, check }) {
     await h.push({ type: 'git_changes', machine: 'desk', botId: 'skool', repos: REPOS });
     await h.wait(100);
     check('a late answer does not overwrite the long-press menu', await p.locator('#row-menu button', { hasText: 'Machine sessions' }).count() === 1);
+    await p.keyboard.press('Escape');
+
+    // "commit & push all" goes on after an error answer to a commit, and a list that fails in between is no step:
+    // it used to stand at "running … 2/2" for good
+    answer = (f) => ({ type: 'git_changes', machine: 'desk', botId: f.botId, repos: REPOS });
+    await p.evaluate(() => window.openBotChanges(window.activePane().chatId));
+    await h.wait(200);
+    const commitsBefore = h.sent.filter((f) => f.type === 'git_commit').length;
+    await p.locator('#changes-list .git-all').click();
+    await h.wait(150);
+    const firstAll = h.sent.filter((f) => f.type === 'git_commit').slice(commitsBefore);
+    check('commit & push all: the first repo goes', firstAll.length === 1 && firstAll[0].path === 'zeta', firstAll);
+    await h.push({ type: 'error', machine: 'desk', request: 'git_changes', message: 'Open changes: list failed' });
+    await h.wait(100);
+    check('… a failed list in between moves nothing on', h.sent.filter((f) => f.type === 'git_commit').length === commitsBefore + 1);
+    await h.push({ type: 'error', machine: 'desk', request: 'git_commit', message: 'Bot not found' });
+    await h.wait(150);
+    const secondAll = h.sent.filter((f) => f.type === 'git_commit').slice(commitsBefore);
+    check('… an error answer to the commit moves on to the next repo', secondAll.length === 2 && secondAll[1].path === '', secondAll);
+    await h.push({ type: 'git_commit', machine: 'desk', botId: 'skool', path: '', ok: true, message: 'skool: commit abc1234, pushed' });
+    await h.wait(150);
+    const doneAll = await p.$eval('#changes-list .git-message', (n) => n.textContent);
+    check('… at the end the result with the error, the button free again', doneAll.includes('zeta: Bot not found') && !(await p.locator('#changes-list .git-all').isDisabled()), doneAll);
     check('no page errors', !h.errors.length, h.errors);
 }

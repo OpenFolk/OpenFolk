@@ -193,6 +193,12 @@ export interface Bot {
      */
     allSkills?: boolean;
     /**
+     * Skills and commands switched off for this bot (wish of the user, 2026-12-19), by the names Claude Code's `skills`
+     * option takes (SkillEntry.option): left out of the list its Claude sessions get, without deleting them; shared
+     * ones stay for the other bots. Not with allSkills, and not for other engines (they list their whole user folder).
+     */
+    skillsOff?: string[];
+    /**
      * May drive the user's own Chrome on its machine (plan 2026-12-12-browser-extension.md, local/src/user-chrome.ts):
      * gets the tool server "user-chrome", which attaches while remote debugging is on in that Chrome. Off when missing.
      */
@@ -471,6 +477,8 @@ export interface PersonChat {
 export const REPORT_REASONS = ['offensive', 'harmful', 'sexual', 'false', 'other'] as const;
 export type ReportReason = (typeof REPORT_REASONS)[number];
 export const REPORT_NOTE_MAX = 1000;
+/** A line typed into the terminal of the Claude sign-in (claude_terminal): the code is about 100 characters. */
+export const CLAUDE_TERMINAL_INPUT_MAX = 2000;
 
 export interface Group {
     id: string;
@@ -958,6 +966,11 @@ export interface MachineSettings {
      */
     botBrowser: boolean;
     /**
+     * The bots' browser runs without a window (headless) on a machine with a desktop too (#120): the bots keep their
+     * browser tools, the tab "Browser" shows the page as for a container backend. Missing from older backends.
+     */
+    botBrowserHidden: boolean;
+    /**
      * The folder whose knowledge/ holds the knowledge of all bots of the main account, as Markdown in the user's repo
      * (local/src/knowledge.ts allKnowledgeFolder); the backends sync it as before. '' = the data folder. Inside the
      * allowed folders. Missing from older backends.
@@ -1014,7 +1027,7 @@ export function gitHostOf(text: string): string {
 export const MACHINE_SETTINGS_DEFAULT: MachineSettings = {
     claudeAuth: 'subscription', claudeFallback: 'limit', claudeKeyBudgetUsd: 0, claudeKeyBudgetMonthUsd: 0, engineAuth: {}, disabledEngines: [], shutdown: true, shutdownDelaySeconds: 60, afterWake: 'ifIdle', afterWakeSeconds: 300,
     afterWakeWaitMinutes: 60, idleMinutes: 15, handoverIde: true, handoverTerminal: true, handoverIdeApp: 'vscode', voiceModel: '', voiceDevice: 'auto',
-    voicePreload: true, voiceElsewhere: true, gitPushUser: '', gitPushHost: '', claudeAiConnectors: false, botFolder: '', botBrowser: true, knowledgeFolder: '',
+    voicePreload: true, voiceElsewhere: true, gitPushUser: '', gitPushHost: '', claudeAiConnectors: false, botFolder: '', botBrowser: true, botBrowserHidden: false, knowledgeFolder: '',
 };
 
 /**
@@ -1085,6 +1098,39 @@ export interface ClaudeSignInsState {
      * settings' (claudeAuth 'both'). The key itself never leaves the machine, only whether one is stored.
      */
     ownKey?: { stored: boolean; fallback: boolean; rule: ClaudeFallback; budgetDayUsd: number; budgetMonthUsd: number; state: KeyFallbackState };
+}
+
+/**
+ * One ChatGPT sign-in of an account for Codex on a machine (local/src/codex-signins.ts): its own login ('main') or a
+ * further one of the same person, signed in by Codex's device code into a folder of its own.
+ */
+export interface CodexSignIn extends ClaudeSignIn {
+    /** E-mail and workspace of a further sign-in's ChatGPT account, as Codex reported them. */
+    who?: string;
+    /** Its plan as Codex names it (plus, pro, team, …). */
+    plan?: string;
+}
+
+/** The account's Codex sign-ins on a machine, as the setup shows them (codex_signins). */
+export interface CodexSignInsState {
+    signIns: CodexSignIn[];
+    /** At the active sign-in's limit go on on the next own one; off by default. */
+    rotate: boolean;
+    /** Codex runs on the machine's OpenAI key: the sign-ins wait until it is back on the subscription. */
+    onKey?: boolean;
+    /** A further sign-in being added: the device code to enter, or why it failed. */
+    adding?: { label: string; state: 'starting' | 'code' | 'failed'; url?: string; code?: string; message?: string };
+}
+
+/** A change of the Codex sign-ins (codex_signins_save). */
+export interface CodexSignInsChange {
+    rotate?: boolean;
+    /** Starts the device-code sign-in of a further ChatGPT plan of the same person. */
+    add?: { label: string };
+    /** Ends a sign-in being added, or takes its failure away. */
+    cancelAdd?: boolean;
+    remove?: string;
+    rename?: { id: string; label: string };
 }
 
 /** A change of the ways on (claude_signins_save); the key and a token are written, never sent back. */
@@ -1298,6 +1344,13 @@ export type BotUsageMonth = UsageSum & {
 export const BASE_PARTS = ['openfolk', 'rules', 'tone', 'knowledge', 'instructions', 'memory'] as const;
 export type BasePart = (typeof BASE_PARTS)[number];
 
+/** One instruction file Claude Code loaded into a session, as its getContextUsage names it ('Project', 'User', 'AutoMem' …). */
+export interface BaseMemoryFile {
+    path: string;
+    type: string;
+    tokens: number;
+}
+
 /** One part of what a bot gets at a session's start, as text (bot_prompt; wish of the user, 2026-12-10). */
 export interface BasePreview {
     part: BasePart;
@@ -1314,7 +1367,17 @@ export interface BaseLoad {
     engine: Engine;
     parts: Partial<Record<BasePart, number>>;
     servers: string[];
-    measured?: { tokens: number; at: string; model: string };
+    measured?: {
+        tokens: number; at: string; model: string;
+        /** Claude: the tokens of each line of the skill list in that session (getContextUsage), by SkillEntry.option. */
+        skills?: Record<string, number>;
+        /**
+         * Claude: the instruction files Claude Code really loaded in that session (getContextUsage memoryFiles: CLAUDE.md
+         * files, their imports, rules, MEMORY.md) with their tokens; counted, so they replace the estimate of the parts
+         * 'instructions' and 'memory' (plan 2026-12-21-grundlast-verschlanken.md, 4).
+         */
+        memoryFiles?: BaseMemoryFile[];
+    };
 }
 
 /** Engines whose default model OpenFolk sets in their own settings (local/src/engine-default.ts). */
@@ -1586,7 +1649,7 @@ export interface Usage {
     models?: ModelWindow[];
     /** The usage credits (extra usage) of the sign-in, as far as Claude reports them; missing = nothing reported. */
     overage?: UsageOverage;
-    /** Claude with several sign-ins of the account (ClaudeSignIn): which runs now ('' = the own login) and all of them, each with its own windows. */
+    /** Claude or Codex with several sign-ins of the account (ClaudeSignIn, CodexSignIn): which runs now ('' = the own login) and all of them, each with its own windows. */
     signIn?: string;
     signIns?: ClaudeSignIn[];
     updatedAt: string;
@@ -1655,6 +1718,16 @@ export interface Routine {
      * and what the check said, without a model and without a push. Missing = silent (the default).
      */
     notifySkipped?: boolean;
+    /**
+     * Only the command (`check`) runs, no model: exit 0 = done. When it fails (another exit code, a timeout), the bot
+     * takes over with the instruction and what the command said; without an instruction the run only fails.
+     */
+    commandOnly?: boolean;
+    /**
+     * Every finished run is posted there as JSON by the backend itself (routine-result.ts), not through the relay; a
+     * webhook call's `callback` query parameter replaces it for its run when it has the same origin.
+     */
+    resultUrl?: string;
     /** "Do not suggest again" for the model the routine ran on (as Bot.modelHintOff). */
     modelHintOff?: string;
     /**
@@ -1704,6 +1777,8 @@ export interface RoutineRun {
     tools?: number;
     /** Started by a call to the routine's webhook; missing = by schedule or by hand. */
     via?: 'hook';
+    /** Posting the result to the routine's `resultUrl` failed, with why; missing = sent or nothing to send. */
+    resultError?: string;
 }
 
 /**
@@ -1863,6 +1938,12 @@ export interface SkillEntry {
     kind?: 'command';
     /** What a new chat gets to run it (files.ts runText): "/name" for Claude, a sentence for other engines. */
     run?: string;
+    /** Its name in Claude Code's `skills` option and in Bot.skillsOff: the name, a plugin's as "plugin:name". */
+    option?: string;
+    /** Switched off for this bot (Bot.skillsOff). */
+    off?: true;
+    /** Tokens its line in the skill list weighed at the bot's last fresh Claude session, as Claude Code counted it. */
+    tokens?: number;
 }
 
 /**
@@ -2314,6 +2395,12 @@ export type ClientFrame =
      * admins only); starts it if needed. Answer "browser_shown".
      */
     | { type: 'browser_show'; botId: string }
+    /**
+     * An HTML file of the bot's folder (`path` relative to it) as a new tab of the bot's browser, served from the folder
+     * on 127.0.0.1 (wish of the user, 2026-12-21: an HTML page always opens in the browser); starts the browser if
+     * needed, admins only. Answer "browser_file_opened"; the app then shows the browser (view or window).
+     */
+    | { type: 'browser_open_file'; botId: string; path: string }
     /** Restart this machine's backend once no bot is working; answer "backend_status". `now`: at once, aborting what runs. */
     | { type: 'backend_restart'; now?: boolean }
     /** `remember`: the tool for this bot for good (Bot.allowedTools); with `server` every tool of its MCP server (`mcp__<server>__*`). */
@@ -2328,6 +2415,8 @@ export type ClientFrame =
     | { type: 'model_hint_off'; botId: string; routineId?: string; model: string }
     /** The browser tools a bot gets (Bot.browserTools; '' = what the machine has), from the usage's hint; answer "bots". */
     | { type: 'bot_browser_tools'; botId: string; tools: BotBrowserTools | '' }
+    /** A skill or command off or on again for one bot (Bot.skillsOff), admins only; answered with bot_info. */
+    | { type: 'bot_skill'; botId: string; name: string; on: boolean }
     | { type: 'bot_info'; botId: string }
     /** Create or change a fact; `oldName` when renaming. Answer: new "bot_info" to all browsers. */
     | { type: 'knowledge_save'; botId: string; location: KnowledgeLocation; fact: Omit<KnowledgeFact, 'updatedAt'>; oldName?: string }
@@ -2401,6 +2490,12 @@ export type ClientFrame =
     /** Sign in to Claude Code on this machine, in its browser or a terminal (main account); answers "claude_sign_in" or an error. */
     | { type: 'claude_sign_in' }
     /**
+     * The terminal of the sign-in in the app (main account, setup_status.claudeTerminalLogin): `start` runs Anthropic's
+     * `claude auth login` on the machine anew, `input` types a line into it (the code from Anthropic's page), `stop` ends
+     * it, `show` only asks where it stands. Answers "claude_terminal" to every device of the account.
+     */
+    | { type: 'claude_terminal'; action: 'start' | 'input' | 'stop' | 'show'; text?: string }
+    /**
      * Claim a relay of one's own on a server with the setup code from its log and move this backend there (main account,
      * embedded relay only); answers "relay_claimed" with a pairing link at that relay, or an error.
      */
@@ -2444,6 +2539,9 @@ export type ClientFrame =
     /** The account's Claude sign-ins and key fallback on this machine; answer "claude_signins". */
     | { type: 'claude_signins' }
     | { type: 'claude_signins_save'; change: ClaudeSignInsChange }
+    /** The account's Codex sign-ins on this machine; answer "codex_signins". */
+    | { type: 'codex_signins' }
+    | { type: 'codex_signins_save'; change: CodexSignInsChange }
     | { type: 'machine_settings_save'; settings: Partial<MachineSettings>; anthropicKey?: string; gitPushToken?: string; engineKeys?: Partial<Record<KeyEngine, string>> }
     /** Set up voice messages on the machine (`machine`): Python environment and packages; progress in "machine_settings". */
     | { type: 'voice_setup' }
@@ -2833,6 +2931,8 @@ export type AgentFrame =
      * the bot is at work in a browser it started out of sight); the app shows the view instead.
      */
     | { type: 'browser_shown'; botId: string; window: boolean }
+    /** Answer to "browser_open_file": the tab is open. */
+    | { type: 'browser_file_opened'; botId: string; path: string }
     /** Open repos per bot, for all bots running on this machine (replaces the machine's previous state); sent on every change. */
     | { type: 'git_status'; status: Record<string, GitRepo[]> }
     /**
@@ -2907,6 +3007,8 @@ export type AgentFrame =
     | { type: 'usage_refresh_failed'; message: string }
     /** The account's Claude sign-ins on this machine (machine set by the relay), after claude_signins and every change. */
     | { type: 'claude_signins'; state: ClaudeSignInsState }
+    /** The account's Codex sign-ins on this machine, after codex_signins, every change and every step of an adding. */
+    | { type: 'codex_signins'; state: CodexSignInsState }
     | { type: 'routines'; routines: Routine[] }
     | { type: 'bot_info'; botId: string; info: BotInfo }
     | { type: 'bot_prompt'; botId: string; engine: Engine; parts: BasePreview[] }
@@ -3112,6 +3214,8 @@ export type AgentFrame =
          * button. Missing from older backends and for other accounts.
          */
         claudeLogin?: string;
+        /** The owner can sign in to Claude in a terminal inside the app ("claude_terminal"); missing from older backends. */
+        claudeTerminalLogin?: boolean;
         /**
          * A turn failed on the Claude sign-in although the stored login looks fine (its token expired or was revoked):
          * `engines.claude` is 'sign_in' then and the settings offer to sign in again. Gone after a sign-in or a turn
@@ -3152,6 +3256,11 @@ export type AgentFrame =
      * or a backend from before). A failure comes later as an error with request "claude_sign_in".
      */
     | { type: 'claude_sign_in'; via?: 'browser' | 'view' }
+    /**
+     * Where the terminal of the sign-in stands (to every device of the owner's account): the CLI's output so far, colors
+     * removed, never a line typed; `idle` = none runs. After `done` the backend notices the login itself.
+     */
+    | { type: 'claude_terminal'; state: 'idle' | 'running' | 'done' | 'failed'; output: string }
     /** The relay is claimed; `url` signs the asking device in there. The backend moves over a moment later. */
     | { type: 'relay_claimed'; url: string }
     /** Back at the embedded relay; `url` signs the asking device in there (http://127.0.0.1). The backend moves a moment later. */
@@ -3707,7 +3816,18 @@ export interface SeenEntry {
     unread?: boolean;
     /** Flagged by hand, as in a mail program: stays when the chat is read, until the user takes it away. */
     flagged?: boolean;
+    /** Single messages marked open or done by hand (#117), by entry id; only for the user, never shown to a bot. */
+    marks?: Record<string, MessageMark>;
     updatedAt: string;
+}
+
+/** A message marked by hand: open still has its excerpt, so the list of open ones needs no loaded history. */
+export interface MessageMark {
+    state: 'open' | 'done';
+    /** Time of the message */
+    ts: string;
+    /** Excerpt of an open message */
+    text?: string;
 }
 
 /** A pinned message: copy of text and sender, so the bar can show it without a loaded history. */
@@ -3761,6 +3881,11 @@ export type PeerData =
     | { kind: 'setup'; setup: AccountSetup; tokens: Record<string, string> }
     /** Person route, account set up -> its admin: send my setup (on connecting). */
     | { kind: 'setup_request' }
+    /**
+     * Person route: account `from` took in the messages with these ids (the sender's `id` of `person`), also a copy it
+     * had already; the sender drops them from its outbox (local/src/person-route.ts). Goes with `all`.
+     */
+    | { kind: 'person_ack'; ids: string[] }
     /**
      * Speech recognition for the other machines (#96): a backend whose Whisper runs on a graphics card says so to every
      * machine arriving and whenever it changes; the others send it their recordings while it is awake.
@@ -3854,8 +3979,12 @@ export interface NativePushMessage {
 export type AgentOutbound =
     | { frame: AgentFrame; cid?: string; account?: string }
     | { peer: PeerData; to?: string; account?: string }
-    /** To one awake machine of account `to` (person chats, setups across machines); answered by "person_result". */
-    | { person: PeerData; from: string; to: string; id: string }
+    /**
+     * To one awake machine of account `to` (person chats, setups across machines); answered by "person_result". `all`:
+     * to every awake machine of it (an acknowledgement, which the machine that sent the message waits for); older
+     * relays ignore it and pick one.
+     */
+    | { person: PeerData; from: string; to: string; id: string; all?: boolean }
     /** Planned runs of routines with `wake` (replaces the relay's previous schedule). */
     | { wakeSchedule: WakeEntry[] }
     /** The webhooks of an account's routines (replaces the relay's previous list for that account). */

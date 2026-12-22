@@ -27,7 +27,7 @@ export default async function ({ start, check }) {
     await h.openChat('PDF');
 
     await more('a1');
-    check('"⋯" opens the menu', (await menu()) === 'Reply|Like|Pin|Read aloud|Copy|Forward|Mark as unread|Second opinion|Report', await menu());
+    check('"⋯" opens the menu', (await menu()) === 'Reply|Like|Pin|Read aloud|Copy|Forward|Mark as open|Mark as unread|Second opinion|Report', await menu());
     // exactly "Pin": "Second opinion" contains the letters too
     await p.locator('#message-menu button', { hasText: /^Pin$/ }).click();
     await h.wait(200);

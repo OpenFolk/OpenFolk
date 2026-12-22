@@ -46,7 +46,7 @@ aloud.
 For the picture you upload one, choose the logo's agent in an outfit and color, or, with an OpenAI or Gemini key in
 Setup, let the image model make a photo ("Create with AI"). "Suggest" proposes a name or a role from what the bot's
 folder says about the project. A bot can also set or make its own picture when you ask it to in the chat. Without an
-image model's key, "Create with AI" points you to Setup › AI services.
+image model's key, "Create with AI" points you to Setup › Vault › Tools.
 
 Each bot has an accent color, taken from its picture: a thin line in that color marks its answers and its approval
 cards, so you see at a glance who is talking. It can be switched off per device under Setup › Appearance.
@@ -293,6 +293,12 @@ The routines of a folder's bots also stand in a file, `routines.md` in that fold
 model, check and instruction, readable and editable like any text and kept in sync both ways. A routine or a check that
 is new in the file only runs once you approve it on the bot's page.
 
+Not every routine needs AI. A check is a command that runs before the run, without a model: if it finds nothing to
+do, the run is skipped and costs nothing. It gets the same credentials as the bot's runs, from the vault and its
+folder's .env; a value it prints is blacked out. With "Run only the command, no bot" the command is the whole routine: a
+backup, a sync, a report a script makes, fast, cheap and the same every time. Only when it fails does the bot take
+over, with the job and what the command printed, to find out why; without a job the chat just says that it failed.
+
 A routine can also start when the Claude or Codex subscription reaches its limit, or when the limit resets, say to
 go on with work the limit stopped.
 
@@ -303,6 +309,12 @@ up the details itself, so nothing of the event passes the relay. With "pass the 
 for example which issue was opened; GitHub, Forgejo, Gitea and GitLab can sign their calls with the routine's key, and
 "only signed calls" refuses the rest. Ten events in a row start one run, not ten. The bot can set this up itself too:
 ask it to "answer new issues" and it creates the routine and, with access to the repository, enters the address at GitHub.
+
+The way back: under "Send the result to", a routine gets an address, and every finished run goes there as JSON, with
+its status and the bot's answer or the command's output. So n8n, Make or a script of your own can use a bot as one
+step of a flow: call the webhook, get the answer back. Your computer sends it directly, not through the relay, signed
+with the webhook's key; a call can name its own address with `?callback=…` (n8n's "Wait" node gives one), as long as
+it is on the same server as the routine's address.
 
 ## 15. Slash commands
 
@@ -315,7 +327,13 @@ already wrote instead of repeating a long prompt.
 
 The bot's page lists its skills and commands as cards, with where each comes from: the bot's folder, a folder
 above it, your own skills of the engine or a plugin. A card's page runs one in a new chat with the bot or deletes it
-after asking (not a plugin's; a shared one warns that the other bots lose it too). Skills of Codex show
+after asking (not a plugin's; a shared one warns that the other bots lose it too). On a Claude bot each card has a
+switch: off takes the skill out of this bot's list without deleting it, a plugin's too, and the other bots keep it.
+The card also names what its line weighs in tokens, as Claude counted it at the bot's last new session; Setup ›
+Usage shows the skill list as a part of the base load with the biggest skills. On a Claude bot each card has a
+switch: off takes the skill out of this bot's list without deleting it, a plugin's too, and the other bots keep it.
+The card also names what its line weighs in tokens, as Claude counted it at the bot's last new session; Setup ›
+Usage shows the skill list as a part of the base load with the biggest skills. Skills of Codex show
 there as well, and its play button asks Codex for the skill in a sentence.
 
 The "/" list in the chat is for bots on Claude, and for Cursor and the other agents that announce their commands for a running session.
@@ -458,8 +476,13 @@ command or the link. A pinned message is one tap away at the top of its chat.
 
 "Flag" in the menu of a chat in the list, or of a tab, marks it as in a mail program: a red flag in its row, and the
 chat stands in the list's block "Flagged", below the running and unread ones, until you take the flag away. Reading
-the chat keeps it. A flagged chat stays visible when its section or its bot's chats are folded, and with the filter
-"unread only".
+the chat keeps it. A flagged chat stays visible when its section or its bot's chats are folded.
+
+Single answers get a flag of their own: the flag in an answer's time line marks it open, a second tap marks it done,
+a third takes the mark away (also in the message menu). Open answers flag their chat, with their number next to the
+flag in the list and in the chat's head; a tap there lists them and jumps to the one you choose. "Remove flag" on the
+chat sets them all done. The marks are only for you: the bot never sees them, unlike a thumbs-up, which it takes as
+praise. Under Setup › App › Appearance each device can switch the marks off, or let every new answer start as open.
 
 All of it, and what you have read, is the same on every device. Read an answer on the phone and it is read on the
 desktop; pin a message at your desk and it is pinned on the phone.
@@ -591,7 +614,8 @@ its largest chats, with the input split into new, read from the cache and writte
 month's costliest jobs; a tap opens the answer in its chat. Figures only as the engines report them, never estimated.
 The breakdown also shows the bot's base load: what every turn carries before the bot does anything, measured on the
 first job of a new chat (Claude and Codex), split into the parts of its system prompt in characters, with the MCP
-servers whose tools weigh as well. It shows where a bot gets lighter: a long knowledge index, a big CLAUDE.md.
+servers whose tools weigh as well. On a Claude bot the CLAUDE.md files, rules and MEMORY.md come counted, each file
+listed as Claude Code loaded it. It shows where a bot gets lighter: a long knowledge index, a big CLAUDE.md.
 A bot that works no web pages can do without the browser tools (bot page, "Browser tools"); the usage suggests it
 when a bot used none in a month.
 A Claude bot lists only its own skills (its folder, the folders above, your user folder, plugins), not the ones Claude
@@ -650,6 +674,9 @@ OpenCode, both through Langdock in its EU region.
 Every provider signs in with your own subscription or your own key, on your own machine. OpenFolk never sees those
 logins and does not sell tokens. To try it without any account, OpenCode's free models need no sign-in.
 
+Local models with Ollama run on OpenCode too: the model on your own machine is then the bot itself, with its tools
+and your approvals, and nothing leaves the machine.
+
 ## 34. Subscription and API key
 
 Claude can run on your subscription, on an API key, or on both by rules. With both, the bots use the subscription
@@ -661,9 +688,15 @@ weekly window is full.
 A chat whose job stopped at the Claude or Codex limit goes on by itself once the limit resets. A
 line in the chat says so, with "Do not continue" if you would rather it waited for you.
 
-The subscription also works on a server without a screen, from a phone or iPad too: the first steps show three steps
-for the server's terminal (in Coolify one tap away). Type `openfolk-login`, sign in at Anthropic and paste the code
-back; OpenFolk never sees a code or a token and ticks the step off by itself.
+Got more than one plan of your own, say a personal plan and a Team seat? Add the further Claude or ChatGPT sign-ins
+in Setup › AI services under Claude's or Codex's "Change". With the switch on, a job at the limit runs again on your next free sign-in, the chat says
+which one runs now, and the bots go back once the limit resets. For ChatGPT you sign in with a code on any device,
+and the thread goes on as it was.
+
+The subscription also works on a server without a screen, from a phone or iPad too, without opening any terminal:
+tap "Start sign-in" in the first steps, open the link, sign in at Anthropic and paste the code into the line below.
+OpenFolk keeps no code or token and ticks the step off by itself. If you prefer the server's own terminal, type
+`openfolk-login` there.
 
 ## 35. Chats with people
 
@@ -730,7 +763,7 @@ When a bot needs a credential only you have, it prepares the entry itself, with 
 shows it as "Value missing", and all that is left for you is to type in the value. You never paste a password into a
 chat.
 
-If you already use a password manager, connect it under Setup › Vault › Password managers: 1Password, Bitwarden
+If you already use a password manager, add it under Setup › Vault › Tools: 1Password, Bitwarden
 Secrets Manager or KeePassXC. A field of the vault then holds a reference in place of the password (for example
 `op://vault/item/field`), and the machine fetches the value only when a bot needs it. The password lives in the
 password manager alone, with its backup and history. The page shows the steps, or the lead of your bots sets it up with

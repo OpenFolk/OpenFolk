@@ -292,11 +292,11 @@ export class RelayClient {
         }
     }
 
-    /** Person route: to one awake machine of account `to` (person-route.ts); false while not connected. */
-    person(data: PeerData, from: string, to: string, id: string): boolean {
+    /** Person route: to one awake machine of account `to`, with `all` to each (person-route.ts); false while not connected. */
+    person(data: PeerData, from: string, to: string, id: string, all = false): boolean {
         if (this.ws?.readyState !== WebSocket.OPEN) return false;
         const d: PeerData = e2eEnabled ? { kind: 'e2e', ...encrypt(data, 'peer') } : data;
-        this.transmit({ person: d, from, to, id });
+        this.transmit({ person: d, from, to, id, ...(all ? { all: true } : {}) });
         return true;
     }
 

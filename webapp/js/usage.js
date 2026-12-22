@@ -191,10 +191,12 @@ function inputLine(u) {
 }
 
 /** A small table of named sums: label, figures. */
-function sumList(title, rows, plan = false) {
+function sumList(title, rows, plan = false, key = '') {
     const box = node('div', 'usage-part');
     box.appendChild(node('div', 'usage-part-title', title));
     const ul = node('ul', 'usage-rows');
+    // each bot's table folds and opens on its own (clamp-list.js)
+    ul.dataset.clampKey = `usage|${key}|${title}`;
     for (const [label, s] of rows) {
         const li = node('li');
         li.append(node('span', 'usage-row-name', label), node('span', 'usage-row-value', usageText(s, plan)));
@@ -236,6 +238,12 @@ function browserHintBlock(b, u, base) {
     return box;
 }
 
+/** A file's path for a short line: its folder and name (C:\www\CLAUDE.md → www/CLAUDE.md). */
+function shortPath(p) {
+    const parts = String(p).split(/[\\/]+/).filter(Boolean);
+    return parts.slice(-2).join('/');
+}
+
 /**
  * What the bot carries into every turn: the measured context of a fresh session's first request, and the parts of the
  * system prompt in tokens estimated from their characters (base-tokens.js), with the MCP servers whose tools weigh too.
@@ -254,7 +262,10 @@ function baseBlock(base, b, u) {
     }
     // in tokens, estimated from the characters, with the rest of the measurement as the engine's own (wish of the user,
     // 2026-12-15)
-    const parts = baseTokens(base.parts || {}, m?.tokens);
+    // the skill list as Claude counts it, out of the engine's rest (wish of the user, 2026-12-19)
+    // the instruction files as Claude Code loaded and counted them, not their characters (plan
+    // 2026-12-21-grundlast-verschlanken.md, 4)
+    const parts = baseTokens(base.parts || {}, m?.tokens, m?.skills, m?.memoryFiles);
     const total = parts.reduce((n, r) => n + r.tokens, 0);
     if (parts.some((r) => r.part !== 'engine')) {
         const ul = node('ul', 'usage-base-parts');
@@ -270,6 +281,15 @@ function baseBlock(base, b, u) {
             ul.appendChild(li);
         }
         box.appendChild(ul);
+    }
+    const top = Object.entries(m?.skills || {}).filter(([, n]) => n > 0).sort((x, y) => y[1] - x[1]).slice(0, 5);
+    if (top.length) box.appendChild(node('p', 'usage-base-servers usage-base-skills', t('usage.baseSkillsTop', { list: top.map(([name, n]) => `${name} ${k(n)}`).join(', ') })));
+    // each file Claude Code loaded, the biggest first: where a bot gets lighter (a long CLAUDE.md above its folder)
+    const files = (m?.memoryFiles || []).filter((f) => f.tokens > 0).sort((x, y) => y.tokens - x.tokens);
+    if (files.length) {
+        const p = node('p', 'usage-base-servers usage-base-files', t('usage.baseFiles', { list: files.map((f) => `${shortPath(f.path)} ${k(f.tokens)}`).join(', ') }));
+        p.title = files.map((f) => `${f.path}: ${f.tokens.toLocaleString(locale())}`).join('\n');
+        box.appendChild(p);
     }
     if (base.servers && base.servers.length) box.appendChild(node('p', 'usage-base-servers', t('usage.baseServers', { names: base.servers.join(', ') })));
     const hint = browserHintBlock(b, u, base);
@@ -289,17 +309,17 @@ function breakdown(botId, u) {
     if (base) d.appendChild(baseBlock(base, state.bots.find((x) => x.id === botId), u));
     const by = SOURCES.filter((s) => u.by && u.by[s]).map((s) => [t(`usage.source.${s}`), u.by[s]]);
     const plan = onPlan(botId);
-    if (by.length) d.appendChild(sumList(t('usage.bySource'), by, plan));
+    if (by.length) d.appendChild(sumList(t('usage.bySource'), by, plan, botId));
     const routines = Object.entries(u.routines || {}).sort((a, b) => weightOf(b[1]) - weightOf(a[1]))
         .map(([id, s]) => [(state.routines.find((r) => r.id === id) || {}).name || t('usage.routineGone'), s]);
-    if (routines.length) d.appendChild(sumList(t('usage.byRoutine'), routines, plan));
+    if (routines.length) d.appendChild(sumList(t('usage.byRoutine'), routines, plan, botId));
     const chats = Object.entries(u.chats || {}).filter(([id]) => id !== '*').sort((a, b) => weightOf(b[1]) - weightOf(a[1]));
     const rest = { turns: 0 };
     addInto(rest, (u.chats || {})['*']);
     for (const [, s] of chats.slice(CHATS_SHOWN)) addInto(rest, s);
     const shown = chats.slice(0, CHATS_SHOWN).map(([id, s]) => [chatTitle(id), s]);
     if (rest.turns) shown.push([t('usage.otherChats'), rest]);
-    if (shown.length) d.appendChild(sumList(t('usage.byChat'), shown, plan));
+    if (shown.length) d.appendChild(sumList(t('usage.byChat'), shown, plan, botId));
     return d;
 }
 

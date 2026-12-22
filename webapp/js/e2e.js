@@ -1,12 +1,12 @@
 /* OpenFolk web app: end-to-end encryption, chat helpers and sending. */
-import { locale, t } from './i18n.js';
+import { dateFormat, t } from './i18n.js';
 import { COLORS, E2E_SLOT, el, node, startParams, state } from './core.js';
 import { connect } from './connection.js';
 import { desktopMachine, relayAddress, secureStore } from './platform.js';
 import { startApproval, takeApproval } from './qr-login.js';
 import { alertDialog } from './dialogs.js';
 import { avatarSvg, lookOf, outfitOf } from './agent-figure.js';
-import { setViewSource, viewBar } from './view-bar.js';
+import { objectUrl, revokeObjectUrl, setViewSource, viewBar } from './view-bar.js';
 
 // ================================================================ End-to-end encryption
 
@@ -247,8 +247,8 @@ export const person = (chatId) => {
 export function clockTime(ts) {
     const d = ts ? new Date(ts) : new Date();
     const today = new Date().toDateString() === d.toDateString();
-    const time = d.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
-    return today ? time : d.toLocaleDateString(locale(), { day: '2-digit', month: '2-digit' }) + ' ' + time;
+    const time = dateFormat({ hour: '2-digit', minute: '2-digit' }).format(d);
+    return today ? time : dateFormat({ day: '2-digit', month: '2-digit' }).format(d) + ' ' + time;
 }
 
 /**
@@ -258,15 +258,15 @@ export function clockTime(ts) {
 export function messageTime(ts) {
     const d = new Date(ts);
     const now = new Date();
-    const time = d.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
+    const time = dateFormat({ hour: '2-digit', minute: '2-digit' }).format(d);
     if (now.toDateString() === d.toDateString()) return t('time.today', { time });
-    const date = d.toLocaleDateString(locale(), { day: '2-digit', month: '2-digit', ...(d.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}) });
+    const date = dateFormat({ day: '2-digit', month: '2-digit', ...(d.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}) }).format(d);
     return `${date} ${time}`;
 }
 
 /** Weekday and full date for the tooltip of a message's time: "Friday, 12.12.2026, 22:24". @param {string} ts */
 export function fullTime(ts) {
-    return new Date(ts).toLocaleString(locale(), { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    return dateFormat({ weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(ts));
 }
 
 /** The time of a message as a span with its full date in the tooltip. @param {string} ts */
@@ -306,6 +306,20 @@ export function pictureUrl(src) {
     return typeof src === 'string' && /^(data:image\/[a-z0-9.+-]+[;,]|blob:)/i.test(src) ? src : '';
 }
 
+/**
+ * What fillAvatar(container, obj, id) would draw as an agent figure, as a short key; '' when it draws something else
+ * (a picture, initials). Two circles with the same key show the same figure: the chat list copies its figure from the
+ * row on screen instead of having the SVG drawn and parsed again on every drawing (2026-12-21).
+ */
+export function figureKey(obj, id) {
+    if (!obj || pictureUrl(obj.avatar) || obj.avatarPending || !(obj.agent || state.bots.includes(obj))) return '';
+    const key = id || obj.id || '';
+    return JSON.stringify([colorOf(key), outfitOf(obj), lookOf(key, obj.name)]);
+}
+
+/** Counts the pictures fillAvatar puts in, so a late load knows whether its circle still wants it. */
+let pictureToken = 0;
+
 // zoom: a click shows the picture large (only where the avatar has no other job)
 export function fillAvatar(container, obj, id, zoom = false) {
     const src = pictureUrl(obj && obj.avatar);
@@ -316,12 +330,32 @@ export function fillAvatar(container, obj, id, zoom = false) {
     container.classList.toggle('zoomable', Boolean(zoom && src));
     container.classList.remove('figure');
     container.onclick = null;
+    // a picture of an earlier fill that loads only now must not cover this one
+    delete container.dataset.pictureFor;
     if (src) {
         const img = document.createElement('img');
-        img.src = src;
         img.alt = '';
-        container.appendChild(img);
+        img.src = src;
+        // until the picture is decoded the circle shows the initials in the color, not an empty spot (wish of the user,
+        // 2026-12-19); a picture that does not load leaves them
+        const show = () => {
+            if (img.dataset.for !== container.dataset.pictureFor) return;
+            container.style.background = 'transparent';
+            container.replaceChildren(img);
+        };
+        const token = String(++pictureToken);
+        img.dataset.for = token;
+        container.dataset.pictureFor = token;
+        if (img.complete && img.naturalWidth) show();
+        else {
+            container.style.background = color;
+            container.textContent = initials(obj ? obj.name : '');
+            img.addEventListener('load', show, { once: true });
+        }
         if (zoom) container.onclick = (ev) => { ev.stopPropagation(); showImageLarge(src, obj.name); };
+    } else if (obj && obj.avatarPending) {
+        // the list from this device's cache, whose picture was too large for it: the initials until the frame brings it
+        container.textContent = initials(obj.name);
     } else if (obj && (obj.agent || state.bots.includes(obj))) {
         // A bot without a picture is a person in its color, dressed for its role, with its own look; no tile behind
         container.classList.add('figure');
@@ -365,10 +399,13 @@ function renderGallery(o) {
     count.textContent = several ? `${g.index + 1} / ${g.count}` : '';
 }
 
-// path: image attachment whose original still comes from the machine (then replaces the preview)
+// path: image attachment whose original still comes from the machine (then replaces the preview); '' for a picture
+// without one (pasted into the composer, a preview only): shown whole as well. Left out: a profile picture, cropped square
 // gallery: the pictures of the same message; left out, a fresh view has none and an open one keeps its own
 /** @param {string} src @param {string} name @param {string} [path] @param {ImageGallery | null} [gallery] */
-export function showImageLarge(src, name, path = '', gallery = undefined) {
+export function showImageLarge(src, name, path = undefined, gallery = undefined) {
+    const whole = path !== undefined;
+    path ??= '';
     let o = document.getElementById('image-view');
     if (!o) {
         o = node('div', 'overlay image-view');
@@ -376,6 +413,10 @@ export function showImageLarge(src, name, path = '', gallery = undefined) {
         const picture = document.createElement('img');
         // moving a zoomed picture must not start the browser's own image drag
         picture.draggable = false;
+        // the picture's own proportions let the photo fill the window in width or height, whichever ends first (#108)
+        picture.addEventListener('load', () => {
+            if (picture.naturalWidth && picture.naturalHeight) picture.style.setProperty('--ratio', String(picture.naturalWidth / picture.naturalHeight));
+        });
         o.appendChild(picture);
         for (const [cls, delta, d] of [['prev', -1, 'M15 18l-6-6 6-6'], ['next', 1, 'M9 18l6-6-6-6']]) {
             const b = node('button', `image-nav ${cls}`);
@@ -417,15 +458,17 @@ export function showImageLarge(src, name, path = '', gallery = undefined) {
     renderGallery(o);
     // a new picture starts unzoomed; the original replacing its preview keeps the zoom
     if (o.hidden || o.dataset.path !== path || !path) resetImageZoom(img);
-    o.classList.toggle('photo', Boolean(path));
+    o.classList.toggle('photo', whole);
     o.dataset.path = path;
     // Only the view's own original goes: a picture shown from the bubble's cache (media.js) is still needed there
-    if (img.dataset.owned && img.src.startsWith('blob:')) URL.revokeObjectURL(img.src);
+    if (img.dataset.owned && img.src.startsWith('blob:')) revokeObjectUrl(img.src);
     delete img.dataset.owned;
+    // only a picture's own data or an object URL: no address to load from or to run (code scanning)
+    src = pictureUrl(src);
     if (src) img.src = src;
     else img.removeAttribute('src');
     img.alt = name || '';
-    setViewSource(o, { name: name || '', url: src, kind: 'image' });
+    setViewSource(o, { name: name || '', url: src, kind: 'image', path });
     o.hidden = false;
 }
 
@@ -602,7 +645,7 @@ export function imageOriginal(f) {
     const o = document.getElementById('image-view');
     if (!o || o.hidden || o.dataset.path !== f.path) return;
     const bytes = Uint8Array.from(atob(f.data), (c) => c.charCodeAt(0));
-    showImageLarge(URL.createObjectURL(new Blob([bytes], { type: f.mime })), f.name, f.path);
+    showImageLarge(objectUrl(new Blob([bytes], { type: f.mime })), f.name, f.path);
     /** @type {HTMLImageElement} */ (o.querySelector('img')).dataset.owned = '1';
 }
 

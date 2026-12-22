@@ -11,6 +11,8 @@
 
 import { execFile, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { dataPath, PRIVATE, readMachineJson, secureDataDir, writeMachineJson } from './store.ts';
 import { PASSWORD_MANAGERS, refManager, type PasswordManager, type PasswordManagerStatus } from '../../shared/protocol.ts';
 
@@ -76,11 +78,11 @@ export function readCall(ref: string): Call | null {
     if (!m) return null;
     if (m === '1password') return { cmd: CLI[m], args: ['read', '--no-newline', ref], env: { OP_SERVICE_ACCOUNT_TOKEN: secret(m) } };
     if (m === 'bitwarden') return { cmd: CLI[m], args: ['secret', 'get', ref.slice('bws://'.length), '--output', 'json'], env: { BWS_ACCESS_TOKEN: secret(m) } };
-    const path = ref.slice('keepass://'.length).split('/').filter(Boolean);
-    const attribute = path.pop() ?? '';
+    const parts = ref.slice('keepass://'.length).split('/').filter(Boolean);
+    const attribute = parts.pop() ?? '';
     const open = keepassOpen();
-    if (!path.length || !attribute || !open.database) return null;
-    return { cmd: CLI[m], args: ['show', '-q', '-s', ...open.args, '-a', attribute, open.database, path.join('/')], input: open.input };
+    if (!parts.length || !attribute || !open.database) return null;
+    return { cmd: CLI[m], args: ['show', '-q', '-s', ...open.args, '-a', attribute, open.database, parts.join('/')], input: open.input };
 }
 
 /** The value in what the command printed. */
@@ -91,8 +93,24 @@ export function valueOf(m: PasswordManager, out: string): string {
     return v;
 }
 
+/**
+ * Where the command lines are looked for. An app started from the Dock or a desktop file gets a bare PATH
+ * (/usr/bin:/bin:/usr/sbin:/sbin on macOS), without the places package managers put them: Homebrew on Apple silicon
+ * and on Intel, ~/.local/bin, snap. Those are added after the PATH the process has (support mail of 2026-12-18:
+ * `op` from Homebrew was not found). Windows finds them through its own PATH, which is left as it is.
+ */
+export function searchPath(base = process.env.PATH ?? '', platform: NodeJS.Platform = process.platform, home = os.homedir()): string {
+    if (platform === 'win32') return base;
+    const have = base.split(':').filter(Boolean);
+    const extra = ['/opt/homebrew/bin', '/usr/local/bin', path.posix.join(home, '.local/bin'), '/snap/bin'];
+    return [...have, ...extra.filter((d) => !have.includes(d))].join(':');
+}
+
 /** Without a console window on Windows; the access only in this child's environment. */
-const options = (c: Call) => ({ env: { ...process.env, ...c.env }, timeout: TIMEOUT_MS, windowsHide: true, encoding: 'utf8' as const, maxBuffer: 1024 * 1024 });
+const options = (c: Call) => ({
+    env: { ...process.env, ...(process.platform === 'win32' ? {} : { PATH: searchPath() }), ...c.env },
+    timeout: TIMEOUT_MS, windowsHide: true, encoding: 'utf8' as const, maxBuffer: 1024 * 1024,
+});
 
 /** What went wrong, without anything a command printed besides its first line (it never holds the value). */
 const reason = (stderr: string, fallback: string) => (stderr.trim().split(/\r?\n/)[0] || fallback).slice(0, 200);
@@ -198,7 +216,8 @@ export async function passwordManagerStatus(): Promise<PasswordManagerStatus[]> 
         const v = await run({ cmd: CLI[id], args: ['--version'] });
         const k = id === 'keepassxc' ? stored().keepassxc ?? {} : {};
         const base = { id, installed: v.ok, hasSecret: secret(id) !== '', ...(k.database ? { database: k.database } : {}), ...(k.keyFile ? { keyFile: k.keyFile } : {}) };
-        if (!v.ok) return { ...base, connected: false };
+        // not found: where it was looked for, so the user sees whether the folder of the command line was among them
+        if (!v.ok) return { ...base, connected: false, error: `${CLI[id]} not found in ${searchPath()}`.slice(0, 400) };
         const version = (v.stdout.trim().split(/\r?\n/)[0] ?? '').slice(0, 40);
         const check = (id === 'keepassxc' || base.hasSecret) ? checkCall(id) : null;
         if (!check) return { ...base, version, connected: false };

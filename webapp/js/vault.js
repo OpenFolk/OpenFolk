@@ -10,9 +10,10 @@ import { bot, responsibleMachine, send } from './e2e.js';
 import { layoutPanes } from './panes.js';
 import { closeSideExcept, setPanelFoot } from './side.js';
 import { confirmDialog } from './dialogs.js';
-import { closeSettingsDialog, openSettingsDialog } from './menus.js';
+import { closeSettingsDialog, openSettingsDialog, rowButton } from './menus.js';
 import { autosave, autosaved } from './autosave.js';
 import { refManagerName, renderPasswordManagers } from './password-managers.js';
+import { resetClampLists } from './clamp-list.js';
 
 /** The name as the backend takes it: an environment variable. */
 const NAME = /^[A-Z][A-Z0-9_]{1,63}$/;
@@ -133,8 +134,7 @@ function entryRow(e, asleep, withRemove) {
         ...(missing.length ? [node('span', 'vault-missing', t('vault.valueMissing', { fields: missing.map((x) => x.label || x.name).join(', ') }))] : []),
         node('span', '', [e.note, from, botsText(e.bots, e), by, when].filter(Boolean).join(' · ')));
     const actions = node('div', 'account-actions');
-    const edit = node('button', 'btn small', t('vault.edit'));
-    edit.type = 'button';
+    const edit = rowButton('pencil', t('rowOpen.edit', { name: e.title || e.name }), 'vault-edit');
     edit.disabled = asleep;
     edit.addEventListener('click', () => openVaultForm(e));
     actions.append(edit);
@@ -233,10 +233,8 @@ function renderFolderList() {
         text.append(node('strong', '', baseName(g.folder)),
             node('span', '', [g.folder, g.machine ? g.machine.toUpperCase() : '', count].filter(Boolean).join(' · ')),
             node('span', '', g.bots.map((b) => b.name).join(', ')));
-        const open = node('button', 'btn small', t('vaultFolder.open'));
-        open.type = 'button';
+        const open = rowButton('key', awake ? t('rowOpen.folderVault', { name: baseName(g.folder) }) : t('files.asleep'), 'vault-folder-open');
         open.disabled = !awake;
-        if (!awake) open.title = t('files.asleep');
         open.addEventListener('click', () => openFolderVault(g.bots[0].id));
         const actions = node('div', 'account-actions');
         actions.append(open);
@@ -308,6 +306,8 @@ function loadFolder(b) {
     const machine = responsibleMachine(b);
     folderOpen = { botId, folder: b.folder, machine: machine || '' };
     openVars.clear();
+    // another folder (or the page opened anew): its lists fold again
+    resetClampLists(el.vaultFolderPage);
     // the file the values are: the folder's .env (wish of the user, 2026-12-01)
     el.vaultFolderPath.textContent = [`${b.folder.replace(/[\\/]+$/, '')}/.env`, b.machine ? b.machine.toUpperCase() : ''].filter(Boolean).join(' · ');
     el.vaultFolderSearch.value = '';
@@ -374,6 +374,8 @@ function renderFolderPage(f) {
     el.vaultFolderVars.replaceChildren();
     shownFolder = f;
     const words = el.vaultFolderSearch.value.toLowerCase().split(/\s+/).filter(Boolean);
+    // three rows and "Show N more" like every list (clamp-list.js); a search shows every hit
+    el.vaultFolderVars.toggleAttribute('data-clamp-off', words.length > 0);
     // by name, and by value where it is shown (a host, a port), never a secret's
     const vars = f.vars.filter((x) => words.every((w) => x.name.toLowerCase().includes(w) || (!x.secret && (x.value || '').toLowerCase().includes(w))));
     if (!f.vars.length) el.vaultFolderVars.appendChild(node('li', 'empty-small', t(f.exists ? 'vaultFolder.empty' : 'vaultFolder.noFileYet')));

@@ -145,6 +145,41 @@ export function browserShown(f) {
     else openBrowser(chatId);
 }
 
+/** An HTML file on its way into the bot's browser (browser_open_file): its bot and the chat to show the browser for. */
+let opening = /** @type {{ botId: string, chatId: string } | null} */ (null);
+
+/** Whether an HTML file opens in the bot's browser instead of as text: only admins have the browser. @param {string} name */
+export const opensInBrowser = (name) => /\.html?$/i.test(name) && browserAllowed();
+
+/**
+ * An HTML page always opens in the browser (wish of the user, 2026-12-21): a file of the bot's folder (`rel`) as a new
+ * tab of the bot's browser, then the browser in front, as a window on its own computer or in the chat menu.
+ * @param {string} botId @param {string} rel
+ */
+export function openHtmlInBrowser(botId, rel) {
+    const b = bot(botId);
+    if (!b) return;
+    const machine = responsibleMachine(b);
+    if (!machine) { toast(t('files.asleep')); return; }
+    opening = { botId: b.id, chatId: state.browserBot === b.id && browserChat ? browserChat : b.id };
+    toast(t('browser.connecting', { name: b.name }));
+    send({ type: 'browser_open_file', botId: b.id, path: rel }, machine);
+}
+
+/** The tab is open: the browser in front. @param {{ botId: string }} f */
+export function browserFileOpened(f) {
+    if (opening?.botId !== f.botId) return;
+    const { chatId } = opening;
+    opening = null;
+    showBrowserOf(chatId);
+}
+
+/** "browser_open_file" refused. @param {string} message */
+export function browserFileFailed(message) {
+    opening = null;
+    toast(message, 5000);
+}
+
 /** "browser_show" refused. @param {string} message */
 export function browserShowFailed(message) {
     if (!showing) return;

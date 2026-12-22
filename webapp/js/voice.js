@@ -8,6 +8,7 @@ import { approvalsToBottom, composerButtons, dropPauseHint, showEvent, textHeigh
 import { expectAnswer, readWaitingAnswer, renderAutoRead, stopReadAloud } from './read-aloud.js';
 import { alertDialog } from './dialogs.js';
 import { sendTracked } from './outbox.js';
+import { objectUrl } from './view-bar.js';
 
 /** @typedef {import('./panes.js').Pane} Pane */
 
@@ -412,18 +413,45 @@ export function shrinkImage(file, edge, square) {
     });
 }
 
+const MB = 1024 * 1024;
+/** One file at most */
+const ATTACHMENT_MAX = 20 * MB;
+/** All attachments of one message together: they travel Base64 in one frame, end-to-end encrypted and Base64 again
+ *  (about 1.8 times their size), and the relay takes 64 MB per frame at most (relay.ts, maxPayload) */
+export const ATTACHMENTS_TOTAL_MAX = 30 * MB;
+/** Attachments per message at most */
+export const ATTACHMENTS_MAX = 20;
+
+/** Megabytes for a message, one decimal in the UI's language */
+function mb(bytes) {
+    return (bytes / MB).toLocaleString(document.documentElement.lang || undefined, { maximumFractionDigits: 1 });
+}
+
 /** @param {Pane} p */
 export async function addFiles(p, list) {
+    let total = p.uploads.reduce((sum, u) => sum + (u.size || 0), 0);
+    // what did not fit: by count, by the total size (with the sum all of it would have come to)
+    let overCount = 0;
+    let overSize = 0;
+    let wanted = total;
     for (const d of list) {
-        if (d.size > 20 * 1024 * 1024) {
+        if (d.size > ATTACHMENT_MAX) {
             showEvent(t('file.tooLarge', { name: d.name }), true, p.chatId);
             continue;
         }
+        if (p.uploads.length >= ATTACHMENTS_MAX) { overCount++; continue; }
+        wanted += d.size;
+        if (total + d.size > ATTACHMENTS_TOTAL_MAX) { overSize++; continue; }
         const u = { name: d.name, type: d.type || 'application/octet-stream', size: d.size, data: await readFile(d), thumb: '' };
         if (u.type.startsWith('image/')) {
             try { u.thumb = await shrinkImage(d, 240, false); } catch { /* without preview */ }
         }
         p.uploads.push(u);
+        total += d.size;
+    }
+    if (overCount) showEvent(t(overCount === 1 ? 'file.tooManyOne' : 'file.tooMany', { count: overCount, max: ATTACHMENTS_MAX }), true, p.chatId);
+    if (overSize) {
+        showEvent(t(overSize === 1 ? 'file.tooMuchOne' : 'file.tooMuch', { count: overSize, max: mb(ATTACHMENTS_TOTAL_MAX), total: mb(wanted), over: mb(wanted - ATTACHMENTS_TOTAL_MAX) }), true, p.chatId);
     }
     renderUploads(p);
 }
@@ -446,7 +474,9 @@ export function renderUploads(p) {
             chip.title = t('file.showLarge');
             chip.addEventListener('click', () => {
                 const bytes = Uint8Array.from(atob(u.data), (c) => c.charCodeAt(0));
-                showImageLarge(URL.createObjectURL(new Blob([bytes], { type: u.type })), u.name);
+                u.viewUrl ||= objectUrl(new Blob([bytes], { type: u.type }));
+                // whole, not cropped square (#94)
+                showImageLarge(u.viewUrl, u.name, '');
             });
         } else chip.appendChild(node('span', 'symbol', '📄'));
         chip.appendChild(node('span', 'name', u.name));

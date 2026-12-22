@@ -12,7 +12,7 @@ process.env.CLAUDE_CONFIG_DIR = claude;
 process.env.CODEX_HOME = codex;
 process.env.MACHINE_NAME = 'workstation';
 process.env.E2E_KEY = ''; // no key before the backend's start: these tests run unencrypted
-const { deleteSkill, ownSkillNames, skillsOf } = await import('./files.ts');
+const { deleteSkill, ownSkillNames, skillsOf, skillTokens } = await import('./files.ts');
 
 let failures = 0;
 const check = (name: string, ok: boolean, info?: unknown) => { console.log(`${ok ? 'ok    ' : 'FAILED'} ${name}${ok || info === undefined ? '' : ` (is ${JSON.stringify(info)})`}`); if (!ok) failures++; };
@@ -63,6 +63,17 @@ check('a plugin\'s skill under the plugin\'s name', own.includes('stripe:stripe-
 check('none from outside the repository, another project\'s plugin or Codex', !own.some((n) => /beyond|not-here|codex-only/.test(n)), own);
 check('each name once, none of Claude Code\'s own', new Set(own).size === own.length && !own.includes('workflow-authoring'), own);
 check('another folder: its own and the user\'s, not this bot\'s', ownSkillNames(outside).toSorted().join() === 'beyond,brainstorming', ownSkillNames(outside));
+
+// ---- switched off for the bot (Bot.skillsOff, 2026-12-19): left out of the list, by the option name
+const lessOwn = ownSkillNames(folder, ['review', 'stripe:stripe-docs']);
+check('switched off: not in the list, the others stay', !lessOwn.includes('review') && !lessOwn.includes('stripe:stripe-docs') && lessOwn.includes('deploy') && lessOwn.length === own.length - 2, lessOwn);
+check('all off: an empty list (the SDK hides every skill then)', ownSkillNames(folder, own).length === 0);
+const opts = skillsOf(folder, 'claude');
+check('each Claude skill names its option, a plugin\'s with the plugin', opts.find((s) => s.name === 'stripe-docs')?.option === 'stripe:stripe-docs' && opts.find((s) => s.name === 'deploy')?.option === 'deploy', opts.map((s) => s.option));
+check('no option on Codex (no switch there)', skillsOf(folder, 'codex').every((s) => s.option === undefined));
+// ---- what each line weighs, from getContextUsage
+const tk = skillTokens([{ name: 'deploy', tokens: 40 }, { name: 'stripe-docs', pluginName: 'stripe', tokens: 55 }, { name: 'stripe:other', pluginName: 'stripe', tokens: 7 }, { name: 'deploy', tokens: 2 }]);
+check('tokens by option name: a plugin\'s prefixed once, doubles add up', tk.deploy === 42 && tk['stripe:stripe-docs'] === 55 && tk['stripe:other'] === 7 && Object.keys(tk).length === 3, tk);
 
 // deleting one (wish of the user, 2026-12-10): the skill's folder goes; a plugin's, an unknown one or a path never
 const keys = skillsOf(folder, 'claude');

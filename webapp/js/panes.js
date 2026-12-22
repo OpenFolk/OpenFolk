@@ -19,7 +19,10 @@ import { $, PANES_KEY, el, storage } from './core.js';
  * @property {HTMLButtonElement} chatSettings
  * @property {HTMLButtonElement} chatFind
  * @property {HTMLButtonElement} splitClose
+ * @property {HTMLElement} splitEmpty
+ * @property {HTMLButtonElement} splitEmptyClose
  * @property {HTMLButtonElement} chatRead
+ * @property {HTMLButtonElement} chatMarks
  * @property {HTMLButtonElement} chatMenu
  * @property {HTMLButtonElement} chatFiles
  * @property {HTMLButtonElement} chatTodos
@@ -93,6 +96,7 @@ import { $, PANES_KEY, el, storage } from './core.js';
  * @property {HTMLElement} root
  * @property {PaneElements} el
  * @property {string | null} chatId
+ * @property {string | null} [emptyOf] the bot of an empty split side waiting for one of its tabs (chat.js openEmptySide)
  * @property {boolean} [talkOffered]  a long press on the microphone showed the voice conversation (touch screens)
  * @property {boolean} [later]       the next message goes after the running job, not into it
  * @property {boolean} follow          follows new content until the user scrolls up
@@ -352,8 +356,12 @@ export function closeSettings() {
 export function visiblePanes() {
     if (!el.gitPage.hidden || settingsInPanes()) return [];
     // a split on a window that got too narrow: the active chat only, the other comes back with the room
-    if (panes.length > 1 && !canSplit()) return active?.chatId ? [active] : [];
-    return panes.filter((p) => p.chatId);
+    if (panes.length > 1 && !canSplit()) {
+        const one = active?.chatId ? active : panes.find((p) => p.chatId);
+        return one ? [one] : [];
+    }
+    // an empty side of a split shows too, it waits for a tab
+    return panes.filter((p) => p.chatId || (p.emptyOf && panes.length > 1));
 }
 
 /** Chats the user sees right now; they count as read. */
@@ -378,6 +386,7 @@ export function layoutPanes() {
     const shown = visiblePanes();
     for (const p of panes) {
         p.root.hidden = !shown.includes(p);
+        p.root.classList.toggle('empty-side', !p.chatId && Boolean(p.emptyOf));
         // the x that closes the split, in the head of each pane while two stand side by side
         p.el.splitClose.hidden = shown.length < 2;
     }

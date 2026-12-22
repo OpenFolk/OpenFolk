@@ -71,9 +71,9 @@ const r3 = await call({ speech_terms: ['OpenFolk', 'Coolify', 'openfolk'] });
 check('speech terms replace the list, without doubles', !r3.error && JSON.stringify(settings.speechTerms()) === '["OpenFolk","Coolify"]', settings.speechTerms());
 
 // ---- harmless account and machine settings: at once
-const r4 = await call({ account: { explain: true, readAloud: 'device' }, machine: { idleMinutes: 20, voicePreload: false } });
+const r4 = await call({ account: { explain: true, readAloud: 'device' }, machine: { idleMinutes: 20, voicePreload: false, botBrowserHidden: true } });
 check('harmless settings: saved at once', !r4.error && asked.length === 0 && settings.explainMode() && settings.readAloudVoice() === 'device'
-    && machine.machineSettings().idleMinutes === 20, { r4, idle: machine.machineSettings().idleMinutes });
+    && machine.machineSettings().idleMinutes === 20 && machine.machineSettings().botBrowserHidden, { r4, idle: machine.machineSettings().idleMinutes, hidden: machine.machineSettings().botBrowserHidden });
 check('… the browsers get the machine settings', sent.some((x) => x.frame.type === 'machine_settings' && !x.cid));
 check('… the answer says where', r4.text.includes('account') && r4.text.includes('machine WORKSTATION'), r4.text);
 

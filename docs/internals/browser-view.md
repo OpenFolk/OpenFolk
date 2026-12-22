@@ -100,8 +100,11 @@ same machine. With the sign-in's outcome browser and profile go, which closes th
 reason `browser`). Headless Chrome does not pass claude.ai's Cloudflare check, a window on Xvfb sometimes does: hence
 the display in the image. On a server's address it keeps failing all the same (the box ticks itself off again), so a
 web app that knows `claudeLogin` (setup_status, containers) shows the steps for the container's terminal instead
-(`openfolk-login`, `local/src/claude-login-cli.ts`): the user runs Anthropic's flow there and pastes the code into the
-CLI themselves. OpenFolk does not write into that terminal and never sees the code. The view stays for older web apps.
+(`openfolk-login`, `local/src/claude-login-cli.ts`), and since 2026-12-22 first a terminal inside the app
+(`claude-terminal-login.ts`, frame `claude_terminal`): the backend runs the same CLI with pipes, the app shows its
+output and types the line pasted, the code, into the CLI's input. The user decided this knowingly against the earlier
+line "OpenFolk never carries the code" (engine-login.ts): hardly anyone gets as far as Coolify's terminal. The code
+crosses only as an end-to-end encrypted frame, is never logged, kept or echoed back. The view stays for older web apps.
 
 ## The relay
 

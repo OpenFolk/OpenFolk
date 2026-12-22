@@ -25,10 +25,11 @@ import { effortOf, isFreshKey, planOf, readSessionId, roleLine, setSessionId, th
 import { ACP_AGENTS, AcpRun, acpModels, opencodeBinary, type AcpAgent } from './acp.ts';
 import { claudeEnvFor as langdockClaudeEnv, defaultModel as langdockDefault, langdockModels, LangdockKeyError } from './langdock.ts';
 import type { StdioMcp } from './browser-automation.ts';
+import { activeCodexSignIn, codexRotateOn, codexSignInLimit } from './codex-signins.ts';
 import { claudeInstructions, CodexRun, codexBinary, codexModels, type CodexLimits, type EngineStart, type EngineTool, type EngineTarget } from './codex.ts';
 import { t } from './i18n.ts';
 import { knowledgeIndex } from './knowledge.ts';
-import { ownSkillNames } from './files.ts';
+import { ownSkillNames, skillTokens } from './files.ts';
 import { promptChange, readRecord, recordOf, saveRecord, type PromptChange, type PromptState } from './prompt-record.ts';
 import { machineDefaultModel, withClaudeEfforts, withDefaultModel } from './engine-default.ts';
 import { fetchable, fetchEngine, fetchingNow } from './engine-install.ts';
@@ -55,7 +56,7 @@ import { findTasksFile } from './tasks-file.ts';
 import { bundledClaude } from './handover.ts';
 import {
     ENGINE_NAMES, OTHER_ENGINES, engineModelId, engineOf, isGroup, langdockOnClaude, runtimeOf, type Attachment, type Bot, type BotState, type Engine, type EngineStatus, type EngineStatuses, type LiveTurn, type ModelInfo, type ModelWindow, type Usage, type UsageWindow,
-    type Conversation, type EffortLevel, type JobOrigin, type ToolCall, type TurnUsage, type ContextDetail, type RewindResult,
+    type Conversation, type EffortLevel, type JobOrigin, type ToolCall, type TurnUsage, type ContextDetail, type RewindResult, type BaseMemoryFile,
 } from '../../shared/protocol.ts';
 
 /** Engine of a stored session id: other engines carry their prefix ('codex:…', 'cursor:…'), Claude sessions none. */
@@ -196,6 +197,10 @@ export interface SessionHooks {
      * turn carries before the bot does anything, plus that first message (base-load.ts). `model` as the session runs it.
      */
     baseLoad?(s: BotSession, tokens: number, model: string, max?: number): void;
+    /** Claude, right after baseLoad: the tokens of each line of the skill list, by SkillEntry.option. */
+    baseSkills?(s: BotSession, skills: Record<string, number>): void;
+    /** Claude, with baseSkills: the instruction files Claude Code loaded (CLAUDE.md, imports, rules, MEMORY.md) in tokens. */
+    baseMemory?(s: BotSession, files: BaseMemoryFile[]): void;
     /** A compaction (/compact or automatic) shrank the context from `before` to `after` tokens. */
     compacted?(s: BotSession, before: number, after: number, auto: boolean): void;
     /** The bot starts with the job (not for turns the CLI starts by itself). */
@@ -218,7 +223,10 @@ export interface SessionHooks {
     tools(s: BotSession): McpServerConfig;
     /** The same tools for the other engines (Codex: dynamic tools, ACP: MCP over HTTP). */
     engineTools(s: BotSession): EngineTool[];
-    codexLimits(l: CodexLimits): void;
+    /** `signIn`: the account's Codex sign-in the reporting process runs on (codex-signins.ts). */
+    codexLimits(l: CodexLimits, signIn: string): void;
+    /** A Codex turn at its sign-in's limit runs again on another own sign-in: a line in the chat says so. */
+    codexSignInSwitch?(chatId: string, from: string, to: string): void;
     /** Claude's guess at the user's next message after a turn the user started in `chatId`. */
     suggestion?(s: BotSession, chatId: string, text: string): void;
     /** The effort a Claude turn without one of the chat's ran at (from its hooks), for the model the process started on. */
@@ -408,8 +416,12 @@ export class BotSession {
     private answerText = '';
     /** Length of answerText at the last question let through (askNeedsText). */
     private askMark = 0;
-    /** A question without text before it was sent back once since askMark; the next one goes through. */
-    private askRefused = false;
+    /** Questions without text before them sent back since askMark (askGate lets one through after ASK_REFUSALS). */
+    private askRefused = 0;
+    /** The bot's last thinking before a question: an explanation it wrote there instead of the chat (askGate). */
+    private askThinking = '';
+    /** The turn's thinking came as stream deltas; then the full blocks of its messages are not added again. */
+    private thinkingStreamed = false;
     private tools: ToolCall[] = [];
     private toolStart = new Map<string, number>();
     private attachments: Attachment[] = [];
@@ -432,6 +444,8 @@ export class BotSession {
     /** The account's sign-in the Claude process started on (claude-signins.ts). */
     private signIn = OWN_LOGIN;
     private signInRetried = false;
+    /** The Codex turn ran again on another own sign-in already (codex-signins.ts). */
+    private codexSignInRetried = false;
     private keyRetried = false;
     /** The API refused the turn's sign-in (an expired OAuth session looks signed in at the start). */
     private signInFailed = false;
@@ -655,6 +669,22 @@ export class BotSession {
         };
     }
 
+    /**
+     * What each line of the skill list weighs, as Claude Code counts it (wish of the user, 2026-12-19): asked once per
+     * fresh session, right after its first request; 'summary' answers from local estimates, without extra API calls.
+     */
+    private measureSkills(): void {
+        const q = this.runtime === 'claude' ? this.running : null;
+        if (!q || (!this.hooks.baseSkills && !this.hooks.baseMemory)) return;
+        q.getContextUsage({ detail: 'summary' }).then((u) => {
+            const list = u.skills?.skillFrontmatter ?? [];
+            if (this.running !== q) return;
+            this.hooks.baseSkills?.(this, skillTokens(list));
+            // and the instruction files as Claude Code loaded them (plan 2026-12-21-grundlast-verschlanken.md, 4)
+            this.hooks.baseMemory?.(this, (u.memoryFiles ?? []).map((f) => ({ path: f.path, type: f.type, tokens: f.tokens })));
+        }, () => { /* no breakdown this time */ });
+    }
+
     /** An MCP server off or on again for this chat: at once in a running process, else from its next start. */
     async toggleMcp(server: string, on: boolean): Promise<void> {
         if (on) this.mcpOff.delete(server);
@@ -794,12 +824,21 @@ ${turn.content}` : [{ type: 'text', text: carried }, ...turn.content];
     /**
      * A question with no text before it (since the turn began or the last question) goes back once with the request to
      * explain first: the card alone does not say what it is about, e.g. "the post above" with no post in the chat
-     * (wish of the user, 2026-12-15). Asked again without text, it goes through, so a bot never loops on it.
+     * (wish of the user, 2026-12-15). After ASK_REFUSALS in a row without text it goes through, so a bot never loops.
+     * Did the bot explain it in its thinking right before, that text goes into the chat above the card instead.
      */
     askNeedsText(): string | null {
-        const r = askGate(this.answerText, this.askMark, this.askRefused);
-        this.askMark = r.mark;
+        const r = askGate(this.answerText, this.askMark, this.askRefused, this.askThinking);
         this.askRefused = r.refused;
+        if (r.promote && this.active) {
+            // the explanation the bot wrote into its thinking goes into the chat above the card (askGate)
+            const add = `${this.answerText && !this.answerText.endsWith('\n') ? '\n\n' : ''}${r.promote}\n\n`;
+            this.answerText += add;
+            this.hooks.delta(this, this.active, add);
+            r.mark = this.answerText.length;
+        }
+        this.askMark = r.mark;
+        if (r.message === null) this.askThinking = '';
         return r.message;
     }
 
@@ -809,7 +848,9 @@ ${turn.content}` : [{ type: 'text', text: carried }, ...turn.content];
         this.lastChat = turn.chatId;
         this.answerText = '';
         this.askMark = 0;
-        this.askRefused = false;
+        this.askRefused = 0;
+        this.askThinking = '';
+        this.thinkingStreamed = false;
         this.tools = [];
         this.toolStart.clear();
         this.attachments = [];
@@ -818,6 +859,7 @@ ${turn.content}` : [{ type: 'text', text: carried }, ...turn.content];
         this.retried = false;
         this.keyRetried = false;
         this.signInRetried = false;
+        this.codexSignInRetried = false;
         this.signInFailed = false;
         this.stopped = false;
         this.activity = t('session.thinking');
@@ -1162,8 +1204,9 @@ ${t('persona.thrifty')}` : t('prompt.thriftyOff');
             // backups of the files the edit tools change, so the app can rewind them to before a message (rewind)
             enableFileCheckpointing: true,
             settingSources: ['user', 'project', 'local'],
-            // only the bot's own skills in the list every request carries, unless it gets all (Bot.allSkills)
-            ...(this.bot.allSkills ? {} : { skills: ownSkillNames(this.bot.folder) }),
+            // only the bot's own skills in the list every request carries, unless it gets all (Bot.allSkills); the ones
+            // switched off for it left out (Bot.skillsOff)
+            ...(this.bot.allSkills ? {} : { skills: ownSkillNames(this.bot.folder, this.bot.skillsOff) }),
             disallowedTools: [...UNUSED_TOOLS],
             systemPrompt: { type: 'preset', preset: 'claude_code', append: this.claudeAppend(auth), snapshot: true },
             // the browser before the vault: an own PLAYWRIGHT_MCP_CDP_ENDPOINT there wins
@@ -1197,7 +1240,7 @@ ${t('persona.thrifty')}` : t('prompt.thriftyOff');
                 if (this.sessionId !== `${engine}:${id}`) this.sessionId = `${engine}:${id}`;
             },
             account: (k) => this.hooks.account(this, { subscription: k.plan, model: k.model, version: k.version, apiKeySource: 'none', engine }),
-            limits: (l) => this.hooks.codexLimits(l),
+            limits: (l, signIn) => this.hooks.codexLimits(l, signIn),
             notice: (text) => this.hooks.state(this, this.state, text),
             textStarts: () => {
                 if (!this.active || !this.answerText || this.answerText.endsWith('\n')) return;
@@ -1227,7 +1270,10 @@ ${t('persona.thrifty')}` : t('prompt.thriftyOff');
             },
             usage: (u) => { this.turnUsage = addUsage(this.turnUsage, u); },
             context: (tokens, max) => this.setContext(tokens, max),
-            done: (error) => this.finishTurn({ error }),
+            done: (error) => {
+                if (error && this.retryCodexOnSignIn(error)) return;
+                this.finishTurn({ error });
+            },
             approval: (tool, input, signal, suggestions) => {
                 const turn = this.active;
                 if (!turn) return Promise.resolve({ behavior: 'allow', updatedInput: input });
@@ -1332,6 +1378,27 @@ ${t('persona.thrifty')}` : t('prompt.thriftyOff');
         this.hooks.state(this, 'thinking', t('session.signInSwitch'));
         this.inbox = [this.message(this.active), ...this.folded.map((x) => ({ ...this.message(x), priority: 'next' as const }))];
         this.start();
+        return true;
+    }
+
+    /**
+     * A Codex turn ended at its sign-in's limit and the account has another own sign-in free (codex-signins.ts, with
+     * `rotate` on): the same again there, once, in the same thread (the further sign-in's folder shares `sessions`).
+     */
+    private retryCodexOnSignIn(error: string): boolean {
+        const run = this.other;
+        if (this.runtime !== 'codex' || !(run instanceof CodexRun) || !this.active || this.codexSignInRetried || this.stopped || !codexRotateOn()) return false;
+        const was = run.signIn;
+        // a limit the turn's rate limit report did not carry: its error says so
+        if (activeCodexSignIn() === was && /usage limit|rate limit|limit reached/i.test(error)) codexSignInLimit(was, undefined);
+        const now = activeCodexSignIn();
+        if (now === was) return false;
+        console.log(`${this.key}: Codex sign-in at its limit, the turn runs again on another own sign-in`);
+        this.codexSignInRetried = true;
+        run.close();
+        this.hooks.codexSignInSwitch?.(this.active.chatId, was, now);
+        this.hooks.state(this, 'thinking', t('session.signInSwitch'));
+        void run.send(this.active.content, this.engineStart('codex'));
         return true;
     }
 
@@ -1470,6 +1537,12 @@ ${t('persona.thrifty')}` : t('prompt.thriftyOff');
                 if (m.event.type === 'content_block_delta' && m.event.delta.type === 'text_delta') {
                     this.answerText += m.event.delta.text;
                     this.hooks.delta(this, turn, m.event.delta.text);
+                } else if (m.event.type === 'content_block_delta' && m.event.delta.type === 'thinking_delta') {
+                    this.thinkingStreamed = true;
+                    this.askThinking += m.event.delta.thinking;
+                } else if (m.event.type === 'content_block_start' && m.event.content_block.type === 'thinking') {
+                    // only the last thinking before a question counts as its explanation
+                    this.askThinking = '';
                 } else if (m.event.type === 'content_block_start' && m.event.content_block.type === 'text' && this.answerText && !this.answerText.endsWith('\n')) {
                     // new text block after a tool: insert a paragraph
                     this.answerText += '\n\n';
@@ -1489,7 +1562,13 @@ ${t('persona.thrifty')}` : t('prompt.thriftyOff');
                 if (m.error) this.hooks.error(this, turn, t('session.answerError', { error: m.error }));
                 this.contextFrom(m.message.usage);
                 for (const block of m.message.content) {
+                    // thinking that came whole, not as deltas (a summarized display)
+                    if (block.type === 'thinking' && !this.thinkingStreamed && block.thinking.trim()) {
+                        this.askThinking = block.thinking.trim();
+                    }
                     if (block.type === 'tool_use') {
+                        // thinking followed by another tool was about that tool, not an explanation of a question
+                        if (block.name !== 'AskUserQuestion') this.askThinking = '';
                         const call: ToolCall = { id: block.id, name: block.name, summary: toolSummary(block.name, block.input) };
                         this.tools.push(call);
                         this.toolStart.set(block.id, Date.now());
@@ -1646,6 +1725,7 @@ ${t('persona.thrifty')}` : t('prompt.thriftyOff');
         if (this.baseOpen && tokens > 0) {
             this.baseOpen = false;
             this.hooks.baseLoad?.(this, tokens, this.model ?? 'default', max || undefined);
+            this.measureSkills();
         }
         if (tokens && tokens === this.context && max === this.contextMax) return;
         this.context = tokens;
@@ -1767,18 +1847,31 @@ function displayName(name: string): string {
 const ASK_TEXT_MIN = 20;
 
 /**
- * Whether a question may go out (Session.askNeedsText): `text` is the turn's answer so far, `mark` its length at the
- * last question let through, `refused` whether one was sent back since. Gives the new mark and flag, and the message
- * for the bot when the question goes back.
+ * Questions without text sent back in a row before one goes through anyway, so a bot never loops on it. Once was not
+ * enough: bots wrote the explanation into their thinking, which the user does not see, and asked again (2026-12-20).
  */
-export function askGate(text: string, mark: number, refused: boolean): { message: string | null; mark: number; refused: boolean } {
+const ASK_REFUSALS = 2;
+
+/** Longer thinking is a train of thought, not an explanation for the user: then the question goes back as before. */
+const ASK_THINKING_MAX = 3000;
+
+/**
+ * Whether a question may go out (Session.askNeedsText): `text` is the turn's answer so far, `mark` its length at the
+ * last question let through, `refused` how many were sent back since, `thinking` the bot's thinking since then. Gives
+ * the new mark and count, the message for the bot when the question goes back, and `promote`: text to put into the
+ * chat above the card. Bots wrote their explanation into their thinking again and again, and after two refusals
+ * asked in plain text, claiming the card would not open (2026-12-21); that explanation is now shown instead.
+ */
+export function askGate(text: string, mark: number, refused: number, thinking = ''): { message: string | null; mark: number; refused: number; promote?: string } {
     const from = text.length < mark ? 0 : mark;
     const said = text.slice(from).replace(/\s+/g, '').length >= ASK_TEXT_MIN;
-    if (said || refused) return { message: null, mark: text.length, refused: false };
+    if (said || refused >= ASK_REFUSALS) return { message: null, mark: text.length, refused: 0 };
+    const thought = thinking.replace(/\s+/g, '').length;
+    if (thought >= ASK_TEXT_MIN && thinking.length <= ASK_THINKING_MAX) return { message: null, mark: text.length, refused: 0, promote: thinking.trim() };
     return {
-        message: 'Not shown to the user: you wrote no text before this question, and the card alone does not explain it. First write in the chat, in a few sentences, what you found and what the question is about; show there what it refers to (a draft, a post or a plan the question mentions: its text, not only a file path). Then ask the same question again.',
+        message: `Not shown to the user: you wrote no text before this question, and the card alone does not explain it.${refused ? ' Your thinking is not shown to the user either: what you put there is not in the chat.' : ''} First write a normal reply text in the chat (not in your thinking), in a few sentences: what you found and what the question is about; show there what it refers to (a draft, a post or a plan the question mentions: its full text, not only a file path). Only after that text, ask the same question again.`,
         mark: from,
-        refused: true,
+        refused: refused + 1,
     };
 }
 

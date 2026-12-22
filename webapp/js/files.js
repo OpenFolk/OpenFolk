@@ -6,22 +6,23 @@
    confines them (local/src/file-tree.ts). */
 import { t, tn } from './i18n.js';
 import { FILE_TABS_KEY, el, md, node, state, storage, toast } from './core.js';
-import { canShareFiles, shareFileData } from './platform.js';
+import { canShareFiles, canShowPdf, shareFileData } from './platform.js';
 import { codeBlocks } from './code-blocks.js';
 import { jsonView } from './json-view.js';
-import { activePane, layoutPanes, panes } from './panes.js';
+import { activePane, canSplit, layoutPanes, panes, setActivePane } from './panes.js';
 import { bot, botIdOf, fileSize, responsibleMachine, send } from './e2e.js';
-import { fileUrl } from './media.js';
+import { fileUrl, isHtml, showHtmlOf } from './media.js';
 import { readFile } from './voice.js';
 import { showEvent } from './queue.js';
 import { askText, menuButton } from './menus.js';
-import { assignTab, openChat, renderConversationTabs } from './chat.js';
+import { assignTab, endSplit, openChat, openEmptySide, paneBot, renderConversationTabs } from './chat.js';
 import { rowMenu, showRowMenu } from './list.js';
 import { alertDialog, confirmDialog, dangerDialog } from './dialogs.js';
 import { autosave } from './autosave.js';
 import { closeSideExcept, noteSide, setPanelFoot } from './side.js';
 import { openSettingsAt } from './settings.js';
 import { mayManageVault, openVaultSide } from './vault.js';
+import { openHtmlInBrowser, opensInBrowser } from './browser-view.js';
 
 const UPLOAD_MAX = 20 * 1024 * 1024;
 const UPLOADS_MAX = 20;
@@ -251,7 +252,11 @@ function openHit(path, kind) {
     el.filesSearch.value = '';
     find.text = '';
     find.hits = null;
-    if (kind === 'file') { openFileOf(tree.botId, path); return; }
+    if (kind === 'file') {
+        if (isHtml({ name: path })) showHtmlOf(tree.botId, path);
+        else openFileOf(tree.botId, path);
+        return;
+    }
     for (const d of path.split('/').map((_, i, all) => all.slice(0, i + 1).join('/'))) {
         if (tree.expanded.has(d)) continue;
         tree.expanded.add(d);
@@ -360,7 +365,8 @@ export function treeClick(ev) {
         // folding a folder leaves the new files to its parent (the root has no row to select any more)
         tree.selected = tree.expanded.has(path) ? parentOf(path) : path;
         toggleFolder(path);
-    } else openFile(path);
+    } else if (isHtml({ name: path })) showHtmlOf(tree.botId, path);
+    else openFile(path);
 }
 
 /**
@@ -430,12 +436,16 @@ export function setupTreeGestures() {
     });
 }
 
-/** The row menu of an entry: open, download, rename, delete for a file; new file, new folder, upload here, rename, delete for a folder. */
+/**
+ * The row menu of an entry: open, download, rename, delete for a file (an HTML file: shown as a page, in the bot's
+ * browser for admins, or its source as text); new file, new folder, upload here, rename, delete for a folder.
+ */
 function openEntryMenu(path, kind, x, y) {
     const name = baseName(path);
+    const html = kind !== 'dir' && isHtml({ name: path });
     const entries = kind === 'dir'
         ? [['new-file', 'file', t('files.newFile')], ['new-dir', 'folder', t('files.newFolder')], ['upload', 'upload', t('files.uploadHere')], ['rename', 'pencil', t('files.rename')], ['delete', 'delete', t('files.delete')]]
-        : [['open', 'file', t('files.open')], ['download', 'down', t('files.download')], ['rename', 'pencil', t('files.rename')], ['delete', 'delete', t('files.delete')]];
+        : [...(html ? [['page', 'file', t('files.showPage')]] : []), ...(html && opensInBrowser(path) ? [['browser', 'monitor', t('files.openInBrowser')]] : []), ['open', 'file', t(html ? 'files.openSource' : 'files.open')], ['download', 'down', t('files.download')], ['rename', 'pencil', t('files.rename')], ['delete', 'delete', t('files.delete')]];
     const buttons = entries.map(([action, icon, text]) => {
         const b = menuButton(icon, text, action === 'delete' ? 'danger' : '');
         b.dataset.action = action;
@@ -462,6 +472,8 @@ function openEntryMenu(path, kind, x, y) {
 
 function entryAction(action, path, kind) {
     if (action === 'open') openFile(path);
+    else if (action === 'browser') openHtmlInBrowser(tree.botId, path);
+    else if (action === 'page') showHtmlOf(tree.botId, path);
     else if (action === 'download') downloadFile(path);
     else if (action === 'rename') renameEntry(path);
     else if (action === 'delete') void deleteEntry(path, kind);
@@ -677,7 +689,7 @@ export function fileShownIn(p) {
 
 /** The tabs of every pane that shows this bot's chats. */
 function renderTabsOf(botId) {
-    for (const p of panes) if (p.chatId && botIdOf(p.chatId) === botId) renderConversationTabs(p);
+    for (const p of panes) if (paneBot(p)?.id === botId) renderConversationTabs(p);
 }
 
 /** The file page into the pane, under its tabs; the messages and the composer give way to it (chat.css .file-open). */
@@ -694,16 +706,19 @@ function unmountFile() {
     const p = host;
     host = null;
     el.filePage.hidden = true;
+    el.fileVideo.pause();
+    el.fileAudio.pause();
     if (el.filePage.parentElement !== el.gitPage) el.gitPage.appendChild(el.filePage);
     if (p) p.root.classList.remove('file-open');
 }
 
 /** The tab of a file in a pane: the file there, the tree takes its bot. */
 export function showFileTab(p, path) {
-    const b = p.chatId ? bot(botIdOf(p.chatId)) : null;
+    // an empty side of a split (chat.js openEmptySide) shows files of the bot it waits for
+    const b = paneBot(p);
     if (!b) return;
-    if (tree.botId !== b.id && !el.files.hidden) openFiles(p.chatId);
-    else useBot(b, p.chatId);
+    if (tree.botId !== b.id && !el.files.hidden) openFiles(p.chatId || b.id);
+    else useBot(b, p.chatId || b.id);
     openFile(path, p);
 }
 
@@ -713,7 +728,7 @@ export function closeFileTab(botId, path) {
     if (list.length) fileTabs[botId] = list;
     else delete fileTabs[botId];
     saveFileTabs();
-    if (file && host && file.path === path && botIdOf(host.chatId) === botId) leaveFilePage();
+    if (file && host && file.path === path && paneBot(host)?.id === botId) leaveFilePage();
     renderTabsOf(botId);
 }
 
@@ -722,11 +737,14 @@ export function closeFileTab(botId, path) {
  * and copy its path. A small menu at the pointer, as the menu of a chat's tab.
  */
 export function openFileTabMenu(p, path, x, y) {
-    const botId = p.chatId ? botIdOf(p.chatId) : '';
+    const botId = paneBot(p)?.id || '';
     if (!botId) return;
     const open = fileTabsOf(botId);
     const right = open.slice(open.indexOf(path) + 1);
     const entries = /** @type {[string, string, string][]} */ ([
+        // side by side as a chat's tab (wish of the user, 2026-12-21): into the other side, made empty where there is none
+        canSplit() && ['split', 'split', t(panes.length > 1 ? 'conversation.toOtherSide' : 'conversation.split')],
+        panes.length > 1 && ['unsplit', 'close', t('conversation.closeSplit')],
         ['close', 'close', t('files.closeTab')],
         open.length > 1 && ['close-others', 'close', t('files.closeOthers')],
         right.length && ['close-right', 'close', t('files.closeRight')],
@@ -746,6 +764,8 @@ export function openFileTabMenu(p, path, x, y) {
         return b;
     });
     showRowMenu(() => node('div'), x, y, buttons, (action) => {
+        if (action === 'split') { fileToOtherSide(p, path); return; }
+        if (action === 'unsplit') { endSplit(p); return; }
         if (action === 'copy-path') { navigator.clipboard?.writeText(path).then(() => toast(t('files.pathCopied')), () => undefined); return; }
         if (action === 'copy') { if (file?.path === path) copyOpenFile(); return; }
         if (action === 'share') { shareFile(path); return; }
@@ -754,6 +774,15 @@ export function openFileTabMenu(p, path, x, y) {
         const gone = action === 'close' ? [path] : action === 'close-right' ? right : action === 'close-others' ? open.filter((x2) => x2 !== path) : open;
         for (const f of gone) closeFileTab(botId, f);
     }, true);
+}
+
+/** "Split right" / "To the other side" of a file's tab: the file shows in the other side, which opens empty where there is none. */
+function fileToOtherSide(p, path) {
+    const b = paneBot(p);
+    const other = openEmptySide(p);
+    if (!b || !other) return;
+    if (tree.botId !== b.id) useBot(b, p.chatId || b.id);
+    openFile(path, other);
 }
 
 /**
@@ -766,11 +795,15 @@ export function openFile(path, target) {
     if (!tree.botId) return;
     const botId = tree.botId;
     if (file && file.path !== path) saver?.flush();
-    const mine = (p) => Boolean(p?.chatId) && botIdOf(p.chatId) === botId;
+    const mine = (p) => Boolean(p) && paneBot(p)?.id === botId;
     const a = activePane();
     const p = mine(target) ? target : mine(a) ? a : panes.find(mine);
-    // brings the chat to the front and closes a page or the settings over it; a file shown before is left
-    openChat(p?.chatId || tree.chatId || botId, undefined, undefined, p);
+    // an empty side of a split takes the file as it is; else the chat comes to the front and closes a page or the
+    // settings over it
+    if (p && !p.chatId) {
+        setActivePane(p);
+        el.gitPage.hidden = true;
+    } else openChat(p?.chatId || tree.chatId || botId, undefined, undefined, p);
     const pane = activePane();
     if (!mine(pane)) return;
     if (!fileTabsOf(botId).includes(path)) {
@@ -809,6 +842,9 @@ function renderFilePage() {
     if (!f) return;
     el.fileTreeButton.hidden = el.app.classList.contains('files-docked');
     el.fileEditor.hidden = el.fileRenderedWrap.hidden = el.fileImage.hidden = el.fileNotice.hidden = true;
+    el.fileFrame.hidden = el.fileVideo.hidden = el.fileAudio.hidden = true;
+    for (const m of [el.fileVideo, el.fileAudio]) if (m.src) { m.pause(); m.removeAttribute('src'); }
+    el.fileFrame.removeAttribute('src');
     el.fileEdit.hidden = true;
     el.fileDownload.disabled = f.loading;
     el.fileCopy.hidden = f.kind === 'binary';
@@ -824,14 +860,19 @@ function renderFilePage() {
         return;
     }
     if (f.kind === 'binary') {
-        if ((f.mime || '').startsWith('image/')) {
-            el.fileImage.removeAttribute('src');
-            el.fileImage.hidden = false;
-            fileUrl({ path: absPath(f.path), machine: tree.machine, type: f.mime }).then(
-                (url) => { if (file === f) el.fileImage.src = url; },
-                (e) => { if (file === f) showNotice(e.message, true); },
-            );
-        } else showNotice(t('files.binary'));
+        // a picture, a PDF (where the device has a viewer), a video or a recording shows here; anything else is a notice
+        const mime = f.mime || '';
+        const view = mime.startsWith('image/') ? el.fileImage
+            : mime === 'application/pdf' && canShowPdf ? el.fileFrame
+                : mime.startsWith('video/') ? el.fileVideo
+                    : mime.startsWith('audio/') ? el.fileAudio : null;
+        if (!view) { showNotice(t('files.binary')); return; }
+        view.removeAttribute('src');
+        view.hidden = false;
+        fileUrl({ path: absPath(f.path), machine: tree.machine, type: mime }).then(
+            (url) => { if (file === f) view.src = url; },
+            (e) => { if (file === f) { view.hidden = true; showNotice(e.message, true); } },
+        );
         return;
     }
     const markdown = isMarkdownPath(f.path);
@@ -959,7 +1000,7 @@ export function leaveFilePage() {
     file = null;
     hideStatus();
     unmountFile();
-    if (p?.chatId) renderConversationTabs(p);
+    if (p && paneBot(p)) renderConversationTabs(p);
     if (!el.files.hidden) renderTree();
 }
 

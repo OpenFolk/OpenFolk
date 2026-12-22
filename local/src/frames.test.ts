@@ -45,6 +45,8 @@ accepted('push settings', { type: 'push_settings', kinds: { done: 'quiet' } });
 accepted('sign-in to Codex with a device code', { type: 'engine_login', engine: 'codex', machine: 'cloud' });
 rejected('sign-in to Claude: no device code flow', { type: 'engine_login', engine: 'claude' }, 'engine');
 accepted('sign-in to Claude in a terminal on the machine', { type: 'claude_sign_in', machine: 'desk' });
+accepted('the code typed into the terminal of the sign-in', { type: 'claude_terminal', machine: 'desk', action: 'input', text: 'abc#def' });
+rejected('the terminal of the sign-in only knows its actions', { type: 'claude_terminal', machine: 'desk', action: 'exec', text: 'ls' }, 'action');
 
 // ---- the browser view of a bot (browser-view.js)
 accepted('open the view with the panel\'s size', { type: 'browser_view_open', botId: 'b', id: 'v1', width: 390, height: 700 });
@@ -63,6 +65,8 @@ rejected('an unknown kind of input is refused', { type: 'browser_view_input', bo
 accepted('ack', { type: 'browser_view_ack', botId: 'b', id: 'v1', seq: 3 });
 accepted('close', { type: 'browser_view_close', botId: 'b', id: 'v1' });
 accepted('the bots\' browser off for a machine', { type: 'machine_settings_save', settings: { botBrowser: false } });
+accepted('… or without a window (#120)', { type: 'machine_settings_save', settings: { botBrowserHidden: true } });
+rejected('… only as a switch', { type: 'machine_settings_save', settings: { botBrowserHidden: 'yes' } }, 'settings');
 
 // ---- push subscriptions: browser and apps
 accepted('Web Push subscription', { type: 'push_subscribe', subscription: { endpoint: 'https://push.example/x', expirationTime: null, keys: { p256dh: 'BP', auth: 'au' } } });

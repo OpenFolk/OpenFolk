@@ -10,7 +10,7 @@ import { bot, clockTime, conversation, conversationTitle, group, isConversation,
 import { archivedOf, isBlocked, isFavorite, isMuted, toggleFavorite, toggleMuted, categoryOf, setCategory, sortedCategories } from './connection.js';
 import { listTap, renderChatList, rowMenu } from './list.js';
 import { isFlagged, isUnread, toggleFlag, toggleUnread } from './chat-features.js';
-import { closeChat, closeSplit, openChat, sideAlternative, startConversation, paneActivated, renderChatHeader, renderHeaders } from './chat.js';
+import { closeChat, closeSplit, endSplit, openChat, sideAlternative, startConversation, paneActivated, renderChatHeader, renderHeaders } from './chat.js';
 import { refreshMachinesPage, renderMachines, renderStatusBadge, wake } from './machines.js';
 import { closeVscodeSession, ideHandoverLabel, openVscode, showInVscode } from './vscode.js';
 import { closeChanges, editorDialogClosed, editorInline, flushEditor, moveBot, openBotSettings, openGroupEditor, openInfo } from './editors.js';
@@ -28,7 +28,7 @@ import { autosave, autosaved, flushAutosave } from './autosave.js';
 import { closeFiles, leaveFilePage, openFileOf } from './files.js';
 import { closeTodos } from './todos.js';
 import { openContextDetail } from './context-detail.js';
-import { pauseFacts } from './pause-hint.js';
+import { pauseFacts, pauseHintApplies, pauseHintTip } from './pause-hint.js';
 
 // ================================================================ Menus
 
@@ -165,8 +165,34 @@ export const ICONS = {
     share: '<path d="M12 15V3M7 8l5-5 5 5"/><path d="M5 12v7a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-7"/>',
     // an open folder: the file in Explorer or Finder
     reveal: '<path d="M3 18V6a1 1 0 0 1 1-1h5l2 2h8a1 1 0 0 1 1 1v3"/><path d="M3 18l3-7h16l-3 7a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/>',
+    key: '<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M15 8l2 2"/>',
     git: '<circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="8" r="2.5"/><path d="M6 8.5v7M18 10.5c0 4-6 3-11 5.5"/>',
 };
+
+/**
+ * The button of a list row that opens its details (settings, edit form) in a pop-up, the same everywhere in Setup and on
+ * the bot page (wish of the user, 2026-12-22): round, an icon fitting what opens, its words as tooltip and label;
+ * removing beside it is the trash icon of rowTrash.
+ * @param {'sliders' | 'pencil' | 'key'} icon @param {string} label @param {string} [cls]
+ */
+export function rowButton(icon, label, cls = '') {
+    const b = /** @type {HTMLButtonElement} */ (node('button', `round chats-close row-open ${cls}`.trim()));
+    b.type = 'button';
+    b.title = label;
+    b.setAttribute('aria-label', label);
+    b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[icon]}</svg>`;
+    return b;
+}
+
+/** Removing a list row, beside its rowButton: the trash icon with its words as tooltip. @param {string} label @param {string} [cls] */
+export function rowTrash(label, cls = '') {
+    const b = /** @type {HTMLButtonElement} */ (node('button', `round chats-close row-trash ${cls}`.trim()));
+    b.type = 'button';
+    b.title = label;
+    b.setAttribute('aria-label', label);
+    b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS.delete}</svg>`;
+    return b;
+}
 
 /** Uniform menu entry: first the icon, then the label. */
 export function menuButton(icon, text, cls) {
@@ -261,6 +287,13 @@ function contextSwitch(id, picked) {
     const info = node('div', 'menu-info' + (tokens >= CONTEXT_LARGE ? ' large' : ''));
     info.append(node('strong', '', !tokens ? t('menu.contextNone') : contextShare(id) === null ? t('menu.contextTokens', { tokens: tokens.toLocaleString(locale()) }) : t('menu.contextOf', { figures: contextFigures(id) })));
     if (tokens >= CONTEXT_LARGE) info.append(node('span', '', t('menu.contextLarge')));
+    // a long chat after a pause (wish of the user, 2026-12-19): the same note as the line above the input, here too
+    // once it was answered or switched off, with its conditions as the tooltip
+    if (pauseHintApplies(id)) {
+        const pause = node('span', 'menu-pause', t('menu.contextPause'));
+        pause.title = pauseHintTip(id);
+        info.append(pause);
+    }
     const buttons = node('div', 'context-actions');
     const chip = (action, text, title, run) => {
         const k = node('button', 'chip', text);
@@ -1045,6 +1078,8 @@ export function archiveConversation(chatId, on) {
  * left there the split closes (the other pane has the main chat), else the pane.
  */
 function toMainChat(p, b) {
+    // next to an empty side of a split that side goes first, this pane goes on alone
+    if (panes.length > 1 && panes.some((x) => x !== p && !x.chatId)) endSplit(p);
     const alt = panes.length > 1 ? sideAlternative(p, p.chatId || '') : paneFor(b.id) ? '' : b.id;
     if (alt) openChat(alt, undefined, undefined, p);
     else if (panes.length > 1) closeSplit(p);
@@ -1302,9 +1337,18 @@ function gitAllButton(doable) {
     return k;
 }
 
+/**
+ * How long one repo of "commit & push all" may take before the next one goes: the backend gives up after its git
+ * timeouts (status, commit 60 s, push 120 s), so past this its answer is lost, e.g. on a reconnect of a phone.
+ */
+const GIT_ALL_STEP_MS = 4 * 60_000;
+let gitAllTimer = 0;
+
 /** Next repo in line to its machine; at the end one message with all errors. */
 function gitAllNext() {
+    clearTimeout(gitAllTimer);
     const a = gitView.all;
+    if (!a) return;
     const n = a.rest.shift();
     const b = n && bot(n.botId);
     if (n && !(b && responsibleMachine(b))) {
@@ -1323,6 +1367,14 @@ function gitAllNext() {
     a.current = n;
     gitView.busy = `${n.botId}:${n.path}`;
     if (gitViewOpen(gitView.botId)) renderGitList();
+    gitAllTimer = window.setTimeout(() => {
+        if (gitView.all !== a || a.current !== n) return;
+        a.done.push({ ok: false, message: t('git.noAnswer', { repo: n.name }) });
+        gitAllNext();
+        // what really happened there shows in the list again
+        const machine = responsibleMachine(b);
+        if (machine && gitView.botId === n.botId) send({ type: 'git_changes', botId: n.botId }, machine);
+    }, GIT_ALL_STEP_MS);
     send({ type: 'git_commit', botId: n.botId, path: n.path, message: n.message }, responsibleMachine(b));
 }
 
@@ -1603,8 +1655,12 @@ export function closeGitPage() {
     else paneActivated();
 }
 
-export function gitError(message) {
+/** @param {string} message @param {string} [request] the frame the error answers */
+export function gitError(message, request = '') {
+    // during "commit & push all" only the answer to the commit moves on; a list that failed to load in between
+    // (git_changes after each commit) is no step of its own
     if (gitView.all && gitView.all.current) {
+        if (request !== 'git_commit') return;
         gitView.all.done.push({ ok: false, message: `${gitView.all.current.name}: ${message}` });
         gitAllNext();
         return;

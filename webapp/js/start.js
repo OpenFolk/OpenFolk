@@ -7,7 +7,7 @@ import { toggleExplain } from './explain.js';
 import { setupPersonSide } from './person-side.js';
 import { applyI18n, t } from './i18n.js';
 import { $, AVATAR_EDGE, deviceAccounts, deviceRelays, loadedAccount, relayEntry, relayScope, SIDE_WIDTH_KEY, SIDEBAR_WIDTH_KEY, THEME_KEY, el, node, state, storage, closest, control } from './core.js';
-import { adoptKey, adoptPairingLink, askForKey, bot, botIdOf, e2eStart, fillAvatar, forgetKey, group, isConversation, isGroup, isPerson, pageImage, responsibleMachine, send } from './e2e.js';
+import { adoptKey, adoptPairingLink, askForKey, bot, e2eStart, fillAvatar, forgetKey, group, isConversation, isGroup, isPerson, pageImage, responsibleMachine, send } from './e2e.js';
 import { allChats, checkConnection, checkTotp, connect, credentials, renderAccount, setAgentStatus, showLogin } from './connection.js';
 import { bundled, desktopMachineNames, fitToKeyboard, platformKind, onNotificationOpen, parsePairingLink, relayAddress, requestPushPermission, setRelayAddress } from './platform.js';
 import { INFO_PX, SIDEBAR_PX, activePane, canSplit, closeSettings, createPane, layoutPanes, paneOf, panes, setActivePane, setSideWidth, setSidebarWidth, visibleChats } from './panes.js';
@@ -18,19 +18,19 @@ import { focusSearch, noteSide, openSideFor, setupSide } from './side.js';
 import { setupScrollRows } from './scroll-rows.js';
 import { setupTerminal } from './terminal.js';
 import { importWaiting, knowledgeBot, openKnowledgeImport, renderKnowledge, searchKnowledge, sortKnowledge } from './knowledge.js';
-import { setupBrowser } from './browser-view.js';
+import { openHtmlInBrowser, opensInBrowser, setupBrowser } from './browser-view.js';
 import { setupTooltips } from './tooltip.js';
 import { setupClampLists } from './clamp-list.js';
 import { searchChats } from './chats.js';
-import { closeChat, closeSplit, toggleTaskLine, splitChat, hereMove, hereOff, openChat, renderConversationTabs, renderHeaders, setHereNames, setupTabDrag, startTouchDrag, moveTouchDrag, endTouchDrag, startConversation, paneActivated, renderChatHeader, setupSwipeBack, stopBackground, swipeBack } from './chat.js';
+import { closeChat, endSplit, paneBot, toggleTaskLine, splitChat, hereMove, hereOff, openChat, renderConversationTabs, renderHeaders, setHereNames, setupTabDrag, startTouchDrag, moveTouchDrag, endTouchDrag, startConversation, paneActivated, renderChatHeader, setupSwipeBack, stopBackground, swipeBack } from './chat.js';
 import { renderMachines, wake } from './machines.js';
-import { checkMention, closeMention, isFlagged, isUnread, markSeen, renderReadDots, toggleUnread, mentionKey, renderForwardList, renderHistory, renderPinned, scroll, setReply, setupMessageMenu, setupReport, tapPinned, toggleFlag, unpinShown } from './chat-features.js';
+import { checkMention, closeMention, isFlagged, isUnread, markSeen, openMarksMenu, setMarksAuto, setMarksOn, renderReadDots, toggleUnread, mentionKey, renderForwardList, renderHistory, renderPinned, scroll, setReply, setupMessageMenu, setupReport, tapPinned, toggleFlag, unpinShown } from './chat-features.js';
 import { acceptSuggestion, composerButtons, offerPauseHint, renderQueue, saveDraft, sendMessage, setupQueueSwipe, textHeight } from './queue.js';
 import { autoReadOn, setAutoRead, primeReadAloud, readWaitingAnswer, setupSpeechBar } from './read-aloud.js';
 import { addFiles, finishDictation, pauseRecording, rec, setDictation, shrinkImage, startRecording, stopRecording, voiceBlocked } from './voice.js';
 import { endTalk, startTalk, talkVisibility, tapTalk, toggleTalkMic } from './talk.js';
 import {
-    ICONS, archiveConversation, chatMenuAction, deleteConversation, chatMenuButtons, closeAllMenus, closeDialog, closeSettingsDialog, closeGitPage, openSettingsDialog, infoAction, menuButton, newCategory, openMachinesPage, openMissionsPage,
+    ICONS, archiveConversation, chatMenuAction, chatMenuButtons, closeAllMenus, closeDialog, closeSettingsDialog, closeGitPage, openSettingsDialog, infoAction, menuButton, newCategory, openMachinesPage, openMissionsPage,
     saveConversationTitle, renderGitTotal, renderPageTitle, submitText, toggleHeaderSwitch,
 } from './menus.js';
 import { adoptVscodeSession, ideHandoverLabel, openVscode, renderVscodeAdoptButton, renderVscodeSub, showInVscode, showVscodeList, vs } from './vscode.js';
@@ -45,7 +45,7 @@ import { setupExtension } from './extension.js';
 import { checkPush, renderPushSettings, setPushAlways, subscribePush } from './push.js';
 import { noteInput, reportPresence } from './activity.js';
 import { setupSettingsSearch } from './settings-search.js';
-import { askMachineJoin, chooseAllAccounts, chooseBubble, chooseLanguage, chooseShared, saveSpeechTerms, closeAiForm, openAiForm, openReleaseNotes, openSettings, openVoiceMachines, openVoiceSettings, renderAiServices, renderSettings, requestPairLink, saveAiKey, showE2eStatus, watchSettingsTabs } from './settings.js';
+import { askMachineJoin, chooseAllAccounts, chooseBubble, chooseLanguage, chooseShared, saveSpeechTerms, aiPickChanged, closeAiForm, openAiForm, openReleaseNotes, openSettings, openVoiceMachines, openVoiceSettings, renderAiServices, renderSettings, requestPairLink, saveAiKey, showE2eStatus, watchSettingsTabs } from './settings.js';
 import { setBotAccent } from './bot-accent.js';
 import {
     backToChooser, cancelAddAccount, deleteOwnAccount, closeChooserMenus, createAccount, desktopMenuAction, joinAny, newAccount, openAccountMenu, openAccounts, redeemLink, saveOwnAccount, scanAny, showAccountField, showLoginForm,
@@ -66,8 +66,10 @@ import { missionsBack, openMissionApproval, watchMissionTabs } from './missions.
 import { marketBack, openMarketPage } from './market.js';
 import { openTeamPage, setupTeamMap } from './team-map.js';
 import { watchStatusTabs } from './status-tabs.js';
-import { closeFilePage, closeFileTab, copyOpenFile, downloadOpenFile, fileShownIn, newEntry, openFileTabMenu, showFileTab, pickUploads, refreshTree, revealOpenFile, setupFilesPage, shareOpenFile, setupTreeGestures, showTreeFromPage, toggleFileMode, toggleFiles, treeClick, uploadChosen } from './files.js';
+import { closeFilePage, closeFileTab, copyOpenFile, downloadOpenFile, fileShownIn, newEntry, openFileOf, openFileTabMenu, showFileTab, pickUploads, refreshTree, revealOpenFile, setupFilesPage, shareOpenFile, setupTreeGestures, showTreeFromPage, toggleFileMode, toggleFiles, treeClick, uploadChosen } from './files.js';
 import { setupPackagePage } from './packages.js';
+import { locateFile } from './file-links.js';
+import { setBrowserOpener, setFileOpener } from './view-bar.js';
 import { autosave, autosaved } from './autosave.js';
 // iOS: the app above the keyboard instead of a window that jumps
 fitToKeyboard();
@@ -387,6 +389,8 @@ setupExtension();
 setupTooltips();
 setupClampLists(el.settings);
 setupClampLists(el.info);
+// the folder's vault: one page, in the column next to the chat or in the settings dialog (vault.js)
+setupClampLists(el.vaultFolderPage);
 setupTabDrag();
 const releaseList = (ms) => {
     clearTimeout(listTap.timer);
@@ -457,11 +461,14 @@ const PANE_CLICKS = {
     'working-text': (p) => toggleTaskLine(p),
     'btn-back': (p) => closeChat(p),
     'chat-read': (p) => { if (p.chatId) { toggleUnread(p.chatId); renderReadDots(); } },
+    'chat-marks': (p) => { const r = p.el.chatMarks.getBoundingClientRect(); openMarksMenu(p, r.right, r.bottom + 4); },
     'btn-close': (p) => closeChat(p),
     // the header leads to the bot's page, which also holds what the chat's menu did (a group: its editor)
     'chat-settings': (p, ev) => openChatSettings(p, ev),
     // the chat's search bar; a second tap closes it
-    'split-close': (p) => closeSplit(p),
+    'split-close': (p) => endSplit(p),
+    // the empty side of a split (chat.js openEmptySide)
+    'split-empty-close': (p) => endSplit(p),
     'chat-find': (p) => { if (p.el.chatSearch.hidden) openChatSearch(p); else closeChatSearch(p); },
     'chat-files': (p) => toggleFiles(p.chatId),
     // the only button of the head that opens a page (the title does not, wish of the user, 2026-12-01); a person's chat
@@ -545,7 +552,7 @@ el.panes.addEventListener('click', (ev) => {
         if (tabHeld) { tabHeld = false; return; }
         // its x closes the conversation: to the archive, the main chat takes its place when it was open
         const x = /** @type {HTMLElement | null} */ (closest(ev, '.conv-close'));
-        if (x?.dataset.closeFile !== undefined) { closeFileTab(botIdOf(p.chatId || ''), x.dataset.closeFile); return; }
+        if (x?.dataset.closeFile !== undefined) { closeFileTab(paneBot(p)?.id || '', x.dataset.closeFile); return; }
         if (x) { archiveConversation(x.dataset.close, true); return; }
         if (tab.dataset.new) startConversation(bot(tab.dataset.new));
         // a file's tab shows it in this pane (files.js); the chat's own tab leads back from a file
@@ -617,7 +624,9 @@ function editTabTitle(p, chatId) {
 /**
  * The menu of a tab (right click, long press; wish of the user, 2026-11-30): mark it
  * read or unread (2026-12-10, instead of a dot on hover), rename it right in the tab, close it,
- * close the chats right of it, close all chats, delete it for good (2026-12-10). Closing sends a chat to the archive; the main chat never closes.
+ * close the chats right of it, close all chats. Closing sends a chat to the archive; the main chat never closes. Deleting
+ * for good is no longer here (wish of the user, 2026-12-20): a closed chat is
+ * deleted in the block "Chats" of the bot's page.
  */
 function openTabMenu(p, chatId, x, y) {
     const shown = [...p.el.convTabs.querySelectorAll('.conv-tab[data-chat]')].map((k) => /** @type {string} */ (/** @type {HTMLElement} */ (k).dataset.chat));
@@ -637,8 +646,6 @@ function openTabMenu(p, chatId, x, y) {
         own && ['close', 'close', t('conversation.close')],
         right.length && ['close-right', 'close', t('conversation.closeRight')],
         all.length && ['close-all', 'close', t('conversation.closeAll')],
-        // deleting for good, after asking: the bot's page is the same for all its chats since 2026-12-10, so here
-        own && ['delete', 'delete', t('menu.deletePermanently'), 'danger'],
     ].filter(Boolean));
     if (!entries.length) return;
     const buttons = entries.map(([action, icon, text, cls]) => {
@@ -650,11 +657,10 @@ function openTabMenu(p, chatId, x, y) {
         if (action === 'read') { toggleUnread(chatId); renderReadDots(); }
         else if (action === 'flag') toggleFlag(chatId);
         else if (action === 'split') splitChat(chatId, p);
-        else if (action === 'unsplit') closeSplit(p);
+        else if (action === 'unsplit') endSplit(p);
         else if (action === 'rename') editTabTitle(p, chatId);
         else if (action === 'ide') void showInVscode(chatId, 'ide');
         else if (action === 'close') archiveConversation(chatId, true);
-        else if (action === 'delete') void deleteConversation(chatId);
         else for (const c of action === 'close-right' ? right : all) archiveConversation(c, true);
     }, true);
 }
@@ -958,6 +964,16 @@ el.fileShare.addEventListener('click', shareOpenFile);
 el.fileReveal.addEventListener('click', revealOpenFile);
 el.fileClose.addEventListener('click', () => closeFilePage());
 setupFilesPage();
+// "Open in files" above a file shown large: the file in its bot's file manager, as if opened there
+setFileOpener((path) => {
+    const at = locateFile(path);
+    return at && (() => openFileOf(at.botId, at.rel));
+});
+// "Open in the bot's browser" above an HTML page of a bot's folder (admins only, as the browser)
+setBrowserOpener((path) => {
+    const at = opensInBrowser(path) ? locateFile(path) : null;
+    return at && (() => openHtmlInBrowser(at.botId, at.rel));
+});
 setupPackagePage();
 // Entries of the chat's menu on the bot's page and in the group editor; closest: the tap can land on the icon or the label
 for (const box of [el.infoActions, el.infoDanger]) {
@@ -1075,6 +1091,7 @@ el.rHook.addEventListener('change', routineFields);
 el.rHookPayload.addEventListener('change', routineFields);
 el.rTrigger.addEventListener('change', routineFields);
 el.rCheck.addEventListener('input', routineFields);
+el.rCommandOnly.addEventListener('change', routineFields);
 /** Sends the routine as the editor holds it; false when it is not complete or its schedule not valid. */
 function saveRoutineForm() {
     const routine = routineFromForm();
@@ -1092,7 +1109,7 @@ el.rForm.addEventListener('submit', (ev) => {
 });
 autosaved.routine = autosave(el.rForm, {
     closer: el.rEditor, enabled: () => !!state.routineEdit, save: saveRoutineForm,
-    snapshot: () => JSON.stringify([el.rName.value.trim(), routineCron(), el.rPrompt.value.trim(), el.rEnabled.checked, el.rWake.checked, el.rModel.value, el.rCheck.value.trim(), el.rNotify.checked, el.rTrigger.value, el.rHook.checked, el.rHookPayload.checked, el.rHookSigned.checked]),
+    snapshot: () => JSON.stringify([el.rName.value.trim(), routineCron(), el.rPrompt.value.trim(), el.rEnabled.checked, el.rWake.checked, el.rModel.value, el.rCheck.value.trim(), el.rNotify.checked, el.rCommandOnly.checked, el.rResultUrl.value.trim(), el.rTrigger.value, el.rHook.checked, el.rHookPayload.checked, el.rHookSigned.checked]),
 });
 el.rDelete.addEventListener('click', async () => {
     if (state.routineEdit && await confirmDialog(t('routine.deleteConfirm', { name: state.routineEdit.name }))) {
@@ -1204,6 +1221,14 @@ el.settingsTheme.addEventListener('change', () => {
 el.settingsBubble.addEventListener('click', (ev) => { const k = closest(ev, '.swatch'); if (k) chooseBubble(k.dataset.bubble); });
 // the accent line per bot (#62): per device, saved at once
 document.getElementById('settings-bot-accent')?.addEventListener('change', (ev) => { setBotAccent(/** @type {HTMLInputElement} */ (ev.target).checked); showSaved(); });
+// marking single answers open or done (#117): per device, saved at once; "start open" only while marking is on
+document.getElementById('settings-marks')?.addEventListener('change', (ev) => {
+    const on = /** @type {HTMLInputElement} */ (ev.target).checked;
+    setMarksOn(on);
+    /** @type {HTMLInputElement} */ (document.getElementById('settings-marks-auto')).disabled = !on;
+    showSaved();
+});
+document.getElementById('settings-marks-auto')?.addEventListener('change', (ev) => { setMarksAuto(/** @type {HTMLInputElement} */ (ev.target).checked); showSaved(); });
 el.settingsLanguage.addEventListener('change', () => chooseLanguage(el.settingsLanguage.value));
 el.settingsAvatarModel.addEventListener('change', () => {
     chooseShared('avatarModel', el.settingsAvatarModel.value);
@@ -1224,6 +1249,7 @@ el.talkEnd.addEventListener('click', () => endTalk());
 el.aiAdd.addEventListener('click', () => openAiForm());
 el.aiCancel.addEventListener('click', closeAiForm);
 el.aiSave.addEventListener('click', saveAiKey);
+el.aiProvider.addEventListener('change', aiPickChanged);
 el.aiKey.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); saveAiKey(); } });
 // The vault: a form per entry with its fields; "Add field" adds one more
 el.vaultAdd.addEventListener('click', () => openVaultForm());

@@ -12,7 +12,7 @@ import { TEAM_JOBS_KEY, el, node, state, storage } from './core.js';
 import { bot, fillAvatar, openApprovals, send, upper } from './e2e.js';
 import { conversationsOf, setCategory, sortedCategories } from './connection.js';
 import { openChat } from './chat.js';
-import { openEditor, openInfo } from './editors.js';
+import { openInfo, openNewBotIn } from './editors.js';
 import { ICONS, menuButton, newCategory, openMissionsPage, showPage } from './menus.js';
 import { openMission } from './missions.js';
 import { chooseShared } from './settings.js';
@@ -294,9 +294,7 @@ function addBotNode(categoryId) {
     n.append(ring, node('span', 'sub', t('team.addBot')));
     n.addEventListener('click', (ev) => {
         ev.stopPropagation();
-        openEditor(null);
-        // the new bot's page reads the section from this field when it saves (editors.js)
-        el.editorCategory.value = categoryId;
+        openNewBotIn(categoryId);
     });
     return n;
 }

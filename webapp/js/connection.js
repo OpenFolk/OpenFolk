@@ -4,15 +4,16 @@ import { receivePackageExported, receivePackageInstalled, receiveCatalog, receiv
 import { COLLAPSED_KEY, DEVICE_KEY, SIGNED_OUT_KEY, TOKEN_KEY, el, peopleWithPictures, state, storage, toast } from './core.js';
 import { activePane, canDockInfo, canSplit, paneFor, panes, rememberedChat, rememberedChats, visibleChats } from './panes.js';
 import { askForKey, askHistory, bot, botIdOf, decrypt, e2e, group, imageOriginal, isGroup, isPerson, mergeStates, plain, send, senderName, upper } from './e2e.js';
-import { jumpToEntry, listTap, renderChatList, renderSearchResult, renderPlanMeter, renderUsage, setSearchMarks, usageRefreshDone } from './list.js';
+import { jumpToEntry, listTap, renderChatList, renderSearchResult, scheduleChatList, renderPlanMeter, renderUsage, setSearchMarks, usageRefreshDone } from './list.js';
 import { cachedLast, saveListCache } from './list-cache.js';
 import { BRIEFLY_GONE_MS, closeChat, splitChat, conversationCreated, keepNewChats, loadingBar, openChat, renderChatHeader, renderHeaders, updateSendAllowed } from './chat.js';
 import { BACKEND_GONE_MS, refreshMachinesPage, renderMachines, scheduleWakePoll } from './machines.js';
 import { renderExtension, vaultLoginDone } from './extension.js';
 import { renderPersonSide } from './person-side.js';
-import { historyUnchanged, markSeen, receiveCommands, noteIncoming, receiveRewindResult, receiveSeen, renderEntry, renderHistory, renderPinned, reportFailed, reportSent, scroll, setLike, setRead, setTranscript } from './chat-features.js';
+import { autoMarkOpen, historyUnchanged, markSeen, receiveCommands, noteIncoming, receiveRewindResult, receiveSeen, renderEntry, renderHistory, renderPinned, reportFailed, reportSent, scroll, setLike, setRead, setTranscript } from './chat-features.js';
 import { receiveContextDetail } from './context-detail.js';
 import { takeSignIns } from './claude-signins.js';
+import { takeCodexSignIns } from './codex-signins.js';
 import { approvalsToBottom, attachmentBar, composerButtons, dropStaleLive, expireApprovalCard, finishLiveText, getLive, isQueued, dropPauseHint, offerPauseHint, liveWrap, receiveToolOutput, renderApprovals, renderJobs, renderLiveText, renderQueue, setDeleted, setDiscarded, setMoved, setSuggestion, showEvent, toolRow } from './queue.js';
 import { dictationDone, dictationRefused, imageRequested, playback, removeVoicePending, startPlayback } from './voice.js';
 import { mediaArrived } from './media.js';
@@ -31,7 +32,7 @@ import { checkPush, renderPushSettings } from './push.js';
 import { focusMethod, renderMethods, takeDesktopPassword } from './login-method.js';
 import { presenceToNewMachines, presenceUnknown } from './activity.js';
 import {
-    autologonReported, machineJoinError, settingsSaveFailed, settingsSaved, receiveMachineTokens, receiveSettings, renderDevices, renderMachineJoin, renderAbout, renderPairLink, renderSettings, renderTotp,
+    autologonReported, machineJoinError, settingsSaveFailed, settingsSaved, receiveMachineTokens, receiveSettings, renderDevices, renderMachineJoin, refreshAgentLines, renderAbout, renderPairLink, renderSettings, renderTotp,
     renderTotpSetup, showNotesAfterUpdate, totpError,
 } from './settings.js';
 import { accountError, dropCurrentAccount, newAccountFailed, receiveAccountCreated, receiveInvite, rememberAccount, renderAccountList, renderAccounts, renderChooser } from './accounts.js';
@@ -43,6 +44,7 @@ import { receiveNotifications, receiveTaskDetail, receiveTaskWork, receiveTasks,
 import { receiveHosting, renderHosting } from './hosting.js';
 import { connectOthers } from './others.js';
 import { signInTerminalAnswer } from './welcome.js';
+import { claudeTerminalFrame } from './claude-terminal.js';
 import { announceMove, relayClaimed, relayClaimFailed } from './relay-claim.js';
 import { bookedRelayClaimed, relayLeaveFailed, relayLeft, relayOrderFailed, relayOrderState } from './relay-order.js';
 import { approvalError, approvalLink, approvalWaiting, receivePairApproved, receivePairRequest, startApproval, startQrLogin, stopQrLogin } from './qr-login.js';
@@ -55,7 +57,7 @@ import { receiveJobStats, refreshJobLines } from './team-map.js';
 import { refused, resendWaiting, stored } from './outbox.js';
 import { filesAfterTurn, filesBotsChanged, fileForShare, filesError, receiveFileContent, receiveFilesFound, receiveFilesListed, receiveFileWritten } from './files.js';
 import { terminalDone, terminalError, terminalOutput } from './terminal.js';
-import { browserChooser, browserClosed, browserCopied, browserCursor, browserDownload, browserFields, browserFocus, browserError, browserFrame, browserShowFailed, browserShown, browserState } from './browser-view.js';
+import { browserChooser, browserClosed, browserCopied, browserCursor, browserDownload, browserFields, browserFocus, browserError, browserFileFailed, browserFileOpened, browserFrame, browserShowFailed, browserShown, browserState } from './browser-view.js';
 
 // ================================================================ Connection
 
@@ -183,6 +185,34 @@ function messageText(f) {
 // new sign-in) show every message twice and mix streamed text.
 let retryTimer = null;
 
+/**
+ * How long the list may say "Loading chats …" without the relay's machine list before it says that there is no
+ * connection (Google Play rejected the app on 2026-12-21: a reviewer saw only the loading bar and took it for frozen).
+ */
+export const OFFLINE_GRACE_MS = 12_000;
+let stuckTimer = null;
+
+/**
+ * True once the relay's machine list has been missing for OFFLINE_GRACE_MS (no connection, or no answer after the
+ * sign-in); until then it renders the list once more when the time is up. Not while the sign-in page is up.
+ */
+export function connectionStuck() {
+    if (state.offlineSince === null || state.rejected || !el.login.hidden) return false;
+    const left = state.offlineSince + OFFLINE_GRACE_MS - Date.now();
+    if (left <= 0) return true;
+    stuckTimer ??= setTimeout(() => { stuckTimer = null; renderChatList(); }, left + 50);
+    return false;
+}
+
+/** "Connect again" in the list: at once, and the next tries from a short wait again. */
+export function reconnectNow() {
+    state.retryDelay = 1000;
+    state.offlineSince = Date.now();
+    connect();
+    // after the tap: while a tap on the list runs, the list holds its drawing (listTap)
+    setTimeout(renderChatList, 0);
+}
+
 export function connect() {
     clearTimeout(retryTimer);
     retryTimer = null;
@@ -212,7 +242,10 @@ export function connect() {
         state.ws = null;
         state.signedIn = false;
         state.onlineKnown = false;
+        state.offlineSince ??= Date.now();
         renderHeaders();
+        // the list says so after a while instead of loading for good (connectionStuck)
+        if (!allChats().length) renderChatList();
         setAgentStatus(false, t('status.disconnected'));
         if (ev.code === 4004) {
             if (dropCurrentAccount()) return;
@@ -437,6 +470,7 @@ function receive(f) {
             state.clashes = Array.isArray(f.clashes) ? f.clashes : [];
             resendWaiting();
             state.onlineKnown = true;
+            state.offlineSince = null;
             presenceToNewMachines();
             startApproval();
             for (const r of before) if (!f.online.includes(r)) state.goneSince[r] = Date.now();
@@ -524,6 +558,11 @@ function receive(f) {
             break;
         case 'claude_signins':
             takeSignIns(f.machine || '?', f.state);
+            refreshAgentLines();
+            break;
+        case 'codex_signins':
+            takeCodexSignIns(f.machine || '?', f.state);
+            refreshAgentLines();
             break;
         case 'machine_settings': {
             const r = f.machine || '?';
@@ -727,14 +766,14 @@ function receive(f) {
             }
             renderInfoChat();
             // the list's figure of the context (from 60 %): drawn anew only when it comes, goes or changes
-            if (before !== shown()) renderChatList();
+            if (before !== shown()) scheduleChatList();
             break;
         }
         case 'background': {
             const perSession = (state.backgroundPerMachine[f.machine || '?'] = state.backgroundPerMachine[f.machine || '?'] || {});
             if (f.tasks.length) perSession[f.botId] = f.tasks;
             else delete perSession[f.botId];
-            renderChatList();
+            scheduleChatList();
             renderHeaders();
             break;
         }
@@ -800,6 +839,9 @@ function receive(f) {
         case 'browser_shown':
             browserShown(f);
             break;
+        case 'browser_file_opened':
+            browserFileOpened(f);
+            break;
         case 'backend_status':
             state.backendPerMachine[f.machine || '?'] = f;
             if (!el.settings.hidden) renderAbout();
@@ -824,6 +866,9 @@ function receive(f) {
             break;
         case 'claude_sign_in':
             signInTerminalAnswer(f.machine || '?', '', f.via);
+            break;
+        case 'claude_terminal':
+            claudeTerminalFrame(f.machine || '?', f);
             break;
         case 'relay_claimed':
             if (!bookedRelayClaimed(f.machine || '?', f.url)) relayClaimed(f.machine || '?', f.url);
@@ -932,6 +977,7 @@ function receive(f) {
                 (state.history[f.chatId] = state.history[f.chatId] || []).push(e);
                 setLast(f.chatId, e);
                 noteIncoming(f.chatId, [e]);
+                autoMarkOpen(f.chatId, e);
                 const p = paneFor(f.chatId);
                 if (p) {
                     renderEntry(p, e);
@@ -942,7 +988,7 @@ function receive(f) {
             renderQueue(paneFor(f.chatId));
             // open and visible: counts as seen
             if (!document.hidden && visibleChats().includes(f.chatId)) markSeen(f.chatId);
-            renderChatList();
+            scheduleChatList();
             // the bot may have changed its files: its tree and open file follow (a group's turn counts too)
             filesAfterTurn(f.botId);
             answerDone(f.chatId, e);
@@ -962,7 +1008,7 @@ function receive(f) {
                 else delete j.activity[f.botId];
                 mergeStates();
             }
-            renderChatList();
+            scheduleChatList();
             refreshMachinesPage();
             refreshMissionsPage();
             for (const p of panes) {
@@ -1024,6 +1070,10 @@ function receive(f) {
             }
             if (f.request === 'browser_show') {
                 browserShowFailed(message);
+                break;
+            }
+            if (f.request === 'browser_open_file') {
+                browserFileFailed(message);
                 break;
             }
             if (f.request && /^missions?(_|$)/.test(f.request)) {
@@ -1103,8 +1153,8 @@ function receive(f) {
                 break;
             }
             // git_pull: a backend from before the button does not know it
-            if (f.request === 'git_changes' || f.request === 'git_pull') {
-                gitError(message);
+            if (f.request === 'git_changes' || f.request === 'git_pull' || f.request === 'git_commit') {
+                gitError(message, f.request);
                 break;
             }
             if (['files_list', 'file_read', 'file_write', 'file_create', 'file_rename', 'file_delete', 'file_upload', 'file_reveal'].includes(f.request)) {
@@ -1200,7 +1250,7 @@ function receive(f) {
             state.jobs[f.machine] = f.jobs || [];
             for (const p of panes) renderJobs(p);
             // a chat waiting on another bot's answer says so in the list (#58)
-            renderChatList();
+            scheduleChatList();
             // a running job is a dot on its line in the team map
             refreshJobLines();
             break;

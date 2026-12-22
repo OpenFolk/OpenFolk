@@ -5,6 +5,167 @@ dieselben.
 
 ## [Unreleased]
 
+### Sicherheit
+- Die Großansicht eines Bildes nimmt als Quelle nur die eigenen Daten eines Bildes oder eine Objekt-URL
+  (Code-Scanning). `semver` der Desktop-App ist durchgehend 7.8.6, per Override für die Pakete, die 7.7 festhalten
+  (ReDoS beim Lesen von Versionsbereichen).
+
+### Neu
+- Claude-Anmeldung auf einem Server, ohne ein Terminal zu öffnen: Die ersten Schritte und die Einstellungen haben ein
+  eigenes kleines Terminal (neues Frame `claude_terminal`, `setup_status.claudeTerminalLogin`). Es ruft im Container
+  `claude auth login` von Anthropic auf, zeigt die Ausgabe mit antippbarem Link und gibt den eingefügten Code an die
+  CLI weiter; der Code reist wie jedes Frame Ende-zu-Ende-verschlüsselt und wird weder geloggt noch gespeichert. Die
+  Schritte für das Terminal des Containers (`openfolk-login`) bleiben, eingeklappt darunter.
+- Eine HTML-Seite zeigt sich als Seite in der App: ein Anhang (auch einer, den ein Bot mit `send_file` schickt,
+  als Ersatz für Claudes Artefakte, die es in Bot-Sitzungen nicht gibt), ein Datei-Link in einer Antwort und ein Klick
+  im Dateibaum öffnen sie in der Ansicht über dem Chat, am PC breit, am Handy als Seite mit Zurück. Sie läuft in
+  `webapp/html-frame.html`, per Sandbox ohne `allow-same-origin`, unter einer eigenen Policy, die ihre Inline-Skripte
+  und -Styles laufen lässt (ein `blob:`-Rahmen erbte die der App); Relay, Desktop-App und das Manifest der Erweiterung
+  liefern die Seite so aus, und die App darf eigene Dateien einrahmen; die Seite nennt die Policy auch selbst, für die Handy-Apps, die die
+  Web-App ohne Header ausliefern. Eine Seite aus einem Bot-Ordner geht weiter in
+  den Browser des Bots (Admins; neues Frame `browser_open_file`, Antwort `browser_file_opened`), vom statischen Server
+  des Ordners ausgeliefert, sodass ihre eigenen Dateien laden; das Zeilenmenü im Baum hat dazu „Quelltext öffnen“.
+  Startet der Browser des Bots als Fenster neu, behält er seine offenen Seiten.
+- Ein PDF-Anhang öffnet sich in der App wie eine Markdown-Datei, im PDF-Viewer des Browsers (Androids WebView hat
+  keinen: dort bietet die Ansicht das Teilen an). Über jeder groß gezeigten Datei (Bild, Video, Markdown, PDF) öffnet
+  „In Dateien öffnen“ sie auf der Dateiseite ihres Bots, wenn sie in einem Bot-Ordner liegt; diese Seite zeigt jetzt
+  auch PDFs, Videos und Aufnahmen. Die Content Security Policy der Web-App erlaubt dafür Frames von `blob:`, die
+  Desktop-App schaltet den PDF-Viewer von Chromium ein.
+- Ein Container tritt ohne Terminal bei: `JOIN_LINK=<Link aus „Rechner hinzufügen“>` in die `.env` von
+  `docker-compose.local.yml`, und der erste Start löst den Link in `join.env` im Datenvolume ein; spätere Starts
+  behalten das. Ein Link, der sich nicht einlösen lässt, stoppt den Container mit dem Grund (`docs/running.md`).
+- `create_bot` ohne Ordner: Ein Bot, den ein Bot für Koordination oder Gespräche anlegt, bekommt einen eigenen Ordner
+  mit seinem Namen im Ordner für Bots, wie der Editor ihn bei leerem Ordnerfeld anlegt.
+- Einzelne Antworten als offen oder erledigt markieren (#117): Das Fähnchen in der Zeitzeile einer Antwort markiert
+  sie als offen, dann als erledigt, dann nimmt es die Markierung weg; das Menü der Nachricht kann dasselbe. Offene
+  Antworten markieren ihren Chat, mit ihrer Zahl neben dem Fähnchen in der Liste und im Kopf des Chats, wo ein Tipp
+  sie auflistet und dorthin springt; „Markierung entfernen“ setzt sie auf erledigt. Die Markierungen gehen mit dem
+  Lesestand auf jedes Gerät und nie an den Bot. Je Gerät lassen sie sich abschalten, oder jede neue Antwort startet
+  als offen (Setup › App › Darstellung).
+- README: „Was es dir abnimmt“ mit Alltagsbeispielen, wie technisch man sein muss und was OpenFolk unterscheidet.
+- Das Ergebnis einer Routine zurück an den Aufrufer: Unter „Ergebnis senden an“ bekommt eine Routine eine Adresse, und
+  jeder fertige Lauf geht als JSON dorthin (Status, Antwort des Bots oder Ausgabe des Befehls), signiert mit dem
+  Schlüssel des Webhooks. So nutzen n8n oder ein Skript einen Bot als einen Schritt ihres Ablaufs. Das Backend schickt
+  es selbst, nicht über das Relay; ein Webhook-Aufruf kann mit `?callback=…` eine eigene Adresse derselben Herkunft
+  nennen (die Resume-URL von n8n). Auch in der `routines.md` („Ergebnis an“) und für `set_routine` der Bots
+  (`result_url`).
+- Routinen ohne KI: „Nur den Befehl ausführen, ohne Bot“ macht den Befehl einer Routine zum ganzen Lauf, ohne Modell
+  und ohne Tokens. Erst wenn er fehlschlägt, übernimmt der Bot mit dem Auftrag und dem, was der Befehl ausgegeben hat;
+  ohne Auftrag schlägt der Lauf fehl, und der Chat sagt es. Auch in der `routines.md` („Nur Befehl“) und für
+  `set_routine` (`command_only`).
+- Skills lassen sich je Bot ausschalten statt nur löschen: Jede Skill- und Command-Karte auf der Seite eines
+  Claude-Bots hat einen Schalter (Admins), auch die Skills von Plugins. Aus nimmt ihn aus der Liste, die die Sitzungen
+  des Bots bekommen (Option `skills` des Agent SDK, `Bot.skillsOff`); die Datei bleibt, andere Bots behalten ihn. Bots
+  setzen ihn mit `set_bot_settings` (`skills_off`). Mit „Alle Skills von Claude laden“ ist der Schalter ausgegraut,
+  weil er dann nicht gilt.
+- Was jeder Skill kostet: Beim Start einer neuen Claude-Sitzung fragt OpenFolk Claude nach den Tokens jeder Zeile der
+  Skill-Liste (`getContextUsage`, ohne zusätzlichen API-Aufruf) und hält sie bei der Messung der Grundlast fest. Die
+  Karte des Skills nennt sie, Setup › Verbrauch zeigt die Skill-Liste als Teil der Grundlast mit den fünf größten
+  Skills.
+- „Neuer Bot hier“ im Menü einer Bereichsüberschrift der Chatliste (#90): Die Seite für einen neuen Bot öffnet mit
+  diesem Bereich und nennt ihn in einer Zeile; der neue Bot landet darin. Das „+“ eines Bereichs im Organigramm tut
+  dasselbe.
+- Rechner-Einstellungen › Browser: „Browser der Bots ohne Fenster starten“ (#120). Der Browser der Bots läuft
+  unsichtbar weiter, auch unter Windows und macOS: Die Bots behalten Playwright und Chrome DevTools, auf dem Desktop
+  geht kein Fenster auf, der Tab „Browser“ zeigt die Seite stattdessen in OpenFolk. Ungenutzte Browser wechseln
+  sofort, ein gerade genutzter beim nächsten Start.
+- Der Hinweis auf einen langen Chat nach einer Pause steht am Ende des Chats wie die Zeile einer neuen Session,
+  scrollt mit den Nachrichten statt fest über dem Eingabefeld zu stehen, hat einen kürzeren Text und nur noch
+  „Komprimieren“ und „Leeren“; Weiterschreiben lässt ihn verschwinden. Das Menü am Kontext-Ring sagt dasselbe, solange
+  die Bedingungen gelten (Cache abgelaufen, großer Kontext), auch wenn der Hinweis beantwortet oder unter Setup › Bots
+  abgeschaltet ist, mit den Zahlen als Tooltip.
+- Mehrere eigene ChatGPT-Anmeldungen für Codex (Setup › KI › ChatGPT-Anmeldungen): neben der eigenen Anmeldung des
+  Kontos weitere Pläne derselben Person, jede über die Geräte-Anmeldung von Codex in einem eigenen Ordner, der
+  Threads, Skills und Einstellungen mitnutzt. Mit „Am Limit auf meine nächste freie Anmeldung wechseln“ läuft ein
+  Codex-Auftrag am Limit auf der nächsten freien Anmeldung im selben Thread noch einmal, und der Chat sagt es; der Tab
+  „Status“ nennt die Anmeldung, deren Balken er zeigt.
+- README: lokale Modelle mit Ollama über OpenCode (OpenCodes eigene Anbieter-Konfiguration, mit der OpenFolks
+  Freigaberegeln zusammengeführt werden), mit dem Pfad im Container und dem, was ein Modell für einen Agenten braucht
+  (Werkzeugaufrufe, Kontextlänge).
+
+### Geändert
+- Fenster einer Aufgabe: „Bewerten“ steht in der Reihe der anderen Knöpfe, seine Notiz nicht mehr als eigenes Feld
+  darunter. Der erste Klick klappt die Notiz auf, der zweite (oder Enter) bewertet, mit oder ohne Notiz.
+- Setup › KI: Die Claude- und ChatGPT-Anmeldungen stehen nicht mehr als eigene Blöcke unter den Coding-Agenten, sondern
+  im Dialog „Ändern“ von Claude und Codex; die Zeile des Agenten zählt sie, sobald es mehrere sind.
+- Geteilte Ansicht mit zu wenigen Tabs: „Rechts teilen“ beim einzigen Chat eines Bots lässt ihn links und öffnet die
+  rechte Seite leer, mit der Tab-Leiste des Bots („+“) und Platz, einen Tab dorthin zu ziehen; „Teilung schließen“ auf
+  dieser Seite beendet sie. Auch das Menü eines Datei-Tabs hat „Rechts teilen“ / „Auf die andere Seite“ und „Teilung
+  schließen“, die Datei steht dann auf der anderen Seite (in einer leeren, wenn es keine gab). Ein Chat, der auf einer
+  Seite geöffnet wird, lässt eine Datei auf der anderen stehen.
+- Personen-Chats zeigen Markdown auf beiden Seiten (fett, Listen, Links, Code) wie Bot-Antworten: Texte dort stammen
+  oft von einem Bot und zeigten ihre Sternchen.
+- Die Listenfilter „Ungelesen“ und „Markiert“ gelten nur einzeln: Ein Tipp auf den anderen wechselt zu ihm, ein Tipp
+  auf den aktiven schaltet ihn aus. „Ungelesen“ zeigt einen markierten, schon gelesenen Chat nicht mehr.
+- Das Menü eines Chat-Tabs hat kein „Endgültig löschen“ mehr; ein geschlossener Chat wird weiterhin im Block „Chats“
+  der Bot-Seite gelöscht.
+- Der Listenfilter „Ungelesen“ lässt Chats weg, die noch arbeiten: Ein Chat kommt erst hinein, wenn er fertig und
+  ungelesen ist. Eine offene Frage oder Freigabe zählt als ungelesen, auch während der Bot arbeitet.
+- Ein Bereich mit „Bots bleiben im Bereich“ (und „Kein Bereich“ mit dieser Einstellung) hält seine Bots auch aus dem
+  Listenfilter „Ungelesen“ heraus, so wie schon aus „Fertig, ungelesen“.
+- Ein groß gezeigtes Bild oder Video nutzt das Fenster: so breit oder so hoch, wie es unter die Knopfleiste passt,
+  auch auf einem großen Monitor, statt höchstens 1200 px breit (#108). Kopieren und Herunterladen kamen mit der
+  Knopfleiste in 1.5.0.
+
+### Behoben
+- Die Vorprüfung einer Routine (und eine Routine, die nur ihren Befehl ausführt) bekommt dieselbe Umgebung wie die
+  Läufe des Bots: die ihm freigegebenen Tresorwerte und die `.env` seines Ordners, ohne die Geheimnisse des Backends.
+  Bisher fand eine Vorprüfung, die eine Schnittstelle abfragt, ihren Schlüssel nicht. Ausgabe und Fehler gehen durch
+  die Schwärzung, bevor sie in die Notiz des Laufs, den Chat oder den Auftrag kommen.
+- Aufgaben-Board: Eine Beschreibung, die in der Zeile der Aufgabe hinter dem Titel steht (`**Titel** — Text`, auch mit mehreren Ankern davor), erscheint beim Aufklappen; bisher zählten nur eingerückte Zeilen darunter, und die Karte wirkte leer. Wer sie ändert, lässt den Bot auch diesen Text ersetzen.
+- Das Fenster der App hielt mehr als einen Prozessorkern beschäftigt, wenn viele Chats arbeiteten (bei neun
+  gleichzeitig rund 1,4 Kerne für den Renderer). Die Zustandsmeldungen arbeitender Bots zeichnen die Chatliste
+  höchstens alle 250 ms statt bei jeder Meldung, und nur geänderte Zeilen werden ersetzt; eine unveränderte
+  Reiterleiste bleibt stehen, statt neu gebaut und vermessen zu werden; Datumsformate entstehen einmal; der Stern der
+  Arbeitszeile ist ein Streifen, den CSS bewegt, statt Text, der achtmal je Sekunde neu geschrieben wird, und Wort und
+  Zeit werden nur geschrieben, wenn sie sich ändern. `scripts/perf-busy-chats.mjs` misst es.
+- Die Grundlast eines Claude-Bots zählt seine Anleitungsdateien so, wie Claude Code sie lädt: Die erste Anfrage
+  einer neuen Sitzung hält jede Datei mit ihren Tokens fest (`getContextUsage` memoryFiles, `measured.memoryFiles` in
+  `base-load.json`), und Setup › Nutzung zeigt sie gezählt mit jeder Datei, statt Zeichen zu schätzen, die auch
+  Einbindungen enthielten, die Claude Code auslässt (eine @-Datei außerhalb des Arbeitsordners). Ohne Messung zählt
+  MEMORY.md nicht mehr doppelt, in den Anleitungen und als eigener Teil.
+- Ohne Verbindung zum Relay lädt die leere Chatliste nicht mehr endlos: Nach 12 Sekunden ohne die Maschinenliste des
+  Relays sagt sie „Keine Verbindung zum Server“, nennt das Relay, bietet „Erneut verbinden“ und sagt, dass sie es von
+  selbst weiter versucht. Google Play hatte die Android-App als eingefroren abgelehnt, weil ein Prüfer nur „Chats
+  werden geladen …“ sah.
+- Keine aufblitzenden Einrichtungskarten beim Start: Während die Desktop-App ihr Backend startet, zeigt sie einen
+  Ladebalken statt der Einrichtungsschritte, und die Web-App hält die Anmeldekarte zurück, bis die Bots und die
+  Engine-Prüfung da sind (die Liste zeigt so lange ihren Ladebalken).
+- Deutlich weniger Git-Prozesse: Während ein Bot arbeitete und die App seine offenen Änderungen zeigte, fragten sich
+  die Liste und die Übersicht der offenen Repos gegenseitig an, rund 300 Git-Starts pro Minute auf einem Rechner mit
+  vielen Repos (jeder davon zusätzlich vom Virenscanner geprüft). Die Liste stößt keine Übersicht mehr an, die
+  Übersicht läuft höchstens alle 10 Sekunden und nur, solange eine App angesehen wird, Hauptzweig und Personen darauf
+  bleiben 10 Minuten gemerkt, die viertelstündliche Pull-Runde lässt ein Repo aus, das in den letzten 5 Minuten
+  geholt wurde, und holt zwei Repos gleichzeitig statt sechs.
+- Personen-Chats über mehrere Rechner verlieren keine Nachricht mehr an einen einschlafenden Rechner: Das Relay meldete
+  sie als zugestellt, sobald es sie an die Verbindung des Rechners gab, die ein schlafender Mac schon tot zurückgelassen
+  hatte, bevor das Relay es merkte. Der empfangende Rechner quittiert jetzt jede Nachricht (`person_ack`, die das Relay
+  mit dem neuen `all` an jeden wachen Rechner des Absenders gibt), und eine Nachricht bleibt im Ausgang, bis die
+  Quittung kommt; sie geht erneut raus, wann immer Rechner kommen oder gehen. Rechner mit älterer Version quittieren
+  nie; für sie zählt wie bisher die Antwort des Relays.
+- Rückfrage-Karte eines Bots ohne Text davor: Bots schrieben die Erklärung immer wieder in ihr Denken, das der Chat
+  nicht zeigt, und stellten die Frage nach der Ablehnung als Text, mit der Behauptung, die Karte lasse sich nicht
+  öffnen. Ein kurzes Denken direkt vor der Frage steht jetzt stattdessen im Chat über der Karte; ohne eines geht die
+  Frage zweimal zurück (beim zweiten Mal mit dem Hinweis, dass das Denken nicht zu sehen ist), erst die dritte geht
+  durch.
+- Eine weitergeleitete Nachricht steht in ihrem Zitat gerendert (fett, Listen, Code), über dem Eingabefeld und im Chat,
+  auch bei der Person, an die sie ging, statt mit ihren Markdown-Zeichen.
+- Noch nicht gesendete Anhänge im Eingabefeld bleiben bei ihrem Chat: Ein anderer Chat öffnet ohne sie, und beim
+  Zurückkehren sind sie wieder da, wie der getippte Text (#94). Ein Gespräch, das nur einen Anhang enthält, wird beim
+  Verlassen nicht mehr als leer gelöscht. Ein eingefügtes Bild öffnet in der Großansicht ganz statt als
+  zugeschnittenes Quadrat.
+- Die Anhänge einer Chat-Nachricht sind auf 20 Stück und 30 MB zusammen begrenzt. Was nicht passt, bleibt gleich
+  weg, mit einer Meldung, wie viele Dateien und wie viele MB zu viel sind; der Rest geht in einer weiteren Nachricht.
+  Vorher lehnte das Relay eine Nachricht mit vielen Dateien (z. B. 61 Aufnahmen) als Frame über 64 MB ab, sie wurde
+  immer wieder gesendet und nach drei Minuten als „Nicht angekommen“ markiert, ohne je anzukommen.
+- Passwort-Manager auf macOS und Linux: Die Kommandozeilen `op`, `bws` und `keepassxc-cli` werden auch in
+  `/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin` und `/snap/bin` gefunden, die einer aus dem Dock gestarteten
+  App im PATH fehlen; 1Password aus Homebrew stand deshalb als nicht verbunden da. Wird eine Kommandozeile nicht
+  gefunden, sagt Setup › Tresor, wo gesucht wurde.
+- Beim Öffnen der App zeigt die Chatliste aus dem Cache des Geräts für ein Bild, das noch unterwegs ist, den Kreis
+  mit den Buchstaben, bis das richtige Bild kommt, statt der gezeichneten Figur eines Bots ohne Bild oder eines leeren
+  Flecks, solange ein Bild lädt.
+
 ## [1.5.0] - 2026-12-18
 
 ### Neu

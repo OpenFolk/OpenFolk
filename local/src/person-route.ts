@@ -4,6 +4,12 @@
 // not get through stays here, in person-outbox.json, and goes out again whenever the machines awake change, for a week.
 // So a message may arrive twice (sent again while the relay's answer to the first was on its way, or after a restart
 // in between): the receiver keeps the ids it took in person-seen.json and drops a second copy.
+//
+// The relay's "delivered" only says it handed the message to a connection: a Mac falling asleep leaves one that is
+// dead before the relay notices (its heartbeat, 30–60 s), and what went into it was lost (2026-12-20, two of three
+// messages). So the receiver acknowledges every message it takes in, also a repeated one (`person_ack`, to all awake
+// machines of the sender's account), and a message to an account known to do so stays in the outbox until that comes.
+// Accounts whose machines are older never acknowledge: for them the relay's answer counts, as before.
 
 import { randomUUID } from 'node:crypto';
 import { readMachineJson, writeMachineJson } from './store.ts';
@@ -11,6 +17,8 @@ import type { PeerData } from '../../shared/protocol.ts';
 
 const FILE = 'person-outbox.json';
 const SEEN_FILE = 'person-seen.json';
+/** Accounts that acknowledged a message once: their machines do, so what goes to them waits for it. */
+const ACKERS_FILE = 'person-ackers.json';
 const KEEP_MS = 7 * 24 * 60 * 60_000;
 const MAX = 500;
 /** Ids remembered on the receiving side: more than an outbox holds. */
@@ -26,21 +34,25 @@ interface Pending {
     since: string;
 }
 
+/** Hands a message to the relay (`all`: to every awake machine of the account, not one); false while not connected. */
+export type PersonTransmit = (data: PeerData, from: string, to: string, id: string, all?: boolean) => boolean;
+
 export class PersonRoute {
     private pending: Pending[];
-    /** Hands a message to the relay; false while not connected. */
-    private transmitOne: (data: PeerData, from: string, to: string, id: string) => boolean;
-    /** Messages handed to the relay whose answer has not come yet, with the time. */
+    private transmitOne: PersonTransmit;
+    /** Messages handed to the relay whose answer (or, to an acker, whose acknowledgement) has not come yet, with the time. */
     private inFlight = new Map<string, number>();
     /** Ids of messages taken in, oldest first. */
     private seen: string[];
     private seenSet: Set<string>;
+    private ackers: Set<string>;
 
-    constructor(transmit: (data: PeerData, from: string, to: string, id: string) => boolean) {
+    constructor(transmit: PersonTransmit) {
         this.transmitOne = transmit;
         this.pending = readMachineJson<Pending[]>(FILE, []).filter((p) => p && typeof p.id === 'string' && typeof p.to === 'string');
         this.seen = readMachineJson<string[]>(SEEN_FILE, []).filter((id) => typeof id === 'string');
         this.seenSet = new Set(this.seen);
+        this.ackers = new Set(readMachineJson<string[]>(ACKERS_FILE, []).filter((a) => typeof a === 'string'));
     }
 
     private transmit(p: Pending, now = Date.now()): void {
@@ -64,13 +76,43 @@ export class PersonRoute {
         this.transmit(p);
     }
 
-    /** The relay's answer: delivered (gone from the outbox) or no machine of the account awake (stays). */
+    /**
+     * The relay's answer: handed to a machine of the account, or none awake (stays). Handed over, it leaves the outbox,
+     * unless the account acknowledges: then it waits for that, and goes out again at the next change of machines.
+     */
     result(id: string, ok: boolean): void {
         this.inFlight.delete(id);
         if (!ok) return;
+        const p = this.pending.find((x) => x.id === id);
+        if (!p) return;
+        if (this.ackers.has(p.to)) {
+            this.inFlight.set(id, Date.now());
+            return;
+        }
+        this.pending = this.pending.filter((x) => x !== p);
+        this.save();
+    }
+
+    /** Account `from` took in the messages `ids` (`person_ack`): they leave the outbox; it acknowledges from now on. */
+    acknowledged(from: string, ids: string[]): void {
+        if (!this.ackers.has(from)) {
+            this.ackers.add(from);
+            writeMachineJson(ACKERS_FILE, [...this.ackers]);
+        }
+        const done = new Set(ids);
         const before = this.pending.length;
-        this.pending = this.pending.filter((p) => p.id !== id);
+        this.pending = this.pending.filter((p) => !(p.to === from && done.has(p.id)));
+        for (const id of ids) this.inFlight.delete(id);
         if (this.pending.length !== before) this.save();
+    }
+
+    /**
+     * On the receiving side: tells account `to` (the sender) that account `from` (this one) took in message `id`, to
+     * every awake machine of it, as the one that sent it is not known. Not kept: a lost one makes the sender send the
+     * message again, and that is acknowledged once more.
+     */
+    acknowledge(from: string, to: string, id: string): void {
+        this.transmitOne({ kind: 'person_ack', ids: [id] }, from, to, randomUUID(), true);
     }
 
     /** Machines came or went: whatever waits goes out again; older than a week is dropped. */
@@ -99,6 +141,12 @@ export class PersonRoute {
         const before = this.pending.length;
         this.pending = this.pending.filter((p) => p.from !== account && p.to !== account);
         if (this.pending.length !== before) this.save();
+        if (this.ackers.delete(account)) writeMachineJson(ACKERS_FILE, [...this.ackers]);
+    }
+
+    /** Ids of what waits for account `to` (tests). */
+    pendingIds(to: string): string[] {
+        return this.pending.filter((p) => p.to === to).map((p) => p.id);
     }
 
     get waiting(): number {

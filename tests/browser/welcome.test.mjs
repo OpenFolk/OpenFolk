@@ -129,6 +129,28 @@ export default async function ({ start, check }) {
     // past the list's tap lock (350 ms), which holds back the next render
     await h.wait(500);
     check('server: the button copies the command', (await p.evaluate(() => window.copied)) === 'openfolk-login');
+    // a backend with the terminal in the app: it comes first, the container's steps folded below
+    h.sent.length = 0;
+    await h.push({ type: 'setup_status', machine: 'desk', relay: 'remote', container: true, engines: { claude: 'sign_in' }, claudeTerminal: true, claudeLogin: 'openfolk-login', claudeTerminalLogin: true });
+    await h.wait(150);
+    check('app terminal: asks where a sign-in stands, the steps folded', h.sent.some((x) => x.type === 'claude_terminal' && x.action === 'show' && x.machine === 'desk')
+        && await p.isVisible(`${step2} .claude-terminal-start`) && !(await p.isVisible(`${step2} .terminal-login`)), h.sent);
+    await p.click(`${step2} .claude-terminal-start`);
+    await h.wait(100);
+    check('app terminal: the button starts the sign-in there', h.sent.some((x) => x.type === 'claude_terminal' && x.action === 'start'), h.sent);
+    await h.push({ type: 'claude_terminal', machine: 'desk', state: 'running', output: 'If the browser did not open, visit:\nhttps://claude.ai/oauth/authorize?x=1\nPaste code here if prompted > ' });
+    await h.wait(100);
+    check('app terminal: the output with its link tappable, a line for the code',
+        (await p.getAttribute(`${step2} .claude-terminal-output a`, 'href')) === 'https://claude.ai/oauth/authorize?x=1' && await p.isVisible(`${step2} .claude-terminal-input input`));
+    await p.fill(`${step2} .claude-terminal-input input`, '  abc#def  ');
+    await p.press(`${step2} .claude-terminal-input input`, 'Enter');
+    await h.wait(100);
+    check('app terminal: the code goes to the machine, the field is empty again', h.sent.some((x) => x.type === 'claude_terminal' && x.action === 'input' && x.text === 'abc#def')
+        && (await p.inputValue(`${step2} .claude-terminal-input input`)) === '', h.sent);
+    await h.push({ type: 'claude_terminal', machine: 'desk', state: 'failed', output: "Couldn't log in" });
+    await h.wait(100);
+    check('app terminal: failed, start over offered, no line for the code', (await p.textContent(`${step2} .claude-terminal-start`)) === 'Start over'
+        && !(await p.isVisible(`${step2} .claude-terminal-input`)) && (await p.textContent(`${step2} .claude-terminal-note`)).includes('did not work'));
 
     // ---- a new installation: no engine on until the main account ticks its own
     await h.push({ type: 'setup_status', machine: 'desk', relay: 'remote', container: false, engines: {}, noEngine: true });

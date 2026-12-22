@@ -54,13 +54,14 @@ export function saveListCache() {
         timer = 0;
         const device = storage.get(DEVICE_KEY);
         if (!device || !state.botsKnown) return;
-        const small = (b) => (b.avatar && b.avatar.length > AVATAR_MAX ? { ...b, avatar: '' } : b);
+        // avatarPending: the list shows the initials, not the drawn figure of a bot without a picture
+        const small = (b) => (b.avatar && b.avatar.length > AVATAR_MAX ? { ...b, avatar: '', avatarPending: true } : b);
         const entry = {
             bots: state.bots.map(small), groups: state.groups.map(small), categories: state.categories, last: state.last, lastTs: state.lastTs,
             usage: state.usage || null, usageCodex: state.usageCodex || null, subscription: state.accounts?.claude?.subscription || cachedSubscription || null,
         };
         let text = JSON.stringify(entry);
-        if (text.length > CACHE_MAX) text = JSON.stringify({ ...entry, bots: state.bots.map((b) => ({ ...b, avatar: '' })), groups: state.groups.map((g) => ({ ...g, avatar: '' })) });
+        if (text.length > CACHE_MAX) text = JSON.stringify({ ...entry, bots: state.bots.map((b) => ({ ...b, avatar: '', avatarPending: Boolean(b.avatar) })), groups: state.groups.map((g) => ({ ...g, avatar: '', avatarPending: Boolean(g.avatar) })) });
         if (text.length <= CACHE_MAX) storage.set(listCacheKey(device), text);
     }, 2000);
 }

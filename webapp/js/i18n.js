@@ -47,6 +47,20 @@ export function locale() {
     return LOCALES[i18n.language] || 'en-US';
 }
 
+const dateFormats = new Map();
+
+/**
+ * A date format of the current locale, made once: Date's toLocale…String builds a new one on every call, which the
+ * chat list paid for each row each time it was drawn.
+ * @param {Intl.DateTimeFormatOptions} options
+ */
+export function dateFormat(options) {
+    const key = locale() + JSON.stringify(options);
+    let f = dateFormats.get(key);
+    if (!f) dateFormats.set(key, (f = new Intl.DateTimeFormat(locale(), options)));
+    return f;
+}
+
 /** Text for a key in the current language (English as fallback, the key itself as last resort); `{name}` placeholders. */
 export function t(key, params) {
     const own = i18n.dictionaries[i18n.language] || {};
@@ -62,7 +76,7 @@ export function tn(key, n, params) {
 }
 
 /** Static texts in the HTML: data-i18n (text), data-i18n-html (markup from the dictionary), data-i18n-title, data-i18n-tip,
- *  data-i18n-placeholder, data-i18n-aria-label. A cloned pane is translated before it is attached.
+ *  data-i18n-placeholder, data-i18n-aria-label, data-i18n-label (an optgroup's label). A cloned pane is translated before it is attached.
  *  @param {ParentNode} [root] */
 export function applyI18n(root = document) {
     for (const n of /** @type {NodeListOf<HTMLElement>} */ (root.querySelectorAll('[data-i18n]'))) n.textContent = t(n.dataset.i18n);
@@ -71,6 +85,7 @@ export function applyI18n(root = document) {
     for (const n of /** @type {NodeListOf<HTMLElement>} */ (root.querySelectorAll('[data-i18n-tip]'))) n.dataset.tip = t(n.dataset.i18nTip);
     for (const n of /** @type {NodeListOf<HTMLInputElement>} */ (root.querySelectorAll('[data-i18n-placeholder]'))) n.placeholder = t(n.dataset.i18nPlaceholder);
     for (const n of /** @type {NodeListOf<HTMLElement>} */ (root.querySelectorAll('[data-i18n-aria-label]'))) n.setAttribute('aria-label', t(n.dataset.i18nAriaLabel));
+    for (const n of /** @type {NodeListOf<HTMLOptGroupElement>} */ (root.querySelectorAll('optgroup[data-i18n-label]'))) n.label = t(n.dataset.i18nLabel || '');
     document.documentElement.lang = i18n.language;
 }
 

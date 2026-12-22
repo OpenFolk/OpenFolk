@@ -33,7 +33,9 @@ export default async function ({ start, check }) {
     const head = await p.evaluate(() => document.querySelector('.pane:not([hidden]) [data-el=chat-name]').textContent);
     check('the chosen chat opens', head.startsWith('Cloud Carlo'), head);
     const bar = () => p.evaluate(() => { const r = document.querySelector('.pane:not([hidden]) [data-el=reply-bar]'); return r.hidden ? '' : `${r.querySelector('[data-el=rb-who]').textContent} | ${r.querySelector('[data-el=rb-text]').textContent}`; });
-    check('the message above the input field, marked as forwarded', (await bar()) === `Forwarded · PDF-Reader | ${answer}`, await bar());
+    const barMd = () => p.evaluate(() => { const s = document.querySelector('.pane:not([hidden]) [data-el=rb-text]'); return !!s.querySelector('ol li') && !!s.querySelector('strong') && !s.textContent.includes('**'); });
+    check('the message above the input field, marked as forwarded', (await bar()).startsWith('Forwarded · PDF-Reader | Deploy plan:') && (await barMd()), await bar());
+    check('… rendered, without its Markdown marks (2026-12-20)', await barMd());
     check('send button instead of the microphone, without text', await p.evaluate(() => !document.querySelector('.pane:not([hidden]) [data-el=btn-send]').hidden));
     await p.click('.pane:not([hidden]) [data-el=reply-bar] .quote');
     check('a tap on the bar above the input shows the whole text', await p.evaluate(() => document.querySelector('.pane:not([hidden]) [data-el=reply-bar]').classList.contains('open')));
@@ -51,7 +53,8 @@ export default async function ({ start, check }) {
     await h.push({ type: 'user', chatId: 'cloud', entry: { id: 'f1', role: 'user', from: 'me', text: 'Please take this over', ts: new Date().toISOString(), replyTo: q } });
     await h.wait(150);
     const quote = await p.locator('.bubble[data-eid="f1"] .quote').textContent();
-    check('the bubble shows the forward with sender and origin', quote.startsWith('Forwarded · PDF-Reader') && quote.includes('1. build') && quote.endsWith('from PDF-Reader'), quote);
+    check('the bubble shows the forward with sender and origin', quote.startsWith('Forwarded · PDF-Reader') && quote.includes('push the image') && quote.endsWith('from PDF-Reader'), quote);
+    check('… rendered as a message, no ** left', !quote.includes('**') && await p.locator('.bubble[data-eid="f1"] .quote span ol li').count() === 2, quote);
     const lines = () => p.evaluate(() => { const s = document.querySelector('.bubble[data-eid="f1"] .quote span'); return Math.round(s.getBoundingClientRect().height / parseFloat(getComputedStyle(s).lineHeight || '18')); });
     await p.click('.bubble[data-eid="f1"] .quote strong');
     await h.wait(150);

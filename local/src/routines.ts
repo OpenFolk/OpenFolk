@@ -9,6 +9,7 @@ import { t } from './i18n.ts';
 import { findBot, validModel } from './bots.ts';
 import { readJson, setTombstone, writeJson } from './store.ts';
 import { makeHook } from './hooks.ts';
+import { resultAddress } from './routine-result.ts';
 import { engineOf, type Bot, type Routine, type RoutineInput, type RoutineRun, type TurnUsage, type WakeEntry } from '../../shared/protocol.ts';
 
 export function loadRoutines(): Routine[] {
@@ -55,7 +56,6 @@ export function approveRoutine(id: string): boolean {
  * `hook` the same, null removes it. Without a schedule (`cron` empty) only with a hook.
  */
 export function saveRoutine(input: RoutineInput): Routine {
-    if (!input.prompt.trim()) throw new Error(t('routines.promptMissing'));
     const list = loadRoutines();
     const existing = input.id ? list.find((r) => r.id === input.id) : undefined;
     const hook = input.hook === undefined ? existing?.hook : input.hook === null ? undefined : makeHook(input.hook, existing?.hook);
@@ -65,6 +65,18 @@ export function saveRoutine(input: RoutineInput): Routine {
     const model = input.model === undefined ? existing?.model : routineModel(input.botId, input.model);
     const check = input.check === undefined ? existing?.check : input.check.trim() || undefined;
     const notifySkipped = input.notifySkipped ?? existing?.notifySkipped;
+    const commandOnly = (input.commandOnly ?? existing?.commandOnly) && !!check;
+    if ((input.commandOnly ?? existing?.commandOnly) && !check) throw new Error(t('routines.commandMissing'));
+    // a routine that only runs its command needs no instruction: without one, a failed command only fails the run
+    if (!input.prompt.trim() && !commandOnly) throw new Error(t('routines.promptMissing'));
+    let resultUrl = existing?.resultUrl;
+    if (input.resultUrl !== undefined) {
+        try {
+            resultUrl = resultAddress(input.resultUrl) || undefined;
+        } catch {
+            throw new Error(t('routines.resultUrlInvalid'));
+        }
+    }
     const routine: Routine = {
         id: existing?.id ?? randomUUID().slice(0, 8),
         botId: input.botId,
@@ -78,6 +90,8 @@ export function saveRoutine(input: RoutineInput): Routine {
         model,
         ...(check ? { check } : {}),
         ...(notifySkipped ? { notifySkipped: true } : {}),
+        ...(commandOnly ? { commandOnly: true } : {}),
+        ...(resultUrl ? { resultUrl } : {}),
         modelHintOff: existing?.modelHintOff,
         // a save from the app or the bot does not approve what came from the file: only routine_approve does
         ...(existing?.pending ? { pending: existing.pending } : {}),
@@ -141,6 +155,8 @@ export function copyRoutines(fromBot: string, toBot: string): Routine[] {
             id: '', botId: toBot, name: r.name, cron: r.cron, prompt: r.prompt, enabled: false, wake: r.wake, model: r.model ?? '',
             ...(r.check ? { check: r.check } : {}),
             ...(r.notifySkipped ? { notifySkipped: true } : {}),
+            ...(r.commandOnly ? { commandOnly: true } : {}),
+            ...(r.resultUrl ? { resultUrl: r.resultUrl } : {}),
             ...(r.hook ? { hook: { payload: !!r.hook.payload, signed: !!r.hook.signed } } : {}),
             ...(r.trigger ? { trigger: r.trigger } : {}),
         }) }));
@@ -208,10 +224,11 @@ export function runFinished(id: string, start: string, result: { error?: string;
 }
 
 /**
- * A run its check ended before any model ran: 'skipped' (nothing to do, with what the check said) or 'error' (the
- * check failed). Recorded as a finished run, so the page shows that it was checked.
+ * A run its check ended before any model ran: 'skipped' (nothing to do, with what the check said), 'error' (the check
+ * failed) or, for a routine that only runs its command, 'ok' (it succeeded). Recorded as a finished run, so the page
+ * shows that it was checked.
  */
-export function runChecked(id: string, start: string, status: 'skipped' | 'error', text: string, via?: 'hook', end = new Date()): void {
+export function runChecked(id: string, start: string, status: 'skipped' | 'error' | 'ok', text: string, via?: 'hook', end = new Date()): void {
     changeRoutine(id, (r) => {
         r.lastStatus = status;
         r.lastRun = start;
@@ -219,6 +236,14 @@ export function runChecked(id: string, start: string, status: 'skipped' | 'error
         if (status === 'error') run.error = text.slice(0, 500);
         else if (text) run.note = text.slice(0, 300);
         r.runs = [run, ...(r.runs ?? [])].slice(0, RUNS_KEPT);
+    });
+}
+
+/** Posting a run's result to the routine's address failed: kept on the run, so the page shows why. */
+export function runResultFailed(id: string, start: string, error: string): void {
+    changeRoutine(id, (r) => {
+        const run = r.runs?.find((x) => x.start === start);
+        if (run) run.resultError = error.slice(0, 300);
     });
 }
 

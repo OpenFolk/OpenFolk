@@ -14,6 +14,7 @@ import { claudeConfigDir, engineEnv, engineKeyFor } from './engine-home.ts';
 import { fetchedPackage } from './engine-install.ts';
 import { t } from './i18n.ts';
 import { codexConfigEffort, codexConfigModel, codexEfforts, withCodexDefault } from './engine-default.ts';
+import { activeCodexHome, activeCodexSignIn, OWN_LOGIN } from './codex-signins.ts';
 import { dataPath } from './store.ts';
 import type { EffortLevel, ModelInfo, ToolCall } from '../../shared/protocol.ts';
 import { RpcProcess, type Params } from './rpc.ts';
@@ -55,20 +56,32 @@ export function codexBinary(): string {
  * Without API keys and with the account's CODEX_HOME (engine-home.ts). The app-server ignores keys in the environment
  * and keeps a key login in place of the ChatGPT one, so a key gets a folder of its own (CodexConnection.start signs in
  * there): ~/.codex keeps the subscription login for switching back. Threads stay in the folder they were started in.
+ * On the subscription a further sign-in of the account's (codex-signins.ts, `signIns`) runs in its own folder.
  */
-export function codexEnv(base: NodeJS.ProcessEnv = process.env, keyHome = true, extra: Record<string, string> = {}): NodeJS.ProcessEnv {
+export function codexEnv(base: NodeJS.ProcessEnv = process.env, keyHome = true, extra: Record<string, string> = {}, signIns = true): NodeJS.ProcessEnv {
     const env: NodeJS.ProcessEnv = engineEnv({ ...base, CODEX_MANAGED_BY_NPM: '1' }, extra);
     for (const k of API_KEYS) delete env[k];
     if (keyHome && engineKeyFor('codex')) {
         env.CODEX_HOME = dataPath('codex-apikey');
         fs.mkdirSync(env.CODEX_HOME, { recursive: true });
+    } else if (keyHome && signIns) {
+        const home = activeCodexHome();
+        if (home) env.CODEX_HOME = home;
     }
     return env;
 }
 
-/** The CODEX_HOME the sessions use now (the key's own folder with a key, else the account's or ~/.codex). */
+/** The sign-in a Codex process started now runs on: a further one of the account's only on the subscription. */
+export function codexSignInNow(): string {
+    return engineKeyFor('codex') ? OWN_LOGIN : activeCodexSignIn();
+}
+
+/**
+ * The CODEX_HOME whose config.toml the settings read and write (the key's own folder with a key, else the account's or
+ * ~/.codex); a further sign-in gets a copy of it before every start (codex-signins.ts).
+ */
 export function codexHome(): string {
-    return codexEnv().CODEX_HOME || path.join(os.homedir(), '.codex');
+    return codexEnv(process.env, true, {}, false).CODEX_HOME || path.join(os.homedir(), '.codex');
 }
 
 /**
@@ -114,6 +127,19 @@ export class CodexConnection extends RpcProcess {
     }
 }
 
+/** The ChatGPT account signed in in a Codex folder, as Codex reports it (account/read); null = none or not ChatGPT. */
+export async function codexAccountIn(home: string): Promise<{ email: string; plan: string; workspace: string } | null> {
+    const v = new CodexConnection({ ...codexEnv(process.env, false), CODEX_HOME: home }, '');
+    try {
+        await v.start();
+        const r = await v.call<{ account: { type: string; email?: string | null; planType?: string; workspaceName?: string | null } | null }>('account/read', { refreshToken: false });
+        const a = r.account;
+        return a?.type === 'chatgpt' ? { email: a.email ?? '', plan: a.planType ?? '', workspace: a.workspaceName ?? '' } : null;
+    } finally {
+        v.stop();
+    }
+}
+
 // ------------------------------------------------------------------ Models
 
 /** Models Codex offers; 'codex' stands for Codex's default. None without the login the machine settings ask for. */
@@ -155,9 +181,10 @@ export async function codexModels(): Promise<ModelInfo[]> {
 /**
  * Codex does not read CLAUDE.md. So a Codex bot follows the same rules as Claude Code, the CLAUDE.md files are
  * added the way Claude Code loads them: the global one from ~/.claude, then per folder from the root down to the
- * working folder, with included @ files.
+ * working folder, with included @ files. `withMemory`: the index of Claude Code's notes of the folder as well (the base
+ * load of a Claude bot counts MEMORY.md as a part of its own, base-load.ts).
  */
-export function claudeInstructions(folder: string, claudeDir = claudeConfigDir()): string {
+export function claudeInstructions(folder: string, claudeDir = claudeConfigDir(), withMemory = true): string {
     const files = [path.join(claudeDir, 'CLAUDE.md')];
     const parts = path.resolve(folder).split(path.sep);
     for (let i = 1; i <= parts.length; i++) {
@@ -186,7 +213,7 @@ export function claudeInstructions(folder: string, claudeDir = claudeConfigDir()
         blocks.push(['Further rules, each for certain files only (patterns relative to the folder that holds the .claude directory). Before you read or change a file matching one of the patterns, read that rule file and follow it:',
             ...scoped.map((r) => `- ${r.file} (${r.paths.join(', ')})`)].join('\n'));
     }
-    const memory = claudeMemoryIndex(folder, claudeDir);
+    const memory = withMemory ? claudeMemoryIndex(folder, claudeDir) : null;
     if (memory) {
         blocks.push(`Notes kept from earlier sessions in this folder (index ${memory.file}; each line points to a file in that directory with the full note, read it when the line matters):\n\n${memory.text}`);
     }
@@ -313,7 +340,8 @@ export interface EngineTool {
 export interface EngineTarget {
     threadId(id: string): void;
     account(k: EngineAccount): void;
-    limits(l: CodexLimits): void;
+    /** `signIn`: the account's sign-in the process runs on (codex-signins.ts). */
+    limits(l: CodexLimits, signIn: string): void;
     notice(text: string): void;
     textStarts(): void;
     delta(text: string): void;
@@ -386,6 +414,8 @@ export class CodexRun {
     private requests = new Map<string, AbortController>();
     private tools = new Map<string, EngineTool>();
     private lastLimits: CodexLimits | null = null;
+    /** The account's sign-in the process started on (codex-signins.ts). */
+    signIn = OWN_LOGIN;
 
     private z: EngineTarget;
     constructor(z: EngineTarget) {
@@ -432,6 +462,7 @@ export class CodexRun {
     private ready(s: EngineStart): Promise<void> {
         if (this.v?.running && this.starting) return this.starting;
         this.close();
+        this.signIn = codexSignInNow();
         const v = new CodexConnection(codexEnv(process.env, true, s.env), engineKeyFor('codex'), s.mcp);
         this.v = v;
         v.onNotification = (m, p) => this.notification(m, p);
@@ -503,7 +534,7 @@ export class CodexRun {
     private reportLimits(l: CodexLimits | undefined): void {
         if (!l) return;
         this.lastLimits = l;
-        this.z.limits(l);
+        this.z.limits(l, this.signIn);
     }
 
     // ---------------------------------------------------------------- Notifications
@@ -548,10 +579,11 @@ export class CodexRun {
                 this.turnId = null;
                 this.changes.clear();
                 this.toolStart.clear();
+                // the limit first: the switch to another sign-in and the waiting for the reset look at it with the end
+                if (this.lastLimits?.rateLimitReachedType) this.reportLimits(this.lastLimits);
                 if (x.status === 'completed') this.z.done();
                 else if (x.status === 'interrupted') this.z.done(t('engine.interrupted'));
                 else this.z.done(x.error?.message ?? this.errorMessage ?? `Codex turn ${x.status}`);
-                if (this.lastLimits?.rateLimitReachedType) this.reportLimits(this.lastLimits);
                 break;
             }
             default:

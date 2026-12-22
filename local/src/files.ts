@@ -344,7 +344,26 @@ export function skillsOf(folder: string, engine: Engine): SkillEntry[] {
         const codex = engineHome('codex') ?? (process.env.CODEX_HOME || path.join(os.homedir(), '.codex'));
         list.push(...skillEntries(path.join(codex, 'skills'), { source: 'user', engine: 'codex' }));
     }
-    return list.map((s) => ({ ...s, run: runText(s, engine) }));
+    return list.map((s) => ({ ...s, run: runText(s, engine), ...(engine === 'claude' ? { option: skillOption(s) } : {}) }));
+}
+
+/**
+ * The skill list's lines in tokens from getContextUsage (skills.skillFrontmatter), by SkillEntry.option: a plugin's as
+ * "plugin:name" unless its name already says so; two of one name add up.
+ */
+export function skillTokens(list: readonly { name: string; pluginName?: string; tokens: number }[]): Record<string, number> {
+    const out: Record<string, number> = {};
+    for (const s of list) {
+        if (!s.name || !(s.tokens >= 0)) continue;
+        const key = s.pluginName && !s.name.includes(':') ? `${s.pluginName}:${s.name}` : s.name;
+        out[key] = (out[key] ?? 0) + s.tokens;
+    }
+    return out;
+}
+
+/** A skill's name in Claude Code's `skills` option and in Bot.skillsOff: the name, a plugin's as "plugin:name". */
+export function skillOption(s: Pick<SkillEntry, 'name' | 'source' | 'from'>): string {
+    return s.source === 'plugin' && s.from ? `${s.from}:${s.name}` : s.name;
 }
 
 /**
@@ -354,15 +373,17 @@ export function skillsOf(folder: string, engine: Engine): SkillEntry[] {
  * skills Claude Code brings along and the ones synced from the user's claude.ai account, whose list weighed some
  * 7,000 tokens on every fresh session. Only together with UNUSED_TOOLS (session.ts): the Workflow tool's description
  * grows by the whole text of its skill (some 6,500 tokens, measured 2026-12-15) once that skill is hidden.
+ * `off`: the ones switched off for the bot (Bot.skillsOff, 2026-12-19), left out.
  */
-export function ownSkillNames(folder: string): string[] {
+export function ownSkillNames(folder: string, off: readonly string[] = []): string[] {
     let own: SkillEntry[] = [];
     try {
         own = skillsOf(folder, 'claude');
     } catch {
         own = [];
     }
-    return [...new Set(own.map((s) => (s.source === 'plugin' && s.from ? `${s.from}:${s.name}` : s.name)))];
+    const skip = new Set(off);
+    return [...new Set(own.map(skillOption))].filter((n) => !skip.has(n));
 }
 
 /** The names of the MCP servers in a config's "mcpServers" (never their settings: those may hold keys). */

@@ -211,7 +211,7 @@ export default async function ({ start, check }) {
     // the image model decides what a stored key is used for
     await h.push({ type: 'settings', machine: 'desk', settings: { language: 'en', apiKeys: { gemini: true, openai: true }, updatedAt: '2026-10-18T10:00:00Z' } });
     await h.wait(100);
-    const uses = () => p.evaluate(() => [...document.querySelectorAll('#settings-ai-list li[data-provider]')].map((li) => li.dataset.provider + ': ' + li.querySelector('span').textContent.split(' · ')[1]).join('|'));
+    const uses = () => p.evaluate(() => [...document.querySelectorAll('#settings-tools-list li[data-provider]')].map((li) => li.dataset.provider + ': ' + li.querySelector('span').textContent.split(' · ')[1]).join('|'));
     check('image model from Google: Gemini for pictures, OpenAI for the voice', (await uses()) === 'openai: reading aloud|gemini: profile pictures', await uses());
     await p.selectOption('#settings-avatar-model', 'gpt-image-1');
     await h.wait(100);

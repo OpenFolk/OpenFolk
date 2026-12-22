@@ -485,10 +485,13 @@ export class Bridge {
         const { from, to, id } = a;
         if (typeof from !== 'string' || typeof to !== 'string' || typeof id !== 'string' || !agent.accounts) return;
         const allowed = this.serves(agent, from) && this.mayRoute(from, to);
-        const target = allowed ? this.online().find((m) => m !== machine && this.serves(this.agents.get(m)!, to)) : undefined;
-        if (target) this.toAgent(this.agents.get(target)!.ws, { type: 'person', from, to, id: id.slice(0, 64), data: a.person });
-        else if (!allowed) this.log(`Person message from ${machine} (account ${from}) to account ${to} refused`);
-        this.toAgent(agent.ws, { type: 'person_result', id: id.slice(0, 64), ok: Boolean(target) });
+        // `all` (an acknowledgement): every awake machine of the account, as the one waiting for it is not known
+        const targets = allowed ? this.online().filter((m) => m !== machine && this.serves(this.agents.get(m)!, to)) : [];
+        for (const target of a.all === true ? targets : targets.slice(0, 1)) {
+            this.toAgent(this.agents.get(target)!.ws, { type: 'person', from, to, id: id.slice(0, 64), data: a.person });
+        }
+        if (!allowed) this.log(`Person message from ${machine} (account ${from}) to account ${to} refused`);
+        this.toAgent(agent.ws, { type: 'person_result', id: id.slice(0, 64), ok: targets.length > 0 });
     }
 
     connectClient(ws: WebSocket, ip: string, device: string, account = MAIN): string {

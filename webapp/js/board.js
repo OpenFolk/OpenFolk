@@ -6,7 +6,7 @@
    its chat ends with nothing open for the user (agent.ts autoTick), so "Review" holds only what needs the user: an
    approval, a point of ask_user (a review the bot asks for), an error, or a chat that stopped short.
    Decisions of the user, 2026-12-04: .claude/plans/2026-12-04-board-ueber-tasks-md.md */
-import { el, node, state, storage } from './core.js';
+import { el, md, node, state, storage } from './core.js';
 import { locale, t, tn } from './i18n.js';
 import { openFileOf } from './files.js';
 import { bot, fillAvatar, openApprovals, responsibleMachine, send } from './e2e.js';
@@ -958,6 +958,8 @@ function cardEl(c) {
 
 /** The task whose details are open (bot|key), the window and what was typed in its fields. */
 let detailId = '';
+/** Descriptions sent to the bot and not yet in its file (bot|key → the text before and the new one). */
+const sentTexts = new Map();
 /** Whether the window shows "New task" instead of a card. */
 let creating = false;
 /** @type {HTMLElement | null} */
@@ -967,11 +969,39 @@ let detailBefore = null;
 /** Where the tasks page was scrolled to when the window opened: closing it goes back there (wish of the user, 2026-12-06). */
 let detailScroll = 0;
 
-/** The description of a task: the lines below its first one, without their indent. @param {string} text */
-function descriptionOf(text) {
-    const lines = text.split(/\r?\n/).slice(1);
+/**
+ * What a task's first line says after its title (`**Title** — text` or `Title — text`), without the markers the board
+ * shows as properties (due date, people, "@du", the day it was ticked off); '' when the line is only the title. Mirrors
+ * describe() in local/src/tasks-file.ts, which ends the title at its bold or else at the first dash.
+ * @param {string} first @param {string} title
+ */
+function leadOf(first, title) {
+    let s = first.replace(/^ ?[-*+]\s+\[[ xX/~]\]\s*/, '').replace(/<a\s+id="[^"]*"\s*>\s*<\/a>/gi, ' ').replace(/<!--[\s\S]*?-->/g, ' ');
+    s = s.replace(/(^|\s)@(?:du|you)(?=\s|$)/gi, ' ').replace(/\s*✅\s*\d{4}-\d{2}-\d{2}/gu, ' ')
+        .replace(/👤\s*[^📅✅<\n]+?\s*(?=📅|✅|<!--|$)/u, ' ')
+        .replace(/(?:📅\s*|(?:fällig(?:\s+(?:bis|am))?|due(?:\s+(?:by|on))?)\s*:?\s*)(?:\d{4}-\d{2}-\d{2}|\d{1,2}\.\d{1,2}\.\d{4})/iu, ' ');
+    const plain = (x) => x.replace(/\*\*|__|`/g, '').replace(/^\[[^\]]{1,24}\](?!\()\s*/, '').trim();
+    const head = title.slice(0, 40);
+    // the bold that holds the title (a number "**#38**" in front is bold too)
+    const bold = head ? [...s.matchAll(/\*\*(.+?)\*\*/g)].find((m) => plain(m[1]).startsWith(head)) : undefined;
+    let rest = '';
+    if (bold) rest = s.slice((bold.index ?? 0) + bold[0].length);
+    else {
+        const dash = s.match(/\s+(?:—|--)\s+/);
+        if (dash) rest = s.slice((dash.index ?? 0) + dash[0].length);
+    }
+    return rest.replace(/^[\s—–:-]+/, '').replace(/\s{2,}/g, ' ').trim();
+}
+
+/**
+ * The description of a task: what its first line says after the title, then the lines below it without their indent.
+ * @param {string} text @param {string} title
+ */
+function descriptionOf(text, title) {
+    const [first = '', ...lines] = text.split(/\r?\n/);
     const indent = Math.min(...lines.filter((l) => l.trim()).map((l) => (l.match(/^ */) || [''])[0].length), 8);
-    return lines.map((l) => l.slice(Number.isFinite(indent) ? indent : 0)).join('\n').trim();
+    const below = lines.map((l) => l.slice(Number.isFinite(indent) ? indent : 0)).join('\n').trim();
+    return [leadOf(first, title), below].filter(Boolean).join('\n\n');
 }
 
 /**
@@ -1175,7 +1205,11 @@ function renderDetail(first = false) {
     text.rows = 6;
     text.maxLength = 4000;
     const full = c.archived ? (taskArchives.get(c.botId)?.texts[c.key] ?? '') : taskText(c.botId, c.key);
-    text.value = full === undefined ? '' : descriptionOf(full);
+    text.value = full === undefined ? '' : descriptionOf(full, c.item.title);
+    // an edit the bot has not written yet: shown instead of the old text until the file changes
+    const sent = sentTexts.get(`${c.botId}|${c.key}`);
+    if (sent && text.value === sent.from) text.value = sent.to;
+    else if (sent && full !== undefined) sentTexts.delete(`${c.botId}|${c.key}`);
     text.placeholder = full === undefined ? t('board.loading') : t('tasks.textPlaceholder');
     text.readOnly = !editable || full === undefined;
     text.setAttribute('aria-label', t('board.detailText'));
@@ -1186,6 +1220,7 @@ function renderDetail(first = false) {
         const changedText = !text.readOnly && text.value.trim() !== was.text;
         if (!changedTitle && !changedText) return;
         askBot(c.botId, { action: 'edit', key: c.key, title: c.item.title, ...(changedTitle ? { newTitle } : {}), ...(changedText ? { text: text.value.trim() } : {}) });
+        if (changedText) sentTexts.set(`${c.botId}|${c.key}`, { from: sentTexts.get(`${c.botId}|${c.key}`)?.from ?? was.text, to: text.value.trim() });
         if (changedTitle) was.title = newTitle;
         if (changedText) was.text = text.value.trim();
     };
@@ -1194,7 +1229,38 @@ function renderDetail(first = false) {
     text.addEventListener('change', save);
     // the hint as a tooltip of the fields, no line of its own
     if (editable) title.title = text.title = t('board.detailHint');
-    box.append(title, text);
+    // the description reads as rendered Markdown; a click on it (not on a link) turns it into the field to edit, leaving
+    // the field shows it rendered again (wish of the user, 2026-12-22)
+    const view = node('div', 'board-detail-text-view task-text');
+    const showView = () => {
+        const value = text.value.trim();
+        view.classList.toggle('empty', !value);
+        if (value) view.innerHTML = md(value);
+        else view.textContent = text.placeholder;
+        // nothing to show and nothing to add (a done card): no empty box
+        view.hidden = !value && full !== undefined && !editable;
+        text.hidden = true;
+    };
+    if (editable && full !== undefined) {
+        view.tabIndex = 0;
+        view.setAttribute('role', 'button');
+        view.title = t('board.detailHint');
+        const edit = () => {
+            view.hidden = true;
+            text.hidden = false;
+            text.rows = Math.min(20, Math.max(6, text.value.split('\n').length + 1));
+            text.focus();
+        };
+        view.addEventListener('click', (ev) => {
+            if (ev.target instanceof Element && ev.target.closest('a')) return;
+            if (getSelection()?.toString()) return;
+            edit();
+        });
+        view.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); edit(); } });
+        text.addEventListener('blur', showView);
+    }
+    showView();
+    box.append(title, view, text);
     if (c.todo) {
         const body = node('div', 'board-todo');
         body.append(...todoBody(c.todo));
@@ -1232,10 +1298,13 @@ function actionsOf(c) {
     const box = node('div', 'todo-actions board-actions');
     /** @type {HTMLElement | null} */
     let evaluateBox = null;
+    // the button stands with the others; its note waits folded below until the first click (wish of the user, 2026-12-22)
     const withEvaluate = () => {
         const [note, btn] = evaluateOf(c);
         evaluateBox = node('div', 'board-actions board-detail-evaluate');
-        evaluateBox.append(note, btn);
+        evaluateBox.hidden = true;
+        evaluateBox.append(note);
+        box.append(btn);
     };
     if (c.col === 'open') {
         // "Evaluate" (wish of the user, 2026-12-05): the task's chat opens, the bot explains and weighs it, nothing is done
@@ -1249,16 +1318,18 @@ function actionsOf(c) {
     } else if (forYou(c)) {
         // a point is answered with its own buttons (todoBody); the chat it came from, if any
         // "Evaluate" also in progress and in review (wish of the user, 2026-12-11): the chat says where the task stands
-        if (!c.todo) withEvaluate();
         if (c.chatId) box.append(button(t('todo.openChat'), c.todo ? 'btn small' : 'primary small', () => goToChat(c.chatId)));
+        if (!c.todo) withEvaluate();
         if (!c.todo) box.append(button(t('tasks.done'), 'btn small', () => tick(c, true)));
     } else {
         // begun by hand, without a chat: implement it now; with a chat: open it. Either way evaluate it, tick it off or
         // back to open
-        withEvaluate();
         box.append(
             c.chatId ? button(t('todo.openChat'), 'primary small', () => goToChat(c.chatId))
                 : button(t('board.work'), 'primary small', () => { closeDetail(); workOn(c.botId, c.key); }),
+        );
+        withEvaluate();
+        box.append(
             button(t('tasks.done'), 'btn small', () => tick(c, true)),
             button(t('board.backToOpen'), 'btn small', () => void backToOpen(c)),
         );
@@ -1313,7 +1384,8 @@ function propsOf(c) {
 
 /**
  * "Evaluate" with its optional note (wish of the user, 2026-12-07; Enter evaluates): an open task is weighed in a chat
- * of its own, one in progress or in review gets asked where it stands in the chat working on it.
+ * of its own, one in progress or in review gets asked where it stands in the chat working on it. The first click
+ * unfolds the note (its box is hidden until then), the second evaluates, with or without one.
  * @param {Card} c @returns {[HTMLTextAreaElement, HTMLButtonElement]}
  */
 function evaluateOf(c) {
@@ -1325,7 +1397,13 @@ function evaluateOf(c) {
     note.setAttribute('aria-label', t('board.evaluateNote'));
     const run = () => { closeDetail(); workOn(c.botId, c.key, false, true, note.value); };
     note.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); run(); } });
-    const btn = button(t('board.evaluate'), 'btn small board-evaluate', run);
+    const btn = button(t('board.evaluate'), 'btn small board-evaluate', () => {
+        const folded = note.parentElement;
+        if (folded?.hidden) {
+            folded.hidden = false;
+            note.focus();
+        } else run();
+    });
     btn.title = t(c.col === 'open' ? 'board.evaluateHint' : 'board.evaluateProgressHint');
     return [note, btn];
 }

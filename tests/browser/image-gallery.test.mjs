@@ -30,7 +30,7 @@ export default async function ({ start, check }) {
     });
     const p = h.page;
     // the clipboard's pictures need a secure origin, which the test page is not; the app runs on https or in the desktop app
-    await p.evaluate(() => { if (typeof ClipboardItem === 'undefined') window.ClipboardItem = function ClipboardItem(o) { this.types = Object.keys(o); }; });
+    await p.evaluate(() => { if (typeof ClipboardItem === 'undefined') window.ClipboardItem = function ClipboardItem(o) { this.types = Object.keys(o); this.getType = async (type) => o[type]; }; });
     await h.openChat('Anna');
     await h.wait(500);
 
@@ -42,6 +42,9 @@ export default async function ({ start, check }) {
     await p.locator('.bubble[data-eid="a1"] .attachment.image').nth(1).click();
     await h.wait(200);
     check('the second picture opens with "2 / 3" and both arrows', JSON.stringify(await view()) === JSON.stringify({ open: true, w: 2, count: '2 / 3', prev: true, next: true }), await view());
+    // the large view uses the window (#108): a square picture as high as the space below the bar of buttons
+    const size = await p.evaluate(() => { const r = document.querySelector('#image-view img').getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height), top: Math.round(r.top) }; });
+    check('the picture fills the window height below the buttons, at its own proportions', size.h >= 860 - 80 && Math.abs(size.w - size.h) <= 1 && size.top >= 30, size);
     await p.click('#image-view .image-nav.next');
     await h.wait(200);
     check('the arrow pages on to the last, the PDF is left out; no arrow on beyond it', JSON.stringify(await view()) === JSON.stringify({ open: true, w: 3, count: '3 / 3', prev: true, next: false }), await view());
@@ -57,20 +60,23 @@ export default async function ({ start, check }) {
         const b = document.querySelector('#image-view > .view-bar');
         return b && { name: b.querySelector('.view-name').textContent, acts: [...b.querySelectorAll('button[data-act]:not([hidden])')].map((x) => x.dataset.act) };
     });
-    check('a row of buttons above the picture: its name, copy, download, close', JSON.stringify(await bar()) === JSON.stringify({ name: 'one.png', acts: ['copy', 'download', 'close'] }), await bar());
+    check('a row of buttons above the picture: its name, open in files (it lies in the bot\'s folder), copy, download, close', JSON.stringify(await bar()) === JSON.stringify({ name: 'one.png', acts: ['files', 'copy', 'download', 'close'] }), await bar());
     await p.evaluate(() => {
         window.__downloads = [];
         const click = HTMLAnchorElement.prototype.click;
         HTMLAnchorElement.prototype.click = function () { if (this.download) window.__downloads.push(this.download); else click.call(this); };
+        // as the relay's Content Security Policy (connect-src 'self'): no fetch on blob: and data: URLs
+        const fetchAny = window.fetch;
+        window.fetch = (u, ...rest) => (/^(blob|data):/.test(String(u)) ? Promise.reject(new TypeError('Failed to fetch')) : fetchAny(u, ...rest));
         window.__copied = [];
-        Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { write: async (items) => { for (const i of items) window.__copied.push(...i.types); } } });
+        Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { write: async (items) => { for (const i of items) for (const type of i.types) { const b = await i.getType(type); if (b.size > 0) window.__copied.push(b.type || type); } } } });
     });
     await p.click('#image-view .view-bar [data-act="download"]');
     await h.wait(300);
     check('download hands over the picture, the view stays open', JSON.stringify(await p.evaluate(() => window.__downloads)) === '["one.png"]' && (await view()).open);
     await p.click('#image-view .view-bar [data-act="copy"]');
     await h.wait(300);
-    check('copy puts the picture on the clipboard as PNG', JSON.stringify(await p.evaluate(() => window.__copied)) === '["image/png"]', await p.evaluate(() => window.__copied));
+    check('copy puts the picture itself on the clipboard as PNG, without fetch', JSON.stringify(await p.evaluate(() => window.__copied)) === '["image/png"]', await p.evaluate(() => [window.__copied, document.querySelector('.toast')?.textContent]));
     await p.click('#image-view .view-bar .view-name');
     await h.wait(400);
     check('a click on the row does not close the view', (await view()).open);

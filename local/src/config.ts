@@ -38,7 +38,7 @@ export function isBackendEnvFile(file: string): boolean {
  * this machine or read every chat.
  */
 export const BACKEND_SECRETS = ['AGENT_TOKEN', 'USER_PASSWORD', 'CLIENT_TOKEN', 'E2E_KEY', 'TOTP_SECRET', 'FIRST_DEVICE_CODE',
-    'RELAY_SETUP_CODE', 'PUSH_VAPID_PRIVATE_KEY'] as const;
+    'RELAY_SETUP_CODE', 'PUSH_VAPID_PRIVATE_KEY', 'JOIN_LINK'] as const;
 
 /**
  * Writes KEY=value into the .env (replaces the line, otherwise appends), like local/tools/env.mjs. Lines only, never

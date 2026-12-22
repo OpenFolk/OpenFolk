@@ -85,6 +85,16 @@ export default async function ({ start, check }) {
     await h.wait(200);
     const answer = await p.evaluate(() => { const b = document.querySelector('.bubble[data-eid="k1"]'); return b ? { cls: b.className, sender: !!b.querySelector('.sender') } : null; });
     check('the person\'s answer on the left, without a "job from" head', answer && answer.cls.includes('person') && !answer.cls.includes('me') && !answer.sender, answer);
+    // Markdown in a person chat (texts there often come from a bot): bold, no stars, on both sides (2026-12-21)
+    await h.push({ type: 'user', machine: 'desk', chatId: 'p:kunde', entry: { id: 'k-md', role: 'user', from: 'person:kunde', text: '**Status:** done\n\n- one\n- two', ts: new Date().toISOString() } });
+    await h.push({ type: 'user', machine: 'desk', chatId: 'p:kunde', entry: { id: 'me-md', role: 'user', from: 'me', text: '**Dashboard:** live', ts: new Date().toISOString() } });
+    await h.wait(150);
+    const md = await p.evaluate(() => ['k-md', 'me-md'].map((id) => {
+        const b = document.querySelector(`.bubble[data-eid="${id}"]`);
+        return b ? { bold: b.querySelector('.content strong')?.textContent, items: b.querySelectorAll('.content li').length, stars: (b.textContent || '').includes('**') } : null;
+    }));
+    check('person chat: the other\'s Markdown rendered', md[0] && md[0].bold === 'Status:' && md[0].items === 2 && !md[0].stars, md[0]);
+    check('… and my own', md[1] && md[1].bold === 'Dashboard:' && !md[1].stars, md[1]);
 
     // Read receipt: the other side read it, the ticks turn read
     const ownId = await p.evaluate(() => document.querySelector('.bubble.me[data-eid]')?.dataset.eid);

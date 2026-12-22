@@ -59,11 +59,11 @@ export default async function ({ start, check }) {
 
     // Anna gave Ben a job and waits for its answer: a quiet line, not "waits for you", not counted
     await h.push({ type: 'jobs', machine: 'desk', jobs: [{ id: 'j1', from: { botId: 'anna', chatId: 'anna' }, to: { machine: 'desk', botId: 'ben', chatId: 'ben' }, text: 'Check the build', ts: '2026-12-08T09:06:00Z', state: 'running' }] });
-    await h.wait(200);
+    await h.waitList();
     check('a job to another bot: "waiting for Ben", quietly', (await row('anna').textContent()) === '⏳ waiting for Ben'
         && await row('anna').evaluate((x) => x.classList.contains('delegated') && !x.classList.contains('waiting')) && await p.isHidden('#list-waiting'));
     await h.push({ type: 'jobs', machine: 'desk', jobs: [] });
-    await h.wait(200);
+    await h.waitList();
     check('the answer came: the line is the last message again', (await row('anna').textContent()) === 'Asked Ben.');
 
     // the chip opens the chat that waits

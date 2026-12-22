@@ -9,7 +9,8 @@ export default async function ({ start, check }) {
     await state('thinking');
     await h.wait(200);
     const a = await line();
-    check('working: star, word, running time and stop', /^[·✢✶✻✽] ?\p{L}+ … \(0 s\) Stop$/u.test(a), a);
+    // the star is a strip of its phases that CSS moves on (chat.css .star-strip): all of them are in the line's text
+    check('working: star, word, running time and stop', /^(?:[·✢✶✻✽] ?){8}\p{L}+ … \(0 s\) Stop$/u.test(a), a);
     check('no emoji star (✳ has an emoji variant)', !/✳/.test(a));
     await h.wait(3900);
     const b = await line();

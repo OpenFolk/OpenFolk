@@ -31,7 +31,7 @@ export default async function ({ start, check }) {
     // Answers of two bots: the chats are unread, the tab "Bots" counts them
     await h.push({ type: 'done', machine: 'desk', chatId: 'hub', botId: 'hub', entry: { id: 'e-2', role: 'assistant', botId: 'hub', text: 'Done', ts: new Date(Date.now() + 1000).toISOString() }, durationMs: 1 });
     await h.push({ type: 'done', machine: 'lap', chatId: 'cloud', botId: 'cloud', entry: { id: 'c-1', role: 'assistant', botId: 'cloud', text: 'Backup done', ts: new Date(Date.now() + 2000).toISOString() }, durationMs: 1 });
-    await h.wait(150);
+    await h.waitList();
     check('the tab "Bots" counts the chats with something unread', (await badgeOf('tab-bots-badge')) === '2' && (await p.getAttribute('#tab-bots', 'title')) === '2 chats with something unread', await badgeOf('tab-bots-badge'));
 
     await h.push({ type: 'todos', machine: 'desk', list: [

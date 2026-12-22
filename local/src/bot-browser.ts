@@ -216,6 +216,8 @@ function watchEnd(profile: string, entry: Running): void {
 /** A bot's browser ended (closed by a tool or the user, crashed, stopped). */
 export const onBrowserExit = (l: (profile: string) => void) => { exits.push(l); };
 export const browserRunning = (profile: string) => running.has(profile);
+/** The profiles of the browsers running now. */
+export const runningBrowsers = () => [...running.keys()];
 /** Whether the bot's browser runs as a window on a desktop someone sees. */
 export async function browserOnDesktop(profile: string): Promise<boolean> {
     const r = running.get(profile);

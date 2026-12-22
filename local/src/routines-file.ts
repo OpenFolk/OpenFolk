@@ -18,6 +18,7 @@ import { config } from './config.ts';
 import { parseCron } from './cron.ts';
 import { loadBots, validModel } from './bots.ts';
 import { makeHook } from './hooks.ts';
+import { resultAddress } from './routine-result.ts';
 import { language, t } from './i18n.ts';
 import { loadRoutines, onRoutinesSaved, saveRoutines } from './routines.ts';
 import { readJson, setTombstone, writeJson } from './store.ts';
@@ -28,17 +29,19 @@ export const ROUTINES_FILE = 'routines.md';
 const STATE_FILE = 'routines-files.json';
 const MAX_BYTES = 1024 * 1024;
 
-type Field = 'bot' | 'cron' | 'trigger' | 'model' | 'session' | 'enabled' | 'wake' | 'webhook' | 'check' | 'notify';
+type Field = 'bot' | 'cron' | 'trigger' | 'model' | 'session' | 'enabled' | 'wake' | 'webhook' | 'check' | 'command' | 'notify' | 'result';
 
 /** The field names as written, per language; reading takes those of both and a few more. */
 const LABELS: Record<Language, Record<Field, string>> = {
-    de: { bot: 'Bot', cron: 'Zeitplan', trigger: 'Auslöser', model: 'Modell', session: 'Sitzung', enabled: 'Aktiv', wake: 'Wecken', webhook: 'Webhook', check: 'Vorprüfung', notify: 'Leermeldung' },
-    en: { bot: 'Bot', cron: 'Schedule', trigger: 'Trigger', model: 'Model', session: 'Session', enabled: 'Active', wake: 'Wake', webhook: 'Webhook', check: 'Check', notify: 'Skip note' },
+    de: { bot: 'Bot', cron: 'Zeitplan', trigger: 'Auslöser', model: 'Modell', session: 'Sitzung', enabled: 'Aktiv', wake: 'Wecken', webhook: 'Webhook', check: 'Vorprüfung', command: 'Nur Befehl', notify: 'Leermeldung', result: 'Ergebnis an' },
+    en: { bot: 'Bot', cron: 'Schedule', trigger: 'Trigger', model: 'Model', session: 'Session', enabled: 'Active', wake: 'Wake', webhook: 'Webhook', check: 'Check', command: 'Command only', notify: 'Skip note', result: 'Result to' },
 };
 const ALIASES: Record<string, Field> = {
     bot: 'bot', auslöser: 'trigger', ausloeser: 'trigger', trigger: 'trigger', zeitplan: 'cron', schedule: 'cron', cron: 'cron', modell: 'model', model: 'model', sitzung: 'session', session: 'session', chat: 'session', aktiv: 'enabled', active: 'enabled',
     enabled: 'enabled', wecken: 'wake', wake: 'wake', webhook: 'webhook', vorprüfung: 'check', vorpruefung: 'check', check: 'check',
     leermeldung: 'notify', 'skip note': 'notify', notiz: 'notify', note: 'notify', notifyskipped: 'notify',
+    'nur befehl': 'command', 'command only': 'command', commandonly: 'command',
+    'ergebnis an': 'result', 'result to': 'result', ergebnis: 'result', result: 'result', resulturl: 'result',
 };
 const WORDS: Record<Language, { yes: string; no: string; none: string; content: string; signed: string; limit: string; reset: string}> = {
     de: { yes: 'ja', no: 'nein', none: 'keiner', content: 'mit Inhalt', signed: 'signiert', limit: 'Limit erreicht', reset: 'Limit zurückgesetzt' },
@@ -102,7 +105,9 @@ export function renderRoutinesFile(routines: Routine[], bots: Bot[], lang: Langu
         if (r.wake) out.push(`- ${L.wake}: ${W.yes}`);
         if (r.hook) out.push(`- ${L.webhook}: ${r.hook.payload ? `${W.content}${r.hook.signed ? `, ${W.signed}` : ''}` : W.yes}`);
         if (r.check) out.push(`- ${L.check}: ${code(r.check)}`);
+        if (r.commandOnly) out.push(`- ${L.command}: ${W.yes}`);
         if (r.notifySkipped) out.push(`- ${L.notify}: ${W.yes}`);
+        if (r.resultUrl) out.push(`- ${L.result}: ${code(r.resultUrl)}`);
         out.push('', escapePrompt(r.prompt.trim()));
     }
     return `${out.join('\n')}\n`;
@@ -170,7 +175,7 @@ const yesNo = (v: string | undefined, fallback: boolean): boolean | null => {
 };
 
 /** The definition of a routine as the file holds it, to tell whether anything changed. */
-const definition = (r: Routine) => JSON.stringify([r.botId, r.name, r.cron, r.prompt, r.enabled, !!r.wake, r.model ?? '', r.check ?? '', !!r.notifySkipped,
+const definition = (r: Routine) => JSON.stringify([r.botId, r.name, r.cron, r.prompt, r.enabled, !!r.wake, r.model ?? '', r.check ?? '', !!r.notifySkipped, !!r.commandOnly, r.resultUrl ?? '',
     r.hook ? [!!r.hook.payload, !!r.hook.signed] : null, r.trigger ? [r.trigger.event, r.trigger.engine] : null]);
 
 interface Taken {
@@ -211,7 +216,11 @@ export function takeRoutinesFile(text: string, own: Routine[], bots: Bot[], now 
             keep();
             continue;
         }
-        if (!s.prompt) {
+        const check = s.fields.check === undefined ? '' : unquote(s.fields.check);
+        const checkOn = !NONE.test(check) ? check : '';
+        const command = yesNo(s.fields.command, false);
+        // a routine that only runs its command needs no instruction
+        if (!s.prompt && !(command && checkOn)) {
             problem(s, 'routinesFile.noPrompt');
             keep();
             continue;
@@ -230,8 +239,17 @@ export function takeRoutinesFile(text: string, own: Routine[], bots: Bot[], now 
         const enabled = yesNo(s.fields.enabled, existing?.enabled ?? true);
         const wake = yesNo(s.fields.wake, false);
         const notify = yesNo(s.fields.notify, false);
-        if (enabled === null || wake === null || notify === null) {
-            problem(s, 'routinesFile.badValue', { value: unquote((enabled === null ? s.fields.enabled : wake === null ? s.fields.wake : s.fields.notify) ?? '') });
+        if (enabled === null || wake === null || notify === null || command === null) {
+            problem(s, 'routinesFile.badValue', { value: unquote((enabled === null ? s.fields.enabled : wake === null ? s.fields.wake : notify === null ? s.fields.notify : s.fields.command) ?? '') });
+            keep();
+            continue;
+        }
+        const resultRaw = s.fields.result === undefined ? '' : unquote(s.fields.result);
+        let resultUrl = '';
+        try {
+            resultUrl = NONE.test(resultRaw) ? '' : resultAddress(resultRaw);
+        } catch {
+            problem(s, 'routinesFile.badValue', { value: resultRaw });
             keep();
             continue;
         }
@@ -258,8 +276,6 @@ export function takeRoutinesFile(text: string, own: Routine[], bots: Bot[], now 
         }
         // "Sitzung:" / "Session:" of an older file is ignored: every routine runs in an empty session of its own
         // (decided by the user, 2026-12-17)
-        const check = s.fields.check === undefined ? '' : unquote(s.fields.check);
-        const checkOn = !NONE.test(check) ? check : '';
         const payload = /inhalt|content/.test(hookRaw);
         const signed = payload && /signiert|signed/.test(hookRaw);
         const hook = hookOn ? makeHook({ payload, signed }, existing?.hook) : undefined;
@@ -274,13 +290,15 @@ export function takeRoutinesFile(text: string, own: Routine[], bots: Bot[], now 
             ...existing,
             id, botId: bot.id, name: s.name || 'Routine', cron, prompt: s.prompt, enabled, updatedAt: existing?.updatedAt ?? now.toISOString(),
         };
-        for (const k of ['wake', 'hook', 'trigger', 'model', 'check', 'pending', 'fresh', 'notifySkipped'] as const) delete r[k];
+        for (const k of ['wake', 'hook', 'trigger', 'model', 'check', 'pending', 'fresh', 'notifySkipped', 'commandOnly', 'resultUrl'] as const) delete r[k];
         if (wake) r.wake = true;
         if (hook) r.hook = hook;
         if (trigger) r.trigger = trigger;
         if (model) r.model = model;
         if (checkOn) r.check = checkOn;
         if (notify) r.notifySkipped = true;
+        if (command && checkOn) r.commandOnly = true;
+        if (resultUrl) r.resultUrl = resultUrl;
         if (pending) r.pending = pending;
         if (!existing || definition(existing) !== definition(r) || existing.pending !== r.pending) r.updatedAt = now.toISOString();
         used.add(id);

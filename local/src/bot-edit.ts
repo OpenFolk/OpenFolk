@@ -8,7 +8,7 @@
 import { APPROVALS, BOT_BROWSER_TOOLS, BOT_VOICES, EFFORT_LEVELS, type Bot, type BotInput, type EffortLevel } from '../../shared/protocol.ts';
 
 /** Fields saved with bot_save, at once. */
-const DIRECT = ['name', 'area', 'role', 'website', 'model', 'browser_tools', 'voice', 'voices', 'talk_fast', 'branches', 'all_skills'] as const;
+const DIRECT = ['name', 'area', 'role', 'website', 'model', 'browser_tools', 'voice', 'voices', 'talk_fast', 'branches', 'all_skills', 'skills_off'] as const;
 /** Fields saved with frames of their own (main chat), at once. */
 const OWN_FRAME = ['effort', 'thrifty', 'favorite', 'muted'] as const;
 /** Fields behind the card. tone only when it replaces instructions the bot has. */
@@ -97,6 +97,12 @@ export function botEdit(args: Record<string, unknown>, target: Bot, findBot: (id
         if (typeof args.all_skills !== 'boolean') return 'all_skills must be true or false.';
         if (args.all_skills !== (target.allSkills === true)) { e.input.allSkills = args.all_skills; e.lines.push(`skills: ${args.all_skills ? 'all Claude Code finds' : 'its own only'}`); }
     }
+    if (has('skills_off')) {
+        const list = args.skills_off;
+        if (!Array.isArray(list) || list.some((x) => typeof x !== 'string' || !x.trim())) return 'skills_off must be a list of skill names.';
+        const next = [...new Set(list.map((x) => String(x).trim()))].sort();
+        if (next.join() !== (target.skillsOff ?? []).join()) { e.input.skillsOff = next; e.lines.push(`skills switched off: ${next.join(', ') || 'none'}`); }
+    }
     if (has('own_folder_only')) {
         if (typeof args.own_folder_only !== 'boolean') return 'own_folder_only must be true or false.';
         if (args.own_folder_only !== (target.ownFolderOnly === true)) {
@@ -180,7 +186,7 @@ export function botSettingsLine(b: Bot, nameOf: (id: string) => string): string 
     return JSON.stringify({
         bot: b.id, name: b.name, area: b.area ?? '', role: b.role, folder: b.folder, machine: b.machine, model: b.model,
         effort: b.effort ?? '', thrifty: b.thrifty === true, browser_tools: b.browserTools ?? '', voice: b.voice ?? '', voices: b.voices ?? {},
-        talk_fast: b.talkFast !== false, branches: b.branches === true, all_skills: b.allSkills === true, own_folder_only: b.ownFolderOnly === true, favorite: b.favorite === true, muted: b.muted === true, website: b.website ?? '',
+        talk_fast: b.talkFast !== false, branches: b.branches === true, all_skills: b.allSkills === true, skills_off: b.skillsOff ?? [], own_folder_only: b.ownFolderOnly === true, favorite: b.favorite === true, muted: b.muted === true, website: b.website ?? '',
         approval: b.approval, allowed_tools: b.allowedTools ?? [], can_message: b.canMessage ? b.canMessage.map(nameOf) : null,
         contact: b.contact ?? '', tone: b.tone, ...(b.managed ? { managed: true } : {}),
     });

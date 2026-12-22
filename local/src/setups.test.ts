@@ -228,6 +228,46 @@ check('receiver: first copy taken', !route.repeated(sentId));
 check('receiver: second copy dropped', route.repeated(sentId));
 check('receiver: still known after a restart', new PersonRoute(() => true).repeated(sentId));
 
+// ---- Acknowledgements: the relay's "delivered" only means handed to a connection, which a Mac falling asleep left dead
+// (2026-12-20). The receiver acknowledges each message to all machines of the sender; to such an account a message
+// waits for that, to an older one (never acknowledging) the relay's answer counts as before.
+const acks: { data: string; from: string; to: string; all?: boolean }[] = [];
+const ackRoute = new PersonRoute((data, from, to, _id, all) => { acks.push({ data: JSON.stringify(data), from, to, all }); return true; });
+// what the outbox test above left waiting is not part of this
+ackRoute.forget('kunde');
+ackRoute.acknowledge('kunde', 'main', 'm1');
+check('receiver: the acknowledgement goes to every machine of the sender, not into the outbox',
+    acks.length === 1 && acks[0].from === 'kunde' && acks[0].to === 'main' && acks[0].all === true
+    && acks[0].data === JSON.stringify({ kind: 'person_ack', ids: ['m1'] }) && ackRoute.waiting === 0, acks);
+acks.length = 0;
+ackRoute.send('main', 'alt', { kind: 'setup_request' });
+const altId = ackRoute.pendingIds('alt')[0];
+ackRoute.result(altId, true);
+check('an account that never acknowledged: the relay\'s answer takes it out', ackRoute.waiting === 0);
+ackRoute.send('main', 'neu', { kind: 'setup_request' });
+const firstId = ackRoute.pendingIds('neu')[0];
+ackRoute.acknowledged('neu', [firstId]);
+check('an acknowledgement takes the message out', ackRoute.waiting === 0);
+acks.length = 0;
+ackRoute.send('main', 'neu', { kind: 'person_read', until: new Date().toISOString() });
+const lostId = ackRoute.pendingIds('neu')[0];
+ackRoute.result(lostId, true);
+check('an account that acknowledges: handed over is not enough, it stays', ackRoute.waiting === 1);
+ackRoute.retry();
+check('… not sent again while the acknowledgement may still come', acks.length === 1, acks);
+ackRoute.retry(Date.now() + 20_000);
+check('… sent again with the same id at the next change of machines', acks.length === 2 && ackRoute.pendingIds('neu')[0] === lostId, acks);
+check('… still waiting after a restart, also knowing the account acknowledges', (() => {
+    const fresh = new PersonRoute(() => true);
+    const waits = fresh.pendingIds('neu').includes(lostId);
+    fresh.result(lostId, true);
+    return waits && fresh.pendingIds('neu').includes(lostId);
+})());
+ackRoute.acknowledged('neu', [lostId]);
+check('… out once it is acknowledged', ackRoute.waiting === 0);
+ackRoute.forget('neu');
+ackRoute.forget('alt');
+
 server.close();
 // A clone's files may still be held a moment on Windows; the temp folder goes later then
 try { removeTree(dir); } catch { /* left for the system's temp cleanup */ }

@@ -17,7 +17,7 @@ import { dropExpected } from './read-aloud.js';
 import { sendTracked } from './outbox.js';
 import { notePauseHint, pauseHintNeeded, pauseHintShown, pauseHintTip, showPauseHint } from './pause-hint.js';
 import { markAccent } from './bot-accent.js';
-import { INLINE_IMAGE_MAX, cachedUrl, fileUrl, isMarkdown, isVideo, loadWhenVisible, showMarkdown, showVideo } from './media.js';
+import { INLINE_IMAGE_MAX, cachedUrl, fileUrl, isHtml, isMarkdown, isPdf, isVideo, loadWhenVisible, showDocument, showVideo } from './media.js';
 import { currentTab } from './extension.js';
 
 // ---------------------------------------------------------- Queue
@@ -429,21 +429,22 @@ export function attachmentBar(list) {
         } else {
             k.append(node('span', 'symbol', '📄'), node('span', 'name', a.name), node('span', 'size', fileSize(a.size)));
         }
-        const doc = !isImage && !video && isMarkdown(a);
+        // an HTML page (a bot's send_file in place of Claude's artifacts) shows as a page in the same view (2026-12-21)
+        const doc = !isImage && !video && (isMarkdown(a) || isPdf(a) || isHtml(a));
         if (doc) k.title = t('attachment.read', { name: a.name });
         k.addEventListener('click', () => {
-            // A Markdown file opens to read in the app, formatted; saving it is a button there
+            // A Markdown file opens to read in the app, formatted, a PDF or an HTML page in the same view; saving it is a button there
             if (doc) {
                 if (!reachable) { showEvent(t('attachment.machineOff', { name: a.name, machine: upper(a.machine) }), true); return; }
                 k.classList.add('loading');
-                showMarkdown(a).catch((e) => showEvent(e.message, true)).finally(() => k.classList.remove('loading'));
+                showDocument(a).catch((e) => showEvent(e.message, true)).finally(() => k.classList.remove('loading'));
                 return;
             }
             // A video plays in the app: fetched from the machine once, then from memory
             if (video) {
                 if (!reachable) { showEvent(t('attachment.machineOff', { name: a.name, machine: upper(a.machine) }), true); return; }
                 k.classList.add('loading');
-                fileUrl(a).then((url) => showVideo(url, a.name), (e) => showEvent(e.message, true)).finally(() => k.classList.remove('loading'));
+                fileUrl(a).then((url) => showVideo(url, a.name, a.path), (e) => showEvent(e.message, true)).finally(() => k.classList.remove('loading'));
                 return;
             }
             // Show images large instead of downloading (iOS ignores downloads in the home screen app): the bubble's
@@ -847,7 +848,7 @@ export function offerPauseHint(p) {
     compacting.delete(chatId);
     showPauseHint(p.el.pauseHint, (action) => {
         showPauseHint(p.el.pauseHint, null);
-        if (action === 'none' || p.chatId !== chatId) return;
+        if (p.chatId !== chatId) return;
         const b = bot(chatId);
         if (action === 'clear') {
             // as "Clear context" in the menu of the context ring (menus.js chatMenuAction): a new session at once,
@@ -859,6 +860,9 @@ export function offerPauseHint(p) {
         sendTracked({ type: 'send', chatId, text: '/compact' }, b ? responsibleMachine(b) : undefined);
         compacting.set(chatId, Date.now());
     }, pauseHintTip(chatId));
+    // at the end of the chat, scrolling with it (wish of the user, 2026-12-20); renderHistory puts it back after a redraw
+    p.el.messages.appendChild(p.el.pauseHint);
+    scroll(p);
 }
 
 /**

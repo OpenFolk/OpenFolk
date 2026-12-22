@@ -473,8 +473,9 @@ pre { white-space: pre-wrap; word-break: break-word; }
     width: min(512px, 90vw, 80dvh); aspect-ratio: 1; object-fit: cover;
     border-radius: 16px; box-shadow: 0 20px 60px rgba(0, 0, 0, .5);
 }
-/* Photos from the chat: whole picture, not cropped square */
-.image-view.photo img { width: min(96vw, 1200px); height: auto; max-height: 90dvh; aspect-ratio: auto; object-fit: contain; border-radius: 6px; box-shadow: none; }
+/* Photos from the chat: whole picture, not cropped square, as large as the window allows below the bar of buttons
+   (#108); --ratio comes from the picture once it has loaded (e2e.js) */
+.image-view.photo img { width: min(96vw, calc((100dvh - 72px - env(safe-area-inset-top)) * var(--ratio, 1))); height: auto; max-height: calc(100dvh - 72px - env(safe-area-inset-top)); aspect-ratio: auto; object-fit: contain; border-radius: 6px; box-shadow: none; }
 /* zoomed with the mouse wheel (e2e.js setupImageZoom): the picture may leave the view, it moves with the pressed mouse */
 .overlay.image-view:has(img.zoomed) { overflow: hidden; }
 .image-view img.zoomed { cursor: grab; user-select: none; -webkit-user-drag: none; }
@@ -896,6 +897,7 @@ pre { white-space: pre-wrap; word-break: break-word; }
 .menu-info { display: flex; flex-direction: column; gap: 3px; padding: 8px 12px 10px; margin-bottom: 4px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--muted); }
 .menu-info strong { color: var(--text); font-weight: 600; }
 .menu-info.large strong { color: var(--warning); }
+.menu-info .menu-pause { color: var(--warning); }
 /* "Compact" and "Clear context" in the menu of the context ring */
 .context-actions button.chip, .menu .context-actions button.chip {
     flex: 0 0 auto; width: auto; display: inline-block; margin: 0; padding: 5px 11px; border: 1px solid var(--line); border-radius: 14px;
@@ -1078,7 +1080,12 @@ mark.search-mark.current { background: #ff9f1a; box-shadow: 0 0 0 2px #ff9f1a; }
 .messages-frame { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
 /* Status line as in the terminal while the bot works: star, changing word, running time */
 .working-line { display: flex; align-items: center; gap: 8px; padding: 5px 14px; font-size: 13px; color: var(--accent); background: var(--chat-bg); }
-.working-star { display: inline-block; width: 1.1em; text-align: center; font-size: 15px; font-variant-emoji: text; }
+.working-star { display: inline-block; width: 1.1em; height: 1.25em; line-height: 1.25em; overflow: hidden; text-align: center; font-size: 15px; font-variant-emoji: text; }
+/* The star's steps are one strip of its phases moved by the compositor: no script, no new text and no painting eight
+   times a second (writing the phase as text kept the window's raster threads busy, 2026-12-21) */
+.working-star .star-strip { display: block; white-space: pre; animation: working-star .96s steps(8) infinite; }
+@keyframes working-star { to { transform: translateY(-10em); } }
+@media (prefers-reduced-motion: reduce) { .working-star .star-strip { animation: none; transform: translateY(-3.75em); } }
 .working-line .duration { color: var(--muted); }
 .working-line.waiting { color: var(--warning); }
 .working-line.background { color: var(--muted); font-style: italic; }
@@ -1132,7 +1139,9 @@ mark.search-mark.current { background: #ff9f1a; box-shadow: 0 0 0 2px #ff9f1a; }
 .bubble.me .time, .bubble.me .more { color: var(--bubble-me-sub, var(--muted)); }
 .bubble.me .read-ticks.read { color: var(--bubble-me-sub, #53bdeb); }
 .bubble.me .content a { color: var(--bubble-me-sub, var(--link)); }
-.bubble.me .text { white-space: pre-wrap; }
+/* plain text keeps its line breaks; rendered Markdown (a person chat) not, or every break between its blocks shows as
+   an empty line */
+.bubble.me .text:not(.content) { white-space: pre-wrap; }
 .bubble.routine { background: var(--bubble-routine); }
 .bubble.bot { align-self: flex-start; background: var(--bubble-bot); border-bottom-left-radius: 4px; }
 .bubble.job { background: var(--bubble-job); }
@@ -1163,6 +1172,31 @@ mark.search-mark.current { background: #ff9f1a; box-shadow: 0 0 0 2px #ff9f1a; }
 .like-btn.on { color: var(--accent); }
 .copy-btn:hover, .like-btn:hover { color: var(--text); }
 .like-btn.on svg { fill: currentColor; }
+/* A single answer marked open or done by hand (#117): the flag in the time line, red and named while open, a green
+   check once done; an open bubble gets a stroke in the flag's color, a done one steps back */
+.mark-btn { border: 0; background: none; color: var(--muted); cursor: pointer; padding: 2px 4px; margin-right: 6px; vertical-align: -3px; display: inline-flex; align-items: center; gap: 3px; font: inherit; font-size: 11px; font-weight: 600; }
+.mark-btn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.mark-btn:hover { color: var(--text); }
+.mark-btn.open { color: var(--danger); }
+.mark-btn.open svg { fill: currentColor; }
+.mark-btn.done { color: var(--ok); }
+.mark-btn.done svg { stroke-width: 2.4; }
+.bubble.marked-open { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--danger) 60%, transparent), var(--shadow); }
+/* beside the bot's own color line, not over it */
+.answer[data-accent-bot] > .bubble.bot.marked-open { box-shadow: inset 3px 0 0 var(--bot-accent), inset 0 0 0 1.5px color-mix(in srgb, var(--danger) 60%, transparent), var(--shadow); }
+html[data-bot-accent="off"] .answer[data-accent-bot] > .bubble.bot.marked-open { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--danger) 60%, transparent), var(--shadow); }
+.bubble.marked-done > :not(.time) { opacity: .7; }
+html[data-marks="off"] .mark-btn { display: none; }
+html[data-marks="off"] .bubble.marked-open { box-shadow: var(--shadow); }
+html[data-marks="off"] .answer[data-accent-bot] > .bubble.bot.marked-open { box-shadow: inset 3px 0 0 var(--bot-accent); }
+html[data-marks="off"] .bubble.marked-done > :not(.time) { opacity: 1; }
+/* The head's flag with the number of open answers; a tap lists them */
+.pane > .bar > .chat-marks { flex: none; display: inline-flex; align-items: center; gap: 3px; border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent); background: color-mix(in srgb, var(--danger) 8%, transparent); color: var(--danger); border-radius: 999px; padding: 3px 9px; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.pane > .bar > .chat-marks[hidden] { display: none; }
+.pane > .bar > .chat-marks svg { width: 13px; height: 13px; fill: currentColor; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.mark-item > span { display: flex; flex-direction: column; min-width: 0; max-width: 300px; }
+.mark-item .mark-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mark-item .stamp { font-size: 11.5px; color: var(--muted); }
 /* While a message is read aloud: a row of its own below sidebar and chats, it takes over the safe area */
 .speech-bar {
     grid-column: 1 / -1; grid-row: 2; min-width: 0; display: flex; flex-direction: column;
@@ -1312,7 +1346,7 @@ mark.search-mark.current { background: #ff9f1a; box-shadow: 0 0 0 2px #ff9f1a; }
 .attachment.image.failed { display: none; }
 .attachment.video .play svg { width: 18px; height: 18px; fill: currentColor; stroke: none; }
 .attachment.loading { opacity: .6; cursor: progress; }
-.video-view video { width: min(96vw, 1200px); max-height: 90dvh; background: #000; border-radius: 6px; cursor: auto; }
+.video-view video { width: 96vw; max-height: calc(100dvh - 72px - env(safe-area-inset-top)); background: #000; border-radius: 6px; cursor: auto; }
 /* The row of buttons above a picture or video shown large (view-bar.js, wish of the user, 2026-12-16): the name, then
    copy, share, download and close, the round buttons of the file page's head, light on the dark backdrop */
 .view-bar {
@@ -1369,10 +1403,12 @@ html[data-bot-accent="off"] .approval[data-accent-bot] { border-left: 2px solid 
 
 /* Input */
 /* Replying to a message: quote above the input field and at the top of the sent bubble */
-.pause-hint { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 12px 0; background: var(--bar-bg); border-top: 1px solid var(--line); font-size: 13px; }
+/* A long chat after a pause: looks like the line "New session: … tokens loaded" in the chat (.event with its link) */
+.pause-hint { display: flex; flex-direction: column; align-items: center; align-self: center; flex-shrink: 0; width: fit-content; max-width: 90%; box-sizing: border-box; margin: 6px auto; padding: 3px 12px; border-radius: 10px; background: var(--bar-bg); color: var(--muted); font-size: 12px; text-align: center; }
 .pause-hint[hidden] { display: none; }
-.pause-hint-text { flex: 1 1 220px; color: var(--muted); }
-.pause-hint-buttons { display: flex; gap: 6px; }
+.pause-hint-buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 6px 0 2px; }
+.pause-hint .handover-link { font: inherit; color: var(--accent); background: none; border: 1px solid currentColor; border-radius: 10px; padding: 3px 12px; cursor: pointer; }
+.pause-hint .handover-link:hover { color: var(--text); }
 /* The browser extension only (extension.js): buttons of its own next to the message box, and the bar above it */
 html:not([data-platform="extension"]) .ext-only { display: none; }
 .ext-bar { display: flex; flex-direction: column; gap: 6px; padding: 8px 12px 0; background: var(--bar-bg); border-top: 1px solid var(--line); font-size: 13px; }
@@ -1387,15 +1423,22 @@ html:not([data-platform="extension"]) .ext-only { display: none; }
 .reply-bar .round { width: 32px; height: 32px; }
 .reply-bar .round svg { width: 16px; height: 16px; }
 .quote { display: flex; flex-direction: column; gap: 1px; min-width: 0; max-width: 100%; box-sizing: border-box; border-left: 3px solid var(--accent); background: rgba(0, 0, 0, .06); border-radius: 6px; padding: 4px 8px; font-size: 13px; }
-.quote strong { color: var(--accent); font-size: 12.5px; }
+.quote > strong { color: var(--accent); font-size: 12.5px; }
 .quote span { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; max-width: 100%; }
 .bubble .quote { margin-bottom: 4px; cursor: pointer; }
 /* A forward shows a few lines of what it carries (a tap opens its chat, or all of it); the bar above the input two */
-.quote.forwarded span, .reply-bar.forwarded .quote span { white-space: pre-wrap; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; }
-.reply-bar.forwarded .quote span { -webkit-line-clamp: 2; line-clamp: 2; }
+/* a forward shows its message rendered (Markdown), folded to a few lines until opened */
+.quote.forwarded span, .reply-bar.forwarded .quote span { display: block; white-space: normal; max-height: 5.6em; overflow: hidden; line-height: 1.4; }
+.reply-bar.forwarded .quote span { max-height: 2.8em; }
+.quote span.quote-md > :first-child { margin-top: 0; }
+.quote span.quote-md > :last-child { margin-bottom: 0; }
+.quote span.quote-md :is(p, ul, ol, pre, blockquote, h1, h2, h3, h4, table) { margin: .3em 0; }
+.quote span.quote-md :is(h1, h2, h3, h4) { font-size: 1em; }
+.quote span.quote-md :is(ul, ol) { padding-left: 1.3em; }
+.quote span.quote-md pre { white-space: pre-wrap; }
 .reply-bar.forwarded .quote { cursor: pointer; }
-.reply-bar.forwarded.open .quote span { display: block; max-height: 40dvh; overflow-y: auto; -webkit-line-clamp: unset; line-clamp: unset; }
-.quote.forwarded.open span { display: block; -webkit-line-clamp: unset; line-clamp: unset; }
+.reply-bar.forwarded.open .quote span { max-height: 40dvh; overflow-y: auto; }
+.quote.forwarded.open span { max-height: none; }
 .quote.forwarded small { color: var(--muted); font-size: 11.5px; }
 .quote.forwarded.open span { color: var(--text); user-select: text; }
 .quote .quote-origin { align-self: flex-start; border: 0; background: none; padding: 2px 0 0; font: inherit; font-size: 11.5px; color: var(--accent); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
@@ -1777,9 +1820,18 @@ button.task-row:hover { background: var(--hover, var(--bar-bg)); }
 .dialog.board-detail input.board-detail-title-field:not([readonly]):hover, .dialog.board-detail input.board-detail-title-field:focus, .dialog.board-detail textarea.board-detail-text:not([readonly]):hover { border-color: var(--line); }
 .dialog.board-detail input.board-detail-title-field:focus { background: var(--bar-bg); }
 .board-detail-title-field:focus, .board-detail-text:focus { outline: 2px solid var(--accent); outline-offset: 0; }
+/* the description rendered from Markdown in the same light box; a click turns it into the field above */
+.dialog.board-detail .board-detail-text-view { font-size: 14px; line-height: 1.5; padding: 8px 10px; border: 1px solid transparent; border-radius: 10px; background: var(--bar-bg); color: var(--text); min-height: 3em; overflow-wrap: anywhere; }
+.dialog.board-detail .board-detail-text-view[role="button"] { cursor: text; }
+.dialog.board-detail .board-detail-text-view[role="button"]:hover { border-color: var(--line); }
+.dialog.board-detail .board-detail-text-view:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+.dialog.board-detail .board-detail-text-view.empty { color: var(--muted); }
+.dialog.board-detail .board-detail-text-view pre { overflow-x: auto; }
+.dialog.board-detail .board-detail-text-view[hidden], .dialog.board-detail textarea.board-detail-text[hidden] { display: none; }
 .board-detail .board-actions { flex-wrap: wrap; align-items: center; }
-/* "Evaluate" with its note: a box of its own below the buttons, the button at its right end */
+/* the note of "Evaluate": a box of its own below the buttons, unfolded by the button's first click */
 .board-detail .board-detail-evaluate { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; padding: 10px; border-radius: 10px; background: var(--bar-bg); }
+.board-detail .board-detail-evaluate[hidden] { display: none; }
 .board-detail .board-detail-evaluate .board-evaluate-note { background: var(--surface); }
 /* "Delete" alone at the bottom, apart from the rest */
 .board-detail-foot { display: flex; padding-top: 10px; border-top: 1px solid var(--line); }
@@ -2209,6 +2261,7 @@ dl.facts.info-card { display: grid; }
 /* a chat flagged by hand, as in a mail program */
 .flag-badge { display: inline-flex; color: var(--danger); }
 .flag-badge svg { width: 14px; height: 14px; fill: currentColor; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.flag-badge .flag-count { font-size: 11.5px; font-weight: 700; margin-left: 2px; }
 .d-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .d-text span { font-size: 12.5px; color: var(--muted); }
 .tag { font-size: 11px; font-weight: 600; color: var(--accent); margin-left: 8px; }
@@ -2495,6 +2548,18 @@ dl.facts.info-card { display: grid; }
 .terminal-login .hint { display: block; color: var(--muted); }
 .terminal-login-code { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
 .terminal-login-code code { font: 14px var(--mono); background: var(--bar-bg); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; }
+/* The terminal of the Claude sign-in in the app (claude-terminal.js) */
+.server-login { display: flex; flex-direction: column; gap: 10px; }
+.server-login-other summary { cursor: pointer; color: var(--muted); font-size: 13.5px; }
+.claude-terminal { display: flex; flex-direction: column; gap: 8px; }
+.claude-terminal-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.claude-terminal-output { margin: 0; max-height: 14em; overflow: auto; font: 12.5px/1.45 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bar-bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
+.claude-terminal-output[hidden], .claude-terminal-input[hidden], .claude-terminal-stop[hidden] { display: none; }
+.claude-terminal-output a { color: var(--accent); }
+.claude-terminal-input { display: flex; align-items: center; gap: 8px; }
+.claude-terminal-input input { flex: 1; min-width: 0; font: 14px var(--mono); }
+.claude-terminal-prompt { font: 14px var(--mono); color: var(--muted); }
+.claude-terminal-note.error { color: var(--danger); }
 .welcome-extra p a { color: var(--accent); }
 .welcome-key { margin: 0; }
 .welcome-try { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
@@ -2554,6 +2619,8 @@ dl.facts.info-card { display: grid; }
 .routines li.card.off { opacity: 1; }
 .routines li.card.off .r-text { opacity: .6; }
 .routines li.card.pending { border-color: var(--accent); }
+/* a skill's trash and its switch side by side (editors.js skillSwitch) */
+.routines li.card .card-tools { display: flex; align-items: center; gap: 6px; flex: none; }
 .r-head { display: flex; align-items: center; gap: 10px; }
 .routines button.r-text { background: none; border: 0; padding: 0; margin: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
 .r-body { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
@@ -2850,6 +2917,13 @@ details summary { cursor: pointer; }
 .doc-head { display: flex; align-items: center; gap: 10px; }
 .doc-head h2 { flex: 1; min-width: 0; margin: 0; font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .doc-view .bubble.doc-body { max-width: none; width: 100%; box-shadow: none; background: none; padding: 4px 2px; overflow-y: auto; flex: 1; min-height: 0; }
+.doc-view .bubble.doc-body[hidden] { display: none; }
+/* a PDF in the browser's viewer: the dialog as tall as it may be, the viewer brings its own scrolling */
+.dialog.doc-view:has(.doc-frame:not([hidden])) { height: 92dvh; }
+/* an HTML page: room for a whole page */
+.wide > .dialog.doc-view { max-width: min(1280px, 96vw); }
+.doc-frame { flex: 1; min-height: 0; width: 100%; border: 0; border-radius: 8px; background: #fff; }
+.doc-frame[hidden] { display: none; }
 .shortcuts-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .shortcuts-list { display: grid; grid-template-columns: max-content 1fr; gap: 8px 18px; margin: 0; align-items: baseline; }
 .shortcuts-list dt { white-space: nowrap; color: var(--muted); font-size: 13px; }
@@ -2936,8 +3010,9 @@ button.team-group-name:hover { color: var(--text); }
 .team-node.empty .team-avatar { background: none; }
 .team-node.empty strong { color: var(--muted); }
 /* The state: working pulses only while the bot works, an approval waiting, an error */
-.team-node.thinking .team-ring { border-color: var(--accent); animation: team-pulse 1.2s infinite; }
-@keyframes team-pulse { 50% { border-color: color-mix(in srgb, var(--accent) 25%, transparent); } }
+/* The pulse of a working bot is a ring of its own whose opacity the compositor changes: animating the border's color
+   painted every working node on every frame (2,3 s CPU per 10 s with nine working bots, 2026-12-21) */
+.team-node.thinking .team-ring::after { content: ''; position: absolute; inset: -2px; border-radius: 50%; border: 2px solid var(--accent); animation: pulse 1.2s infinite; pointer-events: none; }
 .team-node.waiting .team-ring { border-width: 3px; padding: 2px; border-color: var(--warning); box-shadow: 0 0 0 3px color-mix(in srgb, var(--warning) 30%, transparent); }
 .team-ring > .badge { position: absolute; top: -4px; right: -6px; box-shadow: 0 0 0 2px var(--bg); }
 .team-node.error .team-ring { border-color: var(--danger); }
@@ -3230,6 +3305,13 @@ button.team-group-name:hover { color: var(--text); }
 /* A file as a tab of its chat (files.js mountFile): under the head and the tabs instead of the messages and the composer */
 .pane.file-open > :not(.bar):not(.conv-tabs):not(.file-page) { display: none !important; }
 .pane > .file-page { flex: 1; min-height: 0; }
+/* The empty side of a split (chat.js openEmptySide, 2026-12-21): only its tab row and a place to drop a tab; a file shown
+   there keeps the file page */
+.split-empty { display: none; }
+.pane.empty-side:not(.file-open) > :not(.conv-tabs):not(.split-empty) { display: none !important; }
+.pane.empty-side.file-open > .bar { display: none !important; }
+.pane.empty-side:not(.file-open) > .split-empty { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 8px; margin: 12px; border: 1px dashed var(--line); border-radius: var(--radius); color: var(--muted); }
+.pane.empty-side > .split-empty.drop-into { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
 /* in the chat the file lies in a box like a bot's answer on the chat's grey ground (wish of the user, 2026-12-15) */
 .pane > .file-page .file-body {
     margin: 10px 12px calc(12px + env(safe-area-inset-bottom)); border-radius: var(--radius); box-shadow: var(--shadow);
@@ -3257,6 +3339,10 @@ button.team-group-name:hover { color: var(--text); }
 .json-punct { color: var(--muted); }
 .bubble.doc-body.file-rendered { max-width: none; width: 100%; box-shadow: none; background: none; padding: 10px 16px calc(16px + env(safe-area-inset-bottom)); overflow-y: auto; flex: 1; min-height: 0; border-radius: 0; }
 #file-image { max-width: 100%; max-height: 100%; object-fit: contain; margin: auto; }
+.file-frame { flex: 1; min-height: 0; width: 100%; border: 0; background: #fff; }
+#file-video { max-width: 100%; max-height: 100%; margin: auto; background: #000; }
+#file-audio { width: min(480px, calc(100% - 32px)); margin: auto; }
+.file-frame[hidden], .file-media[hidden] { display: none; }
 .file-notice { padding: 24px 16px; color: var(--muted); text-align: center; }
 .file-notice.error { color: var(--danger); }
 .file-body .autosave-line { margin: 0; padding: 4px 12px; text-align: right; font-size: 12px; }
@@ -3307,11 +3393,17 @@ button.team-group-name:hover { color: var(--text); }
 /* The block "Approvals" on top of the tab "Tasks" (todos.js renderApprovalBlock) */
 .approval-block { margin-bottom: 12px; }
 .approval-item .task-line { gap: 6px; flex-wrap: wrap; }
-.approval-item .task-row { flex: 1 1 200px; min-width: 0; }
+.approval-item .task-row { flex: 1 1 200px; min-width: 0; flex-direction: column; align-items: stretch; gap: 2px; }
+/* the tag (mission · bot) above the title: side by side a long tag squeezed the title to one letter per line on a phone */
+.approval-item .task-tag { overflow-wrap: anywhere; }
+.approval-item .task-line > .btn { flex: none; }
+/* phone: title over the full width, the buttons together on the line below */
+@media (max-width: 600px) { .approval-item .task-row { flex-basis: 100%; } .approval-item .task-row + .btn { margin-left: auto; } }
 .approval-item.sent { opacity: .5; pointer-events: none; }
 .approval-detail { margin: 2px 0 6px 8px; font-size: 12px; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 6em; overflow: hidden; }
 
-/* Setup › AI services › Claude sign-ins (claude-signins.js) */
+/* Setup › AI services › Claude/Codex › Change: the own sign-ins (claude-signins.js, codex-signins.js) */
+.settings-engine .signin-machine:not([hidden]) { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
 .signin-row { display: flex; align-items: center; gap: 8px; }
 .signin-row .d-text { display: flex; flex-direction: column; flex: 1; min-width: 0; }
 .signin-row.active strong::after { content: ' ●'; color: var(--accent, #2a7); font-size: 0.7em; vertical-align: middle; }

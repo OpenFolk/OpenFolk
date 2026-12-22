@@ -14,7 +14,7 @@ import { knowledgeIndex } from './knowledge.ts';
 import { rulesPrompt } from './rules.ts';
 import { persona } from './session.ts';
 import { vaultNames } from './vault.ts';
-import { engineOf, type BaseLoad, type BasePart, type BasePreview, type Bot, type Engine } from '../../shared/protocol.ts';
+import { engineOf, type BaseLoad, type BaseMemoryFile, type BasePart, type BasePreview, type Bot, type Engine } from '../../shared/protocol.ts';
 
 const FILE = 'base-load.json';
 /** Lines of MEMORY.md Claude Code puts into the prompt; the rest it reads only on demand. */
@@ -27,6 +27,34 @@ export function recordBaseLoad(botId: string, tokens: number, model: string, now
     if (!(tokens > 0)) return;
     const all = readJson<Record<string, Measured>>(FILE, {});
     all[botId] = { tokens, at: now.toISOString(), model };
+    writeJson(FILE, all);
+}
+
+/** The skill list's lines of the bot's last fresh Claude session in tokens, added to its measurement. */
+export function recordBaseSkills(botId: string, skills: Record<string, number>): void {
+    const all = readJson<Record<string, Measured>>(FILE, {});
+    const m = all[botId];
+    if (!m) return;
+    if (Object.keys(skills).length) m.skills = skills;
+    else delete m.skills;
+    writeJson(FILE, all);
+}
+
+/** At most this many instruction files are kept per measurement (a folder deep in a tree has a few, never hundreds). */
+export const MEMORY_FILES_MAX = 30;
+
+/**
+ * The instruction files Claude Code loaded into the bot's last fresh session, with their tokens (getContextUsage
+ * memoryFiles), added to its measurement: what Claude Code really reads, unlike the characters of claudeInstructions,
+ * which follow imports Claude Code leaves out (an @ file outside the working folder, measured 2026-12-21).
+ */
+export function recordBaseMemory(botId: string, files: BaseMemoryFile[]): void {
+    const all = readJson<Record<string, Measured>>(FILE, {});
+    const m = all[botId];
+    if (!m) return;
+    const kept = files.filter((f) => f.path && f.tokens > 0).slice(0, MEMORY_FILES_MAX).map((f) => ({ path: f.path, type: f.type, tokens: Math.round(f.tokens) }));
+    if (kept.length) m.memoryFiles = kept;
+    else delete m.memoryFiles;
     writeJson(FILE, all);
 }
 
@@ -72,7 +100,8 @@ export function promptParts(bot: Bot, engine: Engine = engineOf(bot.model), brow
     const parts: Partial<Record<BasePart, number>> = { openfolk: Math.max(0, own), rules, tone, knowledge };
     let instructions = 0;
     try {
-        instructions = bot.folder && fs.existsSync(bot.folder) ? claudeInstructions(bot.folder).length : 0;
+        // on Claude without the index of its notes: that is the part 'memory' (counted twice before 2026-12-21)
+        instructions = bot.folder && fs.existsSync(bot.folder) ? claudeInstructions(bot.folder, claudeConfigDir(), engine !== 'claude').length : 0;
     } catch {
         instructions = 0;
     }
@@ -95,7 +124,8 @@ export function promptPreview(bot: Bot, engine: Engine = engineOf(bot.model), br
     const cut = (text: string) => (text.length > PREVIEW_MAX ? `${text.slice(0, PREVIEW_MAX)}\n…` : text);
     const out: BasePreview[] = [{ part: 'openfolk', text: cut(persona(bot, knowledgeIndex(bot), engine, vaultNames(bot.id, bot.folder), '', browser)) }];
     try {
-        const text = bot.folder && fs.existsSync(bot.folder) ? claudeInstructions(bot.folder) : '';
+        // on Claude MEMORY.md follows as a part of its own
+        const text = bot.folder && fs.existsSync(bot.folder) ? claudeInstructions(bot.folder, claudeConfigDir(), engine !== 'claude') : '';
         if (text.trim()) out.push({ part: 'instructions', text: cut(text) });
     } catch {
         // a folder it cannot read: no part

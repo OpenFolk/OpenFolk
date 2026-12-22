@@ -5,6 +5,150 @@ and the project uses [Semantic Versioning](https://semver.org/) once it leaves 0
 
 ## [Unreleased]
 
+### Security
+- The large view of a picture takes only a picture's own data or an object URL as its source (code scanning). The
+  desktop app's `semver` is 7.8.6 throughout, by an override for the packages that pin 7.7 (ReDoS in range parsing).
+
+### Added
+- Claude's sign-in on a server without opening a terminal: the first steps and the settings have a small terminal of
+  their own (new frame `claude_terminal`, `setup_status.claudeTerminalLogin`). It runs Anthropic's
+  `claude auth login` in the container, shows its output with the link tappable and types the code pasted into the
+  CLI; the code travels end-to-end encrypted like every frame and is neither logged nor kept. The steps for the
+  container's terminal (`openfolk-login`) stay, folded below.
+- An HTML page shows as a page in the app: an attachment (also one a bot sent with `send_file`, in place of Claude's
+  artifacts, which bot sessions do not have), a file link in an answer and a click in the file tree open it in the
+  view over the chat, wide on a computer, a page with "Back" on the phone. It runs in `webapp/html-frame.html`,
+  sandboxed without `allow-same-origin`, under a policy of its own that lets its inline scripts and styles run (a
+  `blob:` frame would inherit the app's); the relay, the desktop app and the extension's manifest serve that page so,
+  and the app may frame its own files; the page names the policy itself too, for the mobile apps, which serve the web
+  app without headers. A page of a bot's folder goes on into the bot's browser (admins; new frame
+  `browser_open_file`, answer `browser_file_opened`), served from the folder's static server so its own files load;
+  the tree's row menu also has "Open source". A restart of the bot's browser as a window keeps its open pages.
+- A PDF attachment opens in the app like a Markdown file, in the browser's PDF viewer (Android's WebView has none:
+  there the view offers sharing). Above every file shown large (picture, video, Markdown, PDF) "Open in files" opens it
+  on its bot's file page, when it lies in a bot's folder; that page now also shows PDFs, videos and recordings. The
+  web app's Content Security Policy allows frames of `blob:` for it, the desktop app turns on Chromium's PDF viewer.
+- A container joins without a terminal: `JOIN_LINK=<link from "Add machine">` in the `.env` of
+  `docker-compose.local.yml`, and its first start redeems the link into `join.env` in the data volume; later starts
+  keep it. A link that cannot be redeemed stops the container with the reason (`docs/running.md`).
+- `create_bot` without a folder: a bot made by a bot for coordination or conversation gets a folder of its own with
+  its name in the folder for bots, as the editor makes one when its folder field stays empty.
+- Single answers marked open or done (#117): the flag in an answer's time line marks it open, then done, then takes
+  the mark away; the message menu does the same. Open answers flag their chat, with their number next to the flag in
+  the list and in the chat's head, where a tap lists them and jumps there; "Remove flag" sets them done. The marks go
+  with the read state to every device and never to the bot. Per device they can be switched off, or every new answer
+  can start as open (Setup › App › Appearance).
+- README: "What it does for you", everyday examples, how technical one needs to be and what sets OpenFolk apart.
+- A routine's result back to the caller: under "Send the result to" a routine gets an address, and every finished run
+  is posted there as JSON (status, the bot's answer or the command's output), signed with the webhook's key. So n8n or
+  a script can use a bot as one step of a flow. The backend posts it itself, not through the relay; a webhook call can
+  name its own address of the same origin with `?callback=…` (n8n's resume URL). Also in `routines.md` ("Result to")
+  and for the bots' `set_routine` (`result_url`).
+- Routines without AI: "Run only the command, no bot" makes a routine's command the whole run, without a model and
+  without tokens. Only when it fails does the bot take over, with the job and what the command printed; without a job
+  the run fails and the chat says so. Also in `routines.md` ("Command only") and `set_routine` (`command_only`).
+- Skills switch off per bot instead of only being deleted: each skill and command card of a Claude bot's page has a
+  switch (admins), a plugin's skill too. Off takes it out of the list the bot's sessions get (the `skills` option of
+  the Agent SDK, `Bot.skillsOff`); the file stays and the other bots keep it. Bots can set it with `set_bot_settings`
+  (`skills_off`). With "Load all of Claude's skills" the switch shows greyed, since it does not hold there.
+- What each skill weighs: at a bot's new Claude session OpenFolk asks Claude for the tokens of each line of its skill
+  list (`getContextUsage`, no extra API call) and keeps them with the base load measurement. The skill's card names
+  them, and Setup › Usage shows the skill list as a part of the base load, with the five biggest skills.
+- "New bot here" in the menu of a section's heading in the chat list (#90): the new-bot page opens with that section
+  chosen and a line naming it; the new bot lands in it. The "+" of a section in the team map does the same.
+- Machine settings › Browser: "Run the bots’ browser without a window" (#120). The bots’ browser keeps running headless,
+  also on Windows and macOS, so the bots keep Playwright and Chrome DevTools, and no window pops up on the desktop;
+  the tab "Browser" shows the page in OpenFolk instead. Browsers nobody uses switch at once, one in use on its next
+  start.
+- The note on a long chat after a pause stands at the end of the chat like the line of a new session, scrolls with
+  the messages instead of sitting fixed above the input, has a shorter text and only "Compact" and "Clear"; typing on
+  makes it go. The context ring's menu says the same while its conditions hold (cache run out, large context), also
+  once the note was answered or switched off under Setup › Bots, with the figures as its tooltip.
+- Several ChatGPT sign-ins of one's own for Codex (Setup › AI services › ChatGPT sign-ins): besides the account's own
+  login, further plans of the same person, each signed in by Codex's device code into a folder of its own that shares
+  threads, skills and settings. With "At a limit, move to my next free sign-in" on, a Codex job at its limit runs
+  again on the next free sign-in in the same thread and the chat says so; the status tab names the sign-in the bars
+  show. The Claude sign-ins and this share one switch logic (`signin-rotation.ts`).
+- README: local models with Ollama through OpenCode (OpenCode's own provider config, which OpenFolk's approval rules
+  are merged into), with the container path and what a model needs for an agent (tool calls, context length).
+
+### Changed
+- A task's window: "Evaluate" stands in the row of the other buttons, its note no longer shows as a field of its own.
+  The first click unfolds the note, the second (or Enter) evaluates, with or without one.
+- Setup › AI services: the Claude and ChatGPT sign-ins are no longer blocks of their own below the coding agents but
+  part of Claude's and Codex's "Change" dialog; the agent's row counts them once there are several.
+- Split view with too few tabs: "Split right" on a bot's only chat keeps it on the left and opens the right side
+  empty, with the bot's tab row ("+") and room to drop a tab there; "Close the split" on that side ends it. A file's
+  tab has "Split right" / "Move to the other side" and "Close the split" in its menu too, the file then shows on the
+  other side (in an empty one if there was none). A chat opened on one side leaves a file shown on the other.
+- Person chats show Markdown on both sides (bold, lists, links, code), as bot answers do: texts there often come
+  from a bot and showed their stars.
+- The list filters "Unread" and "Flagged" are one at a time: a tap on the other switches to it, a tap on the one that
+  is on switches it off. "Unread" no longer shows a flagged chat that is read.
+- The menu of a chat's tab no longer offers "Delete permanently"; a closed chat is still deleted in the block "Chats"
+  of the bot's page.
+- The list filter "Unread" leaves out chats still at work: a chat comes in only once it is done and unread. An open
+  question or approval counts as unread, even while the bot is at work.
+- A section set to "Keep its bots in the section" (and "No section" with that setting) keeps its bots out of the
+  list filter "Unread" too, as it keeps them out of "Done, unread".
+- A picture or video shown large uses the window: as wide or as high as it fits below the row of buttons, also on
+  a big monitor, instead of at most 1200 px wide (#108). Copying and downloading it came with the row of buttons in
+  1.5.0.
+
+### Fixed
+- A routine's check (and a routine that only runs its command) gets the same environment as the bot's runs: the vault
+  values released to it and its folder's `.env`, without the backend's own secrets. Before, a check that queries an
+  API did not find its key. Its output and error pass the redactor before they reach the run's note, the chat or the
+  prompt.
+- Tasks board: a description written in the task's line after its title (`**Title** — text`, also with several anchors in front) shows when the card is opened; before, only indented lines below the title did, and such a card looked empty. Editing it asks the bot to replace that text too.
+- The app's window kept more than a core busy while many chats worked (nine at once: about 1.4 cores for the
+  renderer). The status frames of working bots draw the chat list once per 250 ms instead of on every frame, and only
+  the rows that changed are replaced; an unchanged tab row is left alone instead of being rebuilt and measured; date
+  formats are made once; the working line's star is a strip CSS moves instead of text written eight times a second,
+  and its words and time are written only when they change. `scripts/perf-busy-chats.mjs` measures it.
+- A Claude bot's base load counts its instruction files as Claude Code loaded them: the first request of a fresh
+  session keeps each file with its tokens (`getContextUsage` memoryFiles, `measured.memoryFiles` in
+  `base-load.json`), and Setup › Usage shows them counted, each file listed, instead of estimating characters that
+  took in imports Claude Code leaves out (an @ file outside the working folder). Without a measurement MEMORY.md is
+  no longer counted twice, in the instructions and as a part of its own.
+- Without a connection to the relay the empty chat list no longer loads for good: after 12 seconds without the relay's
+  list of machines it says "No connection to the server", names the relay, offers "Connect again" and says that it
+  keeps trying by itself. Google Play had rejected the Android app as frozen after a reviewer saw only "Loading
+  chats …".
+- No setup cards flashing up at the start: while the desktop app starts its backend it shows a loading bar instead of
+  the setup steps, and the web app keeps the sign-in card back until the bots and the engine check are in (the list
+  shows its loading bar meanwhile).
+- Far fewer git processes: while a bot worked and the app showed its open changes, the list and the overview of open
+  repos kept asking for each other, some 300 git starts a minute on a machine with many repos (each also checked by
+  the virus scanner). The list no longer starts an overview run, the overview runs at most every 10 seconds and only
+  while an app is looked at, the main branch and the people on it are kept for 10 minutes, the quarter-hourly pull
+  round skips a repo fetched in the last 5 minutes and fetches two repos at a time instead of six.
+- Person chats across machines no longer lose a message to a machine falling asleep: the relay reported it delivered
+  as soon as it handed it to the machine's connection, which a sleeping Mac had left dead before the relay noticed. The
+  receiving machine now acknowledges every message it takes in (`person_ack`, which the relay passes to every awake
+  machine of the sender with the new `all`), and a message stays in the outbox until that comes, going out again
+  whenever machines come or go. Machines of an older version never acknowledge; for them the relay's answer counts.
+- A bot's question card without text before it: bots kept writing the explanation into their thinking, which the
+  chat does not show, and after the refusal asked in plain text, claiming the card would not open. A short thinking
+  right before the question now goes into the chat above the card instead; without one the question is sent back
+  twice (the second time saying thinking is not shown), and only the third goes through.
+- A forwarded message shows rendered in its quote (bold, lists, code), above the input field and in the chat, also
+  at the person it went to, instead of with its Markdown marks.
+- Attachments in the input field that are not sent yet stay with their chat: another chat opens without them, and they
+  are back on returning, like the typed text (#94). A conversation that holds only an attachment is no longer deleted
+  as empty when it is left. A pasted picture opens whole in the large view instead of as a cropped square.
+- Attachments of one chat message are limited to 20 and to 30 MB together. What does not fit is left out right
+  away, with a message that says how many files and how many MB too much; the rest goes in another message. Before,
+  a message with many files (e.g. 61 recordings) was refused by the relay as a frame over 64 MB, sent again and again
+  and after three minutes marked "Not delivered", without ever arriving.
+- Password managers on macOS and Linux: the command lines `op`, `bws` and `keepassxc-cli` are also found in
+  `/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin` and `/snap/bin`, which an app started from the Dock lacks on
+  its PATH, so 1Password from Homebrew showed as not connected. When a command line is not found, Setup › Vault says
+  where it was looked for.
+- Opening the app, the chat list from this device's cache shows the circle with the initials for a picture that is
+  still on its way, until the real picture comes, instead of the drawn figure of a bot without a picture or an empty
+  spot while a picture loads.
+
 ## [1.5.0] - 2026-12-18
 
 ### Added

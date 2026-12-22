@@ -64,6 +64,35 @@ git clone https://github.com/OpenFolk/OpenFolk.git openfolk && cd openfolk && np
 The app opens in the browser, walks you through signing in to Claude Code and creating the first bot, and pairs your
 phone with a QR code. Everything else is in [Getting started](#getting-started).
 
+## What it does for you
+
+A few days with OpenFolk, as people use it:
+
+- **A job from the phone, done on the computer at home.** On the train you write to your developer bot: "The contact
+  form sends no mail, find out why and fix it." The bot works on your Mac or PC in the project's folder, asks before
+  it pushes, and you allow it with one tap. The answer, the changes and the approval are in the same chat.
+- **A question and its result in one place.** A bot that needs a decision asks in its chat and you get a push. You
+  answer when you have a minute; the bot goes on and reports back in the same chat, not in a terminal you have to
+  find again.
+- **A routine in the morning.** At 7:00 a bot wakes your computer, reads the night's mail or error reports and leaves
+  a short summary in its chat. Nothing to remember, nothing to start.
+- **A team instead of one assistant.** One bot per project or field (website, accounting, social media), each with its
+  own folder, picture and instructions. They hand each other jobs and you see who is working on what in the list.
+
+**How technical do you need to be?** Installing the desktop app and signing in with your AI subscription is enough
+for the first bot; the setup page walks you through it, and a bot explains itself in its first chat. Running it on a
+server, a relay of your own or several computers is optional and described further down.
+
+**What sets it apart from other bot apps:**
+
+- **Your subscription, your computers.** The bots run on your own machines with the AI subscription you already have
+  (Claude, Codex, Copilot …). No extra cloud computer, no second subscription, and your files stay where they are.
+- **Bots are kept apart.** Each bot works in its own folder, optionally restricted to it, with its own approval level.
+- **The engine is your choice,** per bot and even per chat: Claude Code, Codex, Cursor, Copilot, Antigravity,
+  OpenCode, Hermes or Langdock.
+- **You see what it costs.** Setup › Usage › "Largest chats" shows which chats use the most, and "New session with handover"
+  in a chat's menu starts afresh with a short note when a topic is done (one chat, one topic).
+
 ## Features
 
 - **Bots and templates.** "New bot, group or chat" at the end of the chat list opens a short page: role, name, folder and repository, nothing more. The templates
@@ -413,6 +442,19 @@ When Claude reaches a limit, the ways on come in this order:
 
 Without any of them the chat waits for the reset and goes on by itself.
 
+### Several ChatGPT sign-ins (Codex)
+
+Codex works the same way with ChatGPT plans. In Setup › AI services › ChatGPT sign-ins (Codex), "Further ChatGPT
+sign-in of your own" asks for a name and starts Codex's own device-code sign-in on the machine: open the link it shows
+on any device, sign in there with your other ChatGPT account and enter the code. Nothing is pasted into OpenFolk; the
+sign-in lives in a folder of its own on that machine, which shares the threads, skills, rules, default model and
+`AGENTS.md` of your own Codex folder. The list names the ChatGPT account and plan of every sign-in and refuses the same
+account twice. The same rule holds: every sign-in must be your own.
+
+With "At a limit, move to my next free sign-in" on (off by default), a Codex job that hits the limit runs again on
+your next free sign-in in the same thread, the chat says so, and the bots go back once the first limit is reset. On
+the OpenAI API key (Setup › machine › Codex) the sign-ins wait; there is no rule-based mix of plan and key for Codex.
+
 ## For agencies: one closed space per customer
 
 Whoever runs bots for several customers keeps them apart in one of three ways, from light to strict:
@@ -501,6 +543,21 @@ check incoming frames with Zod (`local/src/frames.ts`) and answer malformed ones
   the others on OpenCode with Langdock as its only provider; without the Model Gateway only Anthropic's and OpenAI's
   models). An engine appears in the model list once its login is present; restart the
   backend afterwards. The Codex, Copilot and OpenCode CLIs come as optional npm dependencies (about 750 MB); `npm install --omit=optional` leaves them out for Claude-only use. The desktop app leaves all three out of its installer; where one is missing, the app downloads it first (Codex 170 MB, Copilot 100 MB, OpenCode 80 MB; the pinned version from the npm registry, checked against the lockfile's hash): Codex and Copilot when you sign in to them, OpenCode when it is switched on.
+- Optional: local models with **Ollama**, through OpenCode: the model is then the bot itself, with OpenCode's tools
+  and OpenFolk's approvals, and nothing leaves the machine. Add Ollama as a provider to OpenCode's own config on the
+  machine that runs the backend, `~/.config/opencode/opencode.json` (in the backend container
+  `/home/node/.config/opencode/opencode.json`, kept in its home volume, with `http://host.docker.internal:11434/v1`
+  for an Ollama on the host; on Linux that name needs `extra_hosts: ["host.docker.internal:host-gateway"]` in the
+  service and an Ollama listening beyond localhost, `OLLAMA_HOST=0.0.0.0`), and restart the backend; the models appear as "Ollama (local)/… (OpenCode)":
+
+  ```json
+  { "provider": { "ollama": { "npm": "@ai-sdk/openai-compatible", "name": "Ollama (local)",
+      "options": { "baseURL": "http://127.0.0.1:11434/v1" }, "models": { "qwen3:14b": { "name": "Qwen3 14B" } } } } }
+  ```
+
+  Take a model that handles tool calls (Qwen3, gpt-oss, Llama 3.1 or newer); small models often fail at them. Ollama's
+  default context of a few thousand tokens is too small for an agent's prompt: raise it with `OLLAMA_CONTEXT_LENGTH`
+  (e.g. 32768) on the Ollama side. OpenFolk's own approval rules come on top of this config; it is not replaced.
 - Optional: a host for the relay with HTTPS (any Docker host, e.g. Coolify, Fly, a VPS behind a reverse proxy),
   for your phone from anywhere and for several machines. Without one the relay runs inside the backend. The relay
   alone fits on the smallest VPS; with a backend in a container next to it take at least 2 GB of memory and 10 GB

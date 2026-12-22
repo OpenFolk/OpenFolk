@@ -51,7 +51,7 @@ export default async function ({ start, check }) {
     await p.click('.bubble[data-eid="a1"] .attachment.video');
     await h.wait(200);
     const acts = await p.$$eval('#video-view > .view-bar button[data-act]:not([hidden])', (n) => n.map((x) => x.dataset.act));
-    check('… a row above it: its name, download and close, no copy', JSON.stringify(acts) === '["download","close"]' && (await p.textContent('#video-view .view-name')) === 'demo.mp4', acts);
+    check('… a row above it: its name, open in files, download and close, no copy', JSON.stringify(acts) === '["files","download","close"]' && (await p.textContent('#video-view .view-name')) === 'demo.mp4', acts);
     await p.click('#video-view .view-bar [data-act="close"]');
     check('… its x closes the player', await p.isHidden('#video-view'));
 

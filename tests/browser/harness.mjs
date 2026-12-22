@@ -177,6 +177,8 @@ export async function start(browser, o = {}) {
         await o.onSend?.(f, push, state, reply);
     });
     await ctx.addInitScript(([language, device]) => {
+        // the app's own page only: a sandboxed frame (html-frame.html) has no storage
+        if (window.top !== window) return;
         // Only on the first load of the context: a reload keeps what the page stored itself
         if (!sessionStorage.getItem('__harness')) {
             sessionStorage.setItem('__harness', '1');
@@ -211,6 +213,8 @@ export async function start(browser, o = {}) {
     return {
         page, ctx, cdp, push, sent, state, errors, sendBots,
         wait: (ms) => page.waitForTimeout(ms),
+        /** Until a frame of a working bot is in the chat list: it draws at most every LIST_COALESCE_MS (500, list.js). */
+        waitList: () => page.waitForTimeout(650),
         /** Tap a chat in the list (first row that contains the text). */
         async openChat(text) {
             await page.locator('#chat-list li', { hasText: text }).first().click();

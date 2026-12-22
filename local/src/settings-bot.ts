@@ -24,7 +24,7 @@ export const ACCOUNT_FIELDS: readonly string[] = [...ACCOUNT_DIRECT, ...ACCOUNT_
 
 /** Settings of the bot's machine saved at once. */
 const MACHINE_DIRECT = ['idleMinutes', 'handoverIde', 'handoverTerminal', 'handoverIdeApp', 'voiceModel', 'voiceDevice', 'voicePreload', 'voiceElsewhere',
-    'shutdownDelaySeconds', 'afterWakeSeconds', 'afterWakeWaitMinutes', 'botBrowser'] as const;
+    'shutdownDelaySeconds', 'afterWakeSeconds', 'afterWakeWaitMinutes', 'botBrowser', 'botBrowserHidden'] as const;
 /** Behind the card: sign-ins, engines, shutting the machine down, the claude.ai connectors, git pushes and folders. */
 const MACHINE_CARD = ['claudeAuth', 'claudeFallback', 'claudeKeyBudgetUsd', 'claudeKeyBudgetMonthUsd', 'engineAuth', 'disabledEngines', 'shutdown', 'afterWake',
     'gitPushUser', 'gitPushHost', 'claudeAiConnectors', 'botFolder', 'knowledgeFolder'] as const;

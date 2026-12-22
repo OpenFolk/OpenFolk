@@ -228,7 +228,7 @@ export default async function ({ start, check }) {
     await h.wait(200);
     const menu = await p.$$eval('#row-menu:not([hidden]) button', (bs) => bs.map((b) => b.dataset.action));
     check('desktop: a right click on a file\'s tab opens its menu, with the actions of the file\'s head',
-        JSON.stringify(menu.filter((a) => a !== 'share')) === '["close","close-others","close-all","copy-path","copy","reveal","download"]', menu);
+        JSON.stringify(menu.filter((a) => a !== 'share')) === '["split","close","close-others","close-all","copy-path","copy","reveal","download"]', menu);
     await p.click('#row-menu button[data-action="reveal"]');
     await h.wait(200);
     check('desktop: "Show in Explorer" of the tab asks the machine', sentOf('file_reveal').some((f) => f.botId === 'anna' && f.path === 'docs/plan.md'), sentOf('file_reveal'));
@@ -237,6 +237,22 @@ export default async function ({ start, check }) {
     await p.click('#row-menu button[data-action="close-others"]');
     await h.wait(300);
     check('desktop: "close the others" leaves this file\'s tab only', JSON.stringify(await fileTabs()) === '["docs/plan.md*"]', await fileTabs());
+    // a file's tab splits like a chat's (wish of the user, 2026-12-21): the file into the other side, made empty for it
+    await p.click(fileTab, { button: 'right' });
+    await h.wait(200);
+    await p.click('#row-menu button[data-action="split"]');
+    await h.wait(400);
+    const sides = () => p.$$eval('.pane:not([hidden])', (ps) => ps.map((x) => (x.classList.contains('empty-side') ? 'empty' : 'chat') + (x.classList.contains('file-open') ? '+file' : '')));
+    check('desktop: "Split right" of a file: the chat stays left, the file stands in the empty right side', JSON.stringify(await sides()) === '["chat","empty+file"]'
+        && await p.locator('.pane.empty-side #file-page').isVisible() && await p.locator('.pane.empty-side .split-empty').isHidden(), await sides());
+    await p.locator('.pane.empty-side .conv-tab[data-file="docs/plan.md"]').click({ button: 'right' });
+    await h.wait(200);
+    check('desktop: in the split the file\'s menu offers the other side and closing the split', (await p.$$eval('#row-menu:not([hidden]) button', (bs) => bs.map((b) => b.dataset.action))).join() .startsWith('split,unsplit'));
+    await p.click('#row-menu button[data-action="unsplit"]');
+    await h.wait(300);
+    check('desktop: "Close the split" of the file: one pane again, the file\'s tab stays', JSON.stringify(await sides()) === '["chat"]' && JSON.stringify(await fileTabs()) === '["docs/plan.md"]', [await sides(), await fileTabs()]);
+    await p.click(fileTab);
+    await h.wait(300);
     await p.click('#file-close');
     await h.wait(300);
     check('desktop: "Close" above the file closes its tab, the chat comes back', (await page()) === '' && JSON.stringify(await fileTabs()) === '[]', await fileTabs());

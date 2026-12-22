@@ -18,6 +18,7 @@ const { BotManager } = await import('./agent.ts');
 const { RelayClient } = await import('./relay-client.ts');
 const { Accounts } = await import('./accounts.ts');
 const { stopDeviceLogins } = await import('./engine-login.ts');
+const { stopTerminalLogin } = await import('./claude-terminal-login.ts');
 const { stopAllBrowsers } = await import('./bot-browser.ts');
 const { transcriber } = await import('./voice.ts');
 const { config, embeddedRelay, movedToSettings, pinMachineName } = await import('./config.ts');
@@ -192,7 +193,7 @@ const accounts = new Accounts((account) => new BotManager(
 relay.setRouter(accounts);
 // Person chats and setups with accounts on other machines (person-route.ts)
 const { PersonRoute } = await import('./person-route.ts');
-const personRoute = new PersonRoute((data, from, to, id) => relay.person(data, from, to, id));
+const personRoute = new PersonRoute((data, from, to, id, all) => relay.person(data, from, to, id, all));
 accounts.route = personRoute;
 relay.onPersonResult = (id, ok) => personRoute.result(id, ok);
 relay.onAgents = () => personRoute.retry();
@@ -233,6 +234,7 @@ function exit(): void {
     relay.stop();
     accounts.close();
     stopDeviceLogins();
+    stopTerminalLogin();
     // the bots' browsers close in the 500 ms below (Browser.close); one left by a crash is taken over at the next start
     void stopAllBrowsers();
     transcriber.stop();

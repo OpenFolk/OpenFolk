@@ -65,6 +65,41 @@ git clone https://github.com/OpenFolk/OpenFolk.git openfolk && cd openfolk && np
 Die App öffnet sich im Browser, führt durch die Anmeldung bei Claude Code und den ersten Bot und koppelt das Handy
 per QR-Code. Alles Weitere steht unter [Loslegen](#loslegen).
 
+## Was es dir abnimmt
+
+Ein paar Tage mit OpenFolk, so wie es genutzt wird:
+
+- **Ein Auftrag vom Handy, erledigt am Rechner zu Hause.** Im Zug schreibst du deinem Entwickler-Bot: „Das
+  Kontaktformular verschickt keine Mails, finde heraus warum und behebe es.“ Der Bot arbeitet auf deinem Mac oder PC im
+  Ordner des Projekts, fragt vor dem Push nach, und du gibst mit einem Tipp frei. Antwort, Änderungen und Freigabe
+  stehen im selben Chat.
+- **Rückfrage und Ergebnis an einer Stelle.** Braucht ein Bot eine Entscheidung, fragt er in seinem Chat, und du
+  bekommst einen Push. Du antwortest, wenn du Zeit hast; der Bot macht weiter und meldet sich im selben Chat zurück,
+  nicht in einem Terminal, das du erst wiederfinden musst.
+- **Eine Routine am Morgen.** Um 7 Uhr weckt ein Bot deinen Rechner, liest die Mails oder Fehlermeldungen der Nacht
+  und legt eine kurze Zusammenfassung in seinen Chat. Nichts zu merken, nichts zu starten.
+- **Ein Team statt eines Assistenten.** Ein Bot je Projekt oder Bereich (Website, Buchhaltung, Social Media), jeder mit
+  eigenem Ordner, Bild und Anweisungen. Sie geben sich gegenseitig Aufträge, und in der Liste siehst du, wer gerade
+  woran arbeitet.
+
+**Wie technisch muss ich sein?** Für den ersten Bot reicht es, die Desktop-App zu installieren und sich mit dem
+KI-Abo anzumelden; die Startseite führt durch, und ein neuer Bot erklärt sich in seinem ersten Chat selbst. Ein
+Server, ein eigenes Relay oder mehrere Rechner sind optional und weiter unten beschrieben.
+
+**Was es von anderen Bot-Apps unterscheidet:**
+
+- **Dein Abo, deine Rechner.** Die Bots laufen auf deinen eigenen Geräten mit dem KI-Abo, das du schon hast (Claude,
+  Codex, Copilot …). Kein zusätzlicher Cloud-Rechner, kein zweites Abo, und deine Dateien bleiben, wo sie sind.
+- **Bots bleiben getrennt.** Jeder Bot arbeitet in seinem eigenen Ordner, auf Wunsch nur dort, mit seiner eigenen
+  Freigabestufe.
+- **Die Engine wählst du,** je Bot und sogar je Chat: Claude Code, Codex, Cursor, Copilot, Antigravity, OpenCode,
+  Hermes oder Langdock.
+- **Du siehst, was es kostet.** Setup › Nutzung › „Größte Chats“ zeigt, welche Chats am meisten verbrauchen, und „Neue
+  Sitzung mit Übergabe“ im Menü eines Chats beginnt nach einem erledigten Thema frisch mit einer kurzen Übergabe (ein
+  Chat, ein Thema).
+
+Wo die Bots arbeiten und wer mitliest, im Vergleich zu anderen Bot-Apps: [Schaubild](comparison/comparison.de.png).
+
 ## Funktionen
 
 - **Bots und Vorlagen.** „Neuer Bot, Gruppe oder Chat“ am Ende der Chatliste öffnet eine kurze Seite: Rolle, Name, Ordner und Repository, mehr nicht. Die Vorlagen
@@ -425,6 +460,20 @@ Erreicht Claude ein Limit, geht es in dieser Reihenfolge weiter:
 
 Ohne all das wartet der Chat auf den Reset und macht dann von selbst weiter.
 
+### Mehrere ChatGPT-Anmeldungen (Codex)
+
+Codex geht genauso mit ChatGPT-Plänen. Unter Setup › KI › ChatGPT-Anmeldungen (Codex) fragt „Weitere eigene
+ChatGPT-Anmeldung“ nach einem Namen und startet auf dem Rechner die Geräte-Anmeldung von Codex: den angezeigten Link
+auf einem beliebigen Gerät öffnen, dort mit dem anderen ChatGPT-Konto anmelden und den Code eingeben. In OpenFolk wird
+nichts eingefügt; die Anmeldung liegt in einem eigenen Ordner auf diesem Rechner, der Threads, Skills, Regeln,
+Standardmodell und `AGENTS.md` deines eigenen Codex-Ordners mitnutzt. Die Liste nennt ChatGPT-Konto und Plan jeder
+Anmeldung und lehnt dasselbe Konto ein zweites Mal ab. Auch hier gilt: Jede Anmeldung muss dir selbst gehören.
+
+Mit „Am Limit auf meine nächste freie Anmeldung wechseln“ (standardmäßig aus) läuft ein Codex-Auftrag am Limit auf
+deiner nächsten freien Anmeldung im selben Thread noch einmal, der Chat sagt es, und nach dem Reset gehen die Bots
+zurück. Läuft Codex über den OpenAI-Schlüssel (Setup › Rechner › Codex), warten die Anmeldungen; eine Mischung aus Abo
+und Schlüssel nach Regeln gibt es für Codex nicht.
+
 ## Für Agenturen: ein abgeschlossener Bereich je Kunde
 
 Wer Bots für mehrere Kunden betreibt, hält sie auf einem von drei Wegen auseinander, von leicht bis streng:
@@ -456,6 +505,16 @@ Anmeldungen bei den KI-Anbietern verlassen die Rechner nie. Einzelheiten stehen 
   OpenCode nie. Hermes Agent ist ein Python-Programm (`uv tool install "hermes-agent[acp,mcp]"`, danach `hermes setup`
   für Anbieter, Modell und Schlüssel); OpenFolk gibt ihm keine Schlüssel, stellt seine Freigaben fest auf „manuell“ und
   lässt sein Gedächtnis und die Skills, die er selbst anlegt, in `~/.hermes`.
+- Optional: lokale Modelle mit **Ollama**, über OpenCode: Das Modell ist dann selbst der Bot, mit OpenCodes Werkzeugen
+  und OpenFolks Freigaben, und nichts verlässt den Rechner. Ollama als Anbieter in OpenCodes eigene Konfiguration auf
+  dem Rechner des Backends eintragen, `~/.config/opencode/opencode.json` (im Backend-Container
+  `/home/node/.config/opencode/opencode.json`, bleibt im Home-Volume; für ein Ollama auf dem Host
+  `http://host.docker.internal:11434/v1`, unter Linux dafür `extra_hosts: ["host.docker.internal:host-gateway"]` im
+  Dienst und ein Ollama, das nicht nur auf localhost lauscht, `OLLAMA_HOST=0.0.0.0`), und das Backend neu starten; die Modelle erscheinen als „Ollama (local)/… (OpenCode)“. Beispiel im englischen
+  README. Ein Modell nehmen, das Werkzeugaufrufe beherrscht (Qwen3, gpt-oss, Llama 3.1 oder neuer); kleine Modelle
+  scheitern oft daran. Ollamas Standard-Kontext von einigen tausend Tokens reicht für den Prompt eines Agenten nicht:
+  auf der Ollama-Seite mit `OLLAMA_CONTEXT_LENGTH` anheben (z. B. 32768). OpenFolks Freigaberegeln kommen zu dieser
+  Konfiguration dazu, sie wird nicht ersetzt.
 - Optional: Langdock mit einem persönlichen API-Schlüssel oder Model-Gateway-Schlüssel aus Langdock in den
   Einstellungen des Rechners (der Rechner fragt Langdock vor dem Speichern nach den Modellen des Arbeitsbereichs;
   EU-Region). Claude-Modelle laufen auf Claude Code mit Langdocks Adresse und dem Schlüssel, die anderen auf OpenCode
@@ -604,10 +663,11 @@ solange der Hauptzugang kein Gerät hat. Das Relay sieht den Code nie. Wer den C
 jemanden, der nur ein Handy hat), setzt ihn selbst als `FIRST_DEVICE_CODE` (mindestens 16 Buchstaben und Ziffern);
 dann bleibt er aus dem Log. Jeder Code gilt nur für das erste Gerät. Claude meldet sich mit einem
 Anthropic-API-Schlüssel direkt in der Anmeldung der Startansicht an, oder mit Abo auch vom Handy oder iPad aus: Die
-ersten Schritte zeigen drei Schritte für ein Terminal des Containers (in Coolify das Terminal der Anwendung, sonst
-`docker compose -f docker-compose.server.yml exec local sh`): `openfolk-login` eingeben, den ausgegebenen Link öffnen,
-bei Anthropic anmelden und den Code zurück ins Terminal kopieren. Das ist der Ablauf von Anthropic im eigenen Terminal;
-OpenFolk sieht weder Code noch Token und merkt die Anmeldung von selbst. Ein Browser auf dem Server taugt dafür nicht,
+ersten Schritte haben ein kleines Terminal. „Anmeldung starten“ ruft im Container `claude auth login` von Anthropic
+auf; den ausgegebenen Link antippen, bei Anthropic anmelden und den Code in die Zeile darunter einfügen. Der Code geht
+Ende-zu-Ende-verschlüsselt an das Backend und nur in die Eingabe der CLI; OpenFolk speichert weder Code noch Token und
+merkt die Anmeldung von selbst. Dasselbe geht im Terminal des Containers (in Coolify das Terminal der Anwendung, sonst
+`docker compose -f docker-compose.server.yml exec local sh`) mit `openfolk-login`. Ein Browser auf dem Server taugt dafür nicht,
 die Prüfung von claude.ai weist ihn ab. `… exec -u node local npm run pair` liefert
 weiterhin einen Pairing-Link. In Coolify stattdessen `docker-compose.coolify.yml` nehmen (fertige Images, kein
 Host-Port, den Setup-Code erzeugt Coolify): dem Dienst `relay` die Domain mit Port 8787 geben und `APP_URL` auf

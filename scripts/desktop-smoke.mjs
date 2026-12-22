@@ -80,12 +80,21 @@ async function launch(config) {
 
 /** Quits like the user: the app asks its backend to end and waits for it. */
 async function quit(run) {
-    await run.app.evaluate(({ app: a }) => a.quit()).catch(() => undefined);
+    const started = Date.now();
+    // A backend slow to stop makes the app ask "wait or quit now" after 12 s; nobody answers a native dialog here, so
+    // the question is answered with "wait", as a patient user would, and noted: the app must still quit by itself
+    await run.app.evaluate(({ app: a, dialog }) => {
+        globalThis.smokeAsked = 0;
+        dialog.showMessageBox = async () => { globalThis.smokeAsked = Date.now(); return { response: 0, checkboxChecked: false }; };
+        a.quit();
+    }).catch(() => undefined);
     await new Promise((r) => setTimeout(r, 15_000));
-    // A native dialog nobody answers keeps the app open; end it so the run reports instead of hanging
+    const asked = await run.app.evaluate(() => globalThis.smokeAsked).catch(() => 0);
     const closed = await Promise.race([run.app.close().then(() => true, () => true), new Promise((r) => setTimeout(() => r(false), 30_000))]);
     if (!closed) {
-        check('the app quits by itself', false);        run.app.process().kill('SIGKILL');
+        check(`the app quits by itself (${asked ? `asked to wait after ${Math.round((asked - started) / 1000)} s, ` : ''}still open after ${Math.round((Date.now() - started) / 1000)} s; the backend's log follows)`, false);
+        showLog(run);
+        run.app.process().kill('SIGKILL');
     }
 }
 

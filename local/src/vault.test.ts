@@ -10,6 +10,8 @@ process.env.ROUTINES_FILE ??= 'off';
 process.env.E2E_KEY = Buffer.alloc(32, 3).toString('base64');
 const folder = path.resolve(import.meta.dirname, '..', '..');
 process.env.ALLOWED_ROOTS = folder;
+// A bot session or a git hook hands its own GIT_CONFIG_* down; the git sign-in from the vault numbers its keys from 0
+for (const name of Object.keys(process.env)) if (/^GIT_CONFIG_(COUNT|KEY_\d+|VALUE_\d+)$/.test(name)) delete process.env[name];
 const { deleteVaultEntry, nameProblem, redact, resetVaultCache, saveVaultEntry, vaultEntries, vaultEnv, vaultErrorText, vaultForSync, vaultGitFor, vaultNames, vaultViews, VaultError } = await import('./vault.ts');
 const { inAccount, tombstones, accountPath, dataPath } = await import('./store.ts');
 const { persona } = await import('./session.ts');

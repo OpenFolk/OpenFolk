@@ -10,7 +10,9 @@ process.env.ROUTINES_FILE ??= 'off';
 process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-folder-claude-'));
 process.env.MACHINE_NAME = 'workstation';
 const folder = path.resolve(import.meta.dirname, '..', '..');
-process.env.ALLOWED_ROOTS = folder;
+// The first allowed folder is the folder for bots: one made without a folder of its own lands there, not in the checkout
+const botHome = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-folder-bots-'));
+process.env.ALLOWED_ROOTS = `${botHome};${folder}`;
 const bots = await import('./bots.ts');
 const { readHistory } = await import('./history.ts');
 const { BotManager } = await import('./agent.ts');
@@ -89,6 +91,10 @@ check('without a level: the one of the settings for new bots', bots.loadBots().f
 saveSettings({ botApproval: 'never' });
 await run('create_bot', { name: 'Kai', folder });
 check('settings on "never": a bot made by a bot gets "never" too', bots.loadBots().find((b) => b.name === 'Kai')?.approval === 'never');
+// Without a folder (a coordination bot): one of its own with its name in the folder for bots, as from the editor
+const own = await run('create_bot', { name: 'Lena' });
+const lena = bots.loadBots().find((b) => b.name === 'Lena');
+check('without a folder: a new folder of its own in the folder for bots', !own.error && !!lena && path.resolve(lena.folder) === path.join(fs.realpathSync(botHome), 'Lena') && fs.statSync(lena.folder).isDirectory(), { own, folder: lena?.folder });
 check('the approval level "never" cannot be chosen', !JSON.stringify(engineToolsFor(s as never, m.toolHost as never).find((x) => x.name === 'create_bot')?.schema).includes('"never"'));
 
 console.log(failures ? `\n${failures} FAILED` : '\nall ok');

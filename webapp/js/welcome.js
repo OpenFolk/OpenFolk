@@ -6,6 +6,7 @@ import { keyField, renderSettings } from './settings.js';
 import { isNative } from './platform.js';
 import { renderChatList } from './list.js';
 import { openSignInBrowser } from './browser-view.js';
+import { claudeTerminal } from './claude-terminal.js';
 
 /** Engines the web app can sign in with a device code (DEVICE_LOGIN_ENGINES in shared/protocol.ts). */
 const DEVICE_LOGIN = ['codex', 'copilot'];
@@ -63,7 +64,7 @@ export function chatSignInButton(machine) {
     button.type = 'button';
     button.addEventListener('click', () => {
         if (s.claudeLogin) {
-            button.replaceWith(terminalLoginSteps(s.claudeLogin));
+            button.replaceWith(serverLogin(machine, s.claudeLogin));
             return;
         }
         startClaudeSignIn(machine, true);
@@ -255,17 +256,32 @@ function machineStep(machine) {
  */
 function serverStep(machine, command, engines) {
     const extra = node('div', 'welcome-extra');
-    extra.append(terminalLoginSteps(command));
+    extra.append(serverLogin(machine, command));
     appendKeyAndLogins(extra, machine, true);
     return {
         done: false,
-        text: t('welcome.aiServer', { machine: upper(machine) }),
+        text: t(state.setupPerMachine[machine]?.claudeTerminalLogin ? 'welcome.aiServerApp' : 'welcome.aiServer', { machine: upper(machine) }),
         buttons: DEVICE_LOGIN.filter((e) => engines[e] === 'sign_in').map((e) => ({
             label: t('welcome.aiDevice', { engine: ENGINE_NAMES[e] }),
             run: () => send({ type: 'engine_login', engine: e }, machine),
         })),
         extra,
     };
+}
+
+/**
+ * The sign-in on a server: the terminal in the app where the backend offers it, the steps in the container's own
+ * terminal folded below as the other way; from an older backend only those steps.
+ * @param {string} machine @param {string} command
+ * @returns {HTMLElement}
+ */
+export function serverLogin(machine, command) {
+    if (!state.setupPerMachine[machine]?.claudeTerminalLogin) return terminalLoginSteps(command);
+    const box = node('div', 'server-login');
+    const other = node('details', 'server-login-other');
+    other.append(node('summary', '', t('claudeTerminal.otherWay')), terminalLoginSteps(command));
+    box.append(claudeTerminal(machine), other);
+    return box;
 }
 
 /**
@@ -360,6 +376,9 @@ function appendKeyAndLogins(extra, machine, claude) {
  * @returns {HTMLElement | null}
  */
 export function setupCard(lost = false) {
+    // Still starting up (the bots not in yet, an engine check not answered): the list shows its loading bar
+    // (setupLoading), no card that would vanish a moment later (wish of the user, 2026-12-21)
+    if (setupLoading()) return null;
     const step = state.online.length ? signInStep() : null;
     // A machine that lost its sign-in is a matter of the status page (and the "!" on its tab), not of the chat list;
     // the list and the start view keep the first steps of a new installation
@@ -377,6 +396,30 @@ export function setupCard(lost = false) {
     if (step.extra) body.append(step.extra);
     return body;
 }
+
+/**
+ * Whether the first steps cannot be told yet: a machine is connected but its bots have not come, or its backend has
+ * not checked its engines yet (setup_status with no engines, the step "checking"). A machine that never sends
+ * setup_status (an old backend) does not count, as in signInStep.
+ */
+export function setupLoading() {
+    if (!state.online.length) return false;
+    if (!state.botsKnown) return true;
+    const checking = state.online.some((m) => {
+        const s = state.setupPerMachine[m];
+        return Boolean(s && !s.noEngine && !Object.keys(s.engines || {}).length);
+    });
+    if (!checking) return false;
+    // A check that never answers (the models request keeps failing) gets its step "checking" after a while, as before
+    const left = loadingSince + CHECK_GRACE_MS - Date.now();
+    if (left <= 0) return false;
+    checkTimer ??= setTimeout(() => renderChatList(), left + 50);
+    return true;
+}
+/** How long after the page started an engine check not answered yet shows the loading bar instead of its step. */
+const CHECK_GRACE_MS = 30_000;
+const loadingSince = Date.now();
+let checkTimer = null;
 
 /** Whether a machine that runs bots lost its sign-in (the status page shows it, its tab gets a "!"). */
 export function signInLost() {

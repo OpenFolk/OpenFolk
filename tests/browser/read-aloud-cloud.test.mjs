@@ -115,10 +115,10 @@ export default async function ({ start, check }) {
     await h.wait(300);
     await p.click('[data-tab=settings]');
     await h.wait(300);
-    await p.click('#settings-ai-list li[data-provider="gemini"] button');
+    await p.click('#settings-tools-list li[data-provider="gemini"] button');
     const page = await p.evaluate(() => ({
         voice: /** @type {HTMLSelectElement} */ (document.getElementById('settings-read-aloud')).value,
-        use: document.querySelector('#settings-ai-list li[data-provider="gemini"] span').textContent,
+        use: document.querySelector('#settings-tools-list li[data-provider="gemini"] span').textContent,
         form: !document.getElementById('settings-ai-form').hidden, provider: /** @type {HTMLSelectElement} */ (document.getElementById('settings-ai-provider')).value,
         locked: /** @type {HTMLSelectElement} */ (document.getElementById('settings-ai-provider')).disabled,
     }));

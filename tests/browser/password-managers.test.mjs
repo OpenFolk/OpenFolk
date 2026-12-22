@@ -1,5 +1,6 @@
-// Password managers behind the vault (password-managers.js): Setup › Vault lists 1Password, Bitwarden Secrets Manager and
-// KeePassXC with what the machine reports, a manager's page shows the steps, takes the access write-only and lets the
+// Password managers behind the vault (password-managers.js): Setup › Vault › Tools lists those set up among 1Password,
+// Bitwarden Secrets Manager and KeePassXC with what the machine reports, "Add" offers the others beside the API keys
+// (since 2026-12-22), a manager's page shows the steps, takes the access write-only and lets the
 // lead of all bots set it up in its chat; a vault entry shows the reference of a field in place of its value.
 import { bot } from './harness.mjs';
 
@@ -29,15 +30,23 @@ export default async function ({ start, check }) {
     await p.click('[data-tab=settings]');
     await h.wait(300);
 
-    const rows = () => p.evaluate(() => [...document.querySelectorAll('#settings-pm-list li')].map((li) => li.textContent.replace(/\s+/g, ' ').trim()));
+    const rows = () => p.evaluate(() => [...document.querySelectorAll('#settings-tools-list li[data-manager]')].map((li) => li.textContent.replace(/\s+/g, ' ').trim()));
     const list = await rows();
-    check('the vault block asks the machine and lists the three managers with their state', h.sent.some((f) => f.type === 'password_managers') && list.length === 3
-        && list[0].includes('1Password') && list[0].includes('DESK: connected') && list[1].includes('Bitwarden') && list[1].includes('not installed') && list[2].includes('KeePassXC') && list[2].includes('installed, not connected'), list);
-    check('a connected one offers "Edit", the others "Connect"', list[0].endsWith('Edit') && list[1].endsWith('Connect'));
+    check('Tools asks the machine and lists only the manager set up, with its state', h.sent.some((f) => f.type === 'password_managers') && list.length === 1
+        && list[0].includes('1Password') && list[0].includes('DESK: connected'), list);
+    check('its row opens its settings by an icon with a tooltip', await p.getAttribute('#settings-tools-list li[data-manager="1password"] .pm-open', 'aria-label') === 'Settings of 1Password');
+    await p.click('#settings-ai-add');
+    await h.wait(150);
+    const offered = await p.evaluate(() => [...document.querySelectorAll('#settings-ai-provider option')].filter((o) => !o.hidden && o.value.startsWith('pm:')).map((o) => o.value).join());
+    check('"Add" offers the managers not set up beside the keys', offered === 'pm:bitwarden,pm:keepassxc', offered);
+    await p.selectOption('#settings-ai-provider', 'pm:bitwarden');
+    check('a manager chosen: no key field, "Next"', await p.isHidden('#settings-ai-key-row') && (await p.textContent('#settings-ai-save')) === 'Next');
+    await p.keyboard.press('Escape');
+    await h.wait(150);
     check('the vault entry says where its value comes from', (await p.textContent('#settings-vault-list')).includes('from 1Password'));
 
     // the form of the entry: the reference readable in the secret field, the hint about references
-    await p.click('#settings-vault-list li[data-id=v1] .btn');
+    await p.click('#settings-vault-list li[data-id=v1] .vault-edit');
     await h.wait(200);
     const field = await p.evaluate(() => { const i = [...document.querySelectorAll('#settings-vault-fields .vf-value')][1]; return { type: i.type, value: i.value }; });
     check('the form shows the reference of a secret field as text', field.type === 'text' && field.value === 'op://Bots/Hoster/password', field);
@@ -45,9 +54,13 @@ export default async function ({ start, check }) {
     await p.keyboard.press('Escape');
     await h.wait(150);
 
-    // Bitwarden's page: steps, the token write-only
-    await p.click('#settings-pm-list li[data-manager=bitwarden] .btn');
+    // Bitwarden's page by "Add": steps, the token write-only
+    await p.click('#settings-ai-add');
+    await h.wait(150);
+    await p.selectOption('#settings-ai-provider', 'pm:bitwarden');
+    await p.click('#settings-ai-save');
     await h.wait(250);
+    check('… then listed while being set up', (await rows()).some((r) => r.includes('Bitwarden')));
     check('a page of its own: the name, the state, three steps, the reference', (await p.textContent('#settings-dialog-title')) === 'Bitwarden Secrets Manager'
         && (await p.textContent('#settings-pm-status')).includes('DESK: not installed') && (await p.$$('#settings-pm-steps li')).length === 3 && (await p.textContent('#settings-pm-ref')).includes('bws://'));
     check('one machine: no choice of machines; no database fields for Bitwarden', await p.isHidden('#settings-pm-machine-row') && await p.isHidden('#settings-pm-database-row'));
@@ -64,7 +77,10 @@ export default async function ({ start, check }) {
     // KeePassXC: the database's path
     await p.keyboard.press('Escape');
     await h.wait(150);
-    await p.click('#settings-pm-list li[data-manager=keepassxc] .btn');
+    await p.click('#settings-ai-add');
+    await h.wait(150);
+    await p.selectOption('#settings-ai-provider', 'pm:keepassxc');
+    await p.click('#settings-ai-save');
     await h.wait(250);
     check('KeePassXC: the reason it is not connected, the fields for its files', (await p.textContent('#settings-pm-status')).includes('Invalid credentials') && await p.isVisible('#settings-pm-database') && await p.isVisible('#settings-pm-keyfile'));
     await p.fill('#settings-pm-database', 'C:/keys/bots.kdbx');

@@ -9,8 +9,11 @@
 //
 //   npm run join -- "<link from the app>"
 //
+//   node local/tools/join.mjs --from-env      the link in JOIN_LINK, once (a container's first start)
+//
 // OPENFOLK_JSON=1: one line of JSON instead of text, {"ok":true,"machine":…} or {"ok":false,"error":<code>,"message":…};
 // the desktop app runs it that way and says the outcome in its own language.
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -145,8 +148,39 @@ async function join(raw) {
     return 0;
 }
 
+/** Where a container notes the JOIN_LINK it redeemed (as a hash), so a restart does not spend a used link again. */
+const joinedMarker = (dir) => path.join(dir, 'join-link.json');
+const linkHash = (raw) => createHash('sha256').update(raw.trim()).digest('hex');
+
+/** Whether `raw` is the link redeemed before (joinFromEnv); another link counts as new. */
+export function joinedBefore(raw, dir) {
+    try {
+        return JSON.parse(fs.readFileSync(joinedMarker(dir), 'utf8')).link === linkHash(raw);
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * JOIN_LINK in the environment (a container, local/docker-entrypoint.sh): redeemed once, on the first start; every later
+ * start finds the marker and leaves it. Another link in the variable joins anew.
+ */
+async function joinFromEnv(raw) {
+    const dir = dataDir(values());
+    if (joinedBefore(raw, dir)) return 0;
+    const code = await join(raw);
+    if (code === 0) {
+        try {
+            fs.writeFileSync(joinedMarker(dir), JSON.stringify({ link: linkHash(raw), at: new Date().toISOString() }));
+        } catch (e) {
+            console.error(`Could not note the redeemed JOIN_LINK in ${dir} (${e.code ?? e.message}); remove JOIN_LINK before the next start.`);
+        }
+    }
+    return code;
+}
+
 // exitCode instead of process.exit(), as in claim.mjs: exiting while fetch still closes its connection aborts Node 24
 // on Windows in libuv and replaces the exit code. Imported (the test), it only lends its helpers.
 if (path.resolve(process.argv[1] ?? '') === fileURLToPath(import.meta.url)) {
-    process.exitCode = await join(process.argv[2] ?? '');
+    process.exitCode = process.argv[2] === '--from-env' ? await joinFromEnv(process.env.JOIN_LINK ?? '') : await join(process.argv[2] ?? '');
 }

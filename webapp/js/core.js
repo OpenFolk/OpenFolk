@@ -37,11 +37,11 @@ export const el = {
     devicesScan: /** @type {HTMLButtonElement} */ ($('devices-scan')),
     settingsPush: $('settings-push'), pushStatus: $('push-status'), pushEnable: /** @type {HTMLButtonElement} */ ($('push-enable')),
     pushKinds: $('push-kinds'), pushAlwaysRow: $('push-always-row'), pushAlways: /** @type {HTMLInputElement} */ ($('push-always')),
-    settings: $('settings'), settingsTabs: $('settings-tabs'), settingsAgents: $('settings-agents'), settingsSignIns: $('settings-signins'), settingsPlanMeter: $('settings-plan-meter'), settingsPlanMeterNone: $('settings-plan-meter-none'),settingsTheme: /** @type {HTMLSelectElement} */ ($('settings-theme')), settingsBubble: $('settings-bubble'), settingsAutoRead: /** @type {HTMLInputElement} */ ($('settings-auto-read')), settingsDictation: /** @type {HTMLInputElement} */ ($('settings-dictation')), settingsLanguage: /** @type {HTMLSelectElement} */ ($('settings-language')),
+    settings: $('settings'), settingsTabs: $('settings-tabs'), settingsAgents: $('settings-agents'), settingsPlanMeter: $('settings-plan-meter'), settingsPlanMeterNone: $('settings-plan-meter-none'),settingsTheme: /** @type {HTMLSelectElement} */ ($('settings-theme')), settingsBubble: $('settings-bubble'), settingsAutoRead: /** @type {HTMLInputElement} */ ($('settings-auto-read')), settingsDictation: /** @type {HTMLInputElement} */ ($('settings-dictation')), settingsLanguage: /** @type {HTMLSelectElement} */ ($('settings-language')),
     settingsMachines: $('settings-machines'), machineAddRow: $('machine-add-row'), machineAdd: /** @type {HTMLButtonElement} */ ($('machine-add')),
     machineJoin: $('machine-join'), settingsBots: $('settings-bots'), settingsBotsAsleep: $('settings-bots-asleep'),
     engineForm: $('settings-engine-form'), machineForm: $('settings-machine-form'), totpSetup: $('totp-setup'), relayClaimForm: $('relay-claim-form'), relayClaimOpen: $('relay-claim-open'),
-    settingsAiAsleep: $('settings-ai-asleep'), aiList: $('settings-ai-list'), aiAddRow: $('settings-ai-add-row'), aiAdd: /** @type {HTMLButtonElement} */ ($('settings-ai-add')),
+    settingsAiAsleep: $('settings-ai-asleep'), aiList: $('settings-tools-list'), aiAddRow: $('settings-ai-add-row'), aiAdd: /** @type {HTMLButtonElement} */ ($('settings-ai-add')),
     aiForm: $('settings-ai-form'), aiProvider: /** @type {HTMLSelectElement} */ ($('settings-ai-provider')), aiKey: /** @type {HTMLInputElement} */ ($('settings-ai-key')),
     aiSave: /** @type {HTMLButtonElement} */ ($('settings-ai-save')), aiCancel: /** @type {HTMLButtonElement} */ ($('settings-ai-cancel')),
     tabBots: $('tab-bots'), tabBotsBadge: $('tab-bots-badge'), tabTasks: $('tab-tasks'), tabTasksBadge: $('tab-tasks-badge'),
@@ -66,6 +66,7 @@ export const el = {
     newBar: $('new-bar'), listNew: $('list-new'), newMenu: $('new-menu'), btnFold: /** @type {HTMLButtonElement} */ ($('btn-fold')), searchBox: $('search-box'), search: /** @type {HTMLInputElement} */ ($('search')), searchResults: $('search-results'),
     listTools: $('list-tools'), listSort: $('list-sort'), listFilter: $('list-filter'), listUnread: $('list-unread'), listFlagged: $('list-flagged'),listWaiting: $('list-waiting'), palette: $('palette'), paletteInput: /** @type {HTMLInputElement} */ ($('palette-input')), paletteList: $('palette-list'), paletteHint: $('palette-hint'),
     docView: $('doc-view'), docTitle: $('doc-title'), docContent: $('doc-content'), docCopy: /** @type {HTMLButtonElement} */ ($('doc-copy')), docShare: /** @type {HTMLButtonElement} */ ($('doc-share')), docSave: /** @type {HTMLButtonElement} */ ($('doc-save')),
+    docFiles: /** @type {HTMLButtonElement} */ ($('doc-files')), docBrowser: /** @type {HTMLButtonElement} */ ($('doc-browser')), docFrame: /** @type {HTMLIFrameElement} */ ($('doc-frame')),
     shortcuts: $('shortcuts'), shortcutsList: $('shortcuts-list'), shortcutsNote: $('shortcuts-note'),
     chatEmpty: $('chat-empty'), chatSetup: $('chat-setup'), panes: $('panes'), sideTabs: $('side-tabs'), sideResize: $('side-resize'), sideTitle: $('side-title'), sidebarResize: $('sidebar-resize'),
     messageMenu: $('message-menu'),
@@ -121,13 +122,15 @@ export const el = {
     filePage: $('file-page'), filePath: $('file-path'), fileTreeButton: /** @type {HTMLButtonElement} */ ($('file-tree-button')), fileEdit: /** @type {HTMLButtonElement} */ ($('file-edit')),
     fileName: $('file-name'), fileDir: $('file-dir'), fileCopy: /** @type {HTMLButtonElement} */ ($('file-copy')), fileShare: /** @type {HTMLButtonElement} */ ($('file-share')), fileReveal: /** @type {HTMLButtonElement} */ ($('file-reveal')),
     fileDownload: /** @type {HTMLButtonElement} */ ($('file-download')), fileClose: /** @type {HTMLButtonElement} */ ($('file-close')), fileBody: $('file-body'), fileEditor: /** @type {HTMLTextAreaElement} */ ($('file-editor')),
-    fileRendered: $('file-rendered'), fileRenderedWrap: $('file-rendered-wrap'), fileImage: /** @type {HTMLImageElement} */ ($('file-image')), fileNotice: $('file-notice'), fileStatus: $('file-status'),
+    fileRendered: $('file-rendered'), fileRenderedWrap: $('file-rendered-wrap'), fileImage: /** @type {HTMLImageElement} */ ($('file-image')),
+    fileFrame: /** @type {HTMLIFrameElement} */ ($('file-frame')), fileVideo: /** @type {HTMLVideoElement} */ ($('file-video')), fileAudio: /** @type {HTMLAudioElement} */ ($('file-audio')),
+fileNotice: $('file-notice'), fileStatus: $('file-status'),
     rEditor: $('routine-editor'), rForm: /** @type {HTMLFormElement} */ ($('routine-form')), rTitle: $('routine-title'), rName: /** @type {HTMLInputElement} */ ($('routine-name')), rKind: /** @type {HTMLSelectElement} */ ($('routine-kind')),
     rTimeField: $('routine-time-field'), rTime: /** @type {HTMLInputElement} */ ($('routine-time')), rDayField: $('routine-day-field'), rDay: /** @type {HTMLSelectElement} */ ($('routine-day')),
     rCronField: $('routine-cron-field'), rCron: /** @type {HTMLInputElement} */ ($('routine-cron')), rPrompt: /** @type {HTMLTextAreaElement} */ ($('routine-prompt')), rEnabled: /** @type {HTMLInputElement} */ ($('routine-enabled')), rWake: /** @type {HTMLInputElement} */ ($('routine-wake')),
     rHook: /** @type {HTMLInputElement} */ ($('routine-hook')), rHookBox: $('routine-hook-box'), rHookAddress: $('routine-hook-address'),
     rHookPayload: /** @type {HTMLInputElement} */ ($('routine-hook-payload')), rHookSigned: /** @type {HTMLInputElement} */ ($('routine-hook-signed')), rHookSignedField: $('routine-hook-signed-field'),
-    rModelField: $('routine-model-field'), rModel: /** @type {HTMLSelectElement} */ ($('routine-model')), rCheck: /** @type {HTMLInputElement} */ ($('routine-check')), rNotify: /** @type {HTMLInputElement} */ ($('routine-notify')), rNotifyField: $('routine-notify-field'), rTrigger: /** @type {HTMLSelectElement} */ ($('routine-trigger')),
+    rModelField: $('routine-model-field'), rModel: /** @type {HTMLSelectElement} */ ($('routine-model')), rCheck: /** @type {HTMLInputElement} */ ($('routine-check')), rNotify: /** @type {HTMLInputElement} */ ($('routine-notify')), rNotifyField: $('routine-notify-field'), rCommandOnly: /** @type {HTMLInputElement} */ ($('routine-command-only')), rCommandField: $('routine-command-field'), rResultUrl: /** @type {HTMLInputElement} */ ($('routine-result-url')), rTrigger: /** @type {HTMLSelectElement} */ ($('routine-trigger')),
     rError: $('routine-error'), rDelete: /** @type {HTMLButtonElement} */ ($('routine-delete')),
     detail: $('detail-dialog'), detailTitle: $('detail-title'), detailSub: $('detail-sub'), detailBody: $('detail-body'), detailDelete: /** @type {HTMLButtonElement} */ ($('detail-delete')),
     kEditor: $('knowledge-editor'), kForm: /** @type {HTMLFormElement} */ ($('knowledge-form')), kTitle: $('knowledge-title'), kLocation: $('knowledge-location'), kName: /** @type {HTMLInputElement} */ ($('knowledge-name')),
@@ -196,6 +199,8 @@ export const state = {
     /** @type {import('../../shared/protocol.ts').MachineClash[]} computers the relay turns away under a connected machine's name */
     clashes: [],
     onlineKnown: false,      // "online" is reliable only after the relay's machine list (per connection)
+    /** @type {number | null} since when the relay's machine list is missing (page start, a dropped connection); null while it is there */
+    offlineSince: Date.now(),
     botsKnown: false,        // a backend has sent its bots: before that an empty list means "still loading", not "no bots"
     pinned: {},              // chatId -> pinned messages [{ id, text, ts, from }]
     perMachine: Object.create(null), // machine -> { states, activity, activeChats, queues } according to its backend

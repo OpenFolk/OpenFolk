@@ -1,13 +1,14 @@
 /* OpenFolk web app: password managers behind the vault (local/src/password-managers.ts; wish of the user, 2026-12-15).
-   Setup › Vault lists 1Password, Bitwarden Secrets Manager and KeePassXC with what each machine awake reports: its
-   command line installed, an access stored, whether it works. A manager's page shows how to set it up, takes the access
+   Setup › Vault › Tools lists those of 1Password, Bitwarden Secrets Manager and KeePassXC that are set up (since
+   2026-12-22; "Add" there offers the others, beside the API keys) with what each machine awake reports: its command
+   line installed, an access stored, whether it works. A manager's page shows how to set it up, takes the access
    (write-only, like the API keys: typed in, sent to that machine, never shown again) and lets the lead of all bots do
    the setup with the user in its chat. A vault field then holds a reference in place of its value. */
 import { el, node, state } from './core.js';
 import { t } from './i18n.js';
 import { responsibleMachine, send } from './e2e.js';
 import { alertDialog } from './dialogs.js';
-import { openSettingsDialog } from './menus.js';
+import { openSettingsDialog, rowButton } from './menus.js';
 import { openChat } from './chat.js';
 
 const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id));
@@ -56,21 +57,48 @@ export function receivePasswordManagers(f) {
     if (open) renderPage();
 }
 
-/** The list in Setup › Vault: each manager with its state on every machine awake. */
+/** Managers chosen with "Add" in this session: listed while being set up, before a machine reports them so. */
+const added = new Set();
+
+/** Whether this account may set up password managers: the one who manages the vault (vault.js). */
+const allowed = () => !el.vaultBlock.hidden;
+
+/** Set up on some machine awake: connected, an access stored or (KeePassXC) its database named. @param {Manager} m */
+const setUp = (m) => state.online.some((machine) => { const s = statusOf(machine, m); return Boolean(s && (s.connected || s.hasSecret || s.database)); });
+
+/** The managers "Add" in Tools offers: those not listed yet. */
+/** @returns {string[]} */
+export const managersToAdd = () => (allowed() ? MANAGERS.filter((m) => !setUp(m) && !added.has(m)) : []);
+
+/** "Add" chose a manager: listed from now on, its page opens. @param {string} m */
+export function addPasswordManager(m) {
+    const manager = MANAGERS.find((x) => x === m);
+    if (!manager) return;
+    added.add(manager);
+    renderPasswordManagers(false);
+    openPage(manager);
+}
+
+/** The list of Setup › Vault › Tools holds nothing at all: its line "none yet". @param {HTMLElement} list */
+export function toolsEmptyLine(list) {
+    list.querySelector(':scope > .empty-small')?.remove();
+    if (!list.querySelector(':scope > li[data-provider], :scope > li[data-manager]')) list.appendChild(node('li', 'empty-small', t('tools.none')));
+}
+
+/** The managers set up (or being set up) in Setup › Vault › Tools, each with its state on every machine awake, after the API keys. */
 export function renderPasswordManagers(mayAsk = true) {
-    const list = $('settings-pm-list');
-    if (!list || el.vaultBlock.hidden) return;
-    if (mayAsk) ask();
-    list.replaceChildren();
-    for (const m of MANAGERS) {
+    const list = el.aiList;
+    if (!list) return;
+    for (const li of list.querySelectorAll(':scope > li[data-manager]')) li.remove();
+    if (allowed() && mayAsk) ask();
+    for (const m of allowed() ? MANAGERS.filter((x) => setUp(x) || added.has(x)) : []) {
         const li = node('li');
         li.dataset.manager = m;
         const text = node('div', 'd-text');
         const states = state.online.map((machine) => `${upper(machine)}: ${stateText(statusOf(machine, m))}`);
         text.append(node('strong', '', t(`pm.name.${m}`)), node('span', '', states.join(' · ') || t('settings.botsAsleep')));
         const connected = state.online.some((machine) => statusOf(machine, m)?.connected);
-        const edit = node('button', 'btn small', t(connected ? 'vault.edit' : 'pm.setUp'));
-        edit.type = 'button';
+        const edit = rowButton('sliders', t(connected ? 'rowOpen.settingsOf' : 'rowOpen.setUp', { name: t(`pm.name.${m}`) }), 'pm-open');
         edit.disabled = !state.online.length;
         edit.addEventListener('click', () => openPage(m));
         const actions = node('div', 'account-actions');
@@ -78,6 +106,10 @@ export function renderPasswordManagers(mayAsk = true) {
         li.append(node('span', 'vault-logo', t(`pm.name.${m}`).charAt(0)), text, actions);
         list.appendChild(li);
     }
+    toolsEmptyLine(list);
+    // what "Add" offers changed with it
+    const addRow = document.getElementById('settings-ai-add-row');
+    if (addRow) addRow.hidden = !managersToAdd().length && !addRow.dataset.keysFree;
 }
 
 /** @param {Manager} manager */

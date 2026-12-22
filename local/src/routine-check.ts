@@ -11,7 +11,8 @@ export type CheckResult = { run: true; output: string } | { run: false; output: 
 export const CHECK_OUTPUT_MAX = 16_000;
 export const CHECK_TIMEOUT_MS = 5 * 60_000;
 
-export function runCheck(command: string, cwd: string, timeoutMs = CHECK_TIMEOUT_MS): Promise<CheckResult> {
+/** `env`: the bot's environment (its vault and folder .env, as for its runs); without it the backend's own. */
+export function runCheck(command: string, cwd: string, timeoutMs = CHECK_TIMEOUT_MS, env?: NodeJS.ProcessEnv): Promise<CheckResult> {
     return new Promise((resolve) => {
         let out = '';
         let err = '';
@@ -24,7 +25,7 @@ export function runCheck(command: string, cwd: string, timeoutMs = CHECK_TIMEOUT
         };
         let child;
         try {
-            child = spawn(command, { cwd, shell: true, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+            child = spawn(command, { cwd, shell: true, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], ...(env ? { env } : {}) });
         } catch (e) {
             finish({ error: (e as Error).message });
             return;

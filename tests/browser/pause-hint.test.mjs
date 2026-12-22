@@ -30,12 +30,13 @@ export default async function ({ start, check }) {
 
     await h.openChat('Ada');
     await h.wait(200);
+    if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT });
     let n = sends().length;
     check('long context, 90 minutes later: offered on opening, before typing', await hint() && sends().length === n
         && (await p.textContent('.pane:not([hidden]) [data-el=pause-hint]')).includes('Compact'));
     const tip = await p.getAttribute('.pane:not([hidden]) [data-el=pause-hint] .pause-hint-text', 'title');
     check('the conditions with the chat\'s figures as its tooltip', !!tip && tip.includes('from 100,000 tokens (set under Setup › Bots)') && tip.includes('Now: 150,000 of 200,000 tokens (75 %)') && tip.includes('60 minutes on the subscription') && /Last message 9\d minutes ago/.test(tip), tip);
-    await p.click('.pane:not([hidden]) [data-el=pause-hint] button[data-compact=true]');
+    await p.click('.pane:not([hidden]) [data-el=pause-hint] button[data-action=compact]');
     await h.wait(150);
     let out = sends().slice(n);
     check('"Compact": /compact at once, the line gone', out.length === 1 && out[0].text === '/compact' && !(await hint()), out);
@@ -58,7 +59,7 @@ export default async function ({ start, check }) {
     await p.evaluate(() => openChat('ada'));
     await h.wait(150);
 
-    // a new pause: offered again on opening; "Not needed" sends nothing, and the message goes out as it is
+    // a new pause: offered again on opening; not answered, the message goes out as it is
     await p.evaluate(() => { state.history.ada.push({ id: 'e9', role: 'assistant', text: 'old', ts: new Date(Date.now() - 90 * 60000).toISOString() }); });
     await p.evaluate(() => openChat('bea'));
     await h.wait(100);
@@ -66,11 +67,9 @@ export default async function ({ start, check }) {
     await h.wait(150);
     n = sends().length;
     check('offered again after a new pause', await hint());
-    await p.click('.pane:not([hidden]) [data-el=pause-hint] button[data-compact=false]');
-    await h.wait(100);
     await type('Plain');
     out = sends().slice(n);
-    check('"Not needed": the message alone, not asked on sending', out.length === 1 && out[0].text === 'Plain' && !out[0].later && !(await hint()), out);
+    check('not answered: the message alone, not asked on sending', out.length === 1 && out[0].text === 'Plain' && !out[0].later && !(await hint()), out);
 
     // left open through a pause: offered on entering the input; not answered, sending goes out as it is
     await p.evaluate(() => { state.history.ada.push({ id: 'e10', role: 'assistant', text: 'old', ts: new Date(Date.now() - 90 * 60000).toISOString() }); });
@@ -103,8 +102,6 @@ export default async function ({ start, check }) {
     await p.evaluate(() => openChat('bea'));
     await h.wait(150);
     check('10 minutes later on an API key: offered', await hint());
-    await p.click('.pane:not([hidden]) [data-el=pause-hint] button[data-compact=false]');
-    await h.wait(100);
     await p.evaluate(() => { delete state.machineSettings.desk; });
 
     await p.evaluate(() => openChat('cid'));
@@ -116,8 +113,6 @@ export default async function ({ start, check }) {
     await p.evaluate(() => { state.history.ada.push({ id: 'e7', role: 'assistant', text: 'old', ts: new Date(Date.now() - 90 * 60000).toISOString() }); });
     await p.evaluate(() => openChat('ada'));
     await h.wait(150);
-    await p.click('.pane:not([hidden]) [data-el=pause-hint] button[data-compact=false]');
-    await h.wait(100);
     await p.evaluate(() => { state.history.ada.push({ id: 'e12', role: 'assistant', text: 'old', ts: new Date(Date.now() - 90 * 60000).toISOString() }); });
     n = sends().length;
     await type('/compact');
@@ -142,7 +137,6 @@ export default async function ({ start, check }) {
     await h.wait(150);
     const tip2 = await p.getAttribute('.pane:not([hidden]) [data-el=pause-hint] .pause-hint-text', 'title');
     check('above a lower threshold: offered, the tooltip names it', await hint() && !!tip2 && tip2.includes('from 50,000 tokens'), tip2);
-    await p.click('.pane:not([hidden]) [data-el=pause-hint] button[data-compact=false]');
     await p.evaluate(() => { state.settings.pauseHintTokens = 0; state.context.ada = 900000; state.history.ada.push({ id: 'e16', role: 'assistant', text: 'old', ts: new Date(Date.now() - 90 * 60000).toISOString() }); openChat('cid'); });
     await h.wait(100);
     await p.evaluate(() => openChat('ada'));
@@ -174,11 +168,47 @@ export default async function ({ start, check }) {
     await p.evaluate(() => openChat('bea'));
     await h.wait(150);
     const k = h.sent.length;
-    const labels = await p.$$eval('.pane:not([hidden]) [data-el=pause-hint] button', (bs) => bs.map((b) => b.textContent));
+    const labels = await p.$$eval('.pane:not([hidden]) [data-el=pause-hint] .pause-hint-buttons button',(bs) => bs.map((b) => b.textContent));
     await p.click('.pane:not([hidden]) [data-el=pause-hint] button[data-action=clear]');
     await h.wait(150);
     const cleared = h.sent.slice(k);
-    check('"Clear": three buttons named as in the ring\'s menu, a restart of the session, the line gone', labels.join('|') === 'Compact|Clear|Not needed'
+    check('"Clear": buttons named as in the ring\'s menu, a restart of the session, the line gone', labels.join('|') === 'Compact|Clear'
         && cleared.length === 1 && cleared[0].type === 'restart' && cleared[0].chatId === 'bea' && !(await hint()), { labels, cleared });
+
+    // the ring's menu says it too while the conditions hold, also once the line was answered (wish of the user, 2026-12-19)
+    const ringPause = async () => {
+        await p.click('.pane:not([hidden]) [data-el=context-ring]');
+        await h.wait(100);
+        const loc = p.locator('.pane:not([hidden]) [data-el=header-menu] .menu-info .menu-pause');
+        const r = (await loc.count()) ? { text: await loc.textContent(), title: await loc.getAttribute('title') } : null;
+        await p.click('.pane:not([hidden]) [data-el=context-ring]');
+        await h.wait(100);
+        return r;
+    };
+    await p.evaluate(() => { state.context.ada = 150000; state.history.ada.push({ id: 'e21', role: 'assistant', text: 'old', ts: new Date(Date.now() - 90 * 60000).toISOString() }); openChat('cid'); });
+    await h.wait(100);
+    await p.evaluate(() => openChat('ada'));
+    await h.wait(150);
+    const inMenu = await ringPause();
+    check('the ring\'s menu: the note with the conditions as tooltip', !!inMenu && inMenu.text.includes('cache has run out') && !!inMenu.title && inMenu.title.includes('Now: 150,000'), inMenu);
+    // in the chat, not fixed above the input (wish of the user, 2026-12-20): after the last entry of the history (only
+    // messages still on their way follow, which the test's machine never confirms)
+    const inChat = await p.evaluate(() => {
+        const m = document.querySelector('.pane:not([hidden]) [data-el=messages]');
+        const b = m && m.querySelector('[data-el=pause-hint]');
+        if (!b || b.hidden) return false;
+        for (let n = b.nextElementSibling; n; n = n.nextElementSibling) if (!n.classList.contains('outbox')) return false;
+        return true;
+    });
+    check('the note stands at the end of the messages', inChat);
+    // switched off under Setup › Bots ("Never"): not offered after the next pause, the menu keeps the note
+    await p.evaluate(() => { state.settings.pauseHintTokens = 0; });
+    await p.evaluate(() => { state.history.ada.push({ id: 'e22', role: 'assistant', text: 'old', ts: new Date(Date.now() - 90 * 60000).toISOString() }); openChat('cid'); });
+    await h.wait(100);
+    await p.evaluate(() => openChat('ada'));
+    await h.wait(150);
+    check('… not offered after the next pause, the menu still says it', !(await hint()) && !!(await ringPause()));
+    await p.evaluate(() => { state.history.ada.push({ id: 'e23', role: 'assistant', text: 'now', ts: new Date().toISOString() }); });
+    check('a recent turn: no note in the menu', !(await ringPause()));
     check('no errors', h.errors.length === 0, h.errors);
 }

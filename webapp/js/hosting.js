@@ -7,7 +7,7 @@ import { t, tn } from './i18n.js';
 import { responsibleMachine, send } from './e2e.js';
 import { openChat } from './chat.js';
 import { confirmDialog } from './dialogs.js';
-import { closeSettingsDialog, openSettingsDialog } from './menus.js';
+import { closeSettingsDialog, openSettingsDialog, rowButton } from './menus.js';
 
 const $ = (id) => /** @type {any} */ (document.getElementById(id));
 const f = {
@@ -80,8 +80,7 @@ export function renderHosting() {
         const cost = data.costs[x.id];
         const facts = [t(`hosting.provider.${x.provider}`), x.check ? (x.check.ok ? `✓ ${x.check.detail}` : `✗ ${x.check.detail}`) : t('hosting.notChecked'), cost && cost.count ? t('hosting.running', { eur: cost.eur.toFixed(2) }) : ''];
         text.append(node('strong', '', x.label), node('span', '', facts.filter(Boolean).join(' · ')));
-        const edit = node('button', 'btn small', t('vault.edit'));
-        edit.type = 'button';
+        const edit = rowButton('pencil', t('rowOpen.edit', { name: x.label }), 'hosting-edit');
         edit.addEventListener('click', () => openHosting(x.id));
         const actions = node('div', 'account-actions');
         actions.appendChild(edit);

@@ -33,7 +33,11 @@
       "description": "__MSG_open__"
     }
   },
+  "sandbox": {
+    "pages": ["app/html-frame.html"]
+  },
   "content_security_policy": {
-    "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none'"
+    "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none'",
+    "sandbox": "sandbox allow-scripts allow-forms allow-modals allow-popups; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' https:; style-src 'unsafe-inline' https:; img-src data: blob: https:; media-src data: blob: https:; font-src data: https:; base-uri 'none'; form-action 'none'"
   }
 }

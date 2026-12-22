@@ -79,6 +79,27 @@ try {
         ws.on('error', () => resolve(false));
     });
     check('the machine signs in to the relay with its token', signedIn, relayOut.slice(-600));
+
+    // A container: JOIN_LINK redeemed on the first start (docker-entrypoint.sh), left alone on every later one
+    const invite2 = await fetch(`${origin}/machine-invite`, { method: 'POST', headers: { authorization: `Bearer ${AGENT_TOKEN}` } }).then((r) => r.json()) as { token: string };
+    const joinEnv = path.join(home, 'data2', 'join.env');
+    const joinLink = `${origin}/#join=${invite2.token}&e2e=${crypto.randomBytes(32).toString('base64url')}`;
+    const fromEnv = () => new Promise<{ code: number | null; out: string }>((resolve) => {
+        const p = spawn(process.execPath, [path.join(root, 'local', 'tools', 'join.mjs'), '--from-env'], {
+            env: { ...env, JOIN_LINK: joinLink, MACHINE_NAME: 'box', OPENFOLK_ENV_FILE: joinEnv, DATA_DIR: path.join(home, 'data2') },
+            stdio: ['ignore', 'pipe', 'pipe'],
+        });
+        let out = '';
+        p.stdout!.on('data', (c) => { out += c; });
+        p.stderr!.on('data', (c) => { out += c; });
+        p.on('close', (code) => resolve({ code, out }));
+    });
+    const first = await fromEnv();
+    const written = fs.existsSync(joinEnv) ? fs.readFileSync(joinEnv, 'utf8') : '';
+    check('JOIN_LINK: the first start joins into the data folder', first.code === 0 && /^AGENT_TOKEN=/m.test(written) && /^RELAY_URL=ws:/m.test(written), first.out);
+    // the link is spent now: asking the relay again would fail, so a second start must not
+    const second = await fromEnv();
+    check('JOIN_LINK: a restart leaves the joined machine as it is', second.code === 0 && fs.readFileSync(joinEnv, 'utf8') === written, second.out);
 } finally {
     await Promise.all(procs.map((p) => new Promise<void>((r) => {
         if (p.exitCode !== null || p.signalCode !== null) return r();

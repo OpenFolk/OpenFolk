@@ -90,7 +90,7 @@ export default async function ({ start, check }) {
     await h.wait(100);
     const shared = await p.evaluate(() => ({
         model: document.querySelector('#settings-avatar-model').value, pull: document.querySelector('#settings-git-pull').checked,
-        services: [...document.querySelectorAll('#settings-ai-list li[data-provider]')].map((li) => li.dataset.provider + ': ' + li.querySelector('span').textContent),
+        services: [...document.querySelectorAll('#settings-tools-list li[data-provider]')].map((li) => li.dataset.provider + ': ' + li.querySelector('span').textContent),
         addable: !document.getElementById('settings-ai-add-row').hidden,
     }));
     check('shared settings shown as reported', shared.model === 'gpt-image-1' && !shared.pull, shared);
@@ -130,7 +130,7 @@ export default async function ({ start, check }) {
     check('add: the form opens in the settings dialog, with its own buttons', await p.isVisible('#settings-dialog') && await p.isHidden('#settings-dialog-actions')
         && await p.evaluate(() => document.getElementById('settings-ai-form').parentElement.id === 'settings-dialog-body'));
     check('add: the form offers only the providers without a key, the first preselected', (await p.inputValue('#settings-ai-provider')) === 'openai'
-        && await p.evaluate(() => [...document.querySelectorAll('#settings-ai-provider option')].filter((o) => !o.hidden).map((o) => o.value).join() === 'openai,elevenlabs,inworld'));
+        && await p.evaluate(() => [...document.querySelectorAll('#settings-ai-provider option')].filter((o) => !o.hidden && !o.value.startsWith('pm:')).map((o) => o.value).join() === 'openai,elevenlabs,inworld'));
     await p.fill('#settings-ai-key', 'sk-new');
     await p.click('#settings-ai-save');
     await h.wait(100);
@@ -139,11 +139,17 @@ export default async function ({ start, check }) {
     await h.push({ type: 'settings', machine: 'desk', settings: { language: 'en', avatarModel: 'gpt-image-1', gitAutoPull: false, apiKeys: { gemini: true, openai: true, elevenlabs: true, inworld: true }, updatedAt: '2026-10-18T10:01:00Z' } });
     await h.wait(100);
     const both = await p.evaluate(() => ({
-        services: [...document.querySelectorAll('#settings-ai-list li[data-provider]')].map((li) => li.dataset.provider + ': ' + li.querySelector('span').textContent),
+        services: [...document.querySelectorAll('#settings-tools-list li[data-provider]')].map((li) => li.dataset.provider + ': ' + li.querySelector('span').textContent),
         addable: !document.getElementById('settings-ai-add-row').hidden,
     }));
-    check('all stored: listed with their uses, nothing left to add', both.services.join('|') === 'openai: Key stored · profile pictures, reading aloud|gemini: Key stored · not used right now'
-        + '|elevenlabs: Key stored · not used right now|inworld: Key stored · not used right now' && !both.addable, both);
+    // "Add" stays for the password managers of Tools; no key is left to add
+    await p.click('#settings-ai-add');
+    await h.wait(100);
+    const keysLeft = await p.evaluate(() => [...document.querySelectorAll('#settings-ai-provider option')].filter((o) => !o.hidden && !o.value.startsWith('pm:')).length);
+    await p.keyboard.press('Escape');
+    await h.wait(100);
+    check('all stored: listed with their uses, no key left to add', both.services.join('|') === 'openai: Key stored · profile pictures, reading aloud|gemini: Key stored · not used right now'
+        + '|elevenlabs: Key stored · not used right now|inworld: Key stored · not used right now' && both.addable && keysLeft === 0, { both, keysLeft });
 
     // the webhook for pushes (wish of the user, 2026-12-07): only while the repos are kept up to date, made by one machine
     check('webhook for pushes: none while the repos are not kept up to date', !(await p.isVisible('#settings-git-hook')));
@@ -323,10 +329,10 @@ export default async function ({ start, check }) {
         && !(await p.locator('#settings-machine-form .settings-voice-setup button').count()), loading);
 
     // browser automation under "Browser" (wish of the user, 2026-12-06): set up like the voice messages, for that machine
-    const withBrowser = (browserAutomation, botBrowser) => h.push({ type: 'machine_settings', machine: 'desk', anthropicKey: false, gitPushToken: true, shutdownMethod: 'script',
+    const withBrowser = (browserAutomation, botBrowser, botBrowserHidden = undefined) => h.push({ type: 'machine_settings', machine: 'desk', anthropicKey: false, gitPushToken: true, shutdownMethod: 'script',
         voice: { state: 'ready', speech: true }, browserAutomation, offers: { shutdown: true, ide: true, terminal: false, voice: true, browser: true },
         settings: { claudeAuth: 'subscription', shutdown: false, shutdownDelaySeconds: 60, afterWake: 'ifIdle', afterWakeSeconds: 300, afterWakeWaitMinutes: 60, idleMinutes: 15,
-            handoverIde: true, handoverTerminal: true, voiceModel: '', voiceDevice: 'auto', voicePreload: true, gitPushUser: 'bot', gitPushHost: 'git.example.com', botBrowser } });
+            handoverIde: true, handoverTerminal: true, voiceModel: '', voiceDevice: 'auto', voicePreload: true, gitPushUser: 'bot', gitPushHost: 'git.example.com', botBrowser, botBrowserHidden } });
     const automation = () => p.evaluate(() => {
         const box = document.querySelector('#settings-machine-form .settings-automation');
         // what it brings is the heading's tooltip (wish of the user, 2026-12-10), the line only says the state
@@ -349,6 +355,23 @@ export default async function ({ start, check }) {
     const ready = await automation();
     check('set up: the versions, "Update", and a note while the bots’ browser is off', ready?.text.includes('Playwright 0.0.86') && ready.text.includes('Chrome DevTools 1.15.0')
         && JSON.stringify(ready.buttons) === '["Update"]' && ready.text.includes('Takes effect once'), ready);
+    // without a window (#120): a switch under the browser, locked while the bots' browser is off
+    const hiddenBox = () => p.evaluate(() => {
+        const label = [...document.querySelectorAll('#settings-machine-form label.check')].find((l) => l.textContent.includes('without a window'));
+        const box = /** @type {HTMLInputElement | null} */ (label?.querySelector('input') ?? null);
+        return box ? { checked: box.checked, disabled: box.disabled } : null;
+    });
+    check('an older backend without it: no switch "without a window"', (await hiddenBox()) === null, await hiddenBox());
+    await withBrowser({ state: 'ready', versions: { playwright: '0.0.86', devtools: '1.15.0' } }, false, false);
+    await h.wait(100);
+    check('… with the bots’ browser off: shown but locked', JSON.stringify(await hiddenBox()) === JSON.stringify({ checked: false, disabled: true }), await hiddenBox());
+    await withBrowser({ state: 'ready', versions: { playwright: '0.0.86', devtools: '1.15.0' } }, true, false);
+    await h.wait(100);
+    const before = h.sent.length;
+    await p.locator('#settings-machine-form label.check', { hasText: 'without a window' }).click();
+    await h.wait(300);
+    const hiddenSave = h.sent.slice(before).filter((f) => f.type === 'machine_settings_save');
+    check('… on: the click saves it for that machine', hiddenSave.some((f) => f.settings?.botBrowserHidden === true && f.machine === 'desk'), hiddenSave);
     await withBrowser({ state: 'failed', detail: 'no_npm' }, true);
     await h.wait(100);
     const noNpm = await automation();

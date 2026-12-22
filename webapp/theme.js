@@ -8,4 +8,6 @@ try {
     if (b && /^[a-z]+$/.test(b)) document.documentElement.dataset.bubble = b;
     // the accent line per bot (bot-accent.js), on unless switched off on this device
     if (localStorage.getItem('openfolk-bot-accent') === 'off') document.documentElement.dataset.botAccent = 'off';
+    // marking single answers open or done (chat-features.js), on unless switched off on this device
+    if (localStorage.getItem('openfolk-message-marks') === 'off') document.documentElement.dataset.marks = 'off';
 } catch { /* private mode */ }

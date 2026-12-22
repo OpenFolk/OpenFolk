@@ -141,7 +141,7 @@ export default async function ({ start, check }) {
     await h.wait(300);
     const shown = await p.evaluate(() => ({
         mode: /** @type {HTMLSelectElement} */ (document.getElementById('settings-talk-mode')).value,
-        use: document.querySelector('#settings-ai-list li[data-provider="openai"] span').textContent,
+        use: document.querySelector('#settings-tools-list li[data-provider="openai"] span').textContent,
     }));
     check('settings: the voice conversation shown, the key used for it', shown.mode === 'openai-mini' && shown.use.includes('voice conversation'), shown);
     await p.selectOption('#settings-talk-mode', 'app');

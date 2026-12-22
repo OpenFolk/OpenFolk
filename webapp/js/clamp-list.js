@@ -8,7 +8,9 @@
 import { t } from './i18n.js';
 import { node } from './core.js';
 
-const LISTS = 'ul.device-list, #settings-machines, #info-routines, #info-skill-list, #knowledge-list, ul.rules-files, #chats-list > .chats-list';
+// the usage's costliest turns, its breakdowns per bot, the bots with a weekly report and the bot page's connectors
+// since 2026-12-19, the folder's vault since 2026-12-22 (wish of the user)
+const LISTS = '#vault-folder-vars, ul.device-list, #settings-machines, #info-routines, #info-skill-list, #info-connector-list, #knowledge-list, ul.rules-files, #chats-list > .chats-list, ol.usage-top, ul.usage-rows, #usage-week-has';
 const SHOWN = 3;
 /** A list stays whole up to this many rows: a button for a single row would take as much room as the row. */
 const MAX_WHOLE = 4;

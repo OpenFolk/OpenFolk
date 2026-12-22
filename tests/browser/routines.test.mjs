@@ -181,6 +181,23 @@ export default async function ({ start, check }) {
     await p.selectOption('#routine-trigger', '');
     await h.wait(200);
     check('trigger: "None" sends null', h.sent.findLast((f) => f.type === 'routine_save')?.routine.trigger === null);
+    // only the command: offered with a command, then the job may stay empty and is what happens on a failure
+    check('"only the command" hidden without a command', await p.isHidden('#routine-command-field'));
+    await p.fill('#routine-check', 'node backup.mjs');
+    check('… shown with one', await p.isVisible('#routine-command-field'));
+    await p.check('#routine-command-only');
+    await p.fill('#routine-prompt', '');
+    await h.wait(1000);
+    const commandOnly = h.sent.findLast((f) => f.type === 'routine_save')?.routine;
+    check('only the command: saved without a job', commandOnly?.commandOnly === true && commandOnly.prompt === '' && commandOnly.check === 'node backup.mjs', commandOnly);
+    check('… the job is labelled as what happens on a failure', (await p.locator('#routine-prompt').evaluate((x) => x.parentElement?.querySelector('span')?.textContent ?? '')).includes('fails'));
+    // the result's address: sent with the routine, refused when it is no web address
+    await p.fill('#routine-result-url', 'ftp://x');
+    await h.wait(1000);
+    check('a result address that is no web address: the editor says so', (await p.textContent('#routine-error')).includes('https://'));
+    await p.fill('#routine-result-url', 'https://n8n.example/webhook/done');
+    await h.wait(1000);
+    check('the result address is saved with the routine', h.sent.findLast((f) => f.type === 'routine_save')?.routine.resultUrl === 'https://n8n.example/webhook/done');
     await p.keyboard.press('Escape');
     await h.wait(200);
     check('closing the editor leads back to the routine\'s page', await p.isVisible('#detail-dialog') && (await p.textContent('#detail-title')) === 'Report');

@@ -1,5 +1,6 @@
 // The bot's page is the same whichever of its chats it is opened from, the main chat or a further one (wish of the
-// user, 2026-12-10): the same entries, the same danger zone; deleting a further chat is in its tab's menu.
+// user, 2026-12-10): the same entries, the same danger zone. Deleting a further chat is no longer in its tab's menu (wish of the user,
+// 2026-12-20); a closed one is deleted on the bot's page.
 import { bot } from './harness.mjs';
 
 export default async function ({ start, check }) {
@@ -22,13 +23,13 @@ export default async function ({ start, check }) {
     await h.wait(300);
     await p.locator('.pane:not([hidden]) .conv-tab[data-chat="skool~aa11"]').click({ button: 'right' });
     await h.wait(150);
-    check('the tab of a further chat offers to delete it', await p.locator('#row-menu [data-action="delete"].danger').count() === 1);
+    check('the tab of a further chat offers no deleting', await p.locator('#row-menu [data-action="close"]').count() === 1 && await p.locator('#row-menu [data-action="delete"]').count() === 0);
     await p.keyboard.press('Escape');
     await p.mouse.click(700, 500);
     await h.wait(100);
     await p.locator('.pane:not([hidden]) .conv-tab[data-chat="skool"]').click({ button: 'right' });
     await h.wait(150);
-    check('… the main chat\'s tab does not', await p.locator('#row-menu [data-action="delete"]').count() === 0);
+    check('… nor does the main chat\'s tab', await p.locator('#row-menu [data-action="delete"]').count() === 0);
     check('no errors', h.errors.length === 0, h.errors);
     await h.close();
 }

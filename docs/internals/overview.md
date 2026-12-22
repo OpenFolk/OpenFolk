@@ -218,6 +218,16 @@ turns. While on the key the subscription reports nothing, so the way back is a t
 on purpose: its key runs in another `CODEX_HOME`, so every switch would start a new thread; the ACP engines do not
 report a limit at all.
 
+Several sign-ins of one's own (Claude: `claude-signins.ts`, Codex: `codex-signins.ts`, the list and the switch in
+`signin-rotation.ts`) differ per engine in how a further one signs in. Claude takes a token of `claude setup-token` as
+`CLAUDE_CODE_OAUTH_TOKEN`, in the same config folder, so the session simply resumes. Codex has no token a client may
+hand it (the app-server's `chatgptAuthTokens` login is marked OpenAI-internal), so a further sign-in is a `CODEX_HOME`
+of its own, signed in by Codex's device code. A thread survives the switch only because that folder links `sessions`
+(and `skills`, `rules`) into the own `CODEX_HOME` as junctions: `thread/resume` finds a thread by id there, tried with
+Codex 0.179. `config.toml` and `AGENTS.md` are copied before every start instead, since a file link needs rights on
+Windows; the settings keep writing the own `config.toml`. Removing a sign-in goes through `removeTree`, which drops
+the junctions without following them.
+
 No version bump was needed, but old backends are the danger: one without accounts takes every frame and sync for
 its own data, so it would merge a stranger's bots into `main` and greet a stranger's browser with `main`'s chats.
 A backend that knows accounts signs in with `X-Accounts: 1`; the relay sends any other one the traffic of `main`

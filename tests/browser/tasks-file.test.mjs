@@ -52,6 +52,15 @@ export default async function ({ start, check }) {
     await h.push({ type: 'task_detail', machine: 'desk', botId: 'hub', key: '#65', text: '- [ ] Parallel work in one folder\n  Wish of the **user**.' });
     await h.wait(200);
     check('the description fills in', (await p.inputValue('.board-detail-text')) === 'Wish of the **user**.', await p.inputValue('.board-detail-text'));
+    // written inline after the title, with anchors in front and more bold in it (a file of Nick's, 2026-12-21)
+    await h.push({ type: 'task_detail', machine: 'desk', botId: 'hub', key: '#65', text: '<a id="t65"></a><a id="t13"></a>**#65** 🔁 !4 **[Bots] Parallel work in one folder** — Not ordered yet. Parts: (1) `a` **Done when** it runs. 📅 2026-12-30 👤 Sven\n  More below.' });
+    await h.wait(200);
+    check('a description written inline after the title shows too, with the lines below', (await p.inputValue('.board-detail-text')) === 'Not ordered yet. Parts: (1) `a` **Done when** it runs.\n\nMore below.', await p.inputValue('.board-detail-text'));
+    await h.push({ type: 'task_detail', machine: 'desk', botId: 'hub', key: '#65', text: 'Parallel work in one folder — plain dash' });
+    await h.wait(200);
+    check('… also after a title without bold', (await p.inputValue('.board-detail-text')) === 'plain dash', await p.inputValue('.board-detail-text'));
+    await h.push({ type: 'task_detail', machine: 'desk', botId: 'hub', key: '#65', text: '- [ ] Parallel work in one folder\n  Wish of the **user**.' });
+    await h.wait(200);
     await p.click('.board-detail .board-actions button:has-text("Done")');
     await h.wait(100);
     const tick = h.sent.find((f) => f.type === 'task_tick');

@@ -33,10 +33,10 @@ export default async function ({ start, check }) {
     const seen = h.sent.findLast((f) => f.type === 'seen');
     check('the machines hear of it with the read state', seen && seen.state.pdf && seen.state.pdf.flagged === true, seen);
 
-    // a flagged chat stays visible with the filter "unread only" (wish of the user, 2026-12-12)
+    // the filter "unread only" shows unread chats only, a flagged one no longer slips in (wish of the user, 2026-12-19)
     await p.click('#list-unread');
     await h.wait(300);
-    check('the filter "unread only" keeps the flagged chat', (await list()).includes('pdf⚑') && !(await list()).includes('anna'), await list());
+    check('the filter "unread only" leaves out the flagged, read chat', !(await list()).includes('pdf⚑') && !(await list()).includes('anna'), await list());
     await p.click('#list-unread');
     await h.wait(300);
 

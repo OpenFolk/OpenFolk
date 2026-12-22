@@ -6,11 +6,13 @@
 // Anthropic's redirect, so the sign-in completes in Anthropic's own flow and nothing here sees a code or a token.
 // That is on purpose: Anthropic does not allow third-party apps to offer the claude.ai login or to collect, store or
 // pass on its codes and tokens (code.claude.com/docs/en/legal-and-compliance). Never show the CLI's fallback link
-// with its pasted code, never write to its stdin, never run `claude setup-token` for the user.
+// with its pasted code, never write to its stdin, never run `claude setup-token` for the user. The one exception, a
+// decision of the user's: the terminal of the sign-in on a server (claude-terminal-login.ts), which carries the code
+// the user pastes into the CLI as a terminal would.
 
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { copilotBinary } from './acp.ts';
-import { codexBinary } from './codex.ts';
+import { codexBinary, codexEnv } from './codex.ts';
 import { claudeEnv, engineEnv } from './engine-home.ts';
 import { fetchable, fetchEngine } from './engine-install.ts';
 import { claudeBinary } from './handover.ts';
@@ -127,6 +129,36 @@ export function startDeviceLogin(engine: DeviceLoginEngine, report: (r: LoginRep
             else start(line);
         }).catch(failed).finally(() => fetching.delete(key));
     }
+}
+
+/**
+ * Signs a further ChatGPT sign-in in to Codex (codex-signins.ts) in its own folder `home`: the code, then the outcome.
+ * One at a time per account; a second call reports the running one's code.
+ */
+export function startCodexHomeLogin(home: string, report: (r: LoginReport) => void, cmd = command): void {
+    const key = `${currentAccount()}:codex-signin`;
+    const current = running.get(key);
+    if (current) {
+        if (current.prompt) report(current.prompt as LoginReport);
+        return;
+    }
+    try {
+        run<LoginReport>(key, cmd('codex'), { ...codexEnv(process.env, false), CODEX_HOME: home }, report, (output) => {
+            const found = parseDeviceCode(output);
+            return found && { state: 'code', ...found };
+        });
+    } catch (e) {
+        report({ state: 'failed', message: (e as Error).message });
+    }
+}
+
+/** Ends the running sign-in of a further Codex sign-in of an account, without an outcome. */
+export function stopCodexHomeLogin(account = currentAccount()): void {
+    const key = `${account}:codex-signin`;
+    const current = running.get(key);
+    if (!current) return;
+    running.delete(key);
+    current.process.kill();
 }
 
 /**

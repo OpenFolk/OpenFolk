@@ -49,7 +49,7 @@ vorliest.
 Für das Bild lädst du eines hoch, wählst den Agenten des Logos in Outfit und Farbe oder lässt, mit einem OpenAI- oder
 Gemini-Schlüssel im Setup, das Bildmodell ein Foto machen („Mit KI erstellen“). „Vorschlag“ schlägt Name oder Rolle aus
 dem vor, was der Ordner des Bots über das Projekt verrät. Ein Bot kann sein Bild auch selbst setzen oder erzeugen, wenn du ihn im Chat darum bittest.
-Ohne Schlüssel eines Bildmodells zeigt „Mit KI erstellen“ auf Setup › KI-Dienste.
+Ohne Schlüssel eines Bildmodells zeigt „Mit KI erstellen“ auf Setup › Tresor › Tools.
 
 Jeder Bot hat eine Akzentfarbe aus seinem Bild: Eine dünne Linie in dieser Farbe markiert seine Antworten und seine
 Freigabekarten, so siehst du auf einen Blick, wer spricht. Je Gerät lässt sie sich unter Setup › Darstellung abschalten.
@@ -319,6 +319,13 @@ Zeitplan, Auslöser, Modell, Vorprüfung und Anweisung, lesbar und änderbar wie
 abgeglichen. Eine Routine oder Vorprüfung, die neu in der Datei steht, läuft erst, wenn du sie auf der Seite des Bots
 freigibst.
 
+Nicht jede Routine braucht KI. Eine Vorprüfung ist ein Befehl, der vor dem Lauf ohne Modell läuft: Findet er nichts
+zu tun, fällt der Lauf aus und kostet nichts. Er bekommt dieselben Zugangsdaten wie die Läufe des Bots, aus dem
+Tresor und der .env seines Ordners; gibt er einen Wert aus, wird er geschwärzt. Mit „Nur den Befehl ausführen, ohne Bot“ ist der Befehl die ganze
+Routine: ein Backup, ein Abgleich, ein Bericht, den ein Skript erstellt, schnell, günstig und jedes Mal gleich. Erst
+wenn er fehlschlägt, übernimmt der Bot mit dem Auftrag und dem, was der Befehl ausgegeben hat, und sucht die Ursache;
+ohne Auftrag sagt nur der Chat, dass er fehlgeschlagen ist.
+
 Eine Routine kann auch starten, wenn das Abo von Claude oder Codex sein Limit erreicht oder das Limit zurückgesetzt
 ist, etwa um Arbeit fortzusetzen, die das Limit gestoppt hat.
 
@@ -330,6 +337,13 @@ weitergeben“ bekommt er das Ereignis selbst, etwa welches Issue eröffnet wurd
 können ihre Aufrufe mit dem Schlüssel der Routine signieren, und „Nur signierte Aufrufe“ weist den Rest ab. Zehn
 Ereignisse hintereinander starten einen Lauf, nicht zehn. Der Bot kann das auch selbst einrichten: Bitte ihn,
 „neue Issues zu beantworten“, und er legt die Routine an und trägt, mit Zugang zum Repository, die Adresse bei GitHub ein.
+
+Der Weg zurück: Unter „Ergebnis senden an“ bekommt eine Routine eine Adresse, und jeder fertige Lauf geht als JSON
+dorthin, mit seinem Status und der Antwort des Bots oder der Ausgabe des Befehls. So nutzen n8n, Make oder ein eigenes
+Skript einen Bot als einen Schritt ihres Ablaufs: Webhook aufrufen, Antwort zurückbekommen. Dein Rechner schickt sie
+direkt, nicht über das Relay, signiert mit dem Schlüssel des Webhooks; ein Aufruf kann mit `?callback=…` eine eigene
+Adresse nennen (der „Wait“-Knoten von n8n liefert eine), solange sie auf demselben Server liegt wie die Adresse der
+Routine.
 
 ## 15. Slash-Commands
 
@@ -343,7 +357,10 @@ du schon geschrieben hast, statt einen langen Auftrag zu wiederholen.
 Die Seite des Bots listet seine Skills und Commands als Karten, jeweils mit ihrer Herkunft: Ordner des Bots, ein Ordner
 darüber, deine eigenen Skills der Engine oder ein Plugin. Die Seite einer Karte führt ihn in einem neuen Chat mit dem
 Bot aus oder löscht ihn nach Rückfrage (nicht den eines Plugins; bei einem geteilten mit dem Hinweis, dass er auch den
-anderen Bots fehlt). Skills von Codex stehen dort ebenfalls, und sein Play-Knopf bittet Codex in einem Satz um
+anderen Bots fehlt). Bei einem Claude-Bot hat jede Karte einen Schalter: Aus nimmt den Skill aus der Liste dieses
+Bots, ohne ihn zu löschen, auch den eines Plugins, und die anderen Bots behalten ihn. Die Karte nennt außerdem, wie
+viele Tokens ihre Zeile kostet, so wie Claude sie beim letzten Sitzungsstart des Bots gezählt hat; Setup › Verbrauch
+zeigt die Skill-Liste als Teil der Grundlast mit den größten Skills. Skills von Codex stehen dort ebenfalls, und sein Play-Knopf bittet Codex in einem Satz um
 den Skill.
 
 Die „/“-Liste im Chat gibt es für Bots mit Claude und für Cursor und die anderen Agenten, die ihre Befehle für die laufende Sitzung melden.
@@ -498,7 +515,14 @@ Tipp entfernt.
 „Markieren“ im Menü eines Chats in der Liste oder eines Reiters setzt ein Fähnchen wie im Mailprogramm: eine rote Fahne
 in seiner Zeile, und der Chat steht im Block „Markiert“ der Liste, unter den laufenden und ungelesenen, bis du die
 Markierung entfernst. Lesen lässt sie stehen. Ein markierter Chat bleibt sichtbar, wenn sein Bereich oder die
-Chats seines Bots zugeklappt sind, und beim Filter „nur ungelesene“.
+Chats seines Bots zugeklappt sind.
+
+Einzelne Antworten bekommen ein eigenes Fähnchen: Das Fähnchen in der Zeitzeile einer Antwort markiert sie als offen,
+ein zweiter Tipp als erledigt, ein dritter nimmt die Markierung weg (auch im Menü der Nachricht). Offene Antworten
+markieren ihren Chat, mit ihrer Zahl neben dem Fähnchen in der Liste und im Kopf des Chats; ein Tipp dort listet sie
+auf und springt zur gewählten. „Markierung entfernen“ am Chat setzt alle auf erledigt. Die Markierungen sind nur für
+dich: Der Bot sieht sie nie, anders als einen Daumen, den er als Lob versteht. Unter Setup › App › Darstellung kann
+jedes Gerät die Markierungen abschalten oder jede neue Antwort als offen starten lassen.
 
 All das, und was du gelesen hast, ist auf jedem Gerät gleich. Liest du eine Antwort auf dem Handy, ist sie am
 Desktop gelesen; fixierst du eine Nachricht am Schreibtisch, ist sie auf dem Handy fixiert.
@@ -638,7 +662,8 @@ Cache geschrieben. Darunter stehen die teuersten Aufträge des Monats; Tippen ö
 wie die Engines sie melden, nie geschätzt.
 Die Aufschlüsselung zeigt auch die Grundlast des Bots: was jeder Auftrag mitnimmt, bevor der Bot etwas tut,
 gemessen beim ersten Auftrag eines neuen Chats (Claude und Codex), aufgeteilt in die Teile seines Systemprompts in
-Zeichen, mit den MCP-Servern, deren Werkzeuge ebenfalls zählen. So sieht man, wo ein Bot leichter wird: ein langer
+Zeichen, mit den MCP-Servern, deren Werkzeuge ebenfalls zählen. Bei einem Claude-Bot stehen CLAUDE.md-Dateien,
+Regeln und MEMORY.md gezählt da, jede Datei so, wie Claude Code sie geladen hat. So sieht man, wo ein Bot leichter wird: ein langer
 Wissens-Index, eine große CLAUDE.md.
 Ein Bot, der keine Webseiten bedient, kommt ohne die Browser-Werkzeuge aus (Bot-Seite, „Browser-Werkzeuge“); die
 Nutzung schlägt es vor, wenn ein Bot im Monat keines benutzt hat.
@@ -703,6 +728,9 @@ Jeder Anbieter meldet sich mit deinem eigenen Abo oder deinem eigenen Schlüssel
 OpenFolk sieht diese Anmeldungen nie und verkauft keine Tokens. Zum Ausprobieren ganz ohne Konto brauchen die
 kostenlosen Modelle von OpenCode keine Anmeldung.
 
+Lokale Modelle mit Ollama laufen ebenfalls über OpenCode: Das Modell auf deinem eigenen Rechner ist dann selbst der
+Bot, mit seinen Werkzeugen und deinen Freigaben, und nichts verlässt den Rechner.
+
 ## 34. Abo und API-Schlüssel
 
 Claude kann über dein Abo laufen, über einen API-Schlüssel oder über beides nach Regeln. Mit beidem nutzen die Bots
@@ -715,9 +743,15 @@ drei Uhr nachts, weil das Wochenfenster voll ist.
 Ein Chat, dessen Auftrag am Limit von Claude oder Codex abbrach, macht nach dem Reset von selbst weiter. Eine Zeile im
 Chat sagt das, mit „Nicht weitermachen“, wenn er lieber auf dich warten soll.
 
-Das Abo funktioniert auch auf einem Server ohne Bildschirm, auch vom Handy oder iPad aus: Die ersten Schritte zeigen
-drei Schritte für das Terminal des Servers (in Coolify ein Tipp entfernt). `openfolk-login` eingeben, bei Anthropic
-anmelden und den Code zurückkopieren; OpenFolk sieht nie einen Code oder ein Token und hakt den Schritt selbst ab.
+Hast du mehr als einen eigenen Plan, etwa ein Einzelabo und einen Team-Sitz? Die weiteren Claude- oder
+ChatGPT-Anmeldungen fügst du unter Setup › KI bei Claude oder Codex über „Ändern“ hinzu. Mit dem Schalter läuft ein Auftrag am Limit auf deiner nächsten
+freien Anmeldung noch einmal, der Chat sagt, welche jetzt läuft, und nach dem Reset gehen die Bots zurück. Bei
+ChatGPT meldest du dich mit einem Code auf einem beliebigen Gerät an, und der Thread läuft einfach weiter.
+
+Das Abo funktioniert auch auf einem Server ohne Bildschirm, auch vom Handy oder iPad aus, ganz ohne Terminal:
+In den ersten Schritten „Anmeldung starten“ tippen, den Link öffnen, bei Anthropic anmelden und den Code in die Zeile
+darunter einfügen. OpenFolk speichert weder Code noch Token und hakt den Schritt selbst ab. Wer lieber das Terminal
+des Servers nimmt, tippt dort `openfolk-login`.
 
 ## 35. Chats mit Personen
 
@@ -786,7 +820,7 @@ dasselbe sehen. Gibt es noch keine `.env`, legt die erste Variable sie an und h�
 Braucht ein Bot einen Zugang, den nur du hast, legt er den Eintrag selbst an, mit Name, Titel und Webseite. Der Tresor
 zeigt ihn als „Wert fehlt“, und dir bleibt nur, den Wert einzutragen. Ein Passwort fügst du nie in einen Chat ein.
 
-Nutzt du schon einen Passwortmanager, verbindest du ihn unter Setup › Tresor › Passwortmanager: 1Password, Bitwarden
+Nutzt du schon einen Passwortmanager, fügst du ihn unter Setup › Tresor › Tools hinzu: 1Password, Bitwarden
 Secrets Manager oder KeePassXC. Ein Feld im Tresor hält dann statt des Passworts einen Verweis (etwa
 `op://Tresor/Eintrag/Feld`), und der Rechner holt den Wert erst, wenn ein Bot ihn braucht. Das Passwort liegt nur noch
 im Passwortmanager, mit dessen Backup und Verlauf. Die Seite zeigt die Schritte, oder die Leitung deiner Bots richtet es

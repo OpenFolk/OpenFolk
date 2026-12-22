@@ -1,0 +1,21 @@
+<!doctype html>
+<!-- An HTML page a bot sent, shown in the app (media.js, wish of the user 2026-12-21): loaded in an iframe with sandbox
+     and without allow-same-origin, so the page runs with an opaque origin and reaches neither the app, its storage nor
+     its keys. Its own Content Security Policy (relay.ts, desktop/main.js, extension manifest) allows the inline scripts
+     and styles such pages are made of; a blob: or srcdoc frame would inherit the app's strict policy instead. The page
+     itself comes once by postMessage from the parent. The policy stands here too, for the mobile apps, which serve the
+     web app without headers: without it the page could call any server there. It holds for what document.write puts
+     in; frame-ancestors cannot be said in a meta element and stays with the headers. -->
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' https:; style-src 'unsafe-inline' https:; img-src data: blob: https:; media-src data: blob: https:; font-src data: https:; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script>
+addEventListener('message', function take(e) {
+    if (e.source !== parent || parent === window || typeof e.data !== 'string') return;
+    removeEventListener('message', take);
+    document.open();
+    document.write(e.data);
+    document.close();
+});
+if (parent !== window) parent.postMessage('openfolk-html-frame-ready', '*');
+</script>

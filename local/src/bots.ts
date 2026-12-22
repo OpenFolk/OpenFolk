@@ -187,6 +187,8 @@ export function saveBot(input: BotInput, managed?: string): Bot {
         branches: input.branches === undefined ? existing?.branches : input.branches || undefined,
         ownFolderOnly: input.ownFolderOnly === undefined ? existing?.ownFolderOnly : input.ownFolderOnly || undefined,
         allSkills: input.allSkills === undefined ? existing?.allSkills : input.allSkills || undefined,
+        // an app without the field leaves it as it is; an empty list goes
+        skillsOff: input.skillsOff === undefined ? existing?.skillsOff : input.skillsOff.length ? [...new Set(input.skillsOff)].sort() : undefined,
         // set by the hosting page only (one per account); an app without the field leaves it
         cloudAgent: input.cloudAgent === undefined ? existing?.cloudAgent : input.cloudAgent || undefined,
         // '' = found by itself; an app without the field leaves it as it is
@@ -439,6 +441,20 @@ export function setBrowserTools(botId: string, tools: BotBrowserTools | ''): Bot
     const b = botOrThrow(bots, botId);
     if (tools) b.browserTools = tools;
     else delete b.browserTools;
+    b.updatedAt = new Date().toISOString();
+    saveBots(bots);
+    return b;
+}
+
+/** A skill or command off or on again for one bot (Bot.skillsOff); the list stays sorted, an empty one goes. */
+export function setSkillOff(botId: string, name: string, on: boolean): Bot {
+    const bots = loadBots();
+    const b = botOrThrow(bots, botId);
+    const off = new Set(b.skillsOff ?? []);
+    if (on) off.delete(name);
+    else off.add(name);
+    if (off.size) b.skillsOff = [...off].sort();
+    else delete b.skillsOff;
     b.updatedAt = new Date().toISOString();
     saveBots(bots);
     return b;

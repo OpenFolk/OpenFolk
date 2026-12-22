@@ -108,13 +108,26 @@ const PRE_AUTH_BYTES = 16 * 1024;
 const PAIR_WAIT_MS = 10 * 60_000;
 const MAX_PAIR_WAITING = 200;
 
+/** The policy of webapp/html-frame.html; the desktop app (desktop/main.js) and the extension's manifest repeat it. */
+export const HTML_FRAME_CSP = "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' https:; style-src 'unsafe-inline' https:; "
+        + "img-src data: blob: https:; media-src data: blob: https:; font-src data: https:; frame-ancestors 'self'; base-uri 'none'; form-action 'none'";
+
 /**
  * Security headers for everything the relay serves. The web app loads only its own files (including subfolders
- * such as js/ and i18n/); images and recordings come as data:/blob:, the WebSocket connects to the same origin.
+ * such as js/ and i18n/); images and recordings come as data:/blob:, the WebSocket connects to the same origin. A PDF
+ * attachment shows in a frame of its blob:, an HTML page a bot sent in html-frame.html (media.js); nothing else is framed.
  */
 function securityHeaders(req: http.IncomingMessage, res: http.ServerResponse): void {
+    // the frame of a bot's HTML page: sandboxed without allow-same-origin by the app, so its looser policy reaches
+    // nothing of the app; inline scripts and styles are what such pages are made of (webapp/html-frame.html)
+    if ((req.url ?? '').split('?')[0].endsWith('/html-frame.html')) {
+        res.setHeader('Content-Security-Policy', HTML_FRAME_CSP);
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Referrer-Policy', 'no-referrer');
+        return;
+    }
     res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; "
-        + "media-src 'self' blob:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; font-src 'self'; "
+        + "media-src 'self' blob:; frame-src 'self' blob:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; font-src 'self'; "
         + "form-action 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'");
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');

@@ -39,10 +39,10 @@ export default async function ({ start, check }) {
 
     // the tile shows what the bot does: a ring while it works, a dot for something unread
     await h.push({ type: 'state', machine: 'desk', botId: 'cloud', state: 'thinking', chatId: 'cloud' });
-    await h.wait(150);
+    await h.waitList();
     check('working: ring on the tile, in the list under "Running now"', (await p.getAttribute('#chat-list .fav-tile', 'class')).includes('thinking') && (await sections()) === '[Running now] Cloud Carlo [All] Anna', await sections());
     await h.push({ type: 'state', machine: 'desk', botId: 'cloud', state: 'idle' });
-    await h.wait(150);
+    await h.waitList();
     // long press on the tile: the bot's menu, there it stops being a favorite
     const tb = await p.locator('#chat-list .fav-tile').boundingBox();
     await h.cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: tb.x + tb.width / 2, y: tb.y + tb.height / 2 }] });
@@ -76,10 +76,10 @@ export default async function ({ start, check }) {
     check('unread stays after re-rendering', await p.evaluate(() => { renderChatList(); return [...document.querySelectorAll('#chat-list li.unread')].length === 1; }));
     check('finished and unread: on top of the list', (await sections()) === '[Done, unread] Anna [All] Cloud Carlo', await sections());
     await h.push({ type: 'state', machine: 'desk', botId: 'anna', state: 'thinking', chatId: 'anna' });
-    await h.wait(150);
+    await h.waitList();
     check('unread but working again: under "Running now"', (await sections()) === '[Running now] Anna [All] Cloud Carlo', await sections());
     await h.push({ type: 'state', machine: 'desk', botId: 'anna', state: 'idle' });
-    await h.wait(150);
+    await h.waitList();
     await p.evaluate(() => toggleUnread('anna'));
     await h.wait(150);
     check('read again', !(await isUnread()));
@@ -87,10 +87,10 @@ export default async function ({ start, check }) {
     // queue: hourglass with count as long as something waits
     const badge = () => p.evaluate(() => { const m = [...document.querySelectorAll('#chat-list li[data-chat]')].find((l) => l.textContent.includes('Cloud Carlo')).querySelector('.queue-badge'); return m ? m.textContent : ''; });
     await h.push({ type: 'state', machine: 'desk', botId: 'cloud', state: 'thinking', chatId: 'cloud', queue: { cloud: 2 } });
-    await h.wait(150);
+    await h.waitList();
     check('two waiting messages: hourglass with 2', (await badge()) === '2', await badge());
     await h.push({ type: 'state', machine: 'desk', botId: 'cloud', state: 'idle', queue: {} });
-    await h.wait(150);
+    await h.waitList();
     check('queue empty: no hourglass', (await badge()) === '', await badge());
 
     await p.locator('#chat-list li', { hasText: 'Anna' }).click();

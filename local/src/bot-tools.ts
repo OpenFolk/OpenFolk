@@ -36,7 +36,8 @@ export type BotProfile = Partial<Pick<Bot, 'name' | 'area' | 'role' | 'tone' | '
  */
 export interface NewBot {
     name: string;
-    folder: string;
+    /** Left out or '': a folder of its own with its name in the folder for bots, as the editor makes one */
+    folder?: string;
     area?: string;
     role?: string;
     tone?: string;
@@ -62,6 +63,10 @@ export interface RoutineChange {
     trigger?: string;
     /** true: a short note in the chat when the check finds nothing to do (no model, no push); false: silent */
     notify_skipped?: boolean;
+    /** true: only the check's command runs, the bot takes over when it fails */
+    command_only?: boolean;
+    /** Where every finished run is posted as JSON ('' = nowhere) */
+    result_url?: string;
 }
 export const toolText = (text: string, isError = false): ToolText => ({ content: [{ type: 'text', text }], isError });
 
@@ -426,7 +431,7 @@ export function botTools(s: BotSession, host: ToolHost) {
             'set_bot_settings',
             'Changes a bot\'s settings as its settings page in the app does: your own, or those of a bot you may give jobs (on this machine). Only when '
             + 'the user asks for it or agrees. A field left out stays. Saved at once: name, area, role, website, model, effort, thrifty, browser_tools, '
-            + 'voice, voices, talk_fast, branches, all_skills, favorite, muted, own_folder_only switched on. approval, allowed_tools, can_message, contact, folder, '
+            + 'voice, voices, talk_fast, branches, all_skills, skills_off, favorite, muted, own_folder_only switched on. approval, allowed_tools, can_message, contact, folder, '
             + 'own_folder_only switched off and working instructions that replace others show the user a card (Apply / Not now) and wait for it. Values as get_settings with bot shows them. Your own picture: set_avatar; '
             + 'the section of the chat list: set_folder; a move to another machine stays with the user.',
             {
@@ -443,6 +448,7 @@ export function botTools(s: BotSession, host: ToolHost) {
                 voices: z.record(z.string(), z.string().max(60)).optional().describe('A voice of its own per provider (openai, gemini, elevenlabs, inworld, local), "" takes one off'),
                 talk_fast: z.boolean().optional().describe('true: the voice conversation runs in a fast conversation of its own; false: in the chat on its model'),
                 branches: z.boolean().optional().describe('true: works with git branches (branch buttons in "Open changes"; its own branch switches and merges ask the user)'),
+                skills_off: z.array(z.string()).optional().describe('Claude only. The skills and commands switched off for this bot, the whole list (replaces it; [] = none): names as its page shows them, a plugin\'s as "plugin:name". They stay on disk and for other bots'),
                 all_skills: z.boolean().optional().describe('Claude only. true: every skill Claude Code finds (built-in and synced from claude.ai too); false: only its own (folder, user, plugins), a smaller base load'),
                 own_folder_only: z.boolean().optional().describe('true: reads, searches and writes only inside its own folder; anything outside is refused'),
                 favorite: z.boolean().optional().describe('Pinned to the top of the chat list'),
@@ -536,19 +542,24 @@ export function botTools(s: BotSession, host: ToolHost) {
                     .describe('A command run in your folder before each run, without a model (no tokens): exit 0 = the run happens and the output of the command is added to your instruction, exit 1 = nothing to do, the run is skipped, else an error. For routines that mostly find nothing (a version check, new mails). The user approves the command on a card before it is saved, whatever your approval level; "" removes it'),
                 notify_skipped: z.boolean().optional()
                     .describe('true: when the check finds nothing to do (exit 1), a short note goes into your chat, "<routine>: <what the check printed>", without a model (no tokens) and without a push; let the check print one line for it. false (the default): such runs stay silent'),
+                command_only: z.boolean().optional()
+                    .describe('true: only the command of `check` runs, no model at all (backups, syncs, reports a script makes): exit 0 = done; when it fails (any other exit code), you get a run with the prompt and what the command printed, to find out why; without a prompt the run only fails. With notify_skipped a successful run leaves a note in your chat'),
+                result_url: z.string().max(2000).optional()
+                    .describe('An https address every finished run is posted to as JSON (routine, status ok/error/skipped, start, end, text = your answer or the command\'s output), signed with the webhook\'s key if it has one; for n8n or a script that uses the routine as a step. A webhook call may name its own address of the same origin with ?callback=…. "" removes it'),
             },
             async (args) => host.setRoutine(s, args),
         ),
         tool(
             'create_bot',
-            'Creates a new bot for the user on this machine, like "New bot" in the app: a name and a working folder, '
-            + 'optionally field of work, role, working instructions and approval level. Only when the user asks for it. '
+            'Creates a new bot for the user on this machine, like "New bot" in the app: a name, '
+            + 'optionally a working folder, field of work, role, working instructions and approval level. Only when the user asks for it. '
             + 'The new bot starts its setup in its own chat (asks the user a few questions there); never write bots.json '
             + 'or other files of the backend yourself to make a bot. Working for a mission, the bot joins its team instead, '
             + 'as with mission_add_member.',
             {
                 name: z.string().min(1).max(60).describe('The bot\'s name, e.g. "Hugo"'),
-                folder: z.string().min(1).max(1000).describe('Its working folder on this machine (absolute path, must exist, inside the allowed folders)'),
+                folder: z.string().max(1000).optional().describe('Its working folder on this machine (absolute path, must exist, inside the allowed folders). '
+                    + 'Leave it out for a bot without a project of its own (coordination, conversation): it gets a new folder with its name in the folder for bots'),
                 area: z.string().max(60).optional().describe('Field of work shown with the name, e.g. "Hub"'),
                 role: z.string().max(200).optional().describe('Short role for the list'),
                 tone: z.string().max(4000).optional().describe('Working instructions and tone, part of its system prompt'),

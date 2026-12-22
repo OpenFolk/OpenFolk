@@ -22,7 +22,7 @@ let tip = null;
 let target = null;
 let timer = /** @type {any} */ (null);
 let hiddenAt = 0;
-/** The heading or label an explaining hint folded into → the hint (its text is read live, a language switch follows). */
+/** The heading or label explaining hints folded into → those hints (their text is read live, a language switch follows). */
 const folded = new WeakMap();
 /** An element with a title that says something; an empty one leaves the word to the element around it. */
 const TITLED = '[title]:not([title=""]), .tip-anchor, [data-tip]';
@@ -59,8 +59,10 @@ function place(k) {
 /** The text of an element's tooltip: its title (moved aside while shown), a folded hint, or an icon button's label. */
 function textOf(k) {
     if (k.dataset.tipText) return k.dataset.tipText;
-    const hint = folded.get(k);
-    const hintText = hint && hint.isConnected && !hint.hidden ? (hint.textContent || '').trim() : '';
+    const hints = folded.get(k);
+    const hint = hints && hints.length ? hints : null;
+    // several hints may fold into one heading (Setup, since 2026-12-19): each shown one, in order
+    const hintText = (hints || []).filter((h) => h.isConnected && !h.hidden).map((h) => (h.textContent || '').trim()).filter(Boolean).join('\n\n');
     // a heading with a tip of its own and a hint folded into it: both, the tip first
     if (k.dataset.tip) return hintText ? `${k.dataset.tip}\n\n${hintText}` : k.dataset.tip;
     if (hint) return hintText;
@@ -157,13 +159,34 @@ function anchorOf(hint) {
         if (up?.matches('details')) return up.querySelector(':scope > summary');
         // first in a block's card: the block's heading above the card
         const head = up?.matches('.info-card') ? up.previousElementSibling : null;
-        return head?.matches('h2, h3') ? head : null;
+        if (head?.matches('h2, h3')) return head;
+        return inSetup(hint) ? nearestHead(hint) : null;
     }
     if (x.matches('h2, h3, h4, h5, legend, summary, strong')) return x;
     if (x.matches('label')) return labelText(x);
     // a field made by a helper: its label inside a wrapper
     const inner = x.matches('div, span') && x.children.length <= 3 ? x.querySelector(':scope > label') : null;
-    return inner ? labelText(inner) : null;
+    if (inner) return labelText(inner);
+    return inSetup(hint) ? nearestHead(hint) : null;
+}
+
+/** Setup shows no help as text at all (wish of the user, 2026-12-19): there a hint without a label right above it
+ * folds into the nearest heading. @param {HTMLElement} hint */
+const inSetup = (hint) => Boolean(hint.closest('#settings'));
+
+/** The nearest shown heading above a hint: among the earlier siblings of the hint and its wrappers, the summary of a
+ * details around it, at last the heading of its block above the card. @param {HTMLElement} hint */
+function nearestHead(hint) {
+    for (let x = /** @type {Element | null} */ (hint); x && !x.matches('#settings, .settings-group'); x = x.parentElement) {
+        for (let s = x.previousElementSibling; s; s = s.previousElementSibling) {
+            if (s.hasAttribute('hidden')) continue;
+            if (s.matches('h2, h3, h4, h5, legend, .field-row-label')) return s;
+        }
+        const up = x.parentElement;
+        if (up?.matches('details')) return up.querySelector(':scope > summary');
+        if (up?.matches('.info-card') && up.previousElementSibling?.matches('h2, h3')) return up.previousElementSibling;
+    }
+    return null;
 }
 
 /** Folds the explaining hints in `root` into the "i" after their heading or label. @param {ParentNode} root */
@@ -175,7 +198,9 @@ function foldHints(root) {
         if (!a) continue;
         hint.classList.add('folded');
         a.classList.add('tip-anchor');
-        folded.set(a, hint);
+        const list = folded.get(a) || [];
+        // a heading drawn again keeps its element, its old hints leave with their page
+        folded.set(a, [...list.filter((h) => h.isConnected), hint]);
     }
 }
 

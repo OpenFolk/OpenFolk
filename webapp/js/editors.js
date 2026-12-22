@@ -164,6 +164,8 @@ export function openEditor(b, machine, inline = false) {
     el.editor.classList.toggle('page', !moving && !inline);
     // A new bot: the short page (role, name, folder, repository); the rest it asks in its chat or waits in its settings
     el.editor.classList.toggle('new', !b);
+    const sectionLine = document.getElementById('editor-new-section');
+    if (sectionLine) sectionLine.hidden = true;
     state.editorAvatar = b ? b.avatar : '';
     // The repository the bot's machine wrote down; the folder check below brings it too, if that machine is awake
     state.editorRemote = b?.place?.repo || '';
@@ -199,6 +201,20 @@ export function openEditor(b, machine, inline = false) {
 }
 
 /** A new bot before anything is typed. */
+/**
+ * "New bot" from a section (its menu in the list, its "+" in the team map, #90): the new-bot page with that section
+ * chosen ('' = none). The field stays hidden on the short page; a line names the section, the save takes it along.
+ * @param {string} categoryId
+ */
+export function openNewBotIn(categoryId) {
+    openEditor(null);
+    const c = state.categories.find((x) => x.id === categoryId);
+    el.editorCategory.value = c ? c.id : '';
+    const line = /** @type {HTMLElement} */ (document.getElementById('editor-new-section'));
+    line.textContent = c ? t('editor.newInSection', { name: c.name }) : '';
+    line.hidden = !c;
+}
+
 const blankBot = () => ({ name: '', role: '', tone: '', folder: '', approval: newApproval(), machine: '' });
 
 /** The approval level a new bot starts with: the one of the settings (Settings › Bots). */
@@ -1269,9 +1285,9 @@ export function createAvatarWithAi() {
     if (!missing) requestSuggestion('avatar');
 }
 
-/** The hint's link: Setup at its AI services. */
+/** The hint's link: Setup at its tools (the API keys since 2026-12-22). */
 export function openImageModelSetup() {
-    const block = document.getElementById('settings-ai');
+    const block = document.getElementById('settings-tools');
     if (block) openSettingsAt(block);
 }
 
@@ -1671,9 +1687,35 @@ function renderSkillList(list) {
     const shown = list.filter((s) => matches(skillQuery, s.name, s.description, skillSource(s), s.kind === 'command' ? `/${s.name} ${t('info.command')}` : ''));
     el.infoSkillList.replaceChildren(...(shown.length ? shown.map((s) => {
         const d = skillDetail(s);
-        return infoCard('skill', d.title, d.sub + (s.description ? ` · ${s.description}` : ''), () => openDetail(d), d.remove ? skillTrash(d.remove) : undefined);
+        const tokens = typeof s.tokens === 'number' ? ` · ${t('info.skillTokens', { n: s.tokens.toLocaleString(locale()) })}` : '';
+        const sw = skillSwitch(s);
+        const trash = d.remove ? skillTrash(d.remove) : null;
+        let extra;
+        if (sw && trash) { extra = node('span', 'card-tools'); extra.append(trash, sw); } else extra = sw || trash || undefined;
+        return infoCard('skill' + (s.off ? ' off' : ''), d.title, d.sub + tokens + (s.description ? ` · ${s.description}` : ''), () => openDetail(d), extra);
     }) : [node('li', 'empty-small', t(list.length ? 'knowledge.noHits' : 'info.none'))]));
     for (const s of list) refreshDetail(skillKey(s), skillDetail(s));
+}
+
+/**
+ * On or off for this bot (Bot.skillsOff; wish of the user, 2026-12-19): switching off instead of deleting, so a shared
+ * skill stays for the other bots and comes back with a tap. Claude bots only (a skill with an option name), admins only;
+ * with "all skills" the switch does not hold, so it shows greyed.
+ * @returns {HTMLInputElement | null}
+ */
+function skillSwitch(s) {
+    const b = bot(state.infoBot || '');
+    if (!s.option || !b || !mayManageVault()) return null;
+    const sw = /** @type {HTMLInputElement} */ (node('input', 'switch skill-switch'));
+    sw.type = 'checkbox';
+    sw.checked = !s.off;
+    sw.setAttribute('role', 'switch');
+    sw.disabled = b.allSkills === true;
+    sw.title = t(b.allSkills ? 'info.skillSwitchAll' : s.off ? 'info.skillSwitchOff' : 'info.skillSwitchOn');
+    sw.setAttribute('aria-label', t('info.skillSwitch', { name: s.kind === 'command' ? `/${s.name}` : s.name }));
+    sw.addEventListener('click', (ev) => ev.stopPropagation());
+    sw.addEventListener('change', () => send({ type: 'bot_skill', botId: b.id, name: s.option, on: sw.checked }, responsibleMachine(b) || undefined));
+    return sw;
 }
 
 /**
@@ -1724,6 +1766,8 @@ function renderConnectors() {
     if (!all) return;
     const where = (c) => (c.source ? t(`info.connector.${c.source}`) : '');
     const shown = all.filter((c) => matches(connectorQuery, c.name, where(c)));
+    // a search shows every hit (clamp-list.js)
+    el.infoConnectorList.toggleAttribute('data-clamp-off', connectorQuery.trim() !== '');
     el.infoConnectorList.replaceChildren(...(shown.length ? shown.map((c) => infoCard('connector', c.name, where(c), () => openDetail({
         key: `connector:${c.source || ''}:${c.name}`, title: c.name, sub: where(c),
         fill: (body) => body.append(node('p', 'r-prompt', c.source ? t(`info.connectorAbout.${c.source}`) : c.name)),
@@ -2184,8 +2228,9 @@ const triggerText = (tr) => t(`routine.trigger.${tr.engine}${tr.event === 'reset
 /** What an opened routine shows: instruction, actions, the last runs. */
 function routineDetails(r) {
     const body = node('div', 'r-body');
-    body.append(node('div', 'r-label', t('routine.instruction')), node('p', 'r-prompt', r.prompt));
-    if (r.check) body.append(node('div', 'r-label', t('routine.check')), node('p', 'r-prompt r-check', r.check));
+    if (r.prompt) body.append(node('div', 'r-label', t(r.commandOnly ? 'routine.promptOnFailure' : 'routine.instruction')), node('p', 'r-prompt', r.prompt));
+    if (r.check) body.append(node('div', 'r-label', t(r.commandOnly ? 'routine.commandOnlyLabel' : 'routine.check')), node('p', 'r-prompt r-check', r.check));
+    if (r.resultUrl) body.append(node('div', 'r-label', t('routine.resultUrl')), node('p', 'r-prompt r-check', r.resultUrl));
     if (r.wake) body.append(node('p', 'hint', t('routine.wakesMachine')));
     if (r.hook) body.append(node('div', 'r-label', t('routine.hookTitle')), ...hookAddress(r));
     const actions = node('div', 'r-actions');
@@ -2233,6 +2278,7 @@ function routineDetails(r) {
         if (cost) li.append(node('div', 'r-cost', cost));
         if (x.error) li.append(node('div', 'r-error', x.error));
         if (x.note) li.append(node('div', 'r-cost', x.note));
+        if (x.resultError) li.append(node('div', 'r-error', t('routine.resultFailed', { error: x.resultError })));
         ul.append(li);
     }
     body.append(ul);
@@ -2288,6 +2334,8 @@ export function openRoutineEditor(r, hook = false, template = null) {
     el.rWake.checked = !!(r && r.wake);
     el.rCheck.value = (r && r.check) || template?.check || '';
     el.rNotify.checked = !!r?.notifySkipped;
+    el.rCommandOnly.checked = !!r?.commandOnly;
+    el.rResultUrl.value = r?.resultUrl || '';
     el.rTrigger.value = r && r.trigger ? `${r.trigger.engine}-${r.trigger.event}` : '';
     el.rHook.checked = r ? !!r.hook : hook;
     el.rHookPayload.checked = !!(r && r.hook && r.hook.payload);
@@ -2335,8 +2383,20 @@ export function routineFields() {
     const builtIn = el.rCheck.value.trim() === USAGE_WEEK_CHECK;
     const checkHint = el.rCheck.parentElement?.querySelector('small');
     if (checkHint) checkHint.textContent = t(builtIn ? 'routine.checkUsageWeek' : 'routine.checkHint');
-    // the note only matters with a check
-    el.rNotifyField.hidden = !el.rCheck.value.trim();
+    // the note and "only the command" only matter with a check
+    const checkOn = !!el.rCheck.value.trim();
+    el.rNotifyField.hidden = !checkOn;
+    el.rCommandField.hidden = !checkOn;
+    const commandOnly = checkOn && el.rCommandOnly.checked;
+    // only the command: the instruction is what the bot does when it fails, and may stay empty
+    el.rPrompt.required = !commandOnly;
+    const promptLabel = el.rPrompt.parentElement?.querySelector('span');
+    if (promptLabel) promptLabel.textContent = t(commandOnly ? 'routine.promptOnFailure' : 'routine.prompt');
+    el.rPrompt.placeholder = t(commandOnly ? 'routine.promptOnFailurePlaceholder' : 'routine.promptPlaceholder');
+    const checkLabel = el.rCheck.parentElement?.querySelector('span');
+    if (checkLabel) checkLabel.textContent = t(commandOnly ? 'routine.commandOnlyLabel' : 'routine.check');
+    const notifyLabel = el.rNotifyField.querySelector('span');
+    if (notifyLabel) notifyLabel.textContent = t(commandOnly ? 'routine.notifyDone' : 'routine.notifySkipped');
     el.rTimeField.hidden = kind === 'hourly' || kind === 'cron' || kind === 'none';
     el.rDayField.hidden = kind !== 'weekly';
     el.rCronField.hidden = kind !== 'cron';
@@ -2353,11 +2413,15 @@ export function routineFromForm(renew = false) {
     const cron = routineCron();
     if (!cron && !el.rHook.checked && !el.rTrigger.value) return t('routine.scheduleOrHook');
     if (cron && cron.split(/\s+/).length !== 5) return t('routine.cronFields');
-    if (!el.rName.value.trim() || !el.rPrompt.value.trim()) return '';
+    const commandOnly = el.rCommandOnly.checked && !!el.rCheck.value.trim();
+    if (!el.rName.value.trim() || (!el.rPrompt.value.trim() && !commandOnly)) return '';
+    const resultUrl = el.rResultUrl.value.trim();
+    if (resultUrl && !/^https?:\/\/[^/\s]/i.test(resultUrl)) return t('routine.resultUrlInvalid');
     const payload = el.rHookPayload.checked;
     return {
         id: state.routineEdit ? state.routineEdit.id : '', botId: routineBot, name: el.rName.value.trim(), cron, prompt: el.rPrompt.value.trim(),
         enabled: el.rEnabled.checked, wake: el.rWake.checked, model: el.rModel.value, check: el.rCheck.value.trim(), notifySkipped: el.rNotify.checked,
+        commandOnly, resultUrl,
         hook: el.rHook.checked ? { payload, signed: payload && el.rHookSigned.checked, ...(renew ? { renew: true } : {}) } : null,
         trigger: el.rTrigger.value ? { engine: el.rTrigger.value.split('-')[0], event: el.rTrigger.value.split('-')[1] } : null,
     };

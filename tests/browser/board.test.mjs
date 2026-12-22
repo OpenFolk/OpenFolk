@@ -68,7 +68,7 @@ export default async function ({ start, check }) {
     check('the details of a point: its steps and the answer', (await p.textContent('.board-detail .todo-steps')).includes('Vault') && await p.isVisible('.board-detail textarea.todo-answer'));
     // in Review as in the other columns (wish of the user, 2026-12-14): title, text and the properties to change
     check('… and title, text, priority, due date and assignee to change, as in the other columns', await p.isVisible('.board-detail .board-detail-title-field')
-        && await p.isVisible('.board-detail .board-detail-text') && await p.isVisible('.board-detail select.board-prio') && await p.isVisible('.board-detail input.board-due')
+        && await p.isVisible('.board-detail .board-detail-text-view') && await p.isVisible('.board-detail select.board-prio') && await p.isVisible('.board-detail input.board-due')
         && await p.isVisible('.board-detail select.board-assign') && h.sent.some((f) => f.type === 'task_detail' && f.key === 'c3d4'));
     await p.fill('.board-detail textarea.todo-answer', 'Entered');
     await p.click('.board-detail .todo-actions button.primary');
@@ -196,14 +196,21 @@ export default async function ({ start, check }) {
     await h.wait(150);
     check('title and description in fields', (await p.inputValue('.board-detail .board-detail-title-field')) === 'Parallel work'
         && (await p.inputValue('.board-detail .board-detail-text')) === 'Two chats in one folder.\n- check overlaps', await p.inputValue('.board-detail .board-detail-text'));
+    // the description reads as rendered Markdown, a click on it opens the field (wish of the user, 2026-12-22)
+    check('the description shows rendered, the field waits for a click', await p.isVisible('.board-detail .board-detail-text-view li')
+        && !(await p.isVisible('.board-detail textarea.board-detail-text')));
     await p.fill('.board-detail .board-detail-title-field', 'Parallel work in one folder');
-    await p.fill('.board-detail .board-detail-text', 'Two chats, one folder.');
+    await p.click('.board-detail .board-detail-text-view');
+    check('… a click turns it into the field, focused', await p.evaluate(() => document.activeElement?.classList.contains('board-detail-text')));
+    await p.fill('.board-detail .board-detail-text', 'Two chats, **one** folder.');
     await p.click('.board-detail .board-detail-meta');
     await h.wait(150);
+    check('… leaving the field shows it rendered again', await p.isVisible('.board-detail .board-detail-text-view strong') && !(await p.isVisible('.board-detail textarea.board-detail-text')),
+        await p.evaluate(() => [document.querySelector('.board-detail .board-detail-text-view')?.outerHTML, document.querySelector('.board-detail textarea.board-detail-text')?.hidden]));
     const edits = h.sent.filter((f) => f.type === 'task_change' && f.change.action === 'edit');
     const last = edits.at(-1);
     check('a change goes to the bot when the field is left: new title and description', edits.length === 2 && edits[0].change.newTitle === 'Parallel work in one folder'
-        && last.change.text === 'Two chats, one folder.' && last.change.key === '#65', edits.map((f) => f.change));
+        && last.change.text === 'Two chats, **one** folder.' && last.change.key === '#65', edits.map((f) => f.change));
     await p.click('.board-detail .board-actions button.primary');
     await h.wait(300);
     const work = h.sent.find((f) => f.type === 'task_work');
@@ -232,7 +239,10 @@ export default async function ({ start, check }) {
     await h.wait(150);
     check('a review shows the point\'s steps and the answer', (await p.textContent('.board-detail .todo-steps strong')) === 'draft' && await p.isVisible('.board-detail textarea.todo-answer'));
     // "Evaluate" also in review (wish of the user, 2026-12-11): asks the task's chat where it stands
-    check('in review: "Evaluate" with a field for a note', await p.isVisible('.board-detail .board-actions .board-evaluate') && await p.isVisible('.board-detail .board-evaluate-note'));
+    check('in review: "Evaluate", its note folded', await p.isVisible('.board-detail .board-actions .board-evaluate') && !(await p.isVisible('.board-detail .board-evaluate-note')));
+    await p.click('.board-detail .board-evaluate');
+    check('… the first click unfolds the note, focused, and sends nothing', await p.evaluate(() => document.activeElement?.classList.contains('board-evaluate-note'))
+        && !h.sent.some((f) => f.type === 'task_work' && f.key === '#41'));
     await p.fill('.board-detail .board-evaluate-note', 'What is missing?');
     await p.click('.board-detail .board-evaluate');
     await h.wait(150);
@@ -279,7 +289,8 @@ export default async function ({ start, check }) {
     // "Evaluate": the task's chat opens, nothing is implemented; the card stays in Open until "Implement"
     await p.click('.board-card[data-task="#1"] .board-card-head');
     await h.wait(150);
-    check('beside "Implement": "Evaluate", with a field for a note', await p.isVisible('.board-detail .board-actions .board-evaluate') && await p.isVisible('.board-detail .board-evaluate-note'));
+    check('beside "Implement": "Evaluate" in the same row, no field until it is clicked', await p.isVisible('.board-detail .todo-actions .board-evaluate') && !(await p.isVisible('.board-detail .board-evaluate-note')));
+    await p.click('.board-detail .board-evaluate');
     await p.fill('.board-detail .board-evaluate-note', 'Mainly the restore time');
     await p.click('.board-detail .board-evaluate');
     await h.wait(300);

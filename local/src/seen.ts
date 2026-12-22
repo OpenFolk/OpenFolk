@@ -3,7 +3,7 @@
 // Sync per chat: the newer state (`updatedAt`) wins.
 
 import { readJson, writeJson } from './store.ts';
-import type { SeenEntry } from '../../shared/protocol.ts';
+import type { MessageMark, SeenEntry } from '../../shared/protocol.ts';
 
 export type SeenState = Record<string, SeenEntry>;
 
@@ -36,8 +36,31 @@ export function applySeen(other: unknown): SeenState {
         if (e.until) fresh.until = e.until;
         if (e.unread === true) fresh.unread = true;
         if (e.flagged === true) fresh.flagged = true;
+        const marks = cleanMarks(e.marks);
+        if (marks) fresh.marks = marks;
         all[chatId] = changed[chatId] = fresh;
     }
     if (Object.keys(changed).length) writeJson('seen.json', all);
     return changed;
+}
+
+/** Marks kept per chat: done ones pile up with time, the oldest of them go first. */
+const MAX_MARKS = 300;
+const MAX_MARK_TEXT = 200;
+
+/** The well-formed marks of a device's state, bounded in number and excerpt length; undefined if none. */
+function cleanMarks(raw: unknown): Record<string, MessageMark> | undefined {
+    if (!raw || typeof raw !== 'object') return undefined;
+    const list: [string, MessageMark][] = [];
+    for (const [id, m] of Object.entries(raw as Record<string, Partial<MessageMark>>)) {
+        if (!id || id.length > 200 || !m || (m.state !== 'open' && m.state !== 'done') || typeof m.ts !== 'string' || !ISO.test(m.ts)) continue;
+        const mark: MessageMark = { state: m.state, ts: m.ts };
+        if (m.state === 'open' && typeof m.text === 'string' && m.text) mark.text = m.text.slice(0, MAX_MARK_TEXT);
+        list.push([id, mark]);
+    }
+    if (!list.length) return undefined;
+    // open ones always stay; of the done ones the newest
+    const open = list.filter(([, m]) => m.state === 'open');
+    const done = list.filter(([, m]) => m.state === 'done').sort((a, b) => b[1].ts.localeCompare(a[1].ts)).slice(0, Math.max(0, MAX_MARKS - open.length));
+    return Object.fromEntries([...open, ...done]);
 }

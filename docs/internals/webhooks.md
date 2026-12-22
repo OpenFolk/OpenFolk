@@ -45,6 +45,19 @@ A push with ten commits, a retry, an issue edited three times: each is a call. `
 starts a run at once unless the routine is running or started less than a minute ago; then the calls wait and start
 one run together with the contents of up to ten of them. A scheduled run of the same routine counts as running.
 
+## The way back
+
+A routine's result goes out by the backend itself (`local/src/routine-result.ts`): every finished run is posted as
+JSON to the routine's `resultUrl`, from the bot's machine. Holding the webhook's HTTP request open until the bot
+answers would have been simpler for the caller, but the answer would cross the relay in the clear and a run takes
+minutes; the post from the machine keeps rule 1 as it is. It is signed like a call to the hook (`X-OpenFolk-Signature`,
+HMAC-SHA256 of the body with the hook's key), so the receiver can check it.
+
+A call may name its own address (`?callback=`, as n8n's "Wait" node hands out a resume URL per execution), but only
+one with the origin of the routine's `resultUrl`: the token alone must not be enough to send the answer of a bot that
+reads private data to any address. The query only reaches the backend with "pass the content on". A post that fails
+is kept on the run (`resultError`) and not repeated.
+
 ## Where it works
 
 The embedded relay of the desktop app listens on 127.0.0.1, so its address works only on that computer; the web app

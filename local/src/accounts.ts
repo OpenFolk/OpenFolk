@@ -186,13 +186,21 @@ export class Accounts implements AccountRouter {
         this.log(`account ${account} no longer runs on this machine, its data stays`);
     }
 
-    /** Person route: to the receiving account's manager, if this machine serves it; a copy that came before is dropped. */
+    /**
+     * Person route: to the receiving account's manager, if this machine serves it; a copy that came before is dropped.
+     * Each one taken in, a copy too, is acknowledged to the sender; an acknowledgement goes to the outbox.
+     */
     person(from: string, to: string, data: PeerData, id?: string): void {
         const m = this.managers.get(to);
         if (!m || !isAccountId(from)) {
             this.log(`person message for account ${to}, which this machine does not serve: dropped`);
             return;
         }
+        if (data.kind === 'person_ack') {
+            this.route?.acknowledged(from, data.ids);
+            return;
+        }
+        if (id) this.route?.acknowledge(to, from, id);
         if (id && this.route?.repeated(id)) return;
         inAccount(to, () => m.manager.personInbound(from, data));
     }

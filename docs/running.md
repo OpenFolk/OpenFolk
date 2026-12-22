@@ -177,10 +177,11 @@ the relay knows that one. To hand the code to someone before the server runs, fo
 a phone, set it yourself as `FIRST_DEVICE_CODE` on the backend (at least 16 letters and digits); the log then names the
 variable instead of the code. Either code opens the first device only: once a device of the main account has talked
 to the backend it is used up. Claude signs in with an Anthropic API key in the app's sign-in, or with its subscription
-from a phone or tablet: the first steps show three steps for a terminal of the container (Coolify's terminal of the
-application, or `docker compose -f docker-compose.server.yml exec local sh`): type `openfolk-login`, open the link it
-prints, sign in at Anthropic and paste the code back into the terminal. That is Anthropic's own flow in your own
-terminal; OpenFolk sees no code or token and notices the sign-in by itself. A browser on the server is no way for this:
+from a phone or tablet: the first steps have a small terminal of their own. "Start sign-in" runs Anthropic's
+`claude auth login` in the container; tap the link it prints, sign in at Anthropic and paste the code into the line
+below. The code goes end-to-end encrypted to the backend and into the CLI's input, nowhere else; OpenFolk keeps no
+code or token and notices the sign-in by itself. The same works in a terminal of the container (Coolify's terminal of
+the application, or `docker compose -f docker-compose.server.yml exec local sh`): type `openfolk-login`. A browser on the server is no way for this:
 claude.ai's check turns it away. `… exec -u node local npm run pair` makes a pairing link as before. The bots on that server see the connectors of the claude.ai account
 signed in there (Gmail, Drive …) only if the machine settings let them in; an account of its own for the server
 keeps them out for good.
@@ -282,6 +283,14 @@ before redeeming the link when it cannot. In a container the `.env` is often mou
 (`env_file`): point `OPENFOLK_ENV_FILE` at a writable file in the volume, e.g. `OPENFOLK_ENV_FILE=/data/join.env`,
 for `npm run join` and for the backend alike. Should writing still fail after the relay took the link, the values go
 to `join.env` in the data folder (the tool names it), and only when that fails too does it print them once.
+
+A container needs no terminal for it: `JOIN_LINK=<link>` in the `.env` next to `docker-compose.local.yml` (then
+`RELAY_URL` may stay empty). On the first start the entrypoint redeems it into `join.env` in the data volume, notes
+the link as redeemed there (`join-link.json`) and starts the backend with those values, which win over the compose
+file's `RELAY_URL` and `MACHINE_NAME`; later starts keep them without touching the relay. A link that cannot be
+redeemed (spent, expired, relay unreachable) stops the container with the reason in its log. Leave `JOIN_LINK` in
+the `.env` afterwards: it points the backend at `join.env`, and the spent link is good for nothing else. It carries
+the end-to-end key like `E2E_KEY`, so it is kept from the bots the same way.
 
 By hand instead: the same `.env` values on every machine. On the first machine `npm run env` writes the values it
 generated (`E2E_KEY`, `AGENT_TOKEN`, the VAPID pair) into its `.env`; copy that `.env` before the next machine

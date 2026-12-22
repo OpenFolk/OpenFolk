@@ -172,11 +172,34 @@ async function peopleOn(root: string, ref: string): Promise<number> {
     return new Set(out.split('\n').map((s) => s.trim().toLowerCase()).filter(Boolean)).size;
 }
 
+/**
+ * The main branch and the people on it change rarely, but the list of open changes asks for them each time it is
+ * shown, up to three git starts per repo (measured 2026-12-21): kept per repo this long. A branch action asks git
+ * itself (mainBranch) and forgets what was kept (forgetBranchInfo).
+ */
+const BRANCH_INFO_MS = 10 * 60_000;
+const branchInfo = new Map<string, { at: number; main: { name: string; ref: string } | null; people: number }>();
+
+/** What branchAction changed: the next list asks git again. */
+export function forgetBranchInfo(root?: string): void {
+    if (root) branchInfo.delete(path.resolve(root).toLowerCase());
+    else branchInfo.clear();
+}
+
+async function mainAndPeople(root: string): Promise<{ main: { name: string; ref: string } | null; people: number }> {
+    const key = path.resolve(root).toLowerCase();
+    const kept = branchInfo.get(key);
+    if (kept && Date.now() - kept.at < BRANCH_INFO_MS) return kept;
+    const main = await mainBranch(root).catch(() => null);
+    const people = main?.name ? await peopleOn(root, main.ref) : 0;
+    branchInfo.set(key, { at: Date.now(), main, people });
+    return { main, people };
+}
+
 async function branchState(root: string, branch: string, branches: boolean): Promise<Pick<GitRepo, 'main' | 'behindMain' | 'aheadMain' | 'people'>> {
     if (!branch) return {};
-    const main = await mainBranch(root).catch(() => null);
+    const { main, people } = await mainAndPeople(root);
     if (!main?.name) return {};
-    const people = await peopleOn(root, main.ref);
     if (!branches) return people > 1 ? { people } : {};
     const result: Pick<GitRepo, 'main' | 'behindMain' | 'aheadMain' | 'people'> = { main: main.name, ...(people > 1 ? { people } : {}) };
     if (branch !== main.name && await refExists(root, main.ref)) {
@@ -229,6 +252,7 @@ export async function branchAction(folder: string, repoPath: string, action: Bra
     const repo = (await findRepos(folder)).find((r) => r.path === repoPath);
     if (!repo) throw new Error(t('git.repoNotFound', { repo: repoPath || folder }));
     const w = repo.root;
+    forgetBranchInfo(w);
     const env = quietEnv();
     const state = parseStatus(await git(w, ['-c', 'core.quotepath=false', 'status', '--porcelain=v1', '--branch', '-z', '--untracked-files=no']), Infinity);
     if (state.files.some((f) => /U|AA|DD/.test(f.status))) throw new Error(t('git.conflicts'));
@@ -337,6 +361,8 @@ export function owner(root: string, folders: { id: string; folder: string }[]): 
 /** This many files per repo go into the overview; it goes to all browsers on every change. */
 const OVERVIEW_FILES = 30;
 const PARALLEL = 6;
+/** Fetches at a time in a round of pulls: each starts git, its https helper and the credential helper. */
+const PULL_PARALLEL = 2;
 
 /**
  * Open repos per bot for the overview: every repo queried once and assigned to exactly one bot (owner()),
@@ -471,14 +497,20 @@ export type PullOutcome =
  * here and not read from git's refusal, whose text depends on its language. Never merges, rebases or resets; whatever
  * needs a decision is reported. `fetchMs`: how long the fetch may take (short before a bot's turn).
  */
-export async function fastForward(root: string, fetchMs = 120000): Promise<PullOutcome> {
+export async function fastForward(root: string, fetchMs = 120000, fetchAgeMs = 0): Promise<PullOutcome> {
     // Nobody can answer a prompt of git or the credential manager here
     const env = { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' };
     try {
         const upstream = await git(root, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}']).then((o) => o.trim(), () => '');
         if (!upstream) return { skipped: 'no_upstream', behind: 0 };
-        // without arguments git fetches the remote the branch tracks
-        await git(root, ['fetch', '--quiet', '--no-tags'], fetchMs, env);
+        // without arguments git fetches the remote the branch tracks; a fetch of this repo within `fetchAgeMs` (another
+        // bot's turn in the same repo, the round) is new enough: each one starts git, its https helper and the
+        // credential helper (measured 2026-12-21)
+        const key = path.resolve(root).toLowerCase();
+        if (!fetchAgeMs || Date.now() - (lastFetch.get(key) ?? 0) >= fetchAgeMs) {
+            await git(root, ['fetch', '--quiet', '--no-tags'], fetchMs, env);
+            lastFetch.set(key, Date.now());
+        }
         const state = parseStatus(await git(root, ['-c', 'core.quotepath=false', 'status', '--porcelain=v1', '--branch', '-z', '--untracked-files=no']), Infinity);
         if (!state.behind) return { pulled: 0 };
         if (state.ahead) return { skipped: 'diverged', behind: state.behind };
@@ -498,6 +530,9 @@ export async function fastForward(root: string, fetchMs = 120000): Promise<PullO
     }
 }
 
+/** When each repo was last fetched by fastForward(), for its `fetchAgeMs`. */
+const lastFetch = new Map<string, number>();
+
 /** One line for the user about a fastForward() of a repo. */
 export function pullText(repo: string, o: PullOutcome): string {
     if ('error' in o) return t('git.pullFailed', { repo, reason: o.error });
@@ -514,10 +549,10 @@ export async function pullRepo(folder: string, repoPath: string): Promise<{ ok: 
 }
 
 /**
- * Fast-forward every repo in the bots' folders (each repo once), at most PARALLEL at a time. `skip(root)` leaves a
+ * Fast-forward every repo in the bots' folders (each repo once), at most PULL_PARALLEL at a time. `skip(root)` leaves a
  * repo alone, e.g. because a bot works in it right now. Returns what happened per repo root.
  */
-export async function pullRepos(bots: { id: string; folder: string }[], skip: (root: string) => boolean = () => false): Promise<{ root: string; name: string; outcome: PullOutcome }[]> {
+export async function pullRepos(bots: { id: string; folder: string }[], skip: (root: string) => boolean = () => false, fetchAgeMs = 0): Promise<{ root: string; name: string; outcome: PullOutcome }[]> {
     const found = new Map<string, string>();
     for (const b of bots) for (const r of await findRepos(b.folder).catch(() => [])) if (!found.has(r.root) && !skip(r.root)) found.set(r.root, r.name);
     const jobs = [...found];
@@ -526,10 +561,10 @@ export async function pullRepos(bots: { id: string; folder: string }[], skip: (r
     const worker = async () => {
         while (next < jobs.length) {
             const [root, name] = jobs[next++];
-            result.push({ root, name, outcome: await fastForward(root) });
+            result.push({ root, name, outcome: await fastForward(root, undefined, fetchAgeMs) });
         }
     };
-    await Promise.all(Array.from({ length: PARALLEL }, worker));
+    await Promise.all(Array.from({ length: PULL_PARALLEL }, worker));
     return result;
 }
 

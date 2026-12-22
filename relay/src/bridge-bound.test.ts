@@ -106,6 +106,21 @@ laptop.send({ person: { kind: 'setup_request' }, from: 'kunde', to: 'anna', id: 
 check('person route: not to an account the customer does not list', !of(desk.received, 'person').some((m) => m.to === 'anna') && of(laptop.received, 'person_result').at(-1)?.ok === false);
 laptop.send({ person: { kind: 'setup_request' }, from: 'main', to: 'anna', id: 'p4' });
 check('person route: the bound machine cannot speak for another account', !of(desk.received, 'person').some((m) => m.from === 'main'));
+// A second machine of the owner: a message goes to one machine, an acknowledgement (`all`) to each, as the one
+// waiting for it is not known (a Mac falling asleep lost messages the relay had reported delivered, 2026-12-20)
+const tower = fakeSocket<AgentInbound>();
+await bridge.connectAgent(tower.ws as never, '203.0.113.10', 'tower', true);
+const deskBefore = of(desk.received, 'person').length;
+laptop.send({ person: { kind: 'setup_request' }, from: 'kunde', to: 'main', id: 'p5' });
+check('person route: a message to one machine of the account only',
+    of(desk.received, 'person').length - deskBefore + of(tower.received, 'person').length === 1);
+laptop.send({ person: { kind: 'person_ack', ids: ['p1'] }, from: 'kunde', to: 'main', id: 'a1', all: true });
+check('person route: an acknowledgement to every machine of the account',
+    of(desk.received, 'person').some((m) => m.id === 'a1') && of(tower.received, 'person').some((m) => m.id === 'a1')
+    && of(laptop.received, 'person_result').at(-1)?.ok === true);
+laptop.send({ person: { kind: 'person_ack', ids: ['p1'] }, from: 'kunde', to: 'anna', id: 'a2', all: true });
+check('person route: an acknowledgement is refused like a message where the accounts may not reach each other',
+    !of(desk.received, 'person').some((m) => m.id === 'a2') && !of(tower.received, 'person').some((m) => m.id === 'a2'));
 
 // Deleting the account reaches its machine; a new account is not offered to it
 bridge.accountAdded('neu');

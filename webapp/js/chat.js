@@ -39,7 +39,8 @@ export function openChat(id, jumpTo, searchWord, target) {
     const open = paneFor(id);
     if (open && !jumpTo) {
         setActivePane(open);
-        leaveFilePage();
+        // a file shown in the other side of a split stays there
+        if (fileShownIn(open)) leaveFilePage();
         el.gitPage.hidden = true;
         paneActivated();
         return;
@@ -47,7 +48,7 @@ export function openChat(id, jumpTo, searchWord, target) {
     const p = open || target || sidePane(id) || activePane();
     // a split shows one bot's chats (wish of the user, 2026-12-16): another bot, a group or a person ends it
     const other = panes.length > 1 ? panes.find((x) => x !== p) : null;
-    if (other?.chatId && botOfChat(other.chatId)?.id !== (botOfChat(id)?.id ?? '-')) closeSplit(other);
+    if (other && paneBot(other) && paneBot(other)?.id !== (botOfChat(id)?.id ?? '-')) closeSplit(other);
     else assignTab(id, p);
     setActivePane(p);
     // A voice message belongs to the chat it was started in
@@ -57,12 +58,18 @@ export function openChat(id, jumpTo, searchWord, target) {
     const switching = p.chatId !== id;
     const left = p.chatId;
     if (switching) saveDraft(p);
+    // so do the attachments not sent yet (#94)
+    if (switching) keepUploads(p);
     p.chatId = id;
+    p.emptyOf = null;
     if (switching) loadDraft(p);
+    if (switching) {
+        p.uploads = pendingUploads.get(id) ?? [];
+        pendingUploads.delete(id);
+    }
     if (switching) dropIfEmpty(left);
-    leaveFilePage();
+    if (fileShownIn(p) || !panes.some((x) => fileShownIn(x))) leaveFilePage();
     el.gitPage.hidden = true;
-    p.uploads = [];
     renderUploads(p);
     renderChatHeader(p);
     renderMembers(p);
@@ -96,6 +103,12 @@ export function openChat(id, jumpTo, searchWord, target) {
  */
 export function splitChat(id, from, restore = false) {
     if (!canSplit() || !botOfChat(id)) return;
+    // too few tabs for two sides (wish of the user, 2026-12-21): the chat stays, the other side opens empty for a tab
+    // dragged there
+    if (panes.length < 2 && !restore && from.chatId === id && !sideAlternative(from, id)) {
+        openEmptySide(from);
+        return;
+    }
     let other = panes.find((x) => x !== from);
     if (!other && panes.length < MAX_PANES) {
         // a new split starts with every tab on the left, the one split off goes right; a reload keeps the sides
@@ -108,6 +121,7 @@ export function splitChat(id, from, restore = false) {
         if (alt) openChat(alt, undefined, undefined, from);
         else {
             saveDraft(from);
+            keepUploads(from);
             from.chatId = null;
         }
     }
@@ -116,7 +130,38 @@ export function splitChat(id, from, restore = false) {
     if (!from.chatId) closeSplit(from);
 }
 
-/** "Close the split" in a tab's menu: this pane goes, the other one stays with its chat. @param {Pane} p */
+/**
+ * files.js too: the other side of the split next to `from`; where there is none yet it is made, empty, waiting for a tab
+ * of the bot of `from` (dragged there, a file moved there, "+" there). Null where there is no room.
+ * @param {Pane} from
+ */
+export function openEmptySide(from) {
+    const b = paneBot(from);
+    if (!b || !canSplit()) return null;
+    let other = panes.find((x) => x !== from);
+    if (!other) {
+        if (panes.length >= MAX_PANES) return null;
+        clearSides();
+        other = createPane();
+        other.emptyOf = b.id;
+    }
+    for (const x of panes) renderConversationTabs(x);
+    savePanes();
+    paneActivated();
+    return other;
+}
+
+/**
+ * "Close the split" in a tab's menu and the x in a pane's head: the pane goes, the other one stays with its chat; next
+ * to an empty side it is the empty side that goes.
+ * @param {Pane} p
+ */
+export function endSplit(p) {
+    const other = panes.find((x) => x !== p);
+    closeSplit(other && !other.chatId && p.chatId ? other : p);
+}
+
+/** This pane goes, the other one stays with its chat. @param {Pane} p */
 export function closeSplit(p) {
     if (panes.length < 2) return;
     clearSides();
@@ -152,10 +197,13 @@ function clearSides() {
 /** The bot of a chat; null for a group or a person. */
 const botOfChat = (id) => (id && !isGroup(id) && !isPerson(id) ? bot(id) : null);
 
+/** files.js too: the bot whose tabs a pane shows, the one an empty side waits for included; null for a group or a person. */
+export const paneBot = (p) => botOfChat(p.chatId) || (!p.chatId && p.emptyOf ? bot(p.emptyOf) : null);
+
 /** The bot whose chats stand in two panes side by side right now; null without a split or where it has no room. */
 export function splitBot() {
     if (panes.length < 2 || !canSplit()) return null;
-    const [a, b] = panes.map((p) => botOfChat(p.chatId));
+    const [a, b] = panes.map(paneBot);
     return a && b && a.id === b.id ? a : null;
 }
 
@@ -243,11 +291,11 @@ export function renderHeaders() {
     renderInfoChat();
 }
 
-// Status line as in the Claude Code terminal: while a chat is working, a pulsing star,
-// a random word (changes every few seconds) and the time since the start.
+// Status line as in the Claude Code terminal: while a chat is working, a pulsing star (a strip of its phases that CSS
+// moves on), a random word (changes every few seconds) and the time since the start.
 // Only characters without an emoji variant: ✳ (U+2733) is shown as a colorful emoji on iOS
 const STAR_PHASES = ['·', '✢', '✶', '✻', '✽', '✻', '✶', '✢'];
-const work = { timer: null, since: {}, word: '', wordSince: 0, phase: 0 };
+const work = { timer: null, since: {}, word: '', wordSince: 0 };
 /** Panes whose chat is running right now; one timer ticks them all and stops when there is none. */
 const runningPanes = new Set();
 
@@ -261,7 +309,7 @@ function renderWorking() {
         work.timer = null;
         return;
     }
-    if (!work.timer) work.timer = setInterval(workingTick, 120);
+    if (!work.timer) work.timer = setInterval(workingTick, 250);
     workingTick();
 }
 
@@ -297,6 +345,7 @@ function renderWorkingIn(p) {
         const long = behind.length ? backgroundText(behind, true) : '';
         const more = Boolean(short) && long !== short;
         p.el.workingText.textContent = waiting ? t('status.waitingForYouLine') : more && expandedTasks.has(id) ? long : short;
+        delete p.el.workingText.dataset.shown;
         p.el.workingText.title = !waiting && behind.length ? backgroundTitle(behind) : '';
         p.el.workingText.classList.toggle('expandable', !waiting && more);
         p.el.workingText.classList.toggle('expanded', !waiting && more && expandedTasks.has(id));
@@ -315,12 +364,15 @@ function workingTick() {
         work.word = w;
         work.wordSince = now;
     }
-    work.phase = (work.phase + 1) % STAR_PHASES.length;
     for (const p of runningPanes) {
-        p.el.workingStar.textContent = STAR_PHASES[work.phase];
+        if (!p.el.workingStar.firstElementChild) p.el.workingStar.replaceChildren(node('span', 'star-strip', STAR_PHASES.join('\n')));
         const s = Math.round((now - (work.since[p.chatId] || now)) / 1000);
-        p.el.workingText.innerHTML = '';
-        p.el.workingText.append(`${work.word} … `, node('span', 'duration', `(${s < 60 ? s + ' s' : Math.floor(s / 60) + ' min ' + (s % 60) + ' s'})`));
+        // the words change every few seconds, the time every second: the line (aria-live) is written only then, not on
+        // every step of the star; rewriting it eight times a second repainted the pane and kept screen readers busy
+        const duration = `(${s < 60 ? s + ' s' : Math.floor(s / 60) + ' min ' + (s % 60) + ' s'})`;
+        if (p.el.workingText.dataset.shown === work.word + duration && p.el.workingText.firstChild) continue;
+        p.el.workingText.dataset.shown = work.word + duration;
+        p.el.workingText.replaceChildren(`${work.word} … `, node('span', 'duration', duration));
     }
 }
 
@@ -339,8 +391,10 @@ export function closeChat(p = activePane()) {
     if (rec.pane === p) stopRecording(false);
     loadingBar(p, false);
     saveDraft(p);
+    keepUploads(p);
     p.chatId = null;
     loadDraft(p);
+    renderUploads(p);
     savePanes();
     renderWorking();
     paneActivated();
@@ -351,13 +405,24 @@ export function closeChat(p = activePane()) {
  * A conversation left without a word in it ("+" tapped, then back): it goes, it would only stay in the list as an empty
  * row. Only when its machine has said it is empty, nothing is typed, sent or running, and no other pane shows it.
  */
+/** Attachments of the composer not sent yet, per chat it was left with (#94): in memory only, like a pasted file itself */
+const pendingUploads = new Map();
+
+/** The pane's attachments stay with the chat it leaves; the pane starts without any. @param {Pane} p */
+function keepUploads(p) {
+    if (!p.chatId) return;
+    if (p.uploads.length) pendingUploads.set(p.chatId, p.uploads);
+    else pendingUploads.delete(p.chatId);
+    p.uploads = [];
+}
+
 function dropIfEmpty(id) {
     if (!id || !isConversation(id) || paneFor(id)) return;
     const b = bot(id);
     const machine = b ? responsibleMachine(b) : null;
     if (!b || !(b.conversations || []).some((c) => `${b.id}~${c.id}` === id)) return;
     if (!machine || !Array.isArray(state.history[id]) || state.history[id].length || state.lastTs[id]) return;
-    if (draftOf(id).trim() || hasPending(id) || chatStatus(id).state !== 'idle' || backgroundOf(id).length) return;
+    if (draftOf(id).trim() || pendingUploads.get(id)?.length || hasPending(id) || chatStatus(id).state !== 'idle' || backgroundOf(id).length) return;
     send({ type: 'conversation_delete', chatId: id }, machine);
     // made here a moment ago: it goes from the tabs at once, not only with the machine's next bot list
     if (newPending.delete(id)) {
@@ -615,9 +680,10 @@ export function setupTabDrag() {
     const after = (ev, k) => { const r = k.getBoundingClientRect(); return ev.clientX > r.left + r.width / 2; };
     const clear = () => { for (const k of document.querySelectorAll('.drop-before, .drop-after, .drop-into')) k.classList.remove('drop-before', 'drop-after', 'drop-into'); };
     // the pane whose row is under the pointer: in a split a tab may go into the other row (wish of the user, 2026-12-16)
+    // an empty side takes the tab on its whole area too
     const rowPane = (ev) => {
-        const nav = ev.target instanceof Element ? ev.target.closest('[data-el=conv-tabs]') : null;
-        return nav ? panes.find((x) => x.el.convTabs === nav) || null : null;
+        const nav = ev.target instanceof Element ? ev.target.closest('[data-el=conv-tabs], [data-el=split-empty]') : null;
+        return nav ? panes.find((x) => x.el.convTabs === nav || x.el.splitEmpty === nav) || null : null;
     };
     el.panes.addEventListener('dragstart', (ev) => {
         const k = target(ev);
@@ -633,7 +699,7 @@ export function setupTabDrag() {
         const k = target(ev);
         const to = rowPane(ev);
         const b = dragged ? bot(dragged) : null;
-        if (!b || !to || botOfChat(to.chatId)?.id !== b.id) return;
+        if (!b || !to || paneBot(to)?.id !== b.id) return;
         const across = to !== source && splitBot()?.id === b.id;
         // in its own row the main chat stays first; into the other row it may go
         if (!across && dragged === b.id) return;
@@ -645,9 +711,10 @@ export function setupTabDrag() {
             ev.preventDefault();
             clear();
             to.el.convTabs.classList.add('drop-into');
+            to.el.splitEmpty.classList.add('drop-into');
         }
     });
-    el.panes.addEventListener('dragleave', (ev) => { if (target(ev)) clear(); });
+    el.panes.addEventListener('dragleave', (ev) => { if (target(ev) || rowPane(ev)?.el.splitEmpty.contains(/** @type {Node} */ (ev.target))) clear(); });
     el.panes.addEventListener('drop', (ev) => {
         const k = target(ev);
         const to = rowPane(ev);
@@ -766,7 +833,8 @@ export function renderConversationTabs(p) {
     if (p.el.convTabs.contains(document.activeElement) && document.activeElement?.tagName === 'INPUT') return;
     if (tabPress.pane === p) { tabPress.pending = true; return; }
     const id = p.chatId;
-    const b = id && !isGroup(id) && !isPerson(id) ? bot(id) : null;
+    // an empty side of a split (openEmptySide) shows the row of the bot it waits for, with "+"
+    const b = paneBot(p);
     // a bot's chat always has its tabs, the main chat alone too: "+" for a new one is always in sight (wish of the user,
     // 2026-11-30); groups and people have none
     p.el.convTabs.hidden = !b;
@@ -849,6 +917,9 @@ export function renderConversationTabs(p) {
     add.disabled = !responsibleMachine(b);
     add.dataset.new = b.id;
     p.el.convTabs.setAttribute('role', 'tablist');
+    // Unchanged (most status frames of working bots change nothing here): the row stays as it is. Replacing it anyway
+    // and reading its scroll position forced a layout of the whole window right after the list was drawn.
+    if (p.el.convTabs.innerHTML === [...tabs, add].map((x) => x.outerHTML).join('')) return;
     // Drawn anew (a status frame, often): the row keeps where the user scrolled it; it only brings the open tab into
     // sight when another one opened (wish of the user, 2026-12-04: on the phone it kept jumping back to the first)
     const left = p.el.convTabs.scrollLeft;

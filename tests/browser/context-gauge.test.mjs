@@ -50,18 +50,18 @@ export default async function ({ start, check }) {
 
     // from 60 % the list shows the share in amber, no ring around the avatar (#91)
     await h.push({ type: 'context', botId: 'pdf', tokens: 140000, max: 200000 });
-    await h.wait(100);
+    await h.waitList();
     const amberMark = await p.evaluate(() => {
         const m = document.querySelector('#chat-list .context-full');
         return m && { text: m.textContent, warning: m.classList.contains('warning'), title: m.title };
     });
     check('an amber figure in the list from 60 %', amberMark?.text === '70%' && amberMark.warning && amberMark.title === 'Context filling up: 140,000 of 200,000 tokens (70%)', amberMark);
     await h.push({ type: 'context', botId: 'pdf', tokens: 150000, max: 200000 });
-    await h.wait(100);
+    await h.waitList();
     check('the figure follows the share', (await p.locator('#chat-list .context-full').textContent()) === '75%');
 
     await h.push({ type: 'context', botId: 'pdf', tokens: 170000, max: 200000 });
-    await h.wait(100);
+    await h.waitList();
     const red = await gauge();
     check('red from 80 %', red?.level === 'critical' && red.value === '85%', red);
     check('a mark in the list from 80 %, with the figures', (await mark()) === 1
@@ -74,7 +74,7 @@ export default async function ({ start, check }) {
     check('the mark is the share as a figure, the row keeps one dot', shown.text === '85%' && shown.dots === 1, shown);
 
     await h.push({ type: 'context', botId: 'pdf', tokens: 0 });
-    await h.wait(100);
+    await h.waitList();
     check('a new session: ring and mark gone', (await gauge()) === null && (await mark()) === 0);
     await h.push({ type: 'context', botId: 'pdf', tokens: 9000 });
     await h.wait(100);

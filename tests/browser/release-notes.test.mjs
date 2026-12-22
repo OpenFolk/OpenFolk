@@ -12,8 +12,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
 
 /** The section headings of a version, in English and German: which of them a version has depends on what it brought. */
-const EN = ['License', 'Added', 'Changed', 'Fixed', 'Security'];
-const DE = ['Lizenz', 'Neu', 'Geändert', 'Behoben', 'Sicherheit'];
+const EN = ['License', 'Added', 'Changed', 'Removed', 'Fixed', 'Security'];
+const DE = ['Lizenz', 'Neu', 'Geändert', 'Entfernt', 'Behoben', 'Sicherheit'];
 
 /** The title of the notes: its text and the version chosen in the list next to it. */
 const titleOf = (p) => p.evaluate(() => {
@@ -48,6 +48,23 @@ export default async function ({ start, check }) {
     const english = parseChangelog(fs.readFileSync(path.join(ROOT, 'CHANGELOG.md'), 'utf8')).map((r) => r.version);
     const germanVersions = parseChangelog(fs.readFileSync(path.join(ROOT, 'docs', 'CHANGELOG.de.md'), 'utf8')).map((r) => r.version);
     check('every released version has its German notes (docs/CHANGELOG.de.md)', english.every((v) => germanVersions.includes(v)), english.filter((v) => !germanVersions.includes(v)));
+    // Each English entry has its German one: "Unreleased" and the newest release count the same items per section
+    const counts = (file, names) => {
+        const text = fs.readFileSync(path.join(ROOT, ...file), 'utf8');
+        return Object.fromEntries(['Unreleased', english[0]].map((version) => {
+            const part = text.split(/^## \[/m).find((p) => p.startsWith(`${version}]`)) ?? '';
+            const per = {};
+            let section = '';
+            for (const line of part.split('\n')) {
+                if (line.startsWith('### ')) section = EN[names.indexOf(line.slice(4).trim())] ?? line.slice(4).trim();
+                else if (line.startsWith('- ')) per[section] = (per[section] ?? 0) + 1;
+            }
+            return [version, per];
+        }));
+    };
+    const enCount = counts(['CHANGELOG.md'], EN);
+    const deCount = counts(['docs', 'CHANGELOG.de.md'], DE);
+    check('the German changelog has an entry for each English one (Unreleased and the newest release, per section)', JSON.stringify(enCount) === JSON.stringify(deCount), { en: enCount, de: deCount });
 
     const web = await start({ bots: [bot('pdf', 'PDF-Reader')], online: ['desk'] });
     const p = web.page;
