@@ -206,7 +206,8 @@ With ten or twenty bots the list needs order. "+" → "New section" adds a secti
 (not a folder on the disk; that is the bot's working folder); bots and groups go in from their menu or by dragging
 them onto the section's heading. A tap on the heading folds the section, and sections can be renamed, moved and
 deleted. A section's name is shown as you typed it. A folded section shows next to its count, as one dot, what goes on
-inside: a chat waiting for you, a bot working or something unread. "No section" folds like the others.
+inside: a chat waiting for you, a bot working or something unread. "No section" folds like the others. "New bot
+here" in a heading's menu creates a bot that lands right in that section.
 
 Bots that are working or have an unread answer move to the top of the list, whatever section they are in. For a
 section where that is not wanted, "Keep its bots in the section" leaves them where they are.
@@ -514,7 +515,9 @@ in, the bot goes on. You need not look for the tab: a bot that needs you there w
 answer, and a tap lands you on its page; an approval card of its browser tool has "Show the browser" too. An empty
 browser shows what the bot's folder builds: a dev server running from it, else the Apache virtual host serving it, else a built site with an `index.html`, or
 the address you give in the bot's settings under "Website in the browser"; the button "Website" in the address bar
-brings it back. So you look at the very page the bot works on, and its tests run in that browser.
+brings it back. So you look at the very page the bot works on, and its tests run in that browser. With "Run the
+bots' browser without a window" in the machine settings it runs entirely in the background, also on Windows and
+macOS: no window pops up on the desktop, you see it only here in the tab.
 
 ## 25. Command palette and shortcuts
 

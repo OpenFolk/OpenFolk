@@ -5,6 +5,8 @@ dieselben.
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-22
+
 ### Sicherheit
 - Die Großansicht eines Bildes nimmt als Quelle nur die eigenen Daten eines Bildes oder eine Objekt-URL
   (Code-Scanning). `semver` der Desktop-App ist durchgehend 7.8.6, per Override für die Pakete, die 7.7 festhalten
@@ -2566,7 +2568,8 @@ Node 22 oder Docker läuft.
 - Dateien im Datenordner des Backends werden mit Modus 0600 geschrieben (Linux und macOS). Rekursives Löschen läuft
   über `removeTree`, weil `fs.rmSync` unter Windows mit Node 24 Verzeichnis-Junctions folgt.
 
-[Unreleased]: https://github.com/OpenFolk/OpenFolk/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/OpenFolk/OpenFolk/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/OpenFolk/OpenFolk/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/OpenFolk/OpenFolk/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/OpenFolk/OpenFolk/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/OpenFolk/OpenFolk/compare/v1.2.0...v1.3.0

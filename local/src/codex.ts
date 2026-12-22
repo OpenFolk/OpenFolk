@@ -117,7 +117,7 @@ export class CodexConnection extends RpcProcess {
 
     async start(): Promise<void> {
         const r = await this.call<{ userAgent: string }>('initialize', {
-            clientInfo: { name: 'openfolk', title: 'OpenFolk', version: '1.5.0' },
+            clientInfo: { name: 'openfolk', title: 'OpenFolk', version: '1.6.0' },
             // dynamic tools (thread/start.dynamicTools) are still experimental
             capabilities: { experimentalApi: true },
         });

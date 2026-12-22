@@ -222,7 +222,8 @@ an (kein Ordner auf der Platte; das ist der Arbeitsordner des Bots); Bots und Gr
 oder indem du sie auf die Überschrift des Bereichs ziehst. Ein Tipp auf die Überschrift klappt den Bereich zu, und
 Bereiche lassen sich umbenennen, verschieben und löschen. Der Name eines Bereichs steht so da, wie du ihn getippt hast.
 Ein zugeklappter Bereich zeigt neben seiner Zahl als einen Punkt, was darin los ist: ein Chat wartet auf dich, ein Bot
-arbeitet oder etwas ist ungelesen. „Ohne Bereich“ klappt wie die anderen zu.
+arbeitet oder etwas ist ungelesen. „Ohne Bereich“ klappt wie die anderen zu. „Neuer Bot hier“ im Menü einer
+Überschrift legt einen Bot an, der gleich in diesem Bereich landet.
 
 Bots, die arbeiten oder eine ungelesene Antwort haben, rücken in der Liste nach oben, egal in welchem Bereich sie
 stehen. Für einen Bereich, bei dem du das nicht willst, gibt es „Bots bleiben im Bereich“.
@@ -556,7 +557,9 @@ Braucht dich ein Bot dort, schreibt er „Browser öffnen“ in seine Antwort, u
 eine Freigabe-Karte seines Browser-Werkzeugs hat dazu „Browser ansehen“. Ein leerer Browser zeigt, was der Ordner
 des Bots baut: einen daraus gestarteten Dev-Server, sonst den Apache-vHost dazu, sonst eine gebaute Seite mit `index.html`, oder die Adresse, die
 du in den Einstellungen des Bots unter „Website im Browser“ einträgst; der Knopf „Website“ in der Adresszeile holt sie
-zurück. Du siehst also genau die Seite, an der der Bot arbeitet, und seine Tests laufen in diesem Browser.
+zurück. Du siehst also genau die Seite, an der der Bot arbeitet, und seine Tests laufen in diesem Browser. Mit
+„Browser der Bots ohne Fenster starten“ in den Rechner-Einstellungen läuft er ganz im Hintergrund, auch unter
+Windows und macOS: Kein Fenster springt auf dem Desktop auf, du siehst ihn nur hier im Reiter.
 
 ## 25. Befehlspalette und Tastenkürzel
 

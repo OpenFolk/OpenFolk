@@ -5,6 +5,8 @@ and the project uses [Semantic Versioning](https://semver.org/) once it leaves 0
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-22
+
 ### Security
 - The large view of a picture takes only a picture's own data or an object URL as its source (code scanning). The
   desktop app's `semver` is 7.8.6 throughout, by an override for the packages that pin 7.7 (ReDoS in range parsing).
@@ -2361,7 +2363,8 @@ Docker runs.
 - Files in the backend's data folder are written with mode 0600 (Linux and macOS). Recursive deletes go through
   `removeTree`, because `fs.rmSync` on Windows under Node 24 follows directory junctions.
 
-[Unreleased]: https://github.com/OpenFolk/OpenFolk/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/OpenFolk/OpenFolk/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/OpenFolk/OpenFolk/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/OpenFolk/OpenFolk/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/OpenFolk/OpenFolk/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/OpenFolk/OpenFolk/compare/v1.2.0...v1.3.0
