@@ -13,7 +13,7 @@ const $ = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
 const input = (id) => /** @type {HTMLInputElement} */ (document.getElementById(id));
 
 const RANK = { never: 0, risky: 1, write: 2, read: 3 };
-const ENGINE_NAMES = { claude: 'Claude', codex: 'Codex', cursor: 'Cursor', copilot: 'Copilot', antigravity: 'Antigravity', opencode: 'OpenCode', hermes: 'Hermes', langdock: 'Langdock' };
+const ENGINE_NAMES = { claude: 'Claude', codex: 'Codex', cursor: 'Cursor', copilot: 'Copilot', antigravity: 'Antigravity', opencode: 'OpenCode', hermes: 'Hermes', qwen: 'Qwen Code', goose: 'Goose', langdock: 'Langdock', get endpoint() { return t('ai.endpointName'); } };
 
 /** The preview shown, and the machine that fetched it. */
 let shown = null;
@@ -75,6 +75,17 @@ export function receiveCatalog(f) {
         return k;
     }));
 }
+
+/** The preview of a copy from the workshop (workshop.js): the same page, without the address before it. */
+export function showWorkshopPreview(preview, from) {
+    machine = from;
+    shown = preview;
+    error('');
+    renderPreview(preview);
+    $('package').hidden = false;
+}
+
+const fromWorkshop = (p) => p.url.startsWith('workshop:');
 
 function closePackagePage(cancel = true) {
     if (cancel && shown) send({ type: 'package_cancel', stagingId: shown.stagingId }, machine);
@@ -174,8 +185,8 @@ function renderPreview(p) {
     const badge = $('package-curated');
     badge.hidden = false;
     badge.classList.toggle('curated', !!p.curated);
-    badge.textContent = p.curated ? t('catalog.curated', { host: hostOf(p.curated.catalog) }) : t('catalog.notCurated');
-    $('package-foreign').hidden = !p.foreign;
+    badge.textContent = p.curated ? t('catalog.curated', { host: hostOf(p.curated.catalog) }) : fromWorkshop(p) ? t('workshop.source') : t('catalog.notCurated');
+    $('package-foreign').hidden = !p.foreign || fromWorkshop(p);
 
     const perm = p.permissions || {};
     const body = [
@@ -368,6 +379,7 @@ export function setupPackagePage() {
     $('package-fetch').addEventListener('click', fetchPreview);
     $('package-install').addEventListener('click', install);
     $('package-back').addEventListener('click', () => {
+        if (shown && fromWorkshop(shown)) return closePackagePage();
         if (shown) send({ type: 'package_cancel', stagingId: shown.stagingId }, machine);
         shown = null;
         $('package-preview').hidden = true;

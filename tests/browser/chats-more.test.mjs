@@ -1,4 +1,4 @@
-// The block "Chats" of the bot's page folds like the other lists there (wish of the user, 2026-12-17): each section
+// The panel "Chats" folds like the lists of the bot's page (wish of the user, 2026-12-17): each section
 // shows three chats and "Show N more" below; the open chat and a card with its preview unfolded never fold; a search
 // shows every hit; the button opens and closes the section.
 import { bot } from './harness.mjs';
@@ -13,7 +13,7 @@ export default async function ({ start, check }) {
     await p.setViewportSize({ width: 1440, height: 900 });
     await h.wait(200);
     await h.openChat('Skool');
-    await p.evaluate(() => openTitlePage());
+    await p.evaluate(() => openChatsPanel('skool'));
     await h.wait(300);
     /** The titles shown in a section (0 open, 1 closed) and the text of its button. */
     const section = (i) => p.evaluate((n) => {
@@ -43,7 +43,7 @@ export default async function ({ start, check }) {
     const kept = await section(1);
     check('a card with its preview unfolded does not fold', kept.shown.includes('Closed 0') && kept.shown.length === 4 && await p.isVisible('#chats-list .chats-unfold'), kept);
 
-    await p.click('#chats-search-button');
+    await p.click('#side-find');
     await p.fill('#chats-search', 'open');
     await h.wait(150);
     const hits = await section(0);

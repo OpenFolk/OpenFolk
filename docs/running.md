@@ -141,6 +141,13 @@ npm run restart -w local -- <reason>   # leaves the request and returns
 npm run restart                         # same, but returns only once the backend is running again
 ```
 
+After a pull that brought backend code, a backend started by the Windows task or systemd does this by itself. If the new
+code needs other packages, it stays as it is and says so in the log: run `npm install`, then `npm run restart`.
+
+A machine that goes off every evening can wait for its bots: a routine whose command is
+`node <openfolk>/local/src/request-shutdown.ts --in=120` shuts it down two minutes after the last bot is done. A bot
+waiting for you does not hold it up; after five hours the request is dropped. `--cancel` takes it back.
+
 **Relay and backend on one server:** `docker-compose.server.yml` starts both, the backend talking to the relay
 inside the Docker network. Two values in a `.env` next to it are required: `APP_URL`, the public HTTPS address of
 the relay (pairing links carry it), and `RELAY_SETUP_CODE`, any 10 or more letters and digits
@@ -159,6 +166,11 @@ variable of the resource to both containers, so engine keys set there reach the 
 sign-in or in the terminal of `local` instead. With `latest`, Coolify pulls a new image only when the resource is
 redeployed: redeploy it after a release, or set a fixed version in `OPENFOLK_RELAY_IMAGE` and `OPENFOLK_LOCAL_IMAGE`
 and raise it to update.
+
+**Chats with other relays** need the relay's public name. It learns it when an admin signs in over https; behind a proxy
+that rewrites the `Host` header set `RELAY_PUBLIC_HOST` (`bot.example.com`) on the relay. `FEDERATION=off` there switches
+the chats across relays off for good; an admin can also do it in Setup. The proxy has to pass `/.well-known/openfolk/`,
+`/federation/` and `/u/` to the relay, with bodies up to 24 MB.
 
 **Updating, in this order:** the relay first, then the backends, the apps last (the desktop app updates itself,
 the mobile apps come through the stores). A newer relay serves older backends and apps; the other way round
@@ -304,7 +316,8 @@ folder of the user the backend runs as. A bot's folder outside of them is refuse
 (`Folder is not under …`), and the app hands out files from these folders only. Where the variable lives: a checkout
 in its `.env`, the desktop app in the `.env` of its profile folder (above), a container in the `.env` next to the
 compose file; there `/work` is the allowed folder and `WORK_DIR` the host folder behind it. The backend names the
-folders in its log on start; restart it after a change. The bot editor's folder field takes a folder that exists
+folders in its log on start; restart it after a change by hand. A bot can add or remove one after your approval
+(`set_settings` with `allowed_folders`), in force at once; not in a container, whose variable goes before the `.env`. The bot editor's folder field takes a folder that exists
 there or a repository address, which the backend clones into the machine's folder for bots.
 
 The **folder for bots** (the machine's settings in the app, "Default folder for new bots", which also lists the allowed folders) lies inside the allowed folders; empty

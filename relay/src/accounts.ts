@@ -14,7 +14,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { checkPassword, hashPassword } from './auth.ts';
 import { MIN_TOKEN_LENGTH } from './owner.ts';
-import { isAccountAvatar, reaches, type Person, type Reach, type RelayAccount } from '../../shared/protocol.ts';
+import { handleFrom, isHandle } from '../../shared/address.ts';
+import { isAccountAvatar, isPublicIdentity, reaches, type Person, type PublicIdentity, type Reach, type RelayAccount } from '../../shared/protocol.ts';
 
 export const ACCOUNTS_FILE = 'accounts.json';
 export const MAIN = 'main';
@@ -23,11 +24,15 @@ const MAX_NAME = 60;
 
 interface StoredAccount extends RelayAccount {
     hash?: string;
+    /** User names the account had before: they still lead to it, and nobody else gets them. */
+    formerHandles?: string[];
+    /** The public keys for chats across relays, as the account's backend told them (local/src/identity.ts). */
+    identity?: PublicIdentity;
 }
 
-export type AccountChange = { name?: string; password?: string; admin?: boolean; reach?: Reach; contacts?: string[]; machines?: string[] | null; avatar?: string | null };
+export type AccountChange = { name?: string; handle?: string; password?: string; admin?: boolean; reach?: Reach; contacts?: string[]; machines?: string[] | null; avatar?: string | null; manageBots?: boolean };
 const MAX_MACHINES = 100;
-export type AccountResult = 'ok' | 'name_taken' | 'invalid';
+export type AccountResult = 'ok' | 'name_taken' | 'handle_taken' | 'invalid';
 
 /** a-z0-9 and hyphen, as the backends use it as a folder name. */
 function slug(text: string): string {
@@ -52,6 +57,62 @@ export class Accounts {
             // no accounts besides 'main' yet
         }
         if (!this.list.some((a) => a.id === MAIN)) this.list.unshift({ id: MAIN, name: 'Main', admin: true, created: '' });
+        this.ensureHandles();
+    }
+
+    /** Accounts from before user names get one: 'main' from its name, the others their id; no two alike. */
+    private ensureHandles(): void {
+        const without = this.list.filter((a) => !isHandle(a.handle));
+        for (const a of without) a.handle = this.freeHandle(a.id === MAIN ? a.name : a.id, a.id);
+        // a fresh relay has no file yet and writes none before the first change
+        if (without.length && fs.existsSync(this.file)) this.save();
+    }
+
+    /**
+     * Whether nobody else has the user name, had it before, or signs in with it as the account's id (an id is found
+     * first, so the name would lead to the other account).
+     */
+    private handleFree(handle: string, except?: string): boolean {
+        return !this.list.some((x) => x.id !== except && (x.id === handle || x.handle === handle || x.formerHandles?.includes(handle)));
+    }
+
+    /** A free user name made from `text`, numbered when taken. */
+    private freeHandle(text: string, except?: string): string {
+        const base = handleFrom(text);
+        let handle = base;
+        for (let i = 2; !this.handleFree(handle, except); i++) handle = `${base.slice(0, 28)}-${i}`;
+        return handle;
+    }
+
+    /** The account's backend tells its public keys; true if they are new here. */
+    setIdentity(id: string, identity: PublicIdentity): boolean {
+        const a = this.list.find((x) => x.id === id);
+        if (!a || !isPublicIdentity(identity) || (a.identity?.sign === identity.sign && a.identity.agree === identity.agree)) return false;
+        a.identity = { v: 1, sign: identity.sign, agree: identity.agree };
+        this.save();
+        return true;
+    }
+
+    /**
+     * The account people on other relays reach under `handle` (also a former one): admins and accounts that reach
+     * everyone. An account that reaches only the admins or chosen contacts is someone's customer and stays inside.
+     */
+    federationUser(handle: string): { account: string; handle: string; name: string; avatar?: string; identity?: PublicIdentity } | null {
+        const h = handle.toLowerCase();
+        const a = this.list.find((x) => x.handle === h) ?? this.list.find((x) => x.formerHandles?.includes(h));
+        if (!a || a.demo || !a.handle || !(a.id === MAIN || a.admin || reachOf(a) === 'all')) return null;
+        return a.identity ? { account: a.id, handle: a.handle, name: a.name, ...(a.avatar ? { avatar: a.avatar } : {}), identity: a.identity } : null;
+    }
+
+    handleOf(id: string): string | undefined {
+        return this.list.find((x) => x.id === id)?.handle;
+    }
+
+    /** By its user name, also a former one. */
+    byHandle(handle: string): RelayAccount | undefined {
+        const h = handle.toLowerCase();
+        const a = this.list.find((x) => x.handle === h) ?? this.list.find((x) => x.formerHandles?.includes(h));
+        return a && toPublic(a);
     }
 
     private save(): void {
@@ -128,10 +189,10 @@ export class Accounts {
         return a && toPublic(a);
     }
 
-    /** By id or by name, ignoring case. */
+    /** By id, user name or name, ignoring case. */
     find(idOrName: string): RelayAccount | undefined {
         const k = idOrName.trim().toLowerCase();
-        const a = this.list.find((x) => x.id === k) ?? this.list.find((x) => x.name.toLowerCase() === k);
+        const a = this.list.find((x) => x.id === k) ?? this.list.find((x) => x.handle === k) ?? this.list.find((x) => x.name.toLowerCase() === k);
         return a && toPublic(a);
     }
 
@@ -150,7 +211,7 @@ export class Accounts {
         const base = slug(n);
         let id = base;
         for (let i = 2; this.list.some((x) => x.id === id) || id in this.deleted; i++) id = `${base}-${i}`;
-        const a: StoredAccount = { id, name: n, admin, created: new Date().toISOString(), reach, ...(machines ? { machines: machineList(machines) } : {}) };
+        const a: StoredAccount = { id, name: n, handle: this.freeHandle(id), admin, created: new Date().toISOString(), reach, ...(machines ? { machines: machineList(machines) } : {}) };
         this.list.push(a);
         this.save();
         return toPublic(a);
@@ -159,6 +220,13 @@ export class Accounts {
     update(id: string, change: AccountChange): AccountResult {
         const a = this.list.find((x) => x.id === id);
         if (!a) return 'invalid';
+        // Checked before anything changes: a refused request leaves the account as it was
+        const handle = change.handle === undefined ? undefined : change.handle.trim().toLowerCase();
+        if (handle !== undefined && handle !== a.handle) {
+            if (!isHandle(handle) || a.demo) return 'invalid';
+            // Nor someone else's name: that person signs in with it, and a user name is found first
+            if (!this.handleFree(handle, id) || !this.nameFree(handle, id)) return 'handle_taken';
+        }
         if (change.name !== undefined) {
             const n = change.name.trim().slice(0, MAX_NAME);
             if (!n) return 'invalid';
@@ -173,6 +241,11 @@ export class Accounts {
         }
         if (change.admin !== undefined && id !== MAIN) a.admin = change.admin;
         if (change.reach !== undefined && id !== MAIN) a.reach = change.reach;
+        // only the refusal is stored: an account from before this right may
+        if (change.manageBots !== undefined && id !== MAIN) {
+            if (change.manageBots) delete a.manageBots;
+            else a.manageBots = false;
+        }
         if (change.contacts !== undefined && id !== MAIN) {
             a.contacts = [...new Set(change.contacts.filter((c) => c !== id && this.list.some((x) => x.id === c)))];
         }
@@ -180,6 +253,11 @@ export class Accounts {
         if (change.machines !== undefined && id !== MAIN) {
             if (change.machines === null) delete a.machines;
             else a.machines = machineList(change.machines);
+        }
+        if (handle !== undefined && handle !== a.handle) {
+            // Every former one is kept: released, it could go to someone else, who would get this account's messages
+            if (a.handle) a.formerHandles = [...(a.formerHandles ?? []), a.handle].filter((h) => h !== handle);
+            a.handle = handle;
         }
         // null removes the picture; anything but a small image is refused
         if (change.avatar === null) delete a.avatar;
@@ -250,17 +328,22 @@ export function isMachineList(x: unknown): x is string[] | null {
 
 const reachOf = (a: StoredAccount): Reach => (a.reach === 'admins' || a.reach === 'listed' ? a.reach : 'all');
 
+/** An admin always may, so taking the right away holds only while the account is none. */
+const mayManageBots = (a: StoredAccount): boolean => a.id === MAIN || a.admin || a.manageBots !== false;
+
 function toPublic(a: StoredAccount): RelayAccount {
     return {
-        id: a.id, name: a.name, admin: a.id === MAIN || a.admin, created: a.created, reach: reachOf(a),
+        id: a.id, name: a.name, admin: a.id === MAIN || a.admin, created: a.created, reach: reachOf(a), manageBots: mayManageBots(a),
         ...(reachOf(a) === 'listed' ? { contacts: a.contacts ?? [] } : {}), ...(a.setupBy ? { setupBy: a.setupBy } : {}),
         ...(a.machines ? { machines: a.machines } : {}), ...(a.avatar ? { avatar: a.avatar } : {}), ...(a.demo ? { demo: true } : {}),
+        ...(a.handle ? { handle: a.handle } : {}),
     };
 }
 
 function toPerson(a: StoredAccount): Person {
     return {
         id: a.id, name: a.name, admin: a.id === MAIN || a.admin, reach: reachOf(a), ...(reachOf(a) === 'listed' ? { contacts: a.contacts ?? [] } : {}),
-        ...(a.avatar ? { avatar: a.avatar } : {}), ...(a.demo ? { demo: true } : {}),
+        ...(a.avatar ? { avatar: a.avatar } : {}), ...(a.demo ? { demo: true } : {}), ...(a.handle ? { handle: a.handle } : {}),
+        ...(mayManageBots(a) ? {} : { manageBots: false }),
     };
 }

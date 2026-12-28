@@ -7,3 +7,13 @@ export const relayInfo = { version: '' };
 export function cleanRelayVersion(v: unknown): string {
     return typeof v === 'string' && v.length <= 40 && /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(v) ? v : '';
 }
+
+/**
+ * The version a relay should be updated to: the newest of `wanted` if the relay is older by major.minor (a patch behind
+ * is no reason, as on the status page), otherwise ''. A relay without a version is from before 1.1.0.
+ */
+export function relayUpdateTo(relay: string, wanted: string[]): string {
+    const rank = (v: string) => { const m = /^(\d+)\.(\d+)/.exec(v); return m ? Number(m[1]) * 1e6 + Number(m[2]) : -1; };
+    const newest = wanted.reduce((a, b) => (rank(b) > rank(a) ? b : a), '');
+    return rank(newest) > rank(relay || '1.0.0') ? newest : '';
+}

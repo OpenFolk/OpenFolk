@@ -1,4 +1,4 @@
-// The browser of a bot in the column next to the chat (browser-view.js): its tab after the terminal, the view opens on
+// The browser of a bot in the column next to the chat (browser-view.js): it shares the tab "Tools" with the terminal, the view opens on
 // the bot's machine, pictures show and are acknowledged, clicks and text go back, tabs, the address, the end.
 import { bot } from './harness.mjs';
 
@@ -14,9 +14,13 @@ export default async function ({ start, check }) {
     await p.$eval('.pane:not([hidden]) [data-el=chat-settings]', (b) => b.click());
     await h.wait(200);
     const tabs = await p.$$eval('#side-tabs [data-side]:not([hidden])', (n) => n.map((b) => b.dataset.side));
-    check('the tab "Browser" stands after the terminal', tabs.join().includes('terminal,browser'), tabs);
+    check('one tab "Tools" for terminal and browser (2026-12-28)', tabs.includes('tools') && !tabs.includes('terminal') && !tabs.includes('browser'), tabs);
+    check('no row for them while another part shows', await p.isHidden('#side-tools'));
 
-    await p.click('#side-tabs [data-side=browser]');
+    await p.click('#side-tabs [data-side=tools]');
+    await h.wait(200);
+    check('first the terminal, the row below the tabs switches', await p.isVisible('#terminal') && await p.isVisible('#side-tools') && (await p.$$eval('#side-tools .on', (n) => n.map((b) => b.dataset.tool))).join() === 'terminal');
+    await p.click('#side-tools [data-tool=browser]');
     await h.wait(200);
     const open = h.sent.find((f) => f.type === 'browser_view_open');
     check('the view opens on the bot\'s machine, with the size of the panel', open && open.botId === 'skool' && open.machine === 'desk' && open.width > 200 && open.height > 200, open);
@@ -177,10 +181,10 @@ export default async function ({ start, check }) {
     check('original size: the panel scrolls', !(await p.$eval('#browser-stage', (n) => n.classList.contains('fit'))));
 
     // leaving the tab ends the view on the machine; coming back opens a new one
-    await p.click('#side-tabs [data-side=terminal]');
+    await p.click('#side-tools [data-tool=terminal]');
     await h.wait(150);
     check('another tab of the column closes the view', h.sent.some((f) => f.type === 'browser_view_close' && f.id === open.id));
-    await p.click('#side-tabs [data-side=browser]');
+    await p.click('#side-tools [data-tool=browser]');
     await h.wait(150);
     const second = h.sent.findLast((f) => f.type === 'browser_view_open');
     check('coming back opens a new view', second.id !== open.id);
@@ -208,6 +212,63 @@ export default async function ({ start, check }) {
     await p.click('#browser-home');
     await h.wait(50);
     check('the button asks the machine for the website', h.sent.at(-1).input?.kind === 'nav' && h.sent.at(-1).input.action === 'home', h.sent.at(-1));
+
+    // the app in the background: a short look elsewhere keeps the view, a long one ends it, coming back opens it again
+    const opens = () => h.sent.filter((f) => f.type === 'browser_view_open');
+    const closed = (id) => h.sent.some((f) => f.type === 'browser_view_close' && f.id === id);
+    /** @param {boolean} hidden @param {number} [later] the clock moves on by this */
+    const setHidden = (hidden, later = 0) => p.evaluate(([hidden, later]) => {
+        const now = Date.now.bind(Date);
+        if (later) Date.now = () => now() + later;
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+        document.dispatchEvent(new Event('visibilitychange'));
+    }, [hidden, later]);
+    const goLive = async (id, active = 'T1') => {
+        await h.push({ type: 'browser_view_state', machine: 'desk', botId: 'skool', id, shared: true, active, tabs: [{ id: 'T1', title: 'Code', url: 'https://code.example/' }, { id: 'T2', title: 'New', url: 'https://new.example/' }] });
+        await h.push({ type: 'browser_view_frame', machine: 'desk', botId: 'skool', id, seq: 1, data: PIC });
+        await h.wait(150);
+    };
+    await goLive(fourth.id);
+    let count = opens().length;
+    await setHidden(true);
+    await h.wait(100);
+    await setHidden(false, 20_000);
+    await h.wait(100);
+    check('a short time in the background keeps the view', !closed(fourth.id) && opens().length === count);
+    await setHidden(true);
+    await setHidden(false, 70_000);
+    await h.wait(100);
+    const fifth = opens().at(-1);
+    check('a long one: the old view ends, a new one opens by itself', closed(fourth.id) && opens().length === count + 1 && fifth.id !== fourth.id);
+    await goLive(fifth.id, 'T2');
+    check('… and goes back to the tab that showed', h.sent.some((f) => f.type === 'browser_view_input' && f.id === fifth.id && f.input.kind === 'tab' && f.input.tabId === 'T1'));
+
+    // ten quiet minutes: the picture stays, a tap on it goes on and is not passed to the page
+    await goLive(fifth.id);
+    await h.push({ type: 'browser_view_closed', machine: 'desk', botId: 'skool', id: fifth.id, reason: 'idle' });
+    await h.wait(100);
+    check('paused by the machine: the picture stays with a note', (await p.textContent('#browser-note')).includes('tap the picture') && !(await p.$eval('#browser-pic', (n) => n.hidden)) && !(await p.isVisible('#browser-reconnect')));
+    count = opens().length;
+    let from = h.sent.length;
+    await p.$eval('#browser-pic', (n) => { for (const type of ['pointerdown', 'pointerup']) n.dispatchEvent(new PointerEvent(type, { pointerType: 'touch', pointerId: 9, bubbles: true, cancelable: true })); });
+    await h.wait(100);
+    check('a tap opens it again, the page gets no click', opens().length === count + 1 && !h.sent.slice(from).some((f) => f.type === 'browser_view_input'), h.sent.slice(from));
+
+    // the connection to the relay was lost: its view is gone on the machine
+    const sixth = opens().at(-1);
+    await goLive(sixth.id);
+    from = h.sent.length;
+    await p.evaluate(() => { const ws = window.__ws; ws.readyState = 3; ws.onclose({ code: 1006 }); });
+    for (let i = 0; i < 40 && opens().at(-1).id === sixth.id; i++) await h.wait(200);
+    check('after a reconnect the view opens again by itself, once', opens().filter((f) => h.sent.indexOf(f) >= from).length === 1, h.sent.slice(from).map((f) => f.type));
+    const seventh = opens().at(-1);
+    await goLive(seventh.id);
+    await p.click('#browser-disconnect');
+    count = opens().length;
+    await setHidden(true);
+    await setHidden(false, 70_000);
+    await h.wait(100);
+    check('disconnected by the user: stays so', opens().length === count && (await p.textContent('#browser-note')).includes('Disconnected'));
 
     // the phone: the panel is a page, the field to type stays in view
     await p.setViewportSize({ width: 390, height: 800 });

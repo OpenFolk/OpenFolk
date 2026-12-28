@@ -2,6 +2,7 @@
 
 import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import readline from 'node:readline';
+import { runBelow } from './priority.ts';
 
 export type Params = Record<string, unknown>;
 
@@ -39,6 +40,7 @@ export class RpcProcess {
         this.name = name;
         this.jsonrpc = jsonrpc;
         this.p = spawn(command, args, { stdio: ['pipe', 'pipe', 'pipe'], env, cwd, windowsHide: true });
+        runBelow(this.p.pid);
         this.p.stderr.on('data', (d: Buffer) => {
             this.stderr = (this.stderr + d.toString()).slice(-2000);
             if (process.env.OPENFOLK_DEBUG) process.stderr.write(`[${name.toLowerCase()}] ${d}`);
@@ -116,6 +118,8 @@ export class RpcProcess {
 /** Error message including `data.message` if the process says more there (ACP: "Authentication required …"). */
 function errorText(e: { message: string; data?: unknown }): string {
     // Hermes: { message: 'Internal error', data: { details: 'No LLM provider configured. …' } }
+    // Goose: { message: 'Internal error', data: 'Failed to resolve provider and model: …' }
+    if (typeof e.data === 'string' && e.data) return e.data;
     const data = e.data as { message?: unknown; details?: unknown } | undefined;
     const detail = typeof data?.message === 'string' && data.message ? data.message : data?.details;
     return typeof detail === 'string' && detail && detail !== e.message ? detail : e.message;

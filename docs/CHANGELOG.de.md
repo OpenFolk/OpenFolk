@@ -5,6 +5,309 @@ dieselben.
 
 ## [Unreleased]
 
+### Neu
+- Die Vorprüfung einer Routine bekommt nur die Zugangsdaten, die du auswählst: „Zugangsdaten für die Vorprüfung“ im
+  Routine-Editor oder die Zeile `Vorprüfung-Tresor:` in der `routines.md`. Ohne Auswahl bekommt sie wie bisher alle des
+  Bots; mehr davon aus der Datei warten auf deine Freigabe (`Routine.checkVault`).
+- Jedes Feld, das sich selbst speichert, zeigt das direkt an Ort und Stelle, überall in der App: ein grüner Rahmen mit
+  Häkchen, sobald der Rechner es bestätigt hat, beim Bearbeiten von Bots, Routinen und Gruppenchats ebenso wie im Setup,
+  im Tresor, bei Missionen, Aufgaben und jedem einzelnen Schalter. Abgelehnt oder ohne Verbindung dasselbe in Rot mit
+  „Nicht gespeichert“ (`webapp/js/field-saved.js`).
+- Karten für Personen: Ein Bot schickt jemandem, mit dem du chattest, auf deinem oder einem anderen Relay, eine Karte mit
+  bis zu sechs Optionen (Werkzeug `ask_person`), nachdem du sie ganz freigegeben hast. Die Person wählt oder lehnt ab.
+  Eine Option kann eine Anweisung für einen ihrer Bots tragen: Sie liest sie vollständig, wählt den Bot und gibt frei; der
+  Bot arbeitet nach ihren Regeln. Du und dein Bot erfahrt die Auswahl sofort, das Ergebnis nur, wenn sie es sendet. Beide
+  Seiten brauchen diese Version; eine ältere App zeigt die Karte als Text. `message_person` erreicht auch Kontakte auf
+  anderen Relays.
+- „Neuerungen ausprobieren“ in den Release-Notes: Ein großer Knopf unten gibt die Notes der gezeigten Version an die
+  Leitung aller Bots, die die Neuerungen in ihrem Chat einzeln durchgeht, erklärt und nach einem Okay einrichtet. Am Ende
+  bietet sie an, die Erfahrung weiterzugeben: ein Entwurf für Social Media (von einem Bot für Social Media, wenn es einen
+  gibt), ein Post für die Community oder ein Ablauf für ein kurzes Video. Ist ein Relay auf dem eigenen
+  Server älter als die Neuerungen, kommt es zuerst: Die Leitung fragt, ob es aktualisiert werden soll, und gibt das an den
+  Cloud-Agenten oder einen Bot mit Zugang. Da mit gewählter Leitung (Setup › Bots) und für
+  Admins; das Backend der Leitung braucht diese Version (`release_tour`).
+- Ein Browser für alle Bots eines Rechners statt eines Fensters je Bot (Rechner-Einstellungen, „Ein Browser für alle
+  Bots, jeder in eigenen Tabs“; von Anfang an an): ein einziges Fenster, in dem jeder Bot in eigenen Tabs arbeitet und nur
+  diese sieht und steuert. Der Tab vorn wechselt nur, wenn du den Browser eines Bots öffnest, nicht wenn ein Bot eine
+  Seite öffnet. Die Bots teilen sich die Anmeldungen dieses Browsers; ein Bot mit „Behält einen eigenen Browser“ bleibt
+  mit seinem eigenen für sich. Anmeldungen der bisherigen Browser der Bots werden nicht übernommen:
+  nach dem Update einmal neu anmelden, oder den Schalter ausschalten, dann sind sie wieder da
+  (`local/src/browser-tabs.ts`).
+- Ein einzelner weiterer Chat eines Bots kann auf einem anderen Rechner laufen, ein Bot arbeitet also auf zwei Rechnern
+  zugleich: Der Rechner-Knopf am Eingabefeld fragt „Nur dieser Chat“ oder „Ganzer Bot“. Sitzung, Dateien, Terminal,
+  Änderungen und Browser des Chats sind dann die jenes Rechners; Hauptchat, Routinen und Aufgaben bleiben beim Bot. Der
+  Ordner des Bots muss ein Git-Repository mit origin sein; nicht committete Änderungen bleiben zurück, die App fragt
+  vorher. Jeder beteiligte Rechner braucht diese Version (`chat_move`, `local/src/chat-homes.ts`).
+- Eine Karte für viele Entscheidungen: Ein Bot kann bis zu 40 Vorgänge auf einen Punkt „für dich zu tun“ legen (`ask_user`,
+  neu `items`), je ein Text zum Freigeben, Ändern oder Verwerfen oder eine Auswahl aus Optionen. Die Karte öffnet sich auf
+  dem Handy als Seite, jede Entscheidung bleibt sofort gespeichert, und „Abschicken“ gibt dem Bot jeden Vorgang mit
+  Entscheidung und genauem Text. Was nicht entschieden ist, gilt nie als freigegeben, auch nicht, wenn die ganze Karte
+  abgehakt wird. Erledigte Vorgänge kann der Bot zurückziehen (`ask_user_withdraw`) oder die Karte ersetzen (`replaces`);
+  Entscheidungen zu unveränderten Vorgängen bleiben. Backend und App brauchen diese Version (`local/src/todo-items.ts`).
+- Die `.env`-Dateien gleicher Projekte bleiben auf mehreren Rechnern gleich (Setup › Tresor › „Abgleich zwischen Rechnern“),
+  verschlüsselt von Rechner zu Rechner, anfangs aus und mit Vorschau: Eine Änderung geht von selbst hinüber, ein auf zwei
+  Rechnern geänderter Wert wartet auf eine Wahl, Überschriebenes lässt sich 30 Tage zurückholen. Ein in einem Ordner
+  ersetztes Geheimnis lässt sich überall ersetzen, wo sein alter Wert steht. Jeder beteiligte Rechner braucht diese Version
+  (`local/src/env-sync.ts`).
+- Eine Routine kann den Rechner herunterfahren, sobald der letzte Bot fertig ist (`local/src/request-shutdown.ts`,
+  `docs/running.md`).
+- Claude-Bots bekommen die Connectoren des claude.ai-Kontos (Gmail, Drive, Spotify …) einzeln: je ein Schalter auf der
+  Seite des Bots unter „Konnektoren“, anfangs alle aus, oder `set_bot_settings` (`connectors`, ein weiterer auf einer
+  Karte). Der Schalter in den Einstellungen des Rechners bleibt darüber. **War er an, schalte je Bot die nötigen ein: Bis
+  dahin hat er keine.**
+- Ein Recht je Konto, „Darf Bots anlegen und verwalten“ (Setup › App › Konten › „Bearbeiten“, standardmäßig an). Ist es aus,
+  lehnt das Backend Anlegen, Duplizieren, Ändern, Umziehen und Löschen von Bots ab, auch über die Werkzeuge der Bots
+  (`create_bot`, `set_bot_settings`, `set_profile`), Pakete und Missionen, und die App bietet es nicht mehr an. Relay und
+  Backend brauchen diese Version.
+- „Offene Änderungen“ zeigt, was ein Push mitnimmt: Unter jedem Repo listet „Wird gepusht“ die Commits, ein Tipp zeigt die
+  Dateien eines Commits, einer auf eine Datei ihre Änderung. Die Rückfrage vor dem Pushen nennt die Commits.
+- Chats mit Personen auf anderen Relays: Jedes Konto hat eine Adresse (`name@relay`) und einen Kontaktlink; „+“ → „Person“
+  nimmt beides. Die erste Nachricht eines Fremden ist eine Kontaktanfrage zum Annehmen, Ablehnen oder Blockieren. Die Chats
+  sind zwischen den Rechnern verschlüsselt, die Relays heben nichts auf, und eine Nachricht wartet beim Absender, bis
+  ein Rechner des Empfängers an ist. Das Panel des Chats hat eine Sicherheitsnummer zum Vergleichen; unter Setup › App ›
+  „Chats mit anderen Relays“ steht, wer schreiben darf, für Admins dazu der Schalter, gesperrte Relays und eine eigene
+  Domain. An, sobald sich ein Admin über https angemeldet hat (`RELAY_PUBLIC_HOST`, `FEDERATION=off`). Beide Relays
+  brauchen diese Version.
+- Ein Benutzername für jedes Konto, eindeutig auf seinem Relay, zum Anmelden und als vorderer Teil der Adresse; der
+  angezeigte Name bleibt, wie er war. Ändern unter Setup › App › Konten › „Bearbeiten“.
+- Bereiche in Bereichen, beliebig viele Ebenen: „Übergeordneter Bereich …“ und „Neuer Unterbereich“ im Menü eines
+  Bereichs, in der Chatliste und in der Team-Karte. Die Karte zeichnet die Ebenen, die Liste rückt sie ein und klappt sie
+  zusammen, und jeder Bot erfährt die nächste Leitung über ihm und wer unter ihm steht. Bots machen das auf Wunsch mit
+  `set_folder` (neu: `parent`) (#139).
+- „Offene Änderungen“ sagt, welcher Chat welche Datei geändert hat: Die Dateien stehen unter ihren Chats, gemeinsame und
+  nicht zugeordnete am Ende; der Name eines Chats öffnet ihn. „Alle committen & pushen“ lässt Repos aus, in denen gerade
+  ein Bot arbeitet, und nennt sie. Will ein Claude-Bot eine Datei ändern, die ein anderer Chat offen gelassen hat, erfährt
+  er einmal, wem sie gehört und was sonst noch offen ist (Teil der abschaltbaren Arbeitsweise zur parallelen Arbeit).
+- Eine Werkstatt für Agenten unter Agenten › Marktplatz: Ein freigegebener Ordner mit einer `workshop.json` zeigt jeden
+  Agenten, der dort gebaut wird, mit Stand und Schritten. Du testest ihn als Bot aus einer Kopie, gibst ihn für genau die
+  gesehenen Dateien frei oder gibst ihn mit einer Notiz zurück. Nur der Besitzer des Rechners sieht sie.
+- Ein Routinelauf ohne Neuigkeiten endet still: Der Bot ruft `nothing_new` auf, im Chat steht eine Zeile statt Nachricht
+  und Antwort, und es kommt keine Benachrichtigung.
+- Braucht eine Routine eine Entscheidung, stellt sie sie als Karte, statt sie als Text im Bericht zu lassen: Das bekommt
+  jeder Lauf gesagt. Die Karte bleibt in einem eigenen Chat offen, bis du antwortest.
+- „In einem eigenen Chat berichten“ für Routinen: Die Läufe erscheinen in einem Chat mit dem Namen der Routine, und eine
+  Antwort dort macht beim letzten Lauf weiter. Auch in der `routines.md` („Eigener Chat“) und mit `set_routine` (`own_chat`).
+- „Routinen der Nacht gesammelt melden“ unter Setup › Benachrichtigungen: Routinen, die zwischen zwei Uhrzeiten fertig
+  werden, melden sich nicht einzeln; am Ende sagen eine Benachrichtigung und ein Panel oben in der App, was lief,
+  scheiterte oder verpasst wurde. Standardmäßig aus.
+- MCP-Server in der App: Setup › KI › Claude › Ändern zeigt die Server von Claude Code auf dem Rechner mit ihrem Stand,
+  fügt einen mit Name und https-Adresse hinzu, meldet dort an und ab und entfernt ihn. Die Anmeldung öffnet die Seite des
+  Dienstes; auf einem anderen Gerät fügst du die Adresse ihrer letzten Seite ein. Die weiterer
+  Konten verwaltet der Besitzer des Rechners im Dialog des Kontos. Nur für Admins; Server, die einen
+  Schlüssel brauchen, bleiben in `.mcp.json` (#122).
+- Ordner je Konto: Im Dialog eines Kontos wählst du je Rechner alle freigegebenen Ordner oder nur bestimmte. Seine Bots
+  laufen dann nur dort, Dateien, Suchen und Befehle außerhalb werden abgelehnt (nach bestem Bemühen: Ein Programm, das ein
+  Bot startet, läuft als Benutzer des Rechners). Der Rechner merkt sich die Wahl selbst, in `account-folders.json` (#132).
+- Die Checkliste eines Bots im Chat: Plant Claude oder Codex einen längeren Auftrag in Schritten, steht die Liste unter
+  der laufenden Antwort und hakt sich von selbst ab; die fertige Antwort behält sie eingeklappt.
+- „Eigener Endpunkt“ unter Setup › KI: eine OpenAI-kompatible API deiner Wahl (Ollama, LM Studio, vLLM, LiteLLM, DeepSeek,
+  Qwen, OpenRouter …) mit Adresse, Schlüssel nach Bedarf und Modellen, ausgeführt von OpenCode. Der Schlüssel geht nie an
+  einen anderen Server als den, für den er hinterlegt wurde.
+- Qwen Code und Goose als Engines, mit Anbieter, Modell und Schlüssel aus ihrer eigenen Einrichtung auf dem Rechner.
+  Beide fragen, bevor sie handeln, egal was in ihren eigenen Einstellungen steht.
+- „Diesen Chat in Claude Desktop öffnen“ neben IDE und Terminal: Die App führt dieselbe Session im Reiter „Code“ weiter,
+  und die nächste Nachricht in OpenFolk macht dort weiter. Angeboten, wo die App installiert ist; ein Schalter in den
+  Einstellungen des Rechners stellt es ab.
+- Ein Bot erzeugt Bilder im Chat (`make_image`), quadratisch, quer oder hochkant, mit dem Bildmodell der gemeinsamen
+  Einstellungen (Gemini oder OpenAI, eigener Schlüssel, etwa 6 Cent je Bild); höchstens vier je Antwort.
+- Einen Chat zu schließen, der noch arbeitet oder auf deine Antwort wartet, fragt vorher nach, denn dabei wird er abgebrochen.
+- Zwei Pfeile im Kopf eines offenen Chats führen zum nächsten und zum vorigen Chat der Liste, so wie sie eingestellt ist:
+  nach Bereichen oder nach letzter Aktion, mit dem Filter „Ungelesen“ oder „Markiert“ nur durch diese Chats.
+- Chats, in denen seit zwei Wochen nichts passiert ist, sagen das auf der Bot-Seite, „Am längsten still“ stellt sie nach
+  vorn, und ein Knopf schließt sie nach Rückfrage alle. Markierte, ungelesene und arbeitende Chats bleiben.
+- „Neu laden“ im Kopf einer offenen Textdatei: die Datei, wie sie jetzt auf dem Rechner steht.
+- Die Routinen aller Bots in einem Plan: ein neuer Reiter „Routinen“ unter „Agenten“, neben der Team-Karte. Am PC ein
+  Stundenplan der Woche mit dem Bild des Bots an jedem Lauf und der Farbe seines letzten Ergebnisses, am Handy eine
+  Agenda der nächsten sieben Tage; Routinen, die oft am Tag laufen, stehen einmal unter „Über den Tag“, Webhooks und
+  Auslöser unter „Auf Abruf“. Ein Tipp öffnet die Routine. Auf der Team-Karte zählt eine kleine Uhr am Bot seine
+  Routinen und öffnet sie im Plan. Die Zeiten gehen davon aus, dass dein Gerät in der Zeitzone des Rechners des Bots ist.
+- Ein Bot kann ein Konto anlegen (`create_account`) und einen freigegebenen Ordner seines Rechners eintragen oder
+  entfernen (`set_settings`, `allowed_folders`), jeweils erst nach „Übernehmen“ auf einer Karte. Das Konto legt dein
+  eigenes Gerät mit seinem Admin-Recht an, nie als Admin; der Ordner steht in `ALLOWED_ROOTS` der `.env` und gilt ohne Neustart.
+- Erfolgs-Momente: Eine erledigte Aufgabe leuchtet auf dem Board kurz auf, „Prüfen“ sagt es, wenn es leer geworden ist,
+  und eine beendete Mission zeigt ihr Ergebnis in einem Panel ganz oben. Jeder Effekt läuft einmal und achtet auf
+  „Bewegung reduzieren“; „Zeigen, wenn etwas geschafft ist“ unter Setup › App schaltet sie für alle Geräte ab.
+- Das Backend zählt, was jeder Bot schafft (Aufgaben, Routinen-Läufe, Missionen, Fakten, Aufträge für andere Bots,
+  Arbeitszeit), in `activity.json`: nur Zahlen und Tage, keine Titel, abgeglichen zwischen deinen Rechnern.
+- Lebenslauf als erster Block der Bot-Seite: Stufe (Neu im Team, Eingearbeitet, Erfahren, Senior, Urgestein), was der Bot geschafft
+  hat und seine Meilensteine. Ab der zweiten Stufe trägt das Bild eines Bots überall einen Rahmen: Bronze, Silber, Gold,
+  auf der letzten Stufe breiter und mit Glanz. Ein Kalender zeigt die letzten neun Wochen, je kräftiger ein Tag, desto
+  mehr wurde geschafft; ein Tipp sagt, was. Die Team-Karte zeigt die Stufe als fünf Punkte; ein Meilenstein oder eine neue Stufe
+  zeigt eine Karte. Es zählt nur fertige Arbeit, Chatten nicht.
+- „Rückblick“ in der Team-Karte: was das Team in einer Woche, einem Monat oder einem Jahr geschafft hat, als Bild zum
+  Teilen. Darauf stehen nur Zahlen sowie Namen und Bilder der Bots.
+- Setup zeigt in der letzten Woche, wann die Claude-Anmeldung eines Rechners endet, mit „Neu anmelden“ daneben, und 7, 3
+  und 1 Tag vorher kommt ein Push (neues Feld `setup_status.claudeExpires`). Bisher war das erste Zeichen eine
+  gescheiterte Nachricht (#131).
+- „Mikrofon“ unter Setup › Stimme: welches Mikrofon auf diesem Gerät aufnimmt, für Sprachnachrichten, Diktat und
+  Sprachdialog. Ist es nicht angeschlossen, nimmt das Standardmikrofon des Systems auf (#129).
+- Ein Bot kann eine Unterhaltung, die er für dich öffnet, offen lassen (`message_bot` mit `keep`); andere, die für
+  einen Auftrag entstehen, schließen sich weiter von selbst, und der Bot weiß das jetzt. `list_conversations` nennt die
+  zuletzt geschlossenen (#128).
+- Routinen und ein Rechner, der aus war: „Verpassten Lauf nachholen“ im Routinen-Editor lässt eine verpasste Routine
+  einmal laufen, sobald der Rechner wieder da ist, am selben Tag und nur, wenn ihr nächster Lauf weiter weg ist.
+  Standardmäßig aus, damit eine Routine, die den Rechner herunterfährt, das nicht gleich nach dem Start tut. Ohne den
+  Schalter zeigen die letzten Läufe „verpasst“ und wie viele es in Folge waren.
+- „Nach einem Fehler noch einmal versuchen“ gibt einem fehlgeschlagenen Lauf nach 5 Minuten einen zweiten Versuch; der
+  Bot erfährt, was schiefging. Nicht nach „Stopp“. Beides auch in der `routines.md` („Nachholen“, „Wiederholen“) und mit
+  `set_routine` (`catch_up`, `retry`).
+- Sprungmarken am linken Rand des Chats, am PC: ein kurzer Strich je eigene Nachricht, dunkel für das, was gerade zu
+  sehen ist. Darüberfahren zeigt die Nachricht und den Anfang der Antwort, ein Klick springt hin.
+
+### Geändert
+- Bots ohne eigenes Bild sehen aus wie das Logo: dessen schlichte, flache Person in der Farbe des Bots mit hellerem Kopf,
+  Hut und Kleidung der Rolle in einem dunkleren Ton, auf einem hellen Kreis im hellen wie im dunklen Modus. Brille,
+  Hauttöne und Haarfarben entfallen, „Avatar wählen“ fragt deshalb nicht mehr nach dem Hautton. Schon gewählte oder
+  hochgeladene Bilder bleiben.
+- Das Setup ist kürzer: Die Auswahl des Bildmodells ist weg (der hinterlegte Schlüssel entscheidet, Google vor OpenAI),
+  ebenso die zwei Zeiten nach dem Wecken in den Rechner-Einstellungen; früher gesetzte Werte gelten weiter, ein Bot kann
+  sie noch ändern. Die empfohlenen Regeln, das Abhaken von Aufgaben und je Rechner Grafikkarte und Vorladen der
+  Spracherkennung sind unter „Mehr“ eingeklappt. Das Registrierungsprofil steht in der Karte der Missionen, der
+  Datenschutz unter „Über“.
+- Rechner, Session, Nachrichten und Monatsverbrauch eines Bots stehen am Ende seines Lebenslaufs, je eine Zeile statt einer
+  gemeinsamen, die am Handy zerfiel. Token-Summen ab einer Million sind kurz („3,6 Mrd.“ statt „3604101.7k“).
+- Ein Auftrag von dir, den ein Neustart oder Absturz des Backends abbricht, geht nach dem Start von selbst weiter: Im Chat
+  steht eine Zeile dazu, und der Bot prüft zuerst, welche seiner letzten Schritte angekommen sind. Einmal je Auftrag; beim
+  zweiten Abbruch, nach mehr als einem Tag und bei Slash-Befehlen steht nur im Chat, dass er unterbrochen wurde.
+- Einen Punkt „Für dich zu tun“ zu verwerfen verlangt keinen Grund mehr; eine kurze Antwort bleibt möglich. Ohne sie
+  startet kein Lauf des Bots mehr, außer ein Auftrag wartet darauf: Im Chat steht eine Zeile, und der Bot erfährt es mit
+  deiner nächsten Nachricht.
+- „Chats“ ist wieder ein eigener Reiter der Spalte neben dem Chat, direkt neben „Bot“, statt eines Blocks der Bot-Seite.
+  Terminal und Browser teilen sich den Reiter „Werkzeuge“ mit einer Zeile zum Umschalten; er öffnet sich mit dem zuletzt
+  benutzten.
+- Ein Backend aus einem Checkout startet von selbst neu, wenn ein Pull neuen Backend-Code gebracht hat, sobald kein Bot
+  arbeitet und nie mit Gewalt. Nicht bei Code, der auf dem Rechner selbst bearbeitet oder committet wurde, nicht, wenn der
+  neue Code andere Pakete braucht (erst `npm install`), und nur dort, wo die Windows-Aufgabe oder systemd es wieder
+  startet (`local/src/pull-restart.ts`).
+- Von der Antwort eines anderen Bots geht es nur noch über den Knopf „Chat öffnen“ in dessen Chat. Ein Tipp auf den Kopf
+  klappt die Nachricht zu, einer auf das Zitat tut nichts; beides öffnete bisher versehentlich den anderen Chat.
+- Ein Chat mit mehreren Bots heißt überall „Gruppenchat“, nicht mehr „Gruppe“.
+- Bilder über OpenAI kommen von `gpt-image-2.6-flare`: OpenAI schaltet `gpt-image-2` am 2027-02-10 ab, und ältere
+  Versionen machen ab dann keine Bilder über OpenAI mehr. Die Einstellung bleibt, wie sie ist; Standard ist weiter Gemini.
+- Vorlesen läuft nicht mehr über OpenAI, das seine Modelle dafür am 2027-01-06 abschaltet. Die Wahl „OpenAI“ zählt als
+  „Automatisch“. Wer nur einen OpenAI-Schlüssel hat, hört den Rechner des Bots, wenn dort Sprachnachrichten eingerichtet
+  sind, sonst die Stimme des Geräts; ein Schlüssel von Gemini, ElevenLabs oder Inworld bringt eine Cloud-Stimme zurück.
+  Eine ältere App meldet dann eventuell je Nachricht, dass die Cloud-Stimme nicht liest, und liest mit der des Geräts
+  weiter. Der Sprachdialog über OpenAI bleibt, und die Stimme je Bot dafür hat ein eigenes Feld.
+- Das Log des Backends sagt, wenn das Backend selbst stillstand: wie lange, wie viel davon Rechenzeit war und an welcher
+  Stelle im Code. Das Log des Relays nennt, warum es einen Rechner getrennt hat, und den Close-Code.
+- Zieht ein Bot auf einen anderen Rechner um, steht das sofort im Chat („Von OFFICE auf LAPTOP umgezogen.“), im Hauptchat
+  und in dem Chat, aus dem du ihn umgezogen hast; vorher nur, wenn sein Kontext mitkam, und der wartet auf den alten Rechner.
+- Aufträge zwischen Bots und ihre Ergebnisse stehen im Chat als je eine Zeile: wer, wie es beginnt, wann. Ein Tipp zeigt
+  die Nachricht; die Zeile „hat den Auftrag nach … beantwortet“ steht jetzt darin (#124). Im Chat des beauftragten Bots
+  ist auch seine Antwort so eine Zeile, „Antwort an …“; ältere Antworten bleiben, wie sie sind. Auch die Anweisung einer
+  Routine ist eine Zeile.
+- Der Tooltip von „Gefällt mir“ sagt, was passiert: Der Bot antwortet nicht, erfährt es mit deiner nächsten Nachricht
+  und kann sich merken, was dir gefallen hat; eine Person sieht den Daumen ohne Benachrichtigung.
+- Was eine Mission von dir entschieden haben will, etwa eine Änderung an Ziel oder Budget, steht jetzt auch als
+  Freigabekarte der Leitung im Chat der Mission, mit Freigeben, Ablehnen und Hinweis; der Chat gilt als wartend.
+- Eine Routine, die dich etwas fragt, läuft in einem eigenen Chat weiter, benannt nach Routine und Tag; dort wartet die
+  Frage mit allem, was der Lauf wusste. Im Hauptchat bleibt eine Zeile, die dorthin führt.
+- Eine Rückfrage bleibt offen, bis du sie beantwortest oder abbrichst: Eine neue Nachricht, „Stopp“, ein Neustart oder
+  30 Tage schließen sie nicht mehr. Ein Chat mit offener Frage schließt sich nicht selbst, seine Aufgabe wird nicht abgehakt.
+- Die Panels neben dem Chat zeigen ihre Suche erst nach einem Klick auf die Lupe, jetzt oben rechts in ihrem Kopf; ein
+  zweiter Klick oder Escape klappt sie wieder ein.
+- „Alle Chats schließen“ steht nur noch im Menü des Hauptchat-Tabs, nicht mehr in dem jedes weiteren Chats.
+- Ein neues Konto beginnt ohne angehakten Rechner, Zugriff gibst du also bewusst (#133). Ein Konto, das auf keinem
+  Rechner läuft, wird mit einem Einrichtungslink für den eigenen Computer der Person eingeladen.
+- Der Dialog eines Kontos speichert sofort, wen die Person anschreiben kann und an wen die Bots übergeben. „Bots
+  speichern“ gehört nur noch zu den Bots und zeigt sich erst, wenn es einen gibt (#134).
+- Der Listenfilter „Ungelesen“ lässt einen Chat aus, der auf einen anderen Bot wartet, bis die Antwort da ist. Eine
+  offene Frage oder Freigabe zählt weiter als ungelesen. Auch die Liste, die Zahl am Reiter „Bots“ und die
+  Favoriten oben zeigen so einen Chat nicht als ungelesen.
+- Ein Bot oben in der Liste (läuft, ungelesen, markiert) nennt hinter dem Namen seinen Bereich (#125).
+- Wartet ein Chat auf mehrere Aufträge an andere Bots, stehen sie in einer Zeile, die aufklappt; auf dem Handy verdecken
+  sie den Chat nicht mehr.
+- Freigabestufe „riskant“: Befehle, die nur lesen (`git log --format`, `ls deploy`, `rg ssh`), fragen nicht mehr wegen
+  eines Wortes in einem Pfad oder Suchbegriff.
+- Eine Routine läuft wie ein Skill direkt von ihrer Seite auf der Bot-Seite: „Jetzt ausführen“ (oder „Freigeben“,
+  solange sie wartet) und „In neuem Chat ausführen“ eines Skills stehen in der Buttonleiste unten. Diese Leiste bleibt
+  am unteren Rand, während ein Dialog scrollt, in jedem Dialog gleich, auf dem Handy unten am Bildschirm.
+
+### Behoben
+- Demo-Konten für die Prüfer der App-Stores funktionieren wieder allein mit Name und Passwort: Ein Backend mit `DEMO_BOT`
+  spricht mit ihnen, und nur mit ihnen, ohne den Ende-zu-Ende-Schlüssel, den sie nicht haben können
+  (`local/src/demo-limits.ts`).
+- Ein Gerät eines anderen Kontos als des Hauptkontos erfährt beim Senden, dass sein Schlüssel fehlt oder nicht passt; die
+  Antwort ging am Relay verloren.
+- `/compact` und andere Slash-Befehle kommen bei Claude auch dann als Befehl an, wenn OpenFolk einen Hinweis für den Bot
+  hat, etwa geänderte Anweisungen oder den Erklärmodus; der Hinweis davor machte daraus normalen Text (#143).
+- Die Arbeitsanweisungen eines Bots dürfen 12.000 statt 4.000 Zeichen lang sein, wenn ein Bot, ein Paket, ein Setup oder
+  eine Mission sie setzt; das Feld der App hat keine Grenze und zeigt jetzt die Länge (#142).
+- Eine neue Installation der Desktop-App öffnet beim ersten Start nicht mehr die Neuigkeiten; nach einem Update schon.
+- Eine neue Installation startet in der Sprache des Rechners, auch der erste Bot. Bisher schrieb das Speichern dieses
+  Bots als Leitung Englisch fest, bevor die App ihre Sprache melden konnte. Auf einem Server ohne eigene Sprache
+  entscheidet das erste Gerät.
+- Codex: Das Wochenlimit erscheint bei jedem ChatGPT-Abo. Meldete ein Abo nur eine Woche, stand sie als „5 h“ da, eine
+  Aktualisierung ohne die Woche entfernte sie, und das eigene Limit eines Modells konnte das des Abos verdrängen.
+- `Format-Table`, `Format-List` und Ähnliches in PowerShell gelten bei Freigaben nicht mehr als Formatieren eines
+  Laufwerks.
+- Windows: Ein Befehl in Git Bash, der nach `/tmp` schreibt, fragt nicht mehr wegen „schreibt außerhalb des
+  Bot-Ordners“; `/tmp` ist dort der Temp-Ordner. Den ganzen Temp-Ordner zu löschen fragt jetzt auf jedem System.
+- Ein Auftrag an einen Bot landet nicht mehr in einem seiner Chats, der ein anderes Thema hat: `message_bot` nimmt einen
+  Chat nur nach einem früheren Auftrag zwischen beiden Chats oder mit `same_topic`, sonst den Hauptchat oder einen neuen.
+- iPhone und iPad: Das Setup verschiebt sich nicht mehr von selbst, wenn ein Rechner kommt oder geht; was du gerade
+  ansiehst, bleibt stehen.
+- Eine Routine, die auf Freigabe wartet (neu in der `routines.md` oder mit neuer Vorprüfung), fragt jetzt mit einer Karte im
+  Chat ihres Bots und einem Push, statt nur mit einem Knopf auf ihrer Seite: Zeitplan, Befehl und Anweisung im Wortlaut,
+  „Freigeben“ und „Ablehnen“. Die Karte bleibt bis zur Antwort, auch über einen Neustart; ändert sich die Routine, verfällt
+  sie und eine neue kommt. Abgelehnt bleibt die Routine stehen, ohne zu laufen (`local/src/routine-cards.ts`).
+- „Alle committen & pushen“ bleibt nicht mehr auf halber Strecke stehen, wenn dabei das Backend oder das Relay neu startet:
+  Das Repo, dessen Antwort verloren ging, ist noch einmal dran, der Rest folgt. „Jetzt neu starten“ wartet vorher einen
+  laufenden Commit samt Push ab.
+- Die Antwort auf die Frage eines Bots hängt nicht mehr bei „Wird gesendet …“, während das Backend nach Repos sucht: Das tut
+  es bei jedem Verbinden einer App, und bei ausgelasteter Festplatte wartete alles andere bis zu einer halben Minute.
+- Mit vielen Bots lasten die offenen Änderungen den Rechner nicht mehr aus: Nach einem Werkzeug werden nur die Repos
+  abgefragt, in denen der Bot gearbeitet hat, nicht mehr alle Repos aller Bots. Alle folgen alle zwei Minuten und beim
+  Öffnen der App.
+- „Browser öffnen“ in der Desktop-App öffnet kein leeres Fenster mehr, das gleich wieder zugeht: Das Fenster, das die
+  Desktop-App für ein Backend ohne Desktop startet, wird als solches erkannt, und zwar sofort statt nach zehn Sekunden.
+- Eine Seite, die ein Bot für dich offen lässt, bleibt nach seiner Antwort 15 Minuten offen, vorher konnte sie früher weg
+  sein. Wurde der Browser inzwischen beendet, auch durch einen Neustart, zeigt er beim Öffnen innerhalb eines Tages die
+  letzten Seiten wieder.
+- Nachrichten hängen nicht mehr bei „Wird gesendet …“ hinter den Profilbildern der Bots fest: Diese gingen bei jeder
+  kleinen Änderung vollständig raus, jetzt einmal je Verbindung und wenn sich eines ändert, und andere Rechner bekommen nur
+  geänderte Bots. Verbindet sich eine App, liest das Backend nur noch das Ende jedes Chats statt alles, und ein Abgleich öffnet nur geänderte Wissens-Dateien.
+- Ein Rechner verliert die Verbindung zum Relay nicht mehr, wenn seine Bots alle Kerne auslasten: Das Backend läuft mit
+  normaler Priorität, die Agenten und was sie starten darunter. Die Testläufer dieses Repos teilen sich ein Limit je Rechner.
+- Eine Sprachnachricht geht nicht mehr verloren, wenn ihr Chat zugeht, ein Anruf das Mikrofon nimmt oder die App neu
+  lädt: Sie wird schon beim Sprechen auf dem Gerät gesichert und wartet in ihrem Chat zum Anhören, Senden oder
+  Verwerfen, höchstens eine Woche. Wischen schließt den Chat während einer Aufnahme nicht mehr, und eine Aufnahme, der
+  das System das Mikrofon nimmt, steht sichtbar auf Pause. Ein Diktat, dessen Text nicht kam, lässt sich wiederholen.
+- Ein Hinweis auf der Freigabekarte erreicht den Bot auch beim Freigeben, nicht nur beim Ablehnen (#140). Claude liest
+  ihn direkt nach dem Schritt, andere Agenten als nächste Nachricht; die Zeile im Chat nennt ihn, und die Karte sagt,
+  dass der Schritt selbst wie gezeigt läuft.
+- Ein Bereich lässt sich auch in der Team-Karte umbenennen und löschen, auch ein leerer: Langes Drücken oder Rechtsklick
+  auf seinen Kasten öffnet dasselbe Menü wie seine Überschrift in der Chatliste. Bisher gab es das nur dort (#138).
+- Ein Rechner an einer langsamen Leitung steht nicht mehr immer wieder auf „schläft“: Nach dem Verbinden vergleichen zwei
+  Rechner ihre Chats, und nur was fehlt, geht hinüber, ein Teil nach dem anderen. Vorher ging bei jeder Verbindung der
+  ganze Verlauf hinüber, staute sich im Relay und konnte dessen Speicher füllen, sodass alle Rechner für Sekunden weg
+  waren. Das Relay trennt keinen Rechner mehr, der noch Daten annimmt, und begrenzt, was für einen warten darf (#141).
+- Eine Antwort auf eine Rückfrage oder Freigabe hängt nicht mehr in einer ausgegrauten Karte, wenn die Verbindung
+  unbemerkt tot war: Die Karte zeigt „Wird gesendet …“, die App verbindet sich neu und schickt die Antwort noch einmal;
+  kommt sie nicht durch, sagt die Karte das, mit „Erneut senden“.
+- Waren zwei Rechner wach, konnte sich das Fenster eines Chats, den ein Bot gerade für einen Auftrag angelegt hatte,
+  von selbst schließen: Die Liste des noch nicht abgeglichenen Rechners galt als die neueste. Eine ältere Liste ersetzt
+  jetzt keine neuere mehr.
+- Die Karte zur KI-Anmeldung blitzt beim Start nicht mehr auf, wenn sich ein Rechner ohne Anmeldung vor den anderen
+  meldet. Sind Bots in der Liste, erscheinen die ersten Schritte nie; eine verlorene Anmeldung steht wie bisher auf der
+  Statusseite.
+- Die Ansicht eines Bot-Browsers pausiert nicht mehr, sobald du die App verlässt, etwa für einen Code: Sie bleibt eine
+  Minute bestehen, und nach längerer Abwesenheit oder einem Verbindungsabbruch kommt sie von selbst zurück, auf
+  demselben Tab. Nach zehn Minuten Ruhe genügt ein Tippen auf das Bild.
+- Das eigene Profilbild steht gleich nach dem Start oben im Team-Überblick (und in Aufgaben und Missionen). Bisher
+  holte die App es erst, wenn das Setup geöffnet wurde, und verlor es bei jeder Neuverbindung.
+- Als offen oder erledigt markierte Antworten und das Fähnchen eines Chats bleiben, wenn ein anderes Gerät den Chat
+  öffnet. Ein gerade gestartetes Gerät meldete den Chat als gelesen, ohne die Markierungen schon zu kennen, und das
+  löschte sie überall (#136).
+- „Neues Konto“ im Konto-Menü: Der Knopf heißt „Konto anlegen“. Er versprach einen Einladungslink, den dieser Weg
+  nicht zeigt, weil das Gerät gleich im neuen Konto angemeldet ist (#130).
+- Zurück in einem Chat, den du hochgescrollt verlassen hast, stehst du wieder bei derselben Nachricht; am Ende
+  verlassen, öffnet er am Ende (#123).
+- Kein Ladebalken mehr, wenn ein Chat schon aus dem Speicher gezeigt wird; er wird still aufgefrischt (#127).
+- Ein Bot mit „Ausgewählte Bots“ erreicht den Bot, den er anlegt, und kann ihm Aufträge geben (#126).
+- `hono`, das mit dem Claude Agent SDK kommt, ist 4.13.28 (Sicherheitskorrekturen, #135).
+
 ## [1.6.0] - 2026-12-22
 
 ### Sicherheit

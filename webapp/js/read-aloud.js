@@ -9,12 +9,21 @@ import { showEvent } from './queue.js';
 import { alertDialog } from './dialogs.js';
 import { rec } from './voice.js';
 
-/** The cloud voices in the order "auto" takes them, as CLOUD_VOICES in local/src/speech.ts (OpenAI last, #52). */
-const CLOUD_VOICES = ['gemini', 'elevenlabs', 'inworld', 'openai'];
-/** OpenAI's speech models end on this day (OPENAI_SPEECH_END in local/src/speech.ts); from then it reads nothing. */
-export const OPENAI_SPEECH_END = Date.parse('2027-01-06T00:00:00Z');
+/** The cloud voices in the order "auto" takes them, as CLOUD_VOICES in local/src/speech.ts. */
+const CLOUD_VOICES = ['gemini', 'elevenlabs', 'inworld'];
 
-// Two voices: a cloud voice (the backend asks OpenAI, Gemini, ElevenLabs or Inworld with the key of the shared settings, local/src/speech.ts)
+/** The voice chosen in the shared settings; "OpenAI", which reads no more, counts as "auto" (an older backend sends it). */
+export function readAloudChoice(s = state.settings || {}) {
+    return !s.readAloud || s.readAloud === 'openai' ? 'auto' : s.readAloud;
+}
+
+/** The cloud voice a choice comes to with these keys; '' for none. */
+export function cloudProvider(choice, keys) {
+    if (choice === 'auto') return CLOUD_VOICES.find((k) => keys[k]) || '';
+    return CLOUD_VOICES.includes(choice) && keys[choice] ? choice : '';
+}
+
+// Two voices: a cloud voice (the backend asks Gemini, ElevenLabs or Inworld with the key of the shared settings, local/src/speech.ts)
 // or the browser's speech output (on the iPhone the iOS voices). Either way the text is read in parts: some browsers
 // stop long utterances after a few seconds, and the cloud voice starts sooner on a short first part. Code and links
 // are only announced.
@@ -150,20 +159,15 @@ function localMachine(b) {
  * Same rule as speechProvider() in local/src/speech.ts: a voice of the backend when the chosen provider has a key or
  * the bot's machine speaks itself; "auto" takes a key first, then a machine that speaks. Null: the device reads.
  * `b`: the bot read (or edited), a new one in the editor has none yet.
- * @returns {{ provider: 'openai' | 'gemini' | 'elevenlabs' | 'inworld' | 'local', machine: string } | null}
+ * @returns {{ provider: 'gemini' | 'elevenlabs' | 'inworld' | 'local', machine: string } | null}
  */
-export function backendVoice(b = bot(speech.botId), now = Date.now()) {
-    const s = state.settings || {};
-    const keys = s.apiKeys || {};
-    const gone = now >= OPENAI_SPEECH_END;
-    // from the day OpenAI's speech ends, a choice of "OpenAI" counts as "auto"
-    const choice = s.readAloud === 'openai' && gone ? 'auto' : s.readAloud || 'auto';
+export function backendVoice(b = bot(speech.botId)) {
+    const choice = readAloudChoice();
     if (choice === 'device') return null;
     const machine = speechMachine(b);
     if (!machine) return null;
     if (choice === 'local') return { provider: 'local', machine: localMachine(b) };
-    const usable = (k) => keys[k] && (k !== 'openai' || !gone);
-    const cloud = choice === 'auto' ? CLOUD_VOICES.find(usable) || '' : usable(choice) ? choice : '';
+    const cloud = cloudProvider(choice, state.settings?.apiKeys || {});
     if (cloud) return { provider: cloud, machine };
     // "auto" without a key: a machine that speaks itself, if any is known
     const local = state.online.find(speaksItself);

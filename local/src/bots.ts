@@ -1,6 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { allowedRoots, rootsText } from './account-folders.ts';
+import { cleanConnectors } from './claude-connectors.ts';
 import { config } from './config.ts';
 import { t } from './i18n.ts';
 import { personChat } from './people.ts';
@@ -67,9 +69,9 @@ export class FolderNotAllowed extends Error {
     readonly roots: string[];
 
     constructor(folder: string) {
-        super(t('bots.folderNotAllowed', { roots: config.allowedRoots.join(', '), folder }));
+        super(t('bots.folderNotAllowed', { roots: rootsText(), folder }));
         this.folder = folder.replace(/\\/g, '/');
-        this.roots = config.allowedRoots.map((r) => r.replace(/\\/g, '/'));
+        this.roots = allowedRoots().map((r) => r.replace(/\\/g, '/'));
     }
 }
 
@@ -87,8 +89,9 @@ export function checkFolder(folder: string): string {
     return abs.replace(/\\/g, '/');
 }
 
+/** Whether the current account's bots may use `abs` (the machine's allowed folders, or the account's own limits inside them). */
 export function underAllowedRoot(abs: string): boolean {
-    return config.allowedRoots.some((root) => isUnder(abs, root));
+    return allowedRoots().some((root) => isUnder(abs, root));
 }
 
 /**
@@ -189,6 +192,8 @@ export function saveBot(input: BotInput, managed?: string): Bot {
         allSkills: input.allSkills === undefined ? existing?.allSkills : input.allSkills || undefined,
         // an app without the field leaves it as it is; an empty list goes
         skillsOff: input.skillsOff === undefined ? existing?.skillsOff : input.skillsOff.length ? [...new Set(input.skillsOff)].sort() : undefined,
+        // never with bot_save: only an admin switches a claude.ai connector on (setConnectors)
+        connectors: existing?.connectors,
         // set by the hosting page only (one per account); an app without the field leaves it
         cloudAgent: input.cloudAgent === undefined ? existing?.cloudAgent : input.cloudAgent || undefined,
         // '' = found by itself; an app without the field leaves it as it is
@@ -196,6 +201,7 @@ export function saveBot(input: BotInput, managed?: string): Bot {
         // '' = what the machine has; an app without the field leaves it as it is
         browserTools: input.browserTools === undefined ? existing?.browserTools : (BOT_BROWSER_TOOLS as readonly string[]).includes(input.browserTools) ? input.browserTools as BotBrowserTools : undefined,
         // the user's own Chrome (user-chrome.ts), stored only when on; an app without the fields leaves them as they are
+        ownBrowser: input.ownBrowser === undefined ? existing?.ownBrowser : input.ownBrowser || undefined,
         userChrome: input.userChrome === undefined ? existing?.userChrome : input.userChrome || undefined,
         userChromeSites: input.userChromeSites === undefined ? existing?.userChromeSites : cleanSites(input.userChromeSites),
         // '' takes the contact off; an app without the field leaves it as it is
@@ -380,6 +386,24 @@ export function taskWorkConversation(botId: string, key: string, title: string, 
     return { chatId: `${botId}~${id}`, made: true, evaluated: false };
 }
 
+/** The chat of a routine with `ownChat`, made on its first run; a closed one is found again. `made`: it is new. */
+export function routineConversation(botId: string, routineId: string, title: string): { chatId: string; made: boolean } {
+    const found = botOrThrow(loadBots(), botId).conversations?.find((c) => c.routine === routineId);
+    if (found) return { chatId: `${botId}~${found.id}`, made: false };
+    const chatId = createConversation(botId);
+    const bots = loadBots();
+    const b = botOrThrow(bots, botId);
+    const c = b.conversations?.find((x) => `${botId}~${x.id}` === chatId);
+    if (c) Object.assign(c, { title: title.slice(0, 60), routine: routineId });
+    saveBots(bots);
+    return { chatId, made: true };
+}
+
+/** The routine whose own chat this is (ownChat), if it is one. */
+export function routineOfChat(bot: Bot, chatId: string): string | undefined {
+    return bot.conversations?.find((c) => c.routine && `${bot.id}~${c.id}` === chatId)?.routine;
+}
+
 /** Whether a chat is a bot's voice conversation. */
 export function isTalkConversation(chatId: string): boolean {
     const [botId, id] = chatId.split('~');
@@ -441,6 +465,18 @@ export function setBrowserTools(botId: string, tools: BotBrowserTools | ''): Bot
     const b = botOrThrow(bots, botId);
     if (tools) b.browserTools = tools;
     else delete b.browserTools;
+    b.updatedAt = new Date().toISOString();
+    saveBots(bots);
+    return b;
+}
+
+/** The claude.ai connectors a bot has (Bot.connectors), the whole list; an empty one goes. */
+export function setConnectors(botId: string, names: readonly string[]): Bot {
+    const bots = loadBots();
+    const b = botOrThrow(bots, botId);
+    const list = cleanConnectors(names);
+    if (list.length) b.connectors = list;
+    else delete b.connectors;
     b.updatedAt = new Date().toISOString();
     saveBots(bots);
     return b;
@@ -571,13 +607,14 @@ export function planOf(bot: Bot, chatId: string): boolean {
  * A conversation for a job of another bot: it takes the main chat's thrifty mode and thinking effort, so a job does not
  * run heavier there than in the main chat, and notes the job, so it is archived once the result went back.
  */
-export function jobConversation(botId: string, jobId: string): string {
+export function jobConversation(botId: string, jobId: string, keep = false): string {
     const chatId = createConversation(botId);
     const bots = loadBots();
     const b = bots.find((x) => x.id === botId);
     const c = b?.conversations?.find((x) => `${botId}~${x.id}` === chatId);
     if (!b || !c) return chatId;
-    c.job = jobId;
+    // without the job's id it is a conversation like the user's own: it stays open once the result went back (#128)
+    if (!keep) c.job = jobId;
     if (b.thrifty) c.thrifty = true;
     if (b.effort) c.effort = b.effort;
     saveBots(bots);
@@ -732,6 +769,29 @@ function knownCategory(id: string | undefined): string | undefined {
     return id && loadCategories().some((c) => c.id === id) ? id : undefined;
 }
 
+/** The folder this one is part of; undefined at the top, also when the stored one is gone or closes a circle (sync). */
+export function parentCategory(c: Category, all: Category[]): Category | undefined {
+    const up = (x: Category): Category | undefined => (x.parent ? all.find((y) => y.id === x.parent) : undefined);
+    const seen = new Set<string>();
+    for (let x = up(c); x && !seen.has(x.id); x = up(x)) {
+        if (x.id === c.id) return undefined;
+        seen.add(x.id);
+    }
+    return up(c);
+}
+
+/** The folders above this one, the next first. */
+export function categoriesAbove(c: Category, all: Category[]): Category[] {
+    const above: Category[] = [];
+    for (let x = parentCategory(c, all); x; x = parentCategory(x, all)) above.push(x);
+    return above;
+}
+
+/** "Holding › HR": two units may both have an "HR". */
+export function categoryPath(c: Category, all: Category[]): string {
+    return [c, ...categoriesAbove(c, all)].toReversed().map((x) => x.name).join(' › ');
+}
+
 /** Creates (empty id) or renames a folder; `chatId`: a bot or group that goes into it right away. */
 export function saveCategory(input: CategoryInput, chatId?: string): Category {
     const categories = loadCategories();
@@ -747,9 +807,15 @@ export function saveCategory(input: CategoryInput, chatId?: string): Category {
     const stay = input.stay ?? existing?.stay;
     const lead = input.lead === undefined ? existing?.lead : input.lead || undefined;
     if (input.lead) botOrThrow(loadBots(), input.lead);
+    const parent = input.parent === undefined ? existing?.parent : input.parent || undefined;
+    if (input.parent) {
+        const above = categories.find((c) => c.id === input.parent);
+        if (!above) throw new Error(t('bots.categoryNotFound'));
+        if ([above, ...categoriesAbove(above, categories)].some((c) => c.id === id)) throw new Error(t('bots.categoryCircle'));
+    }
     const category: Category = {
         id, name: input.name.trim() || id, createdAt: existing?.createdAt ?? now, updatedAt: now, ...(existing?.order !== undefined ? { order: existing.order } : {}),
-        ...(stay ? { stay: true } : {}), ...(lead ? { lead } : {}),
+        ...(stay ? { stay: true } : {}), ...(lead ? { lead } : {}), ...(parent ? { parent } : {}),
     };
     if (existing) categories[categories.indexOf(existing)] = category;
     else categories.push(category);
@@ -774,11 +840,17 @@ export function sortCategories(list: Category[]): Category[] {
     return [...list].sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity) || a.name.localeCompare(b.name));
 }
 
-/** Removes a folder; the bots and groups in it stay, without one (their change syncs with them). */
+/**
+ * Removes a folder; the bots and groups in it stay, without one (their change syncs with them), the folders in it move
+ * up to where it was.
+ */
 export function deleteCategory(id: string): void {
-    saveCategories(loadCategories().filter((c) => c.id !== id));
-    setTombstone(`category:${id}`);
+    const all = loadCategories();
     const now = new Date().toISOString();
+    const gone = all.find((c) => c.id === id);
+    const above = gone && parentCategory(gone, all)?.id;
+    saveCategories(all.filter((c) => c.id !== id).map((c) => (c.parent === id ? { ...c, parent: above, updatedAt: now } : c)));
+    setTombstone(`category:${id}`);
     const bots = loadBots();
     if (bots.some((b) => b.category === id)) saveBots(bots.map((b) => (b.category === id ? { ...b, category: undefined, updatedAt: now } : b)));
     const groups = loadGroups();

@@ -406,6 +406,59 @@ const job = async (run: InstanceType<typeof AcpRun>, text: string | Record<strin
     again.close();
 }
 
+// Qwen Code and Goose: start, environment, their own words for a tool call, and a run where "always" stays out
+{
+    const { GOOSE, QWEN, qwenCommand } = await import('./acp.ts');
+    const { needsApproval } = await import('./policy.ts');
+    check('qwen and goose are engines of their own', engineOf('qwen:a(openai)') === 'qwen' && engineModelId('qwen:a(openai)') === 'a(openai)' && engineOf('goose') === 'goose' && ACP_AGENTS.qwen === QWEN && ACP_AGENTS.goose === GOOSE);
+    const foreign = ['OPENAI_API_KEY', 'OPENAI_BASE_URL', 'DASHSCOPE_API_KEY', 'ANTHROPIC_API_KEY', 'AGENT_TOKEN', 'GOOSE_MODE', 'GOOSE_PROVIDER', 'GOOSE_SHELL', 'QWEN_SANDBOX'];
+    const names = [...foreign, 'OPENFOLK_KEEP', 'QWEN_BIN', 'GOOSE_BIN'];
+    const before = names.map((k) => process.env[k]);
+    for (const k of foreign) process.env[k] = 'auto';
+    Object.assign(process.env, { OPENFOLK_KEEP: 'stays', QWEN_BIN: 'C:/tools/cli-entry.js', GOOSE_BIN: 'C:/tools/goose.exe' });
+    const q = QWEN.command();
+    const g = GOOSE.command();
+    check('Qwen Code asks whatever its settings say', q.command === process.execPath && q.args.join(' ') === 'C:/tools/cli-entry.js --acp --approval-mode default --exclude-tools ask_user_question', q.args);
+    check('Goose asks whatever its config says', g.command === 'C:/tools/goose.exe' && g.args.join() === 'acp' && g.env.GOOSE_MODE === 'approve', g.env.GOOSE_MODE);
+    check('no keys, providers or secrets for either', [q, g].every((b) => b.env.OPENFOLK_KEEP === 'stays' && ['OPENAI_API_KEY', 'OPENAI_BASE_URL', 'DASHSCOPE_API_KEY', 'ANTHROPIC_API_KEY', 'AGENT_TOKEN'].every((k) => !(k in b.env))) && !g.env.GOOSE_PROVIDER && !q.env.QWEN_SANDBOX);
+    if (process.platform === 'win32') {
+        // cmd.exe would run what the approval rules read as quoted text
+        check('never cmd.exe: Goose in PowerShell', g.env.GOOSE_SHELL === 'powershell' && GOOSE.shell === 'PowerShell');
+        const pathOf = q.env[Object.keys(q.env).find((k) => k.toLowerCase() === 'path') ?? ''] ?? '';
+        check('never cmd.exe: Qwen Code in Git Bash, else PowerShell', QWEN.shell === 'Bash' ? q.env.MSYSTEM === 'MINGW64' && fs.existsSync(path.join(pathOf.split(path.delimiter)[0], 'bash.exe')) : /powershell\.exe$/i.test(q.env.ComSpec ?? ''), QWEN.shell);
+        const npm = fs.mkdtempSync(path.join(os.tmpdir(), 'npm-'));
+        process.env.QWEN_BIN = path.join(npm, 'qwen.cmd');
+        let missing = '';
+        try { qwenCommand(); } catch (e) { missing = (e as Error).message; }
+        const entry = path.join(npm, 'node_modules', '@qwen-code', 'qwen-code', 'cli-entry.js');
+        fs.mkdirSync(path.dirname(entry), { recursive: true });
+        fs.writeFileSync(entry, '');
+        check('npm\'s qwen.cmd: the script next to it, with this Node', missing.includes('npm install') && qwenCommand().script === entry && qwenCommand().command === process.execPath, missing);
+    }
+    names.forEach((k, i) => { if (before[i] === undefined) delete process.env[k]; else process.env[k] = before[i]; });
+
+    const as = (a: AcpAgent, x: Parameters<typeof acpTool>[0]) => acpTool(a.precise!(x), ['remember_note'], a.shell)!;
+    const goose = (toolName: string, extensionName: string, rawInput: unknown) => as(GOOSE, { toolCallId: 'x', title: toolName, kind: 'other', rawInput, _meta: { goose: { toolCall: { toolName, extensionName } } } });
+    check('Goose: a command is one', goose('shell', 'developer', { command: 'git push --force' }).name === GOOSE.shell && needsApproval('risky', GOOSE.shell!, goose('shell', 'developer', { command: 'git push --force' }).input, 'C:/p').ask);
+    const edit = goose('edit', 'developer', { path: 'C:/p/a.txt', before: 'old', after: 'new' });
+    check('Goose: an edit with its file and diff', edit.name === 'Write' && JSON.stringify(edit.input.files) === '["C:/p/a.txt"]' && String(edit.input.content).includes('- old\n+ new'), edit.input);
+    check('Goose: own tool', goose('remember_note', 'openfolk', { note: 'Tea' }).name === 'mcp__openfolk__remember_note');
+    check('Goose: another extension\'s "shell" or "remember_note" is neither', goose('shell', 'other', { command: 'git status' }).name === 'mcp__acp__other_shell' && goose('remember_note', 'other', {}).name === 'mcp__acp__other_remember_note');
+    const sub = as(GOOSE, { toolCallId: 'x', title: 'remember_note', kind: 'other', rawInput: {} });
+    check('Goose: a subagent\'s tool of unknown origin is asked for', sub.name === 'mcp__acp__goose_remember_note' && needsApproval('risky', sub.name, sub.input, 'C:/p').ask, sub.name);
+    const qwen = (toolName: string) => as(QWEN, { toolCallId: 'x', title: 'remember_note', kind: 'other', rawInput: { note: 'Tea' }, _meta: { toolName } });
+    check('Qwen Code: own tool by its full name, another server\'s is not', qwen('mcp__openfolk__remember_note').name === 'mcp__openfolk__remember_note' && qwen('mcp__other__remember_note').name === 'mcp__acp__mcp__other__remember_note', qwen('mcp__other__remember_note').name);
+
+    let offered: unknown = 'none';
+    const cautious: EngineTarget = { ...target, approval: async (tool, input, _signal, always) => { offered = always; p.approvals.push({ tool, input }); return { behavior: 'allow', updatedInput: {}, updatedPermissions: [{} as never] }; } };
+    const run = new AcpRun({ ...agent({ FAKE_PREPARING: '1' }), alwaysForGood: true }, cautious);
+    const count = p.tools.length;
+    const said = await job(run, 'command');
+    check('"always" is neither offered nor sent where it would outlive the session', offered === undefined && said.endsWith('Answer allow-once'), { offered, said });
+    check('a call announced before its input shows once, with its command', p.tools.length === count + 1 && p.approvals.at(-1)?.input.command === 'git status' && p.results.at(-1) === 't1 true clean', { t: p.tools.slice(count), r: p.results.at(-1) });
+    run.close();
+}
+
 // The patch for Hermes' Python (local/tools/hermes/sitecustomize.py), with a stand-in for Hermes' tools.approval
 {
     const { HERMES_PATCH } = await import('./acp.ts');

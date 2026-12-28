@@ -1,5 +1,5 @@
-// The search fields of the chat menu's panels on a phone (wish of the user, 2026-12-07): always shown at the top
-// (2026-12-12); "Changes" has one that finds files by path or repository;
+// The search fields of the chat menu's panels on a phone (wish of the user, 2026-12-07): behind the magnifier at the
+// top right of the head (2026-12-26); "Changes" has one that finds files by path or repository;
 // the section headings look the same everywhere; scrolling in a panel does not chain on to the page.
 import { bot } from './harness.mjs';
 
@@ -16,24 +16,26 @@ export default async function ({ start, check }) {
     await h.openChat('Skool');
     const box = (id) => p.evaluate((id) => {
         const b = document.getElementById(id).closest('.field-x');
-        return { closed: b.classList.contains('closed'), height: Math.round(b.getBoundingClientRect().height) };
+        return { height: Math.round(b.getBoundingClientRect().height) };
     }, id);
 
-    // the chats are a block of the bot's page since 2026-12-17: their search behind its magnifier like the knowledge's
-    await p.evaluate(() => openChatsBlock('skool'));
+    // the chats, a panel of their own again since 2026-12-28
+    await p.evaluate(() => openChatsPanel('skool'));
     await h.wait(300);
     const heading = await p.evaluate(() => { const c = getComputedStyle(document.querySelector('#chats-list .chats-section')); return `${c.fontSize} ${c.textTransform}`; });
     check('the chats’ section headings: small capitals as on the bot page', heading === '12px uppercase', heading);
     check('scrolling in the page stays there', await p.evaluate(() => getComputedStyle(document.getElementById('chats-list')).overscrollBehaviorY === 'contain'));
 
-    await p.evaluate(() => { closeDialog(document.getElementById('info')); openInfo('skool'); });
+    await p.evaluate(() => { closeDialog(document.getElementById('chats')); openInfo('skool'); });
     await h.wait(300);
     const info = await p.evaluate(() => { const c = getComputedStyle(document.querySelector('#info .info-block > h3')); return `${c.fontSize} ${c.textTransform}`; });
     check('the bot page’s headings: the same', info === '12px uppercase', info);
 
     await p.evaluate(() => { closeDialog(document.getElementById('info')); openBotChanges('skool'); });
     await h.wait(400);
-    check('Changes: a search, shown', (await box('changes-search')).height > 20);
+    check('Changes: no search until the magnifier is pressed', (await box('changes-search')).height === 0);
+    await p.click('#side-find');
+    check('Changes: the magnifier shows it', (await box('changes-search')).height > 20);
     const files = () => p.evaluate(() => [...document.querySelectorAll('#changes-list .git-file')].filter((r) => !r.hidden).map((r) => r.querySelector('.git-path').textContent));
     const repos = () => p.evaluate(() => [...document.querySelectorAll('#changes-list .git-repo')].filter((r) => !r.hidden).map((r) => r.querySelector('strong').textContent));
     check('all files without a search', JSON.stringify((await files()).toSorted()) === '["README.md","guide.md","src/app.ts"]', await files());

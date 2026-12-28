@@ -5,6 +5,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { allowedRoots } from './account-folders.ts';
 import { findBot, isUnder, loadBots, underAllowedRoot } from './bots.ts';
 import { config, projectRoot } from './config.ts';
 import { botRoot } from './folders.ts';
@@ -42,7 +43,7 @@ export async function checkFolderDeletion(botId: string): Promise<{ ok: true; fo
     if (!folder || !fs.existsSync(folder)) return { ok: false, folder, message: t('folderDelete.missing', { folder }) };
     const abs = path.resolve(folder);
     const same = (a: string, c: string) => isUnder(a, c) && isUnder(c, a);
-    const roots = [...config.allowedRoots, botRoot()].filter(Boolean);
+    const roots = [...config.allowedRoots, ...allowedRoots(), botRoot()].filter(Boolean);
     if (!underAllowedRoot(abs) || roots.some((r) => same(abs, r))
         || [config.dataDir, projectRoot].some((p) => isUnder(p, abs))) {
         return { ok: false, folder, message: t('folderDelete.protected', { folder }) };

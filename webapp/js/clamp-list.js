@@ -1,5 +1,5 @@
 /* OpenFolk web app: long lists show their first three rows and a button "Show N more" (wish of the user, 2026-12-11; on
-   the bot page too since 2026-12-12, its chats, each section on its own, since 2026-12-17). Works on every list matching LISTS inside a watched page (Setup, bot page),
+   the bot page too since 2026-12-12, a bot's chats, each section on its own, since 2026-12-17). Works on every list matching LISTS inside a watched page (Setup, bot page, the panel "Chats"),
    however it is drawn: an observer applies it after each render, so the renderers need no code of their own. A list of
    four still shows all; once opened, a list stays open until its page closes or shows another bot. A list with group
    heads (li.k-section, the knowledge by scope) folds each group on its own, the heads always show, the button is a row

@@ -19,6 +19,11 @@ const rejected = (name: string, frame: unknown, field: string) => {
     check(name, !r.ok && !r.unknown && r.problem.startsWith(field), r);
 };
 
+// ---- chats with people on other relays: the address in place of an account id
+accepted('send to someone on another relay', { type: 'send', chatId: 'p:felix@example.org', text: 'hi' });
+accepted('person_block takes an address', { type: 'person_block', account: 'felix@relay-with-a-really-long-name.department.example.com:8443', on: true });
+accepted('person_chat_delete takes an address', { type: 'person_chat_delete', account: 'felix@relay-with-a-really-long-name.department.example.com:8443' });
+
 // ---- as the web app builds them (start.js, menus.js, queue.js, chat-features.js)
 accepted('new bot (empty id)', { type: 'bot_save', bot: { id: '', name: 'Lena', role: 'Landing pages', folder: 'C:/www/landing', model: 'default', tone: '', avatar: '', approval: 'risky', machine: '' } });
 accepted('new bot that sets itself up in the chat', { type: 'bot_save', setup: true, bot: { id: '', name: 'Lena', role: '', folder: 'C:/www/landing', model: 'default', tone: '', avatar: '', approval: 'risky', machine: '' } });
@@ -127,3 +132,11 @@ check('prototype names are no peer kinds', !checkPeerData({ kind: 'constructor' 
 
 if (failures) process.exit(1);
 console.log('all frame tests passed');
+accepted('contacts', { type: 'contacts' });
+accepted('contact_add with a fingerprint', { type: 'contact_add', address: 'felix@example.org', fingerprint: 'AbCdEfGhIjKlMnOp' });
+accepted('contact_reply', { type: 'contact_reply', address: 'felix@example.org', action: 'accept' });
+accepted('contact_policy', { type: 'contact_policy', policy: 'contacts' });
+check('contact_reply with an unknown action is refused', !checkClientFrame({ type: 'contact_reply', address: 'a@b.de', action: 'explode' }).ok);
+check('contact_add without an address is refused', !checkClientFrame({ type: 'contact_add' }).ok);
+check('peer data: contact_accept', checkPeerData({ kind: 'contact_accept' }).ok);
+

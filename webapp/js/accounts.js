@@ -3,6 +3,7 @@
 import { locale, t } from './i18n.js';
 import { ACCOUNTS_KEY, DEVICE_KEY, SIGNED_OUT_KEY, deviceAccounts, deviceRelays, el, loadedAccount, node, relayEntry, state, storage, toast } from './core.js';
 import { dropListCache } from './list-cache.js';
+import { dropKeptOf } from './kept-recordings.js';
 import { adoptPairingLink, clockTime, fillAvatar, send, upper } from './e2e.js';
 import { ICONS, askText, closeSettingsDialog, menuButton, openSettingsDialog } from './menus.js';
 import { connect, showLogin } from './connection.js';
@@ -12,7 +13,7 @@ import { bundled, canScanQr, desktopNewWindow, desktopUpdates, focusFirst, parse
 import { currentRelayName, goToRelay, isCurrentRelay, otherRelays, ownRelayAddress, removeRelay, renameRelay, switchRelay } from './relays.js';
 import { accountsOf, openOtherChat, showAllAccounts } from './others.js';
 import { confirmDialog } from './dialogs.js';
-import { accountAvatarField, hasSetup, inviteWithSetup, machinePicker, openSetup, setupAccountsChanged, takeSetupLink } from './setups.js';
+import { accountAvatarField, hasSetup, inviteWithSetup, machinePicker, needsSetup, openSetup, setupAccountsChanged, takeSetupLink } from './setups.js';
 import { renderPersonSide } from './person-side.js';
 import { approvalFor, approvalLink, scanForAccount, startApproval, takeApproval } from './qr-login.js';
 import { chooseMethod, focusMethod } from './login-method.js';
@@ -34,7 +35,8 @@ function save(list) {
  * @param {{ id: string, name: string, admin: boolean } | undefined} account missing for a relay without accounts
  */
 export function rememberAccount(account) {
-    state.account = account || null;
+    // 'auth' names the account without its picture: the one known stays over a reconnect until 'accounts' answers
+    state.account = account ? { ...(state.account?.id === account.id ? state.account : {}), ...account } : null;
     state.stashedDevice = '';
     el.loginCancel.hidden = true;
     storage.remove(SIGNED_OUT_KEY);
@@ -75,7 +77,7 @@ function markDeleting(id) {
 }
 
 export function forgetAccount(id) {
-    for (const a of deviceAccounts()) if (a.id === id && a.device !== storage.get(DEVICE_KEY)) dropListCache(a.device);
+    for (const a of deviceAccounts()) if (a.id === id && a.device !== storage.get(DEVICE_KEY)) { dropListCache(a.device); dropKeptOf(a.device); }
     save(deviceAccounts().filter((a) => a.id !== id || a.device === storage.get(DEVICE_KEY)));
     renderAccountSwitch();
     renderAccountList();
@@ -221,6 +223,7 @@ async function forgetOnDevice(a) {
     const rest = deviceAccounts().filter((x) => x.id !== a.id);
     save(rest);
     dropListCache(a.device);
+    dropKeptOf(a.device);
     if (a.device && a.device === storage.get(DEVICE_KEY)) storage.remove(DEVICE_KEY);
     if (!rest.length) {
         storage.remove(SIGNED_OUT_KEY);
@@ -233,7 +236,7 @@ async function forgetOnDevice(a) {
 /** A new account of this relay, this device signed in to it at once; only an admin may create one. */
 export function newAccount() {
     askText({
-        title: t('login.newTitle'), hint: t('login.newHint'), submit: t('accounts.createButton'), maxLength: 60,
+        title: t('login.newTitle'), hint: t('login.newHint'), submit: t('login.newButton'), maxLength: 60,
         done: (name) => {
             if (state.signedIn && state.account && state.account.admin) createForThisDevice(name);
         },
@@ -249,11 +252,45 @@ function createForThisDevice(name) {
     send({ type: 'account_create', name, admin: false });
 }
 
+/** The account a bot proposed on a card (create_account), until the relay answers. @type {((r: { id: string } | { error: string }) => void) | null} */
+let cardAccount = null;
+
+/**
+ * "Apply" on the card of create_account: this device makes the account, with its own right as an admin.
+ * @param {{ name: string, reach?: string, machines?: string[] }} account
+ * @param {(r: { id: string } | { error: string }) => void} done
+ */
+export function createForCard(account, done) {
+    if (!state.account?.admin) return done({ error: t('accounts.cardNoAdmin') });
+    if (cardAccount) return done({ error: t('accounts.cardNoAnswer') });
+    const timer = window.setTimeout(() => cardAccount?.({ error: t('accounts.cardNoAnswer') }), 15_000);
+    cardAccount = (r) => {
+        clearTimeout(timer);
+        cardAccount = null;
+        if ('error' in r) toast(r.error);
+        done(r);
+    };
+    send({ type: 'account_create', name: account.name, admin: false, ...(account.reach ? { reach: account.reach } : {}), ...(account.machines ? { machines: account.machines } : {}) });
+}
+
+/**
+ * "Apply" on that card as the answer to the backend: with the new account's id, or refused with the relay's reason.
+ * @param {{ id: string, account: { name: string, reach?: string, machines?: string[] } }} a
+ * @param {(frame: object) => void} answer
+ */
+export function applyAccountCard(a, answer) {
+    createForCard(a.account, (r) => answer({ type: 'approval_reply', id: a.id, ...('id' in r ? { allow: true, answers: { account: r.id } } : { allow: false, message: r.error }) }));
+}
+
 /**
  * A refused account_create of createForThisDevice: a toast, since the settings' error line may not be in sight.
  * @param {string} message
  */
 export function newAccountFailed(message) {
+    if (cardAccount) {
+        cardAccount({ error: message });
+        return true;
+    }
     if (!selfInvite) return false;
     selfInvite = false;
     toast(message);
@@ -385,7 +422,7 @@ function accountRows() {
         const d = signedIn.get(id);
         rows.push({
             head: false, relay: here, own: true, id, name: a.name, admin: !!a.admin, created: known.get(id)?.created, reach: known.get(id)?.reach,
-            setupBy: known.get(id)?.setupBy, avatar: known.get(id)?.avatar,
+            setupBy: known.get(id)?.setupBy, machines: known.get(id)?.machines, avatar: known.get(id)?.avatar,
             signedIn: !!d, current: !!d && !!d.device && d.device === device, manageable: admin && id !== current && id !== 'main',
         });
     }
@@ -442,7 +479,7 @@ export function renderAccountList() {
             // An account with a setup is invited by its setup link: it runs on the person's computer only
             if (!gone && r.manageable && !r.signedIn) button(t('accounts.invite'), '', () => {
                 accountError('');
-                if (hasSetup(r.id)) inviteWithSetup(r);
+                if (hasSetup(r.id) || needsSetup(r)) inviteWithSetup(r);
                 else send({ type: 'account_invite', id: r.id });
             });
             if (!gone && r.manageable && !r.signedIn && r.own && canScanQr()) button(t('accounts.scanInvite'), '', () => void scanForAccount(r));
@@ -611,7 +648,7 @@ function renderSignedIn() {
 
 /**
  * The relay's answer "accounts": all of them for an admin, otherwise the own one.
- * @param {{ id: string, name: string, admin: boolean, created: string, reach?: string, setupBy?: string, avatar?: string }[]} list
+ * @param {{ id: string, name: string, admin: boolean, created: string, reach?: string, setupBy?: string, avatar?: string, handle?: string, demo?: boolean }[]} list
  * @param {string} current
  */
 export function renderAccounts(list, current) {
@@ -637,6 +674,10 @@ export function renderAccounts(list, current) {
         if (deviceAccounts().some((a) => a.id === id)) forgetAccount(id);
     }
     relayAccounts = list;
+    // a relay that names the user names knows chats across relays: an admin's settings of it (relay-chats.js)
+    if (own?.handle && own.admin) send({ type: 'federation' });
+    if (own?.handle && document.activeElement !== el.accountsOwnHandle) el.accountsOwnHandle.value = own.handle;
+    showHandle(own);
     showCustomerChoice();
     renderAccountList();
     setupAccountsChanged(list);
@@ -661,6 +702,26 @@ export function accountError(message) {
     if (message && !el.settingsDialog.hidden) toast(message, 5000);
 }
 
+/**
+ * Under the own user name: the address people on other relays write to, and what changing it means for them.
+ * @param {{ handle?: string, demo?: boolean } | undefined} own
+ */
+function showHandle(own) {
+    el.accountsHandleField.hidden = !own?.handle;
+    el.accountsOwnHandle.readOnly = !!own?.demo;
+    el.accountsHandleHint.hidden = !own?.handle || !state.myAddress;
+    el.accountsHandleHint.textContent = own?.handle && state.myAddress ? t('accounts.addressLine', { address: addressWith(own.handle) }) : '';
+}
+
+/** The address a user name makes on this relay; its domain is the own address's. @param {string} handle */
+export const addressWith = (handle) => `${handle}@${String(state.myAddress?.address || '').split('@')[1] || ''}`;
+
+/** What is typed into a user name field, as the relay takes it (shared/address.ts isHandle), or '' if it is none. @param {string} text */
+export function handleTyped(text) {
+    const h = text.trim().toLowerCase();
+    return /^[a-z0-9](?:[a-z0-9._-]{0,30}[a-z0-9])?$/.test(h) ? h : '';
+}
+
 function openOwnAccount() {
     if (!state.account) return;
     accountError('');
@@ -675,6 +736,8 @@ function openOwnAccount() {
     el.accountsDeleteOwnHint.hidden = state.account.id === 'main';
     // The own picture: every account sets its own (the relay's list carries it)
     const own = relayAccounts.find((a) => a.id === state.account.id) || { ...state.account };
+    el.accountsOwnHandle.value = own.handle || '';
+    showHandle(own);
     el.accountsOwnAvatar.replaceChildren(accountAvatarField(own));
     openSettingsDialog(t('setup.title', { name: state.account.name }), el.accountsOwn, true);
     focusFirst(el.accountsOwnName);
@@ -693,10 +756,19 @@ export function saveOwnAccount() {
     const change = {};
     if (name && name !== state.account.name) change.name = name;
     if (password && state.account.id !== 'main') change.password = password;
+    const handleNow = relayAccounts.find((a) => a.id === state.account.id)?.handle;
+    if (handleNow) {
+        const typed = el.accountsOwnHandle.value.trim();
+        const handle = handleTyped(typed);
+        if (!typed) el.accountsOwnHandle.value = handleNow;
+        else if (!handle) {
+            accountError(t('accounts.handleInvalid'));
+            return;
+        } else if (handle !== handleNow) change.handle = handle;
+    }
     if (!Object.keys(change).length) return;
     send({ type: 'account_update', id: state.account.id, ...change });
     el.accountsPassword.value = '';
-    toast(t('accounts.saved'));
 }
 
 /** Deletes the signed-in account after asking twice; the relay closes its connections, and the app goes to the next account or the sign-in. */
@@ -720,8 +792,8 @@ export function showNewAccountForm(on) {
     const admin = !!state.account && state.account.admin;
     el.accountsNewPerson.hidden = !admin;
     el.accountsScan.hidden = !canScanQr();
-    // On which machines the new account runs; all of them, as before the choice, until the admin unticks some
-    newMachines = admin ? machinePicker(undefined, () => undefined) : null;
+    // On which machines the new account runs: none until the admin ticks some, so access is given on purpose (#133)
+    newMachines = admin ? machinePicker([], () => undefined) : null;
     el.accountsNewMachines.replaceChildren(...(newMachines ? [node('h4', '', t('machines.pickTitle')), node('p', 'hint explain', t('machines.pickHintNew')), newMachines.box] : []));
     openSettingsDialog(t('accounts.joinTitle'), el.accountsNewForm, true);
     focusFirst(admin ? el.accountsNewName : el.accountsLink);
@@ -745,6 +817,12 @@ export function createAccount() {
  * @param {{ type: string, account: { id: string, name: string }, pair: { token: string, expiresAt: string } }} f
  */
 export function receiveAccountCreated(f) {
+    if (f.type === 'account_created' && cardAccount) {
+        toast(t('accounts.createdToast', { name: f.account.name }));
+        send({ type: 'accounts' });
+        cardAccount({ id: f.account.id });
+        return;
+    }
     el.accountsCreate.disabled = false;
     el.accountsNewName.value = '';
     el.accountsNewAdmin.checked = false;

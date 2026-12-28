@@ -46,7 +46,7 @@ export default async function ({ start, check }) {
     const k2 = await button('k2');
     check('a like from the history shows as a filled thumb', k2 && k2.on && k2.title === 'You like this', k2);
     const k1 = await button('k1');
-    check('the other person\'s message has a visible thumb', k1 && !k1.on && k1.visible && k1.title === 'Like', k1);
+    check('the other person\'s message has a visible thumb', k1 && !k1.on && k1.visible && k1.title.startsWith('Like\nKunde Müller sees the thumb'), k1);
     check('the menu offers the like too', (await menu('k1')).includes('Like'), await menu('k1'));
     check('a copy button in the time line', await p.isVisible('.bubble[data-eid="k1"] .time .copy-btn'));
     check('my own message: no copy button in the time line, copying stays in its menu', !(await p.$('.bubble[data-eid="m1"] .time .copy-btn')) && await p.isVisible('.bubble[data-eid="m1"] .time .more-btn, .bubble[data-eid="m1"] .time button'));
@@ -75,10 +75,11 @@ export default async function ({ start, check }) {
     await h.wait(200);
     const a0 = await button('a1');
     check('a bot\'s answer has a like button next to read aloud', a0 && a0.on === false && a0.visible && a0.nextToSpeak, a0);
+    check('its tooltip says what a like does', a0?.title.startsWith('Like\n') && a0.title.includes('Anna does not answer it') && a0.title.includes('next message') && a0.title.includes('takes it back'), a0);
     await p.click('.bubble[data-eid="a1"] .like-btn');
     await h.wait(200);
     const toBot = h.sent.findLast((f) => f.type === 'like');
     check('the like goes to the backend for the bot\'s chat', toBot && toBot.chatId === 'anna' && toBot.entryId === 'a1' && toBot.on === true, toBot);
     const a1 = await button('a1');
-    check('the thumb says the bot hears of it with the next message', a1?.on && a1.title === 'You like this. Anna hears of it with your next message.', a1);
+    check('the thumb says the bot hears of it with the next message', a1?.on && a1.title.startsWith('You like this\nAnna hears of it with the message you send next'), a1);
 }

@@ -14,15 +14,21 @@ import path from 'node:path';
 import { accountFolder, dataPath, DEFAULT_ACCOUNT, inAccount, isAccountId, isRetired, machineBinding, ownerAccount, retireAccount, setMachineBinding } from './store.ts';
 import { removeTree } from './remove-tree.ts';
 import { accountHandler, type AccountRouter, type RelayHandler } from './relay-client.ts';
-import { setPeople } from './people.ts';
+import { setAddressDomain, setPeople } from './people.ts';
 import type { PersonRoute } from './person-route.ts';
-import type { HistoryEntry, PeerData, Person } from '../../shared/protocol.ts';
+import type { McpServersFrame } from './mcp-servers.ts';
+import type { Envelope, HistoryEntry, McpServersState, PeerData, Person, PublicIdentity, RemoteUser } from '../../shared/protocol.ts';
 
-/** What a person chat needs of the other account's manager: its half of a message or of a like (people.ts). */
+/**
+ * What another account's manager is asked for: a person chat's half of a message or of a like (people.ts), and the
+ * account's MCP servers, which the machine's owner manages (#122).
+ */
 export interface PersonInbox {
+    mcpServersFor(frame: McpServersFrame, tell: (state: McpServersState) => void): void;
     fromPerson(from: string, entry: HistoryEntry, kind?: 'message' | 'handover'): void;
     likeFromPerson(from: string, entryId: string, on: boolean, at: string): void;
     readByPerson(from: string, until: string): void;
+    askAnswered(from: string, entryId: string, option: string | null): void;
 }
 
 /** What the router needs of a BotManager; agent.ts implements it. */
@@ -30,21 +36,36 @@ export interface AccountManager extends RelayHandler {
     start(): void;
     close(): void;
     busy(): boolean;
+    workingNames(): string[];
     inUse(): boolean;
     othersInUse: () => boolean;
     /** Runs `fn` with another account's manager, in that account's context; false if this machine does not serve it. */
     otherAccount: (account: string, fn: (m: PersonInbox) => void) => boolean;
     /** To an account this machine does not serve, through the relay; `replace` drops an older one of the same kind. */
     toAccount: (account: string, data: PeerData, replace?: boolean) => void;
+    /** Chats across relays (remote-chat.ts): into the outbox, who is behind an address, acknowledgements, the account's keys. */
+    toRemote: (to: string, data: PeerData, replace?: boolean) => void;
+    remoteLookup: (address: string) => Promise<RemoteUser | 'unknown' | 'unreachable' | 'unsupported'>;
+    remoteAck: (to: string, id: string) => void;
+    remoteAcknowledged: (from: string, ids: string[]) => void;
+    remoteRepeated: (id: string) => boolean;
+    remoteForget: (to: string) => void;
+    remoteRetry: (to: string) => void;
+    toRelayIdentity: (identity: PublicIdentity) => void;
+    remoteInbound(from: string, id: string, envelope: Envelope): void;
+    remoteDelivered(to: string, data: PeerData, ok: boolean): void;
+    addressChanged(): void;
     /** Person route: data from account `from` on another machine. */
     personInbound(from: string, data: PeerData): void;
     /** This machine is bound to the manager's account, set up by `setupBy` (on every connect). */
     boundTo(setupBy: string | undefined): void;
     /** The relay's list of people changed. */
     peopleChanged(): void;
+    mcpServersFor(frame: McpServersFrame, tell: (state: McpServersState) => void): void;
     fromPerson(from: string, entry: HistoryEntry, kind?: 'message' | 'handover'): void;
     likeFromPerson(from: string, entryId: string, on: boolean, at: string): void;
     readByPerson(from: string, until: string): void;
+    askAnswered(from: string, entryId: string, option: string | null): void;
 }
 
 /** Days a deleted account's data stays in deleted-accounts/ before it is removed. */
@@ -85,6 +106,10 @@ export class Accounts implements AccountRouter {
     private log: (text: string) => void;
     /** Messages to accounts on other machines (index.ts sets it once the relay client exists). */
     route: PersonRoute | null = null;
+    /** Messages to people on other relays, and what the relay client does for them (index.ts sets these). */
+    remoteRoute: PersonRoute | null = null;
+    remoteLookup: (address: string) => Promise<RemoteUser | 'unknown' | 'unreachable' | 'unsupported'> = () => Promise.resolve('unsupported');
+    sendIdentity: (identity: PublicIdentity, account: string) => void = () => undefined;
     private purgeTimer: ReturnType<typeof setInterval> | null = null;
 
     /** `create` is called in the account's context. */
@@ -117,6 +142,14 @@ export class Accounts implements AccountRouter {
             return true;
         };
         manager.toAccount = (id, data, replace) => this.route?.send(account, id, data, replace);
+        manager.toRemote = (to, data, replace) => this.remoteRoute?.send(account, to, data, replace);
+        manager.remoteLookup = (address) => this.remoteLookup(address);
+        manager.remoteAcknowledged = (from, ids) => this.remoteRoute?.acknowledged(from, ids);
+        manager.remoteRepeated = (id) => this.remoteRoute?.repeated(id) ?? false;
+        manager.remoteForget = (to) => this.remoteRoute?.forgetTo(account, to);
+        manager.toRelayIdentity = (identity) => this.sendIdentity(identity, account);
+        manager.remoteAck = (to, id) => this.remoteRoute?.acknowledge(account, to, id);
+        manager.remoteRetry = (to) => this.remoteRoute?.retry(Date.now(), true, to);
         const entry = { manager, handler: accountHandler(account, manager) };
         this.managers.set(account, entry);
         inAccount(account, () => manager.start());
@@ -150,7 +183,8 @@ export class Accounts implements AccountRouter {
         return [...this.managers.keys()].sort();
     }
 
-    hello(accounts: string[] | null, deleted: string[], bound?: { account: string; setupBy?: string }): void {
+    hello(accounts: string[] | null, deleted: string[], bound?: { account: string; setupBy?: string }, people?: Person[]): void {
+        if (people) setPeople(people);
         // The relay is the one that knows: bound by a setup link, or (again) a machine of the relay's owner
         const binding = bound && isAccountId(bound.account) ? { account: bound.account, ...(isAccountId(bound.setupBy) ? { setupBy: bound.setupBy } : {}) } : null;
         if (accounts) {
@@ -205,6 +239,28 @@ export class Accounts implements AccountRouter {
         inAccount(to, () => m.manager.personInbound(from, data));
     }
 
+    /** An envelope from another relay for account `to`, if this machine serves it. */
+    remote(from: string, to: string, id: string, envelope: Envelope): void {
+        const m = this.managers.get(to);
+        if (!m) {
+            this.log(`envelope for account ${to}, which this machine does not serve: dropped`);
+            return;
+        }
+        inAccount(to, () => m.manager.remoteInbound(from, id, envelope));
+    }
+
+    /** The relay's address domain (null = no chats across relays): every account tells its keys and its browsers. */
+    federation(domain: string | null): void {
+        setAddressDomain(domain);
+        for (const [id, m] of this.managers) inAccount(id, () => m.manager.addressChanged());
+    }
+
+    /** The remote outbox: a message of account `from` arrived at `to` or was given up. */
+    remoteDone(from: string, to: string, data: PeerData, ok: boolean): void {
+        const m = this.managers.get(from);
+        if (m) inAccount(from, () => m.manager.remoteDelivered(to, data, ok));
+    }
+
     /** The relay's accounts with names and reach (person chats); every account's browsers get their contacts again. */
     people(list: Person[]): void {
         setPeople(list);
@@ -218,6 +274,7 @@ export class Accounts implements AccountRouter {
     deleted(account: string): void {
         if (!isAccountId(account) || account === DEFAULT_ACCOUNT) return;
         this.route?.forget(account);
+        this.remoteRoute?.forget(account);
         this.stop(account);
         // The account this machine was bound to is gone, and with it the machine's place on that relay
         if (machineBinding()?.account === account) setMachineBinding(null);
@@ -232,6 +289,10 @@ export class Accounts implements AccountRouter {
 
     busy(): boolean {
         return [...this.managers.values()].some((m) => m.manager.busy());
+    }
+
+    workingNames(): string[] {
+        return [...this.managers].flatMap(([id, m]) => inAccount(id, () => m.manager.workingNames()));
     }
 
     close(): void {

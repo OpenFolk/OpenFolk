@@ -163,6 +163,7 @@ export default async function ({ start, check }) {
     await h.wait(150);
     const globals = await p.evaluate(() => [...document.querySelectorAll('#vault-side-global-list li strong')].map((s) => s.textContent));
     check('the global vault lists the entries for all bots and for this bot, not another bot\'s', globals.join('|') === 'Blog-Login|Hoster', globals);
+    await p.click('#side-find');
     await p.fill('#vault-folder-search', 'blog');
     await p.dispatchEvent('#vault-folder-search', 'input');
     await h.wait(100);

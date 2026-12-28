@@ -60,7 +60,7 @@ export default async function ({ start, check }) {
     check('no count line leading elsewhere, no tab "Knowledge"', (await p.locator('#info-facts .info-knowledge-open').count()) === 0 && (await p.locator('#side-tabs [data-side="knowledge"]').count()) === 0);
     check('"New fact" in the block', await p.isVisible('#info #knowledge-new'));
 
-    check('one list, a heading per scope with facts, no tabs or kind chips', (await heads()) === 'Only this bot2 | Group "Team"1'
+    check('one list, a heading per scope with facts, no tabs or kind chips', (await heads()) === 'Only this bot2 | Group chat "Team"1'
         && (await p.locator('#knowledge-tabs, #knowledge-types').count()) === 0, await heads());
     check('the heading explains in its tooltip who sees it', (await p.getAttribute('#knowledge-list li.k-section >> nth=1', 'title')).includes('members of the group'));
     check('rows with kind, description, use and backlinks', (await rows()).includes('about you') && (await rows()).includes('What the user drinks'), await rows());
@@ -82,7 +82,7 @@ export default async function ({ start, check }) {
     await p.click('#knowledge-search-button');
     check('the magnifier shows the field and focuses it', await p.isVisible('#knowledge-search') && await p.evaluate(() => document.activeElement?.id === 'knowledge-search'));
     await p.fill('#knowledge-search', 'daily');
-    check('search finds a fact under its scope', (await names()) === 'standup' && (await heads()) === 'Group "Team"1', await heads());
+    check('search finds a fact under its scope', (await names()) === 'standup' && (await heads()) === 'Group chat "Team"1', await heads());
     await p.fill('#knowledge-search', 'nothing like it');
     check('no hits', (await rows()) === 'Nothing found.', await rows());
     await p.fill('#knowledge-search', '');
@@ -116,7 +116,7 @@ export default async function ({ start, check }) {
     await p.locator('#knowledge-backlinks-list .k-chip', { hasText: 'standup' }).click();
     await p.locator('#knowledge-links-list .k-chip', { hasText: 'agenda' }).click();
     check('a missing link opens a new fact with its name', (await p.textContent('#knowledge-title')) === 'New fact' && (await p.inputValue('#knowledge-name')) === 'agenda'
-        && (await p.textContent('#knowledge-location')).includes('Group "Team"'));
+        && (await p.textContent('#knowledge-location')).includes('Group chat "Team"'));
     await p.click('#knowledge-editor [data-close]');
     await h.wait(200);
 

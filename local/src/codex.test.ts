@@ -88,6 +88,7 @@ check('other command stays', withoutShell('git status') === 'git status');
 type Inner = { notification(m: string, p: Record<string, unknown>): void; request(m: string, p: Record<string, unknown>, id: number): Promise<unknown>; thread: string; turnId: string | null; tools: Map<string, unknown> };
 const log: string[] = [];
 const tools: ToolCall[] = [];
+const plans: string[] = [];
 const approvals: { tool: string; input: Record<string, unknown> }[] = [];
 let approvalAnswer: Record<string, unknown> = { behavior: 'allow', updatedInput: {} };
 const target: EngineTarget = {
@@ -95,6 +96,7 @@ const target: EngineTarget = {
     textStarts: () => log.push('text'), delta: (x) => log.push(`delta ${x}`),
     tool: (c) => tools.push(c), toolResult: (id, ok, r) => log.push(`result ${id} ${ok} ${r}`), context: (n, max) => log.push(`context ${n}${max ? ` of ${max}` : ''}`),
     done: (f) => log.push(`done ${f ?? ''}`),
+    checklist: (items) => plans.push(items.map((x) => `${x.id}:${x.text}:${x.status}`).join('|')),
     approval: async (tool, input) => { approvals.push({ tool, input }); return approvalAnswer as never; },
 };
 const run = new CodexRun(target);
@@ -107,6 +109,11 @@ l.notification('item/started', { threadId: 't1', item: { type: 'agentMessage', i
 l.notification('item/agentMessage/delta', { threadId: 't1', delta: 'Hello' });
 l.notification('item/agentMessage/delta', { threadId: 'other', delta: 'foreign' });
 check('text and foreign thread', log.join('|') === 'text|delta Hello', log);
+
+const step = (s: string, status: string) => ({ step: s, status });
+l.notification('turn/plan/updated', { threadId: 't1', turnId: 'u1', explanation: null, plan: [step('Read', 'completed'), step('Write', 'inProgress'), step('Test', 'pending')] });
+l.notification('turn/plan/updated', { threadId: 'other', turnId: 'u1', explanation: null, plan: [step('Foreign', 'pending')] });
+check('the plan becomes the checklist, not that of a foreign thread', plans.join(' / ') === '1:Read:completed|2:Write:in_progress|3:Test:pending', plans);
 
 l.notification('item/started', { threadId: 't1', item: { type: 'commandExecution', id: 'c1', command: `"C:\\x\\powershell.exe" -Command "git status"` } });
 check('command as a tool', tools.at(-1)?.name === 'PowerShell' && tools.at(-1)?.summary === 'git status', tools.at(-1));
@@ -176,6 +183,24 @@ l.turnId = 'u3';
 (l as unknown as { lastLimits: unknown }).lastLimits = { primary: { usedPercent: 100, resetsAt: null }, secondary: null, rateLimitReachedType: 'rate_limit_reached' };
 l.notification('turn/completed', { threadId: 't1', turn: { id: 'u3', status: 'failed', error: { message: 'usage limit' } } });
 check('a limit is reported before the turn ends, with the sign-in it ran on', log.slice(-2).join('|') === 'limits main|done usage limit', log.slice(-2));
+
+// The plan's windows: told by their length, and a sparse update keeps what it leaves out
+{
+    const { codexWindows, mergeCodexLimits } = await import('./codex.ts');
+    const at = Date.now() / 1000 + 3600;
+    const w = (usedPercent: number, windowDurationMins: number | null, resetsAt: number | null = at) => ({ usedPercent, windowDurationMins, resetsAt });
+    const l = (primary: ReturnType<typeof w> | null, secondary: ReturnType<typeof w> | null, more = {}) => ({ primary, secondary, rateLimitReachedType: null, limitId: 'codex', ...more });
+    const show = (x: Parameters<typeof codexWindows>[0] | null) => { const r = x && codexWindows(x); return r && `${r.fiveHour?.usedPercent}|${r.week?.usedPercent}`; };
+    check('windows: 5 hours and the week', show(l(w(9, 300), w(1, 10080))) === '9|1');
+    check('windows: only a week, reported first', show(l(w(37, 10080), null)) === 'undefined|37', show(l(w(37, 10080), null)));
+    check('windows: without a length by position', show(l(w(9, null), w(1, null))) === '9|1');
+    const full = l(w(9, 300), w(1, 10080));
+    check('sparse update: the week stays', show(mergeCodexLimits(full, l(w(12, 300), null))) === '12|1', mergeCodexLimits(full, l(w(12, 300), null)));
+    check('sparse update: the week alone, the 5 hours stay', show(mergeCodexLimits(full, l(w(2, 10080), null))) === '9|2');
+    check('sparse update: a window past its reset goes', show(mergeCodexLimits(l(w(100, 300, 1000), w(1, 10080)), l(null, w(2, 10080)))) === 'undefined|2');
+    check('another bucket does not overwrite the plan', mergeCodexLimits(full, l(w(80, 300), null, { limitId: 'other' })) === null);
+    check('another bucket at its limit is reported', mergeCodexLimits(full, l(w(100, 300), null, { limitId: 'other', rateLimitReachedType: 'rate_limit_reached' })) !== null);
+}
 
 // BotSession: switching between Claude and Codex
 {

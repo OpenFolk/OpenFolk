@@ -20,8 +20,10 @@ let failures = 0;
 const check = (name: string, ok: boolean, info?: unknown) => { console.log(`${ok ? 'ok    ' : 'FAILED'} ${name}${ok || info === undefined ? '' : ' ' + JSON.stringify(info)}`); if (!ok) failures++; };
 
 const { VOICE_CATALOG, catalogVoice } = await import('../../shared/protocol.ts');
-const web = await import(pathToFileURL(path.join(import.meta.dirname, '..', '..', 'webapp', 'js', 'voices.js')).href) as { VOICE_CATALOG: unknown };
+const web = await import(pathToFileURL(path.join(import.meta.dirname, '..', '..', 'webapp', 'js', 'voices.js')).href) as { VOICE_CATALOG: unknown; TALK_VOICES: Set<string> };
 check('the web app offers exactly the backend\'s voices', JSON.stringify(web.VOICE_CATALOG) === JSON.stringify(VOICE_CATALOG));
+const { REALTIME_VOICES } = await import('./realtime.ts');
+check('the web app offers the voices of the voice conversation Realtime knows', [...web.TALK_VOICES].sort().join() === [...REALTIME_VOICES].sort().join());
 check('catalog: OpenAI 13, Gemini 30, ElevenLabs 19 with names, Inworld and Piper German and English', VOICE_CATALOG.openai.length === 13 && VOICE_CATALOG.gemini.length === 30
     && VOICE_CATALOG.elevenlabs.length === 19 && VOICE_CATALOG.elevenlabs.every((v) => v.name)
     && (['de', 'en'] as const).every((l) => (['female', 'male'] as const).every((k) => VOICE_CATALOG.inworld.some((v) => v.lang === l && v.kind === k)))
@@ -43,13 +45,13 @@ check('save with none chosen: no voices left', cleared.voices === undefined, cle
 const settings = await import('./settings.ts');
 const { synthesize } = await import('./speech.ts');
 const { checkClientFrame } = await import('./frames.ts');
-const bodies: Record<string, unknown>[] = [];
-globalThis.fetch = (async (_url: string, init: RequestInit) => { bodies.push(JSON.parse(String(init.body))); return new Response(Buffer.from('MP3')); }) as typeof fetch;
-settings.saveApiKeys({ openai: 'sk-test' });
-await synthesize('One.', 'female', 'coral');
-check('OpenAI: the bot\'s own voice', bodies.at(-1)?.voice === 'coral', bodies.at(-1));
-await synthesize('Two.', 'male', 'Puck');
-check('OpenAI: a Gemini voice gives way to the kind (male: cedar)', bodies.at(-1)?.voice === 'cedar', bodies.at(-1));
+settings.saveApiKeys({ elevenlabs: 'e-test' });
+const urls: string[] = [];
+globalThis.fetch = (async (url: string) => { urls.push(url); return new Response(Buffer.from('MP3')); }) as typeof fetch;
+await synthesize('One.', 'female', 'g7LVvkPWALzPxOQbF6OE');
+check('ElevenLabs: the bot\'s own voice', Boolean(urls.at(-1)?.includes('/g7LVvkPWALzPxOQbF6OE')), urls.at(-1));
+await synthesize('Two.', 'male', 'coral');
+check('an OpenAI voice (an older app sends it) gives way to the kind', Boolean(urls.at(-1)?.includes('/6WwXjDDEMyNmFG95zycZ')), urls.at(-1));
 check('frame: speech_get with a voice name; odd characters refused', checkClientFrame({ type: 'speech_get', id: 'a:0', text: 'Hi', name: 'en_US-ryan-high' }).ok
     && !checkClientFrame({ type: 'speech_get', id: 'a:0', text: 'Hi', name: '../x' }).ok);
 

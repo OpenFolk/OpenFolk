@@ -4,6 +4,7 @@
    editor and a mission's settings have their own (editors.js, missions.js); the other forms use this. */
 import { t } from './i18n.js';
 import { node } from './core.js';
+import { noteField } from './field-saved.js';
 
 const PAUSE_MS = 800;
 /** Pending changes by the element whose closing saves them (an overlay, a form shown in the settings dialog). */
@@ -26,17 +27,29 @@ export function autosave(form, o) {
     form.insertBefore(line, all[all.length - 1] || null);
     let timer = null;
     let last = '';
+    /** The field changed last: the save after the pause is its own, whatever was tapped meanwhile. */
+    let field = null;
+    /** The last save was refused: leaving the field unchanged does not make it "Saved". */
+    let refused = false;
     const fire = () => {
         timer = null;
         if (!o.enabled()) return;
         const now = o.snapshot();
         if (now !== last) {
+            noteField(field);
+            refused = false;
             if (o.save() === false) {
                 line.textContent = '';
                 line.classList.remove('done');
                 return;
             }
             last = now;
+            // without a connection the refusal is here already
+            if (refused) return;
+        }
+        else if (refused) {
+            showRefused();
+            return;
         }
         line.textContent = t('editor.saved');
         line.classList.add('done');
@@ -47,8 +60,9 @@ export function autosave(form, o) {
         // a select or a box reports input and change: the change saves (at once)
         if (ev?.type === 'input' && target && (target.tagName === 'SELECT' || target.type === 'checkbox' || target.type === 'radio')) return;
         clearTimeout(timer);
+        field = target;
         line.textContent = t('editor.saving');
-        line.classList.remove('done');
+        line.classList.remove('done', 'failed');
         timer = setTimeout(fire, ev?.type === 'input' ? o.pause ?? PAUSE_MS : 0);
     };
     form.addEventListener('input', changed);
@@ -60,14 +74,26 @@ export function autosave(form, o) {
         fire();
     };
     flushers.set(o.closer, flush);
+    const showRefused = () => {
+        line.textContent = t('editor.notSaved');
+        line.classList.remove('done');
+        line.classList.add('failed');
+    };
+    // refused after all: the line says so too
+    document.addEventListener('openfolk:not-saved', (ev) => {
+        if (!form.contains(/** @type {CustomEvent} */ (ev).detail.field)) return;
+        refused = true;
+        showRefused();
+    });
     return {
         /** The form was filled anew (opened): what it holds now is saved; no Save button while editing. */
         reset() {
             clearTimeout(timer);
             timer = null;
+            refused = false;
             last = o.enabled() ? o.snapshot() : '';
             line.textContent = '';
-            line.classList.remove('done');
+            line.classList.remove('done', 'failed');
             const on = o.enabled();
             o.closer.classList.toggle('autosave', on);
             for (const b of /** @type {NodeListOf<HTMLButtonElement>} */ (form.querySelectorAll(':scope > .actions [type=submit], :scope > .actions .autosave-submit'))) b.hidden = on;
@@ -79,6 +105,14 @@ export function autosave(form, o) {
         /** Something changed without an event (a picture, a suggestion taken). */
         touch: () => changed({ type: 'change' }),
         flush,
+        /** A refused text was saved another way (a file overwritten on purpose). */
+        saved() {
+            if (!refused) return;
+            refused = false;
+            line.textContent = t('editor.saved');
+            line.classList.remove('failed');
+            line.classList.add('done');
+        },
     };
 }
 

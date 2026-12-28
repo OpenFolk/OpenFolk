@@ -1,5 +1,6 @@
 // Notifications of the account that need the user and belong to no message: since 2026-12-12 (wish of the user) only the
-// repos a machine could not pull (kind 'git'), rows of the block "Approvals" on the tab "Tasks" until handled. A
+// repos a machine could not pull (kind 'git'), rows of the block "Approvals" on the tab "Tasks" until handled, and since 2026-12-27 what the routines
+// did in the quiet hours (kind 'routine' with `digest`), the panel at the top of the app until closed. A
 // mission's approval, a machine awake and a plan's limit are a push only; the approval itself waits in that block too.
 // Bots make none directly. Synced like the other account data, the newer read wins
 // (`updatedAt`); no tombstones, the age removes them: older than a week or beyond the last 200 they go.
@@ -28,9 +29,10 @@ export function saveNotifications(list: AppNotification[], now = Date.now()): vo
     writeJson(FILE, trim(list, now));
 }
 
-export function addNotification(input: Omit<AppNotification, 'id' | 'ts' | 'updatedAt' | 'readAt'>): AppNotification {
+/** `id`: a fixed one, for what several machines could report. */
+export function addNotification(input: Omit<AppNotification, 'id' | 'ts' | 'updatedAt' | 'readAt'>, id = `n-${randomBytes(5).toString('hex')}`): AppNotification {
     const ts = new Date().toISOString();
-    const n: AppNotification = { ...input, id: `n-${randomBytes(5).toString('hex')}`, ts, updatedAt: ts };
+    const n: AppNotification = { ...input, id, ts, updatedAt: ts };
     saveNotifications([...loadNotifications(), n]);
     return n;
 }

@@ -34,6 +34,16 @@ export default async function ({ start, check }) {
     check('a risk: one warning line on the card', (await p.locator('.approval[data-approval=ap4] .approval-risk.leaves').textContent()) === 'Leaves this computer');
     check('no risk: no warning line', (await p.locator('.approval[data-approval=ap3] .approval-risk').count()) === 0);
 
+    // #140: a note goes along with "Allow" too, and the card says when the bot reads it
+    const noted = p.locator('.approval[data-approval=ap4]');
+    check('nothing typed: no word about the note', !(await noted.locator('.approval-late').isVisible()));
+    await noted.locator('input.free').fill('also in English');
+    check('something typed: the card says the bot reads it after the step', /reads your note right after/.test(await noted.locator('.approval-late').textContent()) && await noted.locator('.approval-late').isVisible());
+    await noted.locator('.actions button.primary').click();
+    await h.wait(100);
+    const withNote = h.sent.findLast((f) => f.type === 'approval_reply');
+    check('"Allow" sends the note', withNote?.id === 'ap4' && withNote.allow === true && withNote.message === 'also in English', withNote);
+
     // An expired card of a foreign MCP tool keeps "next time allow always", for the tool or its server
     await h.push({ type: 'approval', machine: 'desk', approval: { id: 'ap5', chatId: 'dev', botId: 'dev', kind: 'tool', tool: 'mcp__zernio__post', summary: 'Post', detail: '', ts: new Date().toISOString(), rememberable: true, risk: 'leaves' } });
     await h.wait(200);

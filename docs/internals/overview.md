@@ -50,6 +50,11 @@ user copies the key. The key reaches a device only through a pairing link, in th
 never send to a server. Whoever controls the relay could still serve manipulated JavaScript to browsers; the mobile
 apps are immune to that because they bring the web app along.
 
+One case goes without: the demo accounts of the app stores' reviewers on a backend with `DEMO_BOT`. They sign in with a
+name and password the relay's owner made up, have no key and cannot be asked for one. Handing them the key through the
+relay would give away the whole backend's, the main account's included, so their frames are plain instead. The switch is
+this machine's own `.env`, not the relay's `demo` flag alone: otherwise a relay could call any account a demo and read it.
+
 A recording relay could also deliver a captured frame again (a `send`, a `git_commit`, a peer job). Every encrypted
 frame therefore carries a `ReplayGuard` (`shared/protocol.ts`): sender id, counter, sending time. Receivers drop a
 counter they have seen from that sender and anything more than ten minutes off, which also bounds how long they
@@ -68,7 +73,11 @@ reads secrets, `search_threads` reads mail. So in *risky* every foreign MCP tool
 bot for good (`Bot.allowedTools`, by exact name, never for ACP calls, which are named after their title). The
 connectors of the claude.ai account come with Claude Code's login even without any settings source; the machine
 setting `claudeAiConnectors` keeps them out unless the user lets them in, because a bot that reads a prepared page
-should not find the user's mail among its tools.
+should not find the user's mail among its tools. With it on a bot still has only those of `Bot.connectors`, none by
+default: the other known ones go to Claude Code as `deniedMcpServers`, and the hook refuses every call to one not on the
+list, so a connector added to the account later stays out too (`claude-connectors.ts`; `allowedMcpServers` matches
+connectors by address only and would drop the bot's other servers). This covers the bot's own session: a `claude` a bot
+starts in its shell reads the login's connectors by itself.
 
 **Push** is one place where contents leave this model, see [push.md](./push.md); the other is a routine's webhook
 that passes its call on, see [webhooks.md](./webhooks.md).
@@ -122,11 +131,21 @@ The same backend runs on every machine; bots exist once. Configuration (bots, gr
 settings, push subscriptions) is synced between backends through the relay as peer data, newest wins per record
 (`local/src/sync.ts`). Not the knowledge of the scope "folder": it lies in the working folder
 (`knowledge/`, pointed to from its `AGENTS.md`), where git carries it like the rest of the repository; two backends syncing it as well would
-fight with every pull. History is per chat and travels when a bot switches machines. Sessions are per machine;
+fight with every pull. A machine that comes gets the whole configuration, later snapshots only the bots that changed
+(`local/src/bot-lists.ts`); the merge adds, so a missing bot is never a deleted one (that is a tombstone). History is per chat and travels when a bot switches machines. Sessions are per machine;
 switching moves them with their context (`session-transfer.ts`), from the bot's old folder into its folder on the
 new machine.
 
-A bot lives on exactly one machine (`responsibleMachine`), and its folder is a folder on that machine. Until 0.1 a
+The backend goes before its bots (`local/src/priority.ts`): a machine that answers no ping for a minute counts as
+offline, and a scheduled task on Windows starts below normal, with everything it starts. A new kind of agent process
+needs `runBelow`, or it competes with the backend for the processor.
+
+A machine that drops off the relay without a restart in its log: look for `stall:` in `local/data/local.log`
+(`local/src/stall.ts`). The backend notices a lost connection only once it runs again, so its own `disconnected` line can
+come minutes after the relay's.
+
+A bot lives on exactly one machine (`responsibleMachine`), and its folder is a folder on that machine; a further chat of
+it may run on another one (below). Until 0.1 a
 bot fell back to any machine awake when its own slept; that needed the same folder on every machine, which nobody
 could keep true, and turned a sleeping PC into bots failing on the server. Now a bot sleeps with its machine, and
 machines share work through git like people do. Only the bot's machine can check its folder, so the web app asks
@@ -139,9 +158,33 @@ asked at move time, when that machine may sleep. The new machine resolves the pl
 and saves the bot itself; a place that is taken or missing falls back to the editor's folder and repository fields.
 Bots saved before 0.2 have no machine;
 the machine that runs them by the old rule claims them once the relay reports who is awake (`claimUnplacedBots`).
+
+A further chat can move alone (`chat_move`, `chat-homes.ts`), so a bot works on two machines at once. Which machine a chat
+runs on is a synced record of its own (`ChatHome`, newest wins), not part of the bot's `conversations`, which are merged
+as a whole; its folder there is known only to that machine (`chat-folders.json`). Whatever is about a chat asks
+`machineOfChat`, in the backend and the web app (`shared-rules.test.mjs` holds the two together), whatever is about the bot
+`responsibleMachine`. In the web app `botAt(chatId)` is the bot with the chat's machine and folder, `botPlace(chatId)` the
+key for what is shown per bot and machine. A `BotSession` puts its chat's folder into the bot it is given, and the
+frames about a bot's folder (files, terminal, git) resolve it with `botHere`, so they carry no chat id: all moved chats of
+a bot on one machine share a folder. The main chat and the chats of tasks, routines, jobs, talks and missions stay with the bot.
+If the machine sleeps, the chat can be fetched without its session (`leave`), and `ChatHome.left` keeps that
+machine from sending it later over the newer one.
+
 `machineOnly` stays in the frames, always true, so apps from the stores before 0.2 do not move bots around. The relay only knows which machines are awake
 and when it last saw each one; waking goes through the relay (`WAKE_METHOD`) because a sleeping machine cannot
 wake itself.
+
+Which chat changed which open file (`file-marks.ts`) is exact only for Claude's edit tools. A shell command and every tool
+of the other engines leave just the span of time they ran in, and a file modified in it counts as theirs, the shortest
+span first and never one over two minutes; so "not assigned" is an honest answer and an assignment a strong hint, not a
+proof. The marks are this machine's and never synced. The hint before an edit is a refused call that goes through when
+repeated: a PreToolUse refusal is what reliably reaches the model, the context a PostToolUse hook adds does not.
+
+The overview of open repos (`RepoOverview` in `git.ts`) asks in parts, because each git start costs a process and, on
+Windows, the virus scanner: after a tool only the repos worked in (the edited file's, a command's folder and the paths it
+names, `takeTouched()`), at the end of a turn also the open ones below the bot's folder. A repo changed in a way that
+names none of these shows with the next full round: every two minutes while someone looks, on the next look, after a
+commit or pull. Only a full round finds new repos and decides which bot a shared one is listed under.
 
 Code goes through the git server, never through the sync: files would overwrite each other where git merges lines,
 and `.env`, `node_modules` and builds would travel along. Backends only fetch and fast-forward on their own
@@ -183,7 +226,7 @@ Each account signs in to the engines itself, so subscriptions, limits and usage 
 `main` keeps the machine's `~/.claude` and `~/.codex`; another account gets `CLAUDE_CONFIG_DIR` and `CODEX_HOME` in its
 data folder (`accounts/<id>/engines/`), which every setup keeps and which goes with the account when it is deleted.
 Its Claude transcripts, global `CLAUDE.md` and skills live there too, so nothing of the owner's setup carries over.
-Copilot, Cursor, Antigravity, OpenCode and Hermes are not known to keep their login in a folder one can move (a keychain, a fixed
+Copilot, Cursor, Antigravity, OpenCode, Hermes, Qwen Code and Goose are not known to keep their login in a folder one can move (a keychain, a fixed
 path); an account running on someone else's login without noticing is the failure this design exists to prevent, so
 they serve `main` only. For the same reason the keys in a machine's settings are the owner's: other accounts always run on a
 subscription login of their own. The one exception is a demo account of the app stores' reviewers (`DEMO_ACCOUNTS` on
@@ -209,6 +252,14 @@ replaces a login. The Codex app-server ignores keys in the environment and repla
 `~/.codex` keeps the subscription for switching back, and a thread does not survive the switch. OpenCode and Hermes take no key: Hermes gets provider and key from its own `hermes setup`, and OpenFolk
 loads `local/tools/hermes/sitecustomize.py` into its Python (no inherited stdin for child processes, approvals always
 "manual").
+
+Qwen Code and Goose are set up in their own programs the same way. Both run everything without asking if their settings
+say so, so the adapter forces asking (`--approval-mode default`, `GOOSE_MODE=approve`); Qwen Code still runs commands it
+judges read-only by itself. Their "always allow" writes a rule into their own settings for good, so the approval card
+offers none. On Windows both would run commands in cmd.exe, where a single quote quotes nothing: `git log --grep='x &
+…'` is one harmless command to `shell-policy.ts` and two to cmd.exe. So Goose gets PowerShell and Qwen Code Git Bash
+(PowerShell without Git). A tool of another server must never pass as one of OpenFolk's by its bare name: the adapter
+goes by the server the agent names (`precise` in `acp.ts`).
 
 Only Claude has a third mode, 'both' (`local/src/key-fallback.ts`): the subscription until its rate limit event says
 `rejected` (or `allowed_warning`, as set), then the key until the reset time that event named. The event arrives
@@ -242,8 +293,10 @@ next connect, and never gives out a deleted id again, which a backend would take
 share the end-to-end key: it keeps chats from whoever hosts the relay, while separating accounts is the relay's
 routing and, on the machine, the account folders; the owner of a machine can read every account on it anyway.
 
-**Person chats** are the one place where accounts see each other: a contact's name and the chat with them. The chat
-is `p:<the other account>` from each side, and the backend that gets a message writes it into both accounts' folders
+**Person chats** are the one place where accounts see each other: a contact's name and the chat with them. There are two
+kinds: with another account of this relay, described here, and with a contact on another relay (`p:<handle>@<domain>`),
+which has only the own half here, keys per account and rules for strangers of its own: [federation.md](./federation.md).
+On one relay the chat is `p:<the other account>` from each side, and the backend that gets a message writes it into both accounts' folders
 with the same entry id (`local/src/people.ts`, `messageToPerson` in `agent.ts`). Two halves instead of one shared chat
 keep everything else as it was: history, read state, search, sync and deleting an account work per account, and each
 side deletes only its own copy. A deleted half is a time (`cleared`), not a tombstone, so another machine's older copy
@@ -328,7 +381,7 @@ rather than writing into a stranger's account.
 
 ## Handing a session to the machine
 
-"Open this chat in the IDE / in a terminal" ends the bot's process for the chat (two processes must never write one
+"Open this chat in the IDE / in a terminal / in Claude Desktop" ends the bot's process for the chat (two processes must never write one
 transcript) and runs a command line on the machine (`local/src/handover.ts`). Many backends run where nobody sees a
 window: a Windows task or service in session 0, a Linux service. A window opened there is not refused; it opens
 invisibly, and the command reports success. So the backend first asks whether it has a
@@ -338,7 +391,8 @@ settings, and the job carries the finished command line rather than a target, so
 and the templates stay in one place. Which IDE opens is a machine setting, but only a choice among the IDEs the
 backend knows (`HANDOVER_IDES`), each with a command line in `handover.ts`: a paired device must never be able to put
 a command of its own on the machine, so free commands stay in the `.env` (`HANDOVER_IDE`), which wins over the
-choice. The IDE default relies on VS Code routing a `vscode://` URI to its last active
+choice. Claude Desktop keeps a list of its own, which `claude --desktop --resume` adds the session to; that command refuses
+to run without a terminal, so one opens for a moment. The IDE default relies on VS Code routing a `vscode://` URI to its last active
 window, which is why it opens the folder with `code` first.
 
 Claude Code's IDE extension opens a session only if it is in its own list, and that list leaves out sessions a
@@ -366,3 +420,11 @@ restarts. Nothing can assume a coordinated release:
 
 See [web-app.md](./web-app.md) for the web app's structure, [push.md](./push.md) for notifications,
 [webhooks.md](./webhooks.md) for routines started from outside and [missions.md](./missions.md) for Mission Control.
+
+## The bots' numbers (activity.json)
+
+Each machine counts only its own bots' work, in its own entry; the entries of all machines are exchanged. Merging takes
+the higher number per entry, not the newer file: with "newest wins", two backends awake at once would lose counts. A
+number therefore must never go down, and unticking a task takes nothing back. Ticked tasks are found by comparing the
+folder's done tasks with those known, because bots tick by writing the file themselves; in a folder of several bots a
+tick nobody can be named for stays uncounted. Titles never go into the file.

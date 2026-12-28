@@ -4,6 +4,7 @@
 
 import { spawn } from 'node:child_process';
 import QRCode from 'qrcode';
+import { withoutKey } from './demo-limits.ts';
 import { e2eKeyForLink } from './e2e.ts';
 import { RelayClient } from './relay-client.ts';
 
@@ -39,7 +40,8 @@ export interface PairingLink {
 /** A fresh link for a device of the account from the relay; throws when the relay cannot be reached. */
 export async function newPairingLink(account: string): Promise<PairingLink> {
     const { token, expiresAt } = await RelayClient.createPairing(account);
-    const key = e2eKeyForLink();
+    // a demo account's devices go without the key: one that had it would drop the plain frames
+    const key = withoutKey(account) ? '' : e2eKeyForLink();
     return { url: pairingUrl(appUrl(), token, key), expiresAt, e2e: !!key };
 }
 

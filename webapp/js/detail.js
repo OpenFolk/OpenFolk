@@ -7,8 +7,11 @@ import { el } from './core.js';
 import { focusFirst } from './platform.js';
 
 /**
+ * `actions`: the card's main buttons (Run, Approve), in the bar at the bottom after Close, which stays in view while
+ * the page scrolls (wish of the user, 2026-12-22).
+ * @typedef {{ label: string, action: string, tip?: string, primary?: boolean, run: () => void }} DetailAction
  * @typedef {{ key: string, title: string, sub?: string, fill: (body: HTMLElement) => void,
- *   remove?: { tip: string, run: () => void } }} Detail
+ *   actions?: DetailAction[], remove?: { tip: string, run: () => void } }} Detail
  */
 
 /** What the page shows; null while it is closed. @type {Detail | null} */
@@ -49,6 +52,19 @@ function draw() {
     el.detailDelete.hidden = !d.remove;
     el.detailDelete.title = d.remove ? d.remove.tip : '';
     el.detailDelete.setAttribute('aria-label', d.remove ? `${t('common.delete')}: ${d.remove.tip}` : t('common.delete'));
+    const bar = /** @type {HTMLElement} */ (el.detailDelete.parentElement);
+    for (const b of bar.querySelectorAll('[data-detail-action]')) b.remove();
+    for (const a of d.actions || []) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = a.primary ? 'primary' : 'btn';
+        b.textContent = a.label;
+        b.dataset.action = a.action;
+        b.dataset.detailAction = '';
+        if (a.tip) b.title = a.tip;
+        b.addEventListener('click', a.run);
+        bar.append(b);
+    }
 }
 
 /** Once at the start: "Delete" runs what the shown card gave it (it asks first itself). */

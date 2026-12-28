@@ -24,7 +24,13 @@ const ROUTINES = [
     routine('r4', 'Office hours', '*/15 9-17 * * 1-5'),
     routine('r5', 'Rent', '0 9 1 * *'),
     routine('r6', 'Weekend', '0 10 * * 6,0'),
-    routine('r7', 'Gym', '0 7 * * 1,3,5'),
+    routine('r7', 'Gym', '0 7 * * 1,3,5', {
+        catchUp: true, retry: true,
+        runs: [
+            { start: day(-1, 9), end: day(-1, 9, 1), status: 'ok', dueAt: day(-1, 6, 30), retry: true },
+            { start: day(-2, 6, 30), end: day(-2, 6, 30), status: 'missed', missed: 3 },
+        ],
+    }),
     routine('r8', 'Odd', '5 4 1-3 */2 *'),
     routine('r9', 'Other bot', '0 8 * * *', { botId: 'bert' }),
 ];
@@ -110,7 +116,7 @@ export default async function ({ start, check }) {
     check('runs newest first with status and duration', runs.length === 3 && runs[0].status === 'ok' && runs[0].took === '45.0 s' && runs[1].status === 'error' && runs[2].status === 'running' && runs[2].took === '', runs);
     check('the reason of a failed run', runs[1].error === 'The machine OFFICE is asleep.', runs[1]);
     check('a jump where the run names an entry', runs[0].jump && runs[1].jump && !runs[2].jump, runs);
-    await body.locator('button[data-action=run]').click();
+    await p.click('#detail-dialog .actions button[data-action=run]');
     await h.wait(100);
     check('run now', h.sent.findLast((f) => f.type === 'routine_run')?.id === 'r1');
     await p.click('#detail-dialog [data-close]');
@@ -151,8 +157,8 @@ export default async function ({ start, check }) {
     const waiting = p.locator('#info-routines li.routine', { hasText: 'From the file' });
     check('waiting: shown as such, marked, greyed', (await waiting.textContent()).includes('waits for approval') && /\bpending\b/.test(await waiting.getAttribute('class')) && /\boff\b/.test(await waiting.getAttribute('class')));
     await openCard(p, 'From the file');
-    check('waiting: says why, no "Run now"', (await body.locator('.r-pending').textContent()).includes('check of this routine was changed') && (await body.locator('button[data-action=run]').count()) === 0);
-    await body.locator('button[data-action=approve]').click();
+    check('waiting: says why, no "Run now"', (await body.locator('.r-pending').textContent()).includes('check of this routine was changed') && (await p.locator('#detail-dialog button[data-action=run]').count()) === 0);
+    await p.click('#detail-dialog .actions button[data-action=approve]');
     await h.wait(100);
     check('"Approve" sends routine_approve', h.sent.findLast((f) => f.type === 'routine_approve')?.id === 'r9');
 
@@ -191,6 +197,25 @@ export default async function ({ start, check }) {
     const commandOnly = h.sent.findLast((f) => f.type === 'routine_save')?.routine;
     check('only the command: saved without a job', commandOnly?.commandOnly === true && commandOnly.prompt === '' && commandOnly.check === 'node backup.mjs', commandOnly);
     check('… the job is labelled as what happens on a failure', (await p.locator('#routine-prompt').evaluate((x) => x.parentElement?.querySelector('span')?.textContent ?? '')).includes('fails'));
+    // the check's credentials: all of the bot, or only the ticked ones of the vault and the folder's .env
+    check('credentials of the check: all by default', await p.isVisible('#routine-vault-field') && await p.inputValue('#routine-vault') === 'all' && await p.isHidden('#routine-vault-list') && commandOnly.checkVault === null, commandOnly.checkVault);
+    const entry = (id, name, bots) => ({ id, name, note: '', bots, createdAt: '', updatedAt: '' });
+    await h.push({ type: 'vault', entries: [entry('v1', 'SHOP_KEY', null), entry('v2', 'MAIL_KEY', ['anna']), entry('v3', 'FOREIGN_KEY', ['bert'])] });
+    await p.selectOption('#routine-vault', 'some');
+    await h.wait(300);
+    const asked = h.sent.findLast((f) => f.type === 'vault_folder');
+    check('… only chosen ones: the folder of the bot is asked for its variables', asked?.botId === 'anna', asked);
+    const folder = await p.evaluate(() => state.bots.find((b) => b.id === 'anna').folder);
+    await h.push({ type: 'vault_folder', botId: 'anna', folder, exists: true, vars: [{ name: 'DB_PASSWORD', secret: true }, { name: 'PATH', secret: false, reserved: true }] });
+    await h.wait(200);
+    const names = await p.locator('#routine-vault-list input').evaluateAll((l) => l.map((x) => x.value));
+    check('… to tick: what the bot has, nothing of another bot and nothing reserved', names.join() === 'DB_PASSWORD,MAIL_KEY,SHOP_KEY', names);
+    await p.check('#routine-vault-list input[value=SHOP_KEY]');
+    await h.wait(1000);
+    check('… the ticked one is saved with the routine', h.sent.findLast((f) => f.type === 'routine_save')?.routine.checkVault?.join() === 'SHOP_KEY', h.sent.findLast((f) => f.type === 'routine_save')?.routine.checkVault);
+    await p.selectOption('#routine-vault', 'all');
+    await h.wait(1000);
+    check('… and "All" takes the limit away', h.sent.findLast((f) => f.type === 'routine_save')?.routine.checkVault === null);
     // the result's address: sent with the routine, refused when it is no web address
     await p.fill('#routine-result-url', 'ftp://x');
     await h.wait(1000);
@@ -198,6 +223,13 @@ export default async function ({ start, check }) {
     await p.fill('#routine-result-url', 'https://n8n.example/webhook/done');
     await h.wait(1000);
     check('the result address is saved with the routine', h.sent.findLast((f) => f.type === 'routine_save')?.routine.resultUrl === 'https://n8n.example/webhook/done');
+    // missed and failed runs: both off for a routine that does not ask for them, sent with it
+    check('make up for a missed run, try again: off by default', !(await p.isChecked('#routine-catch-up')) && !(await p.isChecked('#routine-retry')));
+    await p.check('#routine-catch-up');
+    await p.check('#routine-retry');
+    await h.wait(1000);
+    const both = h.sent.findLast((f) => f.type === 'routine_save')?.routine;
+    check('both are saved with the routine', both?.catchUp === true && both.retry === true, both);
     await p.keyboard.press('Escape');
     await h.wait(200);
     check('closing the editor leads back to the routine\'s page', await p.isVisible('#detail-dialog') && (await p.textContent('#detail-title')) === 'Report');
@@ -206,6 +238,12 @@ export default async function ({ start, check }) {
     await open(h);
     await h.wait(200);
     check('trigger: the row says when it starts', (await p.locator('#info-routines li.routine', { hasText: 'After the limit' }).textContent()).includes('When the Claude limit is reset'));
+    await openCard(p, 'Gym');
+    const page = await p.textContent('#detail-body');
+    check('its page says that it makes up for missed runs and tries again', page.includes('Makes up for a missed run') && page.includes('Tries once more'));
+    check('a run made up for, on the second try', /made up for .*6:30/.test(page) && page.includes('2nd try'), page);
+    check('a missed run, with how many in a row', (await p.locator('.r-run.st-missed').textContent()).includes('missed') && page.includes('3 runs in a row'), page);
+    await p.keyboard.press('Escape');
     // Delete on its page asks, then sends routine_delete and closes the page
     await openCard(p, 'After the limit');
     await p.click('#detail-delete');

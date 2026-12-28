@@ -43,6 +43,31 @@ check('now: restarts although a bot is working', exited === 'Test, at once');
 check('now: request removed', !fs.existsSync(path.join(process.env.DATA_DIR!, 'restart.request')));
 clearInterval(timerNow);
 
+// A commit at work: "Restart now" waits for it, so the push is not cut off
+exited = null;
+let held = true;
+const timerHeld = watchRestart(() => false, (reason) => { exited = reason; }, () => held);
+requestRestart('Test', true);
+await wait(4500);
+check('now: waits for a running commit', exited === null);
+held = false;
+await wait(2500);
+check('now: restarts once the commit is through', exited === 'Test, at once');
+clearInterval(timerHeld);
+
+// After an hour it restarts anyway, unless nobody asked for it (after a pull)
+for (const gentle of [false, true]) {
+    exited = null;
+    const timerLong = watchRestart(() => true, (reason) => { exited = reason; });
+    requestRestart('Test', false, gentle);
+    const file = path.join(process.env.DATA_DIR!, 'restart.request');
+    fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), since: new Date(Date.now() - 2 * 3600_000).toISOString() }));
+    await wait(2500);
+    check(gentle ? 'gentle: waits for the bots however long' : 'two hours old: forced', gentle ? exited === null : String(exited).includes('forced'));
+    clearInterval(timerLong);
+    fs.rmSync(file, { force: true });
+}
+
 // Backend code changed since the start
 const { changedSince } = await import('./restart.ts');
 const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-code-'));

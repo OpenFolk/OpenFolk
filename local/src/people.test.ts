@@ -262,6 +262,54 @@ const count = history('main', 'p:anna').length;
 inAccount('main', () => managers.main.personInbound('anna', { kind: 'person_message', entry: { id: 'x1', role: 'user', text: 'Hi', ts: new Date().toISOString(), from: 'me' }, message: 'message' }));
 check('from an account this one does not reach: dropped', history('main', 'p:anna').length === count);
 
+// ---------------------------------------------------------------- a contact on another relay
+const { setAddressDomain } = await import('./people.ts');
+const { putContact, findContact: contactOf } = await import('./remote-contacts.ts');
+const { newIdentity, publicIdentity: pub } = await import('./identity.ts');
+frames.main.length = 0;
+setPeople([{ id: 'main', name: 'Marco', admin: true, reach: 'all', handle: 'marco' }]);
+setAddressDomain('a.example');
+const remoteSent: { to: string; data: { kind: string } }[] = [];
+const m = managers.main;
+m.toRemote = (to, data) => { remoteSent.push({ to, data }); };
+inAccount('main', () => putContact({ address: 'felix@b.example', name: 'Felix', identity: pub(newIdentity()), state: 'accepted' }));
+inAccount('main', () => m.handle({ type: 'send', chatId: 'p:felix@b.example', text: 'Hallo Felix' } as never, 'c1'));
+const half = inAccount('main', () => readHistory('p:felix@b.example'));
+check('remote chat: this account\'s half is written, marked as on its way', half.at(-1)?.text === 'Hallo Felix' && half.at(-1)?.from === 'me' && half.at(-1)?.delivery === 'pending', half.at(-1));
+check('remote chat: the message goes into the remote outbox', remoteSent.length === 1 && remoteSent[0].to === 'felix@b.example' && remoteSent[0].data.kind === 'person_message');
+inAccount('main', () => m.remoteDelivered('felix@b.example', remoteSent[0].data as never, true));
+check('remote chat: arrived, the mark is gone and the browsers hear it', inAccount('main', () => readHistory('p:felix@b.example')).at(-1)?.delivery === undefined
+    && frames.main.some((f) => f.type === 'delivery' && f.state === 'sent'));
+inAccount('main', () => m.handle({ type: 'person_block', account: 'felix@b.example', on: true } as never, 'c1'));
+check('remote chat: blocking goes to the contact', inAccount('main', () => contactOf('felix@b.example')?.state) === 'blocked');
+let refusedText = '';
+try {
+    inAccount('main', () => m.handle({ type: 'send', chatId: 'p:felix@b.example', text: 'still there?' } as never, 'c1'));
+} catch (e) {
+    refusedText = (e as Error).message;
+}
+check('remote chat: writing to a blocked contact is refused', remoteSent.length === 1, refusedText);
+inAccount('main', () => m.handle({ type: 'contacts' } as never, 'c1'));
+check('remote chat: the browsers get contacts and the own address', frames.main.some((f) => f.type === 'contacts' && (f as { me: { address: string } }).me.address === 'marco@a.example'));
+// what comes from there: a file only with its content, a like only on one's own words
+const fromThere = (more: Partial<HistoryEntry>, files?: Record<string, string>) => inAccount('main', () => m.fromPerson('felix@b.example', { id: 'remote-entry-1', role: 'user', from: 'me', text: 'Hi', ts: new Date().toISOString(), ...more }, 'request', files));
+fromThere({ attachments: [{ name: 'a.txt', type: 'text/plain', size: 3, path: 'made-here.txt' }], replyTo: { id: 'q', from: 'person:marco@a.example', text: 'Hallo Felix' } }, { 'made-here.txt': 'QUJD' });
+const theirHalf = inAccount('main', () => readHistory('p:felix@b.example')).at(-1)!;
+check('remote chat: their message with its file in this account\'s uploads', theirHalf.from === 'person:felix@b.example' && fs.readFileSync(theirHalf.attachments![0].path, 'utf8') === 'ABC' && theirHalf.attachments![0].path.startsWith(dir.replace(/\\/g, '/')), theirHalf);
+check('remote chat: a quote of this account shows as one\'s own', theirHalf.replyTo?.from === 'me', theirHalf.replyTo);
+handle('main', { type: 'person_block', account: 'felix@b.example', on: false });
+handle('main', { type: 'like', chatId: 'p:felix@b.example', entryId: theirHalf.id!, on: true });
+check('remote chat: a like goes over', remoteSent.at(-1)?.data.kind === 'person_like', remoteSent.at(-1));
+const seenAt = new Date(Date.now() + 1000).toISOString();
+handle('main', { type: 'seen', state: { 'p:felix@b.example': { updatedAt: seenAt, until: seenAt } } });
+check('remote chat: opening it sends a read receipt', remoteSent.at(-1)?.data.kind === 'person_read', remoteSent.at(-1));
+const others = inAccount('main', () => snapshot(true));
+check('remote chat: it goes to the account\'s other machines', !!others.history?.['p:felix@b.example'] && others.remoteContacts?.length === 1);
+const mine2 = inAccount('kunde', () => merge({ ...others, bots: [], groups: [], routines: [], push: [] }));
+check('… and is taken in there', mine2.remoteContacts && mine2.history.includes('p:felix@b.example') && history('kunde', 'p:felix@b.example').length === history('main', 'p:felix@b.example').length, mine2.history);
+handle('main', { type: 'person_chat_delete', account: 'felix@b.example' });
+check('remote chat: deleted on this side', history('main', 'p:felix@b.example').length === 0);
+
 fs.rmSync(dir, { recursive: true, force: true });
 console.log(failures ? `\n${failures} failures` : '\nall ok');
 process.exit(failures ? 1 : 0);

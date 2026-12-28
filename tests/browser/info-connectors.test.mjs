@@ -11,9 +11,15 @@ export default async function ({ start, check }) {
         { name: 'brainstorming', description: 'Ideas first', source: 'user', engine: 'claude' },
         { name: 'stripe-docs', description: '', source: 'plugin', from: 'stripe', engine: 'claude' },
     ];
+    // the claude.ai connectors, a switch each (Bot.connectors, 2026-12-27)
+    let has = ['Spotify'];
+    let waiting = {};
+    const mona = () => ({ skills: [], skillList: [], claudeMd: '', knowledge: [], routines: [], messages: 2, connectorList: [{ name: 'OpenFolk', source: 'openfolk' }, ...['Gmail', 'Spotify'].map((name) => ({ name, source: 'claudeAi', on: has.includes(name), ...waiting }))] });
     const h = await start({
-        bots: [bot('hugo', 'Hugo'), bot('olga', 'Olga'), bot('nina', 'Nina')],
+        bots: [bot('hugo', 'Hugo'), bot('olga', 'Olga'), bot('nina', 'Nina'), bot('mona', 'Mona')],
         onSend: async (f, push) => {
+            if (f.type === 'bot_connectors') has = f.names;
+            if (f.botId === 'mona' && (f.type === 'bot_info' || f.type === 'bot_connectors')) { await push({ type: 'bot_info', machine: 'desk', botId: 'mona', info: mona() }); return; }
             if (f.type !== 'bot_info') return;
             const info = { skills: ['deploy (project)'], claudeMd: '', knowledge: [], routines: [], messages: 2, ...(f.botId === 'hugo' ? { connectors: ['OpenFolk', 'skool (project)', 'github'], connectorList, skillList } : {}), ...(f.botId === 'nina' ? { connectors: ['OpenFolk', 'hub'] } : {}) };
             await push({ type: 'bot_info', machine: 'desk', botId: f.botId, info });
@@ -58,5 +64,19 @@ export default async function ({ start, check }) {
     await h.wait(400);
     check('a backend before 2026-12-10: the line of names, no rows, no connectors block', await p.isHidden('#info-connectors-block')
         && (await p.textContent('#info-skills')) === 'deploy (project)' && await p.isVisible('#info-skills') && await p.isHidden('#info-skill-list'));
+    await p.evaluate(() => openInfo('mona'));
+    await h.wait(400);
+    const switches = () => p.$$eval('#info-connector-list li', (l) => l.map((li) => `${li.querySelector('strong').textContent}:${li.querySelector('.switch') ? (li.querySelector('.switch').checked ? 'on' : 'off') : '-'}`).join());
+    check('a switch on each claude.ai connector, none on the others', await switches() === 'OpenFolk:-,Gmail:off,Spotify:on', await switches());
+    await p.locator('#info-connector-list li', { hasText: 'Gmail' }).locator('.switch').click();
+    await h.wait(300);
+    check('on: the whole list goes to the backend', JSON.stringify(h.sent.findLast((f) => f.type === 'bot_connectors')) === JSON.stringify({ type: 'bot_connectors', botId: 'mona', names: ['Gmail', 'Spotify'] })
+        || JSON.stringify(h.sent.findLast((f) => f.type === 'bot_connectors')?.names) === '["Gmail","Spotify"]', h.sent.findLast((f) => f.type === 'bot_connectors'));
+    check('… and the answer redraws the block', await switches() === 'OpenFolk:-,Gmail:on,Spotify:on', await switches());
+    has = ['Spotify'];
+    waiting = { waiting: true };
+    await h.push({ type: 'bot_info', machine: 'desk', botId: 'mona', info: mona() });
+    await h.wait(200);
+    check('the machine switch off: a chosen one says it waits', (await connectorRows()).join('|').includes('Spotifyclaude.ai account · waits for the switch in the setup') && !(await connectorRows()).join('|').includes('Gmailclaude.ai account · waits'), await connectorRows());
     check('no errors', h.errors.length === 0, h.errors);
 }

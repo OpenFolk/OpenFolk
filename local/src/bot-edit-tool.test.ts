@@ -114,6 +114,19 @@ const so2 = await call({ skills_off: [] });
 check('… an empty list: the field is gone', !so2.error && bot('ada').skillsOff === undefined, { so2, ada: bot('ada') });
 check('skills_off must be a list of names', (await call({ skills_off: 'review' })).error && (await call({ skills_off: [''] })).error);
 
+// ---- the claude.ai connectors it has (Bot.connectors, 2026-12-27): a further one behind a card, taking one away at once
+const cards = asked.length;
+const co1 = await call({ connectors: ['claude.ai Spotify', 'Google Drive'] });
+check('connectors: behind a card, saved without the prefix', !co1.error && asked.length === cards + 1 && (bot('ada').connectors ?? []).join() === 'Google Drive,Spotify', { co1, ada: bot('ada') });
+check('get_settings shows them', (await run('get_settings', { bot: 'ada' })).text.includes('"connectors":["Google Drive","Spotify"]'));
+const co2 = await call({ connectors: ['Spotify'] });
+check('… one taken away: at once', !co2.error && asked.length === cards + 1 && (bot('ada').connectors ?? []).join() === 'Spotify', { co2, ada: bot('ada') });
+await call({ area: 'Music' });
+check('… they stay when something else is saved', (bot('ada').connectors ?? []).join() === 'Spotify', bot('ada'));
+const co3 = await call({ connectors: [] });
+check('… none: the field is gone', !co3.error && bot('ada').connectors === undefined, { co3, ada: bot('ada') });
+check('connectors must be a list of names', (await call({ connectors: 'Spotify' })).error && (await call({ connectors: [' '] })).error);
+
 // ---- a smaller base load (wish of the user, 2026-12-12): the rare tools load on demand, the rest at once
 const listed = serverTools(s as never, m.toolHost as never);
 const loaded = (name: string) => (listed.find((x) => x.name === name)?._meta as Record<string, unknown> | undefined)?.['anthropic/alwaysLoad'] === true;

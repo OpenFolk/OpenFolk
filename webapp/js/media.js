@@ -3,7 +3,7 @@ import { t } from './i18n.js';
 import { el, md, node, toast } from './core.js';
 import { canShareFiles, canShowPdf, shareFileData } from './platform.js';
 import { codeBlocks } from './code-blocks.js';
-import { bot, responsibleMachine, send } from './e2e.js';
+import { responsibleMachine, send, botAt } from './e2e.js';
 import { base64, browserOpenerOf, objectUrl, openerOf, revokeObjectUrl, setViewSource, viewBar } from './view-bar.js';
 
 /** Object URLs of files fetched for display, by path; kept for the page's life so a re-render does not fetch again. */
@@ -149,10 +149,10 @@ export async function showDocument(a) {
 
 /**
  * An HTML file of a bot's folder (a file link in an answer, a row of the file tree) shown as a page in the view.
- * @param {string} botId @param {string} rel the path inside the bot's folder
+ * @param {string} chatId the bot, or a chat of it moved to another machine @param {string} rel the path inside the bot's folder
  */
-export function showHtmlOf(botId, rel) {
-    const b = bot(botId);
+export function showHtmlOf(chatId, rel) {
+    const b = botAt(chatId);
     const machine = b ? responsibleMachine(b) : null;
     if (!b?.folder) return;
     if (!machine) { toast(t('files.asleep')); return; }

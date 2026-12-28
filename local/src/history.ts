@@ -3,21 +3,26 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { searchEntries } from './history-index.ts';
 import { accountPath, PRIVATE } from './store.ts';
-import type { HistoryEntry, SearchHit } from '../../shared/protocol.ts';
+import { isRemotePerson } from '../../shared/address.ts';
+import type { HistoryEntry, PersonAsk, SearchHit } from '../../shared/protocol.ts';
 
 /**
  * Group chats ('g:<id>') are stored as group-<id>.jsonl next to the bot chats, person chats ('p:<account>') as
  * person-<account>.jsonl (a colon is no file name on Windows); conversations keep their '~'. Bot ids cannot clash:
  * none starts with 'group-' or 'person-' and is a chat of its own at the same time, as both are written with a prefix.
+ * A chat with someone on another relay ('p:<handle>@<domain>') is remote-<handle>@<domain>.jsonl, the port's colon as
+ * '+', so the name leads back to the address; no other chat's file has an '@' in its name.
  */
 export function historyFile(chatId: string): string {
+    if (isRemotePerson(chatId)) return accountPath('history', `remote-${chatId.slice(2).replace(/[^a-z0-9@._:-]/gi, '_').replaceAll(':', '+')}.jsonl`);
     const name = chatId.startsWith('g:') ? `group-${chatId.slice(2)}` : chatId.startsWith('p:') ? `person-${chatId.slice(2)}` : chatId;
     return accountPath('history', `${name.replace(/[^a-z0-9~-]/gi, '_')}.jsonl`);
 }
 const file = historyFile;
 
-function chatIdFromFile(name: string): string {
+export function chatIdFromFile(name: string): string {
     const base = name.replace(/\.jsonl$/, '');
+    if (base.startsWith('remote-') && base.includes('@')) return `p:${base.slice(7).replaceAll('+', ':')}`;
     return base.startsWith('group-') ? `g:${base.slice(6)}` : base.startsWith('person-') ? `p:${base.slice(7)}` : base;
 }
 
@@ -47,6 +52,10 @@ function readAll(chatId: string): HistoryEntry[] {
     } catch {
         return [];
     }
+    return parse(content);
+}
+
+function parse(content: string): HistoryEntry[] {
     const entries: HistoryEntry[] = [];
     for (const line of content.split('\n')) {
         if (!line) continue;
@@ -67,8 +76,40 @@ export function searchHistory(query: string, max = 50, onlyChat?: string, o: { s
     return searchEntries(query, { max, chats: onlyChat ? [onlyChat] : undefined, order: 'time', since: o.since, files: o.files });
 }
 
+/** Read from the end of a file at first, at least this and so much per entry; doubled while not all asked for are in it. */
+const TAIL_BYTES = 64 * 1024;
+const TAIL_PER_ENTRY = 8 * 1024;
+
+/**
+ * The last `limit` entries `pick` takes, without reading the whole file: a browser that connects asks for the last
+ * message of every chat, and reading them all whole held up the backend for seconds (2026-12-27).
+ */
+function readLast(chatId: string, limit: number, pick: (e: HistoryEntry) => boolean = () => true): HistoryEntry[] {
+    if (limit < 1) return [];
+    let fd: number;
+    try {
+        fd = fs.openSync(file(chatId), 'r');
+    } catch {
+        return [];
+    }
+    try {
+        const size = fs.fstatSync(fd).size;
+        for (let bytes = Math.max(TAIL_BYTES, limit * TAIL_PER_ENTRY); ; bytes *= 2) {
+            const start = Math.max(0, size - bytes);
+            const buffer = Buffer.alloc(size - start);
+            const read = fs.readSync(fd, buffer, 0, buffer.length, start);
+            // From the middle of a line on: the first line is whole only after the next line end (a byte no character contains)
+            const from = start ? buffer.indexOf(10) + 1 : 0;
+            const entries = start && !from ? [] : parse(buffer.toString('utf8', from, read)).filter(pick);
+            if (!start || entries.length >= limit) return entries.slice(-limit);
+        }
+    } finally {
+        fs.closeSync(fd);
+    }
+}
+
 export function readHistory(chatId: string, limit = 200): HistoryEntry[] {
-    return readAll(chatId).slice(-limit);
+    return readLast(chatId, limit);
 }
 
 export function countEntries(chatId: string): number {
@@ -149,6 +190,16 @@ export function setTranscript(chatId: string, id: string, text: string): History
     });
 }
 
+/** A message to another relay arrived (`state` undefined) or was given up; returns the entry if it changed. */
+export function setDelivery(chatId: string, id: string, state: 'failed' | undefined): HistoryEntry | undefined {
+    return changeEntry(chatId, id, (e) => {
+        if (e.delivery === state) return false;
+        if (state) e.delivery = state;
+        else delete e.delivery;
+        return true;
+    });
+}
+
 /** Sets or takes back the like on an entry; an older `at` than the stored one changes nothing. Returns the entry if it changed. */
 export function markLiked(chatId: string, id: string, on: boolean, at: string): HistoryEntry | undefined {
     return changeEntry(chatId, id, (e) => {
@@ -156,6 +207,19 @@ export function markLiked(chatId: string, id: string, on: boolean, at: string): 
         e.like = { on, at };
         return true;
     });
+}
+
+/** Changes a card of a person chat (its answer, its run); `change` returns false if there is nothing to do. Returns the entry. */
+export function changeAsk(chatId: string, id: string, change: (ask: PersonAsk) => boolean): (HistoryEntry & { ask: PersonAsk }) | undefined {
+    return changeEntry(chatId, id, (e) => {
+        if (!e.ask) return false;
+        const before = e.ask.at ?? '';
+        if (!change(e.ask)) return false;
+        // always newer than the state it replaces, or the account's other machines would not take it over
+        const now = new Date().toISOString();
+        e.ask.at = now > before ? now : new Date(Date.parse(before) + 1).toISOString();
+        return true;
+    }) as (HistoryEntry & { ask: PersonAsk }) | undefined;
 }
 
 /** Notes that the message was moved into another conversation; returns the entry. */
@@ -192,7 +256,7 @@ export function readEntry(chatId: string, id: string): HistoryEntry | undefined 
 
 /** History for display: without deleted messages (syncing between machines keeps them as markers). */
 export function readVisible(chatId: string, limit = 200): HistoryEntry[] {
-    return readAll(chatId).filter((e) => !e.deletedAt).slice(-limit);
+    return readLast(chatId, limit, (e) => !e.deletedAt);
 }
 
 /**
@@ -211,7 +275,7 @@ export function toolOutput(chatId: string, entryId: string, toolId: string): str
 }
 
 /** Marks set once on a message (read, moved, deleted, discarded): a machine that missed them takes them over. */
-const MARKS = ['readAt', 'movedTo', 'deletedAt', 'discardedAt'] as const;
+export const MARKS = ['readAt', 'movedTo', 'deletedAt', 'discardedAt'] as const;
 
 /**
  * Inserts entries of another machine: adds missing ones by id, sorted by time, and takes over a newer like and the
@@ -230,9 +294,19 @@ export function mergeHistory(chatId: string, others: HistoryEntry[]): number {
             e.like = { on: o.like.on === true, at: o.like.at };
             changed++;
         }
+        if (e.ask && o.ask?.at && o.ask.at > (e.ask.at ?? '')) {
+            e.ask = o.ask;
+            changed++;
+        }
         for (const k of MARKS) {
             if (e[k] || typeof o[k] !== 'string' || !o[k]) continue;
             e[k] = o[k];
+            changed++;
+        }
+        // a message to another relay: 'pending' ends once, on the machine whose outbox had it
+        if (e.delivery === 'pending' && o.delivery !== 'pending') {
+            if (o.delivery === 'failed') e.delivery = 'failed';
+            else delete e.delivery;
             changed++;
         }
         // a voice message transcribed later (person chats) on another machine of the account

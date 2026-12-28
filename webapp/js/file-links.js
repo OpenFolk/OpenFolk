@@ -3,7 +3,7 @@
    relative ones (webapp/js/chats.js) and absolute ones below the folder (C:/www/app/src/a.ts); a line number after a
    colon (:120) is kept in the link's text and left out of the path. A bare name without a folder (chats.js) is not
    linked, it would rarely sit at the folder's root. */
-import { bot } from './e2e.js';
+import { botAt, chatAt, guestPlaces } from './e2e.js';
 import { node, state } from './core.js';
 import { t } from './i18n.js';
 import { openFileOf } from './files.js';
@@ -40,15 +40,16 @@ export function relativeToFolder(path, folder) {
  */
 export function locateFile(path) {
     let best = null;
-    for (const b of state.bots || []) {
+    for (const place of (state.bots || []).flatMap((b) => [b.id, ...guestPlaces(b)])) {
+        const b = botAt(place);
         if (!b.folder || !/^([A-Za-z]:)?[\\/]/.test(path)) continue;
         const rel = relativeToFolder(path, b.folder);
-        if (rel && (!best || b.folder.length > best.len)) best = { botId: b.id, rel, len: b.folder.length };
+        if (rel && (!best || b.folder.length > best.len)) best = { botId: chatAt(place), rel, len: b.folder.length };
     }
     return best && { botId: best.botId, rel: best.rel };
 }
 
-function link(text, rel, botId) {
+function link(text, rel, chatId) {
     const a = /** @type {HTMLAnchorElement} */ (node('a', 'file-link', text));
     a.href = '#';
     a.title = t('files.openInTree', { path: rel });
@@ -56,14 +57,14 @@ function link(text, rel, botId) {
         ev.preventDefault();
         ev.stopPropagation();
         // an HTML page shows as a page in the view (wish of the user, 2026-12-21)
-        if (isHtml({ name: rel })) showHtmlOf(botId, rel);
-        else openFileOf(botId, rel);
+        if (isHtml({ name: rel })) showHtmlOf(chatId, rel);
+        else openFileOf(chatId, rel);
     });
     return a;
 }
 
 /** Replaces the paths in one text node by links; returns whether it found one. */
-function linkText(textNode, folder, botId) {
+function linkText(textNode, folder, chatId) {
     const text = textNode.data;
     PATH.lastIndex = 0;
     const parts = [];
@@ -71,7 +72,7 @@ function linkText(textNode, folder, botId) {
     for (const m of text.matchAll(PATH)) {
         const rel = relativeToFolder(m[1], folder);
         if (!rel) continue;
-        parts.push(text.slice(last, m.index), link(m[0], rel, botId));
+        parts.push(text.slice(last, m.index), link(m[0], rel, chatId));
         last = m.index + m[0].length;
     }
     if (!parts.length) return false;
@@ -81,18 +82,18 @@ function linkText(textNode, folder, botId) {
 }
 
 /**
- * Links the file paths in a rendered answer of `botId`: in its text and in inline code; code blocks, links and
+ * Links the file paths in a rendered answer of the chat (in a group of the bot) `chatId`: in its text and in inline code; code blocks, links and
  * headings of code stay as they are.
  * @param {HTMLElement} content
- * @param {string | null | undefined} botId
+ * @param {string | null | undefined} chatId
  */
-export function fileLinks(content, botId) {
-    const b = botId ? bot(botId) : null;
+export function fileLinks(content, chatId) {
+    const b = chatId ? botAt(chatId) : null;
     if (!b || !b.folder) return;
     const walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT, {
         acceptNode: (n) => (n.parentElement?.closest('pre, a, button') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
     });
     const nodes = [];
     for (let n = walker.nextNode(); n; n = walker.nextNode()) nodes.push(/** @type {Text} */ (n));
-    for (const n of nodes) linkText(n, b.folder, b.id);
+    for (const n of nodes) linkText(n, b.folder, chatId);
 }

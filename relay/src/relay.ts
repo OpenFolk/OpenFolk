@@ -20,7 +20,9 @@ import { Bridge, type ClientContext } from './bridge.ts';
 import {
     clientAddress, ipAllowed, isBlocked, isGloballyBlocked, originAllowed, pendingDone, pendingLogin, recordFailure, recordSuccess, tokenMatches,
 } from './auth.ts';
+import { DELIVER_MAX, Federation, readRaw } from './federation.ts';
 import { Devices, newTotpSecret, TotpStore, totpUri, totpVerify, totpVerifyOnce } from './devices.ts';
+import { nextBacklog, type Backlog } from './heartbeat.ts';
 import { MachinesSeen } from './machines-seen.ts';
 import { migrateRelayData } from './migrate.ts';
 import { MachineTokens, MIN_TOKEN_LENGTH, Owner, UNCLAIMED_PAGE, type Credentials } from './owner.ts';
@@ -32,6 +34,12 @@ import { RELAY_VERSION } from './version.ts';
 import { DEVICE_WINDOWS, handlePushRequest, handleReportRequest, Limiter, REPORT_WINDOWS, SENDER_WINDOWS } from './push-service.ts';
 
 export interface RelayOptions {
+    /**
+     * Chats across relays (federation.ts). `host`: the public host name (RELAY_PUBLIC_HOST), otherwise learned from a
+     * device that signs in over https; `off`: FEDERATION=off; `insecure` (tests): http, and the relay's own address
+     * on this machine counts as its public name.
+     */
+    federation?: { host?: string; off?: boolean; insecure?: boolean };
     /** 0 picks a free port (tests). */
     port: number;
     /** Address to listen on; default all interfaces. The embedded relay listens on 127.0.0.1 only. */
@@ -138,6 +146,21 @@ function securityHeaders(req: http.IncomingMessage, res: http.ServerResponse): v
 }
 
 /** Readable device name from the user agent, if the browser does not send one. */
+const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/** The page of a contact link, in both languages as the unclaimed page is: who it is and what to do with the address. */
+function contactPage(name: string, address: string): string {
+    const n = escapeHtml(name);
+    return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
+<title>${n} · OpenFolk</title></head><body>
+<h1>${n}</h1>
+<p><strong>${escapeHtml(address)}</strong></p>
+<p>To write to this person, open your OpenFolk, tap "+" → "Person" and paste this page's link or the address above.</p>
+<p lang="de">Um dieser Person zu schreiben: In deinem OpenFolk „+“ → „Person“ wählen und den Link dieser Seite oder die Adresse oben einfügen.</p>
+</body></html>`;
+}
+
 function deviceName(ua: string): string {
     const browser = /Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : 'Browser';
     const system = /iPhone|iPad/.test(ua) ? 'iOS' : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows' : /Mac OS X/.test(ua) ? 'macOS' : /Linux/.test(ua) ? 'Linux' : '';
@@ -180,6 +203,7 @@ export async function startRelay(o: RelayOptions): Promise<RelayHandle> {
     const owner = new Owner(dataDir, o.clientToken, o.agentToken, o.setupCode);
     const devices = new Devices(dataDir);
     const accounts = new Accounts(dataDir);
+    let federation: Federation;
     const demoAccounts = o.demoAccounts ?? [];
     if (demoAccounts.length && (o.demoPassword ?? '').length < MIN_TOKEN_LENGTH) throw new Error(`DEMO_ACCOUNTS needs DEMO_PASSWORD with at least ${MIN_TOKEN_LENGTH} characters.`);
     for (const id of accounts.ensureDemo(demoAccounts, o.demoPassword ?? '')) log(`Demo account ${id} created`);
@@ -395,6 +419,22 @@ export async function startRelay(o: RelayOptions): Promise<RelayHandle> {
             });
             return;
         }
+        // Chats across relays: other relays deliver and ask here (federation.ts); unknown while the bridge is off
+        if (url.pathname.startsWith('/federation/') || url.pathname.startsWith('/.well-known/openfolk/')) {
+            const ip = clientIp(req);
+            void (async () => {
+                const a = await federation.http(req.method ?? 'GET', url.pathname, req.headers, () => readRaw(req, DELIVER_MAX), ip);
+                if (!a) {
+                    res.writeHead(404).end('not found');
+                    return;
+                }
+                res.writeHead(a.status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(a.body));
+            })().catch((e: Error) => {
+                log(`Chats across relays: request failed: ${e.message}`);
+                if (!res.headersSent) res.writeHead(500).end();
+            });
+            return;
+        }
         if (req.method !== 'GET' && req.method !== 'HEAD') {
             res.writeHead(405).end();
             return;
@@ -404,6 +444,21 @@ export async function startRelay(o: RelayOptions): Promise<RelayHandle> {
             res.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*' });
             // Deliberately without machine names: the page is public. `totp`: the login form shows the code field
             res.end(JSON.stringify({ ok: true, ...(creds() ? {} : { unclaimed: true }), ...(totp.secret ? { totp: true } : {}) }));
+            return;
+        }
+        // The page behind a contact link (https://<host>/u/<handle>#k=<fingerprint>): the address to paste into
+        // "+" → "Person" of one's own OpenFolk. The fingerprint stays in the fragment, the relay never sees it.
+        const contact = /^\/u\/([a-z0-9._-]{1,32})\/?$/.exec(url.pathname);
+        if (contact) {
+            const domain = federation.addressDomain;
+            const readable = federation.mayRead(clientIp(req));
+            const user = readable && domain ? accounts.federationUser(contact[1]) : null;
+            if (!user) {
+                res.writeHead(readable ? 404 : 429).end(readable ? 'not found' : 'too many requests');
+                return;
+            }
+            res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+            res.end(req.method === 'HEAD' ? undefined : contactPage(user.name, `${user.handle}@${domain}`));
             return;
         }
         // Unclaimed: the start page explains where the code is instead of offering a login nobody can pass
@@ -498,6 +553,34 @@ export async function startRelay(o: RelayOptions): Promise<RelayHandle> {
             reply({ type: 'machine_own', kind: context.account === MAIN ? 'join' : 'setup', ...invite });
             return;
         }
+        if (request.type === 'federation' || request.type === 'federation_set') {
+            const admin = accounts.isAdmin(context.account);
+            const answer = (error?: 'invalid' | 'domain_unverified') => {
+                const s = federation.status();
+                reply({ type: 'federation', enabled: s.enabled, host: s.host, domain: s.domain, ...(admin ? { blocked: s.blocked } : {}), ...(error ? { error } : {}) });
+            };
+            if (request.type === 'federation') {
+                answer();
+                return;
+            }
+            if (!admin) {
+                reply({ type: 'error', code: 'not_allowed', request: request.type, message: 'This account may not do that.' });
+                return;
+            }
+            const blocked = request.blocked;
+            if ((request.enabled !== undefined && typeof request.enabled !== 'boolean') || (request.domain !== undefined && request.domain !== null && typeof request.domain !== 'string')
+                || (blocked !== undefined && (!Array.isArray(blocked) || !blocked.every((b) => typeof b === 'string' && b.length <= 260)))) {
+                answer('invalid');
+                return;
+            }
+            void federation.set({ enabled: request.enabled, domain: request.domain, blocked }).then((r) => {
+                log(`Chats across relays: settings changed (by account ${context.account})${r === 'ok' ? '' : `, refused: ${r}`}`);
+                federation.forget();
+                bridge.toFederated({ type: 'federation', domain: federation.addressDomain });
+                answer(r === 'ok' ? undefined : r);
+            });
+            return;
+        }
         // The status list and waking: an account sees and wakes only the machines that serve it, not the owner's others
         const visible = (host: string) => bridge.machineVisible(host, context.account);
         if (request.type === 'wake' && !visible(String(request.host ?? ''))) {
@@ -513,6 +596,26 @@ export async function startRelay(o: RelayOptions): Promise<RelayHandle> {
     bridge.runsOn = (id, machine) => accounts.runsOn(id, machine);
     bridge.mayRoute = (from, to) => accounts.mayRoute(from, to);
     bridge.boundMachines = () => machineTokens.bound();
+    const fedOptions = o.federation ?? {};
+    const newFederation = (host?: string) => new Federation({
+        dataDir, host, off: fedOptions.off, insecure: fedOptions.insecure, log,
+        user: (handle) => accounts.federationUser(handle),
+        toAccount: (account, from, id, envelope) => bridge.remoteInbound(account, from, id, envelope),
+        awake: (relay, ids) => bridge.toFederated({ type: 'remote_awake', host: relay }, ids),
+    });
+    federation = newFederation(fedOptions.host);
+    bridge.identityChanged = (account, identity) => {
+        if (accounts.setIdentity(account, identity)) log(`Account ${account}: keys for chats across relays received`);
+    };
+    bridge.remoteDeliver = (account, to, id, envelope) => {
+        const handle = accounts.handleOf(account);
+        return handle && accounts.federationUser(handle)?.account === account ? federation.deliver(handle, to, id, envelope) : Promise.resolve('refused');
+    };
+    bridge.remoteLookup = (address) => federation.lookup(address);
+    bridge.addressDomain = () => federation.addressDomain;
+    bridge.agentReady = (machine) => {
+        for (const id of accounts.ids()) if (bridge.servedBy(id).has(machine)) void federation.accountAwake(id);
+    };
 
     const isReach = (x: unknown): x is Reach => (REACHES as readonly unknown[]).includes(x);
 
@@ -537,7 +640,7 @@ export async function startRelay(o: RelayOptions): Promise<RelayHandle> {
             : { type: 'accounts', list: accounts.all().filter((a) => a.id === own), current: own });
         const refuse = (code: MessageCode = 'not_allowed') => reply({
             type: 'error', code, request: request.type,
-            message: code === 'account_name_taken' ? 'An account with this name exists already.' : 'This account may not do that.',
+            message: code === 'account_name_taken' ? 'An account with this name exists already.' : code === 'account_handle_taken' ? 'This user name is taken on this relay.' : 'This account may not do that.',
         });
         switch (request.type) {
             case 'accounts':
@@ -564,7 +667,10 @@ export async function startRelay(o: RelayOptions): Promise<RelayHandle> {
                 if (request.password !== undefined && (!self || typeof request.password !== 'string')) return refuse();
                 if (request.admin !== undefined && (self || typeof request.admin !== 'boolean')) return refuse();
                 if (request.reach !== undefined && (self || !isReach(request.reach))) return refuse();
+                if (request.manageBots !== undefined && (self || typeof request.manageBots !== 'boolean')) return refuse();
                 if (request.name !== undefined && typeof request.name !== 'string') return refuse();
+                // The user name like the name: one's own, or another account's for an admin
+                if (request.handle !== undefined && typeof request.handle !== 'string') return refuse();
                 const contacts = request.contacts;
                 if (contacts !== undefined && (self || !Array.isArray(contacts) || contacts.length > 100 || !contacts.every((c) => typeof c === 'string'))) return refuse();
                 if (request.machines !== undefined && (self || id === MAIN || !isMachineList(request.machines))) return refuse();
@@ -573,11 +679,11 @@ export async function startRelay(o: RelayOptions): Promise<RelayHandle> {
                 // An account set up runs on someone else's machine: it is no admin
                 if (request.admin === true && accounts.setupBy(id)) return refuse();
                 const before = bridge.servedBy(id);
-                const r = accounts.update(id, { name: request.name, password: request.password, admin: request.admin, reach: request.reach, contacts, machines: request.machines, avatar: request.avatar });
-                if (r !== 'ok') return refuse(r === 'name_taken' ? 'account_name_taken' : 'not_allowed');
+                const r = accounts.update(id, { name: request.name, handle: request.handle, password: request.password, admin: request.admin, reach: request.reach, contacts, machines: request.machines, avatar: request.avatar, manageBots: request.manageBots });
+                if (r !== 'ok') return refuse(r === 'name_taken' ? 'account_name_taken' : r === 'handle_taken' ? 'account_handle_taken' : 'not_allowed');
                 log(`Account ${id} changed (by account ${own})${request.machines === undefined ? '' : `, runs on ${request.machines ? request.machines.join(', ') || 'no machine of the relay' : 'every machine'}`}`);
                 if (request.machines !== undefined) bridge.accountMachinesChanged(id, before);
-                if (request.name !== undefined || request.admin !== undefined || request.reach !== undefined || contacts !== undefined || request.avatar !== undefined) bridge.peopleChanged(accounts.people());
+                if (request.name !== undefined || request.handle !== undefined || request.admin !== undefined || request.reach !== undefined || contacts !== undefined || request.avatar !== undefined || request.manageBots !== undefined) bridge.peopleChanged(accounts.people());
                 list();
                 return;
             }
@@ -855,9 +961,12 @@ export async function startRelay(o: RelayOptions): Promise<RelayHandle> {
             };
             socket.once('close', signedIn);
             const ua = String(req.headers['user-agent'] ?? '');
+            // some proxies (Traefik) name the scheme of a WebSocket here: wss instead of https
+            const overTls = ['https', 'wss'].includes(String(req.headers['x-forwarded-proto'] ?? '').split(',')[0].trim().toLowerCase());
+            const reached = { host: String(req.headers.host ?? ''), https: overTls || (req.socket as { encrypted?: boolean }).encrypted === true };
             wss.handleUpgrade(req, socket, head, (ws) => {
                 wss.emit('connection', ws, req);
-                clientLogin(ws, ip, ua, signedIn);
+                clientLogin(ws, ip, ua, signedIn, reached);
             });
             return;
         }
@@ -873,7 +982,7 @@ export async function startRelay(o: RelayOptions): Promise<RelayHandle> {
      * the password of an account ('main' without `account`). After a pairing or password login the relay issues a
      * device key; the browser stores only that. TOTP_SECRET is the owner's second factor and guards 'main' only.
      */
-    function clientLogin(ws: WebSocket, ip: string, ua: string, signedIn: () => void): void {
+    function clientLogin(ws: WebSocket, ip: string, ua: string, signedIn: () => void, reached: { host: string; https: boolean }): void {
         const timer = setTimeout(() => ws.close(4001, 'Login timed out'), 10_000);
         // The password sign-in counts its failures on the account it names (auth.ts, isGloballyBlocked)
         let failureKey = '';
@@ -887,12 +996,17 @@ export async function startRelay(o: RelayOptions): Promise<RelayHandle> {
             const a = accounts.get(id);
             return a ? { id: a.id, name: a.name, admin: a.admin } : { id, name: id, admin: false };
         };
+        /** The relay's public name for chats across relays: the one an admin's device signed in under. */
+        const learnHost = (account: string) => {
+            if (accounts.isAdmin(account) && federation.seenHost(reached.host, reached.https)) bridge.toFederated({ type: 'federation', domain: federation.addressDomain });
+        };
         const welcome = (created: ReturnType<typeof devices.create>, name: string, how: string) => {
             recordSuccess(ip);
             ws.send(JSON.stringify({ type: 'auth', ok: true, device: { id: created.device.id, token: created.token, name }, account: accountOf(created.account) } satisfies RelayFrame));
             log(`New device ${created.device.id} "${name}" from ${ip} (${how}${created.account === MAIN ? '' : `, account ${created.account}`})`);
             bridge.warn('new_device', { name, ip }, undefined, undefined, created.account);
             signedIn();
+            learnHost(created.account);
             bridge.connectClient(ws, ip, created.device.id, created.account);
         };
         ws.once('message', (raw) => {
@@ -915,6 +1029,7 @@ export async function startRelay(o: RelayOptions): Promise<RelayHandle> {
                 recordSuccess(ip);
                 ws.send(JSON.stringify({ type: 'auth', ok: true, account: accountOf(d.account) } satisfies RelayFrame));
                 signedIn();
+                learnHost(d.account);
                 bridge.connectClient(ws, ip, d.id, d.account);
                 return;
             }
@@ -994,13 +1109,17 @@ export async function startRelay(o: RelayOptions): Promise<RelayHandle> {
     // With noServer, `ws` does not emit 'connection'; the handleUpgrade callbacks above do that, otherwise the pong
     // handler would be missing and every connection would drop after two intervals at the latest.
     const alive = new WeakMap<WebSocket, boolean>();
+    const backlogs = new WeakMap<WebSocket, Backlog>();
     wss.on('connection', (ws) => {
         alive.set(ws, true);
         ws.on('pong', () => alive.set(ws, true));
     });
     timers.push(setInterval(() => {
         for (const ws of wss.clients) {
-            if (alive.get(ws) === false) {
+            const backlog = nextBacklog(backlogs.get(ws), ws.bufferedAmount);
+            backlogs.set(ws, backlog);
+            if (alive.get(ws) === false && !backlog.reading) {
+                bridge.noPong(ws);
                 ws.terminate();
                 continue;
             }
@@ -1019,6 +1138,7 @@ export async function startRelay(o: RelayOptions): Promise<RelayHandle> {
         });
     });
     const port = (server.address() as { port: number }).port;
+    if (fedOptions.insecure && !fedOptions.host) federation = newFederation(`127.0.0.1:${port}`);
     log(`Relay listening on ${o.host ?? 'port'}${o.host ? `:${port}` : ` ${port}`}, web app from ${webappDir}`
         + (agentAllowedFrom.length ? `, agents only from ${agentAllowedFrom.join(', ')}` : '')
         + `, ${wakeSummary()}` + (totp.secret ? ', TOTP active' : '') + `, data in ${dataDir}`);

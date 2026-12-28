@@ -148,6 +148,25 @@ check('policy: old list still asks (git push)', needsApproval('risky', 'Bash', {
 check('policy: never never asks', !needsApproval('never', 'Bash', { command: 'cat .env' }, folder).ask);
 check('policy: write asks for everything', needsApproval('write', 'Bash', { command: 'git status' }, folder).ask);
 check('policy: PowerShell tool too', needsApproval('risky', 'PowerShell', { command: `Remove-Item ${process.platform === 'win32' ? 'C:\\elsewhere\\x' : '/elsewhere/x'}` }, folder).ask);
+// A command that only looks passes the word list, whatever words its paths and patterns hold; doubt still asks
+const asks = (command: string, tool = 'Bash') => needsApproval('risky', tool, { command }, folder).ask;
+for (const c of ['git log --format=%H -3', 'git diff -- deploy/', 'ls deploy', 'git show HEAD:docs/deploy.md', 'cat docs/format.md', 'grep -rn "delete from" src', 'rg ssh src',
+    'git show HEAD@{1}:deploy.md', 'git log --format=%s | head -5', 'cd deploy && git status']) check(`policy: only looks, free: ${c}`, !asks(c));
+for (const c of ['git push', 'ls deploy && git push', 'ls deploy; ssh host x', 'ssh host cat a', './deploy.sh', 'git -c core.pager="ssh h" log', 'git "-c" diff.external=deploy diff', 'cat a > deploy && git push',
+    'grep a\\" ; ssh host ; echo \\"', 'cat <<A\n\'\nA\nssh host\ncat <<B\n\'\nB', 'ls # it\'s\nssh host\n# \'', 'rg --pre deploy x', 'sort -o deploy a', 'git grep -O./deploy x', 'find deploy "-delete"',
+    'ls $(ssh host)', 'git log\ngit push']) check(`policy: still asks: ${JSON.stringify(c)}`, asks(c));
+for (const c of ['Get-ChildItem | Where-Object { ssh host }', 'Get-Content (ssh host)', 'ls | ?{ssh host}']) check(`policy: PowerShell still asks: ${c}`, asks(c, 'PowerShell'));
+// /tmp in Git Bash is the user's temp folder, on Windows too; PowerShell there takes it for C:\tmp
+for (const c of ["cat > /tmp/ed.py <<'E'\nimport sys\np='tools/a.py'; s=open(p,encoding='utf-8').read()\nE\npython /tmp/ed.py", 'echo x >> "/tmp/a b.txt"', 'cp build/app.js /tmp/', 'cd /tmp && echo x > a.txt', 'rm -f /tmp/ed.py', 'rm -rf /tmp/run1/*']) check(`policy: Bash, temp folder free: ${JSON.stringify(c)}`, !asks(c));
+for (const c of ['echo x > /tmpfoo/a', 'echo x > /tmp/../a', 'rm -rf /tmp/../a', 'rm -rf /tmp', 'rm -rf /tmp/', 'rm -rf /tmp/*', 'cd /tmp && rm -rf *', 'find /tmp -delete']) check(`policy: Bash still asks: ${c}`, asks(c));
+if (process.platform === 'win32') for (const c of ['"x" > /tmp/a.txt', 'Remove-Item /tmp/a.txt']) check(`policy: PowerShell still asks: ${c}`, asks(c, 'PowerShell'));
+// Format-Table and its like only lay out what is shown; formatting a drive asks and warns
+const { approvalRisk } = await import('./policy.ts');
+const warns = (command: string) => approvalRisk('PowerShell', { command }, folder);
+for (const c of ["git status --short; Get-ChildItem config,docs | Where-Object { $_.Name -match 'invest|^7' } | Select-Object FullName,Length | Format-Table -AutoSize -Wrap",
+    'Get-Process | Where-Object { $_.CPU -gt 5 } | format-list', 'gci | % { $_ } | Format-Wide', 'gci | % { $_ } | Format-Custom', 'gci | % { $_ } | Format-Hex']) check(`policy: layout only, free: ${c}`, !asks(c, 'PowerShell') && !warns(c), warns(c));
+for (const c of ['format C:', 'format.com D: /q', 'Format-Volume -DriveLetter D', 'gci | Format-Table; format D:']) check(`policy: formats a drive: ${c}`, asks(c, 'PowerShell') && warns(c) === 'irreversible', warns(c));
+check('policy: a risky command beside Format-Table still asks', asks('gci | Format-Table; git push', 'PowerShell'));
 // printing a secret is refused, not asked (policy.test.ts)
 check('policy: Get-Content .env refused', needsApproval('risky', 'PowerShell', { command: 'Get-Content .env' }, folder).deny === true);
 

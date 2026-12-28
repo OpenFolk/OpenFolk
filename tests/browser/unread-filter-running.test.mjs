@@ -42,6 +42,21 @@ export default async function ({ start, check }) {
     await h.push({ type: 'approval_done', id: 'q1', chatId: 'anna', result: 'approved' });
     await h.wait(200);
     check('… answered, the chat at work leaves the filter again', (await rows()) === 'bert', await rows());
+    // a job given to another bot: what the chat said so far is no result yet (wish of the user, 2026-12-27)
+    await h.push({ type: 'state', machine: 'desk', botId: 'anna', state: 'idle', chatId: 'anna' });
+    await h.push({ type: 'jobs', machine: 'desk', jobs: [{ id: 'j1', from: { botId: 'bert', chatId: 'bert' }, to: { machine: 'desk', botId: 'anna', chatId: 'anna' }, text: 'Check the build', ts: new Date().toISOString(), state: 'running' }] });
+    await h.waitList();
+    check('an unread chat waiting for another bot stays out', (await rows()) === '', await rows());
+    await h.push({ type: 'approval', machine: 'desk', approval: {
+        id: 'q2', chatId: 'bert', botId: 'bert', kind: 'question', tool: 'AskUserQuestion', summary: '', detail: '', ts: new Date().toISOString(),
+        questions: [{ question: 'Which size?', header: 'Size', multiSelect: false, options: [{ label: 'Small', description: '' }, { label: 'Large', description: '' }] }],
+    } });
+    await h.wait(200);
+    check('… with an open question it is in', (await rows()) === 'bert', await rows());
+    await h.push({ type: 'approval_done', id: 'q2', chatId: 'bert', result: 'approved' });
+    await h.push({ type: 'jobs', machine: 'desk', jobs: [] });
+    await h.waitList();
+    check('… and once the job is done', (await rows()) === 'bert', await rows());
     check('no errors', h.errors.length === 0, h.errors);
     await h.close();
 }

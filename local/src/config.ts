@@ -23,6 +23,8 @@ export const BACKEND_VERSION: string = (() => {
 
 // OPENFOLK_ENV_FILE: the desktop app keeps the settings of its backend in its profile, not in a checkout's .env
 const envFile = process.env.OPENFOLK_ENV_FILE || path.join(projectRoot, '.env');
+/** ALLOWED_ROOTS set outside the .env (a container's compose file, the system): it wins over the file at every start. */
+const rootsFromOutside = process.env.ALLOWED_ROOTS !== undefined;
 dotenv.config({ path: envFile, quiet: true });
 
 /** Whether `file` is the backend's own .env (a bot whose folder is the OpenFolk checkout has it as its folder's). */
@@ -53,8 +55,19 @@ export function setEnvValue(key: string, value: string, file = envFile, remove =
     }
     const line = new RegExp(`^${key}=.*$`, 'm');
     if (remove) content = content.replace(new RegExp(`^${key}=.*(\\r?\\n|$)`, 'm'), '');
-    else content = line.test(content) ? content.replace(line, `${key}=${value}`) : `${content}${content && !content.endsWith('\n') ? '\n' : ''}${key}=${value}\n`;
+    else content = line.test(content) ? content.replace(line, () => `${key}=${value}`) : `${content}${content && !content.endsWith('\n') ? '\n' : ''}${key}=${value}\n`;
     fs.writeFileSync(file, content);
+}
+
+/** Whether the allowed folders can be changed in the .env: not where the variable comes from outside of it. */
+export const rootsChangeable = (): boolean => !rootsFromOutside;
+
+/** Sets the folders bots may work in: into the .env for the next start and into this process, so no restart is needed. */
+export function saveAllowedRoots(roots: string[]): void {
+    const value = roots.map((r) => r.replace(/\\/g, '/')).join(';');
+    setEnvValue('ALLOWED_ROOTS', value);
+    process.env.ALLOWED_ROOTS = value;
+    config.allowedRoots = roots.map((r) => path.resolve(r));
 }
 
 /** Variables that became settings in the app; a value in the .env is ignored. */

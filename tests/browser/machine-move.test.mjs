@@ -44,7 +44,7 @@ export default async function ({ start, check }) {
     await chip('WORKSTATION');
     await h.wait(200);
     const done = moves();
-    check('one move to the new machine, no dry run', done.length === 1 && done[0].machine === 'workstation' && done[0].botId === 'skool' && !('dryRun' in done[0]), done);
+    check('one move to the new machine, no dry run', done.length === 1 && done[0].machine === 'workstation' && done[0].botId === 'skool' && done[0].chatId === 'skool' && !('dryRun' in done[0]), done);
     check('no question, no fields, no bot_save, no work asked for', dialogs.length === 0 && !(await editorOpen()) && !h.sent.some((f) => f.type === 'bot_save' || f.type === 'work_take'));
     check('it says where the bot went', (await p.textContent('#toast')).includes('Skool Sven moved to WORKSTATION (D:/OpenFolk/apps/skool)'), await p.textContent('#toast'));
 

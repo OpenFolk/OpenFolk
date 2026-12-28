@@ -3,7 +3,7 @@
 import path from 'node:path';
 import { isUnder } from './bots.ts';
 import { hardRuleCheck } from './rules-hard.ts';
-import { printsVaultValue, readOnlyShell, readsSecret, shellRisk } from './shell-policy.ts';
+import { printsVaultValue, plainLook, readOnlyShell, readsSecret, shellRisk } from './shell-policy.ts';
 import { t } from './i18n.ts';
 import type { ApprovalPolicy, ApprovalRisk } from '../../shared/protocol.ts';
 
@@ -110,11 +110,15 @@ function tmpWrite(tool: string, input: Record<string, unknown>, folder: string):
 /** Tools that write or execute. */
 const WRITING = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Bash', 'PowerShell', 'KillShell', 'TaskStop']);
 
+/** Formatting a drive (`format C:`, Format-Volume); PowerShell's Format-Table and its like only lay out what is shown. */
+const FORMATS = /\bformat\b(?!-(table|list|wide|custom|hex)\b)/i;
+
 /** Commands that ask even in "risky" mode. */
 const RISKY = [
+    FORMATS,
     /\bgit\s+(push|reset\s+--hard|clean|checkout\s+--|rebase|branch\s+-D|stash\s+drop|filter-branch)/i,
     /\b(drop|truncate)\s+(table|database|schema)\b/i, /\bdelete\s+from\b/i,
-    /\b(shutdown|Restart-Computer|Stop-Computer|format)\b/i,
+    /\b(shutdown|Restart-Computer|Stop-Computer)\b/i,
     /\b(Stop-Service|Restart-Service|sc(\.exe)?\s+(stop|delete|config))\b/i,
     /\b(npm|pnpm|yarn)\s+publish\b/i, /\bdocker\s+(rm|rmi|system\s+prune|volume\s+rm)\b/i,
     /\bcurl\b.*\s-X\s*(POST|PUT|PATCH|DELETE)\b/i, /\bInvoke-(RestMethod|WebRequest)\b.*-Method\s+(Post|Put|Patch|Delete)/i,
@@ -283,9 +287,10 @@ export function needsApproval(policy: ApprovalPolicy, tool: string, input: Recor
     }
     if (tool === 'Bash' || tool === 'PowerShell') {
         const command = String(input.command ?? '');
-        if (RISKY.some((r) => r.test(command))) return { ask: true, reason: t('policy.riskyCommand') };
+        // a word of the list in a command that only looks (`git log --format`, `ls deploy`) is a name, not an act
+        if (RISKY.some((r) => r.test(command)) && !plainLook(command)) return { ask: true, reason: t('policy.riskyCommand') };
         // Each command of the line by its effect: writing outside the folder, secrets, code from the internet, installs
-        const risk = shellRisk(command, folder);
+        const risk = shellRisk(command, folder, tool === 'Bash');
         return risk ? { ask: true, reason: t(`policy.${risk}`) } : { ask: false };
     }
     // A name like get_ or search_ says nothing about what comes back: mail, documents, the variables of a server.
@@ -298,7 +303,7 @@ export function needsApproval(policy: ApprovalPolicy, tool: string, input: Recor
 const IRREVERSIBLE = [
     /\bgit\s+(reset\s+--hard|clean|checkout\s+--|branch\s+-D|stash\s+(drop|clear)|filter-branch|push\s+.*(--force|-f)\b)/i,
     /\b(drop|truncate)\s+(table|database|schema)\b/i, /\bdelete\s+from\b/i,
-    /\bdocker\s+(rm|rmi|system\s+prune|volume\s+rm)\b/i, /\bformat\b/i,
+    /\bdocker\s+(rm|rmi|system\s+prune|volume\s+rm)\b/i, FORMATS,
     /(^|[\s;|&(])(rm|rmdir|del|erase|rd|Remove-Item)\b/i,
 ];
 /** Commands that reach beyond this machine: pushing, publishing, deploying, sending, remote shells. */
@@ -326,7 +331,7 @@ export function approvalRisk(tool: string, input: Record<string, unknown>, folde
     }
     if (tool !== 'Bash' && tool !== 'PowerShell') return undefined;
     const command = String(input.command ?? '');
-    const shell = shellRisk(command, folder);
+    const shell = shellRisk(command, folder, tool === 'Bash');
     if (shell === 'sensitiveFile' || shell === 'elevation' || shell === 'envDump' || SECURITY.some((r) => r.test(command))) return 'security';
     if (shell === 'deleteOutside' || IRREVERSIBLE.some((r) => r.test(command))) return 'irreversible';
     if (shell === 'remoteCode' || LEAVES.some((r) => r.test(command))) return 'leaves';

@@ -342,7 +342,7 @@ const TEXTS = {
         go: 'Go',
         palette: 'Command palette …',
         newBot: 'New bot',
-        newGroup: 'New group',
+        newGroup: 'New group chat',
         searchChat: 'Search in the chat',
         previousChat: 'Previous chat',
         nextChat: 'Next chat',
@@ -572,7 +572,7 @@ const TEXTS = {
         go: 'Gehe zu',
         palette: 'Befehlspalette …',
         newBot: 'Neuer Bot',
-        newGroup: 'Neue Gruppe',
+        newGroup: 'Neuer Gruppenchat',
         searchChat: 'Im Chat suchen',
         previousChat: 'Voriger Chat',
         nextChat: 'Nächster Chat',
@@ -615,6 +615,7 @@ const TEXTS = {
 };
 
 /** German for a German operating system, English otherwise (available after app ready). */
+// Also the backend's on its first start (backend.js, OPENFOLK_LANGUAGE)
 const language = () => (app.getLocale().toLowerCase().startsWith('de') ? 'de' : 'en');
 const t = (key) => TEXTS[language()][key] ?? TEXTS.en[key];
 

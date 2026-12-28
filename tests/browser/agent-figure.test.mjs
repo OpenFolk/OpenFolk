@@ -1,5 +1,5 @@
-// A bot without a picture shows a person instead of initials (wish of the user, 2026-12-14): skin and hair of its own,
-// hat and clothes in the bot's color, dressed for its role, always with the glasses, no tile behind. A picture still
+// A bot without a picture shows a person instead of initials (wish of the user, 2026-12-14): since 2026-12-28 the
+// plain person of the logo in the bot's color, dressed for its role, on a pale circle. A picture still
 // wins, and people keep their initials.
 import { bot } from './harness.mjs';
 
@@ -23,20 +23,18 @@ export default async function ({ start, check }) {
             bg: getComputedStyle(a).backgroundColor, round: getComputedStyle(a).borderRadius === '50%', markup: svg ? svg.innerHTML : '',
         };
     }, id);
-    const HEADSET = 'M26 73A38 38', HARDHAT = 'M33 54A31 32', FEDORA = 'x="12" y="54" width="104"', GLASSES = 'x="42" y="73"';
+    const HEADSET = 'M-18 -16A18 18', HARDHAT = 'M-15 -20A15 15.5', FEDORA = 'x="-21" y="-23.5" width="42"';
     const anna = await avatar('anna'), bert = await avatar('bert'), cleo = await avatar('cleo'), dora = await avatar('dora');
     check('a bot without a picture: the figure fills the circle, no initials', Boolean(anna) && anna.figure && anna.text === '' && anna.width === anna.box && anna.box > 0, anna && { ...anna, markup: '' });
     check('support wears the headset', anna.markup.includes(HEADSET) && !anna.markup.includes(FEDORA));
-    check('no telling role: the hat of the logo', bert.markup.includes(FEDORA));
+    check('no telling role: the plain hat', bert.markup.includes(FEDORA));
     check('cloud wears the hard hat', cleo.markup.includes(HARDHAT));
-    check('every role keeps the glasses', [anna, bert, cleo].every((a) => a.markup.includes(GLASSES)));
-    const color = (a) => (/offset="\.55" stop-color="([^"]+)"/.exec(a.markup) || [])[1];
+    check('flat like the logo: no gradients, no shadows', [anna, bert, cleo].every((a) => !/Gradient|filter/.test(a.markup)));
+    const color = (a) => (/<g fill="([^"]+)"><path d="M-24 30/.exec(a.markup) || [])[1];
     check('each bot in its own color, in its clothes', new Set([anna, bert, cleo].map(color)).size > 1 && Boolean(color(anna)), [anna, bert, cleo].map(color));
     check('round, a pale tone of the color behind, no tile drawn', [anna, bert, cleo].every((a) => a.round && /^(rgba|color)\(/.test(a.bg) && a.bg !== 'rgba(0, 0, 0, 0)' && !a.markup.includes('width="128" height="128"')), [anna.bg, anna.round]);
-    const SKINS = ['#f5d2b3', '#efc39d', '#d9a172', '#b97d52', '#8a5a3a'];
-    check('a face in a skin tone', [anna, bert, cleo].every((a) => SKINS.some((c) => a.markup.includes(`stop-color="${c}"`))));
-    const LONG = 'M29 66Q29 41 64 41';
+    const LONG = 'M0 -32.4C-12';
     check('woman or man from the name: Anna and Cleo with long hair, Bert without', anna.markup.includes(LONG) && cleo.markup.includes(LONG) && !bert.markup.includes(LONG));
-    check('hair on a head without a brim', /fill="url\(#af\d+-y\)"/.test(anna.markup));
+    check('hair on a head without a brim', anna.markup.includes('M-13.6 -14A13.6') && !bert.markup.includes('M-13.6 -15A13.6'));
     check('a picture wins over the figure', dora.img && !dora.figure, dora && { ...dora, markup: '' });
 }

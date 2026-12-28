@@ -89,13 +89,13 @@ export default async function ({ start, check }) {
     await h.push({ type: 'settings', machine: 'desk', settings: { language: 'en', avatarModel: 'gpt-image-1', gitAutoPull: false, apiKeys: { gemini: true, openai: false }, updatedAt: '2026-10-18T10:00:00Z' } });
     await h.wait(100);
     const shared = await p.evaluate(() => ({
-        model: document.querySelector('#settings-avatar-model').value, pull: document.querySelector('#settings-git-pull').checked,
+        pull: document.querySelector('#settings-git-pull').checked,
         services: [...document.querySelectorAll('#settings-tools-list li[data-provider]')].map((li) => li.dataset.provider + ': ' + li.querySelector('span').textContent),
         addable: !document.getElementById('settings-ai-add-row').hidden,
     }));
-    check('shared settings shown as reported', shared.model === 'gpt-image-1' && !shared.pull, shared);
-    // image model from OpenAI without its key; with Gemini's key alone the automatic voice is Gemini
-    check('AI services: the stored key listed with its use, the other one to add', shared.services.join() === 'gemini: Key stored · reading aloud' && shared.addable, shared);
+    check('shared settings shown as reported', !shared.pull, shared);
+    // OpenAI chosen for pictures (an earlier choice) without its key: with Gemini's key alone both come from Gemini
+    check('AI services: the stored key listed with its use, the other one to add', shared.services.join() === 'gemini: Key stored · profile pictures, reading aloud' && shared.addable, shared);
     await p.selectOption('#settings-voice-language', 'de');
     await h.wait(100);
     const saves = h.sent.filter((f) => f.type === 'settings_save' && f.settings.voiceLanguage === 'de').map((f) => f.machine).sort();
@@ -120,6 +120,8 @@ export default async function ({ start, check }) {
     // OpenFolk's recommended rules: a switch each, all on; switching one off sends the list of those off
     const rules = () => p.evaluate(() => [...document.querySelectorAll('#settings-openfolk-rules-list input[data-rule]')].map((x) => `${x.dataset.rule}:${x.checked}`).join());
     check('recommended rules: four switches, all on', (await rules()) === 'tasksCrossTick:true,checkFirst:true,parallelWork:true,aiEffort:true', await rules());
+    check('… folded under "More"', await p.isHidden('#settings-openfolk-rules-list') && await p.isHidden('#settings-tasks-auto-tick'));
+    await p.click('#settings-bots details.settings-more > summary');
     await p.click('#settings-openfolk-rules-list input[data-rule="aiEffort"]');
     await h.wait(100);
     check('one switched off: the list of those off goes to every machine', h.sent.filter((f) => f.type === 'settings_save' && f.settings.rulesOff?.join() === 'aiEffort').map((f) => f.machine).sort().join() === 'desk,workstation');
@@ -148,7 +150,7 @@ export default async function ({ start, check }) {
     const keysLeft = await p.evaluate(() => [...document.querySelectorAll('#settings-ai-provider option')].filter((o) => !o.hidden && !o.value.startsWith('pm:')).length);
     await p.keyboard.press('Escape');
     await h.wait(100);
-    check('all stored: listed with their uses, no key left to add', both.services.join('|') === 'openai: Key stored · profile pictures, reading aloud|gemini: Key stored · not used right now'
+    check('all stored: listed with their uses, no key left to add', both.services.join('|') === 'openai: Key stored · profile pictures|gemini: Key stored · reading aloud'
         + '|elevenlabs: Key stored · not used right now|inworld: Key stored · not used right now' && both.addable && keysLeft === 0, { both, keysLeft });
 
     // the webhook for pushes (wish of the user, 2026-12-07): only while the repos are kept up to date, made by one machine
@@ -215,7 +217,7 @@ export default async function ({ start, check }) {
 
     // the IDE "Open in the IDE" opens: a choice from a backend that knows it, locked when the .env sets its own command
     const ideSelect = () => p.evaluate(() => {
-        const label = [...document.querySelectorAll('#settings-machine-form label')].find((l) => l.querySelector('select') && l.firstChild.textContent === 'IDE');
+        const label = [...document.querySelectorAll('#settings-machine-form label')].find((l) => l.querySelector('select') && l.firstChild.firstChild?.textContent === 'IDE');
         const s = label && label.querySelector('select');
         return s ? { value: s.value, options: [...s.options].map((o) => o.textContent), disabled: s.disabled, hint: label.nextElementSibling?.classList.contains('hint') ? label.nextElementSibling.textContent : '' } : null;
     });
@@ -227,7 +229,7 @@ export default async function ({ start, check }) {
     let ide = await ideSelect();
     check('the IDE choice: VS Code and the forks, VS Code chosen', ide && ide.value === 'vscode' && !ide.disabled && ide.options.join('|') === 'VS Code|Cursor|Windsurf|VS Code Insiders|VSCodium' && !ide.hint, ide);
     await p.evaluate(() => {
-        const s = [...document.querySelectorAll('#settings-machine-form label')].find((l) => l.querySelector('select') && l.firstChild.textContent === 'IDE').querySelector('select');
+        const s = [...document.querySelectorAll('#settings-machine-form label')].find((l) => l.querySelector('select') && l.firstChild.firstChild?.textContent === 'IDE').querySelector('select');
         s.value = 'cursor';
         s.dispatchEvent(new Event('change'));
     });

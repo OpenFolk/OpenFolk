@@ -117,6 +117,34 @@ export default async function ({ start, check }) {
     await h.wait(100);
     check('result with errors at the top', await p.$eval('#git-page .git-message', (n) => n.classList.contains('error') && n.textContent === '1 of 2 repos pushed. mail: push failed: rejected'));
     check('free again afterwards', !(await allButton.isDisabled()));
+
+    // the backend restarts in the middle: the repo whose answer is lost goes again, the rest waits for the machine
+    const sentAll = () => h.sent.filter((f) => f.type === 'git_commit').slice(before + 2).map((f) => f.botId);
+    const status = (since) => h.push({ type: 'backend_status', machine: 'desk', since, changed: [] });
+    await status('2026-01-01T10:00:00.000Z');
+    await allButton.click();
+    await h.wait(100);
+    await status('2026-01-01T10:00:00.000Z');
+    await h.wait(100);
+    check('restart: a status of the same backend sends nothing again', sentAll().join() === 'skool', sentAll());
+    await h.push({ type: 'agents', online: [] });
+    await h.push({ type: 'agents', online: ['desk'] });
+    await status('2026-01-01T10:05:00.000Z');
+    await h.wait(100);
+    check('restart: the lost repo goes again', sentAll().join() === 'skool,skool', sentAll());
+    await h.push({ type: 'agents', online: [] });
+    await h.push({ type: 'git_commit', machine: 'desk', botId: 'skool', path: '', ok: true, message: 'skool: pushed' });
+    await h.wait(100);
+    check('restart: the next repo waits for the machine', sentAll().length === 2 && (await allButton.textContent()) === 'running … 2/2', sentAll());
+    await h.push({ type: 'agents', online: ['desk'] });
+    await status('2026-01-01T10:10:00.000Z');
+    await h.push({ type: 'git_commit', machine: 'desk', botId: 'skool', path: '', ok: true, message: 'skool: pushed' });
+    await h.wait(100);
+    check('restart: … and goes once it is back, a second answer moves nothing on', sentAll().join() === 'skool,skool,mail' && (await allButton.textContent()) === 'running … 2/2', sentAll());
+    await h.push({ type: 'git_commit', machine: 'desk', botId: 'mail', path: '', ok: true, message: 'mail: pushed' });
+    await h.push({ type: 'git_status', machine: 'desk', status: { skool: [SKOOL], mail: [MAIL, BROKEN] } });
+    await h.wait(500);
+    check('restart: all through', await p.$eval('#git-page .git-message', (n) => n.classList.contains('ok')));
     await back();
     await h.wait(100);
 

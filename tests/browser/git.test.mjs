@@ -10,7 +10,7 @@ const REPOS = [
 export default async function ({ start, check }) {
     let answer = (f) => ({ type: 'git_changes', machine: 'desk', botId: f.botId, repos: REPOS });
     const h = await start({
-        bots: [bot('skool', 'Skool Sven')],
+        bots: [bot('skool', 'Skool Sven'), bot('mia', 'Mia')],
         onSend: async (f, push) => {
             if (f.type === 'git_changes') await push(answer(f));
         },
@@ -130,5 +130,38 @@ export default async function ({ start, check }) {
     await h.wait(150);
     const doneAll = await p.$eval('#changes-list .git-message', (n) => n.textContent);
     check('… at the end the result with the error, the button free again', doneAll.includes('zeta: Bot not found') && !(await p.locator('#changes-list .git-all').isDisabled()), doneAll);
+
+    // who changed what (GitRepo chats): the files under their chats, shared and unknown ones last; a chat at work there
+    // keeps its repo out of "commit & push all" and is named before a single commit
+    const marked = [
+        { name: 'skool', path: '', branch: 'main', ahead: 0, behind: 0, more: 0, chats: ['*', 'mia', 'skool'], files: [
+            { status: ' M', path: 'hand.ts' }, { status: ' M', path: 'both.ts', chats: ['mia', 'skool'] }, { status: ' M', path: 'sven.ts', chats: ['skool'] },
+            { status: ' M', path: 'mia.ts', chats: ['mia'] }, { status: ' M', path: 'else.ts', chats: ['*'] }] },
+        { name: 'zeta', path: 'zeta', branch: 'main', ahead: 0, behind: 0, more: 0, chats: ['skool'], files: [{ status: ' M', path: 'z.ts', chats: ['skool'] }] },
+    ];
+    await h.push({ type: 'state', machine: 'desk', botId: 'mia', state: 'thinking', chatId: 'mia' });
+    await h.push({ type: 'git_changes', machine: 'desk', botId: 'skool', repos: marked });
+    await h.wait(200);
+    const rows = await p.$$eval('#changes-list .git-chat, #changes-list .git-file', (n) => n.map((x) => [...x.children].map((c) => c.textContent).join(' ')));
+    check('files under their chats', JSON.stringify(rows) === JSON.stringify([
+        'Mia 1 file · working', 'M mia.ts', 'Skool Sven 1 file', 'M sven.ts', 'Chat of another account 1 file', 'M else.ts',
+        'Several chats 1 file', 'M both.ts Mia, Skool Sven', 'Not assigned 1 file', 'M hand.ts', 'Skool Sven 1 file', 'M z.ts',
+    ]), rows);
+    if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/git-chats.png` });
+    dialog = null;
+    const sentBefore = h.sent.filter((f) => f.type === 'git_commit').length;
+    await p.locator('#changes-list .git-all').click();
+    await h.wait(150);
+    const free = h.sent.filter((f) => f.type === 'git_commit').slice(sentBefore);
+    check('commit & push all leaves the repo out a bot works in, and says so', free.length === 1 && free[0].path === 'zeta' && dialog?.text.includes('1 repo') && dialog.text.includes('skool (Mia)'), { free, dialog });
+    await h.push({ type: 'git_commit', machine: 'desk', botId: 'skool', path: 'zeta', ok: true, message: 'zeta: pushed' });
+    await h.wait(150);
+    await p.locator('#changes-list .git-list .git-button', { hasText: 'Commit' }).first().click();
+    await h.wait(100);
+    check('a single commit names who still works there', (await asked())?.[1].includes('Still working in it: Mia.'), await asked());
+    await p.click('#text-dialog [data-close]');
+    await p.locator('#changes-list .git-chat button', { hasText: 'Mia' }).click();
+    await h.wait(200);
+    check('the chat\'s name opens it', await p.evaluate(() => window.activePane().chatId === 'mia'));
     check('no page errors', !h.errors.length, h.errors);
 }

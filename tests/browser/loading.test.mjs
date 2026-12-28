@@ -1,8 +1,11 @@
 // Loading bar until the history is there; sleep hint only after the machine list; reconnecting after 1012.
+import { bot } from './harness.mjs';
+
 export default async function ({ start, check }) {
     const history = [{ id: 'a', role: 'user', from: 'me', text: 'Hello', ts: '2026-10-08T05:00:00Z', readAt: '2026-10-08T05:00:00Z' }];
     // history only after 1.2 s (the preview with limit right away)
     const h = await start({
+        bots: [bot('pdf', 'PDF-Reader'), bot('max', 'Max')],
         ownHistory: true,
         onSend: async (f, push) => {
             if (f.type !== 'history') return;
@@ -17,6 +20,18 @@ export default async function ({ start, check }) {
     check('loading bar visible when opening', await bar());
     await h.wait(1300);
     check('gone as soon as the history is there', !(await bar()) && (await p.locator('[data-el=messages] .bubble').count()) === 1);
+
+    // to another chat and back (#127): shown from memory, refreshed without the bar
+    const asked = () => h.sent.filter((f) => f.type === 'history' && !f.limit && f.chatId === first).length;
+    const first = await p.evaluate(() => activePane().chatId);
+    await p.evaluate((id) => openChat(allChats().find((c) => c !== id)), first);
+    await h.wait(100);
+    check('another chat, opened for the first time: the bar', await bar());
+    const askedBefore = asked();
+    await p.evaluate((id) => openChat(id), first);
+    await h.wait(100);
+    check('back: the messages at once, no bar, still refreshed', !(await bar()) && (await p.locator('[data-el=messages] .bubble').count()) === 1 && asked() === askedBefore + 1, { asked: asked(), askedBefore });
+    await h.wait(1300);
 
     // the relay restarts (1012): reconnect right away, briefly "Relay is restarting …"
     const before = h.sent.filter((f) => f.type === 'auth').length;

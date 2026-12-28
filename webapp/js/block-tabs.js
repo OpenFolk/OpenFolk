@@ -52,7 +52,8 @@ export function watchBlockTabs({ overlay, heads, label = plainLabel }) {
     };
 
     /**
-     * Marks the tab of the block at the top, at the end of the panel the last one, and brings it into sight in the row
+     * Marks the tab of the block at the top, at the end of the panel the last one (a panel that
+     * does not scroll is at its start), and brings it into sight in the row
      * when the mark moves; a row the user scrolled sideways stays where it is while the panel only redraws.
      */
     const mark = () => {
@@ -60,7 +61,7 @@ export function watchBlockTabs({ overlay, heads, label = plainLabel }) {
         const edge = top.getBoundingClientRect().bottom + 24;
         let on = shown[0];
         if (jumpedTo && shown.includes(jumpedTo)) on = jumpedTo;
-        else if (panel.scrollTop + panel.clientHeight >= panel.scrollHeight - 2) on = shown.at(-1);
+        else if (panel.scrollHeight > panel.clientHeight + 2 && panel.scrollTop + panel.clientHeight >= panel.scrollHeight - 2) on = shown.at(-1);
         else for (const h of shown) if (h.getBoundingClientRect().top <= edge) on = h;
         const moved = on !== marked;
         marked = on;

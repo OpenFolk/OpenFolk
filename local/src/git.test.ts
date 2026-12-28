@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { commitAndPush, fastForward, gitPushCredentials, isSecret, listChanges, openRepos, openSince, overlaps, owner, parseStatus, pullRepo, pullRepos, pullText, pushAccess, vaultGitEnv } from './git.ts';
+import { commitAndPush, committing, fastForward, gitPushCredentials, isSecret, listChanges, openRepos, openSince, overlaps, owner, parseStatus, pullRepo, pullRepos, pullText, pushAccess, showCommit, subRepos, vaultGitEnv } from './git.ts';
 
 let failures = 0;
 const check = (name: string, ok: boolean, info?: unknown) => { console.log(`${ok ? 'ok    ' : 'FAILED'} ${name}${ok || info === undefined ? '' : ' ' + JSON.stringify(info)}`); if (!ok) failures++; };
@@ -38,6 +38,20 @@ fs.writeFileSync(path.join(a, 'readme.md'), 'b');
 fs.writeFileSync(path.join(a, 'new ä.txt'), 'c');
 repo('group/b');
 repo('node_modules/x');
+
+// the search lets everything else through (an answer of the user waited behind it, 2026-12-27): timers run meanwhile
+{
+    const wide = path.join(tmp, 'wide');
+    for (let i = 0; i < 300; i++) fs.mkdirSync(path.join(wide, `d${i}`, 'x'), { recursive: true });
+    let turns = 0;
+    let done = false;
+    const turn = () => { turns++; if (!done) setImmediate(turn); };
+    setImmediate(turn);
+    const none = await subRepos(wide);
+    done = true;
+    check('search for repos: does not hold the backend', none.length === 0 && turns > 100, turns);
+    fs.rmSync(wide, { recursive: true });
+}
 repo('.hidden');
 
 const repos = await listChanges(tmp);
@@ -110,6 +124,14 @@ check('clean afterwards and nothing ahead', after.files.length === 0 && after.ah
 execFileSync('git', ['commit', '-q', '--allow-empty', '-m', 'local only'], { cwd: a });
 const pushOnly = await commitAndPush(tmp, 'a', '');
 check('without open files: push only', pushOnly === 'a: pushed' && remoteLog()[0] === 'local only', pushOnly);
+
+// The app asks again when the relay restarted meanwhile: one commit, both get its answer; a restart waits for it
+fs.writeFileSync(path.join(a, 'twice.txt'), 'x');
+const both = Promise.all([commitAndPush(tmp, 'a', 'asked twice'), commitAndPush(tmp, 'a', 'asked twice')]);
+check('commit at work: a restart waits', committing());
+const [first, second] = await both;
+check('asked twice at once: one commit, the same answer', first === second && /Commit [0-9a-f]+, pushed$/.test(first) && remoteLog().filter((s) => s === 'asked twice').length === 1, { first, second });
+check('right after it: the next repo of a row may follow', committing());
 
 message = '';
 await commitAndPush(tmp, '../elsewhere', 'x').catch((e: Error) => { message = e.message; });
@@ -224,6 +246,41 @@ check('push access: no credentials for a host', await pushAccess('https://git.no
 gitPushCredentials(process.env, { user: 'bot', token: 'secret-456', host: 'git.nowhere.invalid' });
 check('push access: the git token for that host', await pushAccess('https://git.nowhere.invalid/team/repo.git', tmp) === true);
 check('push access: another host still without', await pushAccess('https://other.nowhere.invalid/team/repo.git', tmp) === false);
+
+// What a push would send: the commits with their files, and a file's diff
+{
+    const run = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, encoding: 'utf8' });
+    const w = repo('push/work');
+    run(path.join(tmp, 'push'), 'init', '-q', '--bare', '-b', 'main', 'origin.git');
+    run(w, 'remote', 'add', 'origin', path.join(tmp, 'push', 'origin.git'));
+    run(w, 'push', '-q', '-u', 'origin', 'main');
+    check('commits: none while everything is pushed', (await listChanges(w))[0].commits === undefined);
+    fs.writeFileSync(path.join(w, 'readme.md'), 'new line\n');
+    fs.writeFileSync(path.join(w, 'ä [1].txt'), 'one\n');
+    fs.writeFileSync(path.join(w, '.env'), 'TOKEN=abc\n');
+    run(w, 'add', '-A');
+    run(w, 'commit', '-q', '-m', 'First: "quoted"\n\nbody');
+    run(w, 'mv', 'ä [1].txt', 'b.txt');
+    run(w, 'commit', '-q', '-m', 'Second');
+    run(w, 'commit', '-q', '--allow-empty', '-m', 'Empty');
+    const [r] = await listChanges(w);
+    check('commits: newest first, first line only, files counted', r.ahead === 3 && JSON.stringify(r.commits?.map((c) => [c.subject, c.files])) === '[["Empty",0],["Second",2],["First: \\"quoted\\"",3]]', r.commits);
+    const [empty, second, first] = r.commits!;
+    check('commit: its files with their status, umlaut unquoted', JSON.stringify(await showCommit(w, '', first.hash)) === '{"files":[{"status":"A ","path":".env"},{"status":"M ","path":"readme.md"},{"status":"A ","path":"ä [1].txt"}],"more":0}', await showCommit(w, '', first.hash));
+    check('commit: a rename is a deleted and a new file', JSON.stringify(await showCommit(w, '', second.hash)) === '{"files":[{"status":"A ","path":"b.txt"},{"status":"D ","path":"ä [1].txt"}],"more":0}');
+    check('commit: an empty one has no files', JSON.stringify(await showCommit(w, '', empty.hash)) === '{"files":[],"more":0}');
+    const d = await showCommit(w, '', first.hash, 'readme.md');
+    check('diff: from the first hunk on', 'diff' in d && d.diff.startsWith('@@ ') && d.diff.includes('-a') && d.diff.includes('+new line') && !d.cut, d);
+    const special = await showCommit(w, '', first.hash, 'ä [1].txt');
+    check('diff: a name with pattern characters is taken literally', 'diff' in special && special.diff.includes('+one'), special);
+    check('diff: a file with credentials stays closed', await showCommit(w, '', first.hash, '.env').then(() => false, (e: Error) => !e.message.includes('abc')));
+    check('commit: only repos of the folder', await showCommit(w, 'elsewhere', first.hash).then(() => false, () => true));
+    fs.writeFileSync(path.join(w, 'big.txt'), 'x\n'.repeat(90_000));
+    run(w, 'add', '-A');
+    run(w, 'commit', '-q', '-m', 'Big');
+    const big = await showCommit(w, '', (await listChanges(w))[0].commits![0].hash, 'big.txt');
+    check('diff: a long one is cut', 'diff' in big && big.cut && big.diff.length === 100_000);
+}
 
 fs.rmSync(tmp, { recursive: true, force: true });
 if (failures) process.exit(1);

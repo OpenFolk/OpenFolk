@@ -20,7 +20,7 @@ und die dir einen Chat auf Wunsch wieder an die IDE übergibt.
 
 Standardmäßig laufen die Bots über das **Claude Agent SDK** (Claude Code). Ein Bot oder ein einzelner
 Chat kann auch **OpenAI Codex** nutzen oder über das Agent Client Protocol (ACP) **Cursor**,
-**GitHub Copilot**, **Google Antigravity**, **OpenCode** oder **Hermes Agent** oder die Modelle eines
+**GitHub Copilot**, **Google Antigravity**, **OpenCode**, **Hermes Agent**, **Qwen Code** oder **Goose** oder die Modelle eines
 **Langdock**-Arbeitsbereichs über dessen API. Die Oberfläche gibt es auf **Englisch und Deutsch**; deutsche
 Browser bekommen automatisch Deutsch, umstellen lässt es sich in den Einstellungen.
 
@@ -93,7 +93,7 @@ Server, ein eigenes Relay oder mehrere Rechner sind optional und weiter unten be
 - **Bots bleiben getrennt.** Jeder Bot arbeitet in seinem eigenen Ordner, auf Wunsch nur dort, mit seiner eigenen
   Freigabestufe.
 - **Die Engine wählst du,** je Bot und sogar je Chat: Claude Code, Codex, Cursor, Copilot, Antigravity, OpenCode,
-  Hermes oder Langdock.
+  Hermes, Qwen Code, Goose oder Langdock.
 - **Du siehst, was es kostet.** Setup › Nutzung › „Größte Chats“ zeigt, welche Chats am meisten verbrauchen, und „Neue
   Sitzung mit Übergabe“ im Menü eines Chats beginnt nach einem erledigten Thema frisch mit einer kurzen Übergabe (ein
   Chat, ein Thema).
@@ -102,7 +102,7 @@ Wo die Bots arbeiten und wer mitliest, im Vergleich zu anderen Bot-Apps: [Schaub
 
 ## Funktionen
 
-- **Bots und Vorlagen.** „Neuer Bot, Gruppe oder Chat“ am Ende der Chatliste öffnet eine kurze Seite: Rolle, Name, Ordner und Repository, mehr nicht. Die Vorlagen
+- **Bots und Vorlagen.** „Neuer Bot, Gruppenchat oder Chat“ am Ende der Chatliste öffnet eine kurze Seite: Rolle, Name, Ordner und Repository, mehr nicht. Die Vorlagen
   (Chief of Staff, Entwickler, Infrastruktur, Social Media, Landingpages, Produkt-Scout, Mail) stehen als Chips unter der
   Rolle; ein Tipp übernimmt die Rolle und, unsichtbar, Arbeitsanweisungen und Freigabe-Stufe der Vorlage. Unter dem Namen
   erscheinen drei Vornamen, die mit der Rolle alliterieren („Andere“ bringt drei weitere); der Rechner zeigt sich nur,
@@ -111,9 +111,9 @@ Wo die Bots arbeiten und wer mitliest, im Vergleich zu anderen Bot-Apps: [Schaub
   gesetzt ist, und bietet zuletzt ein Profilbild an. Alles Weitere steht in seinen Einstellungen (der Stift auf seiner
   Seite): Bild, Fachgebiet, Modell, Freigabe-Stufe, Ton, Bereich der Liste, wem er Aufträge geben darf, und die Stimme,
   die seine Antworten vorliest (ohne Wahl passend zum Namen): männlich oder weiblich und eine eigene Stimme des gerade
-  lesenden Anbieters (13 von OpenAI, 30 von Gemini, 19 von ElevenLabs, Inworld und Piper je
-  Sprache) mit „Anhören“. Das Bild kommt auf drei Wegen: „Bild hochladen“,
-  „Avatar wählen“ (der Agent des Logos in jedem Outfit und jeder Bot-Farbe, vorn „Automatisch“, das Farbe und Rolle
+  lesenden Anbieters (30 von Gemini, 19 von ElevenLabs, Inworld und Piper je
+  Sprache) mit „Anhören“; läuft der Sprachdialog über OpenAI, dazu eine von dessen 10 Stimmen dafür. Das Bild kommt auf drei Wegen: „Bild hochladen“,
+  „Avatar wählen“ (die Person des Logos in jedem Outfit und jeder Bot-Farbe, vorn „Automatisch“, das Farbe und Rolle
   folgt) und „Mit KI erstellen“, ein Foto vom Bildmodell, das einen Gemini- oder OpenAI-Schlüssel unter Setup ›
   KI-Dienste braucht (ohne zeigt der Knopf dorthin). „Vorschlag“ schlägt Namen (Vorname mit Aufgabenfeld in einem
   eigenen Feld) oder eine Rolle vor.
@@ -134,14 +134,18 @@ Wo die Bots arbeiten und wer mitliest, im Vergleich zu anderen Bot-Apps: [Schaub
   bietet Freigeben, Immer erlauben (für die Session), Immer für diesen Bot (externe MCP-Werkzeuge; die Einstellungen auf der Bot-Seite
   listen sie und nehmen sie wieder weg) und Ablehnen mit Begründung. Ohne Antwort wird nach 30 Minuten abgelehnt; die Karte bleibt als abgelaufen im Chat stehen.
   Eine neue Nachricht im Chat statt einer Antwort schließt die offenen Karten des Bots: Nichts von dem Gefragten
-  passiert, die Nachricht ist seine nächste Anweisung (nicht in Gruppen).
+  passiert, die Nachricht ist seine nächste Anweisung (nicht in Gruppenchats). Anders eine Rückfrage mit Antworten zur Auswahl:
+  Sie bleibt offen, bis du sie beantwortest oder abbrichst, auch über eine neue Nachricht, „Stopp“ und einen Neustart
+  hinweg. Eine Routine, die eine stellt, läuft in einem eigenen Chat weiter, in dem die Frage wartet.
 - **Connectoren.** Die Dienste, die im claude.ai-Konto von Claude Code verbunden sind (Gmail, Drive usw.), bleiben
-  den Bots verschlossen, bis die Maschinen-Einstellungen sie zulassen („Connectoren“). Selbst eingerichtete
-  MCP-Server (`.mcp.json`, `claude mcp add`) betrifft das nicht.
+  den Bots verschlossen, bis die Maschinen-Einstellungen sie zulassen („Connectoren“) und sie auf der Seite des Bots
+  einzeln eingeschaltet sind. Selbst eingerichtete MCP-Server (`.mcp.json`, `claude mcp add`) betrifft das nicht. Entfernte Server lassen sich auch in der App
+  hinzufügen, anmelden und entfernen: Setup › KI › Claude › Ändern › MCP-Server (nur Admins). Für ein weiteres
+  Konto macht das der Besitzer des Rechners im Dialog dieses Kontos.
 - **Rückfragen** eines Bots mit Optionen erscheinen als Karte mit Knöpfen und Freitext; das Mikrofon neben
   dem Feld spricht die eigene Antwort ein (der Text kommt vom Rechner ins Feld).
 - **Push-Benachrichtigungen** je Art (Bot fertig, Routine fertig, Freigabe/Rückfrage, Rechner wach, Abo-Limit, Nachricht einer Person, Übergabe)
-  aus, leise, normal oder hoch, für alle Geräte; einzelne Bots und Gruppen schaltet man auf ihrer Seite oder im Menü der Liste stumm.
+  aus, leise, normal oder hoch, für alle Geräte; einzelne Bots und Gruppenchats schaltet man auf ihrer Seite oder im Menü der Liste stumm.
   Solange du einen Computer benutzt (Desktop-App oder Browser auf breitem Bildschirm, sichtbar, Eingabe in den letzten
   zwei Minuten), bleibt das Handy still: keine Antworten, Routine-Ergebnisse oder Nachrichten, und Freigaben, Rückfragen
   und Übergaben erst nach drei Minuten, wenn bis dahin niemand den Chat geöffnet oder geantwortet hat; „Rechner wach“
@@ -152,7 +156,8 @@ Wo die Bots arbeiten und wer mitliest, im Vergleich zu anderen Bot-Apps: [Schaub
   „Rechner wach“ und Limits kommen nur als Push. Was ein
   Bot von dir braucht (ask_user), ist eine Aufgabe mit `@du` (auf Englisch `@you`) in der `tasks.md` seines Ordners,
   vom Backend mit einem versteckten Kommentar `<!-- todo:… -->` eingetragen; Abhaken oder Antworten auf ihrer Karte
-  weckt den Bot mit der Antwort, die alte Liste `todos.json` zieht einmalig in die Dateien um. Das Listen-Icon im
+  weckt den Bot mit der Antwort (ohne Kommentar verworfen nur, wenn ein Auftrag darauf wartet, sonst erfährt er es mit
+  deiner nächsten Nachricht), die alte Liste `todos.json` zieht einmalig in die Dateien um. Das Listen-Icon im
   Chat-Kopf zeigt die `tasks.md` des Bots dieses Chats in ihren Blöcken; eine neue Aufgabe, eine Fälligkeit oder Verschieben geht als Auftrag an den Bot (Chat
   „Aufgaben“), der es im Format der Datei einträgt; der Knopf hinter einer Aufgabe übergibt sie dem Bot zur Umsetzung
   in einem neuen Chat, und die Aufgabe wird abgehakt, wenn dieser Chat ohne offene Punkte für dich endet
@@ -166,21 +171,26 @@ Wo die Bots arbeiten und wer mitliest, im Vergleich zu anderen Bot-Apps: [Schaub
   Inhalt, deshalb zeigt eine App-Benachrichtigung standardmäßig nur den Titel (einstellbar in den Einstellungen).
 - **Nachrichten während der Arbeit:** Bei Claude geht eine Nachricht (getippt oder gesprochen) in den laufenden Auftrag,
   wie im Terminal: Der Bot liest sie beim nächsten Schritt und nimmt sie in seinen Plan auf; der Chat sagt das.
-  „Danach“ neben dem Eingabefeld stellt sie stattdessen hinter den Auftrag. Aufträge anderer Bots, Routinen, Gruppen
+  „Danach“ neben dem Eingabefeld stellt sie stattdessen hinter den Auftrag. Aufträge anderer Bots, Routinen, Gruppenchats
   und die anderen Engines warten wie bisher.
 - **Routinen** nach Zeitplan (täglich, werktags, wöchentlich, stündlich oder Cron), auf Wunsch mit Wecken des Rechners.
   Auf der Seite des Bots steht je Routine eine Zeile mit „Wann“ in Worten („werktags 8:00“, „alle 2 Stunden“), nächstem
   Lauf und einem Schalter zum Pausieren; aufgeklappt die Anweisung, „Jetzt ausführen“, „Bearbeiten“ und die letzten 20
   Läufe mit Beginn, Dauer, Status und Fehlergrund, „Im Chat zeigen“ springt zur Antwort. Der Verlauf reist mit auf die
   anderen Rechner. „Im Chat ändern“ beginnt eine Bitte im Eingabefeld; der Bot ändert oder legt seine eigenen Routinen
-  selbst an (`set_routine`, mit einer Zeile im Chat), nie die eines anderen Bots.
+  selbst an (`set_routine`, mit einer Zeile im Chat), nie die eines anderen Bots. War der Rechner zur fälligen Zeit aus,
+  steht der Lauf als „verpasst“ da; auf Wunsch holt die Routine ihn am selben Tag nach und versucht einen
+  fehlgeschlagenen noch einmal (beides standardmäßig aus).
 - **Einstellungen durch einen Bot:** Richtet ein Bot etwas für dich ein (ein Relay auf einem Server, einen Schlüssel,
   Pushen aus einem Container), trägt er es selbst in die Einstellungen ein: `get_settings` zeigt sie, `set_settings`
   ändert die des Kontos, die des Rechners, auf dem er läuft, und das Relay (übernehmen mit dem Setup-Code, verlassen,
   buchen). Harmloses speichert er sofort, mit einer Zeile im Chat; Freigabestufen, Push-Vorschau, Git-Abgleich,
   Anmeldungen, Engines, Herunterfahren, Ordner, Schlüssel und das Relay zeigen erst eine Karte mit „Übernehmen“ und
   „Nicht jetzt“. Ein Schlüssel geht nie durch das Modell: Der Bot nennt einen Wert seines Tresors oder eine `.env`- oder
-  Schlüsseldatei in seinem Ordner. Personen, Geräte und Konten bleiben bei dir.
+  Schlüsseldatei in seinem Ordner. Ebenfalls mit Karte: einen freigegebenen
+  Ordner seines Rechners eintragen oder entfernen (`allowed_folders`, steht dann in `ALLOWED_ROOTS` und gilt sofort) und
+  ein neues Konto (`create_account`; dein Gerät legt es beim Übernehmen an, nie als Admin). Personen, Geräte und
+  vorhandene Konten bleiben bei dir.
 - **Webhooks:** Eine Routine kann auch von außen starten: Im Editor eingeschaltet, bekommt sie eine Adresse
   `<relay>/hook/<token>` zum Kopieren, und ein POST dorthin (GitHub, Forgejo, n8n, ein Skript) startet sie, mit oder
   ohne Zeitplan. Standardmäßig erfährt der Bot nur, dass der Webhook aufgerufen wurde, und holt sich die Einzelheiten
@@ -191,27 +201,27 @@ Wo die Bots arbeiten und wer mitliest, im Vergleich zu anderen Bot-Apps: [Schaub
 - **Slash-Commands:** Im Chat eines Bots mit Claude listet „/“ am Anfang der Nachricht die Commands von Claude Code für
   den Ordner des Bots: eigene (`~/.claude/commands`, Skills), die des Projekts (`.claude/commands`), von Plugins und
   einige eingebaute wie `/compact` und `/context`. Claude Code führt sie aus wie im Terminal. Eine Nachricht, die mit
-  `/name` beginnt, geht unverändert an den Bot, ohne Zitat oder Gruppenhinweis davor; das wirkt auch in Gruppen und
+  `/name` beginnt, geht unverändert an den Bot, ohne Zitat oder Gruppenchat-Hinweis davor; das wirkt auch in Gruppenchats und
   Routinen. Codex und die anderen Engines bekommen keine Liste.
-- **Gruppen:** „Neuer Bot, Gruppe oder Chat“ → „Neue Gruppe“: mehrere Bots in einem Chat, Teilnehmer nach Bereichen angekreuzt, mit Gruppenname und Gruppenbild (hochgeladen oder „Mit KI erstellen“), mit `@id` und `@all`; Bots können sich per @
+- **Gruppenchats:** „Neuer Bot, Gruppenchat oder Chat“ → „Neuer Gruppenchat“: mehrere Bots in einem Chat, Teilnehmer nach Bereichen angekreuzt, mit Name und Bild (hochgeladen oder „Mit KI erstellen“), mit `@id` und `@all`; Bots können sich per @
   weiterreichen.
-- **Bereiche** in der Chatliste: „Neuer Bot, Gruppe oder Chat“ → „Neuer Bereich“ legt eine Überschrift an, die Bots und Gruppen in der Liste
-  sortiert (kein Ordner auf der Platte; das ist der Arbeitsordner des Bots); ein Bot oder eine Gruppe kommt über das Menü
+- **Bereiche** in der Chatliste: „Neuer Bot, Gruppenchat oder Chat“ → „Neuer Bereich“ legt eine Überschrift an, die Bots und Gruppenchats in der Liste
+  sortiert (kein Ordner auf der Platte; das ist der Arbeitsordner des Bots); ein Bot oder ein Gruppenchat kommt über das Menü
   („Bereich“) oder die Einstellungen hinein. Ein Tipp auf die Überschrift klappt den Bereich zu, langes Drücken benennt
-  ihn um, verschiebt ihn (nach oben, nach unten) oder löscht ihn. Mit der Maus zieht man einen Bot oder eine Gruppe auf die
+  ihn um, verschiebt ihn (nach oben, nach unten) oder löscht ihn. Mit der Maus zieht man einen Bot oder einen Gruppenchat auf die
   Überschrift eines Bereichs (auf „Ohne Bereich“, um ihn herauszunehmen) und einen Bereich auf einen anderen, um seinen
   Platz zu tauschen. Laufende Bots und ungelesene Antworten stehen derweil oben, egal in welchem Bereich, außer der
   Bereich hält seine Bots („Bots bleiben im Bereich“ in seinem Menü). Der Schalter in der Zeile unter der Suche
   („Bereiche“ / „Chats“) listet stattdessen jeden Chat einzeln ohne Überschriften nach der letzten Aktion: die weiteren
   Chats eines Bots als eigene Zeilen mit seinem Bild, der Bereich hinter der Rolle; „Ungelesen“ daneben zeigt in beiden
   Ordnungen nur die Chats mit Ungelesenem. Jedes Gerät merkt sich beides. Auf Wunsch sortiert ein Bot die Liste selbst mit
-  `set_folder` (Bots und Gruppen nach Id oder Name, ein neuer Bereich wird angelegt) und zeigt sie mit
+  `set_folder` (Bots und Gruppenchats nach Id oder Name, ein neuer Bereich wird angelegt, auf Wunsch in einem anderen) und zeigt sie mit
   `list_folders`; sein Chat sagt, was er verschoben hat.
 - **Bot an Bot** über die Werkzeuge `message_bot`, `list_bots` und `list_conversations`: Ein Bot gibt einem anderen
   Bot oder einem bestimmten Chat einen Auftrag (auch einem eigenen, etwa vom Brainstorming zum Coden), auch auf
   einem anderen Rechner. Das Ergebnis kommt von selbst in den auftraggebenden Chat zurück, egal wie lange es
   dauert; der Bot dort macht damit weiter, und du bekommst eine Benachrichtigung. Die Antwort nennt Bot und
-  Chat, die geantwortet haben, und zitiert den Auftrag; ein Tipp öffnet diesen Chat. Eine Leiste über dem Eingabefeld zeigt,
+  Chat, die geantwortet haben, und zitiert den Auftrag; „Chat öffnen“ darunter führt dorthin. Eine Leiste über dem Eingabefeld zeigt,
   auf wen der Chat seit wann wartet, mit „Nicht mehr warten“ und „Auftrag abbrechen“. Offene Aufträge überstehen einen
   Neustart, Schleifen werden abgelehnt. Welche Bots einer erreicht, steht in seinen Einstellungen unter „Kann Aufträge
   geben an“ (alle, ausgewählte oder keinen, jeweils mit allen ihren Chats).
@@ -232,7 +242,7 @@ Wo die Bots arbeiten und wer mitliest, im Vergleich zu anderen Bot-Apps: [Schaub
   Team selbst angelegt hat, arbeitet jedes Teammitglied in seinem OpenFolk-Browser ohne Freigabekarten (Anmelden,
   Einstellungen, Schlüssel, Limits), auch außerhalb einer Aufgabe und bei pausierter Mission, vermerkt im Protokoll
   der Mission; Bestellen und Bezahlen fragen dort weiter, ebenso Konten, die du angehängt hast. Bei Registrierungen gibt es nur das
-  Registrierungsprofil der Mission an (die geschäftliche Identität, die du unter Einstellungen › Registrierung
+  Registrierungsprofil der Mission an (die geschäftliche Identität, die du unter Setup › Bots › Missionen
   einträgst oder ein Bot auf deinen Wunsch mit `set_settings` setzt); Privatdaten, Ausweis und
   Zahlung bleiben dein Schritt. Den Rahmen selbst kann das Team nicht ändern, nur vorschlagen: Ein Befund, dass ein
   Kriterium unerreichbar oder eine Grenze zu eng ist, kommt als Karte zu dir, und „Erlauben“ übernimmt die Änderung.
@@ -248,13 +258,16 @@ Wo die Bots arbeiten und wer mitliest, im Vergleich zu anderen Bot-Apps: [Schaub
   Hosting-Skills (Hetzner-Server mit Coolify, App aus einem Git-Repository, DNS-Eintrag oder `sslip.io`, Health-Check)
   in seinen Ordner, die anderen Bots geben ihm Aufträge wie „stell <Repo> online“. Der erste Durchlauf dauert 15 bis
   25 Minuten und endet mit einer Ergebnis-Karte und einem Link, der 200 antwortet.
-- **Chats mit Personen:** „Neuer Bot, Gruppe oder Chat“ → „Person“ öffnet einen Chat mit jemandem auf demselben Relay, einem Teammitglied oder
-  einem Kunden (siehe Konten). Texte, Dateien und Sprachnachrichten gehen hin und her, mit Benachrichtigung, Ungelesen,
+- **Chats mit Personen:** „Neuer Bot, Gruppenchat oder Chat“ → „Person“ öffnet einen Chat mit jemandem auf demselben Relay, einem Teammitglied oder
+  einem Kunden, oder über eine Adresse mit jemandem auf einem anderen Relay (siehe Konten). Texte, Dateien und Sprachnachrichten gehen hin und her, mit Benachrichtigung, Ungelesen,
   Favorit, Stumm und Suche wie bei jedem Chat. „Gefällt mir“ im ⋯-Menü einer Nachricht der anderen Person setzt ein
   Herz daran, das ihr beide seht; „Gefällt mir nicht mehr“ nimmt es zurück. Ein Bot mit „Übergabe an“ in seinen Einstellungen bekommt das
   Werkzeug `hand_over`: Er schickt der Person seine Zusammenfassung, sie bekommt eine Benachrichtigung, und der User
   im Bot-Chat einen Knopf „Weiter mit …“. Bots lesen Chats zwischen Personen nicht. „Blockieren“ im Menü des Chats
   hält Nachrichten in beide Richtungen auf, bis „Blockierung aufheben“.
+  Ein Bot kann einer solchen Person eine Karte mit Optionen schicken (`ask_person`), die du vorher ganz freigibst. Eine
+  Option kann eine Anweisung für einen ihrer Bots tragen; sie läuft dort erst, wenn die Person Option und Bot gewählt hat.
+  Die Auswahl kommt zu dir und deinem Bot zurück, das Ergebnis erst, wenn die Person es auf der Karte freigibt.
 - **Gefällt mir:** „Gefällt mir“ im ⋯-Menü einer Bot-Antwort setzt ein Herz daran. Der Bot antwortet nicht darauf; er
   erfährt es mit deiner nächsten Nachricht in diesem Chat, samt einer Erinnerung an die Antwort, und kann sich als Wissen
   („workstyle“) merken, was dir an seiner Arbeitsweise gefällt. Nicht in Gruppenchats, wo die nächste Nachricht an einen
@@ -263,7 +276,7 @@ Wo die Bots arbeiten und wer mitliest, im Vergleich zu anderen Bot-Apps: [Schaub
   des Relays, in deinen Chat mit ihnen. Gibt es außer dir keinen Admin, geht die Meldung über den Push-Dienst von
   openfolk.app an den Herausgeber der App, das OpenFolk-Team; die Mail an support@openfolk.app (auch unter
   Einstellungen › Über) ist der zweite Weg.
-- **Dateien** anhängen, einfügen oder hineinziehen; Bots schicken Dateien mit `send_file`. Bilder
+- **Dateien** anhängen, einfügen oder hineinziehen; Bots schicken Dateien mit `send_file` und erzeugen Bilder mit `make_image` (Bildmodell der gemeinsamen Einstellungen, eigener Schlüssel). Bilder
   stehen direkt im Chat (auch die eines Bots, vom Rechner geholt) und öffnen sich mit einem Tipp groß; Videos (MP4,
   WebM, MOV) laufen in der App. Bis 20 MB je Datei, Ende-zu-Ende verschlüsselt über das Relay. Das
   Ordner-Icon im Kopf eines Bot-Chats zeigt seinen Arbeitsordner als Baum (auf dem Handy eine Seite, auf dem Tablet ein
@@ -273,7 +286,7 @@ Wo die Bots arbeiten und wer mitliest, im Vergleich zu anderen Bot-Apps: [Schaub
   mit `set_avatar` sein eigenes Profilbild aus einem Bild in seinem Ordner (PNG, JPEG, WebP oder GIF bis 300 KB) oder
   erzeugt eines mit `make_avatar` wie „Mit KI erstellen“ im Editor (ein Foto, nur mit dem Schlüssel des Bildmodells);
   sein Chat sagt es, der Editor setzt ein anderes zurück.
-- **Wissen:** Bots sammeln Fakten mit `remember_fact` und verwandten Werkzeugen, je Bot, Ordner, Gruppe oder für alle.
+- **Wissen:** Bots sammeln Fakten mit `remember_fact` und verwandten Werkzeugen, je Bot, Ordner, Gruppenchat oder für alle.
   Die Fakten eines Ordners liegen im Ordner selbst, je eine Markdown-Datei unter `knowledge/` mit einer
   `INDEX.md`, auf die die `AGENTS.md` des Ordners verweist: Jede Engine und jedes Werkzeug kann sie lesen, und Git trägt sie zwischen Rechnern; ob sie committet
   werden, entscheidest du. Das Wissen für alle kann ebenso liegen: Mit einem „Ordner für das Wissen aller Bots“ in
@@ -288,7 +301,8 @@ Wo die Bots arbeiten und wer mitliest, im Vergleich zu anderen Bot-Apps: [Schaub
   Confluence) kommt über die MCP-Server, die du anbindest.
 - **Sprachnachrichten,** lokal mit faster-whisper umgewandelt. Je Gerät einstellbar diktiert das Mikrofon stattdessen
   ins Eingabefeld: Das Feld bleibt während der Aufnahme nutzbar, der Haken schreibt den Text an die Cursorstelle, und
-  die Nachricht geht mit dem Senden-Button als Text hinaus. Das ist der einzige, optionale Python-Teil: Mit Python 3.9
+  die Nachricht geht mit dem Senden-Button als Text hinaus. Welches Mikrofon aufnimmt, stellst du je Gerät unter
+  Setup › Stimme ein. Das ist der einzige, optionale Python-Teil: Mit Python 3.9
   oder neuer auf dem Rechner richtet „Sprachnachrichten einrichten“ in seinen Einstellungen den Rest ein
   (`local/tools/requirements-voice.txt`, auch von Hand), bei einer NVIDIA-Karte mit den CUDA-Bibliotheken, und lädt
   das Modell: etwa 1,6 GB für `large-v3-turbo` (ohne Grafikkarte `small`, etwa 0,5 GB). Ein Python, das faster-whisper
@@ -312,8 +326,8 @@ Wo die Bots arbeiten und wer mitliest, im Vergleich zu anderen Bot-Apps: [Schaub
   ChatGPT: `gpt-realtime-2.1` von OpenAI (oder das günstigere mini) hört zu, erkennt das Satzende und lässt sich
   unterbrechen; es gibt jede Bitte an den Bot weiter und spricht dessen Antwort. Deine Stimme geht dann an OpenAI und
   kostet einige Cent pro Minute; der Schlüssel bleibt auf dem Rechner, der die Verbindung öffnet.
-- **Weiterleiten.** „Weiterleiten“ im ⋯-Menü einer Nachricht gibt sie an einen anderen Bot, einen Chat, eine
-  Gruppe oder eine Person: Der gewählte Chat öffnet sich mit der Nachricht über dem Eingabefeld, du ergänzt ein paar
+- **Weiterleiten.** „Weiterleiten“ im ⋯-Menü einer Nachricht gibt sie an einen anderen Bot, einen Chat, einen
+  Gruppenchat oder eine Person: Der gewählte Chat öffnet sich mit der Nachricht über dem Eingabefeld, du ergänzt ein paar
   Worte oder keine und schickst sie ab. Der Bot bekommt die ganze Nachricht und ihre Herkunft. Im Chat zeigt die
   Weiterleitung ein paar Zeilen; ein Tipp klappt den ganzen Text auf, die Zeile „aus …“ darunter führt in den Chat,
   aus dem sie kam.
@@ -322,11 +336,11 @@ Wo die Bots arbeiten und wer mitliest, im Vergleich zu anderen Bot-Apps: [Schaub
   Ordnerbaum, seine Tasks und seine offenen Änderungen als Panel über dem Chat; ein Klick daneben schließt es. Die Stecknadel
   oben heftet es als Spalte neben dem Chat an, die bleibt, dem Chat folgt, den du öffnest, und über die Reiter oder die
   Symbole im Kopf des Chats umschaltet; ein zweiter Tipp auf das Symbol klappt sie ein. Schmaler öffnen sich die drei als Panel über dem Chat
-  (Tablet) oder als Seite (Handy). Sein Reiter „Terminal“ (nur Admins) führt Befehle im Ordner des Bots auf seinem
+  (Tablet) oder als Seite (Handy). Sein Reiter „Werkzeuge“ (nur Admins) enthält Terminal und Browser. „Terminal“ führt Befehle im Ordner des Bots auf seinem
   Rechner aus: PowerShell unter Windows, sonst die Shell, ein Befehl nach dem anderen ohne Eingabe dorthin, die Ausgabe
   läuft mit, Tresorwerte geschwärzt; ein `cd` gilt für den nächsten Befehl. Gespeicherte Befehle stehen als Chips über
   dem Feld, auf allen Geräten des Kontos.
-  Sein Reiter „Browser“ (nur Admins) zeigt den eigenen Browser des Bots live von seinem Rechner, zum Klicken und
+  „Browser“ zeigt den eigenen Browser des Bots live von seinem Rechner, zum Klicken und
   Tippen: eine Anmeldung, die der Bot nicht kann (Passwort, Code aus einer App, Captcha), auch vom Handy, mit einem
   Feld unter dem Bild für die Handy-Tastatur. Jeder Bot hat dort einen eigenen Browser (Chrome, Edge oder Chromium) mit
   eigenem Profil, seine Anmeldungen bleiben also; das Playwright-Werkzeug eines Claude-Bots arbeitet im selben
@@ -334,11 +348,11 @@ Wo die Bots arbeiten und wer mitliest, im Vergleich zu anderen Bot-Apps: [Schaub
   den Link „Browser öffnen“, und eine Freigabe-Karte seines Browser-Werkzeugs hat „Browser ansehen“: Beides öffnet den
   Reiter auf seinem Browser. Ein leerer Browser zeigt die Website des Bot-Ordners (einen daraus gestarteten
   Dev-Server, eine gebaute Seite oder die Adresse unter „Website im Browser“); der Knopf „Website“ holt sie zurück.
-- **Befehlspalette und Tastenkürzel:** Strg+K (Cmd+K am Mac) öffnet eine Palette über alles: Bots, Gruppen, Personen,
-  Chats, Routinen, die Abschnitte der Einstellungen und Aktionen (neuer Bot, neue Gruppe, Einstellungen,
+- **Befehlspalette und Tastenkürzel:** Strg+K (Cmd+K am Mac) öffnet eine Palette über alles: Bots, Gruppenchats, Personen,
+  Chats, Routinen, die Abschnitte der Einstellungen und Aktionen (neuer Bot, neuer Gruppenchat, Einstellungen,
   Status, ausgeschalteten Rechner wecken), dazu die Nachrichten der letzten vier Wochen („Ältere durchsuchen“ geht
   weiter zurück) und angehängte Dateien nach Namen; ein Treffer öffnet den Chat an der Stelle. Weitere Kürzel: Strg+N
-  neuer Bot, Strg+Umschalt+N neue Gruppe, Strg+F im Chat suchen, Strg+1 bis 9 der n-te Chat der Liste, Alt+↑/↓
+  neuer Bot, Strg+Umschalt+N neuer Gruppenchat, Strg+F im Chat suchen, Strg+1 bis 9 der n-te Chat der Liste, Alt+↑/↓
   voriger oder nächster, Strg+[ und Strg+] zurück und vor durch die geöffneten Chats, Strg+I Eingabefeld, Strg+Enter
   senden von überall, Strg+B Liste ausblenden, Strg+, Einstellungen, Strg+/ Übersicht aller Kürzel; unter Einstellungen › Tastenkürzel lässt sich jeder Befehl frei belegen, auch Mikrofon, Vorlesen, Bot anhalten und die Tabs des Chat-Menüs. Im Browser-Tab
   behält der Browser Strg+N, Strg+Umschalt+N und Strg+1 bis 9; die Desktop-App kennt alle und zeigt sie im Menü
@@ -349,10 +363,13 @@ Wo die Bots arbeiten und wer mitliest, im Vergleich zu anderen Bot-Apps: [Schaub
   Zahl offener Entscheidungen), Status (die Rechner
   mit ihren Bots, Engines und Backend, Wecken und Herunterfahren, Kontingent der Abos mit 5-Stunden- und Wochenfenster, Fable getrennt, und wann jedes
   zurückgesetzt wird) und Einstellungen.
-- **Offene Änderungen** der Git-Repos im Ordner eines Bots, mit Committen und Pushen oder Holen je Repo. Pushen
+- **Offene Änderungen** der Git-Repos im Ordner eines Bots, mit Committen und Pushen oder Holen je Repo. „Wird gepusht“
+  listet die Commits, die ein Push mitnimmt; ein Tipp zeigt die Dateien, einer auf eine Datei ihre Änderung. Pushen
   braucht Zugangsdaten, die das Backend ohne Terminal erreicht (siehe „Git-Zugang“ unter Dauerbetrieb). Läuft das
   Backend mit altem Code, bietet es einen Neustart an, der wartet, bis kein Bot mehr arbeitet; solange er wartet, nennt
-  der Hinweis, worauf, und „Jetzt neu starten“ startet nach einer Rückfrage sofort neu und bricht laufende Aufträge ab.
+  der Hinweis, worauf, und „Jetzt neu starten“ startet nach einer Rückfrage sofort neu und bricht laufende Aufträge ab;
+  nur ein laufender Commit samt Push wird noch fertig. Was du einem Bot selbst aufgetragen hast, geht nach einem Neustart
+  oder Absturz von selbst weiter, einmal: Der Bot prüft zuerst, welche seiner letzten Schritte angekommen sind.
 - **Repos bleiben aktuell:** Beim Start, nach dem Aufwachen, alle 15 Minuten, nach einem Push aus der App auf
   einem anderen Rechner und vor einem Auftrag eines Bots (höchstens alle drei Minuten) holt das Backend die Repos
   seiner Bots und spult sie vor. Offene Änderungen stören nicht, solange die neuen Commits andere Dateien betreffen;
@@ -368,10 +385,11 @@ Wo die Bots arbeiten und wer mitliest, im Vergleich zu anderen Bot-Apps: [Schaub
   Chat-Menü im Panel „Chats“ ganz unten die seines Ordners (mit „Alle und Übergabe“ zu ihrer Seite), über „Sessions am Rechner“ im „+“-Menü die aller Ordner jedes wachen Rechners,
   neueste zuerst („Hier weitermachen“ nimmt dort den Bot, in dessen Ordner die Session liegt). Codex-Threads aus der
   VS-Code-Erweiterung und der CLI stehen mit darin; weitergemacht wird mit Codex, und das braucht die ChatGPT-Anmeldung.
-  Für Cursor, Copilot, Antigravity, OpenCode und Hermes gibt es keine lesbare Liste ihrer Sessions.
-  „Diesen Chat in der IDE öffnen“ und „… im Terminal öffnen“ über der Liste übergeben die Session eines Chats an seinen
+  Für Cursor, Copilot, Antigravity, OpenCode, Hermes, Qwen Code und Goose gibt es keine lesbare Liste ihrer Sessions.
+  „Diesen Chat in der IDE öffnen“, „… im Terminal öffnen“ und „… in Claude Desktop öffnen“ über der Liste übergeben die Session eines Chats an seinen
   Rechner: an eine IDE mit der Claude-Code-Erweiterung (standardmäßig VS Code; Cursor, Windsurf, VS Code Insiders oder
-  VSCodium in den Einstellungen des Rechners gewählt, der Knopf nennt sie dann) oder an ein Terminal mit `claude --resume`;
+  VSCodium in den Einstellungen des Rechners gewählt, der Knopf nennt sie dann) an ein Terminal mit `claude --resume` oder,
+  wo sie installiert ist, an die App Claude Desktop (Reiter „Code“, mit Claude-Abo; dieselbe Session, keine Kopie);
   `HANDOVER_IDE` und `HANDOVER_TERMINAL` in der `.env` setzen andere Befehle und gehen der Auswahl vor, abschalten in den
   Einstellungen des Rechners. Läuft das Backend ohne Desktop (Windows-Aufgabe in Sitzung 0,
   Linux-Dienst), öffnet die Desktop-App in der angemeldeten Sitzung die Fenster für es.
@@ -384,12 +402,15 @@ Wo die Bots arbeiten und wer mitliest, im Vergleich zu anderen Bot-Apps: [Schaub
   auf den anderen Rechner auf der Seite des Bots, ohne Rückfrage: Der Bot kommt an dieselbe Stelle unter dem Ordner
   für Bots des neuen Rechners, das Repository wird dort geklont, falls es fehlt, ein Ordner ohne Repository wird
   angelegt, ein schlafender Rechner wird dafür geweckt, und die Sessions ziehen mit dem ganzen Kontext mit. Nur wenn die Stelle dort schon anders belegt ist oder
-  der Ordner außerhalb der freigegebenen Ordner liegt, fragt die App nach Ordner und Repository.
+  der Ordner außerhalb der freigegebenen Ordner liegt, fragt die App nach Ordner und Repository. Ein weiterer Chat kann
+  auch allein umziehen („Nur dieser Chat“ am Rechner-Knopf des Eingabefelds): Der Bot arbeitet dann auf zwei Rechnern
+  zugleich, Hauptchat, Routinen und Aufgaben bleiben, wo sie sind. Dafür braucht der Ordner ein Repository mit origin;
+  nicht committete Änderungen bleiben zurück.
 - **Einstellungen:** Sprache, Darstellung, Benachrichtigungen, Geräte und Sicherheit; je Gerät, ob das Mikrofon Sprachnachrichten
   sendet (Standard) oder ins Eingabefeld diktiert und ob die Antwort auf eine Sprachnachricht von selbst vorgelesen wird, sobald sie fertig ist (Standard: an). Für alle Rechner: die
   KI-Dienste (API-Schlüssel von OpenAI, Google Gemini, ElevenLabs und Inworld als Liste; die letzten beiden nur zum Vorlesen), der Tresor (Zugangsdaten für die Arbeit der Bots, siehe „Sicherheit“), das Bildmodell für Profilbilder, wie der Sprachdialog läuft (in der App oder über OpenAI Realtime), die Stimme zum
-  Vorlesen von Antworten (mit einem dieser Schlüssel eine Stimme
-  von Gemini, ElevenLabs, Inworld oder OpenAI in dieser Reihenfolge, OpenAI nur bis zum Ende seiner Vorlesemodelle am 2027-01-06, sonst der Rechner des Bots, wenn dort Sprachnachrichten eingerichtet sind, sonst die des
+  Vorlesen von Antworten (mit einem Schlüssel von Gemini, ElevenLabs oder
+  Inworld dessen Stimme, in dieser Reihenfolge, sonst der Rechner des Bots, wenn dort Sprachnachrichten eingerichtet sind, sonst die des
   Geräts; bei einer Cloud-Stimme geht der Text an diesen Anbieter), Sprache der Sprachnachrichten,
   was App-Benachrichtigungen zeigen, Repos aktuell halten und der Erklärmodus (Standard aus: eingeschaltet sagt jeder
   Bot vor einer Änderung in zwei, drei Sätzen in Alltagssprache, was er vorhat und warum, danach, was anders ist und
@@ -504,8 +525,16 @@ Anmeldungen bei den KI-Anbietern verlassen die Rechner nie. Einzelheiten stehen 
   Login mit Gratis-Modellen; deren Anbieter dürfen die Daten fürs Training nutzen. API-Keys aus der Umgebung bekommt
   OpenCode nie. Hermes Agent ist ein Python-Programm (`uv tool install "hermes-agent[acp,mcp]"`, danach `hermes setup`
   für Anbieter, Modell und Schlüssel); OpenFolk gibt ihm keine Schlüssel, stellt seine Freigaben fest auf „manuell“ und
-  lässt sein Gedächtnis und die Skills, die er selbst anlegt, in `~/.hermes`.
-- Optional: lokale Modelle mit **Ollama**, über OpenCode: Das Modell ist dann selbst der Bot, mit OpenCodes Werkzeugen
+  lässt sein Gedächtnis und die Skills, die er selbst anlegt, in `~/.hermes`. Qwen Code (`npm install -g
+  @qwen-code/qwen-code`, danach `qwen` und `/auth`) und Goose (CLI von goose-docs.ai, danach `goose configure`) bringen
+  Anbieter, Modell und Schlüssel ebenso selbst mit und fragen immer, bevor sie handeln, außer bei dem, was du im
+  Programm selbst dauerhaft erlaubt hast.
+- Optional: ein **eigener OpenAI-kompatibler Endpunkt** (Ollama, LM Studio, vLLM, LiteLLM, DeepSeek, Qwen, OpenRouter …)
+  in den Einstellungen des Rechners, „Eigener Endpunkt“: die Adresse, ein Schlüssel, wenn der Server einen verlangt, und
+  die Modelle, falls seine Liste fehlt oder zu lang ist. Die Modelle laufen auf OpenCode mit diesem Endpunkt als einzigem
+  Anbieter. Einfaches http erreicht nur einen Server auf dem Rechner oder im eigenen Netz; zieht die Adresse auf einen
+  anderen Server um, wird der hinterlegte Schlüssel entfernt.
+- Optional: dasselbe mit **Ollama** über OpenCodes eigene Konfiguration, für mehrere Anbieter nebeneinander: Das Modell ist dann selbst der Bot, mit OpenCodes Werkzeugen
   und OpenFolks Freigaben, und nichts verlässt den Rechner. Ollama als Anbieter in OpenCodes eigene Konfiguration auf
   dem Rechner des Backends eintragen, `~/.config/opencode/opencode.json` (im Backend-Container
   `/home/node/.config/opencode/opencode.json`, bleibt im Home-Volume; für ein Ollama auf dem Host
@@ -694,7 +723,7 @@ dürfen, mit `;` getrennt; ohne die Variable ist es der Benutzerordner des Backe
 abgelehnt, auch in anderen Konten, und die App gibt Dateien nur aus diesen Ordnern heraus. Wo die Variable steht:
 Quellcode in der `.env` des Checkouts, Desktop-App in der `.env` ihres Profilordners (oben), Container in der `.env`
 neben der Compose-Datei; dort ist `/work` der freigegebene Ordner und `WORK_DIR` der Ordner des Servers dahinter. Das
-Backend nennt die Ordner beim Start in seinem Log. Nach einer Änderung das Backend neu starten. Der **Standardordner für neue Bots**
+Backend nennt die Ordner beim Start in seinem Log. Nach einer Änderung von Hand das Backend neu starten; trägt ein Bot den Ordner ein, gilt er sofort. Der **Standardordner für neue Bots**
 in den Einstellungen des Rechners (dort stehen auch die freigegebenen Ordner) muss in einem freigegebenen Ordner liegen; dorthin ziehen umziehende Bots, und dorthin
 klont der Bot-Editor Repositorys. Leer gelassen ist es der erste freigegebene Ordner. Eine neue Installation ohne
 `ALLOWED_ROOTS` setzt ihn beim ersten Start auf `openfolk` im Benutzerordner (ein schon vorhandenes `OpenFolk` bleibt). In der Desktop-App, die das Backend selbst
@@ -800,21 +829,39 @@ eingerichtet hat, besitzt das Hauptkonto; solange es kein zweites gibt, ändert 
   Relay; weitere Relays merkt er sich dort als Links.
 - **KI-Anmeldungen je Konto:** Das Hauptkonto nutzt `~/.claude` und `~/.codex` des Rechners. Jedes andere Konto meldet
   sich je Rechner einmal in einem eigenen Ordner an: Codex mit einem Code aus der Einrichtungs-Checkliste, Claude mit
-  dem Befehl, den die Checkliste zeigt (`CLAUDE_CONFIG_DIR=… claude`). Copilot, Cursor, Antigravity, OpenCode, Hermes und Langdock laufen nur für
+  dem Befehl, den die Checkliste zeigt (`CLAUDE_CONFIG_DIR=… claude`). Copilot, Cursor, Antigravity, OpenCode, Hermes, Qwen Code, Goose und Langdock laufen nur für
   das Hauptkonto, weil sie eine zweite Anmeldung nicht getrennt halten, und der API-Schlüssel eines Rechners gilt
   nur für das Hauptkonto.
 - **Was beim Besitzer bleibt:** die Einstellungen eines Rechners, Rechner herunterfahren und neu starten, die automatische Anmeldung und die
   VS-Code-Sitzungen gehören zum Hauptkonto. Bots aller Konten arbeiten in den Ordnern unter `ALLOWED_ROOTS` des
-  Rechners, auf dem sie wohnen.
+  Rechners, auf dem sie wohnen, oder nur in einigen davon: Der Dialog des Kontos beschränkt es je Rechner („Ordner“).
+  Seine Bots laufen dann nur dort, Dateien, Suchen und Befehle außerhalb werden abgelehnt, und es gibt kein Terminal. Nach
+  bestem Bemühen, keine Abschottung: Ein Programm, das ein Bot startet, läuft als Benutzer des Rechners. Für Menschen,
+  denen du nicht vertraust, nimm einen eigenen Rechner.
 - **Löschen:** Ein Admin löscht ein Konto in derselben Liste. Seine Geräte werden sofort abgemeldet; auf jedem Rechner
   wandern seine Daten nach `local/data/deleted-accounts/`, ein Versehen lässt sich dort 30 Tage lang rückgängig machen;
   danach entfernt das Backend sie endgültig.
-- **Chats zwischen Konten:** Jedes Konto kann den anderen Konten auf seinem Relay schreiben („+“ → „Person“). Ein Kunde
+- **Chats zwischen Konten:** Jedes Konto kann den anderen Konten auf seinem Relay schreiben („+“ → „Person“) und Personen
+  auf anderen Relays (nächster Punkt). Ein Kunde
   soll nur sein Team erreichen und keine anderen Kunden: Beim Anlegen das Häkchen „Kunde: chattet nur mit den Admins“
   setzen, oder später in der Liste „Nur Admins“ bzw. „Erreicht alle“ wählen. Admins erreichen jeden. Ein Konto, das nur
   chatten soll, braucht keine Claude-Anmeldung; solange es keine Bots hat, zeigt die App ihm statt einer leeren Liste die
   Personen, denen es schreiben kann. Die kennen die Rechner: Ist keiner davon an, sieht so ein Konto einen Hinweis darauf. Jede Seite hat ihre eigene Kopie: Wer den Chat löscht, löscht nur seine.
   Der Supportbot eines Kunden übergibt an dich, wenn in seinen Einstellungen unter „Übergabe an“ dein Konto steht.
+- **Chats mit Personen auf anderen Relays:** Jedes Konto, das alle erreicht, hat eine Adresse, `name@relay`, aus seinem
+  Benutzernamen (Setup → App → Konten → „Bearbeiten“) und dem öffentlichen Namen des Relays. Unter „+“ → „Person“ gibst du die
+  Adresse von jemandem ein oder fügst den Kontaktlink ein; deiner steht unter Setup → App → „Chats mit anderen
+  Relays“. Die erste Nachricht eines Fremden ist eine Kontaktanfrage, ein kurzer Text, den die andere Person annimmt,
+  ablehnt oder blockiert. Die Nachrichten sind zwischen euren Rechnern verschlüsselt, kein Relay kann sie lesen oder
+  hebt sie auf; ist kein Rechner der anderen Person an, wartet deiner bis zu einer Woche, und die Nachricht zeigt eine
+  kleine Uhr. Bei einem Kontakt per Link ist der Schlüssel geprüft; sonst vergleicht ihr einmal am Telefon die
+  Sicherheitsnummer im Panel des Chats. Nachschlagen können andere auf deinem Relay: Benutzername, Name und Bild von Admins
+  und von Konten, die alle erreichen, nicht von Kunden.
+  Einstellungen: wer dir schreiben darf (jeder mit Anfrage, nur Kontakte, niemand); für Admins der Schalter für das ganze
+  Relay, gesperrte Relays und eine eigene Domain für die Adressen, die eine Datei `{"relay":"<dein Relay>"}` unter
+  `https://<Domain>/.well-known/openfolk` braucht. Seinen öffentlichen Namen lernt das Relay, wenn sich ein Admin über https
+  anmeldet; `RELAY_PUBLIC_HOST` legt ihn fest, `FEDERATION=off` schaltet alles ab. Das Relay in der Desktop-App hat keine
+  öffentliche Adresse und nimmt nicht teil.
 
 ### Eine Person auf ihrem eigenen Computer einrichten
 
@@ -900,11 +947,20 @@ Was der Betreiber des Relays kann und was nicht, mit Ende-zu-Ende-Verschlüsselu
   Tresors. Geheim ist eine Variable nach ihrem Namen (`…TOKEN`, `…PASSWORD`, `…KEY` …), umschaltbar; Host und Port
   bleiben lesbar. Ein Bot schreibt mit `vault_add` und `place: "folder"` dorthin. Eine `.env` aus einem
   Passwort-Manager (daneben eine `.env.tpl`) ist markiert: Eine Änderung in der App kommt dort nicht an, und der
-  nächste Abgleich überschreibt die Datei. Die Datei ist nicht verschlüsselt und reist nicht zwischen Rechnern.
+  nächste Abgleich überschreibt die Datei. Die Datei ist nicht verschlüsselt; jeder Rechner hat seine
+  eigene.
+- **Die `.env`-Dateien auf mehreren Rechnern:** „Abgleich zwischen Rechnern“ (Setup › „Tresor“, `local/src/env-sync.ts`)
+  hält die gleicher Projekte gleich, zugeordnet über den Pfad unter einem erlaubten Ordner gleichen Namens (`C:\www\shop`
+  und `D:\www\shop`). Standardmäßig aus; jeder Rechner nennt die, mit denen er abgleicht, und beide Seiten müssen es tun.
+  Fingerabdrücke und auf Anfrage einzelne Werte gehen nur im verschlüsselten Kanal durch den Relay. Auf beiden Seiten
+  geändert heißt Konflikt, den du entscheidest. Nie dabei: `…_DIR`, `…_PATH`, `LOCAL_IP`, `MACHINE_NAME`, die eigenen
+  Geheimnisse und Einstellungen des Backends, eine `.env`, die Git verfolgt. Eine entfernte Variable wird anderswo nicht
+  entfernt. Überschriebenes bleibt 30 Tage, verschlüsselt mit dem Schlüssel des Rechners. Ein Backup ist das nicht: Sind
+  alle Rechner weg, sind es auch die Werte.
 - **Dateien:** Die App bekommt Dateien nur aus den Bot-Ordnern und den Uploads, nie Geheimnisse (`.env`,
   Schlüssel), die Daten des Backends oder die Punktordner im Benutzerordner. Bots lesen `.env` und Schlüssel nicht.
 - **Push an die Mobile-Apps** ist nicht Ende-zu-Ende-verschlüsselt: Apple und Google sehen den Titel (er nennt
-  Bot, Gruppe oder Rechner); in den Einstellungen lässt sich das auf Titel und Text oder nur „OpenFolk“ ändern.
+  Bot, Gruppenchat oder Rechner); in den Einstellungen lässt sich das auf Titel und Text oder nur „OpenFolk“ ändern.
   Ohne eigene Apple- und Google-Zugangsdaten stellt das Relay zu, wenn es welche hat, sonst der Push-Dienst von
   openfolk.app (`PUSH_SERVICE_URL`, `off` schaltet ab): Er sieht Gerätetoken und dieselbe Vorschau, speichert nichts
   und drosselt je Gerät. Ausnahme ist eine Meldung, die du selbst abschickst: Auf einem Relay ohne weiteren Admin geht

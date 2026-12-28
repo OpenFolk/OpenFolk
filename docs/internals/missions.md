@@ -48,6 +48,9 @@ logged with old and new value, those of limits as critical. The backend enforces
 ('delegate' asks before `mission_delegate` at the levels named, 'status' before completing or failing); the other
 kinds are for the bots, which ask with `mission_request_approval`, and for the project. Approval requests are stored in
 the mission, not in memory like a tool's approval, so they survive restarts; nobody answering for seven days denies.
+In the mission's chat they stand as ordinary approval cards of the supervisor, whoever of the team asked. The web app
+derives those cards from the list of missions (`missionApprovals` in `e2e.js`); the backend sends no `approval` frame
+for them, and they are answered with `mission_approval_reply`.
 
 `mission.json` is refused to bots in `policy.ts` at every approval level, "never" included, and in a PreToolUse hook,
 because an allow rule in the user's settings skips `canUseTool`. A program a bot runs can still write it; the backend

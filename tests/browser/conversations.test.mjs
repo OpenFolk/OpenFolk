@@ -121,19 +121,21 @@ export default async function ({ start, check }) {
     await h.wait(150);
     check('an older bot list does not bring the archived conversation back', !(await list()).includes('↳Webstore release'), await list());
 
-    // bring it back via the tab "Chats" of the bot's page (wish of the user, 2026-11-30: no entry in the menu any more)
+    // bring it back via the panel "Chats" (wish of the user, 2026-11-30: no entry in the menu any more)
     await p.locator('#chat-list li[data-chat="skool"]').click();
     await h.wait(300);
     await p.evaluate(() => openTitlePage());
     await h.wait(200);
     check('the bot page has no entry for the earlier chats any more', (await p.locator('#info-actions [data-action="archive"]').count()) === 0);
-    // the chats are a block of the bot's page since 2026-12-17
+    // the chats are a panel of their own again since 2026-12-28
+    await p.click('#side-tabs [data-side=chats]');
+    await h.wait(200);
     const rows = (await p.locator('#chats-list .chats-title').allTextContents()).slice(0, 3);
-    check('the block "Chats" lists the main chat and the open one, then the closed one', await p.isVisible('#info-chats')
+    check('the panel "Chats" lists the main chat and the open one, then the closed one', await p.isVisible('#chats')
         && rows.length === 3 && rows[0] === 'Main chat' && rows[1] === 'New chat' && rows[2].startsWith('Webstore release')
         && (await p.locator('#chats-list .chats-section').allTextContents()).slice(0, 2).join('|') === 'Active chats (2)|Closed chats (1)', rows);
     // no "New chat" below the block (wish of the user, 2026-12-17): the "+" beside the chat's tabs starts one
-    check('… and no "New chat" below it', (await p.locator('#info-chats .btn', { hasText: 'New chat' }).count()) === 0);
+    check('… and no "New chat" below it', (await p.locator('#chats .btn', { hasText: 'New chat' }).count()) === 0);
     // a tap only unfolds its last message; "Take over" brings it back (wish of the user, 2026-12-03)
     await p.locator('#chats-list .chats-row', { hasText: 'Webstore release' }).hover();
     await p.locator('#chats-list .chats-row', { hasText: 'Webstore release' }).locator('.chats-take').click();

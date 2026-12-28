@@ -31,10 +31,10 @@ export default async function ({ start, check }) {
     const box = '#about-update';
     check('desktop app: the update below the versions', await p.isVisible(`${box} .about-update-check`) && (await p.textContent(`${box} h4`)) === 'Updates');
     check('the automatic checks: switched on as the app says', await p.isChecked(`${box} .about-update-auto`));
-    // The anonymous count: a block "Privacy" of its own at the end, no longer in the app's menus
-    check('privacy: its own block with the count switched on', await p.isVisible('#settings-privacy') && (await p.textContent('#settings-privacy h3')) === 'Privacy'
+    // The anonymous count: under the versions in About, no longer in the app's menus
+    check('privacy: under the versions with the count switched on', await p.isVisible('#settings-privacy') && (await p.textContent('#settings-privacy h4')) === 'Privacy'
         && await p.isChecked('#privacy-count'));
-    check('privacy: in the group App, which has a tab', !!(await p.$('#settings-group-app #settings-privacy')) && (await p.$$eval('#settings-tabs > *', (tabs) => tabs.map((t) => t.textContent))).includes('App'));
+    check('privacy: in the group About', !!(await p.$('#settings-group-about #settings-privacy')));
     await p.click('#privacy-count');
     await desk.wait(100);
     check('privacy: the switch goes to the app', (await p.evaluate(() => window.__calls)).some((c) => c[0] === 'count' && c[1] === false) && !(await p.isChecked('#privacy-count')));
@@ -88,6 +88,6 @@ export default async function ({ start, check }) {
     await web.page.click('[data-tab=settings]');
     await web.wait(300);
     check('browser: no update block', await web.page.isHidden('#about-update'));
-    check('browser: no privacy block', await web.page.isHidden('#settings-privacy'));
+    check('browser: no privacy part', await web.page.isHidden('#settings-privacy'));
     await web.close();
 }

@@ -1,6 +1,6 @@
 // Reading messages aloud with a voice of the backend: the web app splits the text into parts and asks for each one; the
 // backend has the provider of the shared settings turn it into audio, a cloud voice with the key stored for it
-// (OpenAI, Gemini, ElevenLabs or Inworld) or Piper on this machine (speech-local.ts). The result is kept per account for a while, so
+// (Gemini, ElevenLabs or Inworld) or Piper on this machine (speech-local.ts). The result is kept per account for a while, so
 // reading a message again costs nothing. Without any of them the web app keeps to the device's own voice, which is
 // why "auto" is resolved the same way there (webapp/js/read-aloud.js).
 
@@ -14,24 +14,14 @@ import { accountPath } from './store.ts';
 import { LOCAL_VOICES } from './voice-setup.ts';
 import { catalogVoice, type BotVoice, type ReadAloudVoice, type SharedApiKey } from '../../shared/protocol.ts';
 
-type CloudProvider = Extract<SharedApiKey, 'openai' | 'gemini' | 'elevenlabs' | 'inworld'>;
+type CloudProvider = Extract<SharedApiKey, 'gemini' | 'elevenlabs' | 'inworld'>;
 type Provider = CloudProvider | 'local';
 /**
- * The cloud voices in the order "auto" takes them (CLOUD_VOICES in webapp/js/read-aloud.js). OpenAI last since
- * 2026-12-08: its speech models end on OPENAI_SPEECH_END (#52).
+ * The cloud voices in the order "auto" takes them (CLOUD_VOICES in webapp/js/read-aloud.js). OpenAI is none of them
+ * since 2026-12-27: it shuts its models for single audio files down on 2027-01-06, and the successor it names runs only
+ * over the Realtime API (realtime.ts). A choice of "OpenAI" from before counts as "auto".
  */
-const CLOUD_VOICES: CloudProvider[] = ['gemini', 'elevenlabs', 'inworld', 'openai'];
-/**
- * OpenAI shuts gpt-4o-mini-tts, tts-1 and tts-1-hd down on 2027-01-06 (deprecations page, notice of 2026-10-01). The
- * named successor gpt-realtime-2.1-mini runs only over the Realtime API, not /v1/audio/speech, so from that day OpenAI
- * reads nothing: "auto" passes it by and a choice of "OpenAI" counts as "auto". Same day in webapp/js/read-aloud.js.
- */
-export const OPENAI_SPEECH_END = Date.parse('2027-01-06T00:00:00Z');
-
-// marin and cedar are OpenAI's recommended voices for gpt-4o-mini-tts; without a style instruction the English-centred
-// voices read German with an accent (found in the Skool project's voice tests), with it they read English words
-// inside German text the German way, hence the second sentence.
-const OPENAI = { model: 'gpt-4o-mini-tts', voices: { female: 'marin', male: 'cedar' } };
+const CLOUD_VOICES: CloudProvider[] = ['gemini', 'elevenlabs', 'inworld'];
 const GEMINI = { model: 'gemini-3.8-flash-tts', voices: { female: 'Kore', male: 'Charon' } };
 // Infinity voices (VOICE_CATALOG): the default voices they replace are gone on 2026-12-31. multilingual_v2 is the model
 // ElevenLabs calls the steadiest over long texts, in 29 languages.
@@ -40,6 +30,7 @@ const ELEVENLABS = { model: 'eleven_multilingual_v2', voices: { female: 'OZ0L6eI
 const INWORLD = { model: 'inworld-tts-2', voices: { de: { female: 'Johanna', male: 'Josef' }, en: { female: 'Ashley', male: 'Dennis' } } };
 /** Inworld takes at most 2000 characters per request. */
 const INWORLD_TEXT_MAX = 2000;
+// Without it the English-centred voices read German with an accent (found in the Skool project's voice tests).
 const STYLE = 'Read in the language of the text with the natural pronunciation of a native speaker, without a foreign accent. '
     + 'Pronounce English words, names and technical terms inside a German text the English way, as a German software developer would. '
     + 'Calm and friendly, at a medium pace, like reading a message to a colleague.';
@@ -53,12 +44,11 @@ let lastPrune = 0;
  * The provider that reads: the chosen one if its key is stored, the machine's own if chosen (whether it is set up
  * shows when it speaks), with "auto" the first stored key, else the machine's own if `local` says it is ready; else none.
  */
-export function speechProvider(choice: ReadAloudVoice = readAloudVoice(), has: (k: CloudProvider) => boolean = (k) => Boolean(apiKey(k)), local = false, now = Date.now()): Provider | null {
-    const usable = (k: CloudProvider) => has(k) && (k !== 'openai' || now < OPENAI_SPEECH_END);
+export function speechProvider(choice: ReadAloudVoice = readAloudVoice(), has: (k: CloudProvider) => boolean = (k) => Boolean(apiKey(k)), local = false): Provider | null {
     if (choice === 'device') return null;
     if (choice === 'local') return 'local';
-    if (choice === 'auto' || (choice === 'openai' && now >= OPENAI_SPEECH_END)) return CLOUD_VOICES.find(usable) ?? (local ? 'local' : null);
-    return usable(choice) ? choice : null;
+    if (choice === 'auto' || choice === 'openai') return CLOUD_VOICES.find(has) ?? (local ? 'local' : null);
+    return has(choice) ? choice : null;
 }
 
 /** The cache file, as audio in base64; null when it is not there yet. */
@@ -83,14 +73,13 @@ export async function synthesize(text: string, who: BotVoice = 'female', name?: 
     if (provider === 'local') return local(text, who, name);
     const language = loadSettings().language;
     const { model, voice: fallback, read } = {
-        openai: { ...OPENAI, voice: OPENAI.voices[who], read: openai },
         gemini: { ...GEMINI, voice: GEMINI.voices[who], read: gemini },
         elevenlabs: { ...ELEVENLABS, voice: ELEVENLABS.voices[who], read: elevenlabs },
         inworld: { ...INWORLD, voice: INWORLD.voices[language][who], read: inworld },
     }[provider];
     const voice = catalogVoice(provider, name, language) ?? fallback;
     const mime = provider === 'gemini' ? 'audio/wav' : 'audio/mpeg';
-    // only OpenAI and Gemini read with the style instruction
+    // only Gemini reads with the style instruction
     const file = cacheFile([provider, model, voice, STYLE, text], provider === 'gemini' ? '.wav' : '.mp3');
     const hit = cached(file);
     if (hit) return { mime, data: hit };
@@ -126,20 +115,13 @@ async function post(url: string, headers: Record<string, string>, body: unknown)
     return response;
 }
 
-/** The provider's message in an error answer: OpenAI and Gemini { error: { message } }, Inworld { message },
+/** The provider's message in an error answer: Gemini { error: { message } }, Inworld { message },
  *  ElevenLabs { detail: { message } } or, for a request it cannot parse, { detail: [{ msg }] }. */
 function errorText(json: unknown): string {
     const j = json as { error?: { message?: string }; message?: string; detail?: { message?: string } | { msg?: string }[] | string };
     if (Array.isArray(j.detail)) return j.detail.map((d) => d.msg).filter(Boolean).join('; ');
     if (typeof j.detail === 'string') return j.detail;
     return j.error?.message || j.detail?.message || (typeof j.message === 'string' ? j.message : '');
-}
-
-/** OpenAI's speech endpoint answers with the MP3 itself. */
-async function openai(text: string, voice: string): Promise<Buffer> {
-    const response = await post('https://api.openai.com/v1/audio/speech', { authorization: `Bearer ${apiKey('openai')}` },
-        { model: OPENAI.model, voice, input: text, instructions: STYLE, response_format: 'mp3' });
-    return Buffer.from(await response.arrayBuffer());
 }
 
 /** Gemini's Interactions API: a WAV (24 kHz, 16 bit, mono) as base64 in the last audio content of the model output. */

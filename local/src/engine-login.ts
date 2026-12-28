@@ -186,15 +186,31 @@ export function startClaudeLogin(report: (r: ClaudeLoginReport) => void, cmd = (
  * reads). The app's setup step asks it, since the sign-in in the browser does not always report back: a redirect to
  * localhost that a VPN or an extension swallowed, a login made in a terminal meanwhile or before OpenFolk was installed.
  */
-export function claudeLoginStatus(file = claudeBinary()): Promise<{ signedIn: boolean; email: string }> {
+export function claudeLoginStatus(file = claudeBinary()): Promise<{ signedIn: boolean; email: string; /** when the login ends (ISO), from CLIs that tell */ expiresAt?: string }> {
     return new Promise((resolve) => execFile(file, ['auth', 'status'], { env: claudeEnv('subscription'), timeout: 20_000, windowsHide: true }, (_e, out) => {
         try {
-            const s = JSON.parse(String(out)) as { loggedIn?: boolean; authMethod?: string; email?: string };
-            resolve({ signedIn: s.loggedIn === true && s.authMethod === 'claude.ai', email: s.email ?? '' });
+            const s = JSON.parse(String(out)) as { loggedIn?: boolean; authMethod?: string; email?: string; loginExpiresAt?: unknown };
+            const signedIn = s.loggedIn === true && s.authMethod === 'claude.ai';
+            const ends = typeof s.loginExpiresAt === 'string' ? Date.parse(s.loginExpiresAt) : NaN;
+            resolve({ signedIn, email: s.email ?? '', ...(signedIn && !Number.isNaN(ends) ? { expiresAt: new Date(ends).toISOString() } : {}) });
         } catch {
             resolve({ signedIn: false, email: '' });
         }
     }));
+}
+
+/** Days before the end of a Claude sign-in at which the user is told, each once (#131). */
+const EXPIRY_STAGES = [1, 3, 7];
+
+/**
+ * Whether to tell the user now that the sign-in ends: the whole days left, or null. `told` is what was kept of the last
+ * time; a new sign-in has another end and starts over. An ended one is not announced: the failed turn says that.
+ */
+export function expiryNotice(expiresAt: string, told: { expiresAt: string; stage: number } | null, now = Date.now()): { days: number; stage: number } | null {
+    const days = Math.ceil((Date.parse(expiresAt) - now) / 86_400_000);
+    const stage = days > 0 ? EXPIRY_STAGES.find((s) => days <= s) : undefined;
+    if (!stage || (told?.expiresAt === expiresAt && told.stage <= stage)) return null;
+    return { days, stage };
 }
 
 /** Ends a running Claude sign-in of the current account without an outcome (its browser view was given up). */

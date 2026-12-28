@@ -4,10 +4,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { config } from './config.ts';
-import { claudeConfigDir, engineHome } from './engine-home.ts';
+import { cleanConnectors, connectorsIn, deniedConnectors } from './claude-connectors.ts';
+import { claudeConfigDir, claudeUserFile, engineHome } from './engine-home.ts';
+import { machineSettings } from './machine-settings.ts';
 import { t } from './i18n.ts';
 import { accountPath, PRIVATE } from './store.ts';
-import { isUnder, loadBots, realPath } from './bots.ts';
+import { accountFolders } from './account-folders.ts';
+import { isUnder, loadBots, realPath, underAllowedRoot } from './bots.ts';
 import type { Attachment, ConnectorEntry, Engine, SkillEntry, UploadInput } from '../../shared/protocol.ts';
 
 export const MAX_FILE = 20 * 1024 * 1024;
@@ -124,7 +127,9 @@ function checkAccess(p: string): string {
     const abs = realPath(p);
     if (fileBlocked(abs)) throw new Error(t('files.blocked'));
     if (isUnder(abs, accountPath('uploads'))) return abs;
-    const owners = loadBots().map((b) => b.folder).filter((f) => isUnder(abs, f));
+    // an account limited to some folders (account-folders.ts) reads no bot folder outside them either
+    const limited = accountFolders() !== null;
+    const owners = loadBots().map((b) => b.folder).filter((f) => isUnder(abs, f) && (!limited || underAllowedRoot(f)));
     if (!owners.length) throw new Error(t('files.outsideAllowed'));
     if (homeConfig(abs) && !owners.some(homeConfig)) throw new Error(t('files.blocked'));
     return abs;
@@ -162,6 +167,20 @@ export function botFile(folder: string, p: string, chatId?: string): Attachment 
         fs.chmodSync(kept, PRIVATE);
     }
     return { name, type: mimeOf(shown), size: st.size, path: kept.replace(/\\/g, '/'), machine: config.machine };
+}
+
+/** A picture made for a chat (make_image) as an attachment: kept in the chat's uploads, named after its prompt. */
+export function botImage(dataUrl: string, title: string, chatId: string): Attachment {
+    const m = /^data:image\/(png|jpeg|webp);base64,(.+)$/s.exec(dataUrl);
+    if (!m) throw new Error(t('files.notAFile'));
+    const words = title.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '');
+    const name = `${words || 'image'}.${m[1] === 'jpeg' ? 'jpg' : m[1]}`;
+    const dir = accountPath('uploads', chatId.replace(/[^a-z0-9-]/gi, '_'));
+    fs.mkdirSync(dir, { recursive: true });
+    const kept = freshUploadPath(dir, name);
+    const bytes = Buffer.from(m[2], 'base64');
+    fs.writeFileSync(kept, bytes, { mode: PRIVATE });
+    return { name, type: `image/${m[1]}`, size: bytes.length, path: kept.replace(/\\/g, '/'), machine: config.machine };
 }
 
 // ---- Bot info ----
@@ -401,20 +420,16 @@ function serverNames(file: string, project?: string): { all: string[]; project: 
 /**
  * The connectors (MCP servers) a Claude session of the bot gets, by name (wish of the user, 2026-12-10): those of its
  * folder (.mcp.json), those of Claude Code's user config for this folder and for all, OpenFolk's own (the app's tools,
- * the browser when on) and, when switched on, the claude.ai connectors of the signed-in account (their names are
- * known only to Claude). Each name once.
+ * the browser when on) and the claude.ai connectors of the signed-in account it has (Bot.connectors). Each name once.
  */
-export function connectorsFor(folder: string, o: { browser: boolean; claudeAi: boolean }): string[] {
-    return connectorListFor(folder, o).map((c) => (c.source === 'folder' ? t('files.projectSkill', { name: c.name }) : c.name));
+export function connectorsFor(folder: string, o: { browser: boolean; claudeAi: ConnectorEntry[] }): string[] {
+    return connectorListFor(folder, o).filter((c) => c.source !== 'claudeAi' || (c.on && !c.waiting)).map((c) => (c.source === 'folder' ? t('files.projectSkill', { name: c.name }) : c.name));
 }
 
 /** The same with where each comes from (the block "Connectors" of the bot's page, 2026-12-16); each name once, the first wins. */
-export function connectorListFor(folder: string, o: { browser: boolean; claudeAi: boolean }): ConnectorEntry[] {
+export function connectorListFor(folder: string, o: { browser: boolean; claudeAi: ConnectorEntry[] }): ConnectorEntry[] {
     const own = serverNames(path.join(folder, '.mcp.json')).all;
-    const dir = claudeConfigDir();
-    // Claude Code keeps its user config next to its folder (~/.claude.json), inside it with CLAUDE_CONFIG_DIR
-    const userFile = process.env.CLAUDE_CONFIG_DIR || dir !== path.join(os.homedir(), '.claude') ? path.join(dir, '.claude.json') : path.join(os.homedir(), '.claude.json');
-    const user = serverNames(userFile, folder);
+    const user = serverNames(claudeUserFile(), folder);
     const seen = new Set<string>();
     const out: ConnectorEntry[] = [];
     const add = (name: string, source: ConnectorEntry['source']) => { if (!seen.has(name.toLowerCase())) { seen.add(name.toLowerCase()); out.push({ name, source }); } };
@@ -423,8 +438,18 @@ export function connectorListFor(folder: string, o: { browser: boolean; claudeAi
     for (const n of own) add(n, 'folder');
     for (const n of user.project) add(n, 'userProject');
     for (const n of user.all) add(n, 'user');
-    if (o.claudeAi) add(t('files.connectorClaudeAi'), 'claudeAi');
-    return out;
+    // under a name of their own in Claude ("claude.ai Gmail"), so one next to a server of the same name stays
+    return [...out, ...o.claudeAi];
+}
+
+/**
+ * The claude.ai connectors for a bot's page: the ones its login knows and the ones it has, each with whether it is on.
+ * `machineOn`: the machine's switch; off, a choice waits for it.
+ */
+export function claudeAiConnectorList(allowed: readonly string[] = [], machineOn = machineSettings().claudeAiConnectors): ConnectorEntry[] {
+    const known = connectorsIn(claudeUserFile());
+    const off = new Set(deniedConnectors(known, allowed));
+    return cleanConnectors([...known, ...allowed]).map((name) => ({ name, source: 'claudeAi' as const, on: !off.has(name), ...(machineOn ? {} : { waiting: true as const }) }));
 }
 
 /** Skills of the bot folder (project) and of the user. */

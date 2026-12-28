@@ -6,7 +6,7 @@
    is acknowledged; the machine sends the next one only then. */
 import { el, node, state, toast } from './core.js';
 import { t } from './i18n.js';
-import { bot, isGroup, responsibleMachine, send } from './e2e.js';
+import { bot, isGroup, responsibleMachine, send, botAt, chatAt, botPlace, machineOfChat } from './e2e.js';
 import { sendTracked } from './outbox.js';
 import { layoutPanes, panes } from './panes.js';
 import { closeSideExcept, setPanelFoot } from './side.js';
@@ -15,11 +15,20 @@ import { terminalAllowed } from './terminal.js';
 
 /**
  * @typedef {{ id: string, title: string, url: string }} BrowserTab
- * @typedef {{ botId: string, id: string, machine: string, tabs: BrowserTab[], active: string, live: boolean }} View
+ * @typedef {{ botId: string, id: string, machine: string, tabs: BrowserTab[], active: string, live: boolean, ws: WebSocket | null, tab: string }} View
+ *   ws: the connection it was opened over, the machine ends it with that one; tab: the tab to show again after a pause
  */
 
 /** @type {View | null} */
 let view = null;
+/** The view ended without the user asking for it (app in the background, long quiet): the tab that showed. @type {{ tab: string } | null} */
+let paused = null;
+/** So long in the background the view stays, enough to fetch a code from another app. */
+const BACKGROUND_MS = 60_000;
+/** Since when the app is in the background with a view open; 0: it is not. */
+let hiddenAt = 0;
+/** @type {ReturnType<typeof setTimeout> | undefined} */
+let hiddenTimer;
 /** The picture fits the panel; off: the page's own size, the panel scrolls. */
 let fit = true;
 /** Mouse moves go out at most this often. */
@@ -62,14 +71,14 @@ let signInMachine = '';
 export const browserAllowed = () => terminalAllowed();
 
 /** Whether the panel shows this chat's bot. @param {string | null | undefined} chatId */
-export const browserOpenFor = (chatId) => !el.browser.hidden && Boolean(chatId) && state.browserBot === bot(chatId)?.id;
+export const browserOpenFor = (chatId) => !el.browser.hidden && Boolean(chatId) && state.browserBot === botPlace(chatId);
 
 export function openBrowser(chatId) {
     const b = bot(chatId);
     if (!b) return;
     closeSideExcept('browser');
-    const same = state.browserBot === b.id && view;
-    state.browserBot = b.id;
+    const same = state.browserBot === botPlace(chatId) && view;
+    state.browserBot = botPlace(chatId);
     browserChat = chatId;
     el.browser.hidden = false;
     renderFoot();
@@ -118,7 +127,7 @@ const SHOW_WAIT_MS = 25_000;
  * @param {string} chatId
  */
 export function showBrowserOf(chatId) {
-    const b = chatId ? bot(chatId) : null;
+    const b = chatId ? botAt(chatId) : null;
     if (!b) return;
     if (!browserAllowed()) {
         toast(t('browser.adminOnly'));
@@ -154,14 +163,14 @@ export const opensInBrowser = (name) => /\.html?$/i.test(name) && browserAllowed
 /**
  * An HTML page always opens in the browser (wish of the user, 2026-12-21): a file of the bot's folder (`rel`) as a new
  * tab of the bot's browser, then the browser in front, as a window on its own computer or in the chat menu.
- * @param {string} botId @param {string} rel
+ * @param {string} chat the bot, or a chat of it moved to another machine @param {string} rel
  */
-export function openHtmlInBrowser(botId, rel) {
-    const b = bot(botId);
+export function openHtmlInBrowser(chat, rel) {
+    const b = botAt(chat);
     if (!b) return;
     const machine = responsibleMachine(b);
     if (!machine) { toast(t('files.asleep')); return; }
-    opening = { botId: b.id, chatId: state.browserBot === b.id && browserChat ? browserChat : b.id };
+    opening = { botId: b.id, chatId: state.browserBot === botPlace(chat) && browserChat ? browserChat : chat };
     toast(t('browser.connecting', { name: b.name }));
     send({ type: 'browser_open_file', botId: b.id, path: rel }, machine);
 }
@@ -210,9 +219,10 @@ function note(text, o = {}) {
 
 function connect() {
     const signIn = state.browserBot === SIGN_IN_VIEW;
-    const found = signIn ? null : bot(state.browserBot);
+    const found = signIn ? null : botAt(state.browserBot);
     const b = signIn ? { id: SIGN_IN_VIEW, name: 'Claude' } : found;
     if (!b) return;
+    const tab = view?.active || view?.tab || paused?.tab || '';
     disconnect();
     const machine = signIn ? signInMachine : found ? responsibleMachine(found) : null;
     el.browserTabs.hidden = true;
@@ -224,7 +234,7 @@ function connect() {
     }
     const box = el.browserStage.getBoundingClientRect();
     const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-    view = { botId: b.id, id, machine, tabs: [], active: '', live: false };
+    view = { botId: b.id, id, machine, tabs: [], active: '', live: false, ws: state.ws, tab };
     fieldRects = [];
     el.browserAsk.hidden = true;
     el.browserDownloads.replaceChildren();
@@ -243,9 +253,33 @@ function connect() {
 }
 
 function disconnect() {
+    paused = null;
     if (!view) return;
     send({ type: 'browser_view_close', botId: view.botId, id: view.id }, view.machine);
     view = null;
+}
+
+/** Ends the view for now; the last picture stays under the note, a tap on it or coming back goes on. */
+function pause() {
+    const tab = view?.active || view?.tab || '';
+    disconnect();
+    paused = { tab };
+    const picture = el.browserPic.hasAttribute('src');
+    note(t(picture ? 'browser.pausedTap' : 'browser.paused'), { again: !picture, over: picture });
+}
+
+/** Opens a paused view again, once its machine can be reached; until then the pause stays. */
+function resume() {
+    if (!paused || el.browser.hidden || document.hidden || !state.signedIn) return;
+    const b = state.browserBot === SIGN_IN_VIEW ? null : botAt(state.browserBot);
+    const machine = b ? responsibleMachine(b) : signInMachine;
+    if (machine && state.online.includes(machine)) connect();
+}
+
+/** connection.js: the machines awake are known, also after a reconnect, which ended the view of the old connection. */
+export function browserOnline() {
+    if (view && view.ws !== state.ws) pause();
+    resume();
 }
 
 /** @param {object} input */
@@ -257,7 +291,7 @@ function renderFoot() {
     /** @type {HTMLElement} */ (el.browserFit.querySelector('span')).textContent = t(fit ? 'browser.original' : 'browser.fit');
     el.browserStage.classList.toggle('fit', fit);
     // "Done" only for a bot's browser, not for the machine's sign-in
-    const b = state.browserBot === SIGN_IN_VIEW ? null : bot(state.browserBot);
+    const b = state.browserBot === SIGN_IN_VIEW ? null : botAt(state.browserBot);
     el.browserDone.hidden = !b;
     el.browserDone.title = b ? t('browser.doneTitle', { name: b.name }) : '';
     setPanelFoot(el.browser, [el.browserDone, el.browserFit, el.browserDisconnect]);
@@ -288,6 +322,8 @@ export function browserState(f) {
     el.browserHome.title = f.home ? t('browser.homeTitle', { url: f.home }) : '';
     if (!view.live) {
         view.live = true;
+        // after a pause the machine shows its last tab, not the one the user was on
+        if (view.tab && view.tab !== f.active && f.tabs.some((x) => x.id === view?.tab)) input({ kind: 'tab', tabId: view.tab });
         if (f.shared || view.botId === SIGN_IN_VIEW) note('');
         else {
             // only a hint: it fades and leaves the picture
@@ -417,11 +453,11 @@ async function pasteClipboard() {
 
 /** Tells the bot in the chat the browser came from that what it waited for is done here. */
 function tellDone() {
-    const b = state.browserBot === SIGN_IN_VIEW ? null : bot(state.browserBot);
+    const b = state.browserBot === SIGN_IN_VIEW ? null : botAt(state.browserBot);
     if (!b) return;
-    const chatId = browserChat && (bot(browserChat)?.id === b.id || isGroup(browserChat)) ? browserChat : b.id;
+    const chatId = browserChat && (bot(browserChat)?.id === b.id || isGroup(browserChat)) ? browserChat : chatAt(state.browserBot || b.id);
     const text = `${isGroup(chatId) ? `@${b.id} ` : ''}${t('browser.doneMessage')}`;
-    sendTracked({ type: 'send', chatId, text }, isGroup(chatId) ? undefined : responsibleMachine(b) || undefined);
+    sendTracked({ type: 'send', chatId, text }, isGroup(chatId) ? undefined : machineOfChat(chatId) || undefined);
     toast(t('browser.doneSent', { name: b.name }));
 }
 
@@ -458,10 +494,11 @@ let shownSeq = 0;
 export function browserClosed(f) {
     if (!view || f.id !== view.id) return;
     const signIn = view.botId === SIGN_IN_VIEW;
+    if (f.reason === 'idle') { pause(); return; }
     view = null;
     // the sign-in's browser ends with the sign-in: nothing to connect to again
     if (signIn && f.reason === 'browser') note(t('browser.signInEnded'));
-    else note(t(f.reason === 'idle' ? 'browser.paused' : f.reason === 'browser' ? 'browser.ended' : 'browser.disconnected'), { again: true });
+    else note(t(f.reason === 'browser' ? 'browser.ended' : 'browser.disconnected'), { again: true });
 }
 
 /** connection.js: the machine refused the view (not an admin, no browser, switched off). */
@@ -526,6 +563,8 @@ export function setupBrowser() {
         ev.preventDefault();
         byTouch = ev.pointerType === 'touch' || ev.pointerType === 'pen';
         pic.focus({ preventScroll: true });
+        // this tap only wakes the view: the page may look different by now
+        if (paused) { resume(); return; }
         if (ev.pointerType === 'touch') {
             touch = { x: ev.clientX, y: ev.clientY, moved: false };
             return;
@@ -591,6 +630,7 @@ export function setupBrowser() {
             if (action === 'down' && (ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'v') return;
             ev.preventDefault();
             ev.stopPropagation();
+            if (paused) { if (action === 'down') resume(); return; }
             // "@", "€", "{" … with Option or AltGr: the character itself, once
             if (altText(ev)) {
                 if (action === 'down') input({ kind: 'text', text: ev.key });
@@ -671,10 +711,17 @@ export function setupBrowser() {
         disconnect();
         note(t('browser.disconnected'), { again: true });
     });
-    // a page in the background (phone locked, another app) needs no pictures
+    // a page in the background (phone locked, another app) needs no pictures, but a short look elsewhere keeps the view
     document.addEventListener('visibilitychange', () => {
-        if (el.browser.hidden || !document.hidden || !view) return;
-        disconnect();
-        note(t('browser.paused'), { again: true });
+        clearTimeout(hiddenTimer);
+        if (document.hidden) {
+            hiddenAt = Date.now();
+            hiddenTimer = setTimeout(() => { if (view && !el.browser.hidden) pause(); }, BACKGROUND_MS);
+            return;
+        }
+        // a phone stops the timer along with the app
+        if (view && !el.browser.hidden && hiddenAt && Date.now() - hiddenAt >= BACKGROUND_MS) pause();
+        hiddenAt = 0;
+        resume();
     });
 }

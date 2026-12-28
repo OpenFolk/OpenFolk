@@ -34,7 +34,7 @@ export function routineRunModel(r, b) {
 export function routineHint(r, b) {
     const from = routineRunModel(r, b);
     if (r.modelHintOff === from) return null;
-    const runs = (r.runs || []).filter((x) => x.status !== 'running').slice(0, ROUTINE_RUNS);
+    const runs = (r.runs || []).filter((x) => x.status !== 'running' && x.status !== 'missed').slice(0, ROUTINE_RUNS);
     const short = (x) => x.model === from && x.status === 'ok' && x.usage && x.usage.outputTokens !== undefined && x.usage.outputTokens < ROUTINE_OUTPUT_TOKENS;
     if (runs.length < ROUTINE_RUNS || !runs.every(short)) return null;
     const to = smallerModel(from, modelsOf(responsibleMachine(b)));

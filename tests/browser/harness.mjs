@@ -122,6 +122,8 @@ export function bot(id, name = id, extra = {}) {
  *   language ('en' by default; null = do not pin, the app decides), locale (browser locale, default en-US),
  *   device (stored device key, default 'test'; null = none), secure (https, e.g. for crypto.subtle),
  *   auth(frame) (the relay's answer to the sign-in; default { type: 'auth', ok: true }),
+ *   host (address the page is served at, default test.local) and webapp (folder of the web app, default this repository's),
+ *   for pictures of a release (mobile/store/demo-screenshots.mjs),
  *   botsFor(authFrame) (bots for the connection that signed in so, e.g. another account's in the shared list; default bots)
  * onSend gets a fourth argument `reply(frame)`: the answer to exactly the connection that sent the frame.
  */
@@ -133,12 +135,13 @@ export async function start(browser, o = {}) {
         ...o.context,
     });
     // second.local: another origin for tests that move to another relay
-    await ctx.route(/^https?:\/\/(?:test|second)\.local\//, (r) => {
+    const host = o.host ?? 'test.local';
+    await ctx.route((url) => [host, 'test.local', 'second.local'].includes(url.host), (r) => {
         let p = new URL(r.request().url()).pathname;
         if (p === '/') p = '/index.html';
         // The relay's public state (o.health), as the login form asks for it
         if (p === '/health') return r.fulfill({ body: JSON.stringify(o.health ?? { ok: true }), contentType: 'application/json' });
-        const file = VENDOR[p] || path.join(WEBAPP, p);
+        const file = VENDOR[p] || path.join(o.webapp ?? WEBAPP, p);
         if (!fs.existsSync(file)) return r.fulfill({ status: 404, body: '' });
         return r.fulfill({ body: fs.readFileSync(file), contentType: TYPES[path.extname(file)] || 'application/octet-stream' });
     });
@@ -166,6 +169,8 @@ export async function start(browser, o = {}) {
                 const bots = o.botsFor?.(f) ?? state.bots;
                 if (!o.botsLater) await reply({ type: 'bots', machine: 'desk', bots, groups: bots === state.bots ? state.groups : [], categories: bots === state.bots ? state.categories : [], states: state.states, activity: state.activity, activeChats: state.activeChats, approvals: [] });
                 await reply({ type: 'pinned', all: o.pinned ?? {} });
+                // `seenLater`: the test sends the machines' read state itself
+                if (!o.seenLater) await reply({ type: 'seen', machine: 'desk', all: true, state: o.seen ?? {} });
             }
         }
         if (f.type === 'history' && !o.ownHistory) {
@@ -205,7 +210,7 @@ export async function start(browser, o = {}) {
     if (o.recordDialogs) await ctx.addInitScript(recordDialogs);
     if (o.now) await page.clock.install({ time: o.now });
     page.on('load', () => exposeModules(page));
-    await page.goto(`${o.secure ? 'https' : 'http'}://test.local/${o.path ?? ''}`);
+    await page.goto(`${o.secure ? 'https' : 'http'}://${host}/${o.path ?? ''}`);
     await exposeModules(page);
     await page.waitForTimeout(500);
     const cdp = await ctx.newCDPSession(page);

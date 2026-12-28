@@ -81,6 +81,8 @@ try {
     for (const lang of langs) {
         for (const device of only) {
             const context = await browser.newContext({ ...DEVICES[device], locale: LOCALES[lang], colorScheme: 'light' });
+            // The language of the demo's backend goes before the browser's, so choose it on this device (webapp/js/i18n.js)
+            await context.addInitScript((l) => localStorage.setItem('openfolk-language', l), lang);
             const page = await context.newPage();
             const dir = path.join(OUT, device, lang);
             await signIn(page, secret);

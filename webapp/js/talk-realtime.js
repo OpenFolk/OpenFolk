@@ -6,6 +6,7 @@ import { t } from './i18n.js';
 import { state } from './core.js';
 import { bot, responsibleMachine, send } from './e2e.js';
 import { guessVoice } from './read-aloud.js';
+import { microphone } from './voice.js';
 
 /** The backend waits 20 s for OpenAI; a little more for the way through the relay. */
 const CONNECT_WAIT_MS = 30_000;
@@ -28,7 +29,7 @@ export function realtimeOn() {
 export async function connectRealtime(chatId, h) {
     const b = bot(chatId);
     const machine = b ? responsibleMachine(b) : null;
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: microphone() });
     const track = stream.getAudioTracks()[0];
     const pc = new RTCPeerConnection();
     const audio = new Audio();

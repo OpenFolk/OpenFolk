@@ -85,6 +85,23 @@ export default async function ({ start, check }) {
     await h.wait(400);
     check('markdown opens rendered', (await visible('#file-rendered strong')) && !(await visible('#file-editor')));
     check('the switch says Edit', (await p.textContent('#file-edit')) === 'Edit');
+    // "Reload" in the head (wish of the user, 2026-12-23): the file as it is on the machine now
+    const before = texts['README.md'];
+    texts['README.md'] = '# Anna\n\nChanged **elsewhere**.\n';
+    await p.click('#file-reload');
+    await h.wait(200);
+    check('"Reload" shows what the machine has now, still rendered', (await p.textContent('#file-rendered strong')) === 'elsewhere' && (await page()) === 'file');
+    await p.click('#file-edit');
+    const reads = sentOf('file_read').length;
+    await p.fill('#file-editor', 'my edit');
+    await p.click('#file-reload');
+    await h.wait(100);
+    check('with an edit not saved yet "Reload" saves it and reads nothing over it', sentOf('file_write').at(-1)?.text === 'my edit' && sentOf('file_read').length === reads && (await p.inputValue('#file-editor')) === 'my edit');
+    texts['README.md'] = before;
+    await p.click('#file-reload');
+    await h.wait(200);
+    await p.click('#file-edit');
+    await h.wait(100);
     await p.click('#file-edit');
     await h.wait(100);
     check('"Edit" shows the field with the text', (await visible('#file-editor')) && (await p.inputValue('#file-editor')) === texts['README.md'] && (await p.textContent('#file-edit')) === 'View');

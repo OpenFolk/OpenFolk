@@ -21,6 +21,8 @@ export const el = {
     accountsSignOut: /** @type {HTMLButtonElement} */ ($('accounts-sign-out')),
     settingsSignOut: /** @type {HTMLElement} */ ($('settings-sign-out')),
     settingsSignedIn: /** @type {HTMLElement} */ ($('settings-signed-in')),
+    settingsRelayChats: $('settings-relay-chats'), relayChatsCard: $('relay-chats-card'),
+    accountsOwnHandle: /** @type {HTMLInputElement} */ ($('accounts-own-handle')), accountsHandleField: $('accounts-handle-field'), accountsHandleHint: $('accounts-handle-hint'),
     settingsAccounts: $('settings-accounts'), accountsOwnName: /** @type {HTMLInputElement} */ ($('accounts-own-name')), accountsOwnAvatar: $('accounts-own-avatar'), accountsPassword: /** @type {HTMLInputElement} */ ($('accounts-password')),
     accountsList: $('accounts-list'), accountsNewName: /** @type {HTMLInputElement} */ ($('accounts-new-name')),
     accountsNewAdmin: /** @type {HTMLInputElement} */ ($('accounts-new-admin')), accountsNewCustomer: /** @type {HTMLInputElement} */ ($('accounts-new-customer')), accountsCreate: /** @type {HTMLButtonElement} */ ($('accounts-create')),
@@ -55,9 +57,11 @@ export const el = {
     vaultSideGlobal: $('vault-side-global'), vaultSideGlobalHint: $('vault-side-global-hint'), vaultSideGlobalList: $('vault-side-global-list'),vaultFolderSearch: /** @type {HTMLInputElement} */ ($('vault-folder-search')),
     vaultFolderVars: $('vault-folder-vars'), vaultFolderName: /** @type {HTMLInputElement} */ ($('vault-folder-name')), vaultFolderValue: /** @type {HTMLInputElement} */ ($('vault-folder-value')),
     vaultFolderSecret: /** @type {HTMLInputElement} */ ($('vault-folder-secret')), vaultFolderError: $('vault-folder-error'), vaultFolderAdd: /** @type {HTMLButtonElement} */ ($('vault-folder-add')),
-    settingsAvatarModel: /** @type {HTMLSelectElement} */ ($('settings-avatar-model')), settingsVoiceLanguage: /** @type {HTMLSelectElement} */ ($('settings-voice-language')), settingsSpeechTerms: /** @type {HTMLTextAreaElement} */ ($('settings-speech-terms')),
+    settingsVoiceLanguage: /** @type {HTMLSelectElement} */ ($('settings-voice-language')), settingsMicrophone: /** @type {HTMLSelectElement} */ ($('settings-microphone')), settingsMicrophoneRow: $('settings-microphone-row'), settingsSpeechTerms: /** @type {HTMLTextAreaElement} */ ($('settings-speech-terms')),
     settingsBotApproval: /** @type {HTMLSelectElement} */ ($('settings-bot-approval')), settingsLead: /** @type {HTMLSelectElement} */ ($('settings-lead')),settingsRegistrationFields: $('settings-registration-fields'),
-    settingsPushPreview: /** @type {HTMLSelectElement} */ ($('settings-push-preview')), settingsReadAloud: /** @type {HTMLSelectElement} */ ($('settings-read-aloud')), settingsTalkMode: /** @type {HTMLSelectElement} */ ($('settings-talk-mode')), settingsGitPull: /** @type {HTMLInputElement} */ ($('settings-git-pull')), settingsGitHook: $('settings-git-hook'), settingsTasksAutoTick: /** @type {HTMLInputElement} */ ($('settings-tasks-auto-tick')), settingsJobQueue: /** @type {HTMLInputElement} */ ($('settings-job-queue')), settingsExplain: /** @type {HTMLInputElement} */ ($('settings-explain')),
+    settingsDigest: /** @type {HTMLInputElement} */ ($('settings-digest')), settingsDigestTimes: $('settings-digest-times'),
+    settingsDigestFrom: /** @type {HTMLInputElement} */ ($('settings-digest-from')), settingsDigestTo: /** @type {HTMLInputElement} */ ($('settings-digest-to')),
+    settingsPushPreview: /** @type {HTMLSelectElement} */ ($('settings-push-preview')), settingsReadAloud: /** @type {HTMLSelectElement} */ ($('settings-read-aloud')), settingsTalkMode: /** @type {HTMLSelectElement} */ ($('settings-talk-mode')), settingsGitPull: /** @type {HTMLInputElement} */ ($('settings-git-pull')), settingsGitHook: $('settings-git-hook'), settingsTasksAutoTick: /** @type {HTMLInputElement} */ ($('settings-tasks-auto-tick')), settingsCelebrate: /** @type {HTMLInputElement} */ ($('settings-celebrate')), settingsJobQueue: /** @type {HTMLInputElement} */ ($('settings-job-queue')), settingsExplain: /** @type {HTMLInputElement} */ ($('settings-explain')),
     keyDialog: $('key-dialog'), keyForm: /** @type {HTMLFormElement} */ ($('key-form')), keyInput: /** @type {HTMLInputElement} */ ($('key-input')), keyText: $('key-text'), keyError: $('key-error'),
     settingsDialog: $('settings-dialog'), settingsDialogTitle: $('settings-dialog-title'), settingsDialogBody: $('settings-dialog-body'), settingsDialogActions: $('settings-dialog-actions'),
     textDialog: $('text-dialog'), textForm: /** @type {HTMLFormElement} */ ($('text-form')), textInput: /** @type {HTMLInputElement} */ ($('text-input')),
@@ -68,7 +72,7 @@ export const el = {
     docView: $('doc-view'), docTitle: $('doc-title'), docContent: $('doc-content'), docCopy: /** @type {HTMLButtonElement} */ ($('doc-copy')), docShare: /** @type {HTMLButtonElement} */ ($('doc-share')), docSave: /** @type {HTMLButtonElement} */ ($('doc-save')),
     docFiles: /** @type {HTMLButtonElement} */ ($('doc-files')), docBrowser: /** @type {HTMLButtonElement} */ ($('doc-browser')), docFrame: /** @type {HTMLIFrameElement} */ ($('doc-frame')),
     shortcuts: $('shortcuts'), shortcutsList: $('shortcuts-list'), shortcutsNote: $('shortcuts-note'),
-    chatEmpty: $('chat-empty'), chatSetup: $('chat-setup'), panes: $('panes'), sideTabs: $('side-tabs'), sideResize: $('side-resize'), sideTitle: $('side-title'), sidebarResize: $('sidebar-resize'),
+    chatEmpty: $('chat-empty'), chatSetup: $('chat-setup'), panes: $('panes'), sideTabs: $('side-tabs'), sideTools: $('side-tools'), sideResize: $('side-resize'), sideTitle: $('side-title'), sideFind: /** @type {HTMLButtonElement} */ ($('side-find')), sidebarResize: $('sidebar-resize'),
     messageMenu: $('message-menu'),
     speechBar: $('speech-bar'), speechBarAuto: /** @type {HTMLButtonElement} */ ($('speech-bar-auto')), speechBarOpen: $('speech-bar-open'), speechBarWho: $('speech-bar-who'), speechBarText: $('speech-bar-text'), speechBarStop: $('speech-bar-stop'),
     speechBarPlay: $('speech-bar-play'), speechBarSeek: /** @type {HTMLInputElement} */ ($('speech-bar-seek')), speechBarElapsed: $('speech-bar-elapsed'), speechBarTotal: $('speech-bar-total'),
@@ -78,7 +82,7 @@ export const el = {
     editorRoleSuggest: /** @type {HTMLButtonElement} */ ($('editor-role-suggest')),
     editorName: /** @type {HTMLInputElement} */ ($('editor-name')), editorArea: /** @type {HTMLInputElement} */ ($('editor-area')), editorRole: /** @type {HTMLInputElement} */ ($('editor-role')), editorFolder: /** @type {HTMLInputElement} */ ($('editor-folder')), editorRepo: /** @type {HTMLInputElement} */ ($('editor-repo')), editorRepoHint: $('editor-repo-hint'),editorModel: /** @type {HTMLSelectElement} */ ($('editor-model')),
     editorModelCustom: /** @type {HTMLInputElement} */ ($('editor-model-custom')), editorApproval: /** @type {HTMLSelectElement} */ ($('editor-approval')), editorTone: /** @type {HTMLTextAreaElement} */ ($('editor-tone')), editorVoice: /** @type {HTMLSelectElement} */ ($('editor-voice')), editorTalkFast: /** @type {HTMLInputElement} */ ($('editor-talk-fast')), editorWebsite: /** @type {HTMLInputElement} */ ($('editor-website')), editorBrowserTools: /** @type {HTMLSelectElement} */ ($('editor-browser-tools')), editorVoiceChoice: $('editor-voice-choice'), editorVoiceWhere: $('editor-voice-where'),
-    editorVoiceName: /** @type {HTMLSelectElement} */ ($('editor-voice-name')), editorVoiceListen: /** @type {HTMLButtonElement} */ ($('editor-voice-listen')), editorVoiceHint: $('editor-voice-hint'), editorCategory: /** @type {HTMLSelectElement} */ ($('editor-category')),
+    editorVoiceName: /** @type {HTMLSelectElement} */ ($('editor-voice-name')), editorVoiceListen: /** @type {HTMLButtonElement} */ ($('editor-voice-listen')), editorVoiceHint: $('editor-voice-hint'), editorVoiceTalkRow: $('editor-voice-talk-row'), editorVoiceTalk: /** @type {HTMLSelectElement} */ ($('editor-voice-talk')), editorCategory: /** @type {HTMLSelectElement} */ ($('editor-category')),
     editorContact: /** @type {HTMLSelectElement} */ ($('editor-contact')), editorContactBlock: $('editor-contact-block'),
     editorCanMessage: /** @type {HTMLSelectElement} */ ($('editor-can-message')), editorCanMessageBots: $('editor-can-message-bots'), editorAllowedTools: $('editor-allowed-tools'), editorError: $('editor-error'),
     editorMachine: /** @type {HTMLSelectElement} */ ($('editor-machine')), editorFolderHint: $('editor-folder-hint'), editorRepoBots: $('editor-repo-bots'), editorRepoBotsOn: /** @type {HTMLInputElement} */ ($('editor-repo-bots-on')), editorRepoBotsLabel: $('editor-repo-bots-label'), editorRepoBotsList: $('editor-repo-bots-list'),editorFolderBrowse: /** @type {HTMLButtonElement} */ ($('editor-folder-browse')),
@@ -96,7 +100,7 @@ export const el = {
     skillSearchButton: /** @type {HTMLButtonElement} */ ($('skill-search-button')), skillSearchBox: $('skill-search-box'), skillSearch: /** @type {HTMLInputElement} */ ($('skill-search')),
     infoSwitches: $('info-switches'), infoActions: $('info-actions'), infoDanger: $('info-danger'),
     gActions: $('group-actions'),
-    infoSkills: $('info-skills'), infoSkillList: $('info-skill-list'), infoConnectorsBlock: $('info-connectors-block'), infoConnectorList: $('info-connector-list'),
+    infoSkills: $('info-skills'), infoSkillList: $('info-skill-list'), infoConnectorsBlock: $('info-connectors-block'), infoCareer: $('info-career'), infoCareerCard: $('info-career-card'), teamRecap: $('team-recap'), infoConnectorList: $('info-connector-list'),
     connectorSearchButton: /** @type {HTMLButtonElement} */ ($('connector-search-button')), connectorSearchBox: $('connector-search-box'), connectorSearch: /** @type {HTMLInputElement} */ ($('connector-search')), infoRulesBlock: $('info-rules-block'), infoRules: $('info-rules'),infoEdit: $('info-edit'), infoSettingsTitle: $('info-settings-title'),
     changes: $('changes'), changesList: $('changes-list'),
     terminal: $('terminal'), terminalOut: $('terminal-out'), terminalSaved: $('terminal-saved'), terminalCwd: $('terminal-cwd'),
@@ -113,14 +117,13 @@ export const el = {
     personSide: $('person-side'), personAvatar: $('person-avatar'), personName: $('person-name'), personRole: $('person-role'), personFacts: $('person-facts'),
     personActions: $('person-actions'), personAccountBlock: $('person-account-block'), personAccount: $('person-account'), personDanger: $('person-danger'),
     chats: $('chats'), chatsList: $('chats-list'), chatsSearch: /** @type {HTMLInputElement} */ ($('chats-search')),
-    chatsSort: /** @type {HTMLSelectElement} */ ($('chats-sort')), chatsSearchButton: /** @type {HTMLButtonElement} */ ($('chats-search-button')),
-    chatsSearchBox: $('chats-search-box'), infoChats: $('info-chats'),
+    chatsSort: /** @type {HTMLSelectElement} */ ($('chats-sort')),
     files: $('files'), filesPanel: $('files-panel'), filesFolder: $('files-folder'),
     filesNewFile: /** @type {HTMLButtonElement} */ ($('files-new-file')), filesNewFolder: /** @type {HTMLButtonElement} */ ($('files-new-folder')),
     filesUploadButton: /** @type {HTMLButtonElement} */ ($('files-upload-button')), filesUpload: /** @type {HTMLInputElement} */ ($('files-upload')),
     filesRefresh: /** @type {HTMLButtonElement} */ ($('files-refresh')), filesTree: $('files-tree'), filesSearch: /** @type {HTMLInputElement} */ ($('files-search')),
     filePage: $('file-page'), filePath: $('file-path'), fileTreeButton: /** @type {HTMLButtonElement} */ ($('file-tree-button')), fileEdit: /** @type {HTMLButtonElement} */ ($('file-edit')),
-    fileName: $('file-name'), fileDir: $('file-dir'), fileCopy: /** @type {HTMLButtonElement} */ ($('file-copy')), fileShare: /** @type {HTMLButtonElement} */ ($('file-share')), fileReveal: /** @type {HTMLButtonElement} */ ($('file-reveal')),
+    fileName: $('file-name'), fileDir: $('file-dir'), fileReload: /** @type {HTMLButtonElement} */ ($('file-reload')), fileCopy: /** @type {HTMLButtonElement} */ ($('file-copy')), fileShare: /** @type {HTMLButtonElement} */ ($('file-share')), fileReveal: /** @type {HTMLButtonElement} */ ($('file-reveal')),
     fileDownload: /** @type {HTMLButtonElement} */ ($('file-download')), fileClose: /** @type {HTMLButtonElement} */ ($('file-close')), fileBody: $('file-body'), fileEditor: /** @type {HTMLTextAreaElement} */ ($('file-editor')),
     fileRendered: $('file-rendered'), fileRenderedWrap: $('file-rendered-wrap'), fileImage: /** @type {HTMLImageElement} */ ($('file-image')),
     fileFrame: /** @type {HTMLIFrameElement} */ ($('file-frame')), fileVideo: /** @type {HTMLVideoElement} */ ($('file-video')), fileAudio: /** @type {HTMLAudioElement} */ ($('file-audio')),
@@ -130,7 +133,7 @@ fileNotice: $('file-notice'), fileStatus: $('file-status'),
     rCronField: $('routine-cron-field'), rCron: /** @type {HTMLInputElement} */ ($('routine-cron')), rPrompt: /** @type {HTMLTextAreaElement} */ ($('routine-prompt')), rEnabled: /** @type {HTMLInputElement} */ ($('routine-enabled')), rWake: /** @type {HTMLInputElement} */ ($('routine-wake')),
     rHook: /** @type {HTMLInputElement} */ ($('routine-hook')), rHookBox: $('routine-hook-box'), rHookAddress: $('routine-hook-address'),
     rHookPayload: /** @type {HTMLInputElement} */ ($('routine-hook-payload')), rHookSigned: /** @type {HTMLInputElement} */ ($('routine-hook-signed')), rHookSignedField: $('routine-hook-signed-field'),
-    rModelField: $('routine-model-field'), rModel: /** @type {HTMLSelectElement} */ ($('routine-model')), rCheck: /** @type {HTMLInputElement} */ ($('routine-check')), rNotify: /** @type {HTMLInputElement} */ ($('routine-notify')), rNotifyField: $('routine-notify-field'), rCommandOnly: /** @type {HTMLInputElement} */ ($('routine-command-only')), rCommandField: $('routine-command-field'), rResultUrl: /** @type {HTMLInputElement} */ ($('routine-result-url')), rTrigger: /** @type {HTMLSelectElement} */ ($('routine-trigger')),
+    rModelField: $('routine-model-field'), rModel: /** @type {HTMLSelectElement} */ ($('routine-model')), rCheck: /** @type {HTMLInputElement} */ ($('routine-check')), rVaultField: $('routine-vault-field'), rVault: /** @type {HTMLSelectElement} */ ($('routine-vault')), rVaultList: $('routine-vault-list'), rNotify: /** @type {HTMLInputElement} */ ($('routine-notify')), rNotifyField: $('routine-notify-field'), rCatchUp: /** @type {HTMLInputElement} */ ($('routine-catch-up')), rRetry: /** @type {HTMLInputElement} */ ($('routine-retry')), rOwnChat: /** @type {HTMLInputElement} */ ($('routine-own-chat')), rCommandOnly: /** @type {HTMLInputElement} */ ($('routine-command-only')), rCommandField: $('routine-command-field'), rResultUrl: /** @type {HTMLInputElement} */ ($('routine-result-url')), rTrigger: /** @type {HTMLSelectElement} */ ($('routine-trigger')),
     rError: $('routine-error'), rDelete: /** @type {HTMLButtonElement} */ ($('routine-delete')),
     detail: $('detail-dialog'), detailTitle: $('detail-title'), detailSub: $('detail-sub'), detailBody: $('detail-body'), detailDelete: /** @type {HTMLButtonElement} */ ($('detail-delete')),
     kEditor: $('knowledge-editor'), kForm: /** @type {HTMLFormElement} */ ($('knowledge-form')), kTitle: $('knowledge-title'), kLocation: $('knowledge-location'), kName: /** @type {HTMLInputElement} */ ($('knowledge-name')),
@@ -147,7 +150,7 @@ fileNotice: $('file-notice'), fileStatus: $('file-status'),
     reportSend: /** @type {HTMLButtonElement} */ ($('report-send')),
     forward: $('forward'), forwardSub: $('forward-sub'), forwardSearch: /** @type {HTMLInputElement} */ ($('forward-search')), forwardList: $('forward-list'),
     secondOpinion: $('second-opinion'), secondOpinionSub: $('second-opinion-sub'), secondOpinionList: $('second-opinion-list'),
-    vscode: $('vscode'), vsBack: /** @type {HTMLButtonElement} */ ($('vs-back')), vsTitle: $('vs-title'), vsSub: $('vs-sub'), vsList: $('vs-list'), vsShow: $('vs-show'), vsTerminal: $('vs-terminal'),
+    vscode: $('vscode'), vsBack: /** @type {HTMLButtonElement} */ ($('vs-back')), vsTitle: $('vs-title'), vsSub: $('vs-sub'), vsList: $('vs-list'), vsShow: $('vs-show'), vsTerminal: $('vs-terminal'), vsDesktop: $('vs-desktop'),
     talk: $('talk'), talkAvatar: $('talk-avatar'), talkAvatarButton: /** @type {HTMLButtonElement} */ ($('talk-avatar-button')), talkName: $('talk-name'), talkPhase: $('talk-phase'),
     talkHeard: $('talk-heard'), talkAnswer: $('talk-answer'), talkError: $('talk-error'), talkMic: /** @type {HTMLButtonElement} */ ($('talk-mic')), talkEnd: /** @type {HTMLButtonElement} */ ($('talk-end')),
     vsHistory: $('vs-history'), vsError: $('vs-error'), vsFooter: $('vs-footer'), vsHint: $('vs-hint'), vsAdopt: /** @type {HTMLButtonElement} */ ($('vs-adopt')),
@@ -196,8 +199,11 @@ export const state = {
     account: null,           // { id, name, admin, setupBy?, avatar? } of the signed-in account, from the relay; null for a relay without accounts
     stashedDevice: '',       // while adding an account: the current account's key, not used for signing in meanwhile
     online: [],              // machines that are awake (backends at the relay)
+    /** @type {Record<string, number>} the bots' levels (career.js): the highest any machine knows */
+    levels: {},
     /** @type {import('../../shared/protocol.ts').MachineClash[]} computers the relay turns away under a connected machine's name */
     clashes: [],
+    seenKnown: false,       // the machines' read state has come (per connection); before that none is sent
     onlineKnown: false,      // "online" is reliable only after the relay's machine list (per connection)
     /** @type {number | null} since when the relay's machine list is missing (page start, a dropped connection); null while it is there */
     offlineSince: Date.now(),
@@ -229,22 +235,31 @@ export const state = {
     theirTurn: {},           // person chat -> true while its last message came from the other side (#58: waits for you)
     people: [],              // whom this account can chat with [{ id, name, admin, reach }], from the backends
     peopleByMachine: {},     // machine → its last 'people' list; a picture counts if any backend knows it
+    manageBots: true,        // whether this account may create, change and delete bots ("people" of its backend)
     personChats: [],         // favorite, mute and deletion of the person chats [{ id, favorite, muted, cleared, updatedAt }]
+    contacts: [],            // people on other relays (RemoteContactView in shared/protocol.ts), see contacts.js
+    myAddress: null,         // this account's { address, link, fingerprint, policy } for chats across relays; null = it has none
+    federation: null,        // the relay's settings for chats across relays { enabled, host, domain, blocked }; null = not known
     usage: null, pushKey: '',
     models: [],              // models of the CLI [{ value, resolvedModel, displayName }], 'default' points to the real one; the last machine's
     modelsPerMachine: {},    // machine -> its models (engines differ per machine, #63); modelsOf() in e2e.js picks
     history: {},             // chatId -> HistoryEntry[]
     voicePending: {},        // chatId -> { length (ms), since (ms) } of the sent recording until its transcript arrives
+    historyLoaded: new Set(), // chats whose history came from the machine (not only single new messages)
     historyFrom: {},         // chatId -> machine that sent the history (tool outputs are requested there)
     last: {},                // chatId -> preview text
     lastTs: {},              // chatId -> time of the last message (sorting and time in the overview)
     incoming: {},            // chatId -> time of the last incoming message (bot, job from a bot)
     context: {},             // session key (bot id or conversation chatId) -> tokens in context
+    chatHomes: {}, // chat id -> { machine, updatedAt }: where a further chat was moved to ('' = back with its bot)
+    guestFolders: {}, // machine -> bot id -> the folder its moved chats work in there
     defaultModelsPerMachine: {}, // machine -> bot id -> what 'default' resolves to in that bot's folder, where its Claude settings name a model
     contextMax: {},          // session key -> the model's context window, where the engine reported it
     suggestions: {},         // chatId -> Claude's guess at the user's next message (greyed in the empty box)
     /** "Keep its bots in the folder" just set, until the machine answered: { id, stay, until } (connection.js) */
     categoryStayPending: null,
+    /** The same for a folder just put into another: { id, parent, until } (connection.js) */
+    categoryParentPending: null,
     backgroundPerMachine: Object.create(null), // machine -> { session key -> [{ id, description }] } running background tasks
     gitPerMachine: {},       // machine -> { bot id -> open repos } for the bots running there (git_status)
     backendPerMachine: {},   // machine -> { since, changed, requested } according to its backend (backend_status)

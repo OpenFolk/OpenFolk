@@ -7,7 +7,7 @@
 // schema goes there first.
 
 import { z } from 'zod';
-import { KNOWLEDGE_TYPES, OTHER_ENGINES } from '../../shared/protocol.ts';
+import { KNOWLEDGE_TYPES, OTHER_ENGINES, TONE_MAX } from '../../shared/protocol.ts';
 
 export const MANIFEST_FILE = 'openfolk-agent.json';
 export const PACKAGE_SCHEMA = 1;
@@ -51,7 +51,7 @@ export const manifestSchema = z.strictObject({
     area: z.string().max(60).optional(),
     role: z.string().max(200).default(''),
     /** OpenFolk's working instructions; what the job needs belongs into AGENTS.md and skills. */
-    tone: z.string().max(4000).default(''),
+    tone: z.string().max(TONE_MAX).default(''),
     /** Picture of the bot, a PNG/JPEG/WebP in the package (at most 300 KB). */
     avatar: relPath.optional(),
     /** Page of the agent (the brand's own page for a partner agent). */

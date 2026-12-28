@@ -30,7 +30,7 @@ export default async function ({ start, check }) {
     // routines first, the knowledge below them (back on the page since 2026-12-10), the settings below, the profile last (order of the user, 2026-12-05) (the start block went 2026-12-14; the connectors a block of their own since 2026-12-16)
     const heads = (await p.locator('#info-panel .info-block > h3').allTextContents()).map((x) => x.trim().split(' ')[0]);
     // the instructions right below the skills (wish of the user, 2026-12-17), no longer inside "Way of working"
-    check('order of the blocks: routines up, the instructions below the skills, profile at the end of the settings', heads.join('|') === 'Chats|Routines|Knowledge|Skills|Instructions|Connectors|Way|Profile|Actions', heads);
+    check('order of the blocks: the CV first, routines up, the instructions below the skills, profile at the end of the settings', heads.join('|') === 'CV|Routines|Knowledge|Skills|Instructions|Connectors|Way|Profile|Actions', heads);
     // fewer blocks (wish of the user, 2026-12-17): the facts a line below the head, whom the bot may give jobs to in "Way
     // of working", the voice in the profile, what is rarely changed behind "More"
     const merged = await p.evaluate(() => {

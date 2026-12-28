@@ -12,7 +12,7 @@ import { state, toast } from './core.js';
 import { extension } from './platform.js';
 import { activePane, paneOf, panes } from './panes.js';
 import { addFiles } from './voice.js';
-import { bot, responsibleMachine, send } from './e2e.js';
+import { bot, responsibleMachine, send, machineOfChat } from './e2e.js';
 
 /** @typedef {import('./panes.js').Pane} Pane */
 
@@ -143,7 +143,7 @@ function renderBar(p) {
     const b = p.chatId ? bot(p.chatId) : null;
     const rows = [];
     if (b && b.userChrome) {
-        const machine = responsibleMachine(b);
+        const machine = machineOfChat(p.chatId);
         const switchState = machine ? state.capabilities[machine]?.userChrome : undefined;
         const working = !p.el.working.hidden;
         if (switchState === 'off') {

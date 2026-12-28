@@ -27,7 +27,7 @@ const cache = new Map<string, SharedSettings>();
 const oneOf = <T extends string>(list: readonly T[], v: unknown): v is T => (list as readonly unknown[]).includes(v);
 
 /** Only known fields with valid values; anything else falls back to the default (missing). */
-function clean(s: Partial<SharedSettings>): SharedSettings {
+function clean(s: Omit<Partial<SharedSettings>, 'routineDigest'> & Pick<SharedSettingsInput, 'routineDigest'>): SharedSettings {
     const r: SharedSettings = { language: isLanguage(s.language) ? s.language : 'en', updatedAt: typeof s.updatedAt === 'string' ? s.updatedAt : '' };
     if (oneOf(AVATAR_MODELS, s.avatarModel)) r.avatarModel = s.avatarModel;
     if (s.voiceLanguage === '' || isLanguage(s.voiceLanguage)) r.voiceLanguage = s.voiceLanguage;
@@ -35,11 +35,16 @@ function clean(s: Partial<SharedSettings>): SharedSettings {
     if (typeof s.gitAutoPull === 'boolean') r.gitAutoPull = s.gitAutoPull;
     if (typeof s.gitHook === 'string' && GIT_HOOK_TOKEN.test(s.gitHook)) r.gitHook = s.gitHook;
     if (typeof s.tasksAutoTick === 'boolean') r.tasksAutoTick = s.tasksAutoTick;
+    // null (switched off in the app) drops it
+    const clock = (v: unknown): v is string => typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
+    if (clock(s.routineDigest?.from) && clock(s.routineDigest?.to)) r.routineDigest = { from: s.routineDigest.from, to: s.routineDigest.to };
+    if (typeof s.celebrate === 'boolean') r.celebrate = s.celebrate;
     if (typeof s.jobQueue === 'boolean') r.jobQueue = s.jobQueue;
     if (typeof s.restStay === 'boolean') r.restStay = s.restStay;
     if (typeof s.pauseHintTokens === 'number' && Number.isInteger(s.pauseHintTokens) && s.pauseHintTokens >= 0 && s.pauseHintTokens <= 2_000_000) r.pauseHintTokens = s.pauseHintTokens;
     if (oneOf(PUSH_PREVIEWS, s.pushPreview)) r.pushPreview = s.pushPreview;
-    if (oneOf(READ_ALOUD_VOICES, s.readAloud)) r.readAloud = s.readAloud;
+    // OpenAI does not read any more (speech.ts): an earlier choice, or one of an older app, is "auto"
+    if (oneOf(READ_ALOUD_VOICES, s.readAloud)) r.readAloud = s.readAloud === 'openai' ? 'auto' : s.readAloud;
     if (oneOf(TALK_MODES, s.talkMode)) r.talkMode = s.talkMode;
     if (oneOf(APPROVALS, s.botApproval)) r.botApproval = s.botApproval;
     if (typeof s.explain === 'boolean') r.explain = s.explain;
@@ -116,6 +121,25 @@ export function isLanguage(l: unknown): l is Language {
 export function saveLanguage(language: Language): SharedSettings {
     if (!isLanguage(language)) throw new Error(`Unknown language: ${String(language)}`);
     return saveSettings({ language });
+}
+
+/**
+ * The language this machine is set to; null where it has none to tell (a container, a service without a locale). The
+ * desktop app names its own in OPENFOLK_LANGUAGE: an app started from the Dock has no LANG, and Node then says English.
+ */
+export function machineLanguage(env: NodeJS.ProcessEnv = process.env, platform = process.platform): Language | null {
+    const own = env.OPENFOLK_LANGUAGE || (platform === 'win32' ? Intl.DateTimeFormat().resolvedOptions().locale : env.LC_ALL || env.LC_MESSAGES || env.LANG || '');
+    if (!own || /^(c|posix)\b/i.test(own)) return null;
+    return /^de\b|^de_/i.test(own) ? 'de' : 'en';
+}
+
+/**
+ * The first settings of a new installation, before any browser was there. With the machine's language they count as
+ * chosen; without one they stay without a time, so the first browser gives its language (webapp receiveSettings).
+ */
+export function saveFirstSettings(input: SharedSettingsInput, language = machineLanguage()): void {
+    if (language) saveSettings({ ...input, language });
+    else store(clean({ ...loadSettings(), ...input }));
 }
 
 /** A webhook token as hooks.ts makes them (base64url), the form the relay accepts. */

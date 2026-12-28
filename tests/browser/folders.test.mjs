@@ -103,7 +103,7 @@ export default async function ({ start, check }) {
 
     // rename and delete by a long press (with the mouse: right click) on the heading
     await openMenu('#chat-list li.section[data-category="kunden"]');
-    check('the heading\'s menu: a new bot in it (#90), move (here only up, it is the last folder), keep its bots, its lead, rename, delete', (await menuItems()).join('|') === 'New bot here|Move up|Keep its bots in the section|Lead …|Rename section|Delete section', await menuItems());
+    check('the heading\'s menu: a new bot or section in it (#90, #139), move (here only up, it is the last folder), keep its bots, its lead, the section above, rename, delete', (await menuItems()).join('|') === 'New bot here|New section inside|Move up|Keep its bots in the section|Lead …|Part of …|Rename section|Delete section', await menuItems());
     await p.locator('#row-menu button', { hasText: 'Rename section' }).click();
     await h.wait(100);
     check('the dialog with the name', (await p.inputValue('#text-input')) === 'Kunden');
@@ -132,7 +132,7 @@ export default async function ({ start, check }) {
     await h.wait(100);
     check('choosing it saves the folder', sent('bot_save').at(-1)?.bot.category === 'intern', sent('bot_save').at(-1));
     await openMenu('#chat-list li[data-chat="g:team"]');
-    await p.locator('#row-menu button', { hasText: 'Edit group' }).click();
+    await p.locator('#row-menu button', { hasText: 'Edit group chat' }).click();
     await h.wait(200);
     check('group editor: no folder chosen', (await p.inputValue('#group-category')) === '');
     await p.selectOption('#group-category', 'kunden');

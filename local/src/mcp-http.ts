@@ -3,6 +3,8 @@
 // on 127.0.0.1 only, every session gets its own secret path. Streamable HTTP with JSON answers only, without an
 // SSE stream: tools without questions and progress notifications need nothing more.
 
+import { WebSocketServer } from 'ws';
+import { shareTabs } from './browser-tabs.ts';
 import { randomBytes } from 'node:crypto';
 import http from 'node:http';
 import type { EngineTool } from './codex.ts';
@@ -40,9 +42,27 @@ let browserVersion: BrowserVersion = async () => null;
  */
 export const setBrowserVersion = (fn: BrowserVersion) => { browserVersion = fn; };
 
+type BrowserSocket = (secret: string, key: string) => Promise<{ browserUrl: string; profile: string; owner: string; trusted: boolean } | null>;
+let browserSocket: BrowserSocket = async () => null;
+/**
+ * agent.ts: who connects to /browser/<secret>/cdp, the DevTools address of a bot in a browser several bots share. The
+ * bot reaches the browser only through the filter that shows it its own tabs (browser-tabs.ts).
+ */
+export const setBrowserSocket = (fn: BrowserSocket) => { browserSocket = fn; };
+const sockets = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: 512 * 1024 * 1024 });
+
 function startServer(): Promise<number> {
     start ??= new Promise<number>((ok, fail) => {
         const server = http.createServer((req, res) => void request(req, res));
+        server.on('upgrade', (req, socket, head) => {
+            const m = /^\/browser\/([0-9a-f]+)\/cdp(?:\/([0-9a-f]+))?$/.exec(req.url ?? '');
+            // as for the requests below: no web page may connect
+            if (!m || req.headers.origin) { socket.destroy(); return; }
+            void browserSocket(m[1], m[2] ?? '').catch(() => null).then((to) => {
+                if (!to) { socket.destroy(); return; }
+                sockets.handleUpgrade(req, socket, head, (ws) => shareTabs(ws, to.browserUrl, to));
+            });
+        });
         server.on('error', (e) => {
             start = null;
             fail(e);

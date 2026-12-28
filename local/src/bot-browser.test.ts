@@ -3,8 +3,9 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import http from 'node:http';
 import { spawn } from 'node:child_process';
-import { browserOnDesktop, browserRunning, browserSecret, findBrowser, needsHeadless, onBrowserExit, profileOfSecret, startBotBrowser, stopAllBrowsers, stopBotBrowser } from './bot-browser.ts';
+import { browserOnDesktop, browserRunning, browserSecret, endWhenUnused, findBrowser, needsHeadless, onBrowserExit, profileOfSecret, startBotBrowser, stopAllBrowsers, stopBotBrowser, takePages } from './bot-browser.ts';
 import { connectCdp } from './cdp.ts';
 import { removeTree } from './remove-tree.ts';
 
@@ -40,6 +41,32 @@ check('the secret names the profile, an unknown one nothing', profileOfSecret(s1
     check('a failed start: 502 with the reason', r.status === 502 && Boolean(body?.error?.includes('browser exited (code 1)')), `${r.status} ${JSON.stringify(body)}`);
     setBrowserVersion(async () => null);
     check('unknown browser: still 404', (await fetch(`http://127.0.0.1:${port}/browser/ab12/json/version/`)).status === 404);
+}
+
+// The end of an unused browser counts from its last use, not from when the watch began (2026-12-27: a page left open for
+// the user was gone minutes after the bot's answer)
+{
+    const wait = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
+    let used = true;
+    let shown = true;
+    let ends = 0;
+    const began = Date.now();
+    let endedAt = 0;
+    endWhenUnused({ used: () => used, shown: async () => shown, end: () => { ends++; endedAt = Date.now(); }, idleMs: 600, checkMs: 20 });
+    await wait(500);
+    used = false;
+    const free = Date.now();
+    await wait(300);
+    check('work that just ended leaves the whole time', ends === 0 && Date.now() - began > 600);
+    await wait(700);
+    check('a window someone may be working in stays', ends === 0);
+    shown = false;
+    await wait(1100);
+    check('unused and out of sight: ended, once', ends === 1 && endedAt - free >= 600, `${ends}`);
+    const stop = endWhenUnused({ used: () => false, shown: async () => false, end: () => { ends++; }, idleMs: 50, checkMs: 10 });
+    stop();
+    await wait(150);
+    check('a watch that was stopped ends nothing', ends === 1);
 }
 
 const exe = findBrowser(process.env);
@@ -98,6 +125,31 @@ await cdp.call('Browser.close').catch(() => undefined);
 for (let i = 0; i < 40 && ended !== desk; i++) await new Promise((ok) => setTimeout(ok, 200));
 check('closed by the user: noticed without a child process', ended === desk && !browserRunning(desk), ended);
 await again2.stopBotBrowser(desk);
+// The desktop app answers only once the browser lets go of its pipes, or too late (2026-12-27): a window all the same
+const slow = path.join(root, 'bot-slow');
+const slowBegan = Date.now();
+await startBotBrowser(slow, { exe, headless: false, launch: async (x, args) => {
+    await viaDesktop.launch(x, args);
+    await new Promise((ok) => setTimeout(ok, 15_000).unref());
+    return false;
+} });
+check('a late answer of the desktop app: a window, and not waited for', await browserOnDesktop(slow) && fs.existsSync(path.join(slow, 'openfolk-desktop')) && Date.now() - slowBegan < 12_000, `${Date.now() - slowBegan} ms`);
+// what it showed is kept for the user who comes back, but not pages of this machine
+{
+    const local = http.createServer((_q, r) => r.end('x')).listen(0, '127.0.0.1');
+    await new Promise((ok) => local.once('listening', ok));
+    const w = await connectCdp((await startBotBrowser(slow, opts)).wsUrl);
+    // .invalid never resolves: the address stays, nothing leaves the machine
+    await w.call('Target.createTarget', { url: 'https://sign-in.invalid/login' });
+    await w.call('Target.createTarget', { url: `http://127.0.0.1:${(local.address() as { port: number }).port}/` });
+    await new Promise((ok) => setTimeout(ok, 1000));
+    w.close();
+    await stopBotBrowser(slow);
+    local.close();
+    const kept = takePages(slow);
+    check('ended: its pages are kept, without those of this machine', JSON.stringify(kept) === '["https://sign-in.invalid/login"]', JSON.stringify(kept));
+    check('… and given once', takePages(slow).length === 0);
+}
 const refused = await startBotBrowser(path.join(root, 'bot-none'), { exe, headless: true, launch: async () => true });
 check('headless: never handed to the desktop app', refused.port > 0 && !(await browserOnDesktop(path.join(root, 'bot-none'))));
 await stopBotBrowser(path.join(root, 'bot-none'));

@@ -27,6 +27,7 @@ import type { MachinesSeen } from './machines-seen.ts';
 import {
     reaches, type AgentInbound, type AgentOutbound, type ClientFrame, type ClientMessage, type E2eFrame, type MachineClash, type NativePushChannel,
     type NativePushMessage, type NativePushSubscription, type PairBox, type Person, type RelayRequest, type ServerFrame, type WakeEntry,
+    isEnvelope, isPublicIdentity, type DeliverResult, type Envelope, type PublicIdentity, type RemoteUser,
 } from '../../shared/protocol.ts';
 
 type HookFrame = Extract<AgentInbound, { type: 'hook' }>;
@@ -38,7 +39,7 @@ const DUPLICATE_CHECK_MS = 5_000;
 /** The same security warning at most this often as a push. */
 const WARNING_INTERVAL_MS = 10 * 60_000;
 
-const RELAY_REQUESTS = new Set<string>(['wake_status', 'wake', 'devices', 'device_logout', 'accounts', 'account_create', 'account_update', 'account_delete', 'account_invite', 'pair_request', 'pair_approve', 'totp_status', 'totp_begin', 'totp_confirm', 'totp_off', 'machine_tokens', 'machine_token_remove', 'machine_own']);
+const RELAY_REQUESTS = new Set<string>(['wake_status', 'wake', 'devices', 'device_logout', 'accounts', 'account_create', 'account_update', 'account_delete', 'account_invite', 'pair_request', 'pair_approve', 'totp_status', 'totp_begin', 'totp_confirm', 'totp_off', 'machine_tokens', 'machine_token_remove', 'machine_own', 'federation', 'federation_set']);
 
 export type WarningCode = Extract<AgentInbound, { type: 'warning' }>['code'];
 
@@ -74,6 +75,15 @@ interface Agent {
  */
 const CLASH_KEEP_MS = 60 * 60_000;
 
+/**
+ * Bytes waiting for a machine before the relay drops it: every config change is a snapshot of several MB, and a machine
+ * reading slowly must not fill the relay's memory for everyone. It connects again and gets the current state.
+ */
+const MAX_BUFFERED_AGENT = 48 * 1024 * 1024;
+
+/** Bytes waiting for a machine above which it takes nothing more from other relays (they try again later). */
+const MAX_BUFFERED_REMOTE = 12 * 1024 * 1024;
+
 /** Bytes waiting for a client before the relay gives up on it: a few file downloads (20 MB each, base64). */
 const MAX_BUFFERED = 96 * 1024 * 1024;
 
@@ -106,6 +116,14 @@ export class Bridge {
     runsOn: (account: string, machine: string) => boolean = (account) => account === MAIN;
     /** May account `from` send to account `to` through the person route (Accounts.mayRoute). */
     mayRoute: (from: string, to: string) => boolean = () => false;
+    /** Chats across relays (federation.ts), set by relay.ts. */
+    identityChanged: (account: string, identity: PublicIdentity) => void = () => undefined;
+    remoteDeliver: (account: string, to: string, id: string, envelope: Envelope) => Promise<DeliverResult> = () => Promise.resolve('unsupported');
+    remoteLookup: (address: string) => Promise<RemoteUser | 'unknown' | 'unreachable' | 'unsupported'> = () => Promise.resolve('unsupported');
+    /** What stands behind the @ of this relay's addresses; null = off. */
+    addressDomain: () => string | null = () => null;
+    /** A backend connected: the accounts it serves may have envelopes waiting at other relays. */
+    agentReady: (machine: string) => void = () => undefined;
     /** Machines bound to an account, also those not connected: name -> account. */
     boundMachines: () => Map<string, string> = () => new Map();
     private lastWarning = new Map<string, number>();
@@ -209,6 +227,22 @@ export class Bridge {
         for (const a of this.agents.values()) if (a.accounts && this.serves(a, account)) this.toAgent(a.ws, { type: 'account_added', account });
     }
 
+    /** An envelope from another relay to the first awake machine that serves the account; false if none does. */
+    remoteInbound(account: string, from: string, id: string, envelope: Envelope): boolean | 'busy' {
+        const machine = this.online().find((m) => this.agents.get(m)!.accounts && this.serves(this.agents.get(m)!, account));
+        if (!machine) return false;
+        const { ws } = this.agents.get(machine)!;
+        // Strangers must not fill the queue of a machine until toAgent drops its connection
+        if (ws.bufferedAmount > MAX_BUFFERED_REMOTE) return 'busy';
+        this.toAgent(ws, { type: 'remote', from, to: account, id, envelope });
+        return true;
+    }
+
+    /** To the backends that serve one of these accounts, without them to every one that knows accounts. */
+    toFederated(frame: Extract<AgentInbound, { type: 'remote_awake' | 'federation' }>, accounts?: string[]): void {
+        for (const a of this.agents.values()) if (a.accounts && (!accounts || accounts.some((id) => this.serves(a, id)))) this.toAgent(a.ws, frame);
+    }
+
     /** The machines awake that serve the account, to compare with after a change (accountMachinesChanged). */
     servedBy(account: string): Set<string> {
         return new Set([...this.agents.values()].filter((a) => a.accounts && this.serves(a, account)).map((a) => a.name));
@@ -282,6 +316,12 @@ export class Bridge {
         return this.boundMachines().get(machine) === agent.bound;
     }
 
+    /** The heartbeat drops a connection without a pong: a machine by name, so its log can be laid next to this one. */
+    noPong(ws: WebSocket): void {
+        const agent = [...this.agents.values()].find((a) => a.ws === ws);
+        if (agent) this.log(`Agent ${agent.name}: no pong since the last ping, connection dropped (${Math.round(ws.bufferedAmount / 1024)} KB waiting)`);
+    }
+
     private log(text: string): void {
         console.log(`${new Date().toISOString()} ${text}`);
     }
@@ -309,7 +349,14 @@ export class Bridge {
     }
 
     private toAgent(ws: WebSocket | undefined, data: AgentInbound): void {
-        if (ws && ws.readyState === ws.OPEN) ws.send(JSON.stringify(data));
+        if (!ws || ws.readyState !== ws.OPEN) return;
+        if (ws.bufferedAmount > MAX_BUFFERED_AGENT) {
+            const name = [...this.agents.values()].find((a) => a.ws === ws)?.name ?? '?';
+            this.log(`Agent ${name} not reading (${Math.round(ws.bufferedAmount / 1048576)} MB waiting), connection dropped`);
+            ws.terminate();
+            return;
+        }
+        ws.send(JSON.stringify(data));
     }
 
     private toAllClients(frame: ServerFrame, account?: string): void {
@@ -398,6 +445,8 @@ export class Bridge {
                     type: 'relay_hello', pushChannels: this.pushChannels, ...ver, accounts: list.ids.filter((id) => this.serves(agent, id)), deletedAccounts: list.deleted,
                     people: list.people,
                 });
+        if (agent.accounts) this.toAgent(ws, { type: 'federation', domain: this.addressDomain() });
+        this.agentReady(machine);
         this.announceOnline();
         for (const [cid, c] of this.clients) if (this.serves(agent, c.account)) this.toAgent(ws, { type: 'client_open', cid, account: c.account });
         const w = this.woken.get(machine);
@@ -436,6 +485,29 @@ export class Bridge {
                 this.personRoute(agent, machine, a);
                 return;
             }
+            if ('identity' in a) {
+                const account = accounts && typeof a.account === 'string' ? a.account : MAIN;
+                if (this.serves(agent, account) && isPublicIdentity(a.identity)) this.identityChanged(account, a.identity);
+                return;
+            }
+            if ('remote' in a) {
+                const { from, to, id } = a;
+                if (typeof from !== 'string' || typeof to !== 'string' || typeof id !== 'string' || !id || id.length > 64) return;
+                const done = (result: DeliverResult) => this.toAgent(ws, { type: 'remote_result', id, result });
+                // a machine sends only for an account it serves; the relay sets the address from the account's handle
+                if (!this.serves(agent, from) || !isEnvelope(a.remote) || to.length > 300) done('refused');
+                else void this.remoteDeliver(from, to, id, a.remote).then(done, () => done('unreachable'));
+                return;
+            }
+            if ('remoteLookup' in a) {
+                const id = typeof a.id === 'string' ? a.id.slice(0, 64) : '';
+                if (!id || typeof a.remoteLookup !== 'string' || a.remoteLookup.length > 300) return;
+                void this.remoteLookup(a.remoteLookup).then(
+                    (u) => this.toAgent(ws, typeof u === 'string' ? { type: 'remote_user', id, error: u } : { type: 'remote_user', id, user: u }),
+                    () => this.toAgent(ws, { type: 'remote_user', id, error: 'unreachable' }),
+                );
+                return;
+            }
             // A backend without accounts speaks for 'main' whatever it sends
             const account = accounts && 'account' in a && typeof a.account === 'string' ? a.account : MAIN;
             // Nothing a machine sends counts for an account it does not serve: a bound machine is someone else's
@@ -467,11 +539,11 @@ export class Bridge {
                 this.toAllClients(frame, account);
             }
         });
-        ws.on('close', () => {
+        ws.on('close', (code) => {
             if (this.agents.get(machine) !== agent) return;
             this.agents.delete(machine);
             this.seen?.record([machine]);
-            this.log(`Agent ${machine} disconnected`);
+            this.log(`Agent ${machine} disconnected (${code})`);
             this.announceOnline();
         });
     }

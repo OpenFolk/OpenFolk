@@ -1,11 +1,12 @@
 /* OpenFolk web app: end-to-end encryption, chat helpers and sending. */
 import { dateFormat, t } from './i18n.js';
+import { expectSaved } from './field-saved.js';
 import { COLORS, E2E_SLOT, el, node, startParams, state } from './core.js';
 import { connect } from './connection.js';
 import { desktopMachine, relayAddress, secureStore } from './platform.js';
 import { startApproval, takeApproval } from './qr-login.js';
 import { alertDialog } from './dialogs.js';
-import { avatarSvg, lookOf, outfitOf } from './agent-figure.js';
+import { avatarSvg, femaleName, outfitOf } from './agent-figure.js';
 import { objectUrl, revokeObjectUrl, setViewSource, viewBar } from './view-bar.js';
 
 // ================================================================ End-to-end encryption
@@ -16,7 +17,7 @@ import { objectUrl, revokeObjectUrl, setViewSource, viewBar } from './view-bar.j
  * in IndexedDB; the apps keep it in the Keychain/Keystore (platform.js). The relay then only sees routing information.
  */
 export const e2e = { key: null, seenActive: false };
-const RELAY_TYPES = new Set(['wake_status', 'wake', 'devices', 'device_logout', 'accounts', 'account_create', 'account_update', 'account_delete', 'account_invite', 'pair_request', 'pair_approve', 'totp_status', 'totp_begin', 'totp_confirm', 'totp_off', 'machine_tokens', 'machine_token_remove', 'machine_own']);
+const RELAY_TYPES = new Set(['wake_status', 'wake', 'devices', 'device_logout', 'accounts', 'account_create', 'account_update', 'account_delete', 'account_invite', 'pair_request', 'pair_approve', 'totp_status', 'totp_begin', 'totp_confirm', 'totp_off', 'machine_tokens', 'machine_token_remove', 'machine_own', 'federation', 'federation_set']);
 const textEnc = new TextEncoder();
 /**
  * Additional authenticated data that binds a frame to its direction (client to backend, backend to client). Browsers
@@ -222,7 +223,13 @@ export function effortInfo(chatId, models = modelsOfChat(chatId)) {
     return { efforts, chosen, own, running: chosen || own, thrifty };
 }
 export const conversationTitle = (chatId) => (conversation(chatId) || {}).title || t('conversation.new');
-const OTHER_ENGINES = ['codex', 'cursor', 'copilot', 'antigravity', 'opencode', 'hermes', 'langdock'];
+/**
+ * Whether a machine's backend knows an engine: one from before the user's own endpoint sends no address for it, one
+ * from before Qwen Code and Goose no `handoverDesktop`, which came with them. It would refuse the name.
+ */
+export const knowsEngine = (settings, engine) => (engine === 'endpoint' ? typeof settings?.endpointUrl === 'string'
+    : engine === 'qwen' || engine === 'goose' ? typeof settings?.handoverDesktop === 'boolean' : true);
+const OTHER_ENGINES = ['codex', 'cursor', 'copilot', 'antigravity', 'opencode', 'hermes', 'qwen', 'goose', 'langdock', 'endpoint'];
 /**
  * Model of a chat: the conversation's, otherwise the bot's ('default' = default of the CLI). With Claude switched off
  * on the bot's machine a chat set to Claude runs on the first engine that is on (BotSession.modelChoice): that one.
@@ -231,16 +238,36 @@ export function modelOf(chatId) {
     const b = bot(chatId);
     const model = (conversation(chatId) || {}).model || (b || {}).model || 'default';
     if (OTHER_ENGINES.some((e) => model === e || model.startsWith(e + ':'))) return model;
-    const machine = b && responsibleMachine(b);
+    const machine = b && machineOfChat(chatId);
     const off = (machine && state.machineSettings[machine]?.settings?.disabledEngines) || [];
     return (off.includes('claude') && OTHER_ENGINES.find((e) => !off.includes(e))) || model;
 }
 export const group = (chatId) => state.groups.find((g) => 'g:' + g.id === chatId);
+/** The pictures each machine sent, by bot: once per connection (presence.pictures), then only named as kept. */
+const picturesOf = /** @type {Record<string, Map<string, string>>} */ ({});
+/** Puts the kept pictures back into a "bots" frame, before anything reads it. @param {{ bots: any[], machine?: string }} f */
+export function fillKeptPictures(f) {
+    const had = picturesOf[f.machine || ''] || new Map();
+    for (const b of f.bots) {
+        if (!b.avatarKept) continue;
+        b.avatar = had.get(b.id) || '';
+        if (!b.avatar) b.avatarPending = true;
+        delete b.avatarKept;
+    }
+    picturesOf[f.machine || ''] = new Map(f.bots.filter((b) => b.avatar).map((b) => [b.id, b.avatar]));
+}
 /** A chat with another person on the relay: `p:<their account id>`. */
 export const isPerson = (chatId) => typeof chatId === 'string' && chatId.startsWith('p:');
+/** A person chat with someone on another relay: 'p:<handle>@<domain>' (shared/address.ts). */
+export const isRemotePerson = (chatId) => isPerson(chatId) && chatId.includes('@');
 /** The other person of a person chat; one this account no longer reaches keeps a chat with the id as name. */
 export const person = (chatId) => {
     const id = String(chatId).slice(2);
+    if (id.includes('@')) {
+        const c = state.contacts.find((x) => x.address === id);
+        // a contact has no role on this relay: no admin, no reach; `remote` tells the places that show one
+        return c ? { id, name: c.name, avatar: c.avatar, remote: true, contact: c } : { id, name: id, remote: true, gone: true };
+    }
     return state.people.find((p) => p.id === id) || { id, name: id, gone: true };
 };
 
@@ -314,7 +341,25 @@ export function pictureUrl(src) {
 export function figureKey(obj, id) {
     if (!obj || pictureUrl(obj.avatar) || obj.avatarPending || !(obj.agent || state.bots.includes(obj))) return '';
     const key = id || obj.id || '';
-    return JSON.stringify([colorOf(key), outfitOf(obj), lookOf(key, obj.name)]);
+    return JSON.stringify([colorOf(key), outfitOf(obj), femaleName(obj.name)]);
+}
+
+/**
+ * The frame a bot's picture wears from its second level on (chat.css .avatar[data-level]). The circle remembers whose
+ * picture it is, so a level that comes later reaches it without drawing anew. @param {HTMLElement} container
+ */
+function wearLevel(container, obj) {
+    const id = obj && state.bots.includes(obj) ? obj.id : '';
+    if (id) container.dataset.levelOf = id;
+    else delete container.dataset.levelOf;
+    const level = id && state.settings?.celebrate !== false ? state.levels[id] || 0 : 0;
+    if (level > 1) container.dataset.level = String(level);
+    else delete container.dataset.level;
+}
+
+/** The levels or the switch "Show when something gets done" changed: every picture on the page follows. */
+export function wearLevels() {
+    for (const x of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('[data-level-of]'))) wearLevel(x, state.bots.find((b) => b.id === x.dataset.levelOf));
 }
 
 /** Counts the pictures fillAvatar puts in, so a late load knows whether its circle still wants it. */
@@ -330,6 +375,7 @@ export function fillAvatar(container, obj, id, zoom = false) {
     container.classList.toggle('zoomable', Boolean(zoom && src));
     container.classList.remove('figure');
     container.onclick = null;
+    wearLevel(container, obj);
     // a picture of an earlier fill that loads only now must not cover this one
     delete container.dataset.pictureFor;
     if (src) {
@@ -357,11 +403,11 @@ export function fillAvatar(container, obj, id, zoom = false) {
         // the list from this device's cache, whose picture was too large for it: the initials until the frame brings it
         container.textContent = initials(obj.name);
     } else if (obj && (obj.agent || state.bots.includes(obj))) {
-        // A bot without a picture is a person in its color, dressed for its role, with its own look; no tile behind
+        // A bot without a picture is a person in its color, dressed for its role, on a pale circle of it
         container.classList.add('figure');
         container.style.background = '';
         container.style.setProperty('--figure', color);
-        container.innerHTML = avatarSvg({ bg: color, ...outfitOf(obj), ...lookOf(id || obj.id || '', obj.name) });
+        container.innerHTML = avatarSvg({ bg: color, ...outfitOf(obj), female: femaleName(obj.name) });
     } else {
         container.textContent = initials(obj ? obj.name : '');
     }
@@ -671,11 +717,13 @@ export function senderName(from) {
  */
 export function askHistory(chatId, limit) {
     const b = isGroup(chatId) || isPerson(chatId) ? null : bot(botIdOf(chatId));
-    send(limit ? { type: 'history', chatId, limit } : { type: 'history', chatId }, (b && responsibleMachine(b)) || undefined);
+    send(limit ? { type: 'history', chatId, limit } : { type: 'history', chatId }, (b && machineOfChat(chatId)) || undefined);
 }
 
 /** Frames to the backends go out encrypted when there is a key (in order); relay requests in plain text. */
 export function send(frame, machine) {
+    // the save of a field: its answer marks the field, without a connection it says so at once (field-saved.js)
+    expectSaved(frame, machine, state.ws?.readyState === WebSocket.OPEN);
     // every file from a machine comes in pieces where it is large, so the app can show the download (download-progress.js)
     sendOn(state.ws, mainChannel, frame.type === 'file_get' ? { ...frame, parts: true } : frame, machine);
 }
@@ -702,10 +750,10 @@ export function modelsOf(machine) {
     return (machine && state.modelsPerMachine[machine]) || state.models;
 }
 
-/** The models of the machine a chat's bot works on. */
+/** The models of the machine a chat works on. */
 export function modelsOfChat(chatId) {
     const b = bot(chatId);
-    const machine = b ? responsibleMachine(b) : null;
+    const machine = machineOfChat(chatId);
     const list = modelsOf(machine);
     // the bot's folder names a Claude model of its own (settings.json there): 'default' is that one for this bot
     const own = b && machine && (state.defaultModelsPerMachine[machine] || {})[b.id];
@@ -715,6 +763,55 @@ export function modelsOfChat(chatId) {
 export function responsibleMachine(b, online = state.online) {
     if (!b.machine) return [...online].sort()[0] || null;
     return online.includes(b.machine) ? b.machine : null;
+}
+
+/** The machine a further chat was moved to on its own (chat_move), or '' while it follows its bot, as in the backend. */
+export function chatHomeOf(chatId) {
+    const c = conversation(chatId);
+    const machine = c && state.chatHomes[chatId]?.machine;
+    return machine && machine !== bot(chatId)?.machine ? machine : '';
+}
+
+/**
+ * The bot as a chat of it works: on the chat's machine and in the folder there when that chat was moved, otherwise the
+ * bot itself. Also for a place (botPlace). A copy then, only to read: changes go to bot().
+ */
+export function botAt(chat) {
+    const [id, there] = String(chat || '').split('@');
+    const b = bot(id);
+    const machine = b && (there || chatHomeOf(id));
+    return machine ? { ...b, machine, folder: state.guestFolders[machine]?.[b.id] || '' } : b;
+}
+
+/** The machine that runs a chat of a bot, if it is awake (same rule as machineOfChat in the backend). */
+export function machineOfChat(chatId, online = state.online) {
+    const b = botAt(chatId);
+    return b ? responsibleMachine(b, online) : null;
+}
+
+/**
+ * Where a chat's bot works, as a key for what is shown per bot and machine (its files, terminal, changes, browser):
+ * the bot's id, for a moved chat with the machine: `bot@machine`.
+ */
+export function botPlace(chatId) {
+    const home = chatHomeOf(chatId);
+    return botIdOf(chatId) + (home ? '@' + home : '');
+}
+
+/** The place a machine's answer about a bot belongs to. @param {{ botId: string, machine?: string }} f */
+export function placeOfFrame(f) {
+    const b = bot(f.botId);
+    return f.botId + (b?.machine && f.machine && f.machine !== b.machine ? '@' + f.machine : '');
+}
+
+/** The other places of a bot: the machines its moved chats work on. */
+export const guestPlaces = (b) => [...new Set((b.conversations || []).filter((c) => !c.archived).map((c) => botPlace(`${b.id}~${c.id}`)))].filter((x) => x !== b.id);
+
+/** A chat that works at a place, to open that place's files from elsewhere: the bot's main chat, or a moved one. */
+export function chatAt(place) {
+    if (!place.includes('@')) return place;
+    const b = bot(place.split('@')[0]);
+    return (b?.conversations || []).map((c) => `${b.id}~${c.id}`).find((id) => botPlace(id) === place) || botIdOf(place.split('@')[0]);
 }
 
 /**
@@ -739,6 +836,23 @@ export function mergeStates() {
     }
 }
 
+/** The states of a mission that is over: its approvals no longer wait. */
+export const MISSION_OVER = ['completed', 'failed', 'cancelled'];
+
+/**
+ * The open approvals of the missions as cards of the supervisor in the mission's chat (wish of the user, 2026-12-26).
+ * Like a bot's own approvals they are there only while the machine that takes the answer is.
+ */
+export function missionApprovals() {
+    return (state.missions || []).filter((m) => m.chatId && !MISSION_OVER.includes(m.status) && state.online.includes(m.machine))
+        .flatMap((m) => (m.approvals || []).map((a) => ({
+            id: a.id, machine: m.machine, missionId: m.id, chatId: m.chatId, botId: m.supervisor, kind: 'mission', tool: '',
+            // a team member asked, the supervisor brings it to the user
+            from: a.requestedBy !== 'system' && a.requestedBy !== m.supervisor ? a.requestedBy : '',
+            summary: a.title, detail: a.detail, ts: a.createdAt,
+        })));
+}
+
 export function openApprovals(chatId) {
-    return Object.values(state.approvals).filter((a) => a.chatId === chatId);
+    return [...Object.values(state.approvals), ...missionApprovals()].filter((a) => a.chatId === chatId);
 }

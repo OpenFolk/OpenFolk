@@ -9,7 +9,7 @@ type LoginReport = import('./engine-login.ts').LoginReport | import('./engine-lo
 // The sign-in runs in the current account; the real local/data may hold several, so a data folder of its own
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-engine-login-'));
 process.env.ROUTINES_FILE ??= 'off';
-const { claudeLoginStatus, parseDeviceCode, startClaudeLogin, startDeviceLogin } = await import('./engine-login.ts');
+const { claudeLoginStatus, expiryNotice, parseDeviceCode, startClaudeLogin, startDeviceLogin } = await import('./engine-login.ts');
 
 let failed = 0;
 const check = (name: string, ok: boolean, info?: unknown) => {
@@ -148,6 +148,19 @@ const authStatus = async (text: string) => {
 };
 const inSub = await authStatus('{"loggedIn":true,"authMethod":"claude.ai","email":"someone@example.test"}');
 check('claude status: a claude.ai login counts, with its account', inSub.signedIn && inSub.email === 'someone@example.test', inSub);
+check('claude status: no end where the CLI names none', !('expiresAt' in inSub), inSub);
+const ending = await authStatus('{"loggedIn":true,"authMethod":"claude.ai","email":"a@example.test","loginExpiresAt":"2027-01-14T10:40:08.707Z"}');
+check('claude status: when the login ends (#131)', ending.expiresAt === '2027-01-14T10:40:08.707Z', ending);
+check('claude status: an end that is no date is left out', !('expiresAt' in await authStatus('{"loggedIn":true,"authMethod":"claude.ai","loginExpiresAt":"soon"}')));
+const end = '2027-01-14T12:00:00.000Z';
+const before = (days: number) => Date.parse(end) - days * 86_400_000;
+const told = (stage: number) => ({ expiresAt: end, stage });
+check('expiry: nothing two weeks before', expiryNotice(end, null, before(14)) === null);
+check('expiry: told 7, 3 and 1 day before, each once', expiryNotice(end, null, before(7))?.days === 7 && expiryNotice(end, told(7), before(5)) === null
+    && expiryNotice(end, told(7), before(3))?.stage === 3 && expiryNotice(end, told(3), before(2)) === null && expiryNotice(end, told(3), before(0.5))?.days === 1 && expiryNotice(end, told(1), before(0.2)) === null);
+check('expiry: the machine was off for days: told once, with the days left', expiryNotice(end, null, before(2))?.days === 2);
+check('expiry: over: the failed message says it', expiryNotice(end, told(3), before(-1)) === null);
+check('expiry: a new sign-in starts over', expiryNotice(end, { expiresAt: '2026-12-01T00:00:00.000Z', stage: 1 }, before(6))?.stage === 7);
 check('claude status: no login', !(await authStatus('{"loggedIn":false}')).signedIn);
 check('claude status: a login with an API key is not the subscription', !(await authStatus('{"loggedIn":true,"authMethod":"api_key"}')).signedIn);
 check('claude status: an answer that is no JSON counts as not signed in', !(await authStatus('error: unknown command')).signedIn);

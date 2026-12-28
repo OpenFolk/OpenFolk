@@ -59,3 +59,6 @@ export const VOICE_CATALOG = {
         { id: 'en_US-john-medium', kind: 'male', lang: 'en' }, { id: 'en_GB-alan-medium', kind: 'male', lang: 'en' },
     ],
 };
+
+/** OpenAI's voices the voice conversation knows (REALTIME_VOICES in local/src/realtime.ts). */
+export const TALK_VOICES = new Set(['alloy', 'ash', 'ballad', 'coral', 'echo', 'sage', 'shimmer', 'verse', 'marin', 'cedar']);

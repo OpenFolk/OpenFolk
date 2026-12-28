@@ -3,8 +3,10 @@ import { orgLine } from './org-chart.ts';
 import { ensureHostingSkills } from './hosting-skills.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
+import path from 'node:path';
 import {
     query,
+    type HookInput,
     type McpServerConfig,
     type ModelUsage,
     type Options,
@@ -18,11 +20,14 @@ import {
 } from '@anthropic-ai/claude-agent-sdk';
 import { checkSignIn, claudeSignedIn, keyRejected, type AuthMode } from './auth.ts';
 import { config } from './config.ts';
+import { botOfChat } from './chat-homes.ts';
 import { accountAuth, claudeConfigDir, claudeEnv, claudeSettings, engineAvailable, engineHome } from './engine-home.ts';
 import { activeSignIn, OWN_LOGIN } from './claude-signins.ts';
 import { DEMO_MODEL, isDemoAccount } from './demo-limits.ts';
 import { effortOf, isFreshKey, planOf, readSessionId, roleLine, setSessionId, thriftyOf } from './bots.ts';
 import { ACP_AGENTS, AcpRun, acpModels, opencodeBinary, type AcpAgent } from './acp.ts';
+import { applyChecklist, CHECKLIST_TOOLS } from './checklist.ts';
+import { endpointModels, endpointUrl, EndpointKeyError } from './endpoint.ts';
 import { claudeEnvFor as langdockClaudeEnv, defaultModel as langdockDefault, langdockModels, LangdockKeyError } from './langdock.ts';
 import type { StdioMcp } from './browser-automation.ts';
 import { activeCodexSignIn, codexRotateOn, codexSignInLimit } from './codex-signins.ts';
@@ -40,8 +45,10 @@ import { keyTurnCost } from './key-fallback.ts';
 import { readMachineJson, writeMachineJson } from './store.ts';
 import { engineEnabled } from './machine-settings.ts';
 import { branchAsk, foreignMcp, guardrailWrite, needsApproval, rulesWrite, secretRead } from './policy.ts';
-import { projectDir, transcriptStoreError, transcriptPath } from './vscode.ts';
-import { folderOnlyCheck } from './folder-only.ts';
+import { transcriptStoreError, transcriptPath } from './vscode.ts';
+import { accountFolders } from './account-folders.ts';
+import { folderFence } from './folder-only.ts';
+import { isCommand } from './commands.ts';
 import { explainMode, openfolkRules } from './settings.ts';
 import { vaultEnv, vaultNames } from './vault.ts';
 import { missionTempEnv } from './missions.ts';
@@ -49,6 +56,9 @@ import { carryOverText, clearMoved, movedFrom } from './carry-over.ts';
 import { takeHandover } from './session-handover.ts';
 import { readVisible } from './history.ts';
 import { senderName } from './history-tools.ts';
+import { connectorRefusal } from './claude-connectors.ts';
+import { markFile, noteRun } from './file-marks.ts';
+import { otherChatsWarning } from './parallel-work.ts';
 import { factOfPath, recordUse } from './knowledge-use.ts';
 import { rulesPrompt } from './rules.ts';
 import { hardRuleCheck } from './rules-hard.ts';
@@ -56,7 +66,7 @@ import { findTasksFile } from './tasks-file.ts';
 import { bundledClaude } from './handover.ts';
 import {
     ENGINE_NAMES, OTHER_ENGINES, engineModelId, engineOf, isGroup, langdockOnClaude, runtimeOf, type Attachment, type Bot, type BotState, type Engine, type EngineStatus, type EngineStatuses, type LiveTurn, type ModelInfo, type ModelWindow, type Usage, type UsageWindow,
-    type Conversation, type EffortLevel, type JobOrigin, type ToolCall, type TurnUsage, type ContextDetail, type RewindResult, type BaseMemoryFile,
+    type Conversation, type EffortLevel, type JobOrigin, type ChecklistItem, type ToolCall, type TurnUsage, type ContextDetail, type RewindResult, type BaseMemoryFile,
 } from '../../shared/protocol.ts';
 
 /** Engine of a stored session id: other engines carry their prefix ('codex:…', 'cursor:…'), Claude sessions none. */
@@ -76,6 +86,14 @@ export const UNUSED_TOOLS: readonly string[] = ['Workflow', 'ReportFindings', 'S
 const MAX_RESULT = 4000;
 
 /** The cost total the CLI last reported per session, a file of this machine (the transcripts are too). */
+/** Tools that only read: after them nobody looks for changed files (agent.ts toolResult, noteRun). */
+export const READ_ONLY_TOOLS = new Set(['Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch', 'ToolSearch', 'TodoWrite', 'TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet', 'AskUserQuestion', 'Skill', 'Monitor', 'read_file', 'list_dir', 'grep', 'web_search']);
+const commandOf = (input: unknown): string | undefined => {
+    const c = (input as { command?: unknown } | null)?.command;
+    return typeof c === 'string' ? c : undefined;
+};
+/** Claude's tools that change files: the edits name theirs, the others leave a span of time (file-marks.ts). */
+const CHANGING_TOOLS = 'Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell|mcp__openfolk__(remember_fact|remember_note|forget_fact|set_routine)';
 const COSTS = 'session-costs.json';
 const COSTS_KEPT = 500;
 
@@ -98,6 +116,13 @@ export function turnCost(sessionId: string | undefined, total: number | undefine
     writeMachineJson(COSTS, seen);
     if (before === undefined) return resumed ? undefined : total;
     return total >= before ? total - before : total;
+}
+
+/** The file an edit tool of Claude names, absolute; '' for every other tool. */
+function editedFile(input: unknown, folder: string): string {
+    const i = (input ?? {}) as { file_path?: unknown; notebook_path?: unknown };
+    const file = i.file_path ?? i.notebook_path;
+    return typeof file === 'string' && file ? path.resolve(folder, file) : '';
 }
 
 /** A job for the bot: a message with its origin and target chat. */
@@ -137,7 +162,11 @@ export interface Turn {
 
 export interface TurnResult {
     text: string;
+    /** Set by the backend: a routine's run the bot ended with nothing_new, with its note ('' without one). */
+    quiet?: string;
     tools: ToolCall[];
+    /** The checklist at the end, when the turn worked on one. */
+    checklist?: ChecklistItem[];
     attachments: Attachment[];
     durationMs: number;
     /** 0 = the engine said nothing; a figure only from the engine itself. */
@@ -214,6 +243,10 @@ export interface SessionHooks {
     toolResult(s: BotSession, turn: Turn, call: ToolCall): void;
     /** A subagent the tool call started says in one line what it does now (agentProgressSummaries); Claude only. */
     toolProgress?(s: BotSession, turn: Turn, call: ToolCall): void;
+    /** The turn's checklist changed (checklist.ts); Claude and Codex. */
+    checklist?(s: BotSession, turn: Turn, items: ChecklistItem[]): void;
+    /** The checklist of the chat's last answer that had one: after a restart of the backend the session goes on with it. */
+    lastChecklist?(s: BotSession, turn: Turn): ChecklistItem[];
     done(s: BotSession, turn: Turn, e: TurnResult): void;
     state(s: BotSession, state: BotState, detail?: string): void;
     error(s: BotSession, turn: Turn | null, message: string): void;
@@ -244,8 +277,9 @@ export async function queryModels(): Promise<{ models: ModelInfo[]; engines: Eng
         on('claude', claudeModels),
         on('codex', codexStatus),
         // Engines another account cannot have a login of its own for are not even started for it (engine-home.ts)
-        ...Object.values(ACP_AGENTS).filter((a) => a.engine !== 'langdock').map((a) => on(a.engine, () => (engineAvailable(a.engine) ? acpStatus(a) : Promise.resolve<EngineModels>({ engine: a.engine, models: [], status: 'missing' })))),
+        ...Object.values(ACP_AGENTS).filter((a) => a.engine !== 'langdock' && a.engine !== 'endpoint').map((a) => on(a.engine, () => (engineAvailable(a.engine) ? acpStatus(a) : Promise.resolve<EngineModels>({ engine: a.engine, models: [], status: 'missing' })))),
         on('langdock', langdockStatus),
+        on('endpoint', endpointStatus),
     ]);
     const all = results.filter((e): e is EngineModels => e !== null);
     const claudeEmail = all.find((e) => e.engine === 'claude')?.email;
@@ -275,6 +309,32 @@ export async function claudeModels(): Promise<EngineModels> {
         // the e-mail of the subscription login: the settings show it, and a change from outside restarts the sessions
         const email = signedIn && accountAuth() !== 'apikey' && account?.email ? account.email : undefined;
         return { engine: 'claude', models: withClaudeEfforts(models, supported), status: signedIn ? 'ready' : 'sign_in', ...(email ? { email } : {}) };
+    } finally {
+        q.close();
+    }
+}
+
+/** How long the claude.ai connectors get to connect; Claude Code notes each one's name in its user config then. */
+const CONNECTORS_MS = 10_000;
+
+/** Lets every claude.ai connector of the login connect once, without a message or a call, so its name is known (claudeUserFile). */
+export async function lookUpConnectors(): Promise<void> {
+    if (!bundledClaude()) return;
+    // eslint-disable-next-line require-yield
+    async function* noMessage(): AsyncGenerator<SDKUserMessage> {
+        await new Promise<never>(() => undefined);
+    }
+    const { disableClaudeAiConnectors: _off, ...settings } = claudeSettings();
+    const q = query({ prompt: noMessage(), options: { settingSources: [], env: claudeEnv(), settings } });
+    try {
+        await q.supportedModels();
+        const until = Date.now() + CONNECTORS_MS;
+        // they are fetched in the background, so an empty list at first says nothing
+        do {
+            await new Promise((r) => setTimeout(r, 1000));
+            const servers = await q.mcpServerStatus();
+            if (servers.length && servers.every((s) => s.status !== 'pending')) break;
+        } while (Date.now() < until);
     } finally {
         q.close();
     }
@@ -322,6 +382,24 @@ async function langdockStatus(): Promise<EngineModels> {
     } catch (e) {
         if (!(e instanceof LangdockKeyError)) console.log(`langdock-models: ${(e as Error).message}`);
         return { engine: 'langdock', models: [], status: 'sign_in' };
+    }
+}
+
+/**
+ * The user's own endpoint: its models by its API. 'sign_in' = no address yet, or it wants a key; 'missing' = it does not
+ * answer (a local server that is off) or has no models.
+ */
+async function endpointStatus(): Promise<EngineModels> {
+    if (!endpointUrl()) return { engine: 'endpoint', models: [], status: 'sign_in' };
+    try {
+        const list = (await endpointModels(true)).models;
+        if (!list.length) return { engine: 'endpoint', models: [], status: 'missing' };
+        if (fetchOpencode()) return { engine: 'endpoint', models: [], status: 'fetching' };
+        const models: ModelInfo[] = list.map((x) => ({ value: `endpoint:${x.id}`, resolvedModel: `endpoint:${x.id}`, displayName: `${x.name} (Endpoint)` }));
+        return { engine: 'endpoint', models: [{ value: 'endpoint', resolvedModel: `endpoint:${list[0].id}`, displayName: 'Endpoint' }, ...models], status: 'ready' };
+    } catch (e) {
+        console.log(`endpoint-models: ${(e as Error).message}`);
+        return { engine: 'endpoint', models: [], status: e instanceof EndpointKeyError ? 'sign_in' : 'missing' };
     }
 }
 
@@ -424,6 +502,12 @@ export class BotSession {
     private thinkingStreamed = false;
     private tools: ToolCall[] = [];
     private toolStart = new Map<string, number>();
+    /** The checklist, Claude's kept over the turns of its session; null = not known yet since the backend started. */
+    private checklist: ChecklistItem[] | null = null;
+    /** The running turn worked on the checklist: only then its answer shows it. */
+    private checklistUsed = false;
+    /** Input of the running calls that keep the checklist, by call id. */
+    private checklistCalls = new Map<string, unknown>();
     private attachments: Attachment[] = [];
     private turnStart = 0;
     /** Tokens and cost the engine reported during the running turn. */
@@ -468,9 +552,9 @@ export class BotSession {
     activity = '';
 
     /** key: bot id (main chat, also groups) or chatId of a conversation; the session id is stored under it. */
-    bot: Bot;
+    private record!: Bot;
     private hooks: SessionHooks;
-    readonly key: string;
+    key: string;
     /** The conversation's title as the bot was last told it (system prompt or a rename note). */
     private toldTitle: string | undefined;
     /** Whether the bot was last told thrifty mode is on (system prompt or a note before a message), as toldTitle. */
@@ -478,9 +562,26 @@ export class BotSession {
     /** OpenFolk's part of the prompt the running Claude process was started with: what a compaction records anew. */
     private launched: PromptState | null = null;
     constructor(bot: Bot, hooks: SessionHooks, key: string = bot.id) {
-        this.bot = bot;
         this.hooks = hooks;
         this.key = key;
+        this.bot = bot;
+    }
+
+    /** The bot, with the folder this chat works in here (a conversation moved to this machine: chat-homes.ts). */
+    get bot(): Bot {
+        return this.record;
+    }
+
+    set bot(bot: Bot) {
+        this.record = botOfChat(bot, this.key);
+    }
+
+    /** The session goes on as another chat (a routine's run that asks the user something): its id is stored there now. */
+    moveTo(key: string): void {
+        const id = this.sessionId;
+        this.key = key;
+        this.lastChat = key;
+        if (id) this.sessionId = id;
     }
 
     get currentTurn(): Turn | null {
@@ -492,6 +593,8 @@ export class BotSession {
     }
 
     private set sessionId(id: string | undefined) {
+        // the steps belong to Claude's session, which counts them from 1 again
+        if (!id) this.checklist = [];
         if (this.key === this.bot.id) this.bot.sessionId = id;
         setSessionId(this.key, id);
         // a new session, or the user started afresh: a move from another machine carries nothing more
@@ -517,7 +620,7 @@ export class BotSession {
     /** Running answer for browsers that open the chat right now. */
     live(chatId: string): LiveTurn | null {
         if (!this.active || this.active.chatId !== chatId) return null;
-        return { botId: this.bot.id, text: this.answerText, tools: [...this.tools] };
+        return { botId: this.bot.id, text: this.answerText, tools: [...this.tools], ...(this.checklistUsed && this.checklist?.length ? { checklist: this.checklist } : {}) };
     }
 
     waiting(): number {
@@ -561,6 +664,20 @@ export class BotSession {
         this.wake?.();
         this.hooks.started(this, turn);
         this.hooks.folded(this, turn);
+    }
+
+    /**
+     * What the user wrote with an approval (#140), into the running Claude turn: read with the result of the step just
+     * allowed. Unlike a message in the chat it belongs to this very turn, so also to another bot's job, a routine or a
+     * group. As a message of the user, not as a hook's additionalContext: Claude takes that for text of the tool's
+     * output and ignores it (tried 2026-12-27). False where no Claude turn runs: the caller queues it.
+     */
+    foldNote(turn: Turn): boolean {
+        if (!this.active || !this.running || this.other?.running || this.stopped) return false;
+        this.folded.push(turn);
+        this.inbox.push({ ...this.message(turn), priority: 'next' });
+        this.wake?.();
+        return true;
     }
 
     /**
@@ -744,6 +861,7 @@ export class BotSession {
         if (this.active || this.pending.length || this.sessionId) return false;
         this.close();
         this.sessionId = id;
+        this.checklist = null;
         this.setContext(tokens, max ?? 0);
         return true;
     }
@@ -770,7 +888,9 @@ export class BotSession {
         // the explain mode once more with every message: a single paragraph of the system prompt fades over a long session
         // Claude keeps the system prompt it recorded (promptNote); the other engines the instructions of their first message
         const recorded = this.runtime === 'claude';
-        const notes = [recorded ? this.promptNote() : '', recorded ? '' : this.renamedNote(), recorded ? '' : this.thriftyNote(), explainMode() ? t('prompt.explain') : ''].filter(Boolean).join('\n\n');
+        // a slash command runs only from the very start of the message (#143): the notes wait for the next message, and
+        // asking for them counts them as told, so they are not even asked for
+        const notes = commandTurn(turn) ? '' : [recorded ? this.promptNote() : '', recorded ? '' : this.renamedNote(), recorded ? '' : this.thriftyNote(), explainMode() ? t('prompt.explain') : ''].filter(Boolean).join('\n\n');
         if (notes) turn.content = typeof turn.content === 'string' ? `${notes}\n\n${turn.content}` : [{ type: 'text', text: notes }, ...turn.content];
         const engine = this.engine;
         if (!engineAvailable(engine)) {
@@ -853,6 +973,8 @@ ${turn.content}` : [{ type: 'text', text: carried }, ...turn.content];
         this.thinkingStreamed = false;
         this.tools = [];
         this.toolStart.clear();
+        this.checklistUsed = false;
+        this.checklistCalls.clear();
         this.attachments = [];
         this.turnStart = Date.now();
         this.turnUsage = undefined;
@@ -1173,8 +1295,8 @@ ${t('persona.thrifty')}` : t('prompt.thriftyOff');
                     matcher: 'Read|Grep|Glob|LS|NotebookRead|Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell|WebFetch|mcp__.*',
                     hooks: [async (input) => {
                         if (input.hook_event_name !== 'PreToolUse') return {};
-                        // a bot fenced into its folder (folder-only.ts); its own Claude project folder holds its memory
-                        const fence = this.bot.ownFolderOnly ? folderOnlyCheck(input.tool_name, (input.tool_input ?? {}) as Record<string, unknown>, this.bot.folder, [projectDir(this.bot.folder)]) : null;
+                        // a bot fenced into its folder, or its account into some folders (folder-only.ts)
+                        const fence = folderFence(this.bot, input.tool_name, (input.tool_input ?? {}) as Record<string, unknown>);
                         if (fence) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: fence } };
                         const hard = hardRuleCheck(input.tool_name, (input.tool_input ?? {}) as Record<string, unknown>, this.bot.folder);
                         if (hard?.deny) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: hard.deny } };
@@ -1186,10 +1308,25 @@ ${t('persona.thrifty')}` : t('prompt.thriftyOff');
                     matcher: 'mcp__.*|ListMcpResourcesTool|ReadMcpResourceTool',
                     hooks: [async (input) => {
                         if (input.hook_event_name !== 'PreToolUse' || !foreignMcp(input.tool_name)) return {};
+                        // a claude.ai connector the bot does not have, also one added to the account since (Bot.connectors)
+                        const connector = connectorRefusal(input.tool_name, (input.tool_input ?? {}) as Record<string, unknown>, this.bot.connectors);
+                        if (connector) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: connector } };
                         const e = needsApproval(this.bot.approval, input.tool_name, (input.tool_input ?? {}) as Record<string, unknown>, this.bot.folder, this.bot.allowedTools, [], this.bot.userChromeSites);
                         return e.ask ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: e.reason ?? '' } } : {};
                     }],
+                }, {
+                    // a file another chat left uncommitted: held once, so the bot knows whose lines it is about to touch
+                    matcher: 'Write|Edit|MultiEdit|NotebookEdit',
+                    hooks: [async (input) => {
+                        if (input.hook_event_name !== 'PreToolUse') return {};
+                        const warning = await otherChatsWarning(editedFile(input.tool_input, this.bot.folder), this.chatNow());
+                        return warning ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: warning } } : {};
+                    }],
                 }],
+                // which chat changed which file (file-marks.ts); here, not at the tool results, so subagents count too
+                PostToolUse: [{ matcher: CHANGING_TOOLS, hooks: [async (input) => this.noteChange(input)] }],
+                // a command that failed may still have changed files
+                PostToolUseFailure: [{ matcher: 'Bash|PowerShell', hooks: [async (input) => this.noteChange(input)] }],
             },
             // the browser automation under the names a hand-made entry in the user's settings had, which it replaces
             mcpServers: { 'openfolk': this.hooks.tools(this), ...Object.fromEntries((this.hooks.browserTools?.(this) ?? []).map((m) => [m.name, { type: 'stdio' as const, command: m.command, args: m.args, env: m.env }])) },
@@ -1209,10 +1346,12 @@ ${t('persona.thrifty')}` : t('prompt.thriftyOff');
             ...(this.bot.allSkills ? {} : { skills: ownSkillNames(this.bot.folder, this.bot.skillsOff) }),
             disallowedTools: [...UNUSED_TOOLS],
             systemPrompt: { type: 'preset', preset: 'claude_code', append: this.claudeAppend(auth), snapshot: true },
+            // the newer models get the checklist's tools (checklist.ts) only with this variable; some 30 tokens a request
+            // (measured 2026-12-26), as they are loaded on demand
             // the browser before the vault: an own PLAYWRIGHT_MCP_CDP_ENDPOINT there wins
-            env: { ...(auth === 'langdock' ? langdockClaudeEnv(model ?? '') : claudeEnv(auth, this.signIn)), ...(isFreshKey(this.key) ? {} : { CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: 'true' }), ...this.hooks.browserEnv?.(this), ...vaultEnv(this.bot.id, this.bot.folder), ...this.hooks.hostingEnv?.(this), ...missionTempEnv(this.bot.id, this.bot.folder) },
+            env: { ...(auth === 'langdock' ? langdockClaudeEnv(model ?? '') : claudeEnv(auth, this.signIn)), CLAUDE_CODE_ENABLE_TODO_TOOLS: '1', ...(isFreshKey(this.key) ? {} : { CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: 'true' }), ...this.hooks.browserEnv?.(this), ...vaultEnv(this.bot.id, this.bot.folder), ...this.hooks.hostingEnv?.(this), ...missionTempEnv(this.bot.id, this.bot.folder) },
             // Langdock: no apiKeyHelper (its key would go as x-api-key besides the bearer token) and no claude.ai connectors
-            settings: auth === 'langdock' ? { disableClaudeAiConnectors: true } : claudeSettings(auth),
+            settings: auth === 'langdock' ? { disableClaudeAiConnectors: true } : claudeSettings(auth, this.bot.connectors),
             stderr: (line) => {
                 if (process.env.OPENFOLK_DEBUG) process.stderr.write(`[cli ${this.bot.id}] ${line}`);
             },
@@ -1267,6 +1406,13 @@ ${t('persona.thrifty')}` : t('prompt.thriftyOff');
                 call.result = result;
                 call.durationMs = durationMs ?? Date.now() - (this.toolStart.get(id) ?? Date.now());
                 this.hooks.toolResult(this, this.active, call);
+                if (!READ_ONLY_TOOLS.has(call.name)) noteRun(this.bot.folder, this.active.chatId, call.durationMs);
+            },
+            checklist: (items) => {
+                if (!this.active) return;
+                this.checklist = items;
+                this.checklistUsed = true;
+                this.hooks.checklist?.(this, this.active, items);
             },
             usage: (u) => { this.turnUsage = addUsage(this.turnUsage, u); },
             context: (tokens, max) => this.setContext(tokens, max),
@@ -1280,6 +1426,20 @@ ${t('persona.thrifty')}` : t('prompt.thriftyOff');
                 return this.hooks.approval(this, turn, tool, input, signal, suggestions);
             },
         };
+    }
+
+    /** The chat the session works for: the running turn's, else the last one's (a background task goes on after it). */
+    private chatNow(): string {
+        return this.active?.chatId || this.lastChat || this.key;
+    }
+
+    private noteChange(input: HookInput): Record<string, never> {
+        if (input.hook_event_name !== 'PostToolUse' && input.hook_event_name !== 'PostToolUseFailure') return {};
+        const chat = this.chatNow();
+        const file = editedFile(input.tool_input, this.bot.folder);
+        if (file) markFile(file, chat);
+        else noteRun(this.bot.folder, chat, input.duration_ms ?? 0, input.cwd, commandOf(input.tool_input));
+        return {};
     }
 
     private start(): void {
@@ -1442,6 +1602,7 @@ ${t('persona.thrifty')}` : t('prompt.thriftyOff');
         const result: TurnResult = {
             text: this.answerText || extra.resultText || '',
             tools: this.tools,
+            ...(this.checklistUsed && this.checklist?.length ? { checklist: this.checklist } : {}),
             attachments: this.attachments,
             durationMs: Date.now() - this.turnStart,
             costUsd: extra.costUsd ?? this.turnUsage?.costUsd ?? 0,
@@ -1572,6 +1733,7 @@ ${t('persona.thrifty')}` : t('prompt.thriftyOff');
                         const call: ToolCall = { id: block.id, name: block.name, summary: toolSummary(block.name, block.input) };
                         this.tools.push(call);
                         this.toolStart.set(block.id, Date.now());
+                        if (CHECKLIST_TOOLS.has(block.name)) this.checklistCalls.set(block.id, block.input);
                         // A fact's file read directly is a use of that fact, as read_knowledge is (AGENTS.md sends Claude there)
                         if (block.name === 'Read') {
                             const ref = factOfPath(this.bot, String((block.input as { file_path?: unknown } | null)?.file_path ?? ''));
@@ -1598,6 +1760,7 @@ ${t('persona.thrifty')}` : t('prompt.thriftyOff');
                     delete call.progress;
                     call.durationMs = Date.now() - (this.toolStart.get(call.id) ?? Date.now());
                     this.hooks.toolResult(this, turn, call);
+                    if (this.checklistCalls.has(call.id)) this.followChecklist(turn, call, m.tool_use_result);
                 }
                 break;
             }
@@ -1689,6 +1852,18 @@ ${t('persona.thrifty')}` : t('prompt.thriftyOff');
         this.activity = `${displayName(call.name)}: ${summary}`;
         this.hooks.toolProgress?.(this, turn, call);
         this.hooks.state(this, this.state);
+    }
+
+    /** A finished call of the tools that keep the checklist: the list after it goes to the app. */
+    private followChecklist(turn: Turn, call: ToolCall, result: unknown): void {
+        const input = this.checklistCalls.get(call.id);
+        this.checklistCalls.delete(call.id);
+        if (!call.ok) return;
+        const before = this.checklist ?? this.hooks.lastChecklist?.(this, turn) ?? [];
+        this.checklist = applyChecklist(before, call.name, input, result);
+        if (this.checklist === before) return;
+        this.checklistUsed = true;
+        this.hooks.checklist?.(this, turn, this.checklist);
     }
 
     /**
@@ -1785,7 +1960,7 @@ export function persona(bot: Bot, knowledge: string, engine: Engine = 'claude', 
         t('persona.style'),
         engine === 'cursor'
             ? t('persona.decisionCursor')
-            : engine === 'copilot' || engine === 'antigravity' || engine === 'opencode' || engine === 'hermes'
+            : engine === 'copilot' || engine === 'antigravity' || engine === 'opencode' || engine === 'hermes' || engine === 'qwen' || engine === 'goose' || engine === 'langdock' || engine === 'endpoint'
                 ? t('persona.decisionText')
                 : t('persona.decisionAsk'),
         engine === 'codex' ? t('persona.toolsCodex') : t('persona.toolsServer'),
@@ -1821,7 +1996,9 @@ export function persona(bot: Bot, knowledge: string, engine: Engine = 'claude', 
     // branches by the user's buttons (git.ts branchAction); the bot only commits on the branch that is checked out
     if (bot.branches) lines.push('', t('persona.branches'));
     // fenced into its folder (folder-only.ts): said up front, so it does not try one path after another
+    const limits = bot.ownFolderOnly ? null : accountFolders();
     if (bot.ownFolderOnly) lines.push('', t('persona.ownFolderOnly'));
+    else if (limits) lines.push('', t('persona.accountFolders', { folders: limits.join(', ') }));
     if (bot.cloudAgent) {
         // the skills the prompt names are put back where they are missing (a moved folder, another machine; 2026-12-10)
         if (bot.folder && fs.existsSync(bot.folder)) ensureHostingSkills(bot.folder);
@@ -1891,6 +2068,12 @@ export function contextWindow(usage: Record<string, ModelUsage> | undefined): nu
     return best?.contextWindow ?? 0;
 }
 
+/** Whether the engine gets a slash command: what it reads first starts with "/name". */
+function commandTurn(turn: Turn): boolean {
+    const first = typeof turn.content === 'string' ? turn.content : turn.content[0]?.text;
+    return typeof first === 'string' && isCommand(first);
+}
+
 function resultText(content: unknown): string {
     let text = '';
     if (typeof content === 'string') text = content;
@@ -1916,12 +2099,18 @@ export function toolSummary(name: string, input: unknown): string {
             return shorten(s('description') || s('prompt'));
         case 'TodoWrite':
             return t('tools.todoUpdated');
+        case 'TaskCreate':
+            return shorten(s('subject'));
+        case 'TaskUpdate':
+            return shorten([`#${s('taskId')}`, s('status'), s('subject')].filter(Boolean).join(' · '));
         case 'Skill':
             return shorten(s('skill') || s('command'));
         case 'AskUserQuestion':
             return t('tools.questionToYou');
         case 'mcp__openfolk__message_bot':
             return shorten(t('tools.toBot', { bot: s('bot') || s('conversation'), text: s('text') }));
+        case 'mcp__openfolk__make_image':
+            return shorten(s('prompt'));
         case 'mcp__openfolk__send_file': case 'mcp__openfolk__set_avatar':
             return shorten(s('path'));
         case 'mcp__openfolk__remember_note':
@@ -1944,6 +2133,8 @@ export function toolSummary(name: string, input: unknown): string {
         case 'mcp__openfolk__send_result':
         case 'mcp__openfolk__ask_user':
             return shorten(s('title'));
+        case 'mcp__openfolk__ask_user_withdraw':
+            return shorten(`${s('card')}${Array.isArray(i.items) && i.items.length ? `: ${(i.items as unknown[]).join(', ')}` : ''}`);
         case 'mcp__openfolk__vault_add': {
             const env = i.from_env as { file?: string; key?: string } | undefined;
             return shorten(`${s('name')}${env ? ` ← ${env.file ?? ''} ${env.key ?? ''}` : s('from_file') ? ` ← ${s('from_file')}` : i.value === undefined ? ` (${t('tools.vaultPrepare')})` : ''}`);

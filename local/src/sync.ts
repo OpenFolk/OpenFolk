@@ -2,14 +2,17 @@
 // subscriptions, settings and history. Changes go via the relay to the other backends; when merging, the newer
 // state (updatedAt) wins, tombstones prevent resurrection. The relay only passes the data through and stores nothing.
 
+import { loadActivity, mergeActivity } from './activity.ts';
 import { loadBots, loadGroups, saveBots, saveGroups, loadCategories, saveCategories } from './bots.ts';
 import { allChats, deleteHistory, dropUntil, mergeHistory, readHistory } from './history.ts';
 import { allFacts, mergeKnowledge } from './knowledge.ts';
 import { migrateSnapshot } from './migrate.ts';
 import { clearedAt, loadPersonChats, mergePersonChats } from './people.ts';
+import { identityForSync, mergeIdentity } from './identity.ts';
 import { loadPinned, mergePinned } from './pinned.ts';
 import { mergePushSettings, mergeSubscriptions, pushSettings, subscriptions } from './push.ts';
 import { loadMissions, saveMissions } from './missions.ts';
+import { mergeContacts, mergePolicy, storedContacts, storedPolicy } from './remote-contacts.ts';
 import { loadRoutines, saveRoutines } from './routines.ts';
 import { applySeen, loadSeen } from './seen.ts';
 import { keysForSync, loadSettings, mergeApiKeys, mergeSettings } from './settings.ts';
@@ -21,15 +24,18 @@ import { loadChatHomes, saveChatHomes } from './chat-homes.ts';
 import { botIdOf, isPerson, personOf, type Bot, type Category, type ChatHome, type Group, type HistoryEntry, type KnowledgeLocation, type Mission, type HostingOrder, type HostingTarget, type Routine, type Snapshot, type AppNotification } from '../../shared/protocol.ts';
 
 /** This many entries per chat go along with the first sync. */
-const HISTORY_PER_CHAT = 300;
+export const HISTORY_PER_CHAT = 300;
 /**
- * At most this much history (JSON) per peer frame when a machine arrives. In one snapshot the history of a busy
+ * At most this much history (JSON) per peer frame. In one snapshot the history of a busy
  * machine is tens of MB; over a home uplink that frame takes longer than the relay waits for a pong (pongs queue
  * behind it), so the relay dropped the connection, and the next connection started the same frame again.
  */
-const HISTORY_PART_BYTES = 256 * 1024;
+export const HISTORY_PART_BYTES = 256 * 1024;
 
-/** The history for a newly arrived machine in parts of at most HISTORY_PART_BYTES (a single larger entry stays whole). */
+/**
+ * The whole history in parts, for a backend from before history_offer (history-sync.ts):
+ * parts of at most HISTORY_PART_BYTES (a single larger entry stays whole).
+ */
 export function historyParts(): { chatId: string; entries: HistoryEntry[] }[] {
     const parts: { chatId: string; entries: HistoryEntry[] }[] = [];
     for (const chatId of allChats()) {
@@ -65,6 +71,9 @@ export function snapshot(withHistory: boolean): Snapshot {
         pinned: loadPinned(),
         seen: loadSeen(),
         personChats: loadPersonChats(),
+        identity: identityForSync(),
+        remoteContacts: storedContacts(),
+        contactPolicy: storedPolicy(),
         notifications: loadNotifications(),
         hosting: loadTargets(),
         hostingOrders: loadOrders(),
@@ -73,6 +82,7 @@ export function snapshot(withHistory: boolean): Snapshot {
         chatHomes: loadChatHomes(),
     };
     if (withHistory) {
+        s.activity = loadActivity();
         s.history = {};
         for (const chatId of allChats()) s.history[chatId] = readHistory(chatId, HISTORY_PER_CHAT);
     }
@@ -106,6 +116,10 @@ export interface MergeResult {
     seen: boolean;
     /** favorite, mute or deletion of person chats taken over from the other machine */
     personChats: boolean;
+    /** the account's keys for chats across relays taken over from the other machine (the relay hears of the public half) */
+    identity: boolean;
+    /** contacts on other relays or who may write from there taken over from the other machine */
+    remoteContacts: boolean;
     /** vault entries taken over from the other machine (the sessions get a new environment) */
     vault: boolean;
     /** points "for you to do" taken over from the other machine */
@@ -153,7 +167,7 @@ function mergeById<T extends { id: string; updatedAt?: string }>(
 export function merge(incoming: Snapshot): MergeResult {
     const s = migrateSnapshot(incoming);
     const result: MergeResult = {
-        config: false, botsChanged: [], botsMoved: [], botsDeleted: [], chatsDeleted: [], knowledge: [], history: [], mainCleared: [], pushSettings: false, settings: false, pinned: false, seen: false, personChats: false,
+        config: false, botsChanged: [], botsMoved: [], botsDeleted: [], chatsDeleted: [], knowledge: [], history: [], mainCleared: [], pushSettings: false, settings: false, pinned: false, seen: false, personChats: false, identity: false, remoteContacts: false,
         vault: false, missions: false, todos: false, notifications: false, hosting: false, chatsMoved: [],
     };
 
@@ -267,6 +281,8 @@ export function merge(incoming: Snapshot): MergeResult {
 
     result.vault = mergeVault(s.vault, dead);
 
+    mergeActivity(s.activity, dead);
+
     mergeSubscriptions(s.push ?? []);
     result.pushSettings = mergePushSettings(s.pushSettings);
     // The API keys count as settings: browsers see which are stored
@@ -274,13 +290,16 @@ export function merge(incoming: Snapshot): MergeResult {
     result.settings = mergeSettings(s.settings) || keys;
     result.pinned = mergePinned(s.pinned).length > 0;
     result.seen = Object.keys(applySeen(s.seen)).length > 0;
+    result.identity = mergeIdentity(s.identity);
+    const contactsChanged = mergeContacts(s.remoteContacts);
+    result.remoteContacts = mergePolicy(s.contactPolicy) || contactsChanged;
     const people = mergePersonChats(s.personChats);
     result.personChats = people.changed;
     for (const id of people.cleared) dropUntil(`p:${id}`, clearedAt(id));
 
     const botsNow = s.history ? loadBots() : [];
     for (const [chatId, entries] of Object.entries(s.history ?? {})) {
-        if (!/^([gp]:[a-z0-9-]+|[a-z0-9-]+(~[a-z0-9]+)?)$/.test(chatId)) continue;
+        if (!/^([gp]:[a-z0-9-]+|p:[a-z0-9._-]+@[a-z0-9.:-]+|[a-z0-9-]+(~[a-z0-9]+)?)$/.test(chatId)) continue;
         if (isPerson(chatId)) {
             // Deleted here: what another machine still has from before stays away
             const cleared = clearedAt(personOf(chatId));

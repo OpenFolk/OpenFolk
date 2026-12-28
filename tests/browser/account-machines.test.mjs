@@ -74,11 +74,10 @@ export default async function ({ start, check }) {
     // ---- a new account: the choice in the form
     await p.click('#accounts-join');
     await h.wait(150);
-    check('the form for a new account offers the machines, all by default',
-        await p.isVisible('#accounts-new-machines .machine-picker') && await p.isChecked('#accounts-new-machines .machine-picker > label input'));
+    check('the form for a new account offers the machines, none ticked (#133)',
+        await p.isVisible('#accounts-new-machines .machine-picker-list') && (await p.locator('#accounts-new-machines .machine-picker input:checked').count()) === 0);
     await p.fill('#accounts-new-name', 'Lena');
-    await p.uncheck('#accounts-new-machines .machine-picker > label input');
-    await p.uncheck('#accounts-new-machines .machine-picker-list input[value="cloud"]');
+    await p.check('#accounts-new-machines .machine-picker-list input[value="desk"]');
     check('ticking in the form sends nothing yet', !h.sent.some((f) => f.type === 'account_update' && f.id !== 'erik' && f.id !== 'kunde'));
     await p.click('#accounts-create');
     await h.wait(150);
@@ -91,7 +90,26 @@ export default async function ({ start, check }) {
     await p.click('#accounts-create');
     await h.wait(150);
     const plain = h.sent.findLast((f) => f.type === 'account_create');
-    check('the form opens again with "all"; then create sends no list', plain?.name === 'Mia' && !('machines' in plain), plain);
+    check('the form opens again with none; then the account gets no machine', plain?.name === 'Mia' && JSON.stringify(plain.machines) === '[]', plain);
+
+    await p.click('#accounts-join');
+    await h.wait(150);
+    await p.fill('#accounts-new-name', 'Nils');
+    await p.check('#accounts-new-machines .machine-picker > label input');
+    await p.click('#accounts-create');
+    await h.wait(150);
+    const every = h.sent.findLast((f) => f.type === 'account_create');
+    check('"all" on purpose: no list, so every machine', every?.name === 'Nils' && !('machines' in every), every);
+
+    // no machine serves it: a pairing link would lead nowhere, its invitation is the setup link for a computer of its own
+    accounts.push({ id: 'mia', name: 'Mia', admin: false, reach: 'all', created: '2026-11-15T09:00:00Z', machines: [] });
+    await h.push({ type: 'accounts', list: accounts, current: 'main', machines: MACHINES });
+    await h.wait(150);
+    // the list folds after three rows
+    await p.locator('#accounts-list li').filter({ hasText: 'Mia' }).locator('button', { hasText: 'Create invitation link' }).evaluate((b) => b.click());
+    await h.wait(150);
+    const invite = h.sent.filter((f) => ['setup_save', 'setup_link', 'account_invite'].includes(f.type));
+    check('inviting an account without a machine: a setup without bots, then its link', invite.map((f) => f.type).join() === 'setup_save,setup_link' && invite[0].setup.account === 'mia' && invite[0].setup.bots.length === 0, invite);
     await h.close();
 
     // ---- a relay from before the choice names no machines: no picker

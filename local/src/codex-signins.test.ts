@@ -77,9 +77,9 @@ inAccount('work', () => {
 });
 
 // ---- the bot manager: a limit report of the own login moves the account on, the chat says so
-type Limits = { primary: { usedPercent: number; resetsAt: number | null } | null; secondary: null; rateLimitReachedType: string | null };
+type Limits = { primary: { usedPercent: number; windowDurationMins?: number; resetsAt: number | null } | null; secondary: null; rateLimitReachedType: string | null };
 type Inner = {
-    codexLimits: (l: Limits, signIn: string) => void; usageCodex?: { status: string; signIn?: string; signIns?: { id: string; active: boolean; limitedUntil?: number; who?: string }[] };
+    codexLimits: (l: Limits, signIn: string) => void; usageCodex?: { status: string; fiveHour?: unknown; sevenDay?: { utilization: number }; signIn?: string; signIns?: { id: string; active: boolean; limitedUntil?: number; who?: string }[] };
     noteCodexSignIn: (bot: unknown, chatId: string) => void; handle: (f: unknown, cid: string) => void; updateAgents: (o: string[]) => void; runRoutine: (r: unknown) => void;
     codexSignInSwitch: (chatId: string, from: string, to: string) => void;
 };
@@ -105,6 +105,8 @@ inAccount('main', () => {
     check('the chat says so at its next turn, with the names', line?.role === 'event' && /Codex now runs on the sign-in "Team seat"/.test(line.text) && /own sign-in/.test(line.text), line);
     m.codexLimits({ primary: { usedPercent: 40, resetsAt: nowS() + 9000 }, secondary: null, rateLimitReachedType: null }, second);
     check('the further sign-in\'s report shows in the bars', m.usageCodex?.status === 'allowed' && m.usageCodex.signIn === 'Team seat');
+    m.codexLimits({ primary: { usedPercent: 30, windowDurationMins: 10080, resetsAt: nowS() + 9000 }, secondary: null, rateLimitReachedType: null }, second);
+    check('a plan with only a week: shown as the week, not as 5 hours', !m.usageCodex?.fiveHour && m.usageCodex?.sevenDay?.utilization === 0.3, m.usageCodex);
     m.handle({ type: 'codex_signins_save', change: { remove: second } }, 'c1');
     check('removed: back on the own login, its folder gone', cs.codexSignInList().length === 1 && cs.activeCodexSignIn() === cs.OWN_LOGIN && !fs.existsSync(cs.signInHome(second)));
     check('… and the own threads, skills and instructions are all still there', fs.existsSync(path.join(ownHome, 'sessions', '2026', '12', 'rollout-thread-1.jsonl'))

@@ -72,6 +72,15 @@ export class HostingGate {
         return tok;
     }
 
+    /** A session goes on under another key; the address its process already has keeps working. */
+    rekey(from: string, to: string): void {
+        const tok = this.tokens.get(from);
+        if (!tok) return;
+        this.tokens.delete(from);
+        this.tokens.set(to, tok);
+        this.keys.set(tok, to);
+    }
+
     /** The base address of a target for a session, '' while the gate is not running. */
     urlOf(sessionKey: string, targetId: string): string {
         return this.port ? `http://127.0.0.1:${this.port}/s/${this.tokenOf(sessionKey)}/${targetId}` : '';

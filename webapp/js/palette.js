@@ -128,7 +128,7 @@ const keysText = (id) => comboText(keysOf(id));
 function actions() {
     /** @type {PaletteItem[]} */
     const list = [
-        { key: 'a:newBot', section: 'palette.actions', icon: 'bot', label: t('editor.newBot'), meta: keysText('newBot'), run: () => openEditor(null) },
+        ...(state.manageBots ? [{ key: 'a:newBot', section: 'palette.actions', icon: 'bot', label: t('editor.newBot'), meta: keysText('newBot'), run: () => openEditor(null) }] : []),
         { key: 'a:newGroup', section: 'palette.actions', icon: 'group', label: t('group.new'), meta: keysText('newGroup'), run: () => newGroup() },
         { key: 'a:settings', section: 'palette.actions', icon: 'sliders', label: t('settings.title'), meta: keysText('settings'), run: () => openSettings() },
         { key: 'a:status', section: 'palette.actions', icon: 'monitor', label: t('tabs.status'), meta: keysText('status'), run: () => openMachinesPage() },

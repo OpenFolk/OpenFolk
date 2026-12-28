@@ -53,12 +53,23 @@ export default async function ({ start, check }) {
     await h.wait(150);
     await p.evaluate(() => { openVscode(bot(activePane().chatId).id, activePane().chatId); });
     await h.wait(100);
-    check('both targets offered', (await p.isVisible('#vs-show')) && (await p.isVisible('#vs-terminal')));
+    check('both targets offered, no Claude Desktop', (await p.isVisible('#vs-show')) && (await p.isVisible('#vs-terminal')) && !(await p.isVisible('#vs-desktop')));
     await p.click('#vs-terminal');
     await h.wait(100);
     const toTerminal = h.sent.findLast((f) => f.type === 'vscode_show');
     check('terminal: request with its target', toTerminal?.target === 'terminal', toTerminal);
     check('terminal: hint in the chat', (await events()).some((t) => t.includes('Opening in a terminal on DESK')), await events());
+    // Claude Desktop on that machine: a third way
+    await h.push({ ...status, handover: ['ide', 'terminal', 'desktop'] });
+    await p.evaluate(() => openTitlePage());
+    await h.wait(150);
+    await p.evaluate(() => { openVscode(bot(activePane().chatId).id, activePane().chatId); });
+    await h.wait(100);
+    check('Claude Desktop offered by name', (await p.isVisible('#vs-desktop')) && (await p.textContent('#vs-desktop')) === 'Open this chat in Claude Desktop', await p.textContent('#vs-desktop'));
+    await p.click('#vs-desktop');
+    await h.wait(100);
+    check('Claude Desktop: request with its target', h.sent.findLast((f) => f.type === 'vscode_show')?.target === 'desktop');
+    check('Claude Desktop: hint in the chat', (await events()).some((t) => t.includes('Opening in Claude Desktop on DESK')), await events());
     // the machine names its IDE (the machine setting): the button and the hint say which
     await h.push({ ...status, handover: ['ide'], ide: 'Cursor' });
     await p.evaluate(() => openTitlePage());

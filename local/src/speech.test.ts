@@ -23,16 +23,13 @@ const { speaker } = await import('./speech-local.ts');
 const { checkClientFrame } = await import('./frames.ts');
 
 const has = (...keys: string[]) => (k: string) => keys.includes(k);
-// OpenAI last since 2026-12-08 (#52): its speech models end on 2027-01-06
-check('auto: Gemini before OpenAI, OpenAI alone still reads, else the device', speechProvider('auto', has('openai', 'gemini')) === 'gemini'
-    && speechProvider('auto', has('openai')) === 'openai' && speechProvider('auto', has('gemini')) === 'gemini' && speechProvider('auto', has()) === null);
-const after = Date.parse('2027-01-06T12:00:00Z');
-check('from 2027-01-06: OpenAI reads nothing, "auto" passes it by', speechProvider('auto', has('openai'), false, after) === null
-    && speechProvider('auto', has('openai'), true, after) === 'local' && speechProvider('auto', has('openai', 'inworld'), false, after) === 'inworld');
-check('… and a choice of "OpenAI" counts as "auto"', speechProvider('openai', has('openai', 'gemini'), false, after) === 'gemini'
-    && speechProvider('openai', has('openai'), true, after) === 'local' && speechProvider('openai', has('openai'), false, Date.parse('2027-01-05T23:00:00Z')) === 'openai');
+// OpenAI does not read any more: its key alone is no voice, and a choice of it from before counts as "auto"
+check('auto: Gemini; an OpenAI key alone is no voice: the machine, else the device', speechProvider('auto', has('openai', 'gemini')) === 'gemini'
+    && speechProvider('auto', has('openai')) === null && speechProvider('auto', has('openai'), true) === 'local' && speechProvider('auto', has()) === null);
+check('a choice of "OpenAI" counts as "auto"', speechProvider('openai', has('openai', 'gemini')) === 'gemini'
+    && speechProvider('openai', has('openai'), true) === 'local' && speechProvider('openai', has('openai')) === null);
 check('auto: without a key the machine itself, when it speaks', speechProvider('auto', has(), true) === 'local' && speechProvider('auto', has('gemini'), true) === 'gemini');
-check('a chosen provider without its key: the device', speechProvider('gemini', has('openai')) === null && speechProvider('openai', has('openai')) === 'openai');
+check('a chosen provider without its key: the device', speechProvider('gemini', has('openai')) === null);
 check('the machine chosen: always asked, ready or not', speechProvider('local', has('openai'), false) === 'local');
 check('auto: ElevenLabs after Gemini, Inworld last', speechProvider('auto', has('inworld', 'elevenlabs')) === 'elevenlabs' && speechProvider('auto', has('inworld'), true) === 'inworld'
     && speechProvider('inworld', has('inworld', 'openai')) === 'inworld' && speechProvider('elevenlabs', has('inworld')) === null);
@@ -65,35 +62,29 @@ globalThis.fetch = (async (url: string, init: RequestInit) => {
 
 let error = '';
 await synthesize('Hello').catch((e: Error) => { error = e.message; });
-check('without a key: an error, no request', error.includes('API key') && calls.length === 0, error);
+check('without a key: an error, no request', error.includes('no key of Gemini') && calls.length === 0, error);
 check('frame: "local" is a valid choice', checkClientFrame({ type: 'settings_save', settings: { readAloud: 'local' } }).ok);
 
-settings.saveApiKeys({ openai: 'sk-test', gemini: 'g-test' });
-// OpenAI reads until 2027-01-06 (#52), and "auto" takes Gemini first: OpenAI chosen, on a day before the end
-const realNow = Date.now;
-Date.now = () => Date.parse('2026-12-08T12:00:00Z');
+// an app from before still sends "openai": taken without an error, kept as "auto"; with only that key nothing is asked
+check('frame: "openai" of an older app is taken', checkClientFrame({ type: 'settings_save', settings: { readAloud: 'openai' } }).ok);
+settings.saveApiKeys({ openai: 'sk-test' });
 settings.saveSettings({ readAloud: 'openai' });
-answer = () => new Response(Buffer.from('MP3DATA'));
-const first = await synthesize('Hello there.');
-const sent = calls[0];
-check('OpenAI: speech endpoint, key, female voice, style with English terms', sent?.url === 'https://api.openai.com/v1/audio/speech' && sent.headers.authorization === 'Bearer sk-test'
-    && sent.body.model === 'gpt-4o-mini-tts' && sent.body.voice === 'marin' && sent.body.input === 'Hello there.' && String(sent.body.instructions).includes('English words'), sent);
-check('OpenAI: MP3 as base64', first.mime === 'audio/mpeg' && Buffer.from(first.data, 'base64').toString() === 'MP3DATA', first);
-await synthesize('Hello there.');
-check('the same text again comes from the cache', calls.length === 1, calls.length);
-await synthesize('Hello there.', 'male');
-check('OpenAI: a male voice is cedar, cached apart', calls.length === 2 && calls[1].body.voice === 'cedar', calls[1]?.body);
-
-Date.now = realNow;
+check('settings: "openai" is kept as "auto"', settings.loadSettings().readAloud === 'auto' && settings.readAloudVoice() === 'auto', settings.loadSettings().readAloud);
+error = '';
+await synthesize('Hello there.').catch((e: Error) => { error = e.message; });
+check('only an OpenAI key: no request to OpenAI', error.includes('Gemini') && calls.length === 0, { error, calls });
+settings.saveApiKeys({ gemini: 'g-test' });
 settings.saveSettings({ readAloud: 'gemini' });
 answer = () => Response.json({ steps: [{ type: 'user_input' }, { type: 'model_output', content: [{ type: 'text', text: 'x' }, { type: 'audio', data: Buffer.from('WAVDATA').toString('base64') }] }] });
 const g = await synthesize('Hello there.');
-const gs = calls[2];
+const gs = calls[0];
 check('Gemini: interactions endpoint, key, female voice', gs?.url.endsWith('/v1beta/interactions') && gs.headers['x-goog-api-key'] === 'g-test'
     && JSON.stringify(gs.body).includes('"voice":"Kore"') && JSON.stringify(gs.body).includes('Hello there.'), gs);
+await synthesize('Hello there.');
+check('the same text again comes from the cache', calls.length === 1, calls.length);
 await synthesize('Hello there.', 'male');
-check('Gemini: a male voice is Charon', calls.length === 4 && JSON.stringify(calls[3].body).includes('"voice":"Charon"'), calls[3]?.body);
-check('Gemini: WAV from the model output, cached apart from OpenAI', g.mime === 'audio/wav' && Buffer.from(g.data, 'base64').toString() === 'WAVDATA', g);
+check('Gemini: a male voice is Charon, cached apart', calls.length === 2 && JSON.stringify(calls[1].body).includes('"voice":"Charon"'), calls[1]?.body);
+check('Gemini: WAV from the model output', g.mime === 'audio/wav' && Buffer.from(g.data, 'base64').toString() === 'WAVDATA', g);
 
 answer = () => Response.json({ error: { message: 'quota exceeded' } }, { status: 429 });
 error = '';

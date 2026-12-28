@@ -8,7 +8,7 @@
    Admins only, as the backend checks. What a bot's terminal showed stays while the page lives, not on the machine. */
 import { el, node, state, toast } from './core.js';
 import { t } from './i18n.js';
-import { bot, responsibleMachine, send } from './e2e.js';
+import { bot, responsibleMachine, send, botAt, botPlace, placeOfFrame } from './e2e.js';
 import { layoutPanes } from './panes.js';
 import { closeSideExcept, setPanelFoot } from './side.js';
 import { chooseShared } from './settings.js';
@@ -109,7 +109,7 @@ function pieceNode(p) {
     return n;
 }
 
-/** @type {Map<string, TermSession>} bot id → its terminal */
+/** @type {Map<string, TermSession>} place (e2e.js botPlace: the bot, a moved chat with its machine) → its terminal */
 const sessions = new Map();
 /** Commands typed on this device, newest last, for the arrow keys. */
 const typed = [];
@@ -121,7 +121,7 @@ let lastRunBot = '';
 export const terminalAllowed = () => !state.account || state.account.admin === true || state.account.id === 'main';
 
 /** Whether the panel shows this chat's bot. @param {string | null | undefined} chatId */
-export const terminalOpenFor = (chatId) => !el.terminal.hidden && Boolean(chatId) && state.terminalBot === bot(chatId)?.id;
+export const terminalOpenFor = (chatId) => !el.terminal.hidden && Boolean(chatId) && state.terminalBot === botPlace(chatId);
 
 /** @param {string} botId @returns {TermSession} */
 function sessionOf(botId) {
@@ -137,7 +137,7 @@ export function openTerminal(chatId) {
     const b = bot(chatId);
     if (!b) return;
     closeSideExcept('terminal');
-    state.terminalBot = b.id;
+    state.terminalBot = botPlace(chatId);
     el.terminal.hidden = false;
     renderTerminal();
     layoutPanes();
@@ -179,9 +179,9 @@ function cwdLabel(b, cwd) {
 }
 
 function renderTerminal() {
-    const b = bot(state.terminalBot);
+    const b = botAt(state.terminalBot);
     if (!b) return;
-    const s = sessionOf(b.id);
+    const s = sessionOf(state.terminalBot);
     el.terminalOut.replaceChildren(...s.log.map(pieceNode));
     if (!s.log.length) el.terminalOut.appendChild(node('span', 'term-note', t('terminal.empty', { folder: b.folder || '' }) + '\n'));
     el.terminalOut.scrollTop = el.terminalOut.scrollHeight;
@@ -192,7 +192,7 @@ function renderTerminal() {
 }
 
 /** The commands saved for the bot of the panel; without a list of its own the one of all bots from before. */
-function savedOf(botId = state.terminalBot) {
+function savedOf(botId = bot(state.terminalBot?.split('@')[0])?.id) {
     return (botId && state.settings?.terminalCommandsByBot?.[botId]) || state.settings?.terminalCommands || [];
 }
 
@@ -236,7 +236,7 @@ function renderFoot() {
 
 /** @param {string[]} list */
 function saveList(list) {
-    const botId = state.terminalBot;
+    const botId = state.terminalBot?.split('@')[0];
     if (!botId) return;
     // at once here, the machines answer with the settings; only this bot's list changes
     const byBot = { ...state.settings?.terminalCommandsByBot, [botId]: list };
@@ -256,22 +256,23 @@ function saveCommand() {
 }
 
 function runCommand() {
-    const b = bot(state.terminalBot);
+    const place = state.terminalBot;
+    const b = botAt(place);
     const command = el.terminalInput.value.trim();
     if (!b || !command) return;
-    const s = sessionOf(b.id);
+    const s = sessionOf(place);
     if (s.run) return;
     const machine = responsibleMachine(b);
-    add(b.id, 'term-cmd', `${cwdLabel(b, s.cwd)}> ${command}\n`);
+    add(place, 'term-cmd', `${cwdLabel(b, s.cwd)}> ${command}\n`);
     if (!machine) {
-        add(b.id, 'term-err', t('bot.sleepsNoMachine', { name: b.name }) + '.\n');
+        add(place, 'term-err', t('bot.sleepsNoMachine', { name: b.name }) + '.\n');
         return;
     }
     const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
     s.run = { id, since: Date.now() };
     // a color left on by the last command does not bleed into this one
     s.ansi = plainAnsi();
-    lastRunBot = b.id;
+    lastRunBot = place;
     if (typed.at(-1) !== command) typed.push(command);
     typedAt = -1;
     el.terminalInput.value = '';
@@ -280,8 +281,9 @@ function runCommand() {
 }
 
 function stopCommand() {
-    const b = bot(state.terminalBot);
-    const s = b ? sessionOf(b.id) : null;
+    const place = state.terminalBot;
+    const b = botAt(place);
+    const s = b ? sessionOf(place) : null;
     if (!b || !s?.run) return;
     const { id } = s.run;
     const machine = responsibleMachine(b);
@@ -290,32 +292,34 @@ function stopCommand() {
     setTimeout(() => {
         if (s.run?.id !== id) return;
         s.run = null;
-        add(b.id, 'term-note', t('terminal.lost') + '\n');
-        if (state.terminalBot === b.id) renderFoot();
+        add(place, 'term-note', t('terminal.lost') + '\n');
+        if (state.terminalBot === place) renderFoot();
     }, 5000);
 }
 
 /** connection.js: output of a running command. */
 export function terminalOutput(f) {
-    const s = sessions.get(f.botId);
+    const place = placeOfFrame(f);
+    const s = sessions.get(place);
     if (!s?.run || s.run.id !== f.id) return;
-    for (const piece of ansiPieces(f.text, s.ansi)) add(f.botId, piece.cls ? 'term-text ' + piece.cls : 'term-text', piece.text, piece.color);
+    for (const piece of ansiPieces(f.text, s.ansi)) add(place, piece.cls ? 'term-text ' + piece.cls : 'term-text', piece.text, piece.color);
 }
 
 /** connection.js: the command ended. */
 export function terminalDone(f) {
-    const s = sessions.get(f.botId);
+    const place = placeOfFrame(f);
+    const s = sessions.get(place);
     if (!s?.run || s.run.id !== f.id) return;
     s.run = null;
     if (f.cwd) s.cwd = f.cwd;
     const last = s.log.at(-1);
-    if (last && !last.text.endsWith('\n')) add(f.botId, last.cls, '\n', last.color);
-    if (f.truncated) add(f.botId, 'term-note', t('terminal.truncated') + '\n');
-    if (f.error) add(f.botId, 'term-err', f.error + '\n');
-    else if (f.stopped) add(f.botId, 'term-note', t('terminal.stopped') + '\n');
-    else if (f.code) add(f.botId, 'term-err', t('terminal.exit', { code: f.code }) + '\n');
-    if (state.terminalBot === f.botId) {
-        const b = bot(f.botId);
+    if (last && !last.text.endsWith('\n')) add(place, last.cls, '\n', last.color);
+    if (f.truncated) add(place, 'term-note', t('terminal.truncated') + '\n');
+    if (f.error) add(place, 'term-err', f.error + '\n');
+    else if (f.stopped) add(place, 'term-note', t('terminal.stopped') + '\n');
+    else if (f.code) add(place, 'term-err', t('terminal.exit', { code: f.code }) + '\n');
+    if (state.terminalBot === place) {
+        const b = botAt(place);
         el.terminalCwd.textContent = cwdLabel(b, s.cwd);
         el.terminalCwd.title = s.cwd;
         renderFoot();

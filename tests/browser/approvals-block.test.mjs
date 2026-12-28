@@ -16,7 +16,7 @@ const mission = {
 
 export default async function ({ start, check }) {
     const h = await start({
-        bots: [bot('sara', 'Sara', { machine: 'desk', conversations: [{ id: 'aa11', title: 'Shop launch', createdAt: now }] })], online: ['desk'],
+        bots: [bot('sara', 'Sara', { machine: 'desk', conversations: [{ id: 'aa11', title: 'Shop launch', createdAt: now }] }), bot('max', 'Max', { machine: 'desk' })], online: ['desk'],
         onSend: (f, push) => {
             if (f.type === 'missions') push({ type: 'missions', machine: 'desk', missions: [mission] });
             if (f.type === 'mission_open') push({ type: 'mission_detail', machine: 'desk', id: 'm1', events: [] });
@@ -53,6 +53,35 @@ export default async function ({ start, check }) {
     await p.click('#approval-block [data-approval="a1"] button:has-text("Allow")');
     await h.wait(150);
     check('"Allow" answers the mission\'s approval on its machine', h.sent.some((f) => f.type === 'mission_approval_reply' && f.missionId === 'm1' && f.id === 'a1' && f.allow === true && f.machine === 'desk'));
+
+    // The same approvals as cards of the supervisor in the mission's chat (wish of the user, 2026-12-26)
+    const change = { id: 'a2', kind: 'change', title: 'The team proposes a change', detail: 'Too few buyers\n\nGoal: 10 → 3', requestedBy: 'sara', createdAt: now };
+    const tools = { id: 'a3', kind: 'tools', title: 'Add the tool server "shop"', detail: '', requestedBy: 'max', createdAt: now };
+    mission.approvals = [change, tools];
+    await h.push({ type: 'missions', machine: 'desk', missions: [mission] });
+    await p.evaluate(async () => (await import('/js/chat.js')).openChat('sara~aa11'));
+    await h.wait(300);
+    const card = (id) => p.locator(`.messages .approval[data-approval="${id}"]`);
+    const text = await card('a2').textContent();
+    check('the mission\'s chat shows the change as a card of the supervisor', text.includes('Sara') && text.includes('The team proposes a change') && text.includes('Goal: 10 → 3'), text);
+    check('it waits for the user, but no turn runs: no "Stop"', (await p.locator('[data-el=working]:visible').textContent()).includes('Waiting for you') && (await p.locator('[data-el=btn-stop]:visible').count()) === 0);
+    check('allow and deny, nothing to allow for good', (await card('a2').locator('.actions button').count()) === 2);
+    check('a member\'s request comes from the supervisor and names the member', (await card('a3').locator('.approval-head').textContent()).includes('Sara') && (await card('a3').textContent()).includes('Asked for by Max'));
+    await card('a2').locator('input.free').fill('Three is fine');
+    await h.push({ type: 'missions', machine: 'desk', missions: [mission] });
+    await h.wait(100);
+    check('another list of missions keeps the typed note', (await card('a2').locator('input.free').inputValue()) === 'Three is fine');
+    await card('a2').locator('.actions button.primary').click();
+    await h.wait(100);
+    const reply = h.sent.findLast((f) => f.type === 'mission_approval_reply');
+    check('"Allow" on the card answers the mission with the note', reply.id === 'a2' && reply.missionId === 'm1' && reply.allow === true && reply.message === 'Three is fine' && reply.machine === 'desk', reply);
+    check('the card says it is being sent', (await card('a2').getAttribute('class')).includes('sent'));
+    mission.approvals = [tools];
+    await h.push({ type: 'missions', machine: 'desk', missions: [mission] });
+    await h.wait(150);
+    check('answered: the card is gone, the other stays', (await card('a2').count()) === 0 && (await card('a3').count()) === 1);
+    await card('a3').scrollIntoViewIfNeeded();
+    if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT });
     check('no errors', h.errors.length === 0, h.errors);
     await h.close();
 }

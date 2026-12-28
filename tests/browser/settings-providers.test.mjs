@@ -208,14 +208,14 @@ export default async function ({ start, check }) {
     check('older backend: no subscription and key by rules', (await options('claude')) === 'subscription,apikey');
     await close();
 
-    // the image model decides what a stored key is used for
+    // the stored keys decide who makes the pictures, there is no choice of the model in Setup
     await h.push({ type: 'settings', machine: 'desk', settings: { language: 'en', apiKeys: { gemini: true, openai: true }, updatedAt: '2026-10-18T10:00:00Z' } });
     await h.wait(100);
     const uses = () => p.evaluate(() => [...document.querySelectorAll('#settings-tools-list li[data-provider]')].map((li) => li.dataset.provider + ': ' + li.querySelector('span').textContent.split(' · ')[1]).join('|'));
-    check('image model from Google: Gemini for pictures, OpenAI for the voice', (await uses()) === 'openai: reading aloud|gemini: profile pictures', await uses());
-    await p.selectOption('#settings-avatar-model', 'gpt-image-1');
+    check('image model from Google: Gemini for pictures and the voice, OpenAI for nothing', (await uses()) === 'openai: not used right now|gemini: profile pictures, reading aloud', await uses());
+    await h.push({ type: 'settings', machine: 'desk', settings: { language: 'en', apiKeys: { gemini: false, openai: true }, updatedAt: '2026-10-18T10:01:00Z' } });
     await h.wait(100);
-    check('image model from OpenAI: shown at once', (await uses()) === 'openai: profile pictures, reading aloud|gemini: not used right now', await uses());
+    check('only the key of OpenAI: it makes the pictures', (await uses()) === 'openai: profile pictures' && !(await p.$('#settings-avatar-model')), await uses());
     check('no errors', h.errors.length === 0, h.errors);
     await h.close();
 }

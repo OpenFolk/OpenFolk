@@ -19,7 +19,7 @@ const RETRY_MS = 15_000;
  * `relay`: null for the page's own relay, otherwise the other relay with its end-to-end key (`key`, null without one).
  * @typedef {{ account: { id: string, name: string, device: string }, relay: { url: string, name: string, scope: string } | null, key: CryptoKey | null,
  *   ws: WebSocket | null, channel: ReturnType<typeof newChannel>,
- *   bots: any[], groups: any[], people: { id: string, name: string }[], peopleByMachine: Record<string, any[]>, personChats: { id: string, favorite?: boolean, muted?: boolean }[], perMachine: Record<string, { states: Record<string, string>, activity: Record<string, string>, activeChats: Record<string, string> }>,
+ *   bots: any[], groups: any[], people: { id: string, name: string }[], peopleByMachine: Record<string, any[]>, personChats: { id: string, favorite?: boolean, muted?: boolean }[], contacts: import('./contacts.js').RemoteContact[], perMachine: Record<string, { states: Record<string, string>, activity: Record<string, string>, activeChats: Record<string, string> }>,
  *   approvals: Record<string, { chatId: string, machine?: string }>, last: Record<string, string>, lastTs: Record<string, string>, incoming: Record<string, string>,
  *   seen: Record<string, any>, online: string[], retry: any }} Other
  */
@@ -72,7 +72,7 @@ export function connectOthers() {
 function add(account, relay) {
     /** @type {Other} */
     const o = {
-        account, relay, key: null, ws: null, channel: newChannel(), bots: [], groups: [], people: [], peopleByMachine: {}, personChats: [], perMachine: Object.create(null), approvals: {}, last: {}, lastTs: {},
+        account, relay, key: null, ws: null, channel: newChannel(), bots: [], groups: [], people: [], peopleByMachine: {}, personChats: [], contacts: [], perMachine: Object.create(null), approvals: {}, last: {}, lastTs: {},
         incoming: {}, seen: storedSeen(account.id, relay ? relay.scope : relayScope), online: [], retry: null,
     };
     if (others.has(idOf(o))) return;
@@ -152,9 +152,14 @@ function chatIds(o) {
     ];
 }
 
+/** Someone's name in another account: a person on its relay or a contact on another one. @param {Other} o @param {string} id */
+const personName = (o, id) => (o.people.find((p) => p.id === id) || o.contacts.find((c) => c.address === id) || { name: '' }).name;
+
 /** The person chats of another account: one per contact and those it keeps with someone it no longer reaches. @param {Other} o */
 function personIds(o) {
-    return [...new Set([...o.people.map((p) => p.id), ...o.personChats.map((c) => c.id)])].map((id) => 'p:' + id);
+    // of the contacts on other relays, a request to answer is no chat (contacts.js)
+    const none = new Set(o.contacts.filter((c) => c.state === 'request' || c.state === 'declined').map((c) => c.address));
+    return [...new Set([...o.people.map((p) => p.id), ...o.personChats.map((c) => c.id), ...o.contacts.map((c) => c.address)])].filter((id) => !none.has(id)).map((id) => 'p:' + id);
 }
 
 /** @param {Other} o @param {any} raw */
@@ -179,7 +184,7 @@ async function receive(o, raw) {
         // With a key only encrypted frames count, as on the main connection
         return;
     }
-    const nameOf = (id) => (id.startsWith('person:') ? (o.people.find((p) => p.id === id.slice(7)) || {}).name : (o.bots.find((b) => b.id === id) || {}).name) || id;
+    const nameOf = (id) => (id.startsWith('person:') ? personName(o, id.slice(7)) : (o.bots.find((b) => b.id === id) || {}).name) || id;
     const note = (chatId, e) => {
         if (!e) return;
         o.last[chatId] = preview(chatId, e, nameOf);
@@ -201,6 +206,10 @@ async function receive(o, raw) {
         case 'people':
             o.people = peopleWithPictures(o.peopleByMachine, f);
             o.personChats = f.chats || [];
+            for (const id of personIds(o)) if (!(id in o.last)) sendOn(o.ws, o.channel, { type: 'history', chatId: id, limit: 1 }, undefined, key);
+            break;
+        case 'contacts':
+            o.contacts = f.list || [];
             for (const id of personIds(o)) if (!(id in o.last)) sendOn(o.ws, o.channel, { type: 'history', chatId: id, limit: 1 }, undefined, key);
             break;
         case 'history': {
@@ -298,7 +307,7 @@ export function otherRows() {
         for (const id of personIds(o)) {
             if (!o.lastTs[id]) continue;
             const flags = o.personChats.find((c) => 'p:' + c.id === id) || { id: '' };
-            const item = { id: id.slice(2), name: (o.people.find((p) => 'p:' + p.id === id) || {}).name || id.slice(2), favorite: flags.favorite, muted: flags.muted };
+            const item = { id: id.slice(2), name: personName(o, id.slice(2)) || id.slice(2), favorite: flags.favorite, muted: flags.muted };
             const isUnread = unread(o, id);
             rows.push({
                 account: o.account, relay: o.relay, id, item, group: false, ts: o.lastTs[id],

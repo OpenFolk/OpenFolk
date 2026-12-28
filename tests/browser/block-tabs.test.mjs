@@ -14,6 +14,7 @@ export default async function ({ start, check }) {
         await h.wait(300);
         await p.click('#side-tabs [data-side=info]');
         await h.wait(400);
+        await p.click('#side-find');
         const info = await p.evaluate(() => {
             const row = document.querySelector('#info .panel-top > .block-tabs');
             const side = document.getElementById('side-tabs');
@@ -28,7 +29,7 @@ export default async function ({ start, check }) {
             };
         });
         check(`${name}: the bot's page has tabs to its blocks, right below the chat menu's tabs`, info.shown && info.next && Math.abs(info.gap) <= 1 && info.aboveSearch, info);
-        check(`${name}: one tab per block, the first marked; the chats the first block of the page, no "Overview" (2026-12-17)`, info.labels.length >= 4 && !info.labels.includes('Overview') && info.labels.includes('Routines') && info.first === 'Chats', info.labels);
+        check(`${name}: one tab per block, the first marked; no "Overview" (2026-12-17)`, info.labels.length >= 4 && !info.labels.includes('Overview') && info.labels.includes('Routines') && info.first === 'Routines', info.labels);
         check(`${name}: the open main tab flows into the row`, info.joined, info);
         // a tab leads to its block and marks it
         await p.click('#info .block-tabs .conv-tab:text-is("Knowledge")');

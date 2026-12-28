@@ -1,13 +1,15 @@
-// The bots' own tools (list_bots, list_conversations, message_bot, send_file, set_avatar, make_avatar, set_profile, get_settings, set_settings, set_bot_settings, routines, folders, knowledge, history, hand_over, missions), the same for every engine: Claude gets
+// The bots' own tools (list_bots, list_conversations, message_bot, send_file, make_image, set_avatar, make_avatar, set_profile, get_settings, set_settings, set_bot_settings, routines, folders, knowledge, history, hand_over, missions), the same for every engine: Claude gets
 // them as an MCP server, the other engines as plain functions (EngineTool). What a tool needs of the bot manager
 // comes through ToolHost; this module imports only types from agent.ts.
 
 import type { ResultInput } from './result-card.ts';
+import type { TodoItemInput } from './todo-items.ts';
 import fs from 'node:fs';
 import { createSdkMcpServer, tool, type McpServerConfig } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import type { Sender } from './agent.ts';
-import { loadBots, loadCategories, loadGroups, roleLine, sortCategories } from './bots.ts';
+import { countActivity } from './activity.ts';
+import { categoryPath, isFreshKey, loadBots, loadCategories, loadGroups, roleLine, routineOfChat, sortCategories } from './bots.ts';
 import { loadPersonChats, personName } from './people.ts';
 import type { EngineTool } from './codex.ts';
 import { config } from './config.ts';
@@ -18,12 +20,15 @@ import { linksIn, resolveLink } from './knowledge-links.ts';
 import { forgetUse, recordUse } from './knowledge-use.ts';
 import { knowledgeView } from './knowledge-view.ts';
 import { listMissionsTool, missionTools, vaultStoreTool } from './mission-tools.ts';
+import { isDeclined } from './routine-cards.ts';
 import { routinesWithNextRun } from './routines.ts';
 import { hookUrl } from './hooks.ts';
 import { appUrl } from './pairing.ts';
 import { explainMode } from './settings.ts';
+import { IMAGE_SHAPES, type ImageShape } from './suggestions.ts';
 import type { BotSession } from './session.ts';
-import { APPROVALS, BOT_BROWSER_TOOLS, BOT_VOICES, EFFORT_LEVELS, KNOWLEDGE_TYPES, REGISTRATION_FIELDS, type Bot, type KnowledgeLocation, type KnowledgeScope, type RoutineHook } from '../../shared/protocol.ts';
+import { APPROVALS, BOT_BROWSER_TOOLS, BOT_VOICES, EFFORT_LEVELS, KNOWLEDGE_TYPES, PERSON_ASK_LIMITS, REGISTRATION_FIELDS, TODO_ITEM_LIMITS, TONE_MAX, type Bot, type KnowledgeLocation, type KnowledgeScope, type RoutineHook } from '../../shared/protocol.ts';
+import type { AskInput } from './person-ask.ts';
 
 const SCOPES = ['bot', 'folder', 'group', 'all'] as const;
 
@@ -65,6 +70,12 @@ export interface RoutineChange {
     notify_skipped?: boolean;
     /** true: only the check's command runs, the bot takes over when it fails */
     command_only?: boolean;
+    /** true: a run missed because the machine was off is made up for once the same day */
+    catch_up?: boolean;
+    /** true: a failed run is tried once more after a few minutes */
+    retry?: boolean;
+    /** true: the runs report in a chat of the routine's own instead of the main chat */
+    own_chat?: boolean;
     /** Where every finished run is posted as JSON ('' = nowhere) */
     result_url?: string;
 }
@@ -103,8 +114,10 @@ export interface ToolHost {
     online(): string[];
     /** The machine a bot runs on now (responsibleMachine), null while it sleeps. */
     machineOf(bot: Pick<Bot, 'machine'>): string | null;
+    /** Where a chat runs now (null while that machine sleeps) and where it belongs (machineOfChat). */
+    chatMachine(bot: Bot, chatId: string): { awake: string | null; lives: string };
     send: Sender;
-    messageBot(s: BotSession, target: string, job: string, wait: boolean, conversation?: string): Promise<ToolText>;
+    messageBot(s: BotSession, target: string, job: string, wait: boolean, conversation?: string, keep?: boolean, sameTopic?: boolean): Promise<ToolText>;
     /** Whether a chat runs a turn right now (on this machine). */
     busy(chatId: string): boolean;
     /** Hands the current chat over to the bot's contact (person chats); never waits for the person. */
@@ -113,6 +126,8 @@ export interface ToolHost {
     peopleToWrite?(): { id: string; name: string }[];
     /** A message from the bot to one of them, in the user's person chat, after the user approved its text on a card. */
     messagePerson(s: BotSession, person: string, text: string): Promise<ToolText>;
+    /** A card with options to one of them (person-ask.ts), after the user approved all of it. */
+    askPerson(s: BotSession, person: string, card: AskInput): Promise<ToolText>;
     /** Stores the bot's own profile picture (a data URL) and says so in the chat. */
     setAvatar(s: BotSession, avatar: string): ToolText;
     /** Stores what the bot sets of its own profile (empty = unchanged) and says so in the chat. */
@@ -131,12 +146,16 @@ export interface ToolHost {
     usage(s: BotSession, a: { month?: string; all?: boolean; week?: boolean }): ToolText;
     /** Makes a new bot on this machine, the way "New bot" in the app does, and starts its setup in its chat. */
     createBot(s: BotSession, bot: NewBot): ToolText;
+    /** create_account: a new account of the relay, made by the user's device after a card. */
+    createAccount(s: BotSession, a: { name: string; admins_only?: boolean; machines?: string[] }): Promise<ToolText>;
     /** Lists the sections of the chat list with what is in them. */
     listFolders(): ToolText;
     /** Puts bots and groups into a section of the chat list (created if missing; '' takes them out) and says so in the chat. */
-    setFolder(s: BotSession, folder: string, chats: string[]): ToolText;
+    setFolder(s: BotSession, folder: string, chats: string[], parent?: string): ToolText;
     /** Makes the bot's own profile picture like the editor's "AI avatar" (wish: what it should show) and stores it. */
     makeAvatar(s: BotSession, wish: string): Promise<ToolText>;
+    /** make_image: a picture for the user, attached to the answer. */
+    makeImage(s: BotSession, prompt: string, shape: ImageShape): Promise<ToolText>;
     knowledgeChanged(locations: KnowledgeLocation[], by: BotSession): void;
     /** Whether the bot is in the team of an active mission: only then it gets the mission tools. */
     inMission(botId: string): boolean;
@@ -156,7 +175,11 @@ export interface ToolHost {
     hostingTargets(s: BotSession): ToolText;
     hostingTargetAdd(s: BotSession, args: { label: string; provider: string; api_url?: string; token_from_file: string; parent?: string; domain?: string }): ToolText;
     /** ask_user: a point "for you to do" for the person. */
-    askUser(s: BotSession, args: { title: string; steps: string; link?: string; blocks?: boolean }): ToolText;
+    /** nothing_new: the running routine has nothing for the user; its run ends quietly. */
+    nothingNew(s: BotSession, note: string): ToolText;
+    askUser(s: BotSession, args: { title: string; steps: string; link?: string; blocks?: boolean; items?: TodoItemInput[]; replaces?: string }): ToolText;
+    /** ask_user_withdraw: takes back an open card of the bot, or items of it. */
+    withdrawAsk(s: BotSession, args: { card: string; items?: string[]; reason?: string }): ToolText;
     /** send_result: the card for the answer of the running turn. */
     setResult(s: BotSession, card: ResultInput): ToolText;
     /** explain (explain mode only): a note in plain words, shown apart from the chat. */
@@ -170,10 +193,13 @@ export interface ToolHost {
  * else, a new tool too, is there at once. Where the tool search is off, Claude loads all of them as before.
  */
 export const DEFERRED_TOOLS: ReadonlySet<string> = new Set([
-    'set_bot_settings', 'set_settings', 'get_settings', 'set_routine', 'list_routines', 'set_profile', 'create_bot',
+    'set_bot_settings', 'set_settings', 'get_settings', 'set_routine', 'list_routines', 'set_profile', 'create_bot', 'create_account',
     'vault_add', 'vault_login', 'vault_store', 'package_export', 'get_usage', 'set_folder', 'list_folders',
-    'set_cloud_agent', 'make_avatar', 'set_avatar', 'hosting_targets', 'hosting_target_add', 'list_missions',
+    'set_cloud_agent', 'make_avatar', 'make_image', 'set_avatar', 'hosting_targets', 'hosting_target_add', 'list_missions',
 ]);
+
+/** How many closed conversations list_conversations names, the last closed first. */
+const CLOSED_LISTED = 10;
 
 /** The tools as Claude's MCP server lists them: available directly, without the tool search, but for the rare ones. */
 export function serverTools(s: BotSession, host: ToolHost) {
@@ -197,6 +223,8 @@ export function engineToolsFor(s: BotSession, host: ToolHost): EngineTool[] {
 }
 
 export function botTools(s: BotSession, host: ToolHost) {
+    // the sessions a routine runs in: an empty one of its own, or the routine's own chat
+    const routineRun = !!s.key && (isFreshKey(s.key) || !!routineOfChat(s.bot, s.key));
     return [
         tool('list_bots', 'Lists the user\'s bots you can give jobs, with id, name, field of work, role, folder and the machine they would run on right now.', {}, async () => {
             const reachable = loadBots().filter((b) => b.id === s.bot.id || host.reaches(s, b));
@@ -210,18 +238,24 @@ export function botTools(s: BotSession, host: ToolHost) {
         tool(
             'list_conversations',
             'Lists the conversations you can give jobs to: your own further ones and those of the bots you may reach, each with its id '
-            + '(for the conversation of message_bot), title, whether it works right now and its machine.',
+            + '(for the conversation of message_bot), title, whether it works right now and its machine. The last closed ones come at the end, marked "(closed)"; the user finds them under "Closed chats".',
             {},
             async () => {
                 const reachable = loadBots().filter((b) => b.id === s.bot.id || host.reaches(s, b));
                 const here = s.currentTurn?.chatId ?? s.key;
                 const lines = reachable.flatMap((b) => {
-                    const where = host.machineOf(b);
-                    const machine = where ? where.toUpperCase() : `asleep, ${b.machine.toUpperCase()}`;
+                    const machine = (chatId: string) => {
+                        const { awake, lives } = host.chatMachine(b, chatId);
+                        return awake ? awake.toUpperCase() : `asleep, ${lives.toUpperCase()}`;
+                    };
                     const chats = [{ id: b.id, title: 'main chat' }, ...(b.conversations ?? []).filter((c) => !c.archived).map((c) => ({ id: `${b.id}~${c.id}`, title: c.title || 'New conversation' }))];
-                    return chats.map((c) => `- ${c.id}: ${b.name} · ${c.title}${host.busy(c.id) ? ' (working)' : ''} (${machine})${c.id === here ? ' [this conversation]' : ''}`);
+                    return chats.map((c) => `- ${c.id}: ${b.name} · ${c.title}${host.busy(c.id) ? ' (working)' : ''} (${machine(c.id)})${c.id === here ? ' [this conversation]' : ''}`);
                 });
-                return toolText(lines.join('\n') || 'No conversations.');
+                // so a bot can say where a conversation went (#128)
+                const closed = reachable.flatMap((b) => (b.conversations ?? []).filter((c) => c.archived).map((c) => ({ b, c })))
+                    .sort((x, y) => y.c.archived!.localeCompare(x.c.archived!)).slice(0, CLOSED_LISTED)
+                    .map(({ b, c }) => `- ${b.id}~${c.id}: ${b.name} · ${c.title || 'New conversation'} (closed)`);
+                return toolText([...lines, ...closed].join('\n') || 'No conversations.');
             },
         ),
         tool(
@@ -231,11 +265,14 @@ export function botTools(s: BotSession, host: ToolHost) {
             + 'With wait_for_reply=true the answer comes back as the result of this call instead (for short questions; after 20 minutes it comes as a message after all).',
             {
                 bot: z.string().optional().describe('Id or name of the target bot, see list_bots; into its main chat, or a conversation of its own while that is busy'),
-                conversation: z.string().optional().describe('Instead of bot: the id of a conversation, see list_conversations (also another one of yours); "new" opens a new conversation of the bot named, without a bot one of your own'),
+                conversation: z.string().optional().describe('Instead of bot: the id of a conversation, see list_conversations (also another one of yours), only to go on with exactly its topic, never because it is free; "new" opens a new conversation of the bot named, without a bot one of your own'),
+                same_topic: z.boolean().optional().describe('With the id of a conversation this chat has not worked with yet: true when the job continues exactly that conversation\'s topic or the user named it'),
                 text: z.string().describe('Job or question, fully phrased'),
                 wait_for_reply: z.boolean().optional().describe('Default false'),
+                keep: z.boolean().optional().describe('With conversation "new": true when the user asked for this conversation or is to go on in it; it stays open then. '
+                    + 'Default false: a conversation made for a job closes by itself once its result is back (the user finds it under "Closed chats")'),
             },
-            async (args) => host.messageBot(s, args.bot ?? '', args.text, args.wait_for_reply === true, args.conversation),
+            async (args) => host.messageBot(s, args.bot ?? '', args.text, args.wait_for_reply === true, args.conversation, args.keep === true, args.same_topic === true),
         ),
         tool(
             'send_file',
@@ -255,6 +292,17 @@ export function botTools(s: BotSession, host: ToolHost) {
             },
         ),
         tool(
+            'make_image',
+            'Makes a picture with the image model (Gemini or OpenAI, by the key in the shared settings) and shows it to the user with the current answer: '
+            + 'an illustration, a photo, a logo draft, a banner. About 6 cents each and up to a minute, so only when the user wants a picture. '
+            + 'Not for diagrams, charts or screenshots, which you draw or take yourself. Without a key it fails and says where the user adds one.',
+            {
+                prompt: z.string().min(3).max(4000).describe('What the picture shows, in full: subject, style, light, colours, and any text in it word for word. No personal data beyond what the user gave for it'),
+                shape: z.enum(IMAGE_SHAPES).optional().describe('square (default), landscape (3:2) or portrait (2:3)'),
+            },
+            async (args) => host.makeImage(s, args.prompt, args.shape ?? 'square'),
+        ),
+        tool(
             'remember_fact',
             'Keeps a fact permanently (preferences and corrections of the user, decisions, agreements, references). The same name replaces an existing fact. The index is in the system prompt from the next session on.',
             {
@@ -271,6 +319,7 @@ export function botTools(s: BotSession, host: ToolHost) {
                 try {
                     const before = readFact(location, args.name);
                     const f = saveFact(location, { name: args.name, description: args.description, text: args.text, type: args.type ?? before?.type ?? 'note' });
+                    if (!before) countActivity(s.bot.id, 'facts');
                     host.knowledgeChanged([location], s);
                     const missing = linksIn(f.text).filter((n) => n !== f.name && !resolveLink(knowledgeSections(s.bot), location, n));
                     return toolText(`${before ? 'Updated' : 'Remembered'}: ${f.name} (${locationText(location)}).`
@@ -330,6 +379,7 @@ export function botTools(s: BotSession, host: ToolHost) {
                 } catch (e) {
                     return toolText((e as Error).message, true);
                 }
+                countActivity(s.bot.id, 'facts');
                 host.knowledgeChanged([location], s);
                 return toolText(`Remembered as ${name}.`);
             },
@@ -400,7 +450,7 @@ export function botTools(s: BotSession, host: ToolHost) {
                 name: z.string().max(60).optional().describe('Your name, e.g. "Rudolf"'),
                 area: z.string().max(60).optional().describe('Field of work shown with the name, e.g. "Research"'),
                 role: z.string().max(200).optional().describe('Short role for the list, e.g. "Web research and summaries"'),
-                tone: z.string().max(4000).optional().describe('Working instructions and tone, part of your system prompt: what you do, what you ask about, how you report'),
+                tone: z.string().max(TONE_MAX).optional().describe('Working instructions and tone, part of your system prompt: what you do, what you ask about, how you report'),
                 website: z.string().max(2000).optional().describe('The website of your folder, shown in your browser when it is empty: an http(s) address '
                     + '(e.g. "http://shop.localhost/") or a folder or HTML file relative to your folder (e.g. "dist"); "" = found by itself '
                     + '(a dev server started from your folder, else dist/, build/, public/ … with an index.html)'),
@@ -431,7 +481,7 @@ export function botTools(s: BotSession, host: ToolHost) {
             'set_bot_settings',
             'Changes a bot\'s settings as its settings page in the app does: your own, or those of a bot you may give jobs (on this machine). Only when '
             + 'the user asks for it or agrees. A field left out stays. Saved at once: name, area, role, website, model, effort, thrifty, browser_tools, '
-            + 'voice, voices, talk_fast, branches, all_skills, skills_off, favorite, muted, own_folder_only switched on. approval, allowed_tools, can_message, contact, folder, '
+            + 'voice, voices, talk_fast, branches, all_skills, skills_off, favorite, muted, own_folder_only switched on. approval, allowed_tools, can_message, contact, folder, a further connector, '
             + 'own_folder_only switched off and working instructions that replace others show the user a card (Apply / Not now) and wait for it. Values as get_settings with bot shows them. Your own picture: set_avatar; '
             + 'the section of the chat list: set_folder; a move to another machine stays with the user.',
             {
@@ -440,7 +490,7 @@ export function botTools(s: BotSession, host: ToolHost) {
                 area: z.string().max(60).optional().describe('Field of work shown with the name'),
                 role: z.string().max(200).optional(),
                 website: z.string().max(2000).optional().describe('Website its browser shows when empty: an http(s) address or a folder relative to its folder; "" = found by itself'),
-                model: z.string().max(100).optional().describe('"default", "opus", "sonnet", "haiku", an engine ("codex", "cursor", "copilot", "antigravity", "opencode", "hermes", "langdock") or engine:model'),
+                model: z.string().max(100).optional().describe('"default", "opus", "sonnet", "haiku", an engine ("codex", "cursor", "copilot", "antigravity", "opencode", "hermes", "qwen", "goose", "langdock", "endpoint") or engine:model'),
                 effort: z.enum(['', ...EFFORT_LEVELS]).optional().describe('Thinking effort of its main chat (Claude and Codex); "" = the engine\'s own'),
                 thrifty: z.boolean().optional().describe('Thrifty mode of its main chat: rules that spare tokens, low effort unless one is chosen'),
                 browser_tools: z.enum(['', ...BOT_BROWSER_TOOLS]).optional().describe('"playwright", "none", "" = what the machine has'),
@@ -450,6 +500,7 @@ export function botTools(s: BotSession, host: ToolHost) {
                 branches: z.boolean().optional().describe('true: works with git branches (branch buttons in "Open changes"; its own branch switches and merges ask the user)'),
                 skills_off: z.array(z.string()).optional().describe('Claude only. The skills and commands switched off for this bot, the whole list (replaces it; [] = none): names as its page shows them, a plugin\'s as "plugin:name". They stay on disk and for other bots'),
                 all_skills: z.boolean().optional().describe('Claude only. true: every skill Claude Code finds (built-in and synced from claude.ai too); false: only its own (folder, user, plugins), a smaller base load'),
+                connectors: z.array(z.string()).optional().describe('Claude only. The connectors of the claude.ai account this bot has, the whole list (replaces it; [] = none), by name as its page shows them, e.g. ["Google Drive"]. They work only while the machine setting claudeAiConnectors is on'),
                 own_folder_only: z.boolean().optional().describe('true: reads, searches and writes only inside its own folder; anything outside is refused'),
                 favorite: z.boolean().optional().describe('Pinned to the top of the chat list'),
                 muted: z.boolean().optional().describe('No push for its answers and routines'),
@@ -457,7 +508,7 @@ export function botTools(s: BotSession, host: ToolHost) {
                 allowed_tools: z.array(z.string().max(200)).max(500).optional().describe('The tools allowed for good that stay; tools only come off this list'),
                 can_message: z.array(z.string().max(100)).max(500).nullable().optional().describe('Bots (ids or names) it may give jobs; [] = none, null = every bot'),
                 contact: z.string().max(64).optional().describe('Account it hands person chats over to; "" = it cannot hand over'),
-                tone: z.string().max(4000).optional().describe('Working instructions and tone, part of its system prompt'),
+                tone: z.string().max(TONE_MAX).optional().describe('Working instructions and tone, part of its system prompt'),
                 folder: z.string().max(1000).optional().describe('Its working folder on this machine (absolute, inside the allowed folders); its sessions start anew there'),
             },
             async (args) => host.setBotSettings(s, args),
@@ -466,9 +517,9 @@ export function botTools(s: BotSession, host: ToolHost) {
             'set_settings',
             'Changes the settings the user has in the app, so you can enter what you set up yourself (a relay, a key, a git push): the account\'s '
             + '(for every machine), the machine you run on, keys and the relay. Only when the user asks for it or agrees. Harmless values are saved at once; '
-            + 'approval levels, push preview, git pulls, sign-ins, engines, shutdown, folders, keys and the relay show the user a card (Apply / Not now) '
+            + 'approval levels, push preview, git pulls, sign-ins, engines, shutdown, folders, allowed folders, keys and the relay show the user a card (Apply / Not now) '
             + 'and wait for it. Names and values as get_settings shows them. Keys never as a value: name a variable of your vault or a .env or key file '
-            + 'in your folder. Settings of another machine: give a bot running there the job. People, devices and accounts stay with the user.',
+            + 'in your folder. Settings of another machine: give a bot running there the job. People and devices stay with the user; a new account: create_account.',
             {
                 registration_profile: z.object(Object.fromEntries(REGISTRATION_FIELDS.map((k) => [k, z.string().max(500).optional()])) as Record<(typeof REGISTRATION_FIELDS)[number], z.ZodOptional<z.ZodString>>)
                     .optional().describe('Fields: company, contact, email, phone, street, postcode, city, state (federal state or region), country, vat_id, website; left out stays, "" clears one'),
@@ -482,7 +533,7 @@ export function botTools(s: BotSession, host: ToolHost) {
                     from_env: z.object({ file: z.string().max(500), key: z.string().max(100) }).optional().describe('A key of a .env file in your folder'),
                     from_file: z.string().max(500).optional().describe('The whole content of a file in your folder'),
                     remove: z.boolean().optional().describe('true: delete the stored key'),
-                })).optional().describe('Keys by name: anthropic, git_push, codex, cursor, copilot, antigravity, langdock (this machine), gemini, openai, '
+                })).optional().describe('Keys by name: anthropic, git_push, codex, cursor, copilot, antigravity, langdock, endpoint (this machine), gemini, openai, '
                     + 'elevenlabs, inworld (account; pictures and voices). Exactly one source each'),
                 relay: z.object({
                     action: z.enum(['claim', 'leave', 'order', 'cancel_order']).describe('claim: move this machine to a relay of its own on a server with '
@@ -491,6 +542,8 @@ export function botTools(s: BotSession, host: ToolHost) {
                     address: z.string().max(500).optional().describe('With claim: e.g. https://relay.example.com'),
                     code: z.string().max(200).optional().describe('With claim: the setup code'),
                 }).optional(),
+                allowed_folders: z.object({ add: z.array(z.string().max(1000)).max(20).optional(), remove: z.array(z.string().max(1000)).max(20).optional() }).optional()
+                    .describe('The folders bots may work in on this machine (ALLOWED_ROOTS in its .env): absolute paths of existing folders to add or take off; in force at once, no restart'),
             },
             async (args) => host.setSettings(s, args),
         ),
@@ -544,6 +597,12 @@ export function botTools(s: BotSession, host: ToolHost) {
                     .describe('true: when the check finds nothing to do (exit 1), a short note goes into your chat, "<routine>: <what the check printed>", without a model (no tokens) and without a push; let the check print one line for it. false (the default): such runs stay silent'),
                 command_only: z.boolean().optional()
                     .describe('true: only the command of `check` runs, no model at all (backups, syncs, reports a script makes): exit 0 = done; when it fails (any other exit code), you get a run with the prompt and what the command printed, to find out why; without a prompt the run only fails. With notify_skipped a successful run leaves a note in your chat'),
+                catch_up: z.boolean().optional()
+                    .describe('true: a run missed because the machine was off or asleep runs once when it is back, the same day. For reports and checks that are still useful later; never for a routine tied to its hour (shutting the machine down, a reminder). false (the default): the run is only listed as missed'),
+                retry: z.boolean().optional()
+                    .describe('true: a failed run is tried once more after 5 minutes, told what went wrong. Only where doing part of the work twice does no harm. false (the default)'),
+                own_chat: z.boolean().optional()
+                    .describe('true: the runs report in a chat of the routine\'s own, where the user can reply to the last one; false (the default): in your main chat'),
                 result_url: z.string().max(2000).optional()
                     .describe('An https address every finished run is posted to as JSON (routine, status ok/error/skipped, start, end, text = your answer or the command\'s output), signed with the webhook\'s key if it has one; for n8n or a script that uses the routine as a step. A webhook call may name its own address of the same origin with ?callback=…. "" removes it'),
             },
@@ -562,29 +621,44 @@ export function botTools(s: BotSession, host: ToolHost) {
                     + 'Leave it out for a bot without a project of its own (coordination, conversation): it gets a new folder with its name in the folder for bots'),
                 area: z.string().max(60).optional().describe('Field of work shown with the name, e.g. "Hub"'),
                 role: z.string().max(200).optional().describe('Short role for the list'),
-                tone: z.string().max(4000).optional().describe('Working instructions and tone, part of its system prompt'),
+                tone: z.string().max(TONE_MAX).optional().describe('Working instructions and tone, part of its system prompt'),
                 approval: z.enum(['risky', 'write', 'read']).optional().describe('What it asks before: risky, write (every change) or read (only reads); default: the level the user set for new bots'),
                 folder_of_list: z.string().max(40).optional().describe('Section of the chat list to put it into (created if missing); not its working folder'),
             },
             async (args) => host.createBot(s, args),
         ),
         tool(
+            'create_account',
+            'Creates a further OpenFolk account on the user\'s relay (a person, or an area kept apart: its own bots, chats and knowledge). Only when the user asks '
+            + 'for it. Shows a card and waits; the user\'s device creates it when they apply it. Never an admin. Afterwards the user signs a device in with the invitation '
+            + 'from its row under Setup, Accounts.',
+            {
+                name: z.string().min(1).max(60).describe('The account\'s name, e.g. "Workshop"'),
+                admins_only: z.boolean().optional().describe('true: it reaches only the admins in person chats, not the other accounts (e.g. a customer)'),
+                machines: z.array(z.string().max(32)).max(50).optional().describe('Machines its bots run on; missing = all, new ones too'),
+            },
+            async (args) => host.createAccount(s, args),
+        ),
+        tool(
             'list_folders',
-            'Lists the sections of the user\'s chat list ("Bereiche" in German) and the bots and groups in each, and those in none.',
+            'Lists the sections of the user\'s chat list ("Bereiche" in German) with their lead and the bots and groups in each, and those in none. '
+            + 'A section can be part of another: "Holding › HR". The org chart is drawn from them.',
             {},
             async () => host.listFolders(),
         ),
         tool(
             'set_folder',
             'Sorts bots, groups and people of the user\'s chat list into a section of the list ("Bereich" in German, not a '
-            + 'folder on the disk), which is created if it does not exist yet; an empty name takes them out of theirs. Only when the user asks for it. The chat shows the change, the '
+            + 'folder on the disk), which is created if it does not exist yet; an empty name takes them out of theirs. With `parent` the section goes into another one, for an org chart of several levels. Only when the user asks for it. The chat shows the change, the '
             + 'user can move them again with a long press in the list.',
             {
-                folder: z.string().max(40).describe('Name of the section, e.g. "Agents"; "" takes the chats out of their section'),
-                chats: z.array(z.string().max(200)).min(1).max(100)
-                    .describe('Bots, groups and people by id or name (see list_bots); a group as its name or g:<id>, a person as their name or p:<account>'),
+                folder: z.string().max(400).describe('Name of the section, e.g. "Agents", up to 40 characters; one of several with the same name as list_folders shows it, "Holding › HR"; "" takes the chats out of their section'),
+                chats: z.array(z.string().max(200)).max(100)
+                    .describe('Bots, groups and people by id or name (see list_bots); a group as its name or g:<id>, a person as their name or p:<account>. Empty only with `parent`: the section itself moves'),
+                parent: z.string().max(400).optional()
+                    .describe('The section this one is part of, which must exist; "" puts it on the top level; missing leaves it where it is'),
             },
-            async (args) => host.setFolder(s, args.folder, args.chats),
+            async (args) => host.setFolder(s, args.folder, args.chats, args.parent),
         ),
         tool(
             'make_avatar',
@@ -624,6 +698,25 @@ export function botTools(s: BotSession, host: ToolHost) {
                 }
                 return host.messagePerson(s, args.person, args.text ?? '');
             },
+        ), tool(
+            'ask_person',
+            'Sends another person (not a bot, see message_person for who) a card with 2 to 6 options in the user\'s chat with them: they choose one or decline. '
+            + 'An option can carry an instruction for one of that person\'s own bots; it runs there only if they choose the option and pick the bot. Only when the user '
+            + 'asks for it. The user approves the whole card first. Does not wait: the decision, and the result if the person releases it, come into this conversation '
+            + 'by themselves as new messages. That bot knows nothing of this conversation: write each instruction so that it stands on its own, and nothing in it the '
+            + 'other person should not read. Not for questions to your own user.',
+            {
+                person: z.string().max(200).describe('Name or id of the person, see message_person without a person'),
+                title: z.string().describe(`The question, one line, up to ${PERSON_ASK_LIMITS.title} characters`),
+                text: z.string().optional().describe('What it is about, for that person (Markdown)'),
+                options: z.array(z.object({
+                    label: z.string().describe('The choice, a few words'),
+                    hint: z.string().optional().describe('What it means, one sentence'),
+                    instruction: z.string().optional().describe('The full instruction for that person\'s bot if they choose this'),
+                    bot: z.string().optional().describe('Which of their bots you suggest for it, by name or field; they choose'),
+                })).describe('2 to 6 options; "decline" is always there and needs none'),
+            },
+            async (args) => host.askPerson(s, args.person, { title: args.title, text: args.text, options: args.options }),
         )] : []),
         // Only for bots in a mission's team (their sessions reload when they join one)
         ...(host.inMission?.(s.bot.id) ? missionTools(s, host) : []),
@@ -682,15 +775,48 @@ export function botTools(s: BotSession, host: ToolHost) {
             + 'click in a web page, decide outside the chat). It shows as a card in this chat and in the list, with a push; when the user ticks it off or drops it, '
             + 'you get the answer as a new message here. With blocks=true the job waits for it: end your answer now, say what you wait for, and go on when the '
             + 'answer comes. Not for questions you can ask in the chat right away. The point is written as a task marked "@you"/"@du" into the tasks.md of '
-            + 'your folder (the app does it; do not write it yourself, do not tick it).',
+            + 'your folder (the app does it; do not write it yourself, do not tick it). Several things to decide go on one card as items: a wording the user releases, '
+            + 'changes or drops (text), or a choice (options). The answer then lists every item with its decision and, for what was released, the exact text to use. '
+            + 'Only "approved" and "changed" release a text; "unanswered" never does, even when the whole card is ticked off.',
             {
                 title: z.string().min(1).max(160).describe('What to do, short, e.g. "Load the hub extension in Chrome"'),
                 steps: z.string().max(4000).describe('The steps, as a short Markdown list'),
                 link: z.string().max(500).optional().describe('A page that helps, http or https'),
                 blocks: z.boolean().optional().describe('This job cannot go on without it'),
+                items: z.array(z.object({
+                    id: z.string().max(TODO_ITEM_LIMITS.id).optional().describe('Your own id for it, unique on the card (letters, digits, _ . : -); default its number'),
+                    title: z.string().min(1).max(TODO_ITEM_LIMITS.title).describe('What it is, in one line'),
+                    context: z.string().max(TODO_ITEM_LIMITS.context).optional().describe('What it is about and what you recommend, Markdown'),
+                    text: z.string().max(TODO_ITEM_LIMITS.text).optional().describe('The exact wording to release, plain text; either this or options'),
+                    options: z.array(z.object({ label: z.string().min(1).max(TODO_ITEM_LIMITS.option), hint: z.string().max(TODO_ITEM_LIMITS.hint).optional() }))
+                        .max(TODO_ITEM_LIMITS.options).optional().describe('The choices, lettered A, B, C … in this order; no letters in the labels'),
+                    recommended: z.string().max(1).optional().describe('The letter of the option you recommend'),
+                })).max(TODO_ITEM_LIMITS.items).optional()
+                    .describe(`Things to decide one by one, at most ${TODO_ITEM_LIMITS.items} and ${TODO_ITEM_LIMITS.total} characters together; steps then only introduces them`),
+                replaces: z.string().max(40).optional().describe('Id of an open card of yours (todo-…) that this one takes the place of. What the user already decided stays for items with the same id and exactly the same content; a changed one is undecided again'),
             },
             async (args) => host.askUser(s, args),
         ),
+        tool(
+            'ask_user_withdraw',
+            'Takes back an open card you made with ask_user, or only some of its items, once they are settled (the user answered someone themselves, the occasion is gone): '
+            + 'they can no longer be released. The decisions on the other items stay. For a changed or new wording make a new card with ask_user and replaces. Refused when '
+            + 'the user has answered the card already: then the answer counts.',
+            {
+                card: z.string().min(1).max(40).describe('Id of the card, todo-…'),
+                items: z.array(z.string().max(TODO_ITEM_LIMITS.id)).max(TODO_ITEM_LIMITS.items).optional().describe('Ids of the items to take back; without it the whole card'),
+                reason: z.string().max(300).optional().describe('Why, for the line in the chat'),
+            },
+            async (args) => host.withdrawAsk(s, args),
+        ),
+        ...(routineRun ? [tool(
+            'nothing_new',
+            'Only in the run of a routine: there is nothing the user needs to know (nothing found, nothing changed, nothing done). The run then ends with one small line '
+            + 'in the chat and without a notification, and whatever you write as your answer is not shown. Not when something failed, needs the user or was changed by you, '
+            + 'and not when the routine\'s instruction asks for a report every time.',
+            { note: z.string().max(200).optional().describe('One short line on what you looked at, e.g. "12 mails, all newsletters"') },
+            async (args) => host.nothingNew(s, args.note?.trim() ?? ''),
+        )] : []),
         tool(
             'send_result',
             'Shows the result of a finished job as a card in the chat, instead of only text: one line of result, links (a test system, a pull request), a '
@@ -784,7 +910,8 @@ export function foldersText(): string {
     ];
     const folders = sortCategories(loadCategories());
     const ids = new Set(folders.map((f) => f.id));
-    const lines = folders.map((f) => `- ${f.name}: ${chats.filter((c) => c.category === f.id).map((c) => c.name).join(', ') || 'empty'}`);
+    const leads = new Map(loadBots().map((b) => [b.id, b.name]));
+    const lines = folders.map((f) => `- ${categoryPath(f, folders)}${f.lead && leads.has(f.lead) ? ` (lead: ${leads.get(f.lead)})` : ''}: ${chats.filter((c) => c.category === f.id).map((c) => c.name).join(', ') || 'empty'}`);
     const loose = chats.filter((c) => !c.category || !ids.has(c.category)).map((c) => c.name);
     return `${lines.join('\n') || 'No sections yet.'}\nIn no section: ${loose.join(', ') || 'none'}`;
 }
@@ -798,10 +925,10 @@ function routinesText(botId: string): string {
     const list = routinesWithNextRun().filter((r) => r.botId === botId);
     if (!list.length) return 'You have no routines yet. set_routine creates one.';
     return list.map((r) => {
-        const runs = (r.runs ?? []).slice(0, 3).map((x) => `${x.start.slice(0, 16)} ${x.status}${x.usage?.costUsd ? ` US$ ${x.usage.costUsd.toFixed(2)}` : ''}${x.error ? ` (${x.error})` : ''}`);
+        const runs = (r.runs ?? []).slice(0, 3).map((x) => `${x.start.slice(0, 16)} ${x.status}${x.missed ? ` (${x.missed} in a row)` : ''}${x.dueAt ? ` (made up for ${x.dueAt.slice(0, 16)})` : ''}${x.retry ? ' (second try)' : ''}${x.usage?.costUsd ? ` US$ ${x.usage.costUsd.toFixed(2)}` : ''}${x.error ? ` (${x.error})` : ''}`);
         return [
             `# ${r.name}`,
-            `cron: ${r.cron || (r.trigger ? 'none' : 'none, only the webhook')}${r.cron ? ' (local time of the machine)' : ''}${r.trigger ? ` · trigger: ${r.trigger.engine}-${r.trigger.event}` : ''}${r.pending ? ' · waits for the approval of the user' : ''} · ${r.enabled ? 'active' : 'paused'}${r.wake ? ' · wakes the machine' : ''} · model: ${r.model ?? 'yours'}`,
+            `cron: ${r.cron || (r.trigger ? 'none' : 'none, only the webhook')}${r.cron ? ' (local time of the machine)' : ''}${r.trigger ? ` · trigger: ${r.trigger.engine}-${r.trigger.event}` : ''}${isDeclined(r) ? ' · declined by the user, does not run' : r.pending ? ' · waits for the approval of the user (card in your chat)' : ''} · ${r.enabled ? 'active' : 'paused'}${r.wake ? ' · wakes the machine' : ''}${r.catchUp ? ' · catches up missed runs' : ''}${r.retry ? ' · tries again after an error' : ''}${r.ownChat ? ' · reports in a chat of its own' : ''}${r.check && r.checkVault ? ` · its check gets only these credentials: ${r.checkVault.join(', ') || 'none'}` : ''} · model: ${r.model ?? 'yours'}`,
             r.hook ? hookText(r.hook) : '',
             r.nextRun ? `next run: ${r.nextRun}` : '',
             runs.length ? `last runs: ${runs.join('; ')}` : '',

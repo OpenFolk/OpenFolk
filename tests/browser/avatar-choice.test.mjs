@@ -41,12 +41,10 @@ export default async function ({ start, check }) {
     check('"Choose avatar": the 8 colors and an own one on top, "Automatic" first, then every outfit once, all drawn',
         set.open && set.first && set.agents === 32 && set.outfits === 16 && set.svg === 33 && set.women === 16 && set.swatches === 8 && set.own, set);
     check("the bot's own color is chosen at first", /^#[0-9a-f]{6}$/.test(set.checked || ''), set.checked);
-    const tint = () => p.evaluate(() => document.querySelector('#avatar-grid .avatar-choice[data-outfit="fedora-vneck"] stop[offset=".55"]')?.getAttribute('stop-color'));
+    const tint = () => p.evaluate(() => document.querySelector('#avatar-grid .avatar-choice[data-outfit="fedora-vneck"] svg > g > g[fill]')?.getAttribute('fill'));
     const other = await p.evaluate((c) => [...document.querySelectorAll('#avatar-grid .avatar-colors .swatch[data-color]')].map((k) => k.dataset.color).find((x) => x !== c), set.checked);
     await p.click(`#avatar-grid .avatar-colors .swatch[data-color="${other}"]`);
-    const skin = await p.evaluate(() => [...document.querySelectorAll('#avatar-grid .avatar-skins [data-skin]')].map((x) => x.dataset.skin));
-    await p.click(`#avatar-grid .avatar-skins [data-skin="${skin[4]}"]`);
-    check('a skin tone of its own: 5 tones, the chosen one in every face', skin.length === 5 && await p.evaluate((c) => [...document.querySelectorAll('#avatar-grid .avatar-choice[data-outfit]')].every((x) => x.innerHTML.includes(`stop-color="${c}"`)), skin[4]));
+    check('no skin tones to choose', (await p.locator('#avatar-grid [data-skin]').count()) === 0);
     check('another color: the outfits in that color, still once each', (await tint()) === other && (await p.locator('#avatar-grid .avatar-choice[data-outfit]').count()) === 32, await tint());
     await p.evaluate(() => { const i = document.querySelector('#avatar-grid .avatar-colors input[type=color]'); i.value = '#123456'; i.dispatchEvent(new Event('change')); });
     check('an own color from the color picker, its swatch marked', (await tint()) === '#123456' && await p.evaluate(() => document.querySelector('#avatar-grid .avatar-colors .swatch.own')?.getAttribute('aria-checked') === 'true'), await tint());

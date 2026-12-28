@@ -5,12 +5,15 @@
 // Relay -> backend:  AgentInbound (browser frames, client_open/close, machines awake, sync, woken, webhook calls, warnings)
 // Backend -> relay:  AgentOutbound ({ frame, cid? } to browsers, { peer, to? } to other backends, { wakeSchedule }, { hooks })
 // With E2E_KEY frames and sync are encrypted (e2e.ts); unencrypted browser frames are then not processed, the
-// browser gets 'e2e_required'. Encrypted frames the relay delivers a second time are dropped (ReplayError).
+// browser gets 'e2e_required'; only the demo accounts of the stores' reviewers go without the key (withoutKey).
+// Encrypted frames the relay delivers a second time are dropped (ReplayError).
 
+import { randomUUID } from 'node:crypto';
 import WebSocket from 'ws';
 import { config } from './config.ts';
 import { agentToken, clientToken } from './tokens.ts';
 import { decrypt, e2eEnabled, encrypt, ReplayError } from './e2e.ts';
+import { withoutKey } from './demo-limits.ts';
 import { checkPeerData } from './frames.ts';
 import { t } from './i18n.ts';
 import { migratePeerData } from './migrate.ts';
@@ -20,6 +23,7 @@ import type {
     AgentFrame, AgentInbound, AgentOutbound, ClientFrame, E2eFrame, HookEntry, NativePushChannel, NativePushMessage, NativePushSubscription, PairBox, PeerData, Person,
     WakeEntry,
 } from '../../shared/protocol.ts';
+import { isEnvelope, isPublicIdentity, type DeliverResult, type Envelope, type PublicIdentity, type RemoteUser } from '../../shared/protocol.ts';
 
 export type WarningCode = Extract<AgentInbound, { type: 'warning' }>['code'];
 
@@ -60,9 +64,10 @@ export interface AccountRouter {
     all(): RelayHandler[];
     /**
      * The relay's accounts after connecting; null for a relay without accounts. `bound`: this machine joined by a setup
-     * link and serves that account only, set up by `setupBy`.
+     * link and serves that account only, set up by `setupBy`. `people`: known before an account is served, because its
+     * first frames already depend on whether it is a demo account (withoutKey).
      */
-    hello(accounts: string[] | null, deleted: string[], bound?: { account: string; setupBy?: string }): void;
+    hello(accounts: string[] | null, deleted: string[], bound?: { account: string; setupBy?: string }, people?: Person[]): void;
     /** The relay's accounts with names and reach, for person chats. */
     people(list: Person[]): void;
     added(account: string): void;
@@ -71,6 +76,10 @@ export interface AccountRouter {
     released(account: string): void;
     /** Person route: data from account `from` on another machine for account `to` here (decrypted, checked). */
     person(from: string, to: string, data: PeerData, id?: string): void;
+    /** An envelope from the address `from` on another relay for account `to` here. */
+    remote(from: string, to: string, id: string, envelope: Envelope): void;
+    /** What stands behind the @ of this relay's addresses; null = no chats across relays. */
+    federation(domain: string | null): void;
 }
 
 /** This long an answer to a browser is kept across a connection gap. */
@@ -212,7 +221,7 @@ export class RelayClient {
     }
 
     send(frame: AgentFrame, cid: string | undefined, account: string): void {
-        const f: AgentFrame = e2eEnabled ? { type: 'e2e', ...encrypt(frame, 'b2c') } : frame;
+        const f: AgentFrame = e2eEnabled && !withoutKey(account) ? { type: 'e2e', ...encrypt(frame, 'b2c') } : frame;
         const data: AgentOutbound = { frame: f, ...(cid ? { cid } : {}), ...(account === DEFAULT_ACCOUNT ? {} : { account }) };
         if (cid && this.ws?.readyState !== WebSocket.OPEN) {
             // Answer to a specific browser (e.g. a finished suggestion) during a short connection gap: keep it and
@@ -233,8 +242,9 @@ export class RelayClient {
     }
 
     /** Unencrypted to a browser (only for 'e2e_required' and errors about the key). */
-    private sendPlain(frame: AgentFrame, cid: string): void {
-        this.transmit({ cid, frame });
+    private sendPlain(frame: AgentFrame, cid: string, account: string): void {
+        // the relay drops a frame for a browser of another account than the one named
+        this.transmit({ cid, frame, ...(account === DEFAULT_ACCOUNT ? {} : { account }) });
     }
 
     /** Runs of routines with `wake` of an account; the relay gets those of all accounts (replacing its schedule). */
@@ -300,11 +310,45 @@ export class RelayClient {
         return true;
     }
 
+    /** The relay's answer to an envelope of ours, and: a receiver elsewhere may be awake again (index.ts). */
+    onRemoteResult: (id: string, result: DeliverResult) => void = () => undefined;
+    onRemoteAwake: () => void = () => undefined;
+    private lookups = new Map<string, (u: RemoteUser | 'unknown' | 'unreachable' | 'unsupported') => void>();
+
+    /** An envelope to an address on another relay; false while not connected. The relay cannot read it. */
+    remote(envelope: Envelope, from: string, to: string, id: string): boolean {
+        if (this.ws?.readyState !== WebSocket.OPEN) return false;
+        this.transmit({ remote: envelope, from, to, id });
+        return true;
+    }
+
+    identity(identity: PublicIdentity, account: string): void {
+        this.transmit({ identity, ...(account === DEFAULT_ACCOUNT ? {} : { account }) });
+    }
+
+    /** Who is behind an address on another relay, asked through this relay; 'unreachable' after 20 seconds without an answer. */
+    remoteLookup(address: string): Promise<RemoteUser | 'unknown' | 'unreachable' | 'unsupported'> {
+        if (this.ws?.readyState !== WebSocket.OPEN) return Promise.resolve('unreachable');
+        const id = randomUUID();
+        return new Promise((resolve) => {
+            const timer = setTimeout(() => {
+                this.lookups.delete(id);
+                resolve('unreachable');
+            }, 20_000);
+            this.lookups.set(id, (u) => {
+                clearTimeout(timer);
+                this.lookups.delete(id);
+                resolve(u);
+            });
+            this.transmit({ remoteLookup: address, id });
+        });
+    }
+
     /** Unpack a browser frame; null if it must not be processed. */
-    private browserFrame(frame: ClientFrame | E2eFrame, cid: string): ClientFrame | null {
+    private browserFrame(frame: ClientFrame | E2eFrame, cid: string, account: string): ClientFrame | null {
         if (frame.type === 'e2e') {
             if (!e2eEnabled) {
-                this.sendPlain({ type: 'error', message: t('relay.noE2eKey', { machine: config.machine.toUpperCase() }) }, cid);
+                this.sendPlain({ type: 'error', message: t('relay.noE2eKey', { machine: config.machine.toUpperCase() }) }, cid, account);
                 return null;
             }
             try {
@@ -315,18 +359,18 @@ export class RelayClient {
                     const key = `${cid}:${e.reason}`;
                     if (e.reason === 'repeated' || !this.reported.has(key)) {
                         this.log(`browser frame ${e.message}${e.reason === 'missing' ? ', app from before protocol 2' : ''}`);
-                        if (e.reason === 'stale') this.sendPlain({ type: 'error', message: t('relay.e2eStale', { machine: config.machine.toUpperCase() }) }, cid);
+                        if (e.reason === 'stale') this.sendPlain({ type: 'error', message: t('relay.e2eStale', { machine: config.machine.toUpperCase() }) }, cid, account);
                     }
                     if (e.reason !== 'repeated') this.reported.add(key);
                     return null;
                 }
                 // wrong key in the browser
-                this.sendPlain({ type: 'e2e_required' }, cid);
+                this.sendPlain({ type: 'e2e_required' }, cid, account);
                 return null;
             }
         }
-        if (e2eEnabled) {
-            this.sendPlain({ type: 'e2e_required' }, cid);
+        if (e2eEnabled && !withoutKey(account)) {
+            this.sendPlain({ type: 'e2e_required' }, cid, account);
             return null;
         }
         return frame;
@@ -382,14 +426,16 @@ export class RelayClient {
         });
         this.ws = ws;
 
+        let pongSince = Date.now();
+        const heard = () => { pongSince = Date.now(); };
         ws.on('open', () => {
             this.log(`connected to ${config.relayUrl} as ${config.machine}`);
             // A relay before relay_hello's version (or before relay_hello) tells none: nothing left over from the last one
             relayInfo.version = '';
             // Detect a dead line (network change, router): without a pong for two pings reconnect instead of
             // sending for minutes into a connection nobody reads any more
-            let pongSince = Date.now();
-            ws.on('pong', () => { pongSince = Date.now(); });
+            heard();
+            ws.on('pong', heard);
             this.pingTimer = setInterval(() => {
                 if (Date.now() - pongSince > 2 * PING_MS + 5_000) {
                     this.log(`no pong for ${Math.round((Date.now() - pongSince) / 1000)} s, connection dead`);
@@ -409,6 +455,8 @@ export class RelayClient {
             // should not knock again every second
             this.retryDelay = 1000;
             this.accepted = true;
+            // Its pong may be queued behind much data; what arrives shows as well that the line is alive
+            heard();
             let e: AgentInbound;
             try {
                 e = JSON.parse(raw.toString()) as AgentInbound;
@@ -420,7 +468,7 @@ export class RelayClient {
             const of = (account: unknown) => r.handler(typeof account === 'string' ? account : DEFAULT_ACCOUNT);
             if ('frame' in e) {
                 const h = of(e.account);
-                const f = h && this.browserFrame(e.frame, e.cid);
+                const f = h && this.browserFrame(e.frame, e.cid, typeof e.account === 'string' ? e.account : DEFAULT_ACCOUNT);
                 if (h && f) h.handle(f, e.cid);
                 return;
             }
@@ -451,11 +499,25 @@ export class RelayClient {
                     if (this.relayPushChannels.length) this.log(`relay delivers app push over ${this.relayPushChannels.join(', ')}`);
                     r.hello(Array.isArray(e.accounts) ? e.accounts.filter((a) => typeof a === 'string') : null,
                         Array.isArray(e.deletedAccounts) ? e.deletedAccounts.filter((a) => typeof a === 'string') : [],
-                        typeof e.bound === 'string' ? { account: e.bound, ...(typeof e.setupBy === 'string' ? { setupBy: e.setupBy } : {}) } : undefined);
+                        typeof e.bound === 'string' ? { account: e.bound, ...(typeof e.setupBy === 'string' ? { setupBy: e.setupBy } : {}) } : undefined,
+                        Array.isArray(e.people) ? e.people : []);
+                    // a relay without chats across relays sends no "federation" after this
+                    r.federation(null);
                     this.onAgents();
                     // After hello: the accounts are served by now, so each one hears of its contacts
                     r.people(Array.isArray(e.people) ? e.people : []);
                     break;
+                case 'federation': r.federation(typeof e.domain === 'string' ? e.domain : null); break;
+                case 'remote':
+                    if (typeof e.from === 'string' && typeof e.to === 'string' && typeof e.id === 'string' && isEnvelope(e.envelope)) r.remote(e.from, e.to, e.id, e.envelope);
+                    break;
+                case 'remote_result': if (typeof e.id === 'string') this.onRemoteResult(e.id, e.result); break;
+                case 'remote_awake': this.onRemoteAwake(); break;
+                case 'remote_user': {
+                    const done = typeof e.id === 'string' ? this.lookups.get(e.id) : undefined;
+                    if (done) done(e.user && isPublicIdentity(e.user.identity) && typeof e.user.address === 'string' && typeof e.user.name === 'string' ? e.user : e.error ?? 'unknown');
+                    break;
+                }
                 case 'people': if (Array.isArray(e.list)) r.people(e.list); break;
                 case 'account_added': if (typeof e.account === 'string') r.added(e.account); break;
                 case 'account_deleted': if (typeof e.account === 'string') r.deleted(e.account); break;

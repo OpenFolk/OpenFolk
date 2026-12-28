@@ -5,8 +5,8 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { allowedRoots } from './account-folders.ts';
 import { checkFolder, FolderNotAllowed, isUnder, realPath, underAllowedRoot } from './bots.ts';
-import { config } from './config.ts';
 import { pushAccess, subRepos } from './git.ts';
 import { t } from './i18n.ts';
 import { machineSettings, saveMachineSettings } from './machine-settings.ts';
@@ -79,7 +79,7 @@ const isDir = (p: string) => { try { return fs.statSync(p).isDirectory(); } catc
 export function botRoot(): string {
     const chosen = machineSettings().botFolder;
     if (chosen && underAllowedRoot(path.resolve(chosen))) return path.resolve(chosen);
-    return config.allowedRoots[0] ?? '';
+    return allowedRoots()[0] ?? '';
 }
 
 /**
@@ -135,7 +135,7 @@ const withoutSecret = (url: string) => url.replace(/^([a-z][a-z0-9+.-]*:\/\/[^/@
 export async function placeOf(folder: string): Promise<BotPlace | undefined> {
     const abs = path.resolve(folder);
     const root = botRoot();
-    const base = root && isUnder(abs, root) ? root : config.allowedRoots.find((r) => isUnder(abs, r));
+    const base = root && isUnder(abs, root) ? root : allowedRoots().find((r) => isUnder(abs, r));
     if (!base) return undefined;
     const rel = (p: string) => slashes(path.relative(realPath(base), realPath(p)));
     const top = await git(abs, ['rev-parse', '--show-toplevel']).then((o) => o.trim(), () => '');
@@ -233,9 +233,9 @@ function nearestDir(p: string): string {
  * The git repos below `folder` (up to three levels, without hidden folders, node_modules and vendor), for one bot
  * per repo next to the bot of the folder itself. The folder must be one a bot may have here.
  */
-export function reposIn(folder: string): string[] {
+export async function reposIn(folder: string): Promise<string[]> {
     const abs = checkFolder(folder);
-    return subRepos(abs).map(slashes).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true }));
+    return (await subRepos(abs)).map(slashes).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true }));
 }
 
 /**
@@ -244,7 +244,7 @@ export function reposIn(folder: string): string[] {
  * node_modules are left out; links count only where they lead inside the roots.
  */
 export function listFolder(folder: string): { folder: string; parent?: string; folders: string[] } {
-    const roots = config.allowedRoots.map((r) => path.resolve(r)).filter(isDir);
+    const roots = allowedRoots().map((r) => path.resolve(r)).filter(isDir);
     if (!roots.length) throw new Error(t('folders.noRoot'));
     const start = folder.trim() ? nearestDir(path.resolve(folder.trim())) : '';
     const abs = start && underAllowedRoot(start) ? start : roots.length === 1 ? roots[0] : '';

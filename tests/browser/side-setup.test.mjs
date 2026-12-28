@@ -36,6 +36,8 @@ export default async function ({ start, check }) {
         check(`${name}: the chat beside it dimmed like under the other panels`, s.dimmed, s);
         check(`${name}: at the right edge, the chat stays underneath; the tab bar keeps the chat`, s.right && s.chat && !s.tabBarSetup && (name === 'phone' ? s.width === width : s.width <= 460), s);
         // no head of its own; the tabs of its blocks right below the chat menu's tabs (2026-12-15), the search fixed below them
+        check(`${name}: no search until the magnifier in the head is pressed`, await p.isHidden('#settings-search'));
+        await p.click('#side-find');
         const head = await p.evaluate(() => {
             const top = document.querySelector('#settings .settings-panel-top').getBoundingClientRect();
             const blocks = document.querySelector('#settings .settings-tabs').getBoundingClientRect();

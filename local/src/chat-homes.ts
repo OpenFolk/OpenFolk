@@ -18,9 +18,9 @@ export function saveChatHomes(list: ChatHome[]): void {
     writeJson(HOMES, list);
 }
 
-/** Moves a conversation to a machine; '' sends it back to its bot. Returns the new entry (for the sync). */
-export function setChatHome(chatId: string, machine: string, now = new Date().toISOString()): ChatHome {
-    const home: ChatHome = { id: chatId, machine, updatedAt: now };
+/** Moves a conversation to a machine; '' sends it back to its bot; `left`: without the session of the machine it was on. Returns the new entry (for the sync). */
+export function setChatHome(chatId: string, machine: string, left = false, now = new Date().toISOString()): ChatHome {
+    const home: ChatHome = { id: chatId, machine, updatedAt: now, ...(left ? { left } : {}) };
     saveChatHomes([...loadChatHomes().filter((h) => h.id !== chatId), home]);
     return home;
 }
@@ -58,4 +58,36 @@ export function folderOfChat(bot: Pick<Bot, 'id' | 'machine' | 'conversations' |
     const home = chatHomeOf(bot, chatId, homes);
     if (!home) return bot.folder;
     return home === config.machine ? loadChatFolders()[chatId] ?? '' : bot.folder;
+}
+
+/** The bot as a chat of it works on this machine: in the folder here, when the conversation was moved here. */
+export function botOfChat(bot: Bot, chatId: string): Bot {
+    const folder = folderOfChat(bot, chatId);
+    return folder === bot.folder ? bot : { ...bot, folder };
+}
+
+/** The conversations of a bot living elsewhere that were moved to this machine and have their folder here. */
+function guestChats(bot: Bot, homes: ChatHome[]): string[] {
+    if (!bot.machine || bot.machine === config.machine) return [];
+    return (bot.conversations ?? []).filter((c) => !c.archived).map((c) => `${bot.id}~${c.id}`)
+        .filter((id) => chatHomeOf(bot, id, homes) === config.machine && folderOfChat(bot, id, homes));
+}
+
+/** The bot with its folder on this machine, also when only conversations of it work here; its files, terminal and git. */
+export function botHere(bot: Bot): Bot {
+    const [chat] = guestChats(bot, loadChatHomes());
+    return chat ? botOfChat(bot, chat) : bot;
+}
+
+/** Bots of other machines with conversations working here, each with its folder here. */
+export function guestBots(bots: Bot[]): Bot[] {
+    const homes = loadChatHomes();
+    return homes.length ? bots.filter((b) => guestChats(b, homes).length).map(botHere) : [];
+}
+
+/** A conversation made from another one works where that one does (a second opinion, a message out of the queue). */
+export function stayWith(bot: Bot, from: string, to: string): void {
+    if (chatHomeOf(bot, from) !== config.machine) return;
+    setChatFolder(to, folderOfChat(bot, from));
+    setChatHome(to, config.machine);
 }

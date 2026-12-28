@@ -13,7 +13,7 @@ import { isUnder, loadBots, saveBot } from './bots.ts';
 import { botRoot } from './folders.ts';
 import { t } from './i18n.ts';
 import { config } from './config.ts';
-import { botApproval, saveSettings } from './settings.ts';
+import { botApproval, loadSettings, machineLanguage, saveFirstSettings, saveSettings } from './settings.ts';
 import { inAccount, ownerAccount, readJson, writeJson } from './store.ts';
 
 export const SETUP_BOTS_FILE = 'setup-bots.json';
@@ -25,16 +25,20 @@ export const CHIEF_FILE = 'chief-setup.json';
  * of the user 2026-12-08: it sees them all and the knowledge of all bots lives there), the lead of all bots
  * (settings.lead), its setup turn waiting for an engine. Nothing when the owner's account has bots already. Its name.
  */
-export function makeChief(): string {
+export function makeChief(language = machineLanguage()): string {
     return inAccount(ownerAccount(), () => {
         if (loadBots().length) return '';
+        // before its name and role are written: a new installation speaks the machine's language
+        const first = !loadSettings().updatedAt;
+        if (first) saveFirstSettings({}, language);
         const name = t('chief.name');
         try {
             const bot = saveBot({
                 id: '', name, area: t('chief.area'), role: t('chief.role'), folder: botRoot(), tone: '', model: 'default', avatar: '',
                 approval: botApproval(), machine: config.machine,
             });
-            saveSettings({ lead: bot.id });
+            if (first) saveFirstSettings({ lead: bot.id }, language);
+            else saveSettings({ lead: bot.id });
             writeJson(CHIEF_FILE, { bot: bot.id });
             return bot.name;
         } catch (e) {

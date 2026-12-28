@@ -1,7 +1,7 @@
 # The bots' browser and its view
 
 A bot often gets stuck where only a person can go on: a sign-in, a code from an authenticator app, a captcha. The
-tab "Browser" lets the user do that step in the bot's own browser, from any device, and hand back.
+part "Browser" of the tab "Tools" lets the user do that step in the bot's own browser, from any device, and hand back.
 
 ## One browser per bot, shared with its tool
 
@@ -21,8 +21,14 @@ all bots, so there is no environment per bot; the tab still works for their bots
 A browser per bot that runs all the time would cost memory for nothing. The variable therefore points at
 `http://127.0.0.1:<port>/browser/<secret>` on the backend's local server (`mcp-http.ts`), not at the browser.
 Playwright reads `<endpoint>/json/version/` and connects to the `webSocketDebuggerUrl` it finds there; the backend
-starts the browser on that question. A browser ends after 15 minutes without a view and without a working session of
-its bot, and starts again on the next question.
+starts the browser on that question. A browser ends 15 minutes after its last use (a view, a working session of its
+bot), and starts again on the next question. The bot's session and its tool's process may end before that: neither closes
+the browser or its pages.
+
+A bot often leaves a page open for the user, who comes an hour later or after a restart. So the backend writes down the
+addresses a browser showed when it ends it (`openfolk-pages.json` in the profile), and opens them again when the user
+opens the browser within a day; only the address comes back, not what was typed. Pages of the machine itself are left out
+(their server may be gone; the website of the folder is found anew), and a bot starting the browser gets it empty.
 
 The secret path keeps web pages from finding that address; any process of the machine's user can reach the browser's
 own DevTools port anyway, so it is no stronger guard than that. The port listens on 127.0.0.1 only.
@@ -30,6 +36,33 @@ own DevTools port anyway, so it is no stronger guard than that. The port listens
 After a restart of the backend, a browser it left running (a crash; on a clean stop the backend closes them) is taken
 over through the profile's `DevToolsActivePort` file. Starting a second one on the same profile would only hand its
 arguments to the running one and exit without a port.
+
+## One browser for all bots
+
+With the machine setting `botBrowserShared` the bots of a machine work in one window, each in tabs of its own, instead
+of a window per bot (wish of the user, 2026-12-28: windows kept opening). Chrome knows tabs of one window only within
+one profile, so these bots share the profile `@shared` and with it every sign-in: that is the price. The
+setting is on by default all the same (decision of the user, 2026-12-28), also after an update, where the sign-ins of
+the bots' own browsers stay behind in their profiles; a bot with `ownBrowser` keeps its profile. A bot's address stays its own; what it answers
+changes. `webSocketDebuggerUrl` then points to `/browser/<secret>/cdp` on the backend, and `browser-tabs.ts` stands
+between the tool and the browser's DevTools connection: a tab belongs to the bot that opened it (or whose page opened
+it), and the filter drops every other tab from what the tool is told. Playwright and Puppeteer attach to all targets
+of a browser, so without it a bot's first step would land in another bot's tab. Tabs the filter hides are let go of at
+once (`Runtime.runIfWaitingForDebugger`, then detach), or a new tab of one bot would wait for the go-ahead of every
+other bot's tool. Who owns which tab is kept in the profile (`openfolk-tabs.json`) for a backend that takes the
+browser over.
+
+The tab in front is the user's. A tool's new tab opens in the background and its `Page.bringToFront` is answered
+without being passed on while the front shows another bot's tab; a popup, which the browser opens in front whatever
+anyone asks, gives the front back. Otherwise a bot opening a page would take the sign-in form from under the user's
+hands, and what they type next would go to another website. Work in a background tab is not held back: a screenshot
+answers, and Playwright makes its pages believe they are focused. The backend's own connections (the view, "Open the
+browser", the website of the folder) go through the same filter as the bot, so they show that bot's tabs only, but
+with a key in the path that lets them bring a tab to the front. The screencast of a tab in the background stands
+still, so a view brings its tab to the front as before.
+
+What does not divide: the downloads folder and Playwright's `Browser.setDownloadBehavior` are the browser's, so a
+download may land with the bot that set it last; and the window's size is everybody's.
 
 ## The website of the folder
 
@@ -70,7 +103,8 @@ the bot's browser to the front as a window (`bringToFront`: minimized, then norm
 a process the user did not just use but lets a restored window come up). A backend without a desktop (a Windows task
 in session 0) cannot open such a window; while the desktop app touches `~/.openfolk/handover/desktop-app.alive`, it
 hands the browser's command line over as a handover job (`launchOnDesktop`), and the browser runs in the user's
-session. A marker `openfolk-desktop` in the profile tells a restarted backend that the browser it takes over is such a
+session. Whether it started, the backend asks the browser and not the job's answer: Chrome keeps the pipes of the command
+that started it, so the desktop app answers only after its ten seconds. A marker `openfolk-desktop` in the profile tells a restarted backend that the browser it takes over is such a
 window. A browser started out of sight before the desktop app was there starts again as a window, unless the bot or a
 view is using it; then `browser_shown` says `window: false` and the app opens the view. Windows on the desktop stay
 when the backend stops and are not ended as unused while one is not minimized.
@@ -88,6 +122,11 @@ browser at once and keeps only the newest; it sends one to the app and the next 
 `browser_view_ack` (or after two seconds without one). Without that, a phone on a slow line would let pictures pile up
 in the relay's buffer until the relay drops the connection (`MAX_BUFFERED` in `relay/src/bridge.ts`). Positions travel
 as shares of the picture (0..1), so neither side needs the other's pixels.
+
+The app ends the view after a minute in the background, not at once: fetching a code from another app is what the view
+is for. A view lives and ends with its connection to the relay, and a phone often loses that in the background, so
+coming back opens a new one as soon as the machine is known to be awake (`browserOnline`). The tap that wakes a paused
+view is not passed on to the page, and nothing typed meanwhile is kept: the page may show another field by then.
 
 ## The sign-in to Claude on a server
 

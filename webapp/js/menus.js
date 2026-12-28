@@ -6,14 +6,14 @@ import { sendTracked } from './outbox.js';
 import { locale, t, tn } from './i18n.js';
 import { $, MIN_BACKEND_PROTOCOL, PROTOCOL_VERSION, el, node, sortMachines, state, toast } from './core.js';
 import { activePane, layoutPanes, paneFor, panes } from './panes.js';
-import { bot, clockTime, conversation, conversationTitle, group, isConversation, isGroup, isPerson, modelOf, modelsOfChat, person, planOf, effortOf, effortInfo, thriftyOf, responsibleMachine, send, upper } from './e2e.js';
-import { archivedOf, isBlocked, isFavorite, isMuted, toggleFavorite, toggleMuted, categoryOf, setCategory, sortedCategories } from './connection.js';
-import { listTap, renderChatList, rowMenu } from './list.js';
+import { bot, clockTime, conversation, conversationTitle, group, isConversation, isGroup, isPerson, modelOf, modelsOfChat, person, planOf, effortOf, effortInfo, thriftyOf, responsibleMachine, send, upper, machineOfChat, botAt, placeOfFrame, chatAt, guestPlaces, chatHomeOf } from './e2e.js';
+import { archivedOf, isBlocked, isFavorite, isMuted, toggleFavorite, toggleMuted, categoryOf, categoryPath, parentCategory, setCategory, sortedCategories } from './connection.js';
+import { chatStatus, chatTitle, isBusy, listTap, renderChatList, rowMenu } from './list.js';
 import { isFlagged, isUnread, toggleFlag, toggleUnread } from './chat-features.js';
 import { closeChat, closeSplit, endSplit, openChat, sideAlternative, startConversation, paneActivated, renderChatHeader, renderHeaders } from './chat.js';
 import { refreshMachinesPage, renderMachines, renderStatusBadge, wake } from './machines.js';
 import { closeVscodeSession, ideHandoverLabel, openVscode, showInVscode } from './vscode.js';
-import { closeChanges, editorDialogClosed, editorInline, flushEditor, moveBot, openBotSettings, openGroupEditor, openInfo } from './editors.js';
+import { closeChanges, editorDialogClosed, editorInline, flushEditor, moveBot, openBotSettings, openGroupEditor, openInfo, startChatMove } from './editors.js';
 import { closeExplain } from './explain.js';
 import { closePersonSide } from './person-side.js';
 import { closeChats } from './chats.js';
@@ -23,11 +23,13 @@ import { closeDetail } from './detail.js';
 import { closeBrowser } from './browser-view.js';
 import { closeVaultSide } from './vault.js';
 import { alertDialog, confirmDialog, dangerDialog } from './dialogs.js';
+import { commitLines, commitRows, foldCommits, takeCommit } from './git-commits.js';
 import { closePalette } from './palette.js';
 import { autosave, autosaved, flushAutosave } from './autosave.js';
 import { closeFiles, leaveFilePage, openFileOf } from './files.js';
 import { closeTodos } from './todos.js';
 import { openContextDetail } from './context-detail.js';
+import { contactOf, replyContact } from './contacts.js';
 import { pauseFacts, pauseHintApplies, pauseHintTip } from './pause-hint.js';
 
 // ================================================================ Menus
@@ -203,6 +205,15 @@ export function menuButton(icon, text, cls) {
     return b;
 }
 
+/** The entries of a contact on another relay: compared or not, a changed key accepted, removing it. */
+function contactEntries(id) {
+    const c = contactOf(id);
+    if (!c || c.state === 'request' || c.state === 'declined') return [];
+    return [...(c.keyChanged ? [['contact_trust_key', 'check', t('contacts.trustKey')]]
+        : [c.verified ? ['contact_unverify', 'check', t('contacts.unmarkVerified')] : ['contact_verify', 'check', t('contacts.markVerified')]]),
+    ['contact_remove', 'delete', t('contacts.remove'), 'danger']];
+}
+
 /**
  * The entries of a chat's menu as buttons with `data-action` (handled by chatMenuAction). `onPage`: for the bot's page
  * (info) and the group editor, which are the info or the editor. Open changes and the search are not among them: the
@@ -211,7 +222,7 @@ export function menuButton(icon, text, cls) {
 export function chatMenuButtons(id, onPage = false) {
     const b = isGroup(id) ? null : bot(id);
     // Without an awake machine nobody answers a new conversation
-    const asleep = Boolean(b) && !responsibleMachine(b);
+    const asleep = Boolean(b) && !machineOfChat(id);
     const fav = isFavorite(id) ? ['favorite', 'starOff', t('menu.unfavorite')] : ['favorite', 'star', t('menu.favorite')];
     // No notification for answers and routines of this chat; approvals and questions still come (every device)
     const mute = isMuted(id) ? ['mute', 'bell', t('menu.unmute')] : ['mute', 'bellOff', t('menu.mute')];
@@ -227,19 +238,20 @@ export function chatMenuButtons(id, onPage = false) {
     const ideLabel = onPage ? null : ideHandoverLabel(id);
     const ide = ideLabel ? [['ide', 'monitor', ideLabel]] : [];
     // "New session" is not among the entries: chatSwitches puts it below the context at the top
-    const editBot = ['edit', 'pencil', t('menu.editBot')];
+    // without the right to manage bots their settings, copies and removal are not offered (Person.manageBots)
+    const editBot = state.manageBots ? [['edit', 'pencil', t('menu.editBot')]] : [];
     // The bot's machine makes the copy (its folder is there); a bot of an admin's setup is not the account's to copy
-    const duplicate = b && !b.managed ? [['duplicate', 'copy', t('menu.duplicateBot'), '', asleep]] : [];
+    const duplicate = b && !b.managed && state.manageBots ? [['duplicate', 'copy', t('menu.duplicateBot'), '', asleep]] : [];
     // A bot from an agent package shows its version and looks for a newer one. Writing one as a package is no menu
     // entry any more: the bot's settings show it greyed out as "Offer in the agent marketplace" (wish of the user, 2026-12-10)
-    const pkg = !b || b.managed || !b.package ? []
+    const pkg = !b || b.managed || !b.package || !state.manageBots ? []
         : [['package_update', 'upload', b.package.update ? t('package.updateTo', { version: b.package.update }) : t('package.version', { id: b.package.id, version: b.package.ref || '–' }), '', asleep]];
     // The folder of the list the chat is in; conversations follow their bot, the group editor has a field of its own
     const cat = categoryOf(id);
     const catName = cat ? (state.categories.find((c) => c.id === cat) || {}).name : '';
     const folder = ['category', 'folder', catName ? t('menu.categoryIn', { name: catName }) : t('menu.category')];
     const entries = isPerson(id)
-        ? [...read, fav, mute, folder, isBlocked(id) ? ['person_block', 'block', t('people.unblock')] : ['person_block', 'block', t('people.block'), 'danger'],
+        ? [...read, fav, mute, folder, ...contactEntries(id), isBlocked(id) ? ['person_block', 'block', t('people.unblock')] : ['person_block', 'block', t('people.block'), 'danger'],
             ['person_delete', 'delete', t('people.deleteChat'), 'danger']]
         : !b
         ? [...(onPage ? [] : [['group', 'group', t('menu.editGroup')]]), ...read, fav, mute, ...(onPage ? [] : [folder]), ['group_delete', 'delete', t('menu.deleteGroup'), 'danger']]
@@ -249,7 +261,7 @@ export function chatMenuButtons(id, onPage = false) {
                 // the main chat is the bot's row and the first tab: not in the context menu (wish of the user, 2026-11-30)
                 // "To the main chat" is in the tab's menu (wish of the user, 2026-12-01)
                 // read or unread and the flag here too: the row has no buttons on hover any more (2026-12-17)
-                ...(onPage ? [] : [...ide, vscode, editBot]), ...read,
+                ...(onPage ? [] : [...ide, vscode, ...editBot]), ...read,
                 // the bot's page has no "Close": the x on the tab and this menu do that (wish of the user, 2026-11-30)
                 ...(onPage ? [] : [['to_archive', 'archive', t('menu.toArchive')]]),
                 // deleting in the tab's menu and the panel "Chats", not in the list's menu (wish of the user, 2026-11-30)
@@ -259,7 +271,7 @@ export function chatMenuButtons(id, onPage = false) {
                 // no "New chat" on the bot's page: the "+" of the tabs and the panel "Chats" do that (wish of the user, 2026-11-30)
                 // the sessions on the machine are the last section of the panel "Chats" (wish of the user, 2026-12-01)
                 // no "Move to a chat of its own" on the page, only in the list's menu (wish of the user, 2026-12-10)
-                ? [...duplicate, ...pkg, ...read, fav, mute, folder, ['delete', 'delete', t('menu.deleteBot'), 'danger']]
+                ? [...duplicate, ...pkg, ...read, fav, mute, folder, ...(state.manageBots ? [['delete', 'delete', t('menu.deleteBot'), 'danger']] : [])]
                 // no "Edit bot" on a bot's row: "Info, routines" opens the same page with its settings (wish of the user, 2026-12-10)
                 : [conversationNew, mainMove, ...ide, vscode, ['info', 'info', t('menu.info')], ...duplicate, ...pkg, ...read, fav, mute, folder];
     return entries.map(([action, icon, text, cls, disabled]) => {
@@ -307,13 +319,13 @@ function contextSwitch(id, picked) {
     const claude = engineOfModel(modelOf(id)) === 'claude';
     if (claude) {
         chip('compact', t('menu.compactContext'), t('menu.compactExplain'), () => {
-            sendTracked({ type: 'send', chatId: id, text: '/compact' }, responsibleMachine(b) || undefined);
+            sendTracked({ type: 'send', chatId: id, text: '/compact' }, machineOfChat(id) || undefined);
         });
     }
     // every engine: the bot writes a note for itself, the next message starts a fresh session with it (plan B6)
     if (tokens) {
         chip('handover', t('menu.handoverShort'), t('menu.handoverExplain'), () => {
-            send({ type: 'handover', chatId: id }, responsibleMachine(b) || undefined);
+            send({ type: 'handover', chatId: id }, machineOfChat(id) || undefined);
         });
     }
     // what clearing costs in the tooltip: the bot's base load comes again (2026-12-15)
@@ -335,7 +347,7 @@ export function chatSwitches(id, picked, onPage = false) {
     // the bot's page leaves the model to the chip in the composer (wish of the user, 2026-11-29)
     if (b && !onPage) parts.push(modelSwitch(id, picked));
     // the machine too sits in the composer now, next to the model (wish of the user, 2026-11-29)
-    const machineRow = onPage ? null : machineSwitch(b, picked);
+    const machineRow = onPage ? null : machineSwitch(b, picked, id);
     if (machineRow) parts.push(machineRow);
     return parts;
 }
@@ -360,7 +372,7 @@ const CODEX_FAMILIES = ['astra', 'sol', 'terra', 'luna'];
 // mostly self-reported); a model not named here follows in OpenCode's order. Zen's free offer changes: revisit then.
 const OPENCODE_RANK = [/\/beam/, /\/flint/, /\/nemotron.*super/, /\/big-pickle/, /\/deepseek.*flash/, /\/mimo.*flash/, /\/nemotron.*lightning/, /\/tidepool/, /\/iceman/, /\/hy\d*-flash/];
 // Other engines: in the switch by their name as soon as the machine offers them (login present)
-const ENGINES = { codex: 'Codex', cursor: 'Cursor', copilot: 'Copilot', antigravity: 'Antigravity', opencode: 'OpenCode', hermes: 'Hermes', langdock: 'Langdock' };
+const ENGINES = { codex: 'Codex', cursor: 'Cursor', copilot: 'Copilot', antigravity: 'Antigravity', opencode: 'OpenCode', hermes: 'Hermes', qwen: 'Qwen Code', goose: 'Goose', langdock: 'Langdock', get endpoint() { return t('ai.endpointName'); } };
 
 /**
  * Short name that really runs: 'default' → 'opus' as long as the CLI takes Opus as default, an engine on its own
@@ -477,7 +489,7 @@ function modelGroups(models, current) {
         }
         groups.set(engine, entries.map((value) => {
             const entry = models.find((m) => m.value === value);
-            let text = ENGINES[value] || (MODEL_SHORT.includes(value) ? value.charAt(0).toUpperCase() + value.slice(1) : (entry?.displayName || value).replace(/ \((Codex|Cursor|Copilot|Antigravity|OpenCode|Hermes|Langdock)\)$/, ''));
+            let text = ENGINES[value] || (MODEL_SHORT.includes(value) ? value.charAt(0).toUpperCase() + value.slice(1) : (entry?.displayName || value).replace(/ \((Codex|Cursor|Copilot|Antigravity|OpenCode|Hermes|Qwen Code|Goose|Langdock|Endpoint)\)$/, ''));
             let fullName = text;
             // with the version where the machine names it ("Opus 5.5", "Sol 6.1"); the name alone until its list is there
             if ((entry || (engine === 'claude' && !MODEL_SHORT.includes(value))) && ['claude', 'codex', 'opencode'].includes(engine) && value !== 'codex' && value !== 'opencode') text = modelDisplay(value, models, true);
@@ -644,7 +656,7 @@ export function setThriftyMode(chatId, on) {
     if (on) target.thrifty = true;
     else delete target.thrifty;
     renderHeaders();
-    send({ type: 'thrifty_mode', chatId, on }, responsibleMachine(b) || undefined);
+    send({ type: 'thrifty_mode', chatId, on }, machineOfChat(chatId) || undefined);
 }
 
 /** A chat's thinking effort; shown at once, the bot list from the backend confirms it. */
@@ -655,7 +667,7 @@ export function setChatEffort(chatId, effort) {
     if (effort) target.effort = effort;
     else delete target.effort;
     renderHeaders();
-    send({ type: 'chat_effort', chatId, effort }, responsibleMachine(b) || undefined);
+    send({ type: 'chat_effort', chatId, effort }, machineOfChat(chatId) || undefined);
 }
 
 /** Plan mode of a bot's chat on or off; shown at once, the bot list from the backend confirms it. */
@@ -666,7 +678,7 @@ export function setPlanMode(chatId, on) {
     if (on) target.plan = true;
     else delete target.plan;
     renderHeaders();
-    send({ type: 'plan_mode', chatId, on }, responsibleMachine(b) || undefined);
+    send({ type: 'plan_mode', chatId, on }, machineOfChat(chatId) || undefined);
 }
 
 function chooseModel(chatId, model) {
@@ -679,7 +691,7 @@ function chooseModel(chatId, model) {
     else b.model = model;
     renderHeaders();
     renderChatList();
-    send({ type: 'model', chatId, model }, responsibleMachine(b) || undefined);
+    send({ type: 'model', chatId, model }, machineOfChat(chatId) || undefined);
 }
 
 /** The model a chat had before a change still waiting for its machine's answer. */
@@ -702,17 +714,48 @@ export function modelRefused(chatId) {
 // there, because the bot needs a folder on that machine (chosen or cloned); a sleeping one is woken for that once
 // the user confirms it.
 // Applies to the whole bot including conversations; the Claude sessions follow it, the history is shared.
-/** The machines a bot can move to: the awake ones, the known ones and its own. */
-export function machineHosts(b) {
+/** The machines a bot or its chat can move to: the awake ones, the known ones, its own and the chat's. */
+export function machineHosts(b, chatId = b.id) {
     const st = state.machineStatus;
-    return sortMachines(new Set([...state.online, ...(st ? Object.keys(st.hosts || {}) : []), ...(b.machine ? [b.machine] : [])]));
+    return sortMachines(new Set([...state.online, ...(st ? Object.keys(st.hosts || {}) : []), ...[b.machine, chatHomeOf(chatId)].filter(Boolean)]));
 }
 
-function machineSwitch(b, picked) {
-    if (!b) return null;
-    const hosts = machineHosts(b);
-    if (hosts.length < 2) return null;
-    const current = b.machine || responsibleMachine(b);
+/** Conversations that belong to the bot itself (its tasks, a routine, a voice conversation, a job) stay with it. */
+export function canMoveChat(chatId) {
+    const c = conversation(chatId);
+    return Boolean(c) && !(c.archived || c.talk || c.tasks || c.task || c.review || c.routine || c.job);
+}
+
+/**
+ * The machines to choose from. In a further chat a row above says what moves: only this chat (the default, decision of
+ * the user, 2026-12-06) or the whole bot; the main chat goes with the bot always.
+ */
+function machineSwitch(b, picked, chatId) {
+    if (!b || machineHosts(b, chatId).length < 2) return null;
+    if (!canMoveChat(chatId)) return machineRow(b, picked, chatId, false);
+    const box = node('div', 'machine-choice');
+    const draw = (only) => {
+        const scope = node('div', 'model-switch machine-scope');
+        scope.setAttribute('role', 'radiogroup');
+        scope.setAttribute('aria-label', t('machine.scope'));
+        for (const [value, label] of /** @type {[boolean, string][]} */ ([[true, t('machine.onlyChat')], [false, t('machine.wholeBot')]])) {
+            const k = node('button', 'chip' + (value === only ? ' on' : ''), label);
+            k.type = 'button';
+            k.setAttribute('role', 'radio');
+            k.setAttribute('aria-checked', String(value === only));
+            k.addEventListener('click', (ev) => { ev.stopPropagation(); draw(value); });
+            scope.appendChild(k);
+        }
+        box.replaceChildren(scope, machineRow(b, picked, chatId, only), ...(only ? [] : [node('div', 'menu-info', t('machine.wholeBotHint', { name: b.name }))]));
+    };
+    draw(true);
+    return box;
+}
+
+/** `only`: the chips move this chat alone, else the bot. */
+function machineRow(b, picked, chatId, only) {
+    const hosts = machineHosts(b, chatId);
+    const current = (only && chatHomeOf(chatId)) || b.machine || responsibleMachine(b);
     const row = node('div', 'model-switch machine-switch');
     row.setAttribute('role', 'radiogroup');
     row.setAttribute('aria-label', t('machine.label'));
@@ -725,21 +768,42 @@ function machineSwitch(b, picked) {
         k.addEventListener('click', (ev) => {
             ev.stopPropagation();
             picked();
-            chooseMachine(b, h);
+            if (only) void moveChat(chatId, h);
+            else chooseMachine(b, h, chatId);
         });
         row.appendChild(k);
     }
     return row;
 }
 
-export function chooseMachine(b, host) {
+/**
+ * Moves a single further chat to a machine (chat_move); the bot, its main chat and its routines stay. Files not
+ * committed stay behind (decision of the user, 2026-12-06): said before, with their number.
+ */
+export async function moveChat(chatId, host) {
+    const b = bot(chatId);
+    const current = b && (chatHomeOf(chatId) || b.machine || responsibleMachine(b));
+    if (!b || host === current) return;
+    if (!state.manageBots) { toast(t('bots.notAllowed'), 5000); return; }
+    if (chatStatus(chatId).state !== 'idle') { void alertDialog(t('machine.moveChatBusy')); return; }
+    const old = [current, host, b.machine].find((m) => m && state.online.includes(m) && !state.capabilities[m]?.chatMove);
+    if (old) { void alertDialog(t('machine.moveChatOld', { machine: upper(old) })); return; }
+    const leave = Boolean(current) && !state.online.includes(current);
+    if (leave && !(await confirmDialog(t('machine.moveChatLeave', { from: upper(current), to: upper(host) }), { ok: t('machine.moveChatLeaveOk') }))) return;
+    const { files } = gitCountOf(botAt(chatId));
+    if (!leave && files && !(await confirmDialog(t('machine.moveChatFiles', { from: upper(current), to: upper(host), files: tn('git.files', files) }), { ok: t('machine.moveChatOk') }))) return;
+    if (!state.online.includes(host) && !state.waking[host]) wake(host);
+    startChatMove(chatId, host, leave);
+}
+
+export function chooseMachine(b, host, chatId = b.id) {
     if (host === (b.machine || responsibleMachine(b))) return;
     // The sessions move along; a running job would be cut off
     const working = Object.entries(state.states).some(([cid, s]) => bot(cid) === b && (s === 'thinking' || s === 'waiting'));
     if (working) { void alertDialog(t('machine.moveBusy', { name: b.name })); return; }
     // Only an awake machine can check or clone the folder there: a sleeping one is woken, the move goes on once it is
     if (!state.online.includes(host) && !state.waking[host]) wake(host);
-    moveBot(b, host);
+    moveBot(b, host, chatId);
 }
 
 /**
@@ -767,7 +831,7 @@ export async function chatMenuAction(id, action, menu, show = (...k) => { menu.r
     if (action === 'restart' && b) {
         // No question (wish of the user, 2026-12-04): it clears at once; "Undo" stands at the event in the chat. Both frames
         // go to the machine that holds the session; only it knows the dropped session for the undo.
-        const machine = responsibleMachine(b) || undefined;
+        const machine = machineOfChat(id) || undefined;
         send({ type: 'restart', botId: b.id, chatId: id }, machine);
         // The context is gone with the session: show it right away, the machine's context frame confirms it
         state.context[id] = 0;
@@ -792,12 +856,18 @@ export async function chatMenuAction(id, action, menu, show = (...k) => { menu.r
     if (action === 'vscode' && b) openVscode(b.id, id);
     if (action === 'ide') void showInVscode(id, 'ide');
     if (action === 'rename' && b) renameConversation(id);
-    if (action === 'to_archive' && b) archiveConversation(id, true);
+    if (action === 'to_archive' && b) await closeConversations([id]);
     if (action === 'conversation_delete' && b) return await deleteConversation(id);
     if (action === 'person_delete' && isPerson(id)) {
         if (!(await confirmDialog(t('people.deleteChatConfirm', { name: person(id).name })))) return false;
         send({ type: 'person_chat_delete', account: id.slice(2) });
         if (p) closeChat(p);
+    }
+    if (action === 'contact_verify' || action === 'contact_unverify') replyContact(id.slice(2), action === 'contact_verify' ? 'verify' : 'unverify');
+    if (action === 'contact_trust_key' || action === 'contact_remove') {
+        const trust = action === 'contact_trust_key';
+        if (!(await confirmDialog(t(trust ? 'contacts.trustKeyConfirm' : 'contacts.removeConfirm', { name: person(id).name })))) return false;
+        replyContact(id.slice(2), trust ? 'trust_key' : 'remove');
     }
     if (action === 'person_block' && isPerson(id)) {
         const on = !isBlocked(id);
@@ -829,7 +899,7 @@ export function renderInfoChat(force = false) {
     if (!b || el.info.hidden) return;
     const conv = isConversation(id) ? conversation(id) : null;
     const archived = conv ? [] : archivedOf(b);
-    const key = JSON.stringify([id, locale(), conv && conv.title, modelOf(id), b.machine, responsibleMachine(b), state.online, state.machineStatus && Object.keys(state.machineStatus.hosts || {}),
+    const key = JSON.stringify([id, locale(), conv && conv.title, modelOf(id), b.machine, machineOfChat(id), state.online, state.machineStatus && Object.keys(state.machineStatus.hosts || {}),
         modelsOfChat(id).map((m) => m.value), state.context[id], isFavorite(id), isMuted(id), categoryOf(id), archived]);
     if (!force && key === infoShown) return;
     infoShown = key;
@@ -880,16 +950,16 @@ export function categoryButtons(chatId, done) {
     };
     return [
         entry(current ? 'folder' : 'check', t('category.none'), () => setCategory(chatId, '')),
-        ...sortedCategories().map((c) => entry(c.id === current ? 'check' : 'folder', c.name, () => setCategory(chatId, c.id))),
+        ...sortedCategories().map((c) => entry(c.id === current ? 'check' : 'folder', categoryPath(c), () => setCategory(chatId, c.id))),
         entry('add', t('category.createNew'), () => newCategory(chatId)),
     ];
 }
 
 /** A new folder by name ("+" menu, the chooser); the backend makes the id and answers with the list; `chatId` goes into it. */
-export function newCategory(chatId) {
+export function newCategory(chatId, parent = '') {
     askText({
-        title: t('category.new'), hint: t('category.newHint'), maxLength: 40, submit: t('editor.create'),
-        done: (name) => send({ type: 'category_save', category: { id: '', name }, ...(chatId ? { chatId } : {}) }),
+        title: t(parent ? 'category.newSub' : 'category.new'), hint: t('category.newHint'), maxLength: 40, submit: t('editor.create'),
+        done: (name) => send({ type: 'category_save', category: { id: '', name, ...(parent ? { parent } : {}) }, ...(chatId ? { chatId } : {}) }),
     });
 }
 
@@ -926,11 +996,14 @@ export function renameCategory(id) {
     });
 }
 
-/** Delete (long press on the heading); the bots and groups in it stay, without a folder. */
+/** Delete (long press on the heading); the bots and groups in it stay, without a folder, the folders in it move up. */
 export async function deleteCategory(id) {
     const c = state.categories.find((x) => x.id === id);
-    if (!c || !(await confirmDialog(t('category.deleteConfirm', { name: c.name })))) return;
+    const inside = (/** @type {any} */ x) => parentCategory(x)?.id === id;
+    if (!c || !(await confirmDialog(t(state.categories.some(inside) ? 'category.deleteConfirmSubs' : 'category.deleteConfirm', { name: c.name })))) return;
     if (!state.categories.some((x) => x.id === id)) return;
+    const above = parentCategory(c)?.id;
+    for (const x of state.categories.filter(inside)) x.parent = above;
     state.categories = state.categories.filter((x) => x.id !== id);
     for (const o of [...state.bots, ...state.groups]) if (o.category === id) delete o.category;
     renderChatList();
@@ -1033,10 +1106,9 @@ export function saveConversationTitle(chatId, title) {
     if (p) renderChatHeader(p);
     listTap.active = false;
     renderChatList();
-    send({ type: 'conversation_rename', chatId, title }, responsibleMachine(b) || undefined);
+    send({ type: 'conversation_rename', chatId, title }, machineOfChat(chatId) || undefined);
 }
 
-/** Into the archive (swipe to the left, chat menu) or back (archive in the bot's menu); brought back it opens. */
 /**
  * Archived or brought back here and not yet confirmed: chat id → { archived, until }. A bot list sent before the
  * change reached its machine (or by another machine not synced yet) would bring the conversation back for a moment.
@@ -1058,6 +1130,18 @@ export function keepArchiving(bots) {
     }
 }
 
+/**
+ * The user closes chats (x, menu, swipe): asks once first when any of them still works or waits for an answer, since
+ * closing breaks that off (wish of the user, 2026-12-28). "Cancel" closes none.
+ * @param {string[]} chatIds
+ */
+export async function closeConversations(chatIds) {
+    const busy = chatIds.filter(isBusy);
+    if (busy.length && !(await confirmDialog(tn('conversation.closeBusy', busy.length, { title: conversationTitle(busy[0]) }), { ok: t('conversation.closeBusyOk') }))) return;
+    for (const c of chatIds) archiveConversation(c, true);
+}
+
+/** Into the archive or back (archive in the bot's menu), without a question; brought back it opens. */
 export function archiveConversation(chatId, on) {
     const b = bot(chatId);
     const c = conversation(chatId);
@@ -1066,7 +1150,7 @@ export function archiveConversation(chatId, on) {
     if (on) c.archived = new Date().toISOString();
     else delete c.archived;
     archivePending.set(chatId, { archived: c.archived || '', until: Date.now() + ARCHIVE_PENDING_MS });
-    send({ type: 'conversation_archive', chatId, on }, responsibleMachine(b) || undefined);
+    send({ type: 'conversation_archive', chatId, on }, machineOfChat(chatId) || undefined);
     listTap.active = false;
     if (!on) openChat(chatId);
     else if (paneFor(chatId)) toMainChat(paneFor(chatId), b);
@@ -1089,12 +1173,16 @@ function toMainChat(p, b) {
 // Open changes: uncommitted files of the git repos in the bot's folder, according to the machine it runs on.
 // The list fills the git page or the panel next to the chat; the answer comes later, `show` puts it in.
 // Per repo a button commits and pushes everything (without open files only push); `busy` is "bot id:path" of the repo at work.
-// botId '*' is the total list from git_status: the open repos of all bots, without a request of its own.
+// `botId` is the place (e2e.js botPlace: the bot, a moved chat with its machine), '*' the total list from git_status: the open repos of all bots, without a request of its own.
 const gitView = { botId: null, menu: null, show: null, repos: [], busy: null, message: null, all: null, conflict: null };
 
-export function showGitChanges(b, menu, show) {
+/** @param {string} place the bot, or a moved chat's bot on its machine (e2e.js botPlace) */
+export function showGitChanges(place, menu, show) {
+    const b = botAt(place);
+    if (!b) return;
     const r = responsibleMachine(b);
-    Object.assign(gitView, { botId: b.id, menu, show, repos: [], busy: gitView.all ? gitView.busy : null, message: null, conflict: null });
+    foldCommits();
+    Object.assign(gitView, { botId: place, menu, show, repos: [], busy: gitView.all ? gitView.busy : null, message: null, conflict: null });
     gitShow(node('div', 'menu-info', r ? t('git.loading') : t('bot.sleepsNoMachine', { name: b.name }) + '.'));
     if (r) send({ type: 'git_changes', botId: b.id }, r);
 }
@@ -1113,15 +1201,19 @@ function gitViewOpen(botId) {
 
 const GIT_STATUS = { M: 'git.status.modified', A: 'git.status.added', D: 'git.status.deleted', R: 'git.status.renamed', C: 'git.status.copied', U: 'git.status.untracked', T: 'git.status.typeChanged' };
 
+export function receiveGitShow(f) {
+    if (takeCommit(f) && gitViewOpen(gitView.botId)) renderGitList();
+}
+
 export function receiveGitChanges(f) {
-    if (!gitViewOpen(f.botId)) return;
+    if (!gitViewOpen(placeOfFrame(f))) return;
     gitView.repos = f.repos;
     renderGitList();
 }
 
 function renderGitList() {
     const total = gitView.botId === '*';
-    const b = total ? null : bot(gitView.botId);
+    const b = total ? null : botAt(gitView.botId);
     const all = total ? gitOpenAll() : gitView.repos;
     const open = all.filter(gitIsOpen);
     // a bot working with branches lists its clean repos too, for their branch buttons; so does a repo two people share
@@ -1129,7 +1221,7 @@ function renderGitList() {
     if (!total) shown.sort((x, y) => (x.path === '' ? -1 : y.path === '' ? 1 : x.name.localeCompare(y.name)));
     const clean = all.length - open.length;
     const head = node('div', 'menu-info');
-    const bots = new Set(open.map((r) => r.botId)).size;
+    const bots = new Set(open.map((r) => r.botId?.split('@')[0])).size;
     // the panel next to the chat shows the repos without the count above them (wish of the user, 2026-11-29); only
     // when none is open it says so
     const inPanel = gitView.menu === el.changesList;
@@ -1140,9 +1232,9 @@ function renderGitList() {
     if (gitView.message) head.append(node('span', 'git-message' + (gitView.message.ok ? ' ok' : ' error'), gitView.message.text));
     const job = !total && conflictJobButton();
     if (job) head.append(job);
-    const doable = open.map((r) => ({ b: total ? bot(r.botId) : b, r })).filter(({ b: rb, r }) => rb && (r.files.length || r.ahead) && !r.error);
+    const doable = open.map((r) => ({ b: total ? botAt(r.botId) : b, r })).filter(({ b: rb, r }) => rb && (r.files.length || r.ahead) && !r.error);
     if (doable.length > 1 || gitView.all) head.append(gitAllButton(doable));
-    const inRows = restartInRows(open.map((r) => ({ b: total ? bot(r.botId) : b, r })));
+    const inRows = restartInRows(open.map((r) => ({ b: total ? botAt(r.botId) : b, r })));
     // restart hints: all machines; for one bot its machine, and the restart only when the backend runs from one of its
     // repos (another bot of the machine has nothing to do with it)
     const hints = total ? backendHints(null, inRows) : backendHints((b && responsibleMachine(b)) || '-', inRows, b?.id, all.some((r) => r.backend));
@@ -1150,7 +1242,7 @@ function renderGitList() {
     // tapping into the list does not close the menu
     list.addEventListener('click', (ev) => ev.stopPropagation());
     for (const r of shown) {
-        const rb = total ? bot(r.botId) : b;
+        const rb = total ? botAt(r.botId) : b;
         const repo = node('div', 'git-repo');
         repo.append(node('strong', '', r.name));
         const where = total && rb && state.online.length > 1 ? responsibleMachine(rb) : null;
@@ -1165,27 +1257,71 @@ function renderGitList() {
         list.appendChild(repo);
         if (!total && rb) list.append(...branchRows(rb, r));
         if (r.error) list.appendChild(node('div', 'git-file git-error', r.error));
-        for (const d of r.files) {
-            const code = d.status === '??' ? 'U' : /U|AA|DD/.test(d.status) ? '!' : (d.status[0] !== ' ' ? d.status[0] : d.status[1]);
-            const z = node('div', 'git-file');
-            const mark = node('span', `git-code git-${code === '!' ? 'conflict' : code}`, code);
-            mark.title = code === '!' ? t('git.status.conflict') : GIT_STATUS[code] ? t(GIT_STATUS[code]) : d.status;
-            // a file that is still there opens in the bot's files (wish of the user, 2026-11-30); a deleted one or a
-            // new folder stays text
-            const path = d.path.includes(' -> ') ? d.path.split(' -> ').pop() : d.path;
-            const rel = (r.path ? r.path.replace(/\/+$/, '') + '/' : '') + path;
-            if (rb && code !== 'D' && !path.endsWith('/')) {
-                const k = node('button', 'git-path git-open', d.path);
-                k.type = 'button';
-                k.title = t('files.openInTree', { path: rel });
-                k.addEventListener('click', () => openFileOf(rb.id, rel));
-                z.append(mark, k);
-            } else z.append(mark, node('span', 'git-path', d.path));
-            list.appendChild(z);
-        }
+        list.append(...fileRows(rb && { ...rb, place: total ? r.botId : gitView.botId }, r));
         if (r.more) list.appendChild(node('div', 'git-file git-meta', t('git.andMore', { n: r.more })));
+        if (rb) list.append(...commitRows(rb, r, renderGitList));
     }
     gitShow(...(head.childNodes.length ? [head] : []), ...hints, ...(shown.length ? [list] : []));
+}
+
+/** Stands for the chats of other accounts in a repo's `chats` (shared/protocol.ts OTHER_ACCOUNT_CHAT). */
+const OTHER_ACCOUNT_CHAT = '*';
+const markedChatName = (id) => (id === OTHER_ACCOUNT_CHAT ? t('git.otherAccount') : chatTitle(id));
+
+/**
+ * The files of a repo by the chat that changed them, then those of several chats (named at the file) and those nobody
+ * is known for. Without any known chat (an older backend, changes by hand) they stand as one list.
+ */
+function fileRows(b, r) {
+    if (!r.files.some((d) => d.chats?.length)) return r.files.map((d) => fileRow(b, r, d));
+    const groups = new Map();
+    for (const d of r.files) {
+        const key = !d.chats?.length ? '' : d.chats.length > 1 ? '+' : d.chats[0];
+        groups.set(key, [...(groups.get(key) || []), d]);
+    }
+    const rank = (key) => (key === '' ? 3 : key === '+' ? 2 : key === OTHER_ACCOUNT_CHAT ? 1 : 0);
+    return [...groups].sort(([x], [y]) => rank(x) - rank(y) || markedChatName(x).localeCompare(markedChatName(y))).flatMap(([key, files]) => {
+        const known = key && key !== '+' && key !== OTHER_ACCOUNT_CHAT;
+        const head = node('div', 'git-chat');
+        const name = node(known ? 'button' : 'span', known ? 'git-open' : '', key === '' ? t('git.noChat') : key === '+' ? t('git.severalChats') : markedChatName(key));
+        if (known) {
+            name.type = 'button';
+            name.title = t('git.openChat');
+            name.addEventListener('click', () => openChat(key));
+        }
+        head.append(name, node('span', 'git-meta', tn('git.files', files.length) + (known && isBusy(key) ? ' · ' + t('git.chatWorking') : '')));
+        return [head, ...files.map((d) => fileRow(b, r, d, key === '+' ? d.chats.map(markedChatName).join(', ') : ''))];
+    });
+}
+
+/** One file with its status letter; `by`: the chats that changed it, where the heading does not say so. */
+function fileRow(rb, r, d, by = '') {
+    const code = d.status === '??' ? 'U' : /U|AA|DD/.test(d.status) ? '!' : (d.status[0] !== ' ' ? d.status[0] : d.status[1]);
+    const z = node('div', 'git-file');
+    const mark = node('span', `git-code git-${code === '!' ? 'conflict' : code}`, code);
+    mark.title = code === '!' ? t('git.status.conflict') : GIT_STATUS[code] ? t(GIT_STATUS[code]) : d.status;
+    // a file that is still there opens in the bot's files (wish of the user, 2026-11-30); a deleted one or a
+    // new folder stays text
+    const path = d.path.includes(' -> ') ? d.path.split(' -> ').pop() : d.path;
+    const rel = (r.path ? r.path.replace(/\/+$/, '') + '/' : '') + path;
+    if (rb && code !== 'D' && !path.endsWith('/')) {
+        const k = node('button', 'git-path git-open', d.path);
+        k.type = 'button';
+        k.title = t('files.openInTree', { path: rel });
+        k.addEventListener('click', () => openFileOf(chatAt(rb.place), rel));
+        z.append(mark, k);
+    } else z.append(mark, node('span', 'git-path', d.path));
+    if (by) z.append(node('span', 'git-meta', by));
+    return z;
+}
+
+/**
+ * The chats at work in a repo: those with open files in it, and the chats of the bot whose own folder it is (it may
+ * be about to write its first file). A bot above many repos counts only where it changed something.
+ */
+function workingIn(b, r) {
+    const own = b && r.path === '' ? [b.id, ...(b.conversations || []).map((c) => `${b.id}~${c.id}`)].filter((id) => botAt(id)?.machine === b.machine) : [];
+    return [...new Set([...(r.chats || []).filter((c) => c !== OTHER_ACCOUNT_CHAT), ...own])].filter(isBusy);
 }
 
 /**
@@ -1243,10 +1379,10 @@ function branchButton(b, r, action, label, ask = () => Promise.resolve({})) {
 
 /** The answer to a branch button; a conflict offers the bot the job, in its input field for the user to send. */
 export function receiveGitBranch(f) {
-    if (gitView.botId !== f.botId) return;
+    if (gitView.botId !== placeOfFrame(f)) return;
     gitView.busy = null;
     gitView.message = { ok: f.ok, text: f.message };
-    gitView.conflict = f.conflict ? { botId: f.botId, path: f.path } : null;
+    gitView.conflict = f.conflict ? { botId: placeOfFrame(f), path: f.path } : null;
     if (gitViewOpen(gitView.botId)) renderGitList();
     else if (!f.ok) void alertDialog(f.message);
 }
@@ -1254,14 +1390,15 @@ export function receiveGitBranch(f) {
 /** After a conflict: the button that puts the job into the bot's input field (the user sends it). */
 function conflictJobButton() {
     const c = gitView.conflict;
-    const b = c && bot(c.botId);
+    const b = c && botAt(c.botId);
     const repo = c && gitView.repos.find((x) => x.path === c.path);
     if (!b || !repo) return null;
     const k = node('button', 'git-button git-branch-job', t('notify.gitMerge'));
     k.type = 'button';
     k.addEventListener('click', () => {
-        openChat(b.id);
-        const p = paneFor(b.id);
+        const chatId = chatAt(c.botId);
+        openChat(chatId);
+        const p = paneFor(chatId);
         if (!p) return;
         p.el.text.value = t('git.branch.conflictJob', { repo: repo.name, main: repo.main || 'main', branch: repo.branch });
         p.el.text.dispatchEvent(new Event('input', { bubbles: true }));
@@ -1284,9 +1421,10 @@ function gitButton(b, r) {
     };
     k.addEventListener('click', () => {
         if (r.files.length) {
-            askText({ title: r.name, hint: tn('git.commitPrompt', r.files.length + r.more, { repo: r.name }), value: gitSuggestion(r), submit: t('git.commitPush'), noFocus: true, done: run });
+            const working = workingIn(b, r).map(chatTitle).join(', ');
+            askText({ title: r.name, hint: tn('git.commitPrompt', r.files.length + r.more, { repo: r.name }) + (working ? ' ' + t('git.stillWorking', { chats: working }) : ''), value: gitSuggestion(r), submit: t('git.commitPush'), noFocus: true, done: run });
         } else {
-            void confirmDialog(t('git.pushConfirm', { commits: tn('git.commits', r.ahead), repo: r.name })).then((yes) => { if (yes) run(''); });
+            void confirmDialog(t('git.pushConfirm', { commits: tn('git.commits', r.ahead), repo: r.name }) + commitLines(r)).then((yes) => { if (yes) run(''); });
         }
     });
     return k;
@@ -1316,7 +1454,8 @@ function gitSuggestion(r) {
 
 /**
  * "Commit & push all": after asking, one repo after the other, messages from the file names. Repos with an
- * error stay out. `gitView.all` holds the remaining jobs and the results until all are through.
+ * error stay out, and those with open files a chat is still working on (decision of the user, 2026-12-27): a commit
+ * there would take half-finished work along. `gitView.all` holds the remaining jobs and the results until all are through.
  */
 function gitAllButton(doable) {
     const a = gitView.all;
@@ -1325,11 +1464,15 @@ function gitAllButton(doable) {
     k.disabled = !!a || gitView.busy !== null || doable.some(({ b }) => !responsibleMachine(b));
     k.addEventListener('click', async (ev) => {
         ev.stopPropagation();
-        const files = doable.reduce((n, { r }) => n + r.files.length + r.more, 0);
-        if (!(await confirmDialog(t(files ? 'git.allConfirmFiles' : 'git.allConfirm', { repos: repoCount(doable.length), files: tn('git.files', files) })))) return;
+        const busy = doable.filter(({ b, r }) => r.files.length && workingIn(b, r).length);
+        const free = doable.filter((x) => !busy.includes(x));
+        const skipped = busy.length ? t('git.allSkipped', { repos: busy.map(({ b, r }) => `${r.name} (${workingIn(b, r).map(chatTitle).join(', ')})`).join(', ') }) : '';
+        if (!free.length) return void alertDialog(skipped);
+        const files = free.reduce((n, { r }) => n + r.files.length + r.more, 0);
+        if (!(await confirmDialog([t(files ? 'git.allConfirmFiles' : 'git.allConfirm', { repos: repoCount(free.length), files: tn('git.files', files) }), skipped].filter(Boolean).join('\n\n')))) return;
         gitView.all = {
-            total: doable.length, done: [],
-            rest: doable.map(({ b, r }) => ({ botId: b.id, path: r.path, name: r.name, message: r.files.length ? gitSuggestion(r) : '' })),
+            total: free.length, done: [],
+            rest: free.map(({ b, r }) => ({ botId: placeIn(b), path: r.path, name: r.name, message: r.files.length ? gitSuggestion(r) : '' })),
         };
         gitView.message = null;
         gitAllNext();
@@ -1342,7 +1485,12 @@ function gitAllButton(doable) {
  * timeouts (status, commit 60 s, push 120 s), so past this its answer is lost, e.g. on a reconnect of a phone.
  */
 const GIT_ALL_STEP_MS = 4 * 60_000;
+/** A machine that left during the run gets this long to come back: its backend restarts, or the relay does. */
+const GIT_ALL_BACK_MS = 90_000;
 let gitAllTimer = 0;
+
+/** The place a bot as botAt gave it stands for. */
+const placeIn = (b) => (b.machine && b.machine !== bot(b.id)?.machine ? `${b.id}@${b.machine}` : b.id);
 
 /** Next repo in line to its machine; at the end one message with all errors. */
 function gitAllNext() {
@@ -1350,8 +1498,8 @@ function gitAllNext() {
     const a = gitView.all;
     if (!a) return;
     const n = a.rest.shift();
-    const b = n && bot(n.botId);
-    if (n && !(b && responsibleMachine(b))) {
+    const b = n && botAt(n.botId);
+    if (n && (!b || (!responsibleMachine(b) && a.gone?.includes(b.machine)))) {
         a.done.push({ ok: false, message: t('git.machineAsleep', { repo: n.name }) });
         return gitAllNext();
     }
@@ -1367,25 +1515,57 @@ function gitAllNext() {
     a.current = n;
     gitView.busy = `${n.botId}:${n.path}`;
     if (gitViewOpen(gitView.botId)) renderGitList();
+    gitAllSend();
+}
+
+/** Sends the current repo of "commit & push all"; with its machine away it waits for gitAllResume. */
+function gitAllSend() {
+    clearTimeout(gitAllTimer);
+    const a = gitView.all;
+    const n = a.current;
+    const b = botAt(n.botId);
+    const machine = b && responsibleMachine(b);
+    a.link = machine ? gitAllLink(machine) : null;
     gitAllTimer = window.setTimeout(() => {
         if (gitView.all !== a || a.current !== n) return;
-        a.done.push({ ok: false, message: t('git.noAnswer', { repo: n.name }) });
+        const now = b && responsibleMachine(b);
+        // the other repos of a machine that stays away do not wait again
+        if (b && !now) a.gone = [...(a.gone || []), b.machine];
+        a.done.push({ ok: false, message: t(now ? 'git.noAnswer' : 'git.machineAsleep', { repo: n.name }) });
         gitAllNext();
         // what really happened there shows in the list again
-        const machine = responsibleMachine(b);
-        if (machine && gitView.botId === n.botId) send({ type: 'git_changes', botId: n.botId }, machine);
-    }, GIT_ALL_STEP_MS);
-    send({ type: 'git_commit', botId: n.botId, path: n.path, message: n.message }, responsibleMachine(b));
+        if (now && gitView.botId === n.botId) send({ type: 'git_changes', botId: b.id }, now);
+    }, machine ? GIT_ALL_STEP_MS : GIT_ALL_BACK_MS);
+    if (machine) send({ type: 'git_commit', botId: b.id, path: n.path, message: n.message }, machine);
+}
+
+/** What an answer needs to arrive: this connection to the relay and this run of the machine's backend. */
+const gitAllLink = (machine) => ({ ws: state.ws, since: state.backendPerMachine[machine]?.since });
+
+/**
+ * A machine reports in ("backend_status"): when its backend or the relay restarted since the current repo was sent, the
+ * request or its answer is lost, so it goes again. Pushing OpenFolk itself restarts the relay in the middle of a run.
+ * Twice does no harm: the backend joins a commit still at work, and a finished one leaves nothing to push.
+ */
+export function gitAllResume(machine) {
+    const n = gitView.all?.current;
+    const b = n && botAt(n.botId);
+    if (!b || responsibleMachine(b) !== machine) return;
+    const link = gitView.all.link;
+    const now = gitAllLink(machine);
+    if (!link || link.ws !== now.ws || link.since !== now.since) gitAllSend();
 }
 
 export function receiveGitCommit(f) {
     const a = gitView.all;
-    if (a && a.current && a.current.botId === f.botId && a.current.path === f.path) {
+    if (a && a.current && a.current.botId === placeOfFrame(f) && a.current.path === f.path) {
         a.done.push({ ok: f.ok, message: f.message });
         gitAllNext();
         return;
     }
-    if (gitView.botId !== f.botId && gitView.botId !== '*') return;
+    // the second answer for a repo sent twice (gitAllResume)
+    if (a) return;
+    if (gitView.botId !== placeOfFrame(f) && gitView.botId !== '*') return;
     gitView.busy = null;
     gitView.message = { ok: f.ok, text: f.message };
     // menu already closed: still show an error; the new list follows right after
@@ -1423,18 +1603,18 @@ export function gitCountLabel(c) {
 
 /** Open repos of all bots, each with `botId`, in the order of the bots. */
 function gitOpenAll() {
-    return state.bots.flatMap((b) => gitOpenOf(b).map((r) => Object.assign({ botId: b.id }, r)));
+    return state.bots.flatMap((b) => [b.id, ...guestPlaces(b)].flatMap((place) => gitOpenOf(botAt(place)).map((r) => Object.assign({ botId: place }, r))));
 }
 
 export function receiveGitStatus(f) {
     const machine = f.machine || '?';
     const shownBot = gitViewOpen() && gitView.botId !== '*' ? gitView.botId : null;
-    const before = shownBot ? JSON.stringify(state.gitPerMachine[machine]?.[shownBot] || []) : '';
+    const before = shownBot ? JSON.stringify(state.gitPerMachine[machine]?.[shownBot.split('@')[0]] || []) : '';
     state.gitPerMachine[machine] = f.status || {};
     // an open list of a bot follows its changes at once, also those its bot makes while it works (wish of the user,
     // 2026-12-17); the panel keeps what it shows until the new answer comes
-    const b = shownBot ? bot(shownBot) : null;
-    if (b && responsibleMachine(b) === machine && JSON.stringify(state.gitPerMachine[machine][shownBot] || []) !== before && !gitView.busy) send({ type: 'git_changes', botId: b.id }, machine);
+    const b = shownBot ? botAt(shownBot) : null;
+    if (b && responsibleMachine(b) === machine && JSON.stringify(state.gitPerMachine[machine][b.id] || []) !== before && !gitView.busy) send({ type: 'git_changes', botId: b.id }, machine);
     renderChatList();
     // the headers show the open changes of their bot too
     renderHeaders();
@@ -1451,7 +1631,7 @@ export const reposBadge = { count: 0, hint: false, title: '' };
  */
 export function renderGitTotal() {
     const open = gitOpenAll();
-    const inRows = restartInRows(open.map((r) => ({ b: bot(r.botId), r })));
+    const inRows = restartInRows(open.map((r) => ({ b: botAt(r.botId), r })));
     const old = outdatedBackends().filter((m) => !inRows.has(m));
     const mismatch = protocolMismatches();
     const noPush = pushGaps();
@@ -1582,7 +1762,7 @@ export function openGitPage(b, fromChat = false) {
     showPage('bot', fromChat);
     el.gitSub.textContent = b ? b.name : t('git.allBots');
     const show = (...parts) => el.gitPageContent.replaceChildren(...parts);
-    showGitChanges(b, el.gitPage, show);
+    showGitChanges(b.id, el.gitPage, show);
 }
 
 /**
@@ -1595,6 +1775,7 @@ export function openMachinesPage() {
     el.gitSub.textContent = '';
     renderMachines();
     const show = (...parts) => el.statusRepos.replaceChildren(...parts);
+    foldCommits();
     Object.assign(gitView, { botId: '*', menu: el.gitPage, show, repos: [], busy: gitView.all ? gitView.busy : null, message: null });
     el.gitPage.dataset.view = 'git';
     renderGitList();
@@ -1620,11 +1801,12 @@ export function showPage(page, fromChat) {
     el.gitPage.hidden = false;
     el.gitPage.dataset.page = page;
     // a git answer arriving later must not fill the page while it shows the machines
-    if (page === 'missions' || page === 'file' || page === 'tasks' || page === 'team' || page === 'market') delete el.gitPage.dataset.view;
-    el.gitPageContent.hidden = page === 'machines' || page === 'missions' || page === 'file' || page === 'tasks' || page === 'team' || page === 'market';
+    if (page === 'missions' || page === 'file' || page === 'tasks' || page === 'team' || page === 'market' || page === 'routines') delete el.gitPage.dataset.view;
+    el.gitPageContent.hidden = page === 'machines' || page === 'missions' || page === 'file' || page === 'tasks' || page === 'team' || page === 'market' || page === 'routines';
     $('market-page').hidden = page !== 'market';
-    // the tab "Agents": the team map and the marketplace as tabs of one page
-    $('agents-tabs').hidden = page !== 'team' && page !== 'market';
+    $('routines-page').hidden = page !== 'routines';
+    // the tab "Agents": the team map, the routines and the marketplace as tabs of one page
+    $('agents-tabs').hidden = page !== 'team' && page !== 'market' && page !== 'routines';
     for (const b of $('agents-tabs').querySelectorAll('[data-agents]')) b.classList.toggle('on', /** @type {HTMLElement} */ (b).dataset.agents === page);
     el.teamPage.hidden = page !== 'team';
     el.tasksPage.hidden = page !== 'tasks';
@@ -1644,7 +1826,7 @@ export function renderPageTitle() {
     // the file page's title is the file's name (files.js)
     if (el.gitPage.dataset.page === 'file') return;
     const page = el.gitPage.dataset.page;
-    el.gitTitle.textContent = t(page === 'machines' ? 'tabs.status' : page === 'tasks' ? 'tabs.tasks' : page === 'team' ? 'tabs.agents' : 'git.openChanges');
+    el.gitTitle.textContent = t(page === 'machines' ? 'tabs.status' : page === 'tasks' ? 'tabs.tasks' : page === 'team' || page === 'routines' ? 'tabs.agents' : 'git.openChanges');
 }
 
 export function closeGitPage() {
@@ -1731,7 +1913,7 @@ function confirmDeleteConversation(chatId) {
 export async function deleteConversation(chatId) {
     const b = bot(chatId);
     if (!b || !(await confirmDeleteConversation(chatId))) return false;
-    send({ type: 'conversation_delete', chatId }, responsibleMachine(b) || undefined);
+    send({ type: 'conversation_delete', chatId }, machineOfChat(chatId) || undefined);
     // gone here at once: leaving its pane must not delete it a second time as an empty chat (chat.js dropIfEmpty)
     b.conversations = (b.conversations || []).filter((c) => `${b.id}~${c.id}` !== chatId);
     const p = paneFor(chatId);
@@ -1757,7 +1939,7 @@ export function toggleHeaderSwitch(p, kind) {
     const b = bot(p.chatId);
     if (open || !b) return;
     const close = () => { menu.hidden = true; };
-    const row = kind === 'machine' ? machineSwitch(b, close) : kind === 'context' ? contextSwitch(p.chatId, close) : modelSwitch(p.chatId, close);
+    const row = kind === 'machine' ? machineSwitch(b, close, p.chatId) : kind === 'context' ? contextSwitch(p.chatId, close) : modelSwitch(p.chatId, close);
     if (!row) return;
     menu.replaceChildren(row);
     menu.dataset.kind = kind;

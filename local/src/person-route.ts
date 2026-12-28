@@ -25,13 +25,31 @@ const MAX = 500;
 const MAX_SEEN = 2000;
 /** A message sent this recently waits for the relay's answer instead of going out again. */
 const ANSWER_MS = 15_000;
+/** Across relays: the wait after the first try to an address, doubled with each one, and its limit. */
+const RETRY_MS = 4 * 60_000;
+const RETRY_MAX_MS = 60 * 60_000;
 
-interface Pending {
+export interface Pending {
     id: string;
     from: string;
     to: string;
     data: PeerData;
     since: string;
+}
+
+export interface RouteOptions {
+    /** File names in the data folder; default the person route's. */
+    files?: { outbox: string; seen: string; ackers: string };
+    /**
+     * Chats across relays: every receiver acknowledges, so "handed over" never counts as arrived. And to one address one
+     * message at a time, the next after its acknowledgement: they arrive in order, and to someone away for days one
+     * goes out again now and then (RETRY_MS), not everything that waits.
+     */
+    alwaysAck?: boolean;
+    /** A message arrived (acknowledged, or handed over to a receiver that does not acknowledge). */
+    onDone?: (p: Pending) => void;
+    /** A message was given up: refused for good, or older than a week. */
+    onGone?: (p: Pending) => void;
 }
 
 /** Hands a message to the relay (`all`: to every awake machine of the account, not one); false while not connected. */
@@ -47,12 +65,19 @@ export class PersonRoute {
     private seenSet: Set<string>;
     private ackers: Set<string>;
 
-    constructor(transmit: PersonTransmit) {
+    private files: { outbox: string; seen: string; ackers: string };
+    private options: RouteOptions;
+    /** Across relays, per sender and receiver: tries without an acknowledgement and when the next one is due. */
+    private tries = new Map<string, { count: number; next: number }>();
+
+    constructor(transmit: PersonTransmit, options: RouteOptions = {}) {
         this.transmitOne = transmit;
-        this.pending = readMachineJson<Pending[]>(FILE, []).filter((p) => p && typeof p.id === 'string' && typeof p.to === 'string');
-        this.seen = readMachineJson<string[]>(SEEN_FILE, []).filter((id) => typeof id === 'string');
+        this.options = options;
+        this.files = options.files ?? { outbox: FILE, seen: SEEN_FILE, ackers: ACKERS_FILE };
+        this.pending = readMachineJson<Pending[]>(this.files.outbox, []).filter((p) => p && typeof p.id === 'string' && typeof p.to === 'string');
+        this.seen = readMachineJson<string[]>(this.files.seen, []).filter((id) => typeof id === 'string');
         this.seenSet = new Set(this.seen);
-        this.ackers = new Set(readMachineJson<string[]>(ACKERS_FILE, []).filter((a) => typeof a === 'string'));
+        this.ackers = new Set(readMachineJson<string[]>(this.files.ackers, []).filter((a) => typeof a === 'string'));
     }
 
     private transmit(p: Pending, now = Date.now()): void {
@@ -60,7 +85,7 @@ export class PersonRoute {
     }
 
     private save(): void {
-        writeMachineJson(FILE, this.pending);
+        writeMachineJson(this.files.outbox, this.pending);
     }
 
     /**
@@ -71,39 +96,11 @@ export class PersonRoute {
         if (replace) this.pending = this.pending.filter((p) => !(p.from === from && p.to === to && p.data.kind === data.kind));
         const p: Pending = { id: randomUUID(), from, to, data, since: new Date().toISOString() };
         this.pending.push(p);
-        if (this.pending.length > MAX) this.pending.shift();
+        const dropped = this.pending.length > MAX ? this.pending.shift() : undefined;
         this.save();
-        this.transmit(p);
-    }
-
-    /**
-     * The relay's answer: handed to a machine of the account, or none awake (stays). Handed over, it leaves the outbox,
-     * unless the account acknowledges: then it waits for that, and goes out again at the next change of machines.
-     */
-    result(id: string, ok: boolean): void {
-        this.inFlight.delete(id);
-        if (!ok) return;
-        const p = this.pending.find((x) => x.id === id);
-        if (!p) return;
-        if (this.ackers.has(p.to)) {
-            this.inFlight.set(id, Date.now());
-            return;
-        }
-        this.pending = this.pending.filter((x) => x !== p);
-        this.save();
-    }
-
-    /** Account `from` took in the messages `ids` (`person_ack`): they leave the outbox; it acknowledges from now on. */
-    acknowledged(from: string, ids: string[]): void {
-        if (!this.ackers.has(from)) {
-            this.ackers.add(from);
-            writeMachineJson(ACKERS_FILE, [...this.ackers]);
-        }
-        const done = new Set(ids);
-        const before = this.pending.length;
-        this.pending = this.pending.filter((p) => !(p.to === from && done.has(p.id)));
-        for (const id of ids) this.inFlight.delete(id);
-        if (this.pending.length !== before) this.save();
+        if (dropped) this.options.onGone?.(dropped);
+        if (this.options.alwaysAck) this.next(from, to);
+        else this.transmit(p);
     }
 
     /**
@@ -115,15 +112,97 @@ export class PersonRoute {
         this.transmitOne({ kind: 'person_ack', ids: [id] }, from, to, randomUUID(), true);
     }
 
-    /** Machines came or went: whatever waits goes out again; older than a week is dropped. */
-    retry(now = Date.now()): void {
-        const before = this.pending.length;
-        this.pending = this.pending.filter((p) => now - Date.parse(p.since) < KEEP_MS);
-        if (this.pending.length !== before) this.save();
-        for (const p of this.pending) {
-            const sent = this.inFlight.get(p.id);
-            if (sent === undefined || now - sent >= ANSWER_MS) this.transmit(p, now);
+    /** Across relays: the oldest message from `from` to `to` goes out, unless it is on its way or its next try is not due. */
+    private next(from: string, to: string, force = false, now = Date.now()): void {
+        const p = this.pending.find((x) => x.from === from && x.to === to);
+        if (!p) return;
+        const sentAt = this.inFlight.get(p.id);
+        if (sentAt !== undefined && now - sentAt < ANSWER_MS) return;
+        const pair = `${from} ${to}`;
+        const t = this.tries.get(pair);
+        if (t && !force && now < t.next) return;
+        this.transmit(p, now);
+        // not connected: that was no try
+        if (this.inFlight.get(p.id) !== now) return;
+        const count = (t?.count ?? 0) + 1;
+        this.tries.set(pair, { count, next: now + Math.min(RETRY_MAX_MS, RETRY_MS * 2 ** Math.min(count - 1, 10)) });
+    }
+
+    /**
+     * The relay's answer: handed to a machine of the account (or to the other relay), or not (stays). Handed over, it
+     * leaves the outbox, unless the receiver acknowledges: then it waits for that. `final`: refused for good.
+     */
+    result(id: string, ok: boolean, final = false): void {
+        this.inFlight.delete(id);
+        const p = this.pending.find((x) => x.id === id);
+        if (!p) return;
+        if (!ok) {
+            if (!final) return;
+            this.pending = this.pending.filter((x) => x !== p);
+            this.save();
+            this.options.onGone?.(p);
+            this.moved(p.from, p.to);
+            return;
         }
+        if (this.options.alwaysAck || this.ackers.has(p.to)) {
+            this.inFlight.set(id, Date.now());
+            return;
+        }
+        this.pending = this.pending.filter((x) => x !== p);
+        this.save();
+        this.options.onDone?.(p);
+    }
+
+    /** Account `from` took in the messages `ids` (`person_ack`): they leave the outbox; it acknowledges from now on. */
+    acknowledged(from: string, ids: string[]): void {
+        if (!this.options.alwaysAck && !this.ackers.has(from)) {
+            this.ackers.add(from);
+            writeMachineJson(this.files.ackers, [...this.ackers]);
+        }
+        const taken = new Set(ids);
+        const arrived = this.pending.filter((p) => p.to === from && taken.has(p.id));
+        for (const i of ids) this.inFlight.delete(i);
+        if (!arrived.length) return;
+        this.pending = this.pending.filter((p) => !arrived.includes(p));
+        this.save();
+        for (const p of arrived) this.options.onDone?.(p);
+        for (const p of arrived) this.moved(p.from, p.to);
+    }
+
+    /** Across relays: one message to this address is through (or given up), the next one goes. */
+    private moved(from: string, to: string): void {
+        if (!this.options.alwaysAck) return;
+        this.tries.delete(`${from} ${to}`);
+        this.next(from, to);
+    }
+
+    /**
+     * Machines came or went: whatever waits goes out again; older than a week is given up. Across relays `force`: a
+     * receiver may be awake again, so the wait between tries does not count (`to`: only for this address).
+     */
+    retry(now = Date.now(), force = false, to?: string): void {
+        const old = this.pending.filter((p) => now - Date.parse(p.since) >= KEEP_MS);
+        if (old.length) {
+            this.pending = this.pending.filter((p) => !old.includes(p));
+            this.save();
+            for (const p of old) this.options.onGone?.(p);
+        }
+        if (this.options.alwaysAck) {
+            const pairs = new Map(this.pending.filter((p) => !to || p.to === to).map((p) => [`${p.from} ${p.to}`, p]));
+            for (const p of pairs.values()) this.next(p.from, p.to, force, now);
+            return;
+        }
+        for (const p of this.pending) {
+            const sentAt = this.inFlight.get(p.id);
+            if (sentAt === undefined || now - sentAt >= ANSWER_MS) this.transmit(p, now);
+        }
+    }
+
+    /** What account `from` still has on its way to `to` is dropped (a contact removed or blocked). */
+    forgetTo(from: string, to: string): void {
+        const before = this.pending.length;
+        this.pending = this.pending.filter((p) => !(p.from === from && p.to === to));
+        if (this.pending.length !== before) this.save();
     }
 
     /** On the receiving side: whether the message with this id came before (then it is dropped); remembers it. */
@@ -132,7 +211,7 @@ export class PersonRoute {
         this.seen.push(id);
         this.seenSet.add(id);
         while (this.seen.length > MAX_SEEN) this.seenSet.delete(this.seen.shift()!);
-        writeMachineJson(SEEN_FILE, this.seen);
+        writeMachineJson(this.files.seen, this.seen);
         return false;
     }
 
@@ -141,7 +220,7 @@ export class PersonRoute {
         const before = this.pending.length;
         this.pending = this.pending.filter((p) => p.from !== account && p.to !== account);
         if (this.pending.length !== before) this.save();
-        if (this.ackers.delete(account)) writeMachineJson(ACKERS_FILE, [...this.ackers]);
+        if (this.ackers.delete(account)) writeMachineJson(this.files.ackers, [...this.ackers]);
     }
 
     /** Ids of what waits for account `to` (tests). */

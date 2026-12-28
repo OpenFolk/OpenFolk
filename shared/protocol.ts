@@ -27,19 +27,19 @@ export const LANGUAGES: readonly Language[] = ['en', 'de'];
  * Claude models ('default', alias or full id) or another engine: '<engine>' = its default,
  * '<engine>:<model id>' = a specific model (e.g. 'codex', 'cursor:gpt-6').
  */
-export type ModelChoice = 'default' | 'opus' | 'sonnet' | 'haiku' | 'codex' | 'cursor' | 'copilot' | 'antigravity' | 'opencode' | 'hermes' | 'langdock' | string;
+export type ModelChoice = 'default' | 'opus' | 'sonnet' | 'haiku' | 'codex' | 'cursor' | 'copilot' | 'antigravity' | 'opencode' | 'hermes' | 'qwen' | 'goose' | 'langdock' | 'endpoint' | string;
 
 /**
  * What a session runs on: Claude Code, OpenAI Codex (app-server), Cursor, GitHub Copilot, Google Antigravity, OpenCode or
- * Hermes Agent (all ACP), or Langdock: the models of a Langdock workspace through its API, Claude models on Claude Code,
- * the others on OpenCode (runtimeOf).
+ * Hermes Agent, Qwen Code or Goose (all ACP), or Langdock: the models of a Langdock workspace through its API, Claude models on Claude Code,
+ * the others on OpenCode (runtimeOf), or an OpenAI-compatible endpoint of the user's own, on OpenCode.
  */
-export type Engine = 'claude' | 'codex' | 'cursor' | 'copilot' | 'antigravity' | 'opencode' | 'hermes' | 'langdock';
+export type Engine = 'claude' | 'codex' | 'cursor' | 'copilot' | 'antigravity' | 'opencode' | 'hermes' | 'qwen' | 'goose' | 'langdock' | 'endpoint';
 
 /** Engines besides Claude, in display order. */
-export const OTHER_ENGINES = ['codex', 'cursor', 'copilot', 'antigravity', 'opencode', 'hermes', 'langdock'] as const;
+export const OTHER_ENGINES = ['codex', 'cursor', 'copilot', 'antigravity', 'opencode', 'hermes', 'qwen', 'goose', 'langdock', 'endpoint'] as const;
 
-export const ENGINE_NAMES: Record<Engine, string> = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor', copilot: 'Copilot', antigravity: 'Antigravity', opencode: 'OpenCode', hermes: 'Hermes', langdock: 'Langdock' };
+export const ENGINE_NAMES: Record<Engine, string> = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor', copilot: 'Copilot', antigravity: 'Antigravity', opencode: 'OpenCode', hermes: 'Hermes', qwen: 'Qwen Code', goose: 'Goose', langdock: 'Langdock', endpoint: 'Endpoint' };
 
 /** A git host the bots of a machine push to, without credentials there (setup_status). */
 export interface PushGap {
@@ -69,8 +69,8 @@ export type DeviceLoginEngine = typeof DEVICE_LOGIN_ENGINES[number];
 /** The file manager of a machine that shows a file of a bot's folder (wish of the user, 2026-12-16). */
 export type RevealTarget = 'explorer' | 'finder' | 'files';
 
-/** Where a chat's session can be handed over to on its machine: an IDE window or a terminal. */
-export const HANDOVER_TARGETS = ['ide', 'terminal'] as const;
+/** Where a chat's session can be handed over to on its machine: an IDE window, a terminal or the Claude Desktop app. */
+export const HANDOVER_TARGETS = ['ide', 'terminal', 'desktop'] as const;
 export type HandoverTarget = typeof HANDOVER_TARGETS[number];
 /**
  * IDEs that run Claude Code's extension and take a session by URI (`<scheme>://anthropic.claude-code/open`); the
@@ -133,6 +133,8 @@ export interface Bot {
     tone: string;
     /** Avatar as data URL or empty. */
     avatar: string;
+    /** Only in "bots" to a client that keeps the pictures: `avatar` is empty because it has this one already. */
+    avatarKept?: true;
     /** Voice for reading aloud; missing = the web app guesses from the name. */
     voice?: BotVoice;
     /** A voice of its own per provider (ids of VOICE_CATALOG); a provider without one reads with `voice`'s kind. */
@@ -198,6 +200,17 @@ export interface Bot {
      * ones stay for the other bots. Not with allSkills, and not for other engines (they list their whole user folder).
      */
     skillsOff?: string[];
+    /**
+     * Claude only: the connectors of the claude.ai account (Gmail, Drive, Spotify …) this bot has, by name without
+     * Claude Code's "claude.ai " (decision of the user, 2026-12-27). None when missing; they reach it only while the
+     * machine setting `claudeAiConnectors` is on too. Set with `bot_connectors` by admins, never with `bot_save`.
+     */
+    connectors?: string[];
+    /**
+     * Keeps a browser of its own, with its own sign-ins, on a machine whose bots share one browser
+     * (MachineSettings.botBrowserShared): for a bot whose sign-ins no other bot may use. Off when missing.
+     */
+    ownBrowser?: boolean;
     /**
      * May drive the user's own Chrome on its machine (plan 2026-12-12-browser-extension.md, local/src/user-chrome.ts):
      * gets the tool server "user-chrome", which attaches while remote debugging is on in that Chrome. Off when missing.
@@ -306,6 +319,37 @@ export interface PackagePreview {
     curated?: { catalog: string };
 }
 
+/** An agent being built in the workshop folder of a machine (local/src/workshop.ts), for the machine's owner. */
+export interface WorkshopAgent {
+    /** Its folder's name in the workshop. */
+    id: string;
+    /** `planned`: no folder yet; `review`: waits for the user; `approved`: by the user, for exactly the files there now. */
+    stage: 'planned' | 'building' | 'review' | 'approved';
+    name: string;
+    role: string;
+    area?: string;
+    avatar?: string;
+    license?: string;
+    engines?: Engine[];
+    skills?: string[];
+    setup?: string;
+    note?: string;
+    steps: { title: string; done: boolean }[];
+    /** What the user should try. */
+    tests: string[];
+    /** What is wrong with the package, and what the secret search found: both keep it from being approved. */
+    errors: string[];
+    findings: string[];
+    /** The user's last note to the building bot. */
+    feedback?: { text: string; at: string };
+    /** Names the state of the files; an approval counts for this one only. */
+    fingerprint?: string;
+    approvedAt?: string;
+    /** Approved once, changed since. */
+    changed?: true;
+    updatedAt?: string;
+}
+
 /**
  * One agent of the catalog (catalog.ts): a package checked at exactly this tag and commit. The app lists these and
  * installs one through package_preview with `catalogId`; the backend refuses when the tag points elsewhere now.
@@ -405,6 +449,8 @@ export interface Conversation {
     taskEval?: boolean;
     /** A second opinion (second_opinion): the answer it reviews; such a conversation only reads (policy.ts reviewApproval). */
     review?: { chatId: string; entryId: string };
+    /** The chat of a routine with `ownChat`: the routine's id. */
+    routine?: string;
     /** Made for a job of another bot (message_bot): archived by itself once its result went back, unless the user wrote in it. */
     job?: string;
     createdAt: string;
@@ -429,6 +475,8 @@ export type BotBrowserTools = (typeof BOT_BROWSER_TOOLS)[number];
 /** Whether a bot can drive the user's Chrome on a machine: switch on, off (or Chrome closed), no Chrome there. */
 export type UserChromeState = 'on' | 'off' | 'none';
 /** At most this many websites per bot in Bot.userChromeSites. */
+/** Longest working instructions (Bot.tone) a bot, a package, a setup or a mission may give; the app's own field has no limit. */
+export const TONE_MAX = 12_000;
 export const USER_CHROME_SITES_MAX = 50;
 /** The tab of the user's Chrome a message from the browser extension was written next to. */
 export interface BrowserTab {
@@ -438,7 +486,7 @@ export interface BrowserTab {
 /** How "Sign in with the vault" went (vault_login). */
 export type VaultLoginResult = 'filled' | 'off' | 'no_page' | 'no_form' | 'failed' | 'not_allowed';
 
-export type BotInput = Omit<Bot, 'sessionId' | 'createdAt' | 'updatedAt' | 'conversations' | 'canMessage' | 'allowedTools' | 'contact' | 'place' | 'managed' | 'browserTools'> & { canMessage?: string[] | null; allowedTools?: string[]; /** '' = none */ contact?: string | null; /** '' = what the machine has */ browserTools?: BotBrowserTools | '' };
+export type BotInput = Omit<Bot, 'sessionId' | 'createdAt' | 'updatedAt' | 'conversations' | 'canMessage' | 'allowedTools' | 'contact' | 'place' | 'managed' | 'browserTools' | 'connectors'> & { canMessage?: string[] | null; allowedTools?: string[]; /** '' = none */ contact?: string | null; /** '' = what the machine has */ browserTools?: BotBrowserTools | '' };
 
 /** Bot id for a chatId (main chat or conversation). */
 export function botIdOf(chatId: string): string {
@@ -514,10 +562,15 @@ export interface Category {
     stay?: boolean;
     /** Bot id of the folder's lead, drawn above its bots in the team map; missing = none. Missing from older backends. */
     lead?: string;
+    /**
+     * Id of the section this one is part of (#139); missing = at the top. Two machines changed at once can leave a
+     * section that is gone or a circle here: readers take both as "at the top". Missing from older backends.
+     */
+    parent?: string;
 }
 
-/** `lead`: '' removes it, missing keeps it. */
-export type CategoryInput = Pick<Category, 'id' | 'name'> & Partial<Pick<Category, 'stay' | 'lead'>>;
+/** `lead`, `parent`: '' removes it, missing keeps it. */
+export type CategoryInput = Pick<Category, 'id' | 'name'> & Partial<Pick<Category, 'stay' | 'lead' | 'parent'>>;
 
 /** Kinds of push notification; security warnings always arrive and cannot be configured. */
 export type PushKind = 'done' | 'routine' | 'approval' | 'awake' | 'limit' | 'message' | 'handover';
@@ -685,11 +738,36 @@ export interface VaultFolderView {
     /** A .env.tpl lies beside it: the file is made from a password manager, which a change here does not reach */
     template?: boolean;
 }
+/** The .env files kept alike on the machines (local/src/env-sync.ts): 'preview' compares and shows, writes nothing. */
+export type EnvSyncMode = 'off' | 'preview' | 'on';
+/**
+ * A variable that waits for the user: 'conflict' changed on both machines, 'missing' only on the other one from the
+ * start, 'pending' would be taken were it no preview, 'failed' could not be written. `folder` as the machines name it.
+ */
+export interface EnvSyncIssue { kind: 'conflict' | 'missing' | 'pending' | 'failed'; machine: string; folder: string; name: string }
+/** The state on one machine; names and folders only, never a value. */
+export interface EnvSyncView {
+    machine: string;
+    mode: EnvSyncMode;
+    /** Machines it exchanges with */
+    peers: string[];
+    /** Folders left out */
+    off: string[];
+    /** Every folder with a .env found here */
+    folders: string[];
+    issues: EnvSyncIssue[];
+    /** When it was last compared with each machine (ISO) */
+    compared: Record<string, string>;
+    /** Values written lately, newest first; `undo`: the one before can be put back */
+    taken: { id: string; folder: string; name: string; from: string; at: string; undo: boolean }[];
+    encrypted: boolean;
+}
 /** Voice for reading messages aloud: the first cloud voice with a key (else the machine's own), the device's own, the
- *  bot's machine (Piper), or one provider. */
+ *  bot's machine (Piper), or one provider. 'openai' only from older apps and settings: it counts as 'auto'. */
 export const READ_ALOUD_VOICES = ['auto', 'device', 'local', 'openai', 'gemini', 'elevenlabs', 'inworld'] as const;
 export type ReadAloudVoice = (typeof READ_ALOUD_VOICES)[number];
-/** Providers of a voice of the backend; a bot can choose one voice per provider (`Bot.voices`). */
+/** Providers of a voice; a bot can choose one per provider (`Bot.voices`). OpenAI's speaks only in the voice
+ *  conversation (realtime.ts), the others read aloud. */
 export const VOICE_PROVIDERS = ['openai', 'gemini', 'elevenlabs', 'inworld', 'local'] as const;
 export type VoiceProvider = (typeof VOICE_PROVIDERS)[number];
 /** One voice of a provider: its id there, the kind it reads as ('' = neither), the language it is made for (only
@@ -697,7 +775,7 @@ export type VoiceProvider = (typeof VOICE_PROVIDERS)[number];
 export interface VoiceInfo { id: string; kind: '' | BotVoice; lang?: Language; name?: string }
 /**
  * The voices the editor offers (webapp/js/voices.js shows the same list, voices.test.ts keeps both equal). OpenAI's 13
- * of gpt-4o-mini-tts (kinds by ear, its docs give none); Gemini's 30 with the kinds Google's Cloud TTS page states;
+ * (kinds by ear, its docs give none; the voice conversation knows 10 of them, REALTIME_VOICES); Gemini's 30 with the kinds Google's Cloud TTS page states;
  * ElevenLabs' "Infinity" voices, which replace its default voices (gone on 2026-12-31) in every account and read any
  * language; Inworld's German and English voices (kinds by name); Piper's German and English voices worth hearing (the
  * "x_low" and "low" ones only where there is nothing better).
@@ -801,6 +879,10 @@ export interface SharedSettings {
     gitHookUrl?: string;
     /** Tick a task of the tasks.md off when the chat working on it ends without anything open for the user (default true). */
     tasksAutoTick?: boolean;
+    /** Routines finished in these hours are reported together at their end (routine-digest.ts); missing = each on its own. */
+    routineDigest?: QuietHours;
+    /** Short effects when a task gets done, a mission ends or nothing waits any more (webapp/js/celebrate.js; default true). */
+    celebrate?: boolean;
     /**
      * A job of one bot for another that is busy waits in that bot's main chat and runs there with what it knows, instead
      * of starting in a new conversation of its own without it (wish of a user, 2026-12-10); default false.
@@ -855,7 +937,7 @@ export interface SharedSettings {
 }
 
 /** What a browser may change of the shared settings. */
-export type SharedSettingsInput = Partial<Pick<SharedSettings, 'language' | 'avatarModel' | 'voiceLanguage' | 'speechTerms' | 'gitAutoPull' | 'tasksAutoTick' | 'jobQueue' | 'restStay' | 'pauseHintTokens' | 'pushPreview' | 'readAloud' | 'talkMode' | 'botApproval' | 'explain' | 'rulesOff' | 'catalog' | 'registrationProfile' | 'terminalCommands' | 'terminalCommandsByBot' | 'machineOrder' | 'machineLabels' | 'lead'>>;
+export type SharedSettingsInput = Partial<Pick<SharedSettings, 'language' | 'avatarModel' | 'voiceLanguage' | 'speechTerms' | 'gitAutoPull' | 'tasksAutoTick' | 'celebrate' | 'jobQueue' | 'restStay' | 'pauseHintTokens' | 'pushPreview' | 'readAloud' | 'talkMode' | 'botApproval' | 'explain' | 'rulesOff' | 'catalog' | 'registrationProfile' | 'terminalCommands' | 'terminalCommandsByBot' | 'machineOrder' | 'machineLabels' | 'lead'>> & { routineDigest?: QuietHours | null };
 
 /** How many commands the terminal keeps, and the longest one (also of "terminal_run"). */
 export const TERMINAL_COMMANDS_MAX = 50;
@@ -894,10 +976,10 @@ export type ClaudeFallback = (typeof CLAUDE_FALLBACK)[number];
 /**
  * Engines besides Claude that can run on a key instead of the subscription (Codex: an OpenAI API key, Cursor: a Cursor
  * API key, Copilot: a GitHub token with Copilot access, Antigravity: a Gemini API key). Langdock runs on its key only
- * (mode 'apikey'). OpenCode and Hermes are not among them: they never take keys from OpenFolk, their providers come from
+ * (mode 'apikey'); an endpoint of one's own uses its key when one is stored, without a mode. OpenCode, Hermes, Qwen Code and Goose are not among them: they never take keys from OpenFolk, their providers come from
  * their own setup (acp.ts).
  */
-export const KEY_ENGINES = ['codex', 'cursor', 'copilot', 'antigravity', 'langdock'] as const;
+export const KEY_ENGINES = ['codex', 'cursor', 'copilot', 'antigravity', 'langdock', 'endpoint'] as const;
 export type KeyEngine = (typeof KEY_ENGINES)[number];
 
 /** Settings of one machine, kept by its backend and not synced; changed by the main account only. */
@@ -929,9 +1011,11 @@ export interface MachineSettings {
     afterWakeWaitMinutes: number;
     /** A signed-in session counts as unused after this many minutes without input. */
     idleMinutes: number;
-    /** Offer "Open in the IDE" and "Open in a terminal" for this machine. */
+    /** Offer "Open in the IDE", "Open in a terminal" and "Open in Claude Desktop" for this machine. */
     handoverIde: boolean;
     handoverTerminal: boolean;
+    /** Missing from backends before Qwen Code, Goose and this target. */
+    handoverDesktop: boolean;
     /** Which IDE "Open in the IDE" opens; an own HANDOVER_IDE in the .env wins over it. Missing from older backends. */
     handoverIdeApp: HandoverIde;
     voiceModel: VoiceModel;
@@ -951,7 +1035,8 @@ export interface MachineSettings {
     gitPushUser: string;
     gitPushHost: string;
     /**
-     * The connectors of the claude.ai account Claude Code is signed in with (Gmail, Drive …) reach the bots' sessions.
+     * The connectors of the claude.ai account Claude Code is signed in with (Gmail, Drive …) may reach the bots' sessions:
+     * each bot then gets the ones switched on for it (Bot.connectors), none otherwise.
      * Off by default: a bot that reads a prepared page must not find the user's mail among its tools. Missing from older backends.
      */
     claudeAiConnectors: boolean;
@@ -971,11 +1056,25 @@ export interface MachineSettings {
      */
     botBrowserHidden: boolean;
     /**
+     * One browser for the bots of this machine instead of one each (wish of the user, 2026-12-28): a single window
+     * where every bot works in its own tabs and sees only those (local/src/browser-tabs.ts). They share the profile,
+     * so a sign-in holds for all of them; a bot with Bot.ownBrowser keeps its own. On by
+     * default (decision of the user, 2026-12-28). Missing from older backends.
+     */
+    botBrowserShared: boolean;
+    /**
      * The folder whose knowledge/ holds the knowledge of all bots of the main account, as Markdown in the user's repo
      * (local/src/knowledge.ts allKnowledgeFolder); the backends sync it as before. '' = the data folder. Inside the
      * allowed folders. Missing from older backends.
      */
     knowledgeFolder: string;
+    /**
+     * The engine 'endpoint': base address of an OpenAI-compatible API (Ollama, LiteLLM, DeepSeek …), '' = none; plain
+     * http only to a private host. Its key is stored apart (KEY_ENGINES). Missing from older backends.
+     */
+    endpointUrl: string;
+    /** Its models by name, separated by commas; '' = the ones it lists itself. */
+    endpointModels: string;
 }
 
 /** Longest text of one "browser_view_input" (a pasted password, a URL). */
@@ -1026,8 +1125,8 @@ export function gitHostOf(text: string): string {
 
 export const MACHINE_SETTINGS_DEFAULT: MachineSettings = {
     claudeAuth: 'subscription', claudeFallback: 'limit', claudeKeyBudgetUsd: 0, claudeKeyBudgetMonthUsd: 0, engineAuth: {}, disabledEngines: [], shutdown: true, shutdownDelaySeconds: 60, afterWake: 'ifIdle', afterWakeSeconds: 300,
-    afterWakeWaitMinutes: 60, idleMinutes: 15, handoverIde: true, handoverTerminal: true, handoverIdeApp: 'vscode', voiceModel: '', voiceDevice: 'auto',
-    voicePreload: true, voiceElsewhere: true, gitPushUser: '', gitPushHost: '', claudeAiConnectors: false, botFolder: '', botBrowser: true, botBrowserHidden: false, knowledgeFolder: '',
+    afterWakeWaitMinutes: 60, idleMinutes: 15, handoverIde: true, handoverTerminal: true, handoverDesktop: true, handoverIdeApp: 'vscode', voiceModel: '', voiceDevice: 'auto',
+    voicePreload: true, voiceElsewhere: true, gitPushUser: '', gitPushHost: '', claudeAiConnectors: false, botFolder: '', botBrowser: true, botBrowserHidden: false, botBrowserShared: true, knowledgeFolder: '', endpointUrl: '', endpointModels: '',
 };
 
 /**
@@ -1122,6 +1221,27 @@ export interface CodexSignInsState {
     adding?: { label: string; state: 'starting' | 'code' | 'failed'; url?: string; code?: string; message?: string };
 }
 
+/** An MCP server of the account's Claude Code on a machine (local/src/mcp-servers.ts); `url` without its query. */
+export interface McpServerRow {
+    name: string;
+    /** connected, needs-auth, failed, pending or disabled, as Claude Code says it. */
+    status: string;
+    url?: string;
+    error?: string;
+    /** connected: how many tools it offers. */
+    tools?: number;
+}
+
+export interface McpServersState {
+    servers: McpServerRow[];
+    /** A change is on its way; the state after it follows. */
+    busy?: boolean;
+    /** Why the last change failed. */
+    error?: string;
+    /** A sign-in waits for the user: the service's page. */
+    signIn?: { name: string; url: string };
+}
+
 /** A change of the Codex sign-ins (codex_signins_save). */
 export interface CodexSignInsChange {
     rotate?: boolean;
@@ -1170,6 +1290,15 @@ export interface ToolCall {
     progress?: string;
 }
 
+/** One step of the checklist a bot keeps while it works; Claude and Codex. */
+export interface ChecklistItem {
+    id: string;
+    text: string;
+    status: 'pending' | 'in_progress' | 'completed';
+    /** What it does during the step ("Running tests"). */
+    active?: string;
+}
+
 export interface Attachment {
     name: string;
     type: string;
@@ -1187,6 +1316,8 @@ export interface Attachment {
 export interface HistoryEntry {
     /** Unique per entry; machines sync their history by it. */
     id?: string;
+    /** A message to someone on another relay: on its way, or given up; missing = arrived (or a chat on this relay). */
+    delivery?: 'pending' | 'failed';
     role: 'user' | 'assistant' | 'event';
     text: string;
     ts: string;
@@ -1195,6 +1326,8 @@ export interface HistoryEntry {
     /** user: sender – 'me', a bot id, 'routine:<name>' or 'person:<account id>'; event of a hand-over: the bot's id. */
     from?: string;
     tools?: ToolCall[];
+    /** assistant: the checklist as it stood at the end, when the turn worked on one. */
+    checklist?: ChecklistItem[];
     attachments?: Attachment[];
     /** true = voice message; `text` is the transcript, the recording is in `attachments`. */
     voice?: boolean;
@@ -1215,6 +1348,11 @@ export interface HistoryEntry {
     replyTo?: Quote;
     /** user, the result of a job: the chat that answered it (a bot's main chat or one of its conversations). */
     fromChat?: string;
+    /**
+     * assistant, in the chat that worked on another bot's job: the answer went to that bot, into its chat `chatId`; the
+     * app folds it into a line like the job (wish of the user, 2026-12-27). Missing on answers from before.
+     */
+    answerTo?: { botId: string; chatId: string };
     /** event of a hand-over in the bot's chat: the account whose person chat continues it (a link there). */
     person?: string;
     /**
@@ -1223,6 +1361,10 @@ export interface HistoryEntry {
      * A like taken back stays with `on` false, so the newer `at` wins between machines.
      */
     like?: { on: boolean; at: string };
+    /** user, person chats: a card with options from a bot of the sender (ask_person); `text` is its plain fallback. */
+    ask?: PersonAsk;
+    /** user, person chats: this message is the result of the card with this entry id, released by who chose the option. */
+    askResult?: string;
     /**
      * assistant: the result card of a job (send_result, local/src/result-card.ts); `text` then is its plain fallback
      * with everything in it, for apps and machines that do not know the card.
@@ -1230,6 +1372,10 @@ export interface HistoryEntry {
     result?: ResultCard;
     /** event: a point "for you to do" was made or answered (its id; the text is the plain fallback). */
     todo?: string;
+    /** event: the point has this many items to decide one by one; the app offers to open the card. */
+    todoItems?: number;
+    /** event: the point `todo` was dropped without a word and woke no bot; the chat's next message tells it (local/src/todos.ts droppedNote). */
+    todoDropped?: boolean;
     /** event: a note of the explain mode (tool explain), before or after a change; `botId` wrote it, the apps show it apart from the chat. */
     explain?: 'before' | 'after';
     /** event: "context cleared"; while it is the chat's last entry the app offers to undo it (restart_undo). */
@@ -1498,6 +1644,67 @@ export type TaskChange = { id: string } & (
     | { action: 'create' }
 );
 
+/** Bounds of a card with items (ask_user): characters each, `total` for all items of a card together. */
+export const PERSON_ASK_LIMITS = { title: 200, text: 2000, options: 6, label: 200, hint: 300, instruction: 4000, bot: 60, result: 20_000 };
+
+export interface PersonAskOption {
+    /** A, B, C … */
+    id: string;
+    label: string;
+    hint?: string;
+    /** What one of the receiver's bots does if they choose this option and a bot for it. */
+    instruction?: string;
+    /** The bot the sender suggests for it, by name or field; the sender does not know the receiver's bots. */
+    bot?: string;
+}
+
+/**
+ * A card in a person chat (ask_person, local/src/person-ask.ts). Title, text and options travel; everything below
+ * belongs to one side and never leaves it, except the answer, which goes back as `person_ask_answer`.
+ */
+export interface PersonAsk {
+    title: string;
+    text?: string;
+    options: PersonAskOption[];
+    /** Once only; `option` null = declined. */
+    answer?: { option: string | null; at: string };
+    /** Receiver: the bot working on the chosen instruction. `done`: its `result` waits for the receiver's release. */
+    run?: { botId: string; chatId: string; job: string; state: 'working' | 'done' | 'sent' | 'kept' | 'failed'; result?: string };
+    /** Sender: the bot's chat the card came from; answer and result go on there. */
+    source?: { botId: string; chatId: string };
+    /** Sender: when the result came. */
+    resultAt?: string;
+    /** The last change of the fields above; between an account's machines the newer one wins. */
+    at?: string;
+}
+
+export const TODO_ITEM_LIMITS = { items: 40, id: 60, title: 200, context: 2000, text: 5000, options: 6, option: 200, hint: 300, total: 100_000, note: 2000 };
+
+/** One thing to decide on a card of ask_user: a wording to release (`text`) or a choice (`options`), never both. */
+export interface TodoItem {
+    /** The bot's own id, or the item's number on the card. */
+    id: string;
+    /** Its number on the card, kept when others are withdrawn. */
+    n: number;
+    title: string;
+    /** What it is about and what the bot recommends (Markdown). */
+    context?: string;
+    /** The exact wording to release, plain text. */
+    text?: string;
+    /** `id`: A, B, C … */
+    options?: { id: string; label: string; hint?: string }[];
+    /** The option the bot recommends. */
+    recommended?: string;
+}
+
+/** The person's decision on an item: `text` with "changed" (the whole new wording), `option` with "chosen". */
+export interface TodoItemAnswer {
+    id: string;
+    decision: 'approved' | 'changed' | 'dropped' | 'chosen';
+    text?: string;
+    option?: string;
+}
+
 /** A point a bot needs the person to do (ask_user, local/src/todos.ts): a task "@du" / "@you" of its tasks.md. */
 export interface Todo {
     id: string;
@@ -1515,6 +1722,13 @@ export interface Todo {
     state: 'open' | 'done' | 'dropped';
     /** The person's short answer (done) or reason (dropped). */
     answer?: string;
+    /** Things to decide one by one, and the decisions so far (local/src/todo-items.ts). */
+    items?: TodoItem[];
+    answers?: TodoItemAnswer[];
+    /** How many items the card was made with; set without `items` where the bot's machine does not have them. */
+    itemCount?: number;
+    /** The ids of the bot's earlier cards this one took the place of: an app showing one of them goes on here. */
+    replaced?: string[];
     createdAt: string;
     updatedAt: string;
     resolvedAt?: string;
@@ -1524,10 +1738,23 @@ export interface Todo {
  * A notification of the panel "Notifications" (local/src/notifications.ts): every push the backend sends, kept per
  * account whether a device got it or not. `updatedAt` is `ts`, after reading `readAt`, so the newer read wins in sync.
  */
+/** Hours in which a finished routine makes no push of its own, as "HH:MM"; at `to` one push names them all. */
+export interface QuietHours { from: string; to: string }
+/** One routine in the digest, with how its last run in those hours ended. */
+export interface DigestItem { routineId: string; botId: string; name: string; status: 'ok' | 'error' | 'missed'; error?: string; chatId: string; entryId?: string }
+export interface RoutineDigest {
+    /** Failed and missed ones first. */
+    items: DigestItem[];
+    /** Routines that ran and had nothing to report. */
+    quiet: number;
+}
+
 export interface AppNotification {
     id: string;
     /** 'git': a repo the fast-forward had to leave (diverged, or open changes on the incoming files); never a push. */
     kind: PushKind | 'git';
+    /** kind 'routine': what the routines did in the quiet hours (routine-digest.ts), for the panel at the top of the app. */
+    digest?: RoutineDigest;
     /** kind 'git': the repo's folder, for the job "bring it up to date" the app prepares in the bot's chat. */
     repo?: string;
     title: string;
@@ -1623,10 +1850,17 @@ export interface Approval {
     /** A warning line on the card (policy.ts approvalRisk); absent for none, and from older backends. */
     risk?: ApprovalRisk;
     /**
-     * A question nobody answered within the time limit: the bot no longer waits, but the card stays open (wish of the
-     * user, 2026-12-14); an answer then reaches the bot as a new message.
+     * A bot proposes a new account (create_account): "Apply" makes it with "account_create" from the user's own device,
+     * since only an admin's device may, and the answer carries its id as `answers.account`.
+     */
+    account?: { name: string; reach?: Reach; machines?: string[] };
+    /**
+     * A question the bot no longer waits for (time limit, stop, a new message, a restart): the card stays open until the
+     * user answers or cancels it (wish of the user, 2026-12-14 and 2026-12-26); an answer then reaches the bot as a new message.
      */
     late?: boolean;
+    /** The card of a routine that waits for approval (Routine.pending), for its schedule in words. */
+    routineId?: string;
 }
 
 /** What an approval card warns about: cannot be undone, leaves this machine, changes sign-in or security. */
@@ -1714,6 +1948,11 @@ export interface Routine {
      */
     check?: string;
     /**
+     * The credentials the check gets, by name (vault entries and the folder's .env); empty = none, missing = all the
+     * bot's. Only for the check's command: the bot itself keeps all of them.
+     */
+    checkVault?: string[];
+    /**
      * When the check finds nothing to do (exit 1), a short fixed note goes into the bot's main chat: the routine's name
      * and what the check said, without a model and without a push. Missing = silent (the default).
      */
@@ -1723,6 +1962,19 @@ export interface Routine {
      * takes over with the instruction and what the command said; without an instruction the run only fails.
      */
     commandOnly?: boolean;
+    /**
+     * A run missed because the backend was not running (machine off, asleep, a restart) is made up for once when it is
+     * back, the same day and only when the next run is further away (missedRun in local/src/routines.ts). Missing = not:
+     * a routine that shuts the machine down in the evening must not run when it is switched on again.
+     */
+    catchUp?: boolean;
+    /**
+     * The runs' messages go into a chat of the routine's own (Conversation.routine) instead of the main chat (wish of the
+     * user, 2026-12-27). Each run starts that chat's session anew, so a message there goes on from the last run.
+     */
+    ownChat?: boolean;
+    /** A failed run is tried once more after a few minutes. Missing = not: a run may have done half of its work. */
+    retry?: boolean;
     /**
      * Every finished run is posted there as JSON by the backend itself (routine-result.ts), not through the relay; a
      * webhook call's `callback` query parameter replaces it for its run when it has the same origin.
@@ -1741,6 +1993,8 @@ export interface Routine {
      * approval in the app (routine_approve); until then it runs neither by schedule, webhook, wake nor by hand.
      */
     pending?: 'new' | 'check';
+    /** The user declined the card of the waiting routine: the fingerprint of what they saw (local/src/routine-cards.ts); a change asks again. */
+    declined?: string;
     lastRun?: string;
     lastStatus?: 'ok' | 'error' | 'running' | 'skipped';
     /** The last runs, newest first (at most 20); travels with the routine to the other machines. */
@@ -1754,13 +2008,26 @@ export interface RoutineRun {
     start: string;
     /** Missing while it runs. */
     end?: string;
-    /** 'skipped': the routine's check found nothing to do, no model ran. */
-    status: 'ok' | 'error' | 'running' | 'skipped';
+    /**
+     * 'skipped': the routine's check found nothing to do, no model ran. 'missed': the backend was not running at the due
+     * time (`start`) and the run was not made up for.
+     */
+    status: 'ok' | 'error' | 'running' | 'skipped' | 'missed';
+    /** For 'missed': how many runs in a row, `start` being the last; missing = one. */
+    missed?: number;
+    /** The run made up for one missed at this time (Routine.catchUp). */
+    dueAt?: string;
+    /** The second try after a failed run (Routine.retry). */
+    retry?: boolean;
     error?: string;
-    /** What the check said when it skipped the run (shortened). */
+    /** What the check said when it skipped the run (shortened), or the bot's note on a `quiet` one. */
     note?: string;
-    /** History entry in the bot's main chat: the answer, or the routine's message while there is none. */
+    /** The bot ended the run with nothing_new: a line in the chat instead of an answer, no push. */
+    quiet?: boolean;
+    /** History entry in the bot's main chat (or `chatId`): the answer, or the routine's message while there is none. */
     entryId?: string;
+    /** The conversation the run went on in because it asked the user something; missing = the main chat. */
+    chatId?: string;
     /** The model the run was started with ('default' = the engine's own); missing on older runs. */
     model?: string;
     /** Tokens and cost as the engine reported them, the number of tool calls; missing = not reported. */
@@ -1814,7 +2081,7 @@ export interface RoutineTrigger {
 }
 
 /** `check`: '' removes it, missing leaves it as it is; `trigger` the same with null. */
-export type RoutineInput = Omit<Routine, 'lastRun' | 'lastStatus' | 'runs' | 'nextRun' | 'updatedAt' | 'hook' | 'hookUrl' | 'trigger' | 'pending'> & { hook?: RoutineHookInput | null; trigger?: RoutineTrigger | null };
+export type RoutineInput = Omit<Routine, 'lastRun' | 'lastStatus' | 'runs' | 'nextRun' | 'updatedAt' | 'hook' | 'hookUrl' | 'trigger' | 'pending' | 'declined' | 'checkVault'> & { hook?: RoutineHookInput | null; trigger?: RoutineTrigger | null; /** null = all the bot's again, missing = unchanged */ checkVault?: string[] | null };
 
 /** A routine's webhook as the backends report it to the relay: the token only as its hash, no prompt. */
 export interface HookEntry {
@@ -1949,11 +2216,16 @@ export interface SkillEntry {
 /**
  * A connector (MCP server) of a bot's Claude sessions with where it comes from (files.ts connectorListFor): OpenFolk's
  * own tools, the bot's browser, the folder's .mcp.json, Claude Code's user config for this folder or for every folder,
- * and the claude.ai connectors of the signed-in account as one entry (their names are known only to Claude).
+ * and the claude.ai connectors of the signed-in account, one entry each with whether the bot has it (Bot.connectors;
+ * before 2026-12-27 one entry for all of them, without `on`).
  */
 export interface ConnectorEntry {
     name: string;
     source: 'openfolk' | 'browser' | 'folder' | 'userProject' | 'user' | 'claudeAi';
+    /** A claude.ai connector: whether the bot has it. */
+    on?: boolean;
+    /** … but the machine's switch for all of them is off, so it reaches the bot only once that is on. */
+    waiting?: true;
 }
 
 export interface BotInfo {
@@ -1985,6 +2257,8 @@ export interface BotInfo {
     messages: number;
     /** This month's tokens and cost of the bot on its machine (usage.ts); missing from older backends or without any. */
     usage?: TurnUsage & { turns: number };
+    /** Its CV (career.ts); missing from older backends. */
+    career?: Career;
 }
 
 /** A session running on the machine in VS Code or in the terminal (not from a bot). */
@@ -2023,6 +2297,20 @@ export interface BotCommand {
     argumentHint: string;
 }
 
+/** Stands for any chat of another account of the machine in GitRepo's `chats`. */
+export const OTHER_ACCOUNT_CHAT = '*';
+
+/** A commit not pushed yet. */
+export interface GitCommit {
+    hash: string;
+    /** First line of its message */
+    subject: string;
+    /** ISO */
+    at: string;
+    /** How many files it changes */
+    files: number;
+}
+
 /** A git repo in a bot's folder with its uncommitted files. */
 export interface GitRepo {
     name: string;
@@ -2032,10 +2320,19 @@ export interface GitRepo {
     /** Commits not yet pushed or not yet pulled */
     ahead: number;
     behind: number;
+    /** The newest of the commits a push would send, newest first; `ahead` counts them all. Missing from older backends. */
+    commits?: GitCommit[];
     /** Status as in `git status --porcelain` (e.g. ' M', 'A ', '??') and path in the repo */
-    files: { status: string; path: string }[];
+    files: {
+        status: string;
+        path: string;
+        /** The chats on this machine that changed it, as far as known; OTHER_ACCOUNT_CHAT for those of other accounts */
+        chats?: string[];
+    }[];
     /** Further files not in the list */
     more: number;
+    /** The chats of all its open files, also of those only counted in `more` */
+    chats?: string[];
     /**
      * Since when something is open (ISO): the newest change of the listed files, for a repo with only unpushed
      * commits the time of the last commit. Taken from the files, not from now, so an unchanged state stays the same
@@ -2120,6 +2417,7 @@ export interface LiveTurn {
     botId: string;
     text: string;
     tools: ToolCall[];
+    checklist?: ChecklistItem[];
 }
 
 export type BotState = 'idle' | 'thinking' | 'waiting' | 'error';
@@ -2217,6 +2515,12 @@ export type ClientFrame =
         catalogId?: string }
     /** The agents of the catalog (catalog_listed); `refresh` skips the cache of an hour. */
     | { type: 'catalog'; refresh?: boolean }
+    /** The agents of this machine's workshop (workshop_listed); the machine's owner only, as the two below. */
+    | { type: 'workshop' }
+    /** Stage a copy of an agent of the workshop for a test bot (workshop_staged), installed with package_install. */
+    | { type: 'workshop_test'; agent: string }
+    /** Approve an agent (with the fingerprint shown), send it back with a note or take an approval back (workshop_listed). */
+    | { type: 'workshop_decide'; agent: string; decision: 'approve' | 'return' | 'withdraw'; fingerprint?: string; note?: string }
     /** Install a previewed package (package_installed) */
     | { type: 'package_install'; install: PackageInstallInput }
     /** Drop a previewed package that is not installed */
@@ -2231,6 +2535,10 @@ export type ClientFrame =
     | { type: 'folder_propose'; url: string }
     /** The subfolders of a folder on this machine (folder_listed), for the bot editor's folder picker; '' = the allowed roots */
     | { type: 'folder_list'; folder: string }
+    /** The folders of this machine another account is limited to (account_folders); the machine's owner only */
+    | { type: 'account_folders'; account: string }
+    /** Limit another account to these folders of this machine, inside the allowed ones; null = all of them. The machine's owner only */
+    | { type: 'account_folders_save'; account: string; folders: string[] | null }
     /**
      * Create a folder on this machine (folder_created): `name` below `parent`, without one below the folder for bots.
      * For the picker, and for a bot saved without a folder or repository, which gets one named after it. A name that
@@ -2241,9 +2549,17 @@ export type ClientFrame =
     /**
      * Move the bot to this machine, into its place (Bot.place) under this machine's folder for bots: clone the
      * repository or create the folder where needed, then save the bot here. `dryRun`: only say what would happen.
+     * `chatId`: the conversation the user moved it from; it gets the line about the move as well as the main chat.
      * Answer: "bot_moved", then "bots".
      */
-    | { type: 'bot_move'; botId: string; dryRun?: boolean }
+    | { type: 'bot_move'; botId: string; dryRun?: boolean; chatId?: string }
+    /**
+     * Move a single conversation of a bot to this machine (sent to the bot's own machine: back to the bot). It works in
+     * the bot's place here (Bot.place), which must be a repository with an origin; the bot, its main chat and its
+     * routines stay where they are. `dryRun`: only say what would happen. `leave`: go on although the machine it is on
+     * sleeps, without its session there; the conversation is carried over. Answer: "chat_moved", then "bots".
+     */
+    | { type: 'chat_move'; chatId: string; dryRun?: boolean; leave?: boolean }
     | { type: 'group_save'; group: GroupInput }
     | { type: 'group_delete'; groupId: string }
     /** Create (empty id) or rename a folder of the chat list; `chatId`: a bot or group that goes into the new one. Answer "bots". */
@@ -2331,6 +2647,13 @@ export type ClientFrame =
      * answer "liked" to all browsers. Bot chats: to the bot's machine, which tells the bot with the next message.
      */
     | { type: 'like'; chatId: string; entryId: string; on: boolean }
+    /**
+     * Answers a card of the other person in a person chat, once: `option` null declines; `botId` is the bot that gets the
+     * option's instruction, required if it has one. Answer "ask" to all browsers.
+     */
+    | { type: 'person_ask_answer'; chatId: string; entryId: string; option: string | null; botId?: string }
+    /** The result of the instruction of a card: send it to the person who asked, or keep it. Answer "ask" to all browsers. */
+    | { type: 'person_ask_result'; chatId: string; entryId: string; send: boolean }
     /** Second opinion on a bot's answer: a new conversation of the bot on `model` reviews it, reading only; its result comes back into the chat. */
     | { type: 'second_opinion'; chatId: string; entryId: string; model: string }
     /** Pin a message at the top of the chat (on) or unpin it. */
@@ -2370,6 +2693,8 @@ export type ClientFrame =
     | { type: 'git_pull'; botId: string; path: string }
     /** A branch button on this repo (Bot.branches; `name`: the topic of a new branch); answers "git_branch", then "git_changes". */
     | { type: 'git_branch'; botId: string; path: string; action: 'create' | 'update' | 'merge' | 'leave' | 'discard'; name?: string }
+    /** What a commit of this repo changes: its files, with `file` the diff of that one; answers "git_show". */
+    | { type: 'git_show'; botId: string; path: string; commit: string; file?: string }
     /** The account's webhook for pushes (SharedSettings.gitHook): make one, a new address, or remove it; answers "settings". */
     | { type: 'git_hook'; action: 'create' | 'remove' }
     /**
@@ -2415,6 +2740,8 @@ export type ClientFrame =
     | { type: 'model_hint_off'; botId: string; routineId?: string; model: string }
     /** The browser tools a bot gets (Bot.browserTools; '' = what the machine has), from the usage's hint; answer "bots". */
     | { type: 'bot_browser_tools'; botId: string; tools: BotBrowserTools | '' }
+    /** The claude.ai connectors a bot has (Bot.connectors), the whole list, admins only; answered with bot_info. */
+    | { type: 'bot_connectors'; botId: string; names: string[] }
     /** A skill or command off or on again for one bot (Bot.skillsOff), admins only; answered with bot_info. */
     | { type: 'bot_skill'; botId: string; name: string; on: boolean }
     | { type: 'bot_info'; botId: string }
@@ -2473,6 +2800,13 @@ export type ClientFrame =
     | { type: 'person_chat_delete'; account: string }
     /** Blocks or unblocks a person for this account (PersonChat.blocked); answer "people" to all browsers. */
     | { type: 'person_block'; account: string; on: boolean }
+    /** Contacts on other relays: the list again; answer "contacts". */
+    | { type: 'contacts' }
+    /** Adds someone on another relay by address; `fingerprint` from a contact link. Answer "contact_added", then "contacts". */
+    | { type: 'contact_add'; address: string; fingerprint?: string }
+    /** Answers a request or changes a contact; answer "contacts". */
+    | { type: 'contact_reply'; address: string; action: ContactAction }
+    | { type: 'contact_policy'; policy: ContactPolicy }
     /**
      * Reports a message of a chat (a bot's answer, a person's message) to the admins of the relay: the backend quotes
      * the stored entry into the person chat with each admin it reaches. Answer "report_sent", or an error.
@@ -2515,8 +2849,9 @@ export type ClientFrame =
     /**
      * Whether the page is visible, sent to every machine awake. Newer clients add `desktop` (the device's form) and,
      * on a desktop, `active`: visible with input in the last two minutes, sent again at most once a minute while it lasts.
+     * `pictures`: it keeps the bots' pictures while connected, "bots" then sends each only once (`avatarKept`).
      */
-    | { type: 'presence'; visible: boolean; desktop?: boolean; active?: boolean }
+    | { type: 'presence'; visible: boolean; desktop?: boolean; active?: boolean; pictures?: boolean }
     /** Recording in progress: load the speech model already so the transcription starts warm. */
     | { type: 'voice_warmup' }
     /**
@@ -2542,6 +2877,12 @@ export type ClientFrame =
     /** The account's Codex sign-ins on this machine; answer "codex_signins". */
     | { type: 'codex_signins' }
     | { type: 'codex_signins_save'; change: CodexSignInsChange }
+    /**
+     * The MCP servers of the account's Claude Code on this machine (admins only; answered with mcp_servers): list, add by
+     * name and address, remove, open a sign-in, finish it with the address its page ended at (`callback`), cancel, sign out.
+     * `account`: another account this machine serves instead of the own one; the machine's owner only.
+     */
+    | { type: 'mcp_servers'; account?: string; action: 'list' | 'add' | 'remove' | 'sign_in' | 'callback' | 'cancel' | 'sign_out'; name?: string; url?: string; callback?: string }
     | { type: 'machine_settings_save'; settings: Partial<MachineSettings>; anthropicKey?: string; gitPushToken?: string; engineKeys?: Partial<Record<KeyEngine, string>> }
     /** Set up voice messages on the machine (`machine`): Python environment and packages; progress in "machine_settings". */
     | { type: 'voice_setup' }
@@ -2581,8 +2922,16 @@ export type ClientFrame =
     | { type: 'hosting_agent'; botId?: string; create?: boolean }
     /** Starts the setup turn of the lead of all bots (settings.lead) again, as at the first start; admins only. */
     | { type: 'chief_setup' }
+    /**
+     * "Try what is new" in the release notes: the lead of all bots (settings.lead) goes through the news of `version`
+     * with the user in its chat. `notes`: the highlights and notes the web app shows, in the user's language. Admins only.
+     */
+    | { type: 'release_tour'; version: string; notes: string }
     /** Answer a point "for you to do": done (with a short answer) or dropped (with a reason); answer "todos" to all browsers. */
-    | { type: 'todo_resolve'; id: string; state: 'done' | 'dropped'; answer?: string }
+    /** `items`: the decisions as the app shows them, instead of the ones kept so far; an item not among them is undecided. */
+    | { type: 'todo_resolve'; id: string; state: 'done' | 'dropped'; answer?: string; items?: TodoItemAnswer[] }
+    /** A decision on one item of a card, kept until the card is sent; null takes it back. Answer "todo_answers" to all browsers. */
+    | { type: 'todo_item'; id: string; item: string; answer: Omit<TodoItemAnswer, 'id'> | null }
     /** The tasks.md of a bot's folder, to the bot's machine; answer "tasks". */
     | { type: 'tasks_get'; botId: string }
     /** The full text of one task; answer "task_detail". */
@@ -2625,6 +2974,15 @@ export type ClientFrame =
     | { type: 'vault_folder_save'; botId: string; name: string; value?: string; secret?: boolean }
     /** Remove a variable from the folder's .env; answer "vault_folder". */
     | { type: 'vault_folder_delete'; botId: string; name: string }
+    /** The .env files kept alike on the machines, to one machine (admins of its owner); answer "env_sync". */
+    | { type: 'env_sync' }
+    | { type: 'env_sync_save'; mode?: EnvSyncMode; peers?: string[]; off?: string[] }
+    /** This machine takes the value of machine `from` for a variable of its "issues". */
+    | { type: 'env_sync_take'; from: string; folder: string; name: string }
+    /** Put back the value a sync wrote over (an entry of "taken"). */
+    | { type: 'env_sync_undo'; id: string }
+    /** Write the value just saved into the other places the "env_same" with this id named. */
+    | { type: 'env_same_apply'; id: string }
     /**
      * Moves a credential between a bot folder's .env and the account's vault (admins only), to the bot's machine:
      * `to: 'global'` takes the variable `name` out of the .env into a new entry for the bots of that folder, `to: 'folder'`
@@ -2645,6 +3003,10 @@ export type ClientFrame =
     | { type: 'usage_refresh' }
     /** How often the bots of this machine gave each other jobs over the last `days` days (team map); answer "job_stats". */
     | { type: 'job_stats'; days: number }
+    /** The levels of all bots for the team map; answer "careers". */
+    | { type: 'careers_get' }
+    /** The team's review of a period; every machine awake answers with "recap". */
+    | { type: 'recap_get'; period: RecapPeriod }
     // Missions (local/src/missions.ts): every frame about one mission goes to the mission's machine (Mission.machine)
     | { type: 'missions' }
     /** The events and the project's metrics of one mission; answered with mission_detail. */
@@ -2691,6 +3053,10 @@ export interface E2eFrame {
  * signed-in account; creating, changing others and deleting accounts needs an account with `admin`.
  */
 export type RelayRequest =
+    /** Chats across relays: the relay's settings (admins also the block list). */
+    | { type: 'federation' }
+    /** An admin changes them; `domain`: null takes the domain away. */
+    | { type: 'federation_set'; enabled?: boolean; domain?: string | null; blocked?: string[] }
     | { type: 'wake_status' }
     | { type: 'wake'; host: string }
     | { type: 'devices' }
@@ -2701,7 +3067,9 @@ export type RelayRequest =
     /** `password`: own account only; `admin` and `reach`: not for one's own account. */
     | { type: 'account_update'; id: string; name?: string; password?: string; admin?: boolean; reach?: Reach; /** with reach 'listed' */ contacts?: string[];
         /** the relay's machines it runs on, null = all of them (RelayAccount.machines) */ machines?: string[] | null;
-        /** profile picture (isAccountAvatar), null removes it; one's own, or any account for an admin */ avatar?: string | null }
+        /** profile picture (isAccountAvatar), null removes it; one's own, or any account for an admin */ avatar?: string | null;
+        /** the user name (RelayAccount.handle); one's own, or any account for an admin */ handle?: string;
+        /** RelayAccount.manageBots; an admin's to set, not for one's own account */ manageBots?: boolean }
     /** Removes the account, its devices and, on every machine, its data; not for 'main'. */
     | { type: 'account_delete'; id: string }
     /** A new invitation for another account (the last one expired); answers "account_invite". Not for 'main'. */
@@ -2760,8 +3128,18 @@ export interface RelayAccount {
      * (an account with `setupBy` from before the choice: none). 'main' runs on all.
      */
     machines?: string[];
+    /**
+     * Whether it may create, copy, change and delete bots (an admin sets it; an admin always may). Missing = relay from
+     * before this right, where every account may.
+     */
+    manageBots?: boolean;
     /** Profile picture as a small image data URL (isAccountAvatar); missing = initials. */
     avatar?: string;
+    /**
+     * The user name: at the sign-in and in the account's address for chats across relays (shared/address.ts); unique on
+     * the relay. Missing = relay from before user names.
+     */
+    handle?: string;
     /**
      * An account for the app stores' reviewers (DEMO_ACCOUNTS on the relay): its name and password are fixed, and the
      * relay creates it again after it was deleted.
@@ -2784,6 +3162,140 @@ export function isAccountAvatar(x: unknown): x is string {
 export const REACHES = ['all', 'admins', 'listed'] as const;
 export type Reach = (typeof REACHES)[number];
 
+/**
+ * The public half of an account's keys for chats across relays (local/src/identity.ts): `sign` an Ed25519 key,
+ * `agree` an X25519 key, each the base64 of its DER form (SPKI). The relay hands it out with the account's address.
+ */
+export interface PublicIdentity {
+    v: 1;
+    sign: string;
+    agree: string;
+}
+
+export function isPublicIdentity(x: unknown): x is PublicIdentity {
+    const p = x as PublicIdentity | null;
+    const key = (k: unknown) => typeof k === 'string' && k.length >= 40 && k.length <= 200 && /^[A-Za-z0-9+/]+=*$/.test(k);
+    return !!p && typeof p === 'object' && p.v === 1 && key(p.sign) && key(p.agree);
+}
+
+/**
+ * An account's whole identity with the private keys. Lives in the account's data on its machines and travels only in
+ * the encrypted sync between them (Snapshot.identity); never in a frame to a browser, the relay or a bot.
+ */
+export interface AccountIdentity {
+    v: 1;
+    /** Two machines that made one each keep the older one. */
+    createdAt: string;
+    sign: { publicKey: string; privateKey: string };
+    agree: { publicKey: string; privateKey: string };
+}
+
+/**
+ * One message between two accounts on different relays, sealed by the sending machine for the receiving account
+ * (local/src/identity.ts `seal`). The relays see `from`, `to`, `id`, `ts` and the size, never the content. `v` names
+ * the way it is sealed, so a later one (ratcheting keys, group keys) can sit next to this one.
+ */
+export interface Envelope {
+    v: 1;
+    /** Addresses (shared/address.ts) */
+    from: string;
+    to: string;
+    /** The sender's id of the message: one sent again keeps it, the receiver takes it once. */
+    id: string;
+    ts: string;
+    iv: string;
+    /** AES-256-GCM of the content's JSON, the tag at the end, base64 */
+    data: string;
+    /** Ed25519 over the other fields, base64 */
+    sig: string;
+}
+
+export function isEnvelope(x: unknown): x is Envelope {
+    const e = x as Envelope | null;
+    const s = (v: unknown, max: number) => typeof v === 'string' && v.length > 0 && v.length <= max;
+    return !!e && typeof e === 'object' && e.v === 1 && s(e.from, 300) && s(e.to, 300) && s(e.id, 64) && s(e.ts, 40) && s(e.iv, 24) && typeof e.data === 'string' && s(e.sig, 120);
+}
+
+/** What a relay says about itself to other relays (GET /.well-known/openfolk/relay). */
+export interface RelayDocument {
+    /** Versions of the protocol between relays it speaks; the highest both know is used. */
+    v: number[];
+    /** Its public host name: where other relays send to. */
+    host: string;
+    /** A domain whose addresses it serves (https://<domain>/.well-known/openfolk names this relay). */
+    domain?: string;
+    /** Its Ed25519 key, base64 of the DER form: every call between relays is signed with it. */
+    key: string;
+    software: string;
+}
+
+/** A person on another relay, as that relay hands them out (GET /.well-known/openfolk/user/<handle>). */
+export interface RemoteUser {
+    address: string;
+    name: string;
+    avatar?: string;
+    identity: PublicIdentity;
+}
+
+/**
+ * What became of an envelope: handed to a machine of the receiver, none of them awake (the other relay calls back
+ * when one is), refused (unknown address, blocked, over a limit; trying again is no use), the other relay not
+ * reachable, or one that does not know chats across relays yet.
+ */
+export type DeliverResult = 'delivered' | 'asleep' | 'refused' | 'unreachable' | 'unsupported';
+
+/**
+ * A contact on another relay, per account: 'asked' this account wrote first and waits for the answer, 'request' they
+ * wrote first and this account has not answered, 'accepted' both write, 'declined' a request turned down (a new one
+ * is ignored until `until`), 'blocked' nothing from them and nothing to them, 'removed' taken off the list (kept as
+ * a mark so another machine's older copy does not bring it back).
+ */
+export type RemoteContactState = 'asked' | 'request' | 'accepted' | 'declined' | 'blocked' | 'removed';
+export const REMOTE_CONTACT_STATES: readonly RemoteContactState[] = ['asked', 'request', 'accepted', 'declined', 'blocked', 'removed'];
+
+/** What an account keeps about a contact on another relay (remote-contacts.json, synced like person chats). */
+export interface RemoteContact {
+    address: string;
+    name: string;
+    avatar?: string;
+    /** The keys this account took for the contact; envelopes are sealed for them and checked against them. */
+    identity: PublicIdentity;
+    state: RemoteContactState;
+    /** The user compared the safety number, or the contact came from a contact link with its fingerprint. */
+    verified?: boolean;
+    /** The contact's relay now names other keys: nothing goes out until the user takes them. */
+    changed?: PublicIdentity;
+    /** 'asked': the one message of the request went out. */
+    requestSent?: boolean;
+    /** 'declined': a new request counts again after this time. */
+    until?: string;
+    updatedAt: string;
+}
+
+/** A contact as a browser sees it: no keys, the safety number instead. */
+export interface RemoteContactView {
+    address: string;
+    name: string;
+    avatar?: string;
+    state: Exclude<RemoteContactState, 'removed'>;
+    verified: boolean;
+    keyChanged: boolean;
+    requestSent: boolean;
+    safetyNumber: string;
+}
+
+/** Who may write to this account from other relays: everyone with a request first, only its contacts, nobody. */
+export type ContactPolicy = 'requests' | 'contacts' | 'nobody';
+export const CONTACT_POLICIES: readonly ContactPolicy[] = ['requests', 'contacts', 'nobody'];
+
+export type ContactAction = 'accept' | 'decline' | 'block' | 'unblock' | 'remove' | 'verify' | 'unverify' | 'trust_key';
+export const CONTACT_ACTIONS: readonly ContactAction[] = ['accept', 'decline', 'block', 'unblock', 'remove', 'verify', 'unverify', 'trust_key'];
+
+/** The text of a contact request (the first message to someone who does not know the sender). */
+export const REQUEST_TEXT_MAX = 1000;
+/** All files of one message to another relay together (no splitting yet). */
+export const REMOTE_FILES_MAX = 12 * 1024 * 1024;
+
 /** An account as a contact for person chats: what the relay tells backends and backends tell browsers. */
 export interface Person {
     id: string;
@@ -2794,8 +3306,12 @@ export interface Person {
     contacts?: string[];
     /** Profile picture (RelayAccount.avatar); missing = initials. */
     avatar?: string;
+    /** RelayAccount.handle */
+    handle?: string;
     /** RelayAccount.demo: the backend gives it the demo bot (DEMO_BOT). */
     demo?: boolean;
+    /** false: an admin took the right to create, change and delete bots away (RelayAccount.manageBots). */
+    manageBots?: false;
 }
 
 /** May account `a` chat with account `b`? Symmetric; a 'listed' account on either side has to name the other. */
@@ -2850,12 +3366,17 @@ export type MessageCode =
     /** The machine runs a backend without accounts; it serves 'main' only. */
     | 'machine_outdated'
     | 'not_allowed'
-    | 'account_name_taken';
+    | 'account_name_taken'
+    | 'account_handle_taken';
 
 // ---- Backend -> web app ----
 
 export type AgentFrame =
     | { type: 'bots'; bots: Bot[]; groups: Group[]; states: Record<string, BotState>; activity: Record<string, string>; activeChats: Record<string, string>; approvals: Approval[];
+        /** Conversations that run on another machine than their bot, also those back home (newest per chat wins); missing from backends before chat_move */
+        chatHomes?: ChatHome[];
+        /** By bot of another machine with conversations working here: its folder on this machine */
+        guestFolders?: Record<string, string>;
         /** The folders of the chat list; missing from backends before them */
         categories?: Category[];
         /** Context size in tokens per session key (bot id or conversation chatId), on this machine */
@@ -2902,6 +3423,8 @@ export type AgentFrame =
     | { type: 'git_pull'; botId: string; path: string; ok: boolean; message: string }
     /** `conflict`: git could not merge on its own; the merge is undone, the web app offers the bot the job. */
     | { type: 'git_branch'; botId: string; path: string; action: string; ok: boolean; message: string; conflict?: boolean }
+    /** `files` with `more` left out, or for one `file` its `diff` (vault values blacked out, `cut`: only its start). */
+    | { type: 'git_show'; botId: string; path: string; commit: string; file?: string; files?: { status: string; path: string }[]; more?: number; diff?: string; cut?: boolean; error?: string }
     /** Output of a running "terminal_run", stdout and stderr together, vault values blacked out. */
     | { type: 'terminal_output'; botId: string; id: string; text: string }
     /** The end of a "terminal_run": exit code (null = stopped), the folder it ended in. */
@@ -2950,6 +3473,8 @@ export type AgentFrame =
         ide?: string;
         /** The file manager "Show in folder" opens on this machine, for the account of the machine; missing where there is none. */
         reveal?: RevealTarget;
+        /** This machine has a workshop (WorkshopAgent) and the account is its owner. */
+        workshop?: true;
         /** Version of OpenFolk the backend runs (local/package.json); missing = backend before 0.2.1. */
         version?: string;
         /** Version of the relay this backend is connected to, from its relay_hello; missing = relay before 1.1.0 or backend before it. */
@@ -2965,6 +3490,8 @@ export type AgentFrame =
     | { type: 'pinned'; chatId?: string; entries?: PinnedEntry[]; all?: Record<string, PinnedEntry[]> }
     /** A message was liked or the like taken back: by this account, or in a person chat by the other person. */
     | { type: 'liked'; chatId: string; entryId: string; on: boolean }
+    /** A card in a person chat changed: answered, its bot is done, its result went or came. */
+    | { type: 'ask'; chatId: string; entryId: string; ask: PersonAsk }
     /** Read state: changed chats, all on connect (`all`). */
     | { type: 'seen'; state: Record<string, SeenEntry>; all?: boolean }
     /** Shared settings (language), on connect and after every change. */
@@ -2973,6 +3500,8 @@ export type AgentFrame =
     | { type: 'tool'; chatId: string; botId: string; tool: ToolCall }
     | { type: 'tool_result'; chatId: string; botId: string; id: string; ok: boolean; result: string; durationMs: number }
     | { type: 'tool_progress'; chatId: string; botId: string; id: string; summary: string }
+    /** The running turn's checklist, whole, after every change. */
+    | { type: 'checklist'; chatId: string; botId: string; items: ChecklistItem[] }
     /** Answer to rewind_files: the preview (dryRun) or what was rewound. */
     | { type: 'rewind_result'; chatId: string; entryId: string; dryRun: boolean; result: RewindResult }
     /** Answer to context_detail, mcp_toggle and mcp_reconnect; `detail` missing: no Claude process runs for the chat. */
@@ -2987,6 +3516,11 @@ export type AgentFrame =
     | { type: 'jobs'; jobs: Job[] }
     /** Jobs this machine's bots gave other bots, per pair 'from>to', over the last `days` days (local/src/job-stats.ts). */
     | { type: 'job_stats'; days: number; counts: Record<string, number> }
+    /** Bot id -> level (1 to 5), as this machine knows the numbers. */
+    | { type: 'careers'; levels: Record<string, number> }
+    | { type: 'recap'; recap: Recap }
+    /** A bot just reached milestones or a new level, for the moment of success (webapp/js/celebrate.js). */
+    | { type: 'career_news'; botId: string; level?: number; milestones: MilestoneId[] }
     /** All missions of the account, after every change (from the mission's machine) and on request. */
     | { type: 'missions'; missions: Mission[] }
     /** `metricsError`: the project's metrics.json exists but cannot be read. */
@@ -3028,6 +3562,9 @@ export type AgentFrame =
     /** The catalog's agents; `source` names it, missing when this machine has no catalog set (CATALOG_URL). */
     | { type: 'catalog_listed'; ok: boolean; source?: string; entries?: CatalogEntry[]; message?: string }
     | { type: 'package_previewed'; url: string; ok: boolean; preview?: PackagePreview; message?: string; errors?: string[]; credentials?: true }
+    /** `message`: why the workshop cannot be shown, or why a decision was not taken. */
+    | { type: 'workshop_listed'; ok: boolean; folder?: string; agents?: WorkshopAgent[]; message?: string }
+    | { type: 'workshop_staged'; agent: string; ok: boolean; preview?: PackagePreview; message?: string; errors?: string[] }
     /** `todo`: secrets left empty, now points on the user's list. */
     | { type: 'package_installed'; stagingId: string; ok: boolean; botId?: string; todo?: string[]; message?: string; refused?: FolderRefusal }
     /** `files`: written (or with dryRun: would be); `facts`: the bot's facts, for the user to choose; `secrets`: names only. */
@@ -3043,6 +3580,10 @@ export type AgentFrame =
      * asked one is missing; `parent`: one level up ('' = the list of roots, missing at the top); `folders`: full paths.
      */
     | { type: 'folder_listed'; asked: string; ok: boolean; folder?: string; parent?: string; folders?: string[]; message?: string }
+    /** `account`: whose servers, when the machine's owner asked for another account's. */
+    | { type: 'mcp_servers'; account?: string; state: McpServersState }
+    /** The folders of the machine that sends it an account is limited to; null = every allowed one. */
+    | { type: 'account_folders'; account: string; folders: string[] | null }
     /** `folder`: the folder created (or the empty one of that name that was there), as this machine stores it. */
     | { type: 'folder_created'; name: string; ok: boolean; folder?: string; message?: string; refused?: FolderRefusal }
     /** `message`: why the folder stays (shared with other bots, open git work, protected, missing). */
@@ -3055,6 +3596,8 @@ export type AgentFrame =
      */
     /** The copy of "bot_duplicate": `id` is the new bot. */
     | { type: 'bot_duplicated'; botId: string; id: string }
+    /** The answer to 'chat_move', as 'bot_moved'. */
+    | { type: 'chat_moved'; chatId: string; ok: boolean; dryRun?: boolean; folder?: string; action?: MoveAction; message?: string; refused?: FolderRefusal }
     | { type: 'bot_moved'; botId: string; ok: boolean; dryRun?: boolean; folder?: string; action?: MoveAction; message?: string; refused?: FolderRefusal }
     /**
      * A file the app asked for. In pieces (file_get with `parts`): "file_part" frames first, each a slice of the Base64
@@ -3094,7 +3637,9 @@ export type AgentFrame =
      */
     | { type: 'machine_capabilities'; shutdown: boolean; shutdownSeconds: number; cancelShutdown: boolean; autologon: boolean; restart?: boolean;
         /** Whether a bot here can drive the user's Chrome (user-chrome.ts). Missing from older backends. */
-        userChrome?: UserChromeState }
+        userChrome?: UserChromeState;
+        /** Takes over single conversations (chat_move); missing from older backends */
+        chatMove?: boolean }
     /** How "Sign in with the vault" went (vault_login); `id` the entry. */
     | { type: 'vault_login'; id: string; result: VaultLoginResult }
     /**
@@ -3122,6 +3667,10 @@ export type AgentFrame =
     | { type: 'hosting'; targets: HostingTarget[]; orders: HostingOrder[]; costs: Record<string, { eur: number; unknown: number; count: number }>; created?: string }
     /** The account's points "for you to do" (open ones and those answered in the last week), on connect and after every change. */
     | { type: 'todos'; list: Todo[] }
+    /** The decisions kept for a card with items, after one changed. */
+    | { type: 'todo_answers'; id: string; answers: TodoItemAnswer[] }
+    /** The card is not open any more, without what an app may have sent just now: withdrawn, replaced or answered before. */
+    | { type: 'todo_gone'; id: string }
     /**
      * A bot's tasks.md, on tasks_get and when the file or the pending changes change. `file` missing: there is none.
      * `pending`: changes asked for that the bot is still writing; `chatId`: the conversation it writes them in.
@@ -3142,6 +3691,10 @@ export type AgentFrame =
     | { type: 'notifications'; list: AppNotification[] }
     /** The vault of a bot's folder (its .env) without the secret values; `error` when the machine could not read or write it. */
     | ({ type: 'vault_folder'; error?: string } & VaultFolderView)
+    /** The .env sync of the sending machine, asked for or after a change, to the admin's browsers. */
+    | { type: 'env_sync'; view: EnvSyncView }
+    /** After a secret of a folder was replaced: these places on the machine still hold the value it had. */
+    | { type: 'env_same'; id: string; name: string; places: { folder: string; name: string }[] }
     /** The vault's entries without their values, to the admin's browsers on connect and after every change. */
     | { type: 'vault'; entries: VaultEntryView[] }
     /** The password managers of the sending machine, asked for or after a change, to the admin's browsers. */
@@ -3161,6 +3714,8 @@ export type AgentFrame =
             ideFromEnv?: boolean;
             /** A browser for the bots is found on this machine (bot-browser.ts findBrowser). Missing from older backends. */
             browser?: boolean;
+            /** The Claude Desktop app was used on this machine (handover.ts). Missing from older backends. */
+            desktop?: boolean;
         }; shutdownMethod: string;
         /** Missing from backends before the setup button. */
         voice?: VoiceSetup;
@@ -3186,9 +3741,15 @@ export type AgentFrame =
     | { type: 'pong' }
     /**
      * The people this account can chat with (from the relay, filtered by reach) and its person chats; on connect and
-     * after every change. Empty list: a relay without person chats or nobody else on it.
+     * after every change. Empty list: a relay without person chats or nobody else on it. `manageBots`: whether this
+     * account may create, change and delete bots (RelayAccount.manageBots); missing = backend from before this right.
      */
-    | { type: 'people'; list: Person[]; chats: PersonChat[] }
+    | { type: 'people'; list: Person[]; chats: PersonChat[]; manageBots?: boolean }
+    /** This account's contacts on other relays and its own address; `address` null = this relay has no chats across relays. */
+    | { type: 'contacts'; list: RemoteContactView[]; me: { address: string | null; link: string | null; fingerprint: string | null; policy: ContactPolicy } }
+    | { type: 'contact_added'; address: string; error?: 'invalid' | 'self' | 'unknown' | 'unreachable' | 'unsupported' | 'fingerprint' | 'off' }
+    /** A message to another relay arrived there ('sent') or was given up after a week ('failed'). */
+    | { type: 'delivery'; chatId: string; id: string; state: 'sent' | 'failed' }
     /** A report went out (ClientFrame `report`): the admins (account ids) whose person chat it is in. */
     | { type: 'report_sent'; chatId: string; entryId: string; admins: string[] }
     /**
@@ -3222,6 +3783,8 @@ export type AgentFrame =
          * that works.
          */
         claudeExpired?: boolean;
+        /** When Claude's subscription sign-in here ends (ISO); missing = not known (older CLI or backend), or not on it. */
+        claudeExpires?: string;
         /**
          * `engines.claude` is 'missing' and OpenFolk's own Claude Code is not installed here: the command that brings it
          * (a checkout whose npm left out the optional package), '' where none helps (desktop app, container: install anew)
@@ -3288,6 +3851,8 @@ export interface MachineClash {
 }
 
 export type RelayFrame =
+    | { type: 'federation'; enabled: boolean; host: string | null; domain: string | null; /** admins only */ blocked?: string[];
+        /** why a change was not taken */ error?: 'invalid' | 'domain_unverified' }
     /**
      * `gone`: machines not connected, with the time (ISO) their backend was last connected. `clashes`: computers whose
      * backend the relay turns away because it signs in under the name of a machine already connected (a .env copied
@@ -3411,6 +3976,8 @@ export interface TurnResultData {
 }
 
 export interface Snapshot {
+    /** The account's keys for chats across relays (local/src/identity.ts); missing from backends before them or without any. */
+    identity?: AccountIdentity;
     bots: Bot[];
     groups: Group[];
     /** The folders of the chat list; missing from backends before them */
@@ -3433,6 +4000,9 @@ export interface Snapshot {
     seen?: Record<string, SeenEntry>;
     /** Favorite, mute and deletion of the person chats */
     personChats?: PersonChat[];
+    /** Contacts on other relays and who may write from there; missing from backends before them. */
+    remoteContacts?: RemoteContact[];
+    contactPolicy?: { policy: ContactPolicy; updatedAt: string };
     /** "For you to do" of backends before 2026-12-04 (todos.json); newer ones keep the points in the tasks.md and leave this out. */
     todos?: Todo[];
     /** Notifications (notifications.ts), the newer read wins; no tombstones, age removes them. Missing from older backends. */
@@ -3447,7 +4017,69 @@ export interface Snapshot {
     missions?: Mission[];
     /** Conversations that run on another machine than their bot; missing from backends before them. */
     chatHomes?: ChatHome[];
+    /** What the bots got done, per machine (activity.ts); the higher number wins. Missing from backends before it. */
+    activity?: ActivityStore;
 }
+
+/** What the backends count of a bot's work (local/src/activity.ts); `workMs` is the time its turns took. */
+export const ACTIVITY_KINDS = ['tasks', 'routinesOk', 'routinesFailed', 'routinesSkipped', 'missions', 'milestones', 'facts', 'jobs', 'workMs'] as const;
+export type ActivityKind = (typeof ACTIVITY_KINDS)[number];
+export type ActivityCounts = Partial<Record<ActivityKind, number>>;
+
+/** One bot's work on one machine: days as YYYY-MM-DD and months as YYYY-MM in that machine's local time. */
+export interface BotActivity {
+    total: ActivityCounts;
+    days: Record<string, ActivityCounts>;
+    months: Record<string, ActivityCounts>;
+    /** Routine runs without an error in a row, now and at best. */
+    streak?: number;
+    bestStreak?: number;
+    /** The day this machine saw the bot reach a milestone. */
+    reached?: Partial<Record<MilestoneId, string>>;
+}
+
+/** Milestones of a bot's CV, in the order shown (local/src/career.ts); the texts are the web app's (`career.ms.<id>`). */
+export const MILESTONES = ['tasks1', 'tasks10', 'tasks100', 'tasks500', 'missions1', 'streak30', 'streak100', 'facts10', 'facts50', 'year1'] as const;
+export type MilestoneId = (typeof MILESTONES)[number];
+
+/** A bot's CV on its page: what it got done over all machines. */
+export interface Career {
+    /** With the team since (Bot.createdAt). */
+    since?: string;
+    /** 1 to 5. */
+    level: number;
+    /** Percent of the way to the next level; missing on the highest. */
+    progress?: number;
+    counts: ActivityCounts;
+    bestStreak?: number;
+    /** Reached ones, with the day where it is known. */
+    milestones: { id: MilestoneId; at?: string }[];
+    next?: { id: MilestoneId; value: number; goal: number };
+    /** The last weeks' days on which something got done, oldest first; `points` as for the level. */
+    days?: { day: string; points: number; counts: ActivityCounts }[];
+    /** The machines whose numbers are in it; one asleep is as of its last exchange. */
+    machines?: string[];
+}
+
+export const RECAP_PERIODS = ['week', 'last_week', 'month', 'last_month', 'year', 'last_year'] as const;
+export type RecapPeriod = (typeof RECAP_PERIODS)[number];
+
+/** The team's review of a period as one machine knows it (local/src/recap.ts). */
+export interface Recap {
+    period: RecapPeriod;
+    /** First and last day, YYYY-MM-DD. */
+    from: string;
+    to: string;
+    /** Machine -> bot id -> its work there in the period. */
+    machines: Record<string, Record<string, ActivityCounts>>;
+    /** Milestones reached in the period, per bot. */
+    reached: Record<string, MilestoneId[]>;
+    /** Routine runs in a row without an error as of now; empty for a period that is over. */
+    streaks: Record<string, number>;
+}
+
+/** Machine -> bot id -> its work there. */
+export type ActivityStore = Record<string, Record<string, BotActivity>>;
 
 /**
  * A conversation (`<bot>~<id>`) that runs on another machine than its bot. Kept apart from the bot record, whose
@@ -3459,6 +4091,8 @@ export interface ChatHome {
     id: string;
     machine: string;
     updatedAt: string;
+    /** Taken over while the machine it was on slept: that one's session is not sent after it */
+    left?: boolean;
 }
 
 // ------------------------------------------------------------------ Missions
@@ -3843,6 +4477,12 @@ export interface PinnedEntry {
 export type PeerData =
     | { kind: 'snapshot'; snapshot: Snapshot }
     | { kind: 'history'; chatId: string; entries: HistoryEntry[] }
+    /** To a machine that connected: a digest of the last entries per chat and the time of the oldest (history-sync.ts). */
+    | { kind: 'history_offer'; chats: Record<string, { hash: string; since: string }> }
+    /** The answer to an offer (without `chatId`), then one request at a time: what is there (`have`: entry id to state). */
+    | { kind: 'history_want'; chatId?: string; have?: Record<string, string>; after?: string }
+    /** What the asking machine lacks; `next`: there is more, ask again with it as `after`. */
+    | { kind: 'history_part'; chatId: string; entries: HistoryEntry[]; next?: string }
     | { kind: 'job'; id: string; botId: string; turn: TurnSpec; reply: boolean }
     | { kind: 'job_done'; id: string; result: TurnResultData }
     /**
@@ -3875,6 +4515,8 @@ export type PeerData =
         files?: Record<string, string> }
     /** Person route: account `from` likes a message this account wrote to it (the same entry id in both halves), or no longer. */
     | { kind: 'person_like'; entryId: string; on: boolean; at: string }
+    /** Person route: account `from` answered the card this account sent it (the same entry id in both halves); null = declined. */
+    | { kind: 'person_ask_answer'; entryId: string; option: string | null; at: string }
     /** Person route: account `from` opened the chat and has read what this account wrote to it up to `until` (ISO). */
     | { kind: 'person_read'; until: string }
     /** Person route, admin -> account set up: its setup with the token per bot key; the account's machine applies it. */
@@ -3886,6 +4528,10 @@ export type PeerData =
      * had already; the sender drops them from its outbox (local/src/person-route.ts). Goes with `all`.
      */
     | { kind: 'person_ack'; ids: string[] }
+    /** Across relays: this account accepts the other one's contact request. */
+    | { kind: 'contact_accept' }
+    /** Between an account's machines: the contact `from` on another relay took in these messages; the relay hands an acknowledgement to one machine, the outbox may be on another. */
+    | { kind: 'remote_ack'; from: string; ids: string[] }
     /**
      * Speech recognition for the other machines (#96): a backend whose Whisper runs on a graphics card says so to every
      * machine arriving and whenever it changes; the others send it their recordings while it is awake.
@@ -3896,6 +4542,13 @@ export type PeerData =
     /** A recording to transcribe (base64, `ext` its file ending); answered by "voice_text" with the same id. */
     | { kind: 'voice_transcribe'; id: string; audio: string; ext: string; language: string; prompt: string }
     | { kind: 'voice_text'; id: string; ok: boolean; text?: string; message?: string }
+    /**
+     * The .env sync (local/src/env-sync.ts): the fingerprints of the sender's variables by folder and name; `ask`: it has
+     * none of the receiver yet. The receiver asks for what changed only there and gets the values, encrypted sync only.
+     */
+    | { kind: 'env_offer'; folders: Record<string, Record<string, string>>; ask?: boolean }
+    | { kind: 'env_want'; folders: Record<string, string[]> }
+    | { kind: 'env_values'; folders: Record<string, Record<string, string>> }
     | { kind: 'e2e'; iv: string; data: string };
 
 /**
@@ -3903,6 +4556,16 @@ export type PeerData =
  * accounts only to backends that sign in with the header X-Accounts: 1, older ones would take them for 'main'.
  */
 export type AgentInbound =
+    /** An envelope from the address `from` on another relay for account `to` here; the other relay signed for the sender's domain. */
+    | { type: 'remote'; from: string; to: string; id: string; envelope: Envelope }
+    /** Answer to `remote`. */
+    | { type: 'remote_result'; id: string; result: DeliverResult }
+    /** Answer to `remoteLookup`: the person, or why not. */
+    | { type: 'remote_user'; id: string; user?: RemoteUser; error?: 'unknown' | 'unreachable' | 'unsupported' }
+    /** The relay `host` has a machine awake again: what waits for its addresses goes out again. */
+    | { type: 'remote_awake'; host: string }
+    /** What stands behind the @ of this relay's addresses; null = no chats across relays here. Sent after the hello and when it changes. */
+    | { type: 'federation'; domain: string | null }
     | { cid: string; frame: ClientFrame | E2eFrame; account?: string }
     | { type: 'client_open' | 'client_close'; cid: string; account?: string }
     | { type: 'agents'; online: string[] }
@@ -3977,6 +4640,15 @@ export interface NativePushMessage {
 
 /** Backend -> relay. `account`: missing = 'main'; a frame without `cid` goes to every browser of that account. */
 export type AgentOutbound =
+    /** The account's public keys for chats across relays (local/src/identity.ts); the relay hands them out with the address. */
+    | { identity: PublicIdentity; account?: string }
+    /**
+     * An envelope from this relay's account `from` to an address on another relay; answered by "remote_result". The
+     * relay sets the sender's address itself and keeps nothing.
+     */
+    | { remote: Envelope; from: string; to: string; id: string }
+    /** Who is behind an address on another relay (adding a contact, a first message); answered by "remote_user". */
+    | { remoteLookup: string; id: string }
     | { frame: AgentFrame; cid?: string; account?: string }
     | { peer: PeerData; to?: string; account?: string }
     /**

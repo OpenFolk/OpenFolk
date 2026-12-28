@@ -1,7 +1,7 @@
 // Tasks: the list icon in a chat header counts the open points of the chat's bot (a group: its members), the tab "Tasks"
 // counts every bot's; the icon opens the panel with them: a page on the phone, a panel over the chat on a tablet, a
 // column of its own on a wide screen that takes turns with the bot's page and the folder tree. An open point also shows
-// as a card above the bot's chat; done sends the answer, drop asks for a reason first; answered points go away, the
+// as a card above the bot's chat; done sends the answer, drop needs none; answered points go away, the
 // icons stay without a badge.
 import { bot } from './harness.mjs';
 
@@ -54,13 +54,17 @@ export default async function ({ start, check }) {
         return c && { blocks: c.querySelector('.task-state')?.textContent, steps: c.querySelector('.todo-steps strong')?.textContent, link: c.querySelector('.todo-link')?.getAttribute('href') };
     }, item('todo-a'));
     check('a task unfolded in the panel: steps as Markdown, the link, "the job waits for it"', !!card && card.blocks === 'the job waits for it' && card.steps === 'chrome://extensions' && card.link === 'https://hub.example.com/ext', card);
-    await unfold('todo-b');
-    await p.click(`${item('todo-b')} .task-text button.btn`);
-    check('drop without a reason: asked for one, nothing sent', await p.isVisible(`${item('todo-b')} .task-text .error`) && !h.sent.some((f) => f.type === 'todo_resolve'));
+    await h.push({ type: 'todos', machine: 'desk', list: [todo('todo-a', 'Load the hub extension', { blocks: true, link: 'https://hub.example.com/ext' }), todo('todo-b', 'Enter the token'), todo('todo-d', 'Not needed'), todo('todo-x', 'Carlo\'s', { botId: 'cloud', chatId: 'cloud' })] });
+    await h.wait(100);
+    await unfold('todo-d');
+    await p.click(`${item('todo-d')} .task-text button.btn`);
+    await h.wait(100);
+    const dropped = h.sent.find((f) => f.type === 'todo_resolve');
+    check('drop without a reason: sent at once, the card goes', dropped && dropped.id === 'todo-d' && dropped.state === 'dropped' && dropped.answer === undefined && !(await p.$(item('todo-d'))), dropped);
     await p.fill(`${item('todo-a')} textarea`, 'Loaded, old one removed');
     await p.click(`${item('todo-a')} .task-text button.primary`);
     await h.wait(100);
-    const sent = h.sent.find((f) => f.type === 'todo_resolve');
+    const sent = h.sent.find((f) => f.type === 'todo_resolve' && f.state === 'done');
     check('done: the answer to the bot\'s machine', sent && sent.id === 'todo-a' && sent.state === 'done' && sent.answer === 'Loaded, old one removed', sent);
     check('the card goes, Hugo\'s icon counts one', !(await p.$(item('todo-a'))) && (await badge(icon)) === '1');
     await p.click('#todos [data-page-back]');

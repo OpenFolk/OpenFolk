@@ -111,8 +111,11 @@ not cut off the other. Their name and password are fixed, failed sign-ins do not
 (the stores want "Delete my account" to work) comes back at once under a new id with the same name and password.
 
 The backend of the demo relay runs with `DEMO_BOT` (`.env.sample`): every demo account without a bot gets the bot from
-that template, by default one that only answers. Run it with `E2E_KEY=off`: a device signed in with a password does not
-know the end-to-end key, and a reviewer cannot be asked to type it. The demo holds no real people and no real data.
+that template, by default one that only answers. A device signed in with a password does not know the end-to-end key,
+and a reviewer cannot be asked to type it, so a backend with `DEMO_BOT` talks to the demo accounts, and only to them,
+without encryption (`withoutKey` in `local/src/demo-limits.ts`); its main account stays encrypted. Never give reviewers a
+link with the key (`#e2e=…`): a device that has a key drops unencrypted messages and shows an empty app; there, delete
+the key in *Setup*. The demo holds no real people and no real data.
 
 The demo bot runs on an API key, never on a Claude login that expires. A reviewer cannot sign in to an AI provider, so
 the demo accounts, unlike every other account, use the API key of the backend's main account: in the main account,

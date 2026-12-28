@@ -44,5 +44,22 @@ check('in the persona', persona(bots.findBot(nick.id)!, '').includes('led by Sus
 settings.saveSettings({ language: 'de' });
 check('in German', of(nick.id).includes('Du gehörst zum Bereich „Support“, geleitet von Susanne'), of(nick.id));
 
+// Several levels (#139): holding > staff and subsidiary > its team; the next lead up is the one in charge
+settings.saveSettings({ language: 'en' });
+const [ceo, hr, md, dev, idle] = ['Cleo', 'Hanna', 'Mia', 'Dev', 'Ida'].map((name) => bots.saveBot({ ...base, id: '', name }));
+const holding = bots.saveCategory({ id: '', name: 'Holding' });
+const staff = bots.saveCategory({ id: '', name: 'Staff', parent: holding.id });
+const sub = bots.saveCategory({ id: '', name: 'Subsidiary', parent: holding.id });
+const team = bots.saveCategory({ id: '', name: 'Team', parent: sub.id });
+for (const [b, c] of [[ceo, holding], [hr, staff], [md, sub], [dev, team], [idle, staff]] as const) bots.setCategory(b!.id, c.id);
+bots.saveCategory({ id: holding.id, name: 'Holding', lead: ceo!.id });
+bots.saveCategory({ id: sub.id, name: 'Subsidiary', lead: md!.id });
+check('the lead of all: the leads of the top level only', of(chief.id).includes(`Holding: Cleo (${ceo!.id})`) && !of(chief.id).includes('Mia'), of(chief.id));
+check('a lead: who stands below its section, bots where a section has no lead', of(ceo!.id).includes(`Holding › Subsidiary: Mia (${md!.id})`) && of(ceo!.id).includes('Holding › Staff: Hanna') && !of(ceo!.id).includes('Dev'), of(ceo!.id));
+check('a lead below another: reports to it, not to the lead of all', of(md!.id).includes(`Above you stands Cleo (${ceo!.id})`) && !of(md!.id).includes('lead of all bots') && of(md!.id).includes(`Holding › Subsidiary › Team: Dev`), of(md!.id));
+check('a bot in a section without a lead: the next lead up', of(dev!.id).includes(`Above you stands Mia (${md!.id})`) && of(dev!.id).includes('"Holding › Subsidiary › Team"'), of(dev!.id));
+settings.saveSettings({ lead: '' });
+check('without a lead of all the levels still hold', of(hr!.id).includes('Above you stands Cleo') && of(ceo!.id).includes('Subsidiary'), of(hr!.id));
+
 fs.rmSync(dir, { recursive: true, force: true });
 if (failures) process.exit(1);

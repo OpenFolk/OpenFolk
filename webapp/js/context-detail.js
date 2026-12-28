@@ -1,7 +1,7 @@
 /* OpenFolk web app: a chat's context by category and its MCP servers, switched off and on per chat (Claude only). */
 import { t } from './i18n.js';
 import { node } from './core.js';
-import { bot, botIdOf, responsibleMachine, send } from './e2e.js';
+import { send, machineOfChat } from './e2e.js';
 import { panelDialog } from './dialogs.js';
 
 /** The open view: which chat, and the element the machine's figures fill; null while closed. */
@@ -13,7 +13,7 @@ const STATUSES = ['connected', 'failed', 'needs-auth', 'pending', 'disabled'];
 const k = (n) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n || 0));
 
 function ask(frame) {
-    send(frame, responsibleMachine(bot(botIdOf(frame.chatId))) || undefined);
+    send(frame, machineOfChat(frame.chatId) || undefined);
 }
 
 /**

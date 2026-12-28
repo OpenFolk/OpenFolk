@@ -4,14 +4,19 @@
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { assignChats, canonical, maybeForeign, pathKey, repoOf } from './file-marks.ts';
 import { t, type TextKey } from './i18n.ts';
 import { REPO } from './restart.ts';
-import { gitHostOf, type GitRepo } from '../../shared/protocol.ts';
+import { gitHostOf, type GitCommit, type GitRepo } from '../../shared/protocol.ts';
 
 const MAX_DEPTH = 3;
 const MAX_REPOS = 150;
 /** This many files per repo go to the browser; the rest only counts in `more`. */
 const MAX_FILES = 200;
+/** This many unpushed commits per repo go to the browser. */
+const MAX_COMMITS = 20;
+/** Characters of a file's diff that go to the browser. */
+const MAX_DIFF = 100_000;
 const SKIP = new Set(['node_modules', 'vendor']);
 
 export function git(cwd: string, args: string[], timeout = 15000, env?: NodeJS.ProcessEnv, maxBuffer = 16 * 1024 * 1024): Promise<string> {
@@ -23,13 +28,17 @@ export function git(cwd: string, args: string[], timeout = 15000, env?: NodeJS.P
     });
 }
 
-export function subRepos(start: string): string[] {
+/**
+ * The repos below a folder. Reads folder by folder without holding the backend: it runs for every bot whenever an app
+ * connects, and on a busy disk the answer the user just tapped waited half a minute behind it (2026-12-27).
+ */
+export async function subRepos(start: string): Promise<string[]> {
     const r: string[] = [];
-    const walk = (dir: string, depth: number) => {
+    const walk = async (dir: string, depth: number): Promise<void> => {
         if (depth > MAX_DEPTH || r.length >= MAX_REPOS) return;
         let entries: fs.Dirent[];
         try {
-            entries = fs.readdirSync(dir, { withFileTypes: true });
+            entries = await fs.promises.readdir(dir, { withFileTypes: true });
         } catch {
             return;
         }
@@ -37,11 +46,11 @@ export function subRepos(start: string): string[] {
             if (r.length >= MAX_REPOS) return;
             if (!e.isDirectory() || e.name.startsWith('.') || SKIP.has(e.name)) continue;
             const p = path.join(dir, e.name);
-            if (fs.existsSync(path.join(p, '.git'))) r.push(p);
-            walk(p, depth + 1);
+            if (await fs.promises.access(path.join(p, '.git')).then(() => true, () => false)) r.push(p);
+            await walk(p, depth + 1);
         }
     };
-    walk(start, 1);
+    await walk(start, 1);
     return r;
 }
 
@@ -68,21 +77,6 @@ export function parseStatus(raw: string, max = MAX_FILES): Omit<GitRepo, 'name' 
     return repo;
 }
 
-/**
- * The path as git reports it: Windows 8.3 short names, junctions and links resolved. Without this a bot folder given
- * as C:\Users\RUNNER~1\… or through a junction never matches the repo root git names. A missing tail is kept as
- * given below its deepest existing parent.
- */
-function canonical(p: string): string {
-    const abs = path.resolve(p);
-    try {
-        return fs.realpathSync.native(abs);
-    } catch {
-        const parent = path.dirname(abs);
-        return parent === abs ? abs : path.join(canonical(parent), path.basename(abs));
-    }
-}
-
 /** Repos in the folder; `path` is relative to the folder ('' = the folder itself or the repo it lives in). */
 export async function findRepos(folder: string): Promise<{ root: string; name: string; path: string }[]> {
     const base = canonical(folder);
@@ -90,7 +84,7 @@ export async function findRepos(folder: string): Promise<{ root: string; name: s
     const roots: string[] = [];
     const own = await git(base, ['rev-parse', '--show-toplevel']).then((o) => canonical(o.trim()), () => null);
     if (own) roots.push(own);
-    for (const p of subRepos(base)) if (!roots.includes(p)) roots.push(p);
+    for (const p of await subRepos(base)) if (!roots.includes(p)) roots.push(p);
     return roots.map((root) => {
         const rel = path.relative(base, root);
         const relPath = rel.startsWith('..') ? '' : rel.split(path.sep).join('/');
@@ -112,7 +106,7 @@ export async function openSince(root: string, state: Pick<GitRepo, 'files' | 'ah
     let newest = 0;
     for (const f of state.files) {
         try {
-            newest = Math.max(newest, fs.statSync(path.join(root, f.path)).mtimeMs);
+            newest = Math.max(newest, (await fs.promises.stat(path.join(root, f.path))).mtimeMs);
         } catch {
             // deleted, or renamed away
         }
@@ -121,16 +115,67 @@ export async function openSince(root: string, state: Pick<GitRepo, 'files' | 'ah
     return newest ? new Date(Math.floor(newest / 1000) * 1000).toISOString() : undefined;
 }
 
+/** A merge counts with what it brought into the branch; a renamed file as a deleted and a new one. */
+const COMMIT_FILES = ['--no-renames', '--diff-merges=first-parent'];
+
+/** The commits a push would send, newest first. */
+async function unpushedCommits(root: string): Promise<GitCommit[]> {
+    const raw = await git(root, ['-c', 'core.quotepath=false', 'log', `-${MAX_COMMITS}`, '--name-only', ...COMMIT_FILES, '--format=%x1e%H%x1f%ct%x1f%s', '@{u}..HEAD']);
+    return raw.split('\x1e').slice(1).map((c) => {
+        const [head, ...files] = c.split('\n').filter(Boolean);
+        const [hash, at, ...subject] = head.split('\x1f');
+        return { hash, subject: subject.join(' '), at: new Date(Number(at) * 1000).toISOString(), files: files.length };
+    });
+}
+
+/** The files of a commit, or the diff of one of them. A file with credentials keeps its content to itself. */
+export async function showCommit(folder: string, repoPath: string, commit: string, file?: string): Promise<{ files: { status: string; path: string }[]; more: number } | { diff: string; cut: boolean }> {
+    const repo = (await findRepos(folder)).find((r) => r.path === repoPath);
+    if (!repo) throw new Error(t('git.repoNotFound', { repo: repoPath || folder }));
+    if (file === undefined) {
+        const parts = (await git(repo.root, ['show', '--format=', '--name-status', '-z', ...COMMIT_FILES, commit])).split('\0');
+        const files: { status: string; path: string }[] = [];
+        for (let i = 0; i + 1 < parts.length; i += 2) files.push({ status: `${parts[i].trim()} `, path: parts[i + 1] });
+        return { files: files.slice(0, MAX_FILES), more: Math.max(0, files.length - MAX_FILES) };
+    }
+    if (isSecret(file)) throw new Error(t('git.secretDiff'));
+    const raw = await git(repo.root, ['--literal-pathspecs', 'show', '--format=', '--no-color', '--no-ext-diff', '--no-textconv', ...COMMIT_FILES, commit, '--', file]);
+    // the lines before the first hunk only repeat the file's name; without a hunk (binary, mode) they are all there is
+    const hunk = raw.search(/^@@ /m);
+    const diff = hunk < 0 ? raw : raw.slice(hunk);
+    return { diff: diff.slice(0, MAX_DIFF), cut: diff.length > MAX_DIFF };
+}
+
 /** State of a repo; --no-optional-locks so the query creates no index.lock while a bot works there. */
 async function repoState(root: string, name: string, relPath: string, max = MAX_FILES): Promise<GitRepo> {
     try {
+        const asked = Date.now();
         const raw = await git(root, ['--no-optional-locks', '-c', 'core.quotepath=false', 'status', '--porcelain=v1', '--branch', '-z']);
-        const state = parseStatus(raw, max);
+        const { files, ...head } = parseStatus(raw, Infinity);
+        assignChats(root, files, asked);
+        const chats = [...new Set(files.flatMap((f) => f.chats ?? []))].sort();
+        const state = { ...head, files: files.slice(0, max), more: Math.max(0, files.length - max) };
         const since = await openSince(root, state);
-        return { name, path: relPath, ...state, ...(since ? { since } : {}), ...(samePath(root, REPO) ? { backend: true } : {}) };
+        const commits = state.ahead ? await unpushedCommits(root).catch(() => undefined) : undefined;
+        return { name, path: relPath, ...state, ...(commits?.length ? { commits } : {}), ...(chats.length ? { chats } : {}), ...(since ? { since } : {}), ...(samePath(root, REPO) ? { backend: true } : {}) };
     } catch (e) {
         return { name, path: relPath, branch: '', ahead: 0, behind: 0, files: [], more: 0, error: (e as Error).message.split('\n')[0] };
     }
+}
+
+/**
+ * The open files of the file's repo that other chats changed, the file itself first; empty when no other chat changed
+ * this file or it is not open (committed meanwhile, ignored, outside of a repo).
+ */
+export async function foreignFiles(file: string, chat: string): Promise<{ root: string; path: string; chats: string[] }[]> {
+    const at = repoOf(file);
+    if (!at || !maybeForeign(at.root, at.rel, chat)) return [];
+    const asked = Date.now();
+    const { files } = parseStatus(await git(at.root, ['--no-optional-locks', '-c', 'core.quotepath=false', 'status', '--porcelain=v1', '-z', '--untracked-files=all']), Infinity);
+    assignChats(at.root, files, asked);
+    const foreign = files.map((f) => ({ root: at.root, path: f.path, chats: (f.chats ?? []).filter((c) => c !== chat) })).filter((f) => f.chats.length);
+    const own = foreign.find((f) => samePath(path.join(at.root, f.path), path.join(at.root, at.rel)));
+    return own ? [own, ...foreign.filter((f) => f !== own)] : [];
 }
 
 /**
@@ -364,33 +409,87 @@ const PARALLEL = 6;
 /** Fetches at a time in a round of pulls: each starts git, its https helper and the credential helper. */
 const PULL_PARALLEL = 2;
 
-/**
- * Open repos per bot for the overview: every repo queried once and assigned to exactly one bot (owner()),
- * `path` relative to that bot's folder as in listChanges(). Bots without an open repo are missing.
- */
-export async function openRepos(bots: { id: string; folder: string }[]): Promise<Record<string, GitRepo[]>> {
+/** A repo of the overview: the bot it is listed under (owner()) and its name and path there. */
+interface Listed { root: string; id: string; name: string; path: string }
+
+async function listedRepos(bots: { id: string; folder: string }[]): Promise<Listed[]> {
     const found = new Map<string, { id: string; name: string; path: string }[]>();
     for (const b of bots) {
         const repos = await findRepos(b.folder).catch(() => []);
         for (const r of repos) found.set(r.root, [...(found.get(r.root) ?? []), { id: b.id, name: r.name, path: r.path }]);
     }
-    const jobs = [...found].map(([root, views]) => {
+    return [...found].map(([root, views]) => {
         const id = owner(root, bots.filter((b) => views.some((s) => s.id === b.id)));
         const s = views.find((x) => x.id === id) ?? views[0];
         return { root, ...s };
     });
-    const result: Record<string, GitRepo[]> = {};
-    let next = 0;
-    const worker = async () => {
-        while (next < jobs.length) {
-            const a = jobs[next++];
-            const r = await repoState(a.root, a.name, a.path, OVERVIEW_FILES);
-            if (isOpen(r)) (result[a.id] ??= []).push(r);
+}
+
+/**
+ * The overview of open repos, kept between two rounds: all() asks every repo of every bot, some() only those a bot just
+ * worked in and puts them into what is known. On Windows every git start costs a process and the virus scanner, and
+ * with many bots a full round after each tool kept a machine busy (measured 2026-12-27: 176 git starts in 40 s).
+ */
+export class RepoOverview {
+    /** By pathKey of the root; which bot a repo belongs to only a full round finds out. */
+    private listed = new Map<string, Listed>();
+    private open = new Map<string, GitRepo>();
+
+    async all(bots: { id: string; folder: string }[]): Promise<Record<string, GitRepo[]>> {
+        const repos = new Map((await listedRepos(bots)).map((r) => [pathKey(r.root), r]));
+        const open = await this.ask([...repos]);
+        this.listed = repos;
+        this.open = new Map(open);
+        return this.byBot();
+    }
+
+    /** `roots`: pathKeys; a repo no full round has seen yet waits for the next one. */
+    async some(roots: Iterable<string>): Promise<Record<string, GitRepo[]>> {
+        const repos = [...new Set(roots)].flatMap((k): [string, Listed][] => { const r = this.listed.get(k); return r ? [[k, r]] : []; });
+        const open = await this.ask(repos.filter(([, r]) => fs.existsSync(path.join(r.root, '.git'))));
+        for (const [k] of repos) this.open.delete(k);
+        for (const [k, r] of open) this.open.set(k, r);
+        return this.byBot();
+    }
+
+    /** The repos in this folder with something open, as last seen: a commit there may have settled them. */
+    openIn(folder: string): string[] {
+        const f = canonical(folder);
+        return [...this.open.keys()].filter((k) => isInside(this.listed.get(k)?.root ?? k, f));
+    }
+
+    private async ask(repos: [string, Listed][]): Promise<[string, GitRepo][]> {
+        const open: [string, GitRepo][] = [];
+        let next = 0;
+        const worker = async () => {
+            while (next < repos.length) {
+                const [k, a] = repos[next++];
+                const r = await repoState(a.root, a.name, a.path, OVERVIEW_FILES);
+                if (isOpen(r)) open.push([k, r]);
+            }
+        };
+        await Promise.all(Array.from({ length: PARALLEL }, worker));
+        return open;
+    }
+
+    /** In the order of the full round, so an unchanged state is the same text however it was put together. */
+    private byBot(): Record<string, GitRepo[]> {
+        const result: Record<string, GitRepo[]> = {};
+        for (const [k, a] of this.listed) {
+            const r = this.open.get(k);
+            if (r) (result[a.id] ??= []).push(r);
         }
-    };
-    await Promise.all(Array.from({ length: PARALLEL }, worker));
-    for (const list of Object.values(result)) list.sort((x, y) => (x.path === '' ? -1 : y.path === '' ? 1 : x.name.localeCompare(y.name)));
-    return result;
+        for (const list of Object.values(result)) list.sort((x, y) => (x.path === '' ? -1 : y.path === '' ? 1 : x.name.localeCompare(y.name)));
+        return result;
+    }
+}
+
+/**
+ * Open repos per bot for the overview: every repo queried once and assigned to exactly one bot (owner()),
+ * `path` relative to that bot's folder as in listChanges(). Bots without an open repo are missing.
+ */
+export function openRepos(bots: { id: string; folder: string }[]): Promise<Record<string, GitRepo[]>> {
+    return new RepoOverview().all(bots);
 }
 
 /** GIT_CONFIG_COUNT of each environment before the first call: entries of the user's own, which stay. */
@@ -583,13 +682,41 @@ export function isSecret(file: string): boolean {
     return /^\.env(\..*)?$/.test(n) || /\.(pem|key|pfx|p12)$/.test(n) || n.startsWith('id_rsa') || /^(secrets|credentials)\./.test(n) || n === 'zugangsdaten.txt';
 }
 
+/** Commits and pushes at work, by the repo's root. */
+const commits = new Map<string, Promise<string>>();
+let commitRequests = 0;
+let lastCommitAt = 0;
+/** "Commit & push all" sends the next repo only after the answer to the last one; a restart must not hit that gap. */
+const COMMIT_GAP_MS = 3000;
+
+/** Whether a commit or push is at work or one of a row is about to follow: a restart waits for it, also "Restart now". */
+export function committing(): boolean {
+    return commitRequests > 0 || Date.now() - lastCommitAt < COMMIT_GAP_MS;
+}
+
 /**
  * Commit everything in the repo (`git add -A`) and push; without open files only push. Only repos that
  * findRepos() knows in the bot's folder. New files that look like credentials prevent the commit.
+ * The app asks again when a lost connection may have cost it the answer: while the first request is still at work,
+ * the second gets its result.
  */
 export async function commitAndPush(folder: string, repoPath: string, message: string): Promise<string> {
-    const repo = (await findRepos(folder)).find((r) => r.path === repoPath);
-    if (!repo) throw new Error(t('git.repoNotFound', { repo: repoPath || folder }));
+    commitRequests++;
+    try {
+        const repo = (await findRepos(folder)).find((r) => r.path === repoPath);
+        if (!repo) throw new Error(t('git.repoNotFound', { repo: repoPath || folder }));
+        const running = commits.get(repo.root);
+        if (running) return await running;
+        const job = commitRepo(repo, message).finally(() => commits.delete(repo.root));
+        commits.set(repo.root, job);
+        return await job;
+    } finally {
+        commitRequests--;
+        lastCommitAt = Date.now();
+    }
+}
+
+async function commitRepo(repo: { root: string; name: string }, message: string): Promise<string> {
     const w = repo.root;
     const raw = await git(w, ['-c', 'core.quotepath=false', 'status', '--porcelain=v1', '--branch', '-z', '--untracked-files=all']);
     const state = parseStatus(raw, Infinity);

@@ -6,6 +6,7 @@
 import { $, node } from './core.js';
 import { i18n, t } from './i18n.js';
 import { showPage } from './menus.js';
+import { askWorkshop, closeWorkshopAgent, openWorkshopAgent, renderWorkshopAgent, workshopSection } from './workshop.js';
 
 /**
  * @typedef {{ role: string, category: string, headline: string, letter: string[], tasks: string[],
@@ -196,20 +197,31 @@ const text = (a) => (i18n.language === 'de' ? a.de : a.en);
 /** The tab "Marketplace": the overview of the marketplace. */
 export function openMarketPage() {
     open = '';
+    closeWorkshopAgent();
+    askWorkshop();
     showPage('market', false);
 }
 
 /** "Back" in the page's header: from an agent to the overview; the overview is a tab's page (no way back); false = not this page. */
 export function marketBack() {
     const page = $('git-page');
-    if (page.hidden || page.dataset.page !== 'market' || !open) return false;
+    if (page.hidden || page.dataset.page !== 'market' || (!open && !openWorkshopAgent())) return false;
     open = '';
+    closeWorkshopAgent();
     renderMarketPage();
     return true;
 }
 
 /** The page: title, then the overview or one agent's CV; also after a change of language (menus.js renderPageTitle). */
 export function renderMarketPage() {
+    const built = openWorkshopAgent();
+    if (built) {
+        $('git-page').dataset.view = 'detail';
+        $('git-title').textContent = built.name;
+        $('git-sub').textContent = built.role;
+        $('market-page').replaceChildren(...renderWorkshopAgent(built));
+        return;
+    }
     const agent = AGENTS.find((a) => a.id === open);
     $('git-page').dataset.view = agent ? 'detail' : 'list';
     $('git-title').textContent = agent ? agent.name : t('tabs.agents');
@@ -252,7 +264,7 @@ function renderList() {
         });
         grid.append(card);
     }
-    return [head, grid];
+    return [...workshopSection(), head, grid];
 }
 
 function section(title, ...content) {

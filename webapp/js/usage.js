@@ -33,7 +33,8 @@ const TOP_SHOWN = 10;
 /** The browser-tools hint wants this many turns of the month before it judges "not used". */
 export const BROWSER_HINT_TURNS = 20;
 
-const k = (n) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n || 0));
+/** "999", "12.3k", from a million on in the language's own words ("3.6B", "3,6 Mrd."): a month's sum has ten digits. */
+const k = (n) => (n >= 1e6 ? n.toLocaleString(locale(), { notation: 'compact', maximumFractionDigits: 1 }) : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n || 0));
 
 /** "12.3k in / 1.2k out" @param {{ inputTokens?: number, outputTokens?: number, cacheReadTokens?: number }} u */
 export function tokensText(u) {
@@ -212,7 +213,7 @@ function sumList(title, rows, plan = false, key = '') {
  * running month and only with the backends' server counts (an older backend sends none, so no hint).
  */
 export function browserHint(b, u, base) {
-    if (!b || !base || !u.servers || (u.turns || 0) < BROWSER_HINT_TURNS || b.browserTools === 'none') return null;
+    if (!b || !state.manageBots || !base || !u.servers || (u.turns || 0) < BROWSER_HINT_TURNS || b.browserTools === 'none') return null;
     const has = (name) => (base.servers || []).includes(name);
     if (!has('playwright') && !has('chrome-devtools')) return null;
     const pw = u.servers.playwright || 0;
@@ -419,7 +420,7 @@ export function weekReport() {
     has.hidden = !existing.length;
     has.replaceChildren(...existing.map((r) => {
         const name = (state.bots.find((b) => b.id === r.botId) || {}).name || r.botId;
-        const when = r.pending ? t('routine.pending') : !r.enabled ? t('routine.paused') : r.nextRun ? t('routine.next', { time: runTime(r.nextRun) }) : '';
+        const when = r.pending ? t(r.declined ? 'routine.declined' : 'routine.pending') : !r.enabled ? t('routine.paused') : r.nextRun ? t('routine.next', { time: runTime(r.nextRun) }) : '';
         const li = node('li');
         const k = node('button', 'link', t('usage.weekHas', { bot: name }));
         k.type = 'button';

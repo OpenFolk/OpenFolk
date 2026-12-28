@@ -20,6 +20,15 @@ check('other entry unchanged', v[1].id === b.id && !v[1].readAt);
 check('order and texts stay', v.map((e) => e.text).join(',') === 'one,two');
 check('marking again changes nothing', !markRead('test', a.id!, '2026-10-07T11:00:00Z') && readHistory('test')[0].readAt === '2026-10-07T10:02:00Z');
 
+// Only the end of a long file is read; the result is the same as from the whole file, also with characters of several bytes
+const many = Array.from({ length: 400 }, (_, i) => appendEntry('long', { role: 'user', text: `${i} ${'äöü€😀'.repeat(i % 7 ? 40 : 3000)}`, ts: new Date(1.78e12 + i * 1000).toISOString(), from: 'me' }));
+const { markDeleted: del, readVisible: visible } = await import('./history.ts');
+check('the last entries of a long chat', [1, 2, 50, 200, 399, 400, 1000].every((n) => JSON.stringify(readHistory('long', n)) === JSON.stringify(many.slice(-n))));
+del('long', many[399]!.id!, '2026-12-27T10:00:00Z');
+check('the last one deleted: the one before', visible('long', 1)[0]?.id === many[398]!.id && visible('long', 1).length === 1);
+check('all of it without a limit', readHistory('long', Infinity).length === 400);
+check('no such chat: empty', readHistory('nothing', 1).length === 0);
+
 // A copy on another machine: the marks set on the bot's machine come over with the sync
 const m1 = appendEntry('copy', { role: 'user', text: 'done long ago', ts: '2026-12-06T09:00:00Z', from: 'me' });
 const m2 = appendEntry('copy', { role: 'user', text: 'read here', ts: '2026-12-06T09:01:00Z', from: 'me', readAt: '2026-12-06T09:01:05Z' });

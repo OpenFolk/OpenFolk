@@ -12,7 +12,9 @@ import { closeSideExcept, setPanelFoot } from './side.js';
 import { confirmDialog } from './dialogs.js';
 import { closeSettingsDialog, openSettingsDialog, rowButton } from './menus.js';
 import { autosave, autosaved } from './autosave.js';
+import { renderRoutineVault } from './editors.js';
 import { refManagerName, renderPasswordManagers } from './password-managers.js';
+import { renderEnvSync } from './env-sync.js';
 import { resetClampLists } from './clamp-list.js';
 
 /** The name as the backend takes it: an environment variable. */
@@ -97,7 +99,7 @@ function logo(e) {
 
 export function renderVault() {
     el.vaultBlock.hidden = !mayManageVault();
-    if (el.vaultBlock.hidden) return;
+    if (el.vaultBlock.hidden) { renderEnvSync(); return; }
     const asleep = !state.online.length;
     el.vaultAsleep.hidden = !asleep;
     el.vaultAdd.disabled = asleep;
@@ -108,6 +110,7 @@ export function renderVault() {
     renderFolderList();
     renderSideGlobal();
     renderPasswordManagers();
+    renderEnvSync();
 }
 
 const sortedEntries = () => [...(state.vault || [])].sort((a, b) => (a.title || a.name).localeCompare(b.title || b.name, locale()));
@@ -336,7 +339,25 @@ export function receiveVaultFolder(f) {
     const b = state.bots.find((x) => x.id === f.botId);
     folderViews.set(folderKey(b ? b.machine || '' : '', f.folder), f);
     if (!el.vaultBlock.hidden) renderFolderList();
+    renderRoutineVault();
     if (folderOpen && folderOpen.folder === f.folder && !el.vaultFolderPage.hidden) renderFolderPage(f);
+}
+
+/** Asks the machine of a bot for its folder's .env, so credentialsOf knows its variables. */
+export function askFolderVars(b) {
+    const machine = responsibleMachine(b);
+    if (machine) send({ type: 'vault_folder', botId: b.id }, machine);
+}
+
+/**
+ * The names of the credentials a bot gets, as its backend picks them (vaultEnv in local/src/vault.ts): the vault entries
+ * for it, those of its missions, and the variables of its folder's .env as far as its machine has told them.
+ */
+export function credentialsOf(b) {
+    const mine = (state.missions || []).filter((m) => !['completed', 'failed', 'cancelled'].includes(m.status) && (m.supervisor === b.id || (m.team || []).some((x) => x.botId === b.id))).map((m) => m.id);
+    const entries = (state.vault || []).filter((e) => !e.gate && (!e.bots || e.bots.includes(b.id) || entryMissions(e).some((id) => mine.includes(id))));
+    const vars = folderViews.get(folderKey(b.machine || '', b.folder))?.vars || [];
+    return [...new Set([...entries.flatMap((e) => (e.fields || [{ name: e.name }]).map((f) => f.name)), ...vars.filter((v) => !v.reserved).map((v) => v.name)])].sort();
 }
 
 /** vault_move to the machine of the open folder; it answers with the vault and the folder's .env. */

@@ -11,6 +11,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { connectorServer, connectorsIn, deniedConnectors } from './claude-connectors.ts';
 import { cliEnv, cliSettings, type AuthMode } from './auth.ts';
 import { BACKEND_SECRETS, config } from './config.ts';
 import { claudeOnKey, fallbackKey } from './key-fallback.ts';
@@ -93,10 +94,11 @@ function claudeKeyFor(): string {
 
 /**
  * The key an engine besides Claude runs on for the account, '' = its subscription login. Like Claude's, the keys are
- * the machine owner's: another account never runs on them.
+ * the machine owner's: another account never runs on them. The user's own endpoint has no subscription: a stored key
+ * counts, whatever the mode.
  */
 export function engineKeyFor(engine: KeyEngine): string {
-    if (currentAccount() !== ownerAccount() || machineSettings().engineAuth[engine] !== 'apikey') return '';
+    if (currentAccount() !== ownerAccount() || (engine !== 'endpoint' && machineSettings().engineAuth[engine] !== 'apikey')) return '';
     return engineKey(engine);
 }
 
@@ -111,12 +113,22 @@ export function claudeEnv(auth = accountAuth(), signIn = activeSignIn()): Record
     return token ? { ...env, CLAUDE_CODE_OAUTH_TOKEN: token } : env;
 }
 
+/** Claude Code's user config of the current account: next to its folder (~/.claude.json), inside it with CLAUDE_CONFIG_DIR. */
+export function claudeUserFile(): string {
+    const dir = claudeConfigDir();
+    return process.env.CLAUDE_CONFIG_DIR || dir !== path.join(os.homedir(), '.claude') ? path.join(dir, '.claude.json') : path.join(os.homedir(), '.claude.json');
+}
+
 /**
- * The claude.ai connectors come with the login, even without any settings source; only this setting keeps them out.
- * It wins over a false in the user's own settings, so the machine settings decide for every account.
+ * The claude.ai connectors come with the login, even without any settings source; only disableClaudeAiConnectors keeps
+ * them all out. It wins over a false in the user's own settings, so the machine settings decide for every account.
+ * `connectors`: the ones the bot has (Bot.connectors); without any, and in every process that is no bot's session, all
+ * stay out, else the other known ones (claude-connectors.ts).
  */
-export function claudeSettings(auth = accountAuth()): { apiKeyHelper?: string; disableClaudeAiConnectors?: boolean } {
-    return { ...cliSettings(auth), ...(machineSettings().claudeAiConnectors ? {} : { disableClaudeAiConnectors: true }) };
+export function claudeSettings(auth = accountAuth(), connectors: readonly string[] = []): { apiKeyHelper?: string; disableClaudeAiConnectors?: boolean; deniedMcpServers?: { serverName: string }[] } {
+    if (!machineSettings().claudeAiConnectors || !connectors.length) return { ...cliSettings(auth), disableClaudeAiConnectors: true };
+    const denied = deniedConnectors(connectorsIn(claudeUserFile()), connectors);
+    return { ...cliSettings(auth), ...(denied.length ? { deniedMcpServers: denied.map((n) => ({ serverName: connectorServer(n) })) } : {}) };
 }
 
 /** The command that signs the account in to Claude Code on this machine (the setup checklist shows it). */

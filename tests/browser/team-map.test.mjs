@@ -2,7 +2,7 @@
 // bots and a mission's lead side by side below, the sections with their lead under the first, the mission's team under
 // its lead; the ring follows a bot's state without the map being drawn anew; a tap opens the chat; a section's lead is
 // chosen in the map and in the list's section menu, the lead of all bots in the settings.
-import { bot } from './harness.mjs';
+import { bot, onDialog } from './harness.mjs';
 
 export default async function ({ start, check }) {
     const T = '2026-12-01T00:00:00Z';
@@ -24,6 +24,11 @@ export default async function ({ start, check }) {
             if (f.type === 'category_save') {
                 const c = state.categories.find((x) => x.id === f.category.id);
                 if (c) c.lead = f.category.lead || undefined;
+                await push({ type: 'bots', machine: 'desk', bots: state.bots, groups: [], categories: state.categories, states: state.states, activity: {}, activeChats: {}, approvals: [] });
+            }
+            if (f.type === 'category_delete') {
+                state.categories = state.categories.filter((c) => c.id !== f.categoryId);
+                for (const b of state.bots) if (b.category === f.categoryId) delete b.category;
                 await push({ type: 'bots', machine: 'desk', bots: state.bots, groups: [], categories: state.categories, states: state.states, activity: {}, activeChats: {}, approvals: [] });
             }
             if (f.type === 'job_stats') await push({ type: 'job_stats', machine: 'desk', days: f.days, counts: f.days === 7 ? { 'chief>cloud': 1 } : { 'chief>cloud': 5, 'cloud>mail': 1, 'chief>chief': 3, 'chief>ghost': 2 } });
@@ -158,6 +163,15 @@ export default async function ({ start, check }) {
     await h.push({ type: 'accounts', list: [{ id: 'main', name: 'Marco', admin: true, created: '', avatar: PIC }], current: 'main' });
     await h.wait(200);
     check('with a picture: the own picture on top', (await you()).img === PIC, await you());
+    // 'auth' carries no picture: the app asks for it after every sign-in, without the settings being opened
+    const asked = sent('accounts').length;
+    await h.push({ type: 'auth', ok: true, account: { id: 'main', name: 'Marco', admin: true } });
+    await h.wait(200);
+    check('signed in again: the account is asked for', sent('accounts').length === asked + 1, sent('accounts').length);
+    await p.click('[data-tab=bots]');
+    await p.click('[data-tab=team]');
+    await h.wait(200);
+    check('… and the picture stays meanwhile', (await you()).img === PIC, await you());
     await h.push({ type: 'accounts', list: [{ id: 'main', name: 'Marco', admin: true, created: '' }], current: 'main' });
     await h.wait(200);
     check('removed: the sign again', (await you()).svg && !(await you()).img, await you());
@@ -190,5 +204,36 @@ export default async function ({ start, check }) {
     check('a mission\'s bot cannot move', !(await p.$('#row-menu button[data-action="move"]')));
     await p.keyboard.press('Escape');
     await p.mouse.click(5, 300);
+
+    // a section's box has the section's menu of the list (#138): right click or long press beside its bots
+    const menuOpen = () => p.evaluate(() => !document.getElementById('row-menu').hidden);
+    const actions = () => p.evaluate(() => [...document.querySelectorAll('#row-menu button[data-action]')].map((b) => b.dataset.action));
+    await p.locator('.team-group[data-category=""] .team-group-name').click({ button: 'right' });
+    await h.wait(100);
+    check('"No section" has no menu in the map', !(await menuOpen()));
+    await p.locator('.team-group.mission .team-group-name').click({ button: 'right' });
+    await h.wait(100);
+    check('a mission\'s box neither', !(await menuOpen()));
+    const touch = (type) => p.evaluate((type) => {
+        const n = document.querySelector('.team-group[data-category="lead"] .team-group-name');
+        const r = n.getBoundingClientRect();
+        const at = new Touch({ identifier: 1, target: n, clientX: r.left + 5, clientY: r.top + 5 });
+        return !n.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, touches: type === 'touchend' ? [] : [at], changedTouches: [at] }));
+    }, type);
+    await touch('touchstart');
+    await h.wait(650);
+    const held = await actions();
+    check('a long press on an empty section: its menu', await menuOpen() && held.includes('rename') && held.includes('lead') && held.includes('delete'), held);
+    check('… and no tap follows', await touch('touchend'));
+    await p.mouse.click(5, 300);
+    await h.wait(100);
+    await p.locator('.team-group[data-category="lead"] .team-group-name').click({ button: 'right' });
+    await h.wait(100);
+    let question = '';
+    await onDialog(p, (d) => { question = d.message(); d.accept(); });
+    await p.click('#row-menu button[data-action="delete"]');
+    await h.wait(300);
+    check('"Delete section" asks first, by its name', question.includes('Leads'), question);
+    check('confirmed: sent, the box gone from the map', sent('category_delete').at(-1)?.categoryId === 'lead' && !(await p.$('.team-group[data-category="lead"]')));
     check('no page errors', h.errors.length === 0, h.errors);
 }

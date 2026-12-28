@@ -4,6 +4,7 @@
 // command (routine editor), or a bot with set_routine after the user approved the command on a card.
 
 import { spawn } from 'node:child_process';
+import { runBelow } from './priority.ts';
 
 export type CheckResult = { run: true; output: string } | { run: false; output: string } | { error: string };
 
@@ -26,6 +27,7 @@ export function runCheck(command: string, cwd: string, timeoutMs = CHECK_TIMEOUT
         let child;
         try {
             child = spawn(command, { cwd, shell: true, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], ...(env ? { env } : {}) });
+            runBelow(child.pid);
         } catch (e) {
             finish({ error: (e as Error).message });
             return;

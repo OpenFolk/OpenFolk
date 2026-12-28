@@ -1,5 +1,6 @@
 // Jobs a chat gave other bots (message_bot): a bar above the input says whom it waits for since when, a tap opens that
-// chat, and "Stop waiting" or "Cancel job" go to the machine that keeps the job. Other chats show nothing.
+// chat, and "Stop waiting" or "Cancel job" go to the machine that keeps the job. Other chats show nothing. Several jobs
+// fold into one line (wish of the user, 2026-12-23).
 import { bot } from './harness.mjs';
 
 const JOB = (id, extra = {}) => ({
@@ -20,6 +21,15 @@ export default async function ({ start, check }) {
     check('a row per job: whom it waits for, the conversation by title, a queued one names the machine', shown.length === 2 && shown[0].startsWith('⏳ Waiting for Tom since')
         && shown[1].startsWith('⏳ Tom · Index gets the job once CLOUD is awake'), shown);
 
+    const head = '.pane:not([hidden]) .jobs-head';
+    check('several jobs: one line, folded', (await p.textContent(head)) === '⏳ Waiting for 2 jobs given to Tom' && (await p.getAttribute(head, 'aria-expanded')) === 'false'
+        && !(await p.isVisible('.pane:not([hidden]) .job')), await p.textContent(head));
+    await p.click(head);
+    check('a tap unfolds the rows', (await p.getAttribute(head, 'aria-expanded')) === 'true' && await p.isVisible('.pane:not([hidden]) .job[data-job=j1]'));
+    await h.push({ type: 'jobs', machine: 'desk', jobs: [JOB('j1'), JOB('j2', { state: 'queued', to: { machine: 'cloud', botId: 'tom', chatId: 'tom~aa11' } })] });
+    await h.wait(100);
+    check('… and stays unfolded when the jobs come anew', await p.isVisible('.pane:not([hidden]) .job[data-job=j1]'));
+
     await p.click('.pane:not([hidden]) .job[data-job=j1] .job-stop:not(.job-cancel)');
     await h.wait(100);
     const stop = h.sent.findLast((f) => f.type === 'job_stop');
@@ -33,6 +43,10 @@ export default async function ({ start, check }) {
     check('a tap on the row opens the target\'s chat', await p.evaluate(() => activePane().chatId) === 'tom');
     check('another chat shows no bar', (await rows()).length === 0);
 
+    await h.push({ type: 'jobs', machine: 'desk', jobs: [JOB('j1')] });
+    await p.click('.back').catch(() => undefined);
+    await h.openChat('Lena');
+    check('a single job stands there without a line to unfold', await p.isVisible('.pane:not([hidden]) .job[data-job=j1]') && (await p.locator(head).count()) === 0);
     await h.push({ type: 'jobs', machine: 'desk', jobs: [] });
     await p.click('.back').catch(() => undefined);
     await h.openChat('Lena');

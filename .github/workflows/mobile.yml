@@ -180,9 +180,9 @@ jobs:
           mappingFile: mobile/android/app/build/outputs/mapping/release/mapping.txt
           track: internal
           status: completed
-      # Google takes only drafts while the app itself has never been published; then the release waits in the Play
-      # Console for "Roll out"
-      - name: Upload to the internal test track as a draft
+      # While a rejection is open, Google takes changes only with changesNotSentForReview; they then wait in the Play
+      # Console until someone sends them for review. Not set in the step above, Google refuses it otherwise
+      - name: Upload to the internal test track, not sent for review
         if: env.SIGNED == 'true' && inputs.upload && steps.play.outcome == 'failure'
         uses: r0adkll/upload-google-play@v1
         with:
@@ -191,7 +191,8 @@ jobs:
           releaseFiles: mobile/android/app/build/outputs/bundle/release/app-release.aab
           mappingFile: mobile/android/app/build/outputs/mapping/release/mapping.txt
           track: internal
-          status: draft
+          status: completed
+          changesNotSentForReview: true
       - name: Remove the key
         if: always()
         run: rm -f "$RUNNER_TEMP/upload.jks" mobile/android/app/google-services.json

@@ -77,7 +77,7 @@ const stagingRoot = () => accountPath('package-staging');
 export const tokenFile = (name: string) => accountPath('package-git', `${name}.credentials`);
 
 /** git with nothing of the user's that could run on content from elsewhere. */
-function quietGit(cwd: string, args: string[], extra: string[] = [], timeout = 60_000): Promise<string> {
+export function quietGit(cwd: string, args: string[], extra: string[] = [], timeout = 60_000): Promise<string> {
     const env = { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', GIT_LFS_SKIP_SMUDGE: '1', GIT_TEMPLATE_DIR: '' };
     const noHooks = path.join(stagingRoot(), 'no-hooks');
     return git(cwd, ['-c', `core.hooksPath=${noHooks}`, '-c', 'submodule.recurse=false', '-c', 'core.fsmonitor=false', ...extra, ...args], timeout, env);
@@ -151,6 +151,30 @@ export async function stagePackage(input: { url: string; ref?: string; token?: s
         dropStaging(stagingId);
         if (e instanceof PackageError) throw e;
         throw new PackageError((e as Error).message.replace(/\/\/[^@/\s]*@/g, '//…@'));
+    }
+}
+
+/**
+ * Stages files that come from a folder of this machine instead of a repository (the workshop, workshop.ts): `fill`
+ * writes them, a repository of their own is made around them, so everything after goes as with a fetched package.
+ */
+export async function stageFiles(source: string, fill: (folder: string) => Promise<void>): Promise<StagedPackage> {
+    cleanStaging();
+    const stagingId = crypto.randomBytes(8).toString('hex');
+    const folder = stagingFolder(stagingId);
+    fs.mkdirSync(path.join(stagingRoot(), 'no-hooks'), { recursive: true });
+    fs.mkdirSync(folder);
+    try {
+        await fill(folder);
+        const read = readPackage(folder);
+        await quietGit(folder, ['init', '--quiet', '--template=']);
+        await quietGit(folder, ['add', '-A'], ['-c', 'core.autocrlf=false', '-c', 'core.safecrlf=false']);
+        await quietGit(folder, ['commit', '--quiet', '--no-gpg-sign', '-m', 'Test copy'], ['-c', 'user.name=OpenFolk', '-c', 'user.email=openfolk@localhost']);
+        const commit = (await quietGit(folder, ['rev-parse', 'HEAD'])).trim();
+        return { stagingId, folder, url: source, ref: '', commit, tags: [], token: false, user: '', ...read };
+    } catch (e) {
+        dropStaging(stagingId);
+        throw e;
     }
 }
 

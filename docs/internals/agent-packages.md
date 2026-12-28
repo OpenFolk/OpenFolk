@@ -63,3 +63,18 @@ on their own; reading the rest is a person's job, before every entry and every n
 - Third-party files (skills especially) only with a license that allows passing them on, its text kept beside them.
 - `secrets` and `mcp` match what the instructions need; `permissions` says honestly what the agent does.
 
+
+## The workshop: the approval is the user's
+
+A folder with a `workshop.json` directly under an allowed root is a workshop (`local/src/workshop.ts`). Its agents may be
+built by a bot of another account, so nothing of a buyer's view is mixed with the owner's rules and knowledge; the folder
+is all the two accounts share.
+
+- The building bot writes `workshop.json`, so an approval in there proves nothing. The approval lives in the owner's
+  account, with the git tree hash of the files, and lapses with the next change of a file that is not ignored.
+- The hash comes from an index of OpenFolk's own (`workshop-git/` in the account's data). The agent's folder is only read:
+  it may have no repository yet, or one with staged changes.
+- A test bot is made from a copy (`stageFiles`), through the same preview and disarming as a fetched package. The
+  `package_preview` frame still takes https addresses only; `workshop_test` names an agent, never a path.
+- A test bot runs in the owner's account, with the knowledge shared by all bots there. It shows how the agent works, not
+  how it starts at a buyer's: that is tested in an account of its own.

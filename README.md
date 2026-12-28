@@ -21,7 +21,7 @@ back to the IDE when you ask.
 
 Bots run on the **Claude Agent SDK** (Claude Code) by default. A bot or a single chat can also use
 **OpenAI Codex** or, through the Agent Client Protocol (ACP), **Cursor**, **GitHub Copilot**,
-**Google Antigravity**, **OpenCode** or **Hermes Agent**, or the models of a **Langdock** workspace through its API.
+**Google Antigravity**, **OpenCode**, **Hermes Agent**, **Qwen Code** or **Goose**, or the models of a **Langdock** workspace through its API.
 The UI is available in **English and German**.
 
 Besides the browser (installable as PWA) there are desktop apps for Windows, Linux and macOS (Electron,
@@ -89,24 +89,25 @@ server, a relay of your own or several computers is optional and described furth
   (Claude, Codex, Copilot …). No extra cloud computer, no second subscription, and your files stay where they are.
 - **Bots are kept apart.** Each bot works in its own folder, optionally restricted to it, with its own approval level.
 - **The engine is your choice,** per bot and even per chat: Claude Code, Codex, Cursor, Copilot, Antigravity,
-  OpenCode, Hermes or Langdock.
+  OpenCode, Hermes, Qwen Code, Goose or Langdock.
 - **You see what it costs.** Setup › Usage › "Largest chats" shows which chats use the most, and "New session with handover"
   in a chat's menu starts afresh with a short note when a topic is done (one chat, one topic).
 
 ## Features
 
-- **Bots and templates.** "New bot, group or chat" at the end of the chat list opens a short page: role, name, folder and repository, nothing more. The templates
+- **Bots and templates.** "New bot, group chat or chat" at the end of the chat list opens a short page: role, name, folder and repository, nothing more. The templates
   (Chief of Staff, Developer, Infrastructure, Social Media, Landing Pages, Product Scout, Mail) stand under the role as
   chips; a tap takes the role and, unseen, the template's working instructions and approval level. Under the name three
   first names appear that alliterate with the role ("Others" for three more); the machine shows only when there is a
   choice. After "Create" the bot's chat opens: the bot looks at its folder, asks a few questions with options and fills
   in field of work, role and working instructions itself (`set_profile`), skipping what is already set, and offers a
   profile picture last. Everything else is in its settings (the pencil on its page): picture, field of work, model
-  (default, Opus, Sonnet, Haiku, Codex, Cursor, Copilot, Antigravity, OpenCode, Hermes, Langdock or a custom id), approval level, tone,
+  (default, Opus, Sonnet, Haiku, Codex, Cursor, Copilot, Antigravity, OpenCode, Hermes, Qwen Code, Goose, Langdock or a custom id), approval level, tone,
   section of the list, whom it may message, and the voice that reads its answers aloud (guessed from the name unless
-  chosen): male or female, and a voice of its own of the provider reading right now (OpenAI's 13, Gemini's 30, ElevenLabs' 19,
-  Inworld's and Piper's per language) with "Listen" for a sample. The picture comes three ways: "Upload picture",
-  "Choose avatar" (the logo's agent in every outfit and bot color, "Automatic" first, which follows color and role) and
+  chosen): male or female, and a voice of its own of the provider reading right now (Gemini's 30, ElevenLabs' 19,
+  Inworld's and Piper's per language) with "Listen" for a sample; while the voice conversation runs over OpenAI, one of
+  OpenAI's 10 for it as well. The picture comes three ways: "Upload picture",
+  "Choose avatar" (the logo's person in every outfit and bot color, "Automatic" first, which follows color and role) and
   "Create with AI", a photo by the image model, which needs a Gemini or OpenAI key under Setup › AI services (without
   one the button points there). "Suggest" proposes names (a first name with a field of work, kept in a field of its
   own) or a role from the folder's README/CLAUDE.md. "Duplicate bot" on its page makes a copy under a new name on the same machine: profile, model,
@@ -125,14 +126,19 @@ server, a relay of your own or several computers is optional and described furth
   whatever the level. The card offers allow, always allow (for the session), always for this bot (external MCP tools;
   the settings on the bot's page list them and take them off again) and deny with a reason. Unanswered requests are denied after 30 minutes; the card stays in
   the chat, marked as expired. A new message in the chat instead of an answer closes the bot's open cards: nothing it
-  asked about happens, and the message is its next instruction (not in groups). Rules: `local/src/policy.ts`.
+  asked about happens, and the message is its next instruction (not in group chats). A bot's question with answers to pick
+  is different: it stays open until you answer or cancel it, through a new message, a stop and a restart. A routine that
+  asks one goes on in a chat of its own, where the question waits. Rules: `local/src/policy.ts`.
 - **Connectors.** The services connected in the claude.ai account Claude Code is signed in with (Gmail, Drive and
-  so on) stay out of the bots' sessions unless the machine settings let them in ("Connectors"). MCP servers you
-  configure yourself (`.mcp.json`, `claude mcp add`) are not affected.
+  so on) stay out of the bots' sessions unless the machine settings let them in ("Connectors") and the bot has them
+  switched on, one by one, on its page. MCP servers you
+  configure yourself (`.mcp.json`, `claude mcp add`) are not affected. Remote ones can be added, signed in to and removed
+  in the app too: Setup › AI › Claude › Change › MCP servers (admins only). For a further
+  account the machine's owner does it in that account's dialog.
 - **Questions.** Multiple-choice questions of a bot (AskUserQuestion) appear as a card with buttons and free text; the
   microphone next to the field speaks the own answer (the machine's transcript goes into the field).
 - **Push notifications.** Per kind (bot done, routine done, approval/question, machine awake, usage limit, message from a person, hand-over) off,
-  quiet, normal or high, for all devices. Single bots and groups are muted on their page or in the list's menu.
+  quiet, normal or high, for all devices. Single bots and group chats are muted on their page or in the list's menu.
   While you use a computer (the desktop app or a browser on a wide screen, visible, with input in the last two
   minutes), your phone stays quiet: no answers, routine results or messages, and approvals, questions and hand-overs
   only after three minutes, if nobody opened the chat or answered by then. Machine awake and usage limits arrive as
@@ -143,7 +149,8 @@ server, a relay of your own or several computers is optional and described furth
   separate list of alerts; a machine awake and a usage limit come only as a push.
   What a bot needs from you (ask_user) is a task marked `@you` (`@du` in German) in the `tasks.md` of its folder,
   made by the backend with a hidden `<!-- todo:… -->` comment; ticking it or answering it on its card wakes the bot
-  with the answer, the old list `todos.json` moves into the files once. The list icon in a chat header shows the
+  with the answer (dropped without a comment it wakes the bot only if a job waits for it, else the bot learns of it with
+  your next message), the old list `todos.json` moves into the files once. The list icon in a chat header shows the
   `tasks.md` of that chat's bot in the file's blocks; a new task, a due date or a move goes to the bot as a job in its
   chat "Tasks", which writes it in the file's format; the button behind a task hands it to the bot to implement
   in a new chat, and the task is ticked off when that chat ends with nothing open for you (Settings → "Tick a task
@@ -156,7 +163,7 @@ server, a relay of your own or several computers is optional and described furth
   (`mobile/README.md`).
 - **Messages while a bot works.** On Claude a message (typed or spoken) goes into the running job, as in the
   terminal: the bot reads it at its next step and takes it into its plan; the chat says so. "Afterwards" next to the
-  input field queues it behind the job instead. Jobs of other bots, routines, groups and the other engines queue as before.
+  input field queues it behind the job instead. Jobs of other bots, routines, group chats and the other engines queue as before.
 - **Activity.** Tool calls as expandable rows with result and duration; the list shows what a bot is working on.
 - **Usage.** Five-hour and weekly window of the subscription; Codex limits are shown separately.
 - **Routines.** Scheduled prompts (daily, weekdays, weekly, hourly or cron) on the bot's page: a row each with when
@@ -165,13 +172,16 @@ server, a relay of your own or several computers is optional and described furth
   "Show in chat" jumps to the answer. The runs travel with the routine to your other machines. "Edit in chat" starts
   a request to the bot in the composer; the bot changes or creates its own routines itself (`set_routine`, with a
   line in the chat), never another bot's. A routine can wake its machine (`docs/running.md`, "Machine settings") and
-  shut it down afterwards; that stays the user's choice.
+  shut it down afterwards; that stays the user's choice. If the machine was off at the due time, the runs show "missed";
+  a routine can make up for such a run the same day and try a failed one once more (both off by default).
 - **Settings by a bot.** A bot that sets something up for you (a relay on a server, a key, pushing from a container)
   enters it in the settings itself: `get_settings` shows them, `set_settings` changes the account's, those of the
   machine it runs on and the relay (claim with the setup code, leave, book). Harmless values are saved at once with a
   line in the chat; approval levels, push preview, git pulls, sign-ins, engines, shutdown, folders, keys and the relay
   show a card with "Apply" and "Not now" first. A key never passes the model: the bot names a value of its vault or a
-  `.env` or key file in its folder. People, devices and accounts stay with you.
+  `.env` or key file in its folder. On a card too: adding or removing an allowed folder of its machine
+  (`allowed_folders`, written to `ALLOWED_ROOTS` and in force at once) and a new account (`create_account`, made by your
+  device when you apply it, never an admin). People, devices and existing accounts stay with you.
 - **Webhooks.** A routine can also start from outside: switched on in its editor, it gets an address
   `<relay>/hook/<token>` to copy, and a POST there (GitHub, Forgejo, n8n, a script) starts it, with a schedule or
   without one. By default the bot only learns that the hook was called and fetches details itself; with "pass the
@@ -182,26 +192,26 @@ server, a relay of your own or several computers is optional and described furth
 - **Slash commands.** In a bot's chat on Claude, "/" at the start of a message lists Claude Code's commands for the
   bot's folder: your own (`~/.claude/commands`, skills), the project's (`.claude/commands`), plugins' and a few
   built-in ones such as `/compact` and `/context`. Claude Code runs them as in the terminal. A message that starts
-  with `/name` goes to the bot exactly as typed, without the quote or group note OpenFolk otherwise puts in front, so
-  this also works in groups and in routines. Codex and the other engines get no list.
-- **Groups.** "New bot, group or chat" → "New group": several bots in one chat, the participants ticked by section, with a name and a picture (uploaded or "Create with AI"); `@id` addresses one bot, `@all` everyone. Bots can
+  with `/name` goes to the bot exactly as typed, without the quote or group chat note OpenFolk otherwise puts in front, so
+  this also works in group chats and in routines. Codex and the other engines get no list.
+- **Group chats.** "New bot, group chat or chat" → "New group chat": several bots in one chat, the participants ticked by section, with a name and a picture (uploaded or "Create with AI"); `@id` addresses one bot, `@all` everyone. Bots can
   hand over to each other with @ (up to four hops per message).
-- **Sections.** "New bot, group or chat" → "New section" adds a section to the chat list, a heading that sorts bots and groups (not a
-  folder on the disk; that is the bot's working folder); a bot or group goes into one from its menu ("Section") or
+- **Sections.** "New bot, group chat or chat" → "New section" adds a section to the chat list, a heading that sorts bots and group chats (not a
+  folder on the disk; that is the bot's working folder); a bot or group chat goes into one from its menu ("Section") or
   its settings. A tap on the heading folds the section, a long press renames, moves (up, down) or deletes it. With a
-  mouse a bot or group is dragged onto a section's heading (onto "No section" to take it out), and a section onto
+  mouse a bot or group chat is dragged onto a section's heading (onto "No section" to take it out), and a section onto
   another to take its place; the order syncs like the sections. Running bots and unread answers sit at the top of the
   list meanwhile, whatever section they are in, unless the section keeps its bots ("Keep its bots in the section" in
   its menu); sections sync like bots. The switch in the row below the search ("Sections" / "Chats") lists every
   chat on its own by its last action instead, without any heading: a bot's further chats as rows with its picture, the
   section after the role; "Unread" next to it shows only the chats with something unread, in either order. Each device
-  keeps both. Asked to, a bot sorts the list itself with `set_folder` (bots and groups by
-  id or name, a new section is created) and shows it with `list_folders`; its chat says what it moved.
+  keeps both. Asked to, a bot sorts the list itself with `set_folder` (bots and group chats by
+  id or name, a new section is created, inside another one if you like) and shows it with `list_folders`; its chat says what it moved.
 - **Bot to bot.** With `message_bot`, `list_bots` and `list_conversations` a bot gives another bot a job, or a
   specific chat (also another one of its own, say from brainstorming to coding), also on another machine.
   The call returns at once, and the result comes back into the chat that gave the job by itself, however
   long it takes: the bot there carries on with it and you get a notification. The reply names the bot and the
-  chat that answered and quotes the job; a tap opens that chat. A bar above the input says whom the
+  chat that answered and quotes the job; "Open chat" below it leads there. A bar above the input says whom the
   chat waits for since when; a tap opens that chat, and "Stop waiting" or "Cancel job" end it. Open jobs survive a
   restart, a job to a sleeping machine goes out once it wakes, and a result for a sleeping machine waits on the
   target's machine. Loops are refused. Which bots a bot can reach is set in its settings under "Can give jobs to"
@@ -226,7 +236,7 @@ server, a relay of your own or several computers is optional and described furth
   website of such an account the team made itself, every team member works in its OpenFolk browser without approval
   cards (signing in, settings, keys, limits), also outside a task and while the mission is paused, noted in the
   mission's log; ordering and paying there still ask, and accounts you attached keep asking. When it
-  registers somewhere it gives only the mission's registration profile (the business identity you set in Settings › Registration, or a bot sets for you with
+  registers somewhere it gives only the mission's registration profile (the business identity you set in Setup › Bots › Missions, or a bot sets for you with
   `set_settings`); private data,
   ID documents and payment stay your step. The frame itself the team cannot change, only propose: a finding that a
   criterion is unreachable or a limit too tight comes to you as a card, and "allow" applies the proposed change. Within
@@ -241,12 +251,15 @@ server, a relay of your own or several computers is optional and described furth
   of yours or let OpenFolk make one); it gets the hosting skills (Hetzner server with Coolify, app from a git
   repository, DNS record or `sslip.io`, health check) in its folder, and the other bots give it jobs like "put <repo>
   online". The first run takes 15 to 25 minutes; it ends with a result card and a link that answers 200.
-- **Chats with people.** "New bot, group or chat" → "Person" opens a chat with someone on the same relay, a team member or a customer
+- **Chats with people.** "New bot, group chat or chat" → "Person" opens a chat with someone on the same relay, a team member or a customer
   (see Accounts). Text, files and voice messages go both ways, with notifications, unread, favorite, mute and search
   like any chat. "Like" in the ⋯ menu of a message the other person wrote puts a heart on it that both of you see;
   "Unlike" takes it back. A bot with "Hand over to" set in its settings gets the tool `hand_over`: it sends that person its
   summary, they get a notification, and the user gets a "Continue with …" button in the bot's chat. Bots do not read
   the chats between people. "Block" in the chat's menu stops their messages and yours until "Unblock".
+  A bot can send such a person a card with options (`ask_person`), which you approve in full first. An option can carry
+  an instruction for one of their bots; it runs there only after they chose the option and the bot. The choice comes back
+  to you and your bot, the bot's result only once they release it on the card.
 - **Likes.** "Like" in the ⋯ menu of a bot's answer puts a heart on it. The bot does not answer the like; it hears of
   it with your next message in that chat, together with a reminder of the answer, and may keep what you value in how it
   works as knowledge ("workstyle"). Not in group chats, where the next message may go to another bot.
@@ -255,7 +268,7 @@ server, a relay of your own or several computers is optional and described furth
   OpenFolk team, through the push service of openfolk.app; the mail to support@openfolk.app (also under Settings ›
   About) is the second way.
 - **Files.** Attach, paste or drop files; images and PDFs go straight to the model. Bots send files with
-  `send_file`. Pictures show in the chat (also those a bot sends, fetched from its machine) and open large with a tap;
+  `send_file` and make pictures with `make_image` (the image model of the shared settings, your own key). Pictures show in the chat (also those a bot sends, fetched from its machine) and open large with a tap;
   videos (MP4, WebM, MOV) play in the app. Files go through the relay end-to-end encrypted, up to 20 MB each.
   Secrets (`.env`, keys) and the backend's data are never handed out. The folder icon in a bot's header shows its
   working folder as a tree (a page on the phone, a panel on a tablet, a column next to the chat on a wide screen); a
@@ -265,7 +278,7 @@ server, a relay of your own or several computers is optional and described furth
   `make_avatar` like the editor's "Create with AI" (a photo, only with the image model's key); its chat says
   so, and the editor puts another one back.
 - **Knowledge.** Bots build a memory of single facts with `remember_fact` and related tools, scoped to the bot,
-  its folder, a group or everyone. Only an index goes into the system prompt; the bot reads the full text on demand.
+  its folder, a group chat or everyone. Only an index goes into the system prompt; the bot reads the full text on demand.
   A folder's facts lie in the folder itself, one Markdown file each under `knowledge/` with an `INDEX.md` that the folder's `AGENTS.md` points to,
   so any engine or tool can read them and git carries them between machines; whether they are committed is up to you.
   The knowledge of everyone can live the same way: with a "Folder for the knowledge of all bots" in the machine's
@@ -281,7 +294,7 @@ server, a relay of your own or several computers is optional and described furth
 - **Voice messages.** Recorded in the browser, transcribed locally with faster-whisper on the machine that runs
   the bot (`local/tools/transcribe.py`; model and language in the settings). Set per device, the microphone dictates
   instead: the text field stays usable while recording, the checkmark writes the text where the cursor was, and the
-  message goes out as text with the send button. For a dictation Whisper gets the bot's name, folder and repository as hints. This is the only part in Python and optional:
+  message goes out as text with the send button. Which microphone records is set per device under Setup › Voice. For a dictation Whisper gets the bot's name, folder and repository as hints. This is the only part in Python and optional:
   with Python 3.9 or newer on the machine, "Set up voice messages" in its settings installs the rest
   (`local/tools/requirements-voice.txt`, also by hand), with the CUDA libraries where there is an NVIDIA card, and
   loads the model: about 1.6 GB for the default `large-v3-turbo` (without a graphics card `small`, about 0.5 GB). A
@@ -303,7 +316,7 @@ server, a relay of your own or several computers is optional and described furth
   `gpt-realtime-2.1` (or the cheaper mini) listens, notices the end of a sentence and lets you interrupt; it passes
   every request on to the bot and speaks the bot's answer. Your voice then goes to OpenAI and costs a few cents a
   minute; the key stays on the machine, which opens the connection.
-- **Forwarding.** "Forward" in a message's ⋯ menu hands it to another bot, chat, group or person: the chosen
+- **Forwarding.** "Forward" in a message's ⋯ menu hands it to another bot, chat, group chat or person: the chosen
   chat opens with the message above the input, you add a few words or none and send it. The bot gets the whole message
   and where it came from. In the chat the forward shows a few lines; a tap opens the whole text in place, the line
   "from …" below it leads to the chat it came from.
@@ -312,10 +325,10 @@ server, a relay of your own or several computers is optional and described furth
   and its open changes open as a panel over the chat; a click beside it closes it. The pin on its top pins it as a column
   next to the chat that stays, follows the chat you open and is switched by its tabs or the icons in the chat's head;
   a second tap on that icon folds it away. Narrower, the three open as a panel over the chat (tablet) or as a page (phone).
-  Its tab "Terminal" (admins only) runs shell commands in the bot's folder on its machine: PowerShell on Windows, the
+  Its tab "Tools" (admins only) holds the terminal and the browser. "Terminal" runs shell commands in the bot's folder on its machine: PowerShell on Windows, the
   shell elsewhere, one command at a time without input to it, the output streamed and vault values blacked out; a `cd`
   carries over to the next command. Saved commands stand as chips above the field on every device of the account.
-  Its tab "Browser" (admins only) shows the bot's own browser live from its machine, to click and type in: a sign-in
+  "Browser" shows the bot's own browser live from its machine, to click and type in: a sign-in
   the bot cannot do (a password, a code from an app, a captcha), also from the phone, with a field below the picture
   for the phone's keyboard. Each bot has a browser of its own there (Chrome, Edge or Chromium) with a profile of its
   own, so its sign-ins stay; a Claude bot's Playwright tool works in the same browser. A switch in the machine's
@@ -323,10 +336,10 @@ server, a relay of your own or several computers is optional and described furth
   "Open the browser", and an approval card of its browser tool has "Show the browser": both open the tab on its browser.
   An empty browser shows the website of the bot's folder (a dev server running from it, a built site, or the address
   under "Website in the browser"); the button "Website" brings it back.
-- **Command palette and shortcuts.** Ctrl+K (Cmd+K on a Mac) opens a palette over everything: bots, groups, people,
-  chats, routines, the settings' sections and actions (new bot, new group, settings, status, waking a machine
+- **Command palette and shortcuts.** Ctrl+K (Cmd+K on a Mac) opens a palette over everything: bots, group chats, people,
+  chats, routines, the settings' sections and actions (new bot, new group chat, settings, status, waking a machine
   that is off), plus the messages of the last four weeks ("Search older messages" goes further back) and attached
-  files by name; a hit opens the chat at the message. Further keys: Ctrl+N new bot, Ctrl+Shift+N new group, Ctrl+F
+  files by name; a hit opens the chat at the message. Further keys: Ctrl+N new bot, Ctrl+Shift+N new group chat, Ctrl+F
   search in the chat, Ctrl+1 to 9 the n-th chat of the list, Alt+Up/Down the previous or next one, Ctrl+[ and Ctrl+]
   back and forward through the chats opened, Ctrl+I the input field, Ctrl+Enter send from anywhere, Ctrl+B hide the
   list, Ctrl+, the settings, Ctrl+/ the overview of all keys; Settings › Keyboard shortcuts gives any command a key of your own, also the microphone, reading aloud, stopping the bot and the tabs of the chat menu. A browser tab keeps Ctrl+N, Ctrl+Shift+N and Ctrl+1 to 9
@@ -338,9 +351,11 @@ server, a relay of your own or several computers is optional and described furth
   (the machines with their bots, engines and backend, waking and shutting down, the plans' quota with the 5-hour and weekly windows, a separate one for Fable, and when
   each resets) and Settings.
 - **Open changes.** Uncommitted files and unpushed or unpulled commits of the git repos in a bot's folder, with
-  commit-and-push or pull per repo. The backend also reports when it runs outdated code and offers a gentle restart,
+  commit-and-push or pull per repo. "Will be pushed" lists the commits a push sends; a tap shows a commit's files, a tap
+  on a file what changed in it. The backend also reports when it runs outdated code and offers a gentle restart,
   which waits until no bot is working; while it waits, the hint names what holds it up and "Restart now" restarts at
-  once, aborting the running jobs after a question.
+  once, aborting the running jobs after a question; only a running commit and push finish first. What you asked a bot for
+  yourself goes on by itself after a restart or a crash, once: the bot first checks which of its last steps took effect.
   Pushing needs credentials the backend reaches without a terminal (`docs/running.md`, "Git access").
 - **Repos stay current.** On start, after waking, every quarter hour, when another machine pushes from the app and
   before a bot's job (at most every three minutes), the backend fetches the repos of its bots and fast-forwards them.
@@ -350,15 +365,16 @@ server, a relay of your own or several computers is optional and described furth
   to date", which puts that job into the bot's chat for you to send. With "Webhook for pushes" in the settings, GitHub,
   Forgejo or GitLab tell the machines about a push at once. A switch in the settings turns all of it off.
 - **VS Code and terminal.** Lists sessions you ran in VS Code or with `claude` in the terminal in the bot's
-  folder (the last section of the panel "Chats" in the chat menu, with "All and handover" to their page), follows them
+  folder (the last section of the panel "Chats" in the chat menu), follows them
   live and branches them into a chat. "Machine sessions" in the "+" menu lists them
   for every folder of each awake machine, newest first; "Continue here" there takes the bot whose folder holds the
   session. Codex threads from its VS Code extension and CLI are listed too; continuing one runs the chat on
   Codex and needs the ChatGPT sign-in (with an API key the bots keep their threads apart). Cursor, Copilot,
-  Antigravity, OpenCode and Hermes have no list of their sessions to read. The other way round, "Open this chat in the IDE"
-  and "… in a terminal" above that list hand a chat's session to its machine: an IDE with Claude Code's extension (VS
+  Antigravity, OpenCode, Hermes, Qwen Code and Goose have no list of their sessions to read. The other way round, "Open this chat in the IDE",
+  "… in a terminal" and "… in Claude Desktop" above that list hand a chat's session to its machine: an IDE with Claude Code's extension (VS
   Code by default; Cursor, Windsurf, VS Code Insiders or VSCodium chosen in the settings of the machine, the button then
-  names it), or a terminal with `claude --resume`; `HANDOVER_IDE` and `HANDOVER_TERMINAL` in the `.env` set other
+  names it), a terminal with `claude --resume`, or the Code tab of the Claude Desktop app where it is installed
+  (`claude --desktop --resume`, needs the Claude subscription; the same session, not a copy); `HANDOVER_IDE` and `HANDOVER_TERMINAL` in the `.env` set other
   commands and win over the choice, the settings of the machine turn either off. A backend
   without a desktop (a Windows task in session 0, a Linux service) cannot open windows; the desktop app, running in the
   signed-in session of that machine, opens them for it.
@@ -372,11 +388,14 @@ server, a relay of your own or several computers is optional and described furth
   allowed folders, the app asks for folder and repository. Work that is not on the git server yet (uncommitted changes,
   new files, unpushed commits) comes along by itself, end-to-end encrypted through the relay, without a push; the new machine applies
   what fits cleanly and parks the rest in the repo's `.git/openfolk-work/`.
+  A further chat can also move alone ("Only this chat" at the machine chip of the composer): the bot then works on two
+  machines at once, the main chat, routines and tasks stay where they are. It needs a repository with an origin, and
+  uncommitted changes stay behind.
 - **Settings.** Language, theme, notifications, devices and security; per device whether the microphone sends voice
   messages (the default) or dictates into the input field, and whether the answer to a voice message is read aloud
   by itself once it is done (on by default). Shared by all machines: the AI services (the API
-  keys of OpenAI, Google Gemini, ElevenLabs and Inworld as a list; the last two only read aloud), the vault (credentials for the bots' work, see "Security"), the image model for profile pictures, how the voice conversation runs (in the app or over OpenAI Realtime), the voice for reading answers aloud (with one of those keys a voice of Gemini,
-  ElevenLabs, Inworld or OpenAI, in that order, OpenAI only until its speech models end on 2027-01-06, else the bot's machine where voice messages are set up, otherwise the device's own; with a cloud voice the text goes to that provider), the language of voice messages, what app
+  keys of OpenAI, Google Gemini, ElevenLabs and Inworld as a list; the last two only read aloud), the vault (credentials for the bots' work, see "Security"), the image model for profile pictures, how the voice conversation runs (in the app or over OpenAI Realtime), the voice for reading answers aloud (with a key of Gemini, ElevenLabs or
+  Inworld its voice, in that order, else the bot's machine where voice messages are set up, otherwise the device's own; with a cloud voice the text goes to that provider), the language of voice messages, what app
   notifications show, keeping the repos current, and the explain mode (off by default: switched on, every bot says
   before a change in two or three plain sentences what it is about to do and why, afterwards what is different and how
   to check it, and explains technical terms the first time; it still works on its own; the notes stand apart from the chat, behind a
@@ -484,7 +503,7 @@ openfolk/
 │   ├── src/frames.ts    checks every frame of a web app or app before the backend acts on it
 │   ├── src/push*.ts     Web Push, APNs (iOS) and FCM (Android)
 │   ├── src/session.ts   one session per bot: queue, approval hook, tool results
-│   ├── src/codex.ts     OpenAI Codex engine; src/acp.ts ACP engines (Cursor, Copilot, Antigravity, OpenCode, Hermes)
+│   ├── src/codex.ts     OpenAI Codex engine; src/acp.ts ACP engines (Cursor, Copilot, Antigravity, OpenCode, Hermes, Qwen Code, Goose)
 │   ├── src/i18n.ts      backend texts in English and German
 │   ├── src/migrate.ts   upgrades stored data on start
 │   ├── tools/           commands for users: pairing, claim, engine sign-in, voice, the Windows task
@@ -537,13 +556,20 @@ check incoming frames with Zod (`local/src/frames.ts`) and answer malformed ones
   without login, the providers may train on the data; other providers via `npx opencode auth login`; API keys in the
   environment are never passed to it), Hermes Agent (a Python program: `uv tool install "hermes-agent[acp,mcp]"`, then
   `hermes setup` for provider, model and key; `HERMES_BIN` if it is not on the PATH; OpenFolk never hands it keys,
-  forces its approvals to "manual" and leaves its memory and the skills it writes in `~/.hermes`), Langdock (a personal
+  forces its approvals to "manual" and leaves its memory and the skills it writes in `~/.hermes`), Qwen Code (`npm install -g @qwen-code/qwen-code`, then
+  `qwen` and `/auth`; `QWEN_BIN`) and Goose (its CLI from goose-docs.ai, then `goose configure`; `GOOSE_BIN`), both with
+  provider, model and key from their own setup and made to ask before they act whatever it says, except for what you
+  allowed for good in the program itself, Langdock (a personal
   API key or Model Gateway key from Langdock in the settings of the machine; the machine asks Langdock for the
   workspace's models before storing it; EU region; Claude models run on Claude Code with Langdock's address and the key,
   the others on OpenCode with Langdock as its only provider; without the Model Gateway only Anthropic's and OpenAI's
   models). An engine appears in the model list once its login is present; restart the
   backend afterwards. The Codex, Copilot and OpenCode CLIs come as optional npm dependencies (about 750 MB); `npm install --omit=optional` leaves them out for Claude-only use. The desktop app leaves all three out of its installer; where one is missing, the app downloads it first (Codex 170 MB, Copilot 100 MB, OpenCode 80 MB; the pinned version from the npm registry, checked against the lockfile's hash): Codex and Copilot when you sign in to them, OpenCode when it is switched on.
-- Optional: local models with **Ollama**, through OpenCode: the model is then the bot itself, with OpenCode's tools
+- Optional: an **OpenAI-compatible endpoint of your own** (Ollama, LM Studio, vLLM, LiteLLM, DeepSeek, Qwen, OpenRouter …)
+  in the settings of the machine, "Own endpoint": the address, a key where the server wants one, and the models if its
+  own list is missing or too long. Its models run on OpenCode with that endpoint as the only provider. Plain http only
+  reaches a server on the machine or in your own network; a stored key is removed when the address moves to another server.
+- Optional: the same with **Ollama** by OpenCode's own config, for several providers side by side: the model is then the bot itself, with OpenCode's tools
   and OpenFolk's approvals, and nothing leaves the machine. Add Ollama as a provider to OpenCode's own config on the
   machine that runs the backend, `~/.config/opencode/opencode.json` (in the backend container
   `/home/node/.config/opencode/opencode.json`, kept in its home volume, with `http://host.docker.internal:11434/v1`
@@ -693,20 +719,36 @@ main account; nothing changes until a second one exists.
   kept as links there.
 - **AI sign-ins per account:** the main account uses the machine's own `~/.claude` and `~/.codex`. Any other account
   signs in once per machine into its own folder: Codex with a code from the setup checklist, Claude with the command
-  the checklist shows (`CLAUDE_CONFIG_DIR=… claude`). Copilot, Cursor, Antigravity, OpenCode, Hermes and Langdock serve the main account only, as
+  the checklist shows (`CLAUDE_CONFIG_DIR=… claude`). Copilot, Cursor, Antigravity, OpenCode, Hermes, Qwen Code, Goose and Langdock serve the main account only, as
   they cannot keep a second sign-in apart, and a machine's API key is the main account's key only.
 - **What stays with the owner:** the settings of a machine, shutting machines down or restarting them, automatic sign-in and the VS Code
   sessions belong to the main account. Bots of every account work in the folders under `ALLOWED_ROOTS` of the
-  machine they live on.
+  machine they live on, or only in some of them: the account's dialog limits it per machine ("Folders"). Its bots then
+  run only there, their files, searches and commands outside are refused, and there is no terminal. Best effort, not
+  isolation: a program a bot starts runs as the user of the machine. For people you do not trust use a machine of its own.
 - **Deleting:** an admin deletes an account in the same list. Its devices are signed out at once; on every machine
   its data goes to `local/data/deleted-accounts/`, so a mistake can be undone there within 30 days; after that the
   backend removes it for good.
-- **Chats between accounts:** every account can write to the other accounts on its relay ("+" → "Person"). A customer
+- **Chats between accounts:** every account can write to the other accounts on its relay ("+" → "Person"), and to people on
+  other relays (next point). A customer
   should reach their team and no other customer: tick "Customer: chats with the admins only" when creating the account,
   or choose "Admins only" or "Reaches everyone" in the list later. Admins reach everyone. An account that only chats needs
   no Claude sign-in; while it has no bots, the app shows it the people it can write to instead of an empty list. The people come from the machines: while none of them is awake, such an account sees a note saying so. Each
   side keeps its own copy: deleting the chat deletes one's own. A customer's support bot hands over to you when your
   account is set under "Hand over to" in its settings.
+- **Chats with people on other relays:** every account that reaches everyone has an address, `name@relay`, from its user name
+  (Setup → App → Accounts → "Edit") and the relay's public name. Under "+" → "Person" you enter someone's address or paste
+  their contact link; yours is under Setup → App → "Chats with other relays". A stranger's first message is a contact
+  request, one short text, which the other person accepts, declines or blocks. The messages are encrypted between your
+  machines, neither relay can read or keeps them; while no computer of the other person is on, yours waits for up to a week
+  and the message shows a small clock. Added by contact link, a contact's key is checked; otherwise compare the
+  safety number in the chat's panel once, in a call. What others can look up on your relay: user name, name and
+  picture of admins and of accounts that reach everyone, not of customers.
+  Settings: who may write to you (everyone with a request, only contacts, nobody); for admins the switch for the whole
+  relay, blocked relays and a domain of your own for the addresses, which needs a file `{"relay":"<your relay>"}` at
+  `https://<domain>/.well-known/openfolk`. The relay learns its public name when an admin signs in over https;
+  `RELAY_PUBLIC_HOST` sets it, `FEDERATION=off` switches everything off. The relay inside the desktop app has no public
+  address and takes no part.
 
 ### Setting a person up on their own computer
 
@@ -809,14 +851,21 @@ What the host of the relay can and cannot do, with end-to-end encryption on (the
   secret by its name (`…TOKEN`, `…PASSWORD`, `…KEY` …) unless you switch it; a host or a port stays readable. A bot
   writes there with `vault_add` and `place: "folder"`. A `.env` made from a password manager (a `.env.tpl` beside it)
   is marked: a change in the app does not reach the password manager, and its next pull overwrites the file. The
-  file is not encrypted and does not travel between machines; each machine has its own.
+  file is not encrypted; each machine has its own.
+- **The `.env` files on several machines:** "Sync between machines" (Setup › "Vault", `local/src/env-sync.ts`) keeps those
+  of the same projects alike, matched by the path below an allowed folder of the same name (`C:\www\shop` and `D:\www\shop`).
+  Off by default; every machine names the machines it exchanges with, and both sides have to. Fingerprints and, on request,
+  single values go through the relay inside the encrypted channel only. Changed on both sides means a conflict you decide.
+  Never exchanged: `…_DIR`, `…_PATH`, `LOCAL_IP`, `MACHINE_NAME`, the backend's own secrets and settings, a `.env` that git
+  tracks. A removed variable is not removed elsewhere. What was written over stays 30 days, encrypted with the machine's key.
+  This is no backup: with all machines gone the values are gone.
 - **Files:** the app downloads files only from the bots' folders and the uploads, never secrets (`.env`, keys), the
   backend's data or the dot folders under your home folder (the CLIs' logins). A bot's folder is checked against
   `ALLOWED_ROOTS` of the machine that runs it, before every job; links and junctions are resolved first.
 - **Bot text** is rendered as Markdown and sanitized: no scripts, no styles, no classes, no `data-` attributes, so
   a bot cannot draw its text as one of your messages or as a button of the app.
 - **Push to the mobile apps** is not end-to-end encrypted: Apple and Google see what a notification contains.
-  The setting "App notifications show" limits it to the title (default; it names the bot, the group or the machine) or
+  The setting "App notifications show" limits it to the title (default; it names the bot, the group chat or the machine) or
   nothing but "OpenFolk". A relay with Apple and Google
   credentials delivers for backends that have none; it then sees that preview too and nothing else. For a backend on
   any other relay the push service of openfolk.app delivers (`PUSH_SERVICE_URL`, `off` switches it off): it sees the

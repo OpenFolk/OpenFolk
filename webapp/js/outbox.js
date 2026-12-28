@@ -13,19 +13,19 @@ const RETRY_MS = 15_000;
 const GIVE_UP_MS = 3 * 60_000;
 const CHECK_MS = 5_000;
 
-/** @type {Map<string, { frame: any, machine: string | undefined, chatId: string, since: number, last: number, failed: boolean, voice: boolean }>} */
+/** @type {Map<string, { frame: any, machine: string | undefined, chatId: string, since: number, last: number, failed: boolean, voice: boolean, done?: () => void }>} */
 const pending = new Map();
 let timer = null;
 
 /** randomUUID needs a secure context, getRandomValues does not */
 const newCid = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
 
-/** Sends a message of the user to a bot or group and keeps it until its machine stored it. */
-export function sendTracked(frame, machine) {
+/** Sends a message of the user to a bot or group and keeps it until its machine stored it; then `done` runs. */
+export function sendTracked(frame, machine, done) {
     const cid = newCid();
     const f = { ...frame, cid };
     const voice = (frame.attachments || []).some((a) => (a.type || '').startsWith('audio/'));
-    pending.set(cid, { frame: f, machine, chatId: frame.chatId, since: Date.now(), last: Date.now(), failed: false, voice });
+    pending.set(cid, { frame: f, machine, chatId: frame.chatId, since: Date.now(), last: Date.now(), failed: false, voice, done });
     send(f, machine);
     timer ??= setInterval(check, CHECK_MS);
     renderOutbox(frame.chatId);
@@ -46,13 +46,14 @@ export function stored(chatId, entry) {
         }
     }
     if (!cid) return;
+    pending.get(cid)?.done?.();
     pending.delete(cid);
     renderOutbox(chatId);
 }
 
 /** An error the machine sent for the chat: it answered, nothing to send again. */
 export function refused(chatId) {
-    for (const [k, x] of pending) if (x.chatId === chatId) pending.delete(k);
+    for (const [k, x] of pending) if (x.chatId === chatId) { x.done?.(); pending.delete(k); }
     renderOutbox(chatId);
 }
 

@@ -77,6 +77,7 @@ const fake = (account: string) => {
         start() { f.started = true; f.calls.push(`start:${currentAccount()}`); },
         close() { f.closed = true; },
         busy: () => f.working,
+        workingNames: () => (f.working ? [currentAccount()] : []),
         inUse: () => f.working,
         handle(frame: { type: string }) { f.calls.push(`${frame.type}:${currentAccount()}`); },
         greet() {}, leave() {}, updateAgents() {}, peerInbound() {}, woken() {}, warning() {}, pushGone() {},
@@ -181,7 +182,8 @@ check('other account: never the owner\'s API key', !('ANTHROPIC_API_KEY' in gues
     check('claude.ai connectors off unless the machine settings let them in', inAccount('guest', home.claudeSettings).disableClaudeAiConnectors === true
         && inAccount('main', home.claudeSettings).disableClaudeAiConnectors === true);
     machine.saveMachineSettings({ claudeAiConnectors: true });
-    check('connectors switched on in the machine settings: no switch-off', !('disableClaudeAiConnectors' in inAccount('main', home.claudeSettings)));
+    check('connectors let in by the machine settings: only into a session of a bot that has one', inAccount('main', home.claudeSettings).disableClaudeAiConnectors === true
+        && !('disableClaudeAiConnectors' in inAccount('main', () => home.claudeSettings(undefined, ['Gmail']))));
     machine.saveMachineSettings({ claudeAiConnectors: false });
 }
 const mainEnv = inAccount('main', () => home.claudeEnv());

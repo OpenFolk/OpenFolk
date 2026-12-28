@@ -87,7 +87,7 @@ const KEY_FILE = 'vault-key';
  * Names the engines sign in or bill with, and those that steer a process: a vault entry must never change how an
  * engine runs (an OPENAI_API_KEY would let Codex and OpenCode bill through it, a GH_TOKEN would sign Copilot in).
  */
-const RESERVED_PREFIXES = ['ANTHROPIC_', 'CLAUDE_', 'CODEX_', 'OPENAI_', 'CURSOR_', 'COPILOT_', 'OPENCODE_', 'OPENFOLK_', 'GEMINI_', 'NODE_', 'ELECTRON_', 'LD_', 'DYLD_'];
+const RESERVED_PREFIXES = ['ANTHROPIC_', 'CLAUDE_', 'CODEX_', 'OPENAI_', 'CURSOR_', 'COPILOT_', 'OPENCODE_', 'OPENFOLK_', 'GEMINI_', 'QWEN_', 'GOOSE_', 'NODE_', 'ELECTRON_', 'LD_', 'DYLD_'];
 const RESERVED_NAMES = new Set([
     'GH_TOKEN', 'GITHUB_TOKEN', 'GOOGLE_API_KEY', 'GOOGLE_APPLICATION_CREDENTIALS', 'PATH', 'PATHEXT', 'HOME', 'USERPROFILE', 'TEMP', 'TMP', 'TMPDIR', 'SHELL', 'COMSPEC',
     'SYSTEMROOT', 'WINDIR', 'DATA_DIR', 'E2E_KEY', 'AGENT_TOKEN', 'USER_PASSWORD', 'CLIENT_TOKEN', 'RELAY_URL', 'ALLOWED_ROOTS', 'MACHINE_NAME',
@@ -148,6 +148,22 @@ function open(f: VaultFile): VaultEntry[] {
 function isEntry(e: unknown): e is VaultEntry {
     const r = e as Partial<VaultEntry>;
     return typeof r?.id === 'string' && typeof r.name === 'string' && typeof r.value === 'string' && (r.bots === null || Array.isArray(r.bots));
+}
+
+/** A text encrypted with this machine's key, for other files of the account (env-sync.ts); `purpose` binds it to its use. */
+export function sealLocal(text: string, purpose: string): string {
+    const iv = randomBytes(12);
+    const c = createCipheriv('aes-256-gcm', key(), iv);
+    c.setAAD(Buffer.from(`openfolk:${purpose}:${currentAccount()}`));
+    return Buffer.concat([iv, c.update(text, 'utf8'), c.final(), c.getAuthTag()]).toString('base64');
+}
+
+export function openLocal(sealed: string, purpose: string): string {
+    const data = Buffer.from(sealed, 'base64');
+    const d = createDecipheriv('aes-256-gcm', key(), data.subarray(0, 12));
+    d.setAAD(Buffer.from(`openfolk:${purpose}:${currentAccount()}`));
+    d.setAuthTag(data.subarray(data.length - 16));
+    return Buffer.concat([d.update(data.subarray(12, data.length - 16)), d.final()]).toString('utf8');
 }
 
 // ---- Reading and writing
@@ -367,9 +383,11 @@ export function vaultFor(botId: string): VaultEntry[] {
  * The environment a bot's engine process gets on top of its own: every field of its entries and, with its folder, the
  * variables of the folder's .env, which win over an entry of the same name (they belong to the project). With
  * GIT_PUSH_HOST, GIT_PUSH_USER and GIT_PUSH_TOKEN among them, git push to that host signs in with them (vaultGitEnv).
+ * `only`: no others than these names (a routine's check, Routine.checkVault).
  */
-export function vaultEnv(botId: string, folder = ''): Record<string, string> {
-    const vars = { ...Object.fromEntries(vaultFor(botId).flatMap((e) => usableFields(e).filter((f) => f.value !== '').map((f) => [f.name, f.value]))), ...folderEnv(folder) };
+export function vaultEnv(botId: string, folder = '', only?: string[]): Record<string, string> {
+    const all = { ...Object.fromEntries(vaultFor(botId).flatMap((e) => usableFields(e).filter((f) => f.value !== '').map((f) => [f.name, f.value]))), ...folderEnv(folder) };
+    const vars = only ? Object.fromEntries(Object.entries(all).filter(([name]) => only.includes(name))) : all;
     return { ...vars, ...vaultGitEnv(vars) };
 }
 

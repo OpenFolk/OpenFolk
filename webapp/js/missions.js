@@ -2,11 +2,17 @@
    overview of all missions, one mission (goal, team at work, tasks, approvals, metrics of its project, the log) and
    the builder, which turns a goal in plain words into a proposal the user edits before anything is made. What a
    mission is and does comes from its machine's backend (local/src/missions.ts); the page never decides for it. */
+import { noteMissions } from './celebrate.js';
 import { locale, t, tn } from './i18n.js';
+import { noteField } from './field-saved.js';
 import { renderTodos } from './todos.js';
 import { el, loadedAccount, node, relayScope, state, storage, toast } from './core.js';
-import { bot, clockTime, fillAvatar, send, upper } from './e2e.js';
-import { openChat } from './chat.js';
+import { MISSION_OVER as OVER, bot, clockTime, fillAvatar, missionApprovals, send, upper } from './e2e.js';
+import { openChat, renderChatHeader } from './chat.js';
+import { checkAnswers } from './answers.js';
+import { panes } from './panes.js';
+import { renderApprovals } from './queue.js';
+import { renderChatList } from './list.js';
 import { closeGitPage, openMissionsPage, openSettingsDialog } from './menus.js';
 import { confirmDialog } from './dialogs.js';
 import { lineChart, shortNumber } from './chart.js';
@@ -50,9 +56,6 @@ let logFilter = 'all';
 let detailAsked = 0;
 
 const ACTIVE = ['planning', 'running', 'waiting_approval'];
-const OVER = ['completed', 'failed', 'cancelled'];
-/** The states of a mission that is over: its approvals no longer wait (todos.js). */
-export const MISSION_OVER = OVER;
 const STATUS_TEXT = {
     draft: 'missions.status.draft', planning: 'missions.status.planning', running: 'missions.status.running', waiting_approval: 'missions.status.waiting_approval',
     paused: 'missions.status.paused', blocked: 'missions.status.blocked', completed: 'missions.status.completed', failed: 'missions.status.failed', cancelled: 'missions.status.cancelled',
@@ -111,13 +114,20 @@ function avatarOf(id, cls = 'avatar mini') {
 
 // ---------------------------------------------------------------- Frames
 
-export function receiveMissions(list) {
+export function receiveMissions(list, machine) {
+    const before = missionApprovals();
     // Time zone and next cycle come only from a mission's own machine (#97): another machine's list keeps the known ones
     const known = new Map((state.missions || []).map((m) => [m.id, m]));
     state.missions = (list || []).map((m) => {
         const old = known.get(m.id);
         return m.timeZone || !old?.timeZone ? m : { ...m, timeZone: old.timeZone, ...(old.nextCycle ? { nextCycle: old.nextCycle } : {}) };
     });
+    noteMissions(state.missions, (id) => {
+        openMissionsPage();
+        openMission(id);
+    });
+    checkAnswers(machine, true);
+    showApprovalCards(before);
     renderMissionsBadge();
     refreshTeamMap();
     // the vault's list names the missions of each entry
@@ -129,6 +139,20 @@ export function receiveMissions(list) {
         else if (Date.now() - detailAsked > 2000) askDetail(view.id);
     }
     if (view.kind !== 'builder' && !typing()) renderMissionsPage();
+}
+
+/** The approvals changed: their cards in the missions' chats and the chats waiting in the list. */
+function showApprovalCards(before) {
+    const now = missionApprovals();
+    const ids = (list) => list.map((a) => a.id).join();
+    if (ids(before) === ids(now)) return;
+    const chats = new Set([...before, ...now].map((a) => a.chatId));
+    for (const p of panes) {
+        if (!p.chatId || !chats.has(p.chatId)) continue;
+        renderApprovals(p);
+        renderChatHeader(p);
+    }
+    renderChatList();
 }
 
 export function receiveMissionDetail(f) {
@@ -1117,6 +1141,8 @@ function builderForm(d) {
         form.append(line);
         let timer = null;
         let sent = JSON.stringify(collect(form, d, true));
+        /** The field changed last: the save after the pause is its own (field-saved.js). */
+        let field = null;
         const autosave = () => {
             timer = null;
             delete form.dataset.dirty;
@@ -1126,6 +1152,7 @@ function builderForm(d) {
             if (now === sent) { line.textContent = t('editor.saved'); line.classList.add('done'); return; }
             sent = now;
             autosaving = true;
+            noteField(field);
             builder.error = '';
             send({ type: 'mission_save', mission: input }, mission(d.id)?.machine);
             line.textContent = t('editor.saved');
@@ -1136,6 +1163,7 @@ function builderForm(d) {
             const target = /** @type {HTMLInputElement} */ (ev.target);
             if (ev.type === 'input' && (target.tagName === 'SELECT' || target.type === 'checkbox' || target.type === 'radio')) return;
             clearTimeout(timer);
+            field = target;
             form.dataset.dirty = '1';
             line.textContent = t('editor.saving');
             line.classList.remove('done');
@@ -1144,8 +1172,9 @@ function builderForm(d) {
         form.addEventListener('input', changed);
         form.addEventListener('change', changed);
         // rows added or removed (team, rules) change the mission too
-        // (not the line below, which changes with every save)
-        const rows = new MutationObserver((list) => { if (list.some((x) => x.target !== line)) changed({ type: 'change', target: form }); });
+        // (not the line below, which changes with every save, nor the check at a field, which comes and goes with one)
+        const check = (x) => [...x.addedNodes, ...x.removedNodes].every((n) => n instanceof Element && n.classList.contains('field-saved'));
+        const rows = new MutationObserver((list) => { if (list.some((x) => x.target !== line && !check(x))) changed({ type: 'change', target: form }); });
         rows.observe(form, { childList: true, subtree: true });
         flushBuilder = () => { if (timer) { clearTimeout(timer); autosave(); } };
     }

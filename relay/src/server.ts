@@ -33,6 +33,7 @@ try {
         demoAccounts: (env.DEMO_ACCOUNTS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
         demoPassword: env.DEMO_PASSWORD ?? '',
         heartbeatMs: Number(env.HEARTBEAT_MS ?? 30_000),
+        federation: { host: (env.RELAY_PUBLIC_HOST ?? '').trim().toLowerCase() || undefined, off: (env.FEDERATION ?? '').trim().toLowerCase() === 'off' },
     });
 } catch (e) {
     console.error((e as Error).message);

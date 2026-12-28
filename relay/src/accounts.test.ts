@@ -20,7 +20,8 @@ const AGENT = 'agent-token-0123456789ab';
 type Msg = Record<string, unknown> & { type?: string };
 
 // ---------------------------------------------------------------- accounts.ts on its own
-const store = new Accounts(tmp());
+const storeDir = tmp();
+const store = new Accounts(storeDir);
 check('main exists and is an admin', store.get('main')?.admin === true && store.isAdmin('main'));
 const kunde = store.create('Kunde Müller');
 check('id from the name, umlauts spelled out', typeof kunde === 'object' && kunde.id === 'kunde-mueller' && !kunde.admin);
@@ -45,6 +46,16 @@ check('reach stored with a new account', typeof shop === 'object' && shop.reach 
 check('accounts without reach count as all', store.people().find((p) => p.id === 'kunde-mueller-2')?.reach === 'all');
 check('people: main is an admin', store.people().find((p) => p.id === 'main')?.admin === true);
 check('reach changed', store.update('shop', { reach: 'all' }) === 'ok' && store.get('shop')?.reach === 'all');
+const right = (id: string) => [store.get(id)?.manageBots, store.people().find((p) => p.id === id)?.manageBots];
+check('every account may manage bots at first', JSON.stringify(right('shop')) === '[true,null]', right('shop'));
+check('the right taken away: accounts and people say so', store.update('shop', { manageBots: false }) === 'ok' && JSON.stringify(right('shop')) === '[false,false]', right('shop'));
+check('… kept over a restart', new Accounts(storeDir).get('shop')?.manageBots === false);
+store.update('shop', { admin: true });
+check('an admin may in any case', JSON.stringify(right('shop')) === '[true,null]', right('shop'));
+store.update('shop', { admin: false });
+check('… no admin any more: still taken away', right('shop')[0] === false);
+check('given back', store.update('shop', { manageBots: true }) === 'ok' && JSON.stringify(right('shop')) === '[true,null]', right('shop'));
+check('main cannot lose it', store.update('main', { manageBots: false }) === 'ok' && store.get('main')?.manageBots === true);
 check('main keeps reaching all', store.update('main', { reach: 'admins' }) === 'ok' && store.get('main')?.reach === 'all');
 check('without a choice an account runs on every machine of the relay', store.runsOn('shop', 'desk') && store.get('shop')?.machines === undefined);
 check('machines chosen: those only, names in lowercase', store.update('shop', { machines: ['Desk', 'desk'] }) === 'ok' && JSON.stringify(store.get('shop')?.machines) === '["desk"]'
@@ -63,6 +74,43 @@ check('a setup link keeps a choice made before', store.runsOn('picked', 'cloud')
 const legacySetup = tmp();
 fs.writeFileSync(path.join(legacySetup, ACCOUNTS_FILE), JSON.stringify({ accounts: [{ id: 'k', name: 'K', admin: false, created: '', setupBy: 'main' }] }));
 check('an account set up before the choice runs on its own computer only', !new Accounts(legacySetup).runsOn('k', 'desk'));
+
+// User names: at the sign-in and in the address across relays (shared/address.ts)
+const hs = new Accounts(tmp());
+check('main: user name from its name', hs.get('main')?.handle === 'main');
+hs.update('main', { name: 'Marco Berlin' });
+check('renaming keeps the user name', hs.get('main')?.handle === 'main');
+check('user name changed', hs.update('main', { handle: 'Marco' }) === 'ok' && hs.get('main')?.handle === 'marco' && hs.byHandle('marco')?.id === 'main');
+hs.update('main', { handle: 'mb' });
+check('former user names still lead to the account', hs.byHandle('marco')?.id === 'main' && hs.byHandle('main')?.id === 'main');
+hs.update('main', { handle: 'marco' });
+const lisa = hs.create('Lisa Lang');
+check('a new account: its id', typeof lisa === 'object' && lisa.handle === 'lisa-lang');
+check('taken: refused', hs.update('lisa-lang', { handle: 'marco' }) === 'handle_taken');
+check('... also a former one of someone else', hs.update('lisa-lang', { handle: 'mb' }) === 'handle_taken');
+hs.create('Tom');
+hs.update('tom', { handle: 'thomas' });
+check('... also the id someone signs in with', hs.update('lisa-lang', { handle: 'tom' }) === 'handle_taken');
+hs.update('tom', { name: 'Tommy' });
+check('... also someone else\'s name', hs.update('lisa-lang', { handle: 'tommy' }) === 'handle_taken');
+check('invalid: refused, and the name in the same request stays', hs.update('lisa-lang', { name: 'Other', handle: 'Lisa!' }) === 'invalid' && hs.get('lisa-lang')?.name === 'Lisa Lang');
+check('found by id, user name and name', [hs.find('main'), hs.find('MARCO'), hs.find('Marco Berlin')].every((a) => a?.id === 'main'));
+check('people carry the user name, former ones stay inside', hs.people().find((p) => p.id === 'main')?.handle === 'marco' && !('formerHandles' in hs.get('main')!));
+const keys = { v: 1 as const, sign: 'A'.repeat(60), agree: 'B'.repeat(60) };
+check('no keys yet: nobody to write to from outside', hs.federationUser('marco') === null);
+check('keys of an account are kept', hs.setIdentity('main', keys) && hs.federationUser('marco')?.identity?.sign === keys.sign && hs.federationUser('marco')?.account === 'main');
+check('the same keys again change nothing', !hs.setIdentity('main', keys));
+check('a former handle leads to the account under its current one', hs.federationUser('main')?.handle === 'marco');
+check('nonsense is not kept', !hs.setIdentity('main', { v: 1, sign: 'x', agree: 'y' } as never));
+const customer = hs.create('Kunde', false, 'admins');
+hs.setIdentity((customer as { id: string }).id, keys);
+check('a customer account (reaches only the admins) has no address', hs.federationUser('kunde') === null);
+check('the public account list does not carry keys', !('identity' in (hs.get('main') as object)));
+const before = tmp();
+fs.writeFileSync(path.join(before, ACCOUNTS_FILE), JSON.stringify({ accounts: [{ id: 'main', name: 'Shop', admin: true, created: '' }, { id: 'shop', name: 'Shop 2', admin: false, created: '' }] }));
+const upgraded = new Accounts(before);
+check('accounts from before user names: each gets one, no two alike', upgraded.get('shop')?.handle === 'shop' && upgraded.get('main')?.handle === 'shop-2', upgraded.all().map((a) => a.handle));
+check('... and keeps it over a restart', new Accounts(before).get('main')?.handle === 'shop-2');
 
 // ---------------------------------------------------------------- the relay with two accounts
 const dataDir = tmp();
@@ -185,6 +233,17 @@ check('unknown reach refused', !!(await owner.next((m) => m.type === 'error' && 
 owner.send({ type: 'account_update', id, password: 'owner-sets-it-012345' }); // gitleaks:allow
 check('an admin cannot set someone else\'s password', !!(await owner.next((m) => m.type === 'error' && m.request === 'account_update')));
 
+// The user name: one's own, another account's only for an admin
+guest.got.length = 0;
+desk.got.length = 0;
+guest.send({ type: 'account_update', id, handle: 'mueller' });
+check('one\'s own user name changes, and the machines hear of it', !!(await desk.next((m) => m.type === 'people' && (m.list as { id: string; handle?: string }[]).some((p) => p.id === id && p.handle === 'mueller'))));
+check('... and the answer shows it', !!(await guest.next((m) => m.type === 'accounts' && (m.list as { handle?: string }[])[0]?.handle === 'mueller')));
+guest.send({ type: 'account_update', id, handle: 'main' });
+check('a user name in use: refused with its own code', !!(await guest.next((m) => m.type === 'error' && m.code === 'account_handle_taken')));
+guest.send({ type: 'account_update', id: 'main', handle: 'mine' });
+check('not another account\'s user name', !!(await guest.next((m) => m.type === 'error' && m.request === 'account_update' && m.code === 'not_allowed')));
+
 // A profile picture: one's own always, another account's only for an admin, only a small image
 const picture = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
 guest.got.length = 0;
@@ -292,6 +351,10 @@ check('main\'s device keeps working', ownerAgain.reply?.ok === true);
 ownerAgain.send({ type: 'account_create', name: 'Leaving' });
 const leaving = await ownerAgain.next((m) => m.type === 'account_created');
 const leaver = await client({ pair: (leaving!.pair as { token: string }).token, name: 'Phone' });
+ownerAgain.send({ type: 'account_update', id: 'leaving', manageBots: false });
+check('an admin takes the right to manage bots away: the backends hear of it', !!(await desk.next((m) => m.type === 'people' && (m.list as { id: string; manageBots?: boolean }[]).some((p) => p.id === 'leaving' && p.manageBots === false))));
+leaver.send({ type: 'account_update', id: 'leaving', manageBots: true });
+check('a person cannot give it back to themselves', !!(await leaver.next((m) => m.type === 'error' && m.request === 'account_update')));
 leaver.send({ type: 'account_delete', id: 'main' });
 check('a person cannot delete another account', !!(await leaver.next((m) => m.type === 'error' && m.request === 'account_delete')));
 leaver.send({ type: 'account_delete', id: 'leaving' });

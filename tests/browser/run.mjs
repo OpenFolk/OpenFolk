@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from 'playwright';
+import { testSlot } from '../../scripts/test-slots.mjs';
 import { start, VENDOR } from './harness.mjs';
 
 // Without the libraries of the web app (Markdown, sanitizer, QR) the app does not start and every test fails with a
@@ -20,17 +21,20 @@ const DIR = path.dirname(fileURLToPath(import.meta.url));
 // Contract between web app and backend: every frame the app sends in the tests must pass the backend's check
 // (local/src/frames.ts; Node runs the TypeScript file directly). Frames for the relay itself are not checked there.
 const { checkClientFrame } = await import(pathToFileURL(path.join(DIR, '..', '..', 'local', 'src', 'frames.ts')).href);
-const RELAY_FRAMES = new Set(['auth', 'wake_status', 'wake', 'devices', 'device_logout', 'accounts', 'account_create', 'account_update', 'account_delete', 'account_invite', 'pair_wait', 'pair_first', 'pair_request', 'pair_approve', 'totp_status', 'totp_begin', 'totp_confirm', 'totp_off', 'machine_tokens', 'machine_token_remove', 'machine_own', 'e2e']);
+const RELAY_FRAMES = new Set(['auth', 'wake_status', 'wake', 'devices', 'device_logout', 'accounts', 'account_create', 'account_update', 'account_delete', 'account_invite', 'pair_wait', 'pair_first', 'pair_request', 'pair_approve', 'totp_status', 'totp_begin', 'totp_confirm', 'totp_off', 'machine_tokens', 'machine_token_remove', 'machine_own', 'federation', 'federation_set', 'e2e']);
 const filter = process.argv[2] ?? '';
 const files = fs.readdirSync(DIR).filter((n) => n.endsWith('.test.mjs') && n.includes(filter)).sort();
 const TIME_LIMIT_MS = 60_000;
 
-const browser = await chromium.launch();
+/** @type {import('playwright').Browser | undefined} */
+let browser;
 let failures = 0;
 const t0 = Date.now();
 for (const file of files) {
     const name = file.replace('.test.mjs', '');
     const open = [];
+    const free = await testSlot();
+    browser ??= await chromium.launch();
     const check = (text, ok, actual) => {
         console.log(`${ok ? 'ok    ' : 'FAILED'} ${name}: ${text}${ok || actual === undefined ? '' : ` (actual ${JSON.stringify(actual)})`}`);
         if (!ok) failures++;
@@ -56,8 +60,9 @@ for (const file of files) {
         for (const line of log.filter((l) => l.trim()).slice(0, 15)) console.log(`       ${line.trim()}`);
     } finally {
         for (const h of open) await h.close().catch(() => undefined);
+        await free();
     }
 }
-await browser.close();
+await browser?.close();
 console.log(failures ? `${failures} browser test(s) failed` : `all browser tests passed (${files.length} files, ${((Date.now() - t0) / 1000).toFixed(0)} s)`);
 process.exit(failures ? 1 : 0);

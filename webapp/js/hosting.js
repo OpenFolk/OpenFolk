@@ -1,6 +1,7 @@
 /* OpenFolk web app: hosting targets (local/src/hosting.ts). Where bots may put things online and with which limits;
    the token goes into the vault for the gate only, never to a bot. A new target is created with its button, an existing
    one saves every change by itself. Admins only, like the vault. */
+import { noteField } from './field-saved.js';
 import { node, state } from './core.js';
 import { focusFirst } from './platform.js';
 import { t, tn } from './i18n.js';
@@ -214,20 +215,23 @@ export function loadHosting() {
 // An existing target saves every change by itself (no Save button in OpenFolk): typing after a short pause, a choice at once
 let lastSaved = '';
 let timer = 0;
+let field = null;
 const snapshot = () => JSON.stringify([...f.form.querySelectorAll('input, select')].map((x) => (x.type === 'checkbox' ? x.checked : x.value)));
 function autoSave(now = false) {
     clearTimeout(timer);
     if (!editing) return;
     const go = () => {
         const snap = snapshot();
-        if (snap === lastSaved || saveHosting(true) === false) return;
+        if (snap === lastSaved) return;
+        noteField(field);
+        if (saveHosting(true) === false) return;
         lastSaved = snapshot();
     };
     if (now) go();
     else timer = setTimeout(go, 800);
 }
-f.form.addEventListener('input', (ev) => autoSave(ev.target.tagName === 'SELECT' || ev.target.type === 'checkbox'));
-f.form.addEventListener('change', () => autoSave(true));
+f.form.addEventListener('input', (ev) => { field = ev.target; autoSave(ev.target.tagName === 'SELECT' || ev.target.type === 'checkbox'); });
+f.form.addEventListener('change', (ev) => { field = ev.target; autoSave(true); });
 f.add.addEventListener('click', () => openHosting());
 f.agent.addEventListener('change', chooseAgent);
 f.agentChat.addEventListener('click', () => { const b = cloudAgent(); if (b) openChat(b.id); });

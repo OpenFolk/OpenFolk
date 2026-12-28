@@ -7,20 +7,20 @@
 import { t } from './i18n.js';
 import { SIDE_KEY, closest, el, node, state, storage } from './core.js';
 import { NARROW_PX, activePane, canDockInfo, closeSettings, layoutPanes, onLayout, panes, setSidePinned } from './panes.js';
-import { bot, group, isGroup, isPerson } from './e2e.js';
+import { bot, group, isGroup, isPerson, botPlace } from './e2e.js';
 import { closeChanges, openBotChanges, openGroupEditor, openInfo } from './editors.js';
 import { closeFiles, filesOpenFor, openFiles } from './files.js';
 import { closeTodos, openTodos } from './todos.js';
 import { closeExplain, explainOpenFor, hasExplain, openExplain } from './explain.js';
 import { closeTerminal, openTerminal, terminalAllowed, terminalOpenFor } from './terminal.js';
 import { browserAllowed, browserOpenFor, closeBrowser, openBrowser } from './browser-view.js';
-import { closeChats } from './chats.js';
+import { chatsOpenFor, closeChats, openChatsPanel } from './chats.js';
 import { closeDialog } from './menus.js';
 import { closeVaultSide, mayManageVault, openVaultSide, vaultSideOpenFor } from './vault.js';
 import { conversationsOf } from './connection.js';
 import { openSettingsInSide, settingsInSide } from './settings.js';
 import { isUnread } from './chat-features.js';
-import { keyboardAtHand } from './platform.js';
+import { showPanelFind } from './side-search.js';
 import { watchBlockTabs } from './block-tabs.js';
 import { closePersonSide, openPersonSide, personSideOpenFor } from './person-side.js';
 
@@ -33,17 +33,21 @@ import { closePersonSide, openPersonSide, personSideOpenFor } from './person-sid
     folder after its files (wish of the user, 2026-11-30), a tab only and for those who manage the vault. The bot's
     browser after the terminal (wish of the user, 2026-12-05), a tab only, for the same people. The bot's knowledge is a
     block of the bot's page again (wish of the user, 2026-12-10; 2026-12-08 to then a tab of its own). */
-// The bot's chats are a block of its page again (wish of the user, 2026-12-17): no tab of their own any more
-const VIEWS = ['files', 'vault', 'todos', 'changes', 'terminal', 'browser', 'explain', 'info', 'setup'];
+// The bot's chats have their tab again (wish of the user, 2026-12-28; from 2026-12-17 a block of the bot's page). The
+// terminal and the browser stay two parts but share the tab "Tools" (same day), with a row below it to switch
+const VIEWS = ['chats', 'files', 'vault', 'todos', 'changes', 'terminal', 'browser', 'explain', 'info', 'setup'];
 // Setup right of the bot's settings (wish of the user, 2026-12-10): the whole of Setup as a panel of the column
 
-/** @returns {{ view: SideView, pinned: boolean, folded: boolean }} */
+/** The parts behind the tab "Tools". @type {SideView[]} */
+const TOOLS = ['terminal', 'browser'];
+
+/** `tool`: the part of "Tools" shown last. @returns {{ view: SideView, pinned: boolean, folded: boolean, tool: SideView }} */
 function load() {
     try {
         const v = JSON.parse(storage.get(SIDE_KEY) || '{}');
-        return { view: [...VIEWS, 'person'].includes(v.view) ? v.view : 'info', pinned: v.pinned === true, folded: v.folded === true };
+        return { view: [...VIEWS, 'person'].includes(v.view) ? v.view : 'info', pinned: v.pinned === true, folded: v.folded === true, tool: TOOLS.includes(v.tool) ? v.tool : 'terminal' };
     } catch {
-        return { view: 'info', pinned: false, folded: false };
+        return { view: 'info', pinned: false, folded: false, tool: 'terminal' };
     }
 }
 
@@ -84,10 +88,11 @@ function shownFor(chatId) {
     if (chatId && settingsInSide() && viewsOf(chatId).includes('setup')) return 'setup';
     const b = bot(chatId);
     if (b && !el.info.hidden && state.infoChat === b.id) return 'info';
+    if (chatsOpenFor(chatId)) return 'chats';
     if (filesOpenFor(chatId)) return 'files';
     if (vaultSideOpenFor(chatId)) return 'vault';
     if (!el.todos.hidden && el.todos.dataset.scope === chatId) return 'todos';
-    if (b && !el.changes.hidden && state.changesBot === b.id) return 'changes';
+    if (b && !el.changes.hidden && state.changesBot === botPlace(chatId)) return 'changes';
     if (terminalOpenFor(chatId)) return 'terminal';
     if (browserOpenFor(chatId)) return 'browser';
     if (explainOpenFor(chatId)) return 'explain';
@@ -98,6 +103,7 @@ function shownFor(chatId) {
 /** @param {SideView} view */
 function show(view, chatId) {
     if (view === 'info') openInfo(chatId);
+    else if (view === 'chats') openChatsPanel(chatId);
     else if (view === 'files') openFiles(chatId);
     else if (view === 'vault') openVaultSide(chatId);
     else if (view === 'changes') openBotChanges(chatId);
@@ -107,21 +113,6 @@ function show(view, chatId) {
     else if (view === 'person') openPersonSide(chatId);
     else if (view === 'setup') { closeSideExcept('setup'); openSettingsInSide(); }
     else openTodos(chatId);
-}
-
-/**
- * A panel opened by a tap or click: with a real keyboard (desktop, no touch screen alone) the cursor goes into its
- * search, ready to type (wish of the user, 2026-12-14). Not when it only comes back by itself with another chat, which
- * would take the keys from the composer. Without a view: the one the open chat shows now (after an icon in its head).
- * @param {SideView | ''} [view]
- */
-export function focusSearch(view = shownFor(activePane()?.chatId)) {
-    if (!view || !keyboardAtHand()) return;
-    requestAnimationFrame(() => {
-        const box = PANELS[view]?.node();
-        const field = /** @type {HTMLInputElement | null} */ (box && !box.hidden ? box.querySelector('input[type=search]') : null);
-        if (field && field.offsetParent) field.focus({ preventScroll: true });
-    });
 }
 
 /** The panels of the column: its element and how it closes. A further one adds itself here and to VIEWS. */
@@ -257,7 +248,6 @@ export function openSideFor(chatId) {
     if (!views.length) return false;
     const view = lastShown && views.includes(lastShown) ? lastShown : views.includes('info') ? 'info' : views[0];
     show(view, chatId);
-    focusSearch(view);
     return true;
 }
 
@@ -314,6 +304,10 @@ function renderSideTabs() {
     if (shown) lastShown = shown;
     const views = viewsOf(chatId);
     el.sideTabs.hidden = !shown;
+    const tool = shown && TOOLS.includes(shown) ? shown : null;
+    el.sideTools.hidden = !tool;
+    if (tool && side.tool !== tool) { side.tool = tool; save(); }
+    showPanelFind(shown ? PANELS[shown].node() : null, `${bot(chatId)?.id || chatId} ${shown}`);
     if (el.sideTabs.hidden) return;
     el.sideTabs.classList.toggle('single', views.length + (isGroup(chatId) ? 1 : 0) < 2);
     // one label for every panel, from the one key per part (wish of the user, 2026-11-29)
@@ -324,6 +318,11 @@ function renderSideTabs() {
     const before = back ? back.nextSibling : top?.firstChild;
     if (top && (el.sideTabs.parentElement !== top || el.sideTabs.previousSibling !== (back || null))) top.insertBefore(el.sideTabs, before ?? null);
     // the panel's tabs to its blocks right below, joined to them (block-tabs.js; Setup's by the style sheet)
+    if (tool && el.sideTools.parentElement !== top) el.sideTabs.after(el.sideTools);
+    for (const b of /** @type {NodeListOf<HTMLElement>} */ (el.sideTools.querySelectorAll('[data-tool]'))) {
+        b.classList.toggle('on', b.dataset.tool === tool);
+        b.setAttribute('aria-pressed', String(b.dataset.tool === tool));
+    }
     const blocks = top?.querySelector(':scope > .block-tabs');
     if (blocks && el.sideTabs.nextElementSibling !== blocks) el.sideTabs.after(blocks);
     const pin = /** @type {HTMLElement} */ (el.sideTabs.querySelector('[data-side-pin]'));
@@ -337,10 +336,11 @@ function renderSideTabs() {
     const infoBefore = groupChat ? row.querySelector('[data-side=setup]') : row.firstElementChild;
     if (infoTab !== infoBefore && infoTab.nextElementSibling !== infoBefore) row.insertBefore(infoTab, infoBefore);
     for (const b of /** @type {NodeListOf<HTMLElement>} */ (el.sideTabs.querySelectorAll('[data-side]'))) {
-        const on = b.dataset.side === shown;
+        const tools = b.dataset.side === 'tools';
+        const on = tools ? Boolean(tool) : b.dataset.side === shown;
         // a team chat's settings: the last tab, opening its editor (the title no longer does, wish of the user, 2026-12-01)
         const groupSettings = groupChat && b.dataset.side === 'info';
-        b.hidden = !views.includes(/** @type {SideView} */ (b.dataset.side)) && !groupSettings;
+        b.hidden = !(tools ? TOOLS.some((v) => views.includes(v)) : views.includes(/** @type {SideView} */ (b.dataset.side))) && !groupSettings;
         if (b.dataset.side === 'info') /** @type {HTMLElement} */ (b.querySelector('span')).textContent = t(groupChat ? 'side.groupInfo' : 'side.info');
         b.classList.toggle('on', on);
         b.setAttribute('aria-pressed', String(on));
@@ -348,11 +348,23 @@ function renderSideTabs() {
     renderTabBadges();
 }
 
+/**
+ * A tab of the chat menu was tapped. From one to the next the page does not slide in again, it only changes (wish of the
+ * user, 2026-12-01); the mark goes when the panel closes, taken off while shown the slide would start then.
+ * @param {SideView} view @param {string} chatId
+ */
+function switchTo(view, chatId) {
+    show(view, chatId);
+    PANELS[view].node().classList.add('no-slide');
+    noteSide();
+}
+
 export function setupSide() {
     // the panels with several blocks get a row of tabs to them below the chat menu's tabs (wish of the user, 2026-12-15);
     // Setup has its own (settings.js), the files, the terminal, the browser and the notes are one block each
     const text = (/** @type {Element | null} */ k) => (k?.textContent || '').trim();
     watchBlockTabs({ overlay: el.info, heads: '.info-block > h3', label: (h) => text(h.querySelector('span') || h) });
+    watchBlockTabs({ overlay: el.chats, heads: '.chats-section' });
     watchBlockTabs({ overlay: el.todos, heads: '.task-block-head', label: (h) => text(h.querySelector('.task-block-name')) });
     watchBlockTabs({ overlay: el.changes, heads: '.git-repo > strong' });
     watchBlockTabs({ overlay: el.vaultSide, heads: '.vault-side-head' });
@@ -369,12 +381,11 @@ export function setupSide() {
         const tab = /** @type {HTMLElement | null} */ (closest(ev, '[data-side]'));
         if (!tab || !chatId) return;
         if (tab.dataset.side === 'info' && isGroup(chatId)) { openGroupEditor(group(chatId)); return; }
-        // from one tab to the next the page does not slide in again, it only changes (wish of the user, 2026-12-01); the
-        // mark goes when the panel closes, taken off while shown the slide would start then
-        const view = /** @type {SideView} */ (tab.dataset.side);
-        show(view, chatId);
-        focusSearch(view);
-        PANELS[view].node().classList.add('no-slide');
-        noteSide();
+        switchTo(tab.dataset.side === 'tools' ? side.tool : /** @type {SideView} */ (tab.dataset.side), chatId);
+    });
+    el.sideTools.addEventListener('click', (ev) => {
+        const chatId = activePane()?.chatId;
+        const tab = /** @type {HTMLElement | null} */ (closest(ev, '[data-tool]'));
+        if (tab && chatId) switchTo(/** @type {SideView} */ (tab.dataset.tool), chatId);
     });
 }

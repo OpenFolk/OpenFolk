@@ -138,6 +138,46 @@ run.currentTurn = null;
 m.state(run, 'idle');
 check('both done: idle', sent.at(-1)?.botId === 'ada' && sent.at(-1)?.state === 'idle', sent.at(-1));
 
+// ---- a run that asks the user something goes on in a conversation of its own (2026-12-26)
+m.sessions.clear();
+const { BotSession } = await import('./session.ts');
+const { readVisible, appendEntry } = await import('./history.ts');
+const { runStarted, runFinished } = await import('./routines.ts');
+const all: Record<string, unknown>[] = [];
+m.send = (f) => { all.push(f); };
+const freshId = `ada!routine-${id}`;
+const asker = new BotSession(bots.findBot('ada')!, m as never, freshId);
+m.sessions.set(freshId, asker as never);
+bots.setSessionId(freshId, 'run-session');
+const start = new Date().toISOString();
+const message = appendEntry('ada', { role: 'user', text: 'Summarize the inbox.', ts: start, from: 'routine:Report' });
+runStarted(id, start, message.id, 'sonnet');
+const turn = { chatId: 'ada', from: 'routine:Report', text: 'Summarize the inbox.', routineId: id, model: 'sonnet' };
+const abort = new AbortController();
+const asked = (m as unknown as { approval: (...a: unknown[]) => Promise<{ behavior: string }> }).approval(asker, turn, 'AskUserQuestion',
+    { questions: [{ question: 'Send it?', header: 'Send', multiSelect: false, options: [{ label: 'Yes', description: '' }, { label: 'No', description: '' }] }] }, abort.signal);
+const conv = bots.findBot('ada')!.conversations?.at(-1);
+const to = `ada~${conv?.id}`;
+check('asking: a conversation named after the routine, on the run\'s model', !!conv?.title.startsWith('Report · ') && conv.model === 'sonnet', conv);
+check('… the turn and the card are there', turn.chatId === to && (all.find((f) => f.type === 'approval')?.approval as { chatId: string } | undefined)?.chatId === to, turn);
+check('… the session goes along with its id', asker.key === to && m.sessions.get(to) === (asker as never) && !m.sessions.has(freshId) && bots.readSessionId(to) === 'run-session' && bots.readSessionId(freshId) === undefined);
+check('… the routine\'s message too, the main chat leads there', readVisible(to).some((e) => e.from === 'routine:Report') && readVisible('ada').find((e) => e.id === message.id)?.movedTo === to);
+check('… the main chat is idle', all.findLast((f) => f.type === 'state' && f.botId === 'ada')?.state === 'idle');
+abort.abort();
+check('the run ends without an answer', (await asked).behavior === 'deny');
+(m as unknown as { endFresh: (k: string) => void }).endFresh(freshId);
+runFinished(id, start, {});
+const last = loadRoutines().find((x) => x.id === id)?.runs?.[0];
+check('… session and its id stay for the answer', m.sessions.has(to) && bots.readSessionId(to) === 'run-session');
+check('… the run\'s record leads to the conversation', last?.chatId === to && readVisible(to).some((e) => e.id === last.entryId), last);
+(m as unknown as { handle: (f: unknown, cid: string) => void }).handle({ type: 'conversation_archive', chatId: to, on: true }, 'c1');
+const later: Record<string, unknown>[] = [];
+m.startTurn = (_bot, spec) => { later.push(spec); };
+const cardId = (all.find((f) => f.type === 'approval') as unknown as { approval: { id: string } }).approval.id;
+(m as unknown as { handle: (f: unknown, cid: string) => void }).handle({ type: 'approval_reply', id: cardId, allow: true, answers: { 'Send it?': 'Yes' } }, 'c1');
+check('a later answer goes to that conversation', later.length === 1 && later[0].chatId === to && /Send it\?\n→ Yes/.test(String(later[0].text)), later);
+check('… which opens again if it was closed', !bots.findBot('ada')!.conversations?.find((c) => c.id === conv?.id)?.archived);
+
 if (failures) {
     console.log(`${failures} failed`);
     process.exit(1);

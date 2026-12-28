@@ -266,7 +266,7 @@ class Backend {
         fs.writeSync(log, `\n${new Date().toISOString()} Start backend (desktop app ${app.getVersion()})\n`);
         // Settings in the profile's .env (OPENFOLK_ENV_FILE), never a checkout's: RELAY_URL there decides the relay, not
         // one from the user's environment
-        const env = { ...process.env, ELECTRON_RUN_AS_NODE: '1', OPENFOLK_ENV_FILE: envFile(), DATA_DIR: data, RELAY_PORT: String(this.port), RELAY_LISTEN: '', OPEN_BROWSER: '0' };
+        const env = { ...process.env, ELECTRON_RUN_AS_NODE: '1', OPENFOLK_ENV_FILE: envFile(), DATA_DIR: data, RELAY_PORT: String(this.port), RELAY_LISTEN: '', OPEN_BROWSER: '0', OPENFOLK_LANGUAGE: app.getLocale() };
         delete env.RELAY_URL;
         this.child = spawn(process.execPath, [path.join(root(), 'local', 'src', 'index.ts')], {
             cwd: root(),

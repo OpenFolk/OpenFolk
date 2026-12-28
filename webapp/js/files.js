@@ -10,7 +10,7 @@ import { canShareFiles, canShowPdf, shareFileData } from './platform.js';
 import { codeBlocks } from './code-blocks.js';
 import { jsonView } from './json-view.js';
 import { activePane, canSplit, layoutPanes, panes, setActivePane } from './panes.js';
-import { bot, botIdOf, fileSize, responsibleMachine, send } from './e2e.js';
+import { botIdOf, fileSize, responsibleMachine, send, botAt, botPlace } from './e2e.js';
 import { fileUrl, isHtml, showHtmlOf } from './media.js';
 import { readFile } from './voice.js';
 import { showEvent } from './queue.js';
@@ -20,6 +20,7 @@ import { rowMenu, showRowMenu } from './list.js';
 import { alertDialog, confirmDialog, dangerDialog } from './dialogs.js';
 import { autosave } from './autosave.js';
 import { closeSideExcept, noteSide, setPanelFoot } from './side.js';
+import { foldPanelFind } from './side-search.js';
 import { openSettingsAt } from './settings.js';
 import { mayManageVault, openVaultSide } from './vault.js';
 import { openHtmlInBrowser, opensInBrowser } from './browser-view.js';
@@ -74,9 +75,14 @@ const isDirty = () => file !== null && file.kind === 'text' && !file.loading && 
 
 // ---------------------------------------------------------------- The tree
 
+/** Where the tree's folder is (e2e.js botPlace): the bot's, or the machine of a chat moved on its own. */
+const treePlace = () => (tree.chatId ? botPlace(tree.chatId) : tree.botId);
+/** Whether an answer belongs to the tree: its bot, on its machine. */
+const forTree = (f) => f.botId === tree.botId && (!f.machine || !tree.machine || f.machine === tree.machine);
+
 /** Whether the tree of this chat's bot is open. */
 export function filesOpenFor(chatId) {
-    return !el.files.hidden && tree.botId !== null && Boolean(chatId) && tree.botId === botIdOf(chatId);
+    return !el.files.hidden && tree.botId !== null && Boolean(chatId) && treePlace() === botPlace(chatId);
 }
 
 /** The header buttons of all panes show whether their bot's tree is open. */
@@ -86,7 +92,7 @@ function markButtons() {
 
 /** Opens the tree of the chat's bot; another bot's tree starts at its root. */
 export function openFiles(chatId) {
-    const b = bot(chatId);
+    const b = botAt(chatId);
     if (!b) return;
     useBot(b, chatId);
     closeSideExcept('files');
@@ -102,7 +108,7 @@ export function openFiles(chatId) {
 
 /** The tree belongs to this bot from now on (opened, or a file tab of it shown); another bot starts at its root. */
 function useBot(b, chatId) {
-    if (tree.botId !== b.id) {
+    if (tree.botId !== b.id || treePlace() !== botPlace(chatId)) {
         // the open file belongs to the tree's bot (reads and writes go by tree.botId): another bot's tree leaves it
         if (file) leaveFilePage();
         el.filesSearch.value = '';
@@ -158,7 +164,7 @@ function requestList(path) {
 
 /** connection.js: one level of the folder; also the check whether the open file is still there. */
 export function receiveFilesListed(f) {
-    if (f.botId !== tree.botId) return;
+    if (!forTree(f)) return;
     tree.pending.delete(f.path);
     tree.lists.set(f.path, { entries: f.entries || [], truncated: f.truncated || 0 });
     tree.error = '';
@@ -189,7 +195,7 @@ export function filesError(request, message) {
 /** connection.js, the bot list: the bot's machine or folder changed while the tree is open. */
 export function filesBotsChanged() {
     if (!tree.botId) return;
-    const b = bot(tree.botId);
+    const b = botAt(tree.chatId || tree.botId);
     if (!b) {
         if (!el.files.hidden) closeFiles();
         return;
@@ -222,7 +228,7 @@ function onFindInput() {
 
 /** connection.js: the backend's hits, if they still answer the text in the field. */
 export function receiveFilesFound(f) {
-    if (f.botId !== tree.botId || f.text !== find.text) return;
+    if (!forTree(f) || f.text !== find.text) return;
     find.hits = f.hits;
     find.truncated = Boolean(f.truncated);
     if (!el.files.hidden) renderTree();
@@ -252,8 +258,9 @@ function openHit(path, kind) {
     el.filesSearch.value = '';
     find.text = '';
     find.hits = null;
+    foldPanelFind(el.filesSearch);
     if (kind === 'file') {
-        if (isHtml({ name: path })) showHtmlOf(tree.botId, path);
+        if (isHtml({ name: path })) showHtmlOf(tree.chatId || tree.botId, path);
         else openFileOf(tree.botId, path);
         return;
     }
@@ -365,7 +372,7 @@ export function treeClick(ev) {
         // folding a folder leaves the new files to its parent (the root has no row to select any more)
         tree.selected = tree.expanded.has(path) ? parentOf(path) : path;
         toggleFolder(path);
-    } else if (isHtml({ name: path })) showHtmlOf(tree.botId, path);
+    } else if (isHtml({ name: path })) showHtmlOf(tree.chatId || tree.botId, path);
     else openFile(path);
 }
 
@@ -472,8 +479,8 @@ function openEntryMenu(path, kind, x, y) {
 
 function entryAction(action, path, kind) {
     if (action === 'open') openFile(path);
-    else if (action === 'browser') openHtmlInBrowser(tree.botId, path);
-    else if (action === 'page') showHtmlOf(tree.botId, path);
+    else if (action === 'browser') openHtmlInBrowser(tree.chatId || tree.botId, path);
+    else if (action === 'page') showHtmlOf(tree.chatId || tree.botId, path);
     else if (action === 'download') downloadFile(path);
     else if (action === 'rename') renameEntry(path);
     else if (action === 'delete') void deleteEntry(path, kind);
@@ -645,9 +652,9 @@ export function revealOpenFile() {
  * A file named in a chat (file-links.js): the bot's tree with the file's folders unfolded and its folder selected,
  * and the file on its page.
  */
-export function openFileOf(botId, rel) {
-    openFiles(botId);
-    if (tree.botId !== botId) return;
+export function openFileOf(chatId, rel) {
+    openFiles(chatId);
+    if (treePlace() !== botPlace(chatId)) return;
     const dirs = rel.split('/').slice(0, -1).map((_, i, all) => all.slice(0, i + 1).join('/'));
     for (const d of dirs) {
         if (tree.expanded.has(d)) continue;
@@ -717,8 +724,9 @@ export function showFileTab(p, path) {
     // an empty side of a split (chat.js openEmptySide) shows files of the bot it waits for
     const b = paneBot(p);
     if (!b) return;
-    if (tree.botId !== b.id && !el.files.hidden) openFiles(p.chatId || b.id);
-    else useBot(b, p.chatId || b.id);
+    const chatId = p.chatId || b.id;
+    if ((tree.botId !== b.id || treePlace() !== botPlace(chatId)) && !el.files.hidden) openFiles(chatId);
+    else useBot(botAt(chatId) || b, chatId);
     openFile(path, p);
 }
 
@@ -847,6 +855,9 @@ function renderFilePage() {
     el.fileFrame.removeAttribute('src');
     el.fileEdit.hidden = true;
     el.fileDownload.disabled = f.loading;
+    // a picture or a PDF comes from the cache of the media, which a new read would not renew
+    el.fileReload.hidden = f.kind === 'binary' || !tree.machine;
+    el.fileReload.disabled = f.loading;
     el.fileCopy.hidden = f.kind === 'binary';
     el.fileCopy.disabled = f.loading;
     el.fileShare.hidden = !canShareFiles();
@@ -897,12 +908,25 @@ function renderFilePage() {
 
 /** connection.js: the file asked for; a read after a bot's turn or "Reload" lands here too. */
 export function receiveFileContent(f) {
-    if (!file || f.botId !== tree.botId || f.path !== file.path) return;
+    if (!file || !forTree(f) || f.path !== file.path) return;
+    // read anew while it shows: the place in the text stays
+    const at = file.loading ? null : [el.fileRenderedWrap.scrollTop, el.fileEditor.scrollTop];
     Object.assign(file, { mime: f.mime, size: f.size, mtime: f.mtime, kind: f.kind, text: f.text ?? '', truncated: Boolean(f.truncated), loading: false, saving: null, force: false });
     el.fileEditor.value = f.kind === 'text' ? f.text ?? '' : '';
     hideStatus();
     renderFilePage();
+    if (at) [el.fileRenderedWrap.scrollTop, el.fileEditor.scrollTop] = at;
     saver?.reset();
+}
+
+/**
+ * start.js: "Reload" in the head of the open file. An edit not saved yet goes out instead of being thrown away; if the
+ * file changed on the machine meanwhile, the line at the bottom asks which one counts.
+ */
+export function reloadOpenFile() {
+    if (!file || file.loading || !tree.machine) return;
+    if (isDirty() || file.saving !== null) { saver?.flush(); return; }
+    send({ type: 'file_read', botId: tree.botId, path: file.path }, tree.machine);
 }
 
 /** autosave.js: sends the field's text; the backend answers with file_written. */
@@ -917,12 +941,13 @@ function saveFile() {
 
 /** connection.js: the write went through, or the file changed on the machine meanwhile. */
 export function receiveFileWritten(f) {
-    if (!file || f.botId !== tree.botId || f.path !== file.path) return;
+    if (!file || !forTree(f) || f.path !== file.path) return;
     if (f.ok) {
         file.mtime = f.mtime;
         file.size = f.size;
         if (file.saving !== null) file.text = file.saving;
         file.saving = null;
+        saver?.saved();
         if (!file.truncated) hideStatus();
         return;
     }

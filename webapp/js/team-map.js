@@ -2,7 +2,7 @@
  * OpenFolk web app: the team map, the chat list's bots drawn as an organisation chart (plan 2026-12-06). The user on
  * top; below, side by side, the lead of all bots (SharedSettings.lead) with the sections of the list and every running
  * mission with its own lead (Mission.supervisor), because a mission is a closed area of its own. A section can have a
- * lead (Category.lead) drawn above its bots. The ring around a picture is the bot's state; it changes without the map
+ * lead (Category.lead) drawn above its bots, and other sections inside it (Category.parent, #139) hanging below it. The ring around a picture is the bot's state; it changes without the map
  * being drawn anew, which happens only when what it shows changes. Over it, the jobs the bots gave each other: a curved
  * line per pair, thicker the more jobs (counted by each machine for its own bots, job-stats.ts), and a dot travelling
  * along it while a job runs.
@@ -10,13 +10,17 @@
 import { t, tn } from './i18n.js';
 import { TEAM_JOBS_KEY, el, node, state, storage } from './core.js';
 import { bot, fillAvatar, openApprovals, send, upper } from './e2e.js';
-import { conversationsOf, setCategory, sortedCategories } from './connection.js';
+import { categoriesAbove, categoriesIn, categoryPath, conversationsOf, parentCategory, setCategory, setCategoryParent, sortedCategories } from './connection.js';
 import { openChat } from './chat.js';
 import { openInfo, openNewBotIn } from './editors.js';
 import { ICONS, menuButton, newCategory, openMissionsPage, showPage } from './menus.js';
 import { openMission } from './missions.js';
 import { chooseShared } from './settings.js';
-import { rowHead, showRowMenu } from './list.js';
+import { openCategoryMenu, rowHead, showRowMenu } from './list.js';
+import { openRoutinesPage } from './routine-plan.js';
+import { askCareers, levelDots, levelsShown } from './career.js';
+import { openRecap, renderRecapButton } from './recap.js';
+import { runTime } from './editors.js';
 
 /** Missions in these states no longer have a team on the map. */
 const OVER = ['completed', 'failed', 'cancelled'];
@@ -69,6 +73,8 @@ export function openTeamPage() {
     el.gitSub.textContent = '';
     renderSpanChoice();
     askJobStats();
+    askCareers();
+    renderRecapButton();
     renderTeamMap();
     el.teamViewport.scrollTo(0, 0);
 }
@@ -108,12 +114,15 @@ function teamModel() {
         const own = state.bots.filter((b) => b.category === c.id);
         return own.length > 0 && own.every((b) => inMission.has(b.id));
     };
-    const sections = sortedCategories().filter((c) => !away(c)).map((c) => {
+    const sectionsIn = (parent) => categoriesIn(parent).flatMap((c) => {
         const members = rest.filter((b) => b.category === c.id).map((b) => b.id);
-        return { id: c.id, name: c.name, lead: members.includes(c.lead) ? c.lead : '', members: members.filter((id) => id !== c.lead) };
+        const inside = sectionsIn(c.id);
+        if (away(c) && !inside.length) return [];
+        return [{ id: c.id, name: c.name, lead: members.includes(c.lead) ? c.lead : '', members: members.filter((id) => id !== c.lead), inside }];
     });
+    const sections = sectionsIn('');
     const loose = rest.filter((b) => !b.category || !state.categories.some((c) => c.id === b.category)).map((b) => b.id);
-    if (loose.length) sections.push({ id: '', name: t('team.noSection'), lead: '', members: loose });
+    if (loose.length) sections.push({ id: '', name: t('team.noSection'), lead: '', members: loose, inside: [] });
     // every section of the list, also an empty one: the map is where bots are added to it
     return { lead, sections: sections.filter((s) => s.id || s.members.length), missions };
 }
@@ -121,7 +130,9 @@ function teamModel() {
 /** Everything a node shows besides its state: a change of it draws the map anew. */
 function signature(model) {
     const bots = state.bots.map((b) => [b.id, b.name, b.area || '', (b.avatar || '').length, b.machine || '', state.online.includes(b.machine)]);
-    return JSON.stringify([model, bots, state.account?.name || '', (state.account?.avatar || '').length, narrow()]);
+    // the clock at a bot: how many routines it has and when the next one runs
+    const routines = state.routines.map((r) => [r.botId, r.enabled && !r.pending ? r.nextRun || '' : '']);
+    return JSON.stringify([model, bots, routines, levelsShown(), state.account?.name || '', (state.account?.avatar || '').length, narrow()]);
 }
 
 // ---------------------------------------------------------------- Drawing
@@ -158,7 +169,7 @@ function draw(model) {
     top.append(youNode());
     const heads = node('div', 'team-row team-heads');
     heads.append(branch(model.lead ? botNode(model.lead, 'head', t('team.leadAll'), multi) : leadPlaceholder(),
-        [...model.sections.map((s) => sectionBox(s, multi)), addSectionBox()], 'all'));
+        [...model.sections.map((s) => sectionTree(s, multi)), addSectionBox()], 'all'));
     for (const m of model.missions) {
         const head = m.lead ? botNode(m.lead, 'head', t('team.leadMission'), multi) : node('div', 'team-node head empty', t('team.mission'));
         // the team in a box marked as a mission, also while it has no members besides its lead
@@ -222,9 +233,14 @@ function botNode(id, cls, sub, multi) {
     const avatar = node('div', 'avatar team-avatar');
     fillAvatar(avatar, b, id);
     ring.append(avatar);
+    const clock = routineClock(id);
+    if (clock) ring.append(clock);
     n.append(ring, node('strong', '', b.name));
     if (sub) n.append(node('span', 'sub lead', sub));
     if (b.area) n.append(node('span', 'sub', b.area));
+    // how far it has come (career.js), once a machine said so
+    const level = levelsShown()[id];
+    if (level) n.append(levelDots(level));
     if (multi && b.machine) {
         const m = node('span', 'team-machine', upper(b.machine));
         if (!state.online.includes(b.machine)) {
@@ -236,6 +252,33 @@ function botNode(id, cls, sub, multi) {
     n.title = b.role || b.name;
     markStatus(n);
     return n;
+}
+
+/** A small clock with the number of the bot's routines; a tap opens them in the plan of all routines (routine-plan.js). */
+function routineClock(id) {
+    const own = state.routines.filter((r) => r.botId === id);
+    if (!own.length) return null;
+    const k = node('span', 'team-routines');
+    k.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
+    k.append(String(own.length));
+    const next = own.filter((r) => r.enabled && !r.pending && r.nextRun).map((r) => r.nextRun).sort()[0];
+    k.title = tn('rplan.sum', own.length) + (next ? ` · ${t('routine.next', { time: runTime(next) })}` : '');
+    return k;
+}
+
+/** A section with those inside it: hanging below it, on a phone in its box. */
+function sectionTree(s, multi) {
+    const box = sectionBox(s, multi);
+    if (!s.inside.length) return box;
+    const groups = node('div', 'team-groups');
+    groups.append(...s.inside.map((x) => sectionTree(x, multi)));
+    if (narrow()) {
+        box.append(groups);
+        return box;
+    }
+    const sub = node('div', 'team-sub');
+    sub.append(box, groups);
+    return sub;
 }
 
 /** A section (or a mission's team): its name, its lead above the others, the bots in a grid. */
@@ -262,7 +305,7 @@ function sectionBox(s, multi, kind = 'section') {
     // a section's lead is a place of its own (the department's head), dashed until one is chosen
     else if (s.id) box.append(sectionLeadPlace(s.id));
     // a section gets new bots right here; a mission's team comes from the mission
-    const add = s.mission ? [] : [addBotNode(s.id)];
+    const add = s.mission || !state.manageBots ? [] : [addBotNode(s.id)];
     const cells = s.members.length + add.length;
     const grid = node('div', 'team-members');
     grid.style.setProperty('--cols', String(Math.min(cells, cells > 8 && !narrow() ? 4 : 3) || 1));
@@ -327,10 +370,18 @@ function drawLines(svg, you, heads) {
         const mid = y2 - Math.min(24, (y2 - y1) / 2);
         paths.push(`M${x1} ${y1}V${mid}H${x2}V${y2}`);
     };
+    const below = (from, groups) => {
+        for (const x of groups.children) {
+            if (x.classList.contains('team-add-section')) continue;
+            const box = x.classList.contains('team-sub') ? x.firstElementChild : x;
+            elbow(from, box);
+            if (box !== x) below(box, x.lastElementChild);
+        }
+    };
     for (const br of heads.children) {
         const head = br.firstElementChild;
         elbow(you, ringOf(head));
-        for (const box of br.lastElementChild.children) if (!box.classList.contains('team-add-section')) elbow(head, box);
+        below(head, br.lastElementChild);
     }
     svg.setAttribute('width', String(canvas.offsetWidth));
     svg.setAttribute('height', String(canvas.offsetHeight));
@@ -428,6 +479,20 @@ export function pickLead(categoryId, x, y) {
     showRowMenu(() => choiceHead(title), x, y, [...buttons, none], (action) => setLead(categoryId, action.slice(4)));
 }
 
+/** Chooses the section this one is part of (#139): any but itself and those inside it; "Top level" takes it out. */
+export function pickParent(id, x, y) {
+    const c = state.categories.find((k) => k.id === id);
+    if (!c) return;
+    const current = parentCategory(c)?.id || '';
+    const targets = sortedCategories().filter((k) => k.id !== id && !categoriesAbove(k).includes(c));
+    const items = [{ id: '', label: t('category.top') }, ...targets.map((k) => ({ id: k.id, label: categoryPath(k) }))].map((k) => {
+        const button = menuButton(k.id === current ? 'check' : 'folder', k.label, k.id === current ? 'on' : '');
+        button.dataset.action = 'in:' + k.id;
+        return button;
+    });
+    showRowMenu(() => choiceHead(`${t('category.parentTitle')}: ${c.name}`), x, y, items, (action) => setCategoryParent(id, action.slice(3)));
+}
+
 /** Sets a lead, shown at once; the backend confirms it with the next list of bots or the settings. */
 export function setLead(categoryId, botId) {
     if (!categoryId) {
@@ -473,7 +538,7 @@ function nodeMenu(id, x, y) {
 function moveMenu(id, x, y) {
     const current = bot(id)?.category || '';
     const items = [...sortedCategories(), { id: '', name: t('team.noSection') }].map((c) => {
-        const button = menuButton(c.id === current ? 'check' : 'folder', c.name, c.id === current ? 'on' : '');
+        const button = menuButton(c.id === current ? 'check' : 'folder', c.id ? categoryPath(c) : c.name, c.id === current ? 'on' : '');
         button.dataset.action = 'to:' + c.id;
         return button;
     });
@@ -519,6 +584,7 @@ const canDrag = window.matchMedia('(pointer: fine)');
 const movable = (n) => !n.closest('.team-branch.mission');
 
 export function setupTeamMap() {
+    el.teamRecap.addEventListener('click', openRecap);
     document.addEventListener('own-picture', refreshTeamMap);
     el.teamPage.querySelector('.team-zoom')?.addEventListener('click', (ev) => {
         const b = /** @type {HTMLElement | null} */ (ev.target instanceof Element ? ev.target.closest('[data-zoom]') : null);
@@ -571,21 +637,31 @@ export function setupTeamMap() {
         const r = v.getBoundingClientRect();
         zoomTo(scale * (ev.deltaY < 0 ? 1.1 : 0.9), ev.clientX - r.left, ev.clientY - r.top);
     }, { passive: false });
-    // A tap opens the bot's chat; a long press (or the right mouse button) its menu
+    // A tap opens the bot's chat; a long press (or the right mouse button) its menu, elsewhere in a section's box the
+    // section's, as in the list (#138); "No section" and a mission's box have none
     let press = null;
     let pinch = null;
     const nodeOf = (ev) => /** @type {HTMLElement | null} */ (ev.target instanceof Element ? ev.target.closest('.team-node[data-bot]') : null);
+    const menuFor = (ev) => {
+        const n = nodeOf(ev);
+        if (n) return (x, y) => nodeMenu(n.dataset.bot, x, y);
+        const id = boxOf(ev)?.dataset.category;
+        return id ? (x, y) => openCategoryMenu(id, x, y) : null;
+    };
     v.addEventListener('click', (ev) => {
         const n = nodeOf(ev);
         if (!n) return;
         if (press?.opened) { press = null; return; }
+        if (ev.target instanceof Element && ev.target.closest('.team-routines')) return openRoutinesPage(n.dataset.bot);
         openChat(n.dataset.bot);
     });
+    // a mouse after a finger (a device with both): the long press before is over, its click and menu count again
+    v.addEventListener('pointerdown', (ev) => { if (ev.pointerType === 'mouse') press = null; }, true);
     v.addEventListener('contextmenu', (ev) => {
-        const n = nodeOf(ev);
-        if (!n) return;
+        const menu = menuFor(ev);
+        if (!menu) return;
         ev.preventDefault();
-        if (!press?.opened) nodeMenu(n.dataset.bot, ev.clientX, ev.clientY);
+        if (!press?.opened) menu(ev.clientX, ev.clientY);
     });
     v.addEventListener('touchstart', (ev) => {
         if (ev.touches.length === 2) {
@@ -596,15 +672,15 @@ export function setupTeamMap() {
             pinch = { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), s: scale, cx: (a.clientX + b.clientX) / 2 - r.left, cy: (a.clientY + b.clientY) / 2 - r.top };
             return;
         }
-        const n = nodeOf(ev);
-        if (!n || ev.touches.length !== 1) return;
+        const menu = menuFor(ev);
+        if (!menu || ev.touches.length !== 1) return;
         const touch = ev.touches[0];
         press = { x: touch.clientX, y: touch.clientY, opened: false, timer: 0 };
         press.timer = setTimeout(() => {
             if (!press) return;
             press.opened = true;
             if (navigator.vibrate) navigator.vibrate(15);
-            nodeMenu(n.dataset.bot, press.x, press.y);
+            menu(press.x, press.y);
         }, LONG_PRESS_MS);
     }, { passive: true });
     v.addEventListener('touchmove', (ev) => {

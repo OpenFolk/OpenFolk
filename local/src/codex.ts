@@ -16,7 +16,8 @@ import { t } from './i18n.ts';
 import { codexConfigEffort, codexConfigModel, codexEfforts, withCodexDefault } from './engine-default.ts';
 import { activeCodexHome, activeCodexSignIn, OWN_LOGIN } from './codex-signins.ts';
 import { dataPath } from './store.ts';
-import type { EffortLevel, ModelInfo, ToolCall } from '../../shared/protocol.ts';
+import { planChecklist } from './checklist.ts';
+import type { EffortLevel, ModelInfo, ChecklistItem, ToolCall } from '../../shared/protocol.ts';
 import { RpcProcess, type Params } from './rpc.ts';
 import { toolSummary } from './session.ts';
 
@@ -326,6 +327,34 @@ export interface CodexLimits {
     primary: CodexLimit | null;
     secondary: CodexLimit | null;
     rateLimitReachedType: string | null;
+    /** The bucket these windows belong to: 'codex', or a model's own one on the bigger plans. */
+    limitId?: string | null;
+}
+
+/**
+ * The 5-hour and the weekly window of a report, told by their length: a plan without a 5-hour limit reports the week as
+ * `primary`. Without a length by position, as Codex used to order them.
+ */
+export function codexWindows(l: CodexLimits): { fiveHour: CodexLimit | null; week: CodexLimit | null } {
+    const out: { fiveHour: CodexLimit | null; week: CodexLimit | null } = { fiveHour: null, week: null };
+    for (const [w, position] of [[l.primary, 'fiveHour'], [l.secondary, 'week']] as const) {
+        if (!w) continue;
+        const slot = w.windowDurationMins ? (w.windowDurationMins >= 24 * 60 ? 'week' : 'fiveHour') : position;
+        if (!out[slot] || w.usedPercent > out[slot].usedPercent) out[slot] = w;
+    }
+    return out;
+}
+
+/**
+ * A rolling update (account/rateLimits/updated) is sparse: a window it leaves out keeps its last value until it resets.
+ * null = nothing to report: another bucket's update, whose figures are not the plan's; its reached limit still counts.
+ */
+export function mergeCodexLimits(old: CodexLimits | null, l: CodexLimits, now = Date.now() / 1000): CodexLimits | null {
+    if (l.limitId && l.limitId !== 'codex') return l.rateLimitReachedType ? l : null;
+    const had = old && (!old.limitId || old.limitId === 'codex') ? codexWindows(old) : { fiveHour: null, week: null };
+    const got = codexWindows(l);
+    const kept = (w: CodexLimit | null) => (w && (!w.resetsAt || w.resetsAt > now) ? w : null);
+    return { ...l, primary: got.fiveHour ?? kept(had.fiveHour), secondary: got.week ?? kept(had.week) };
 }
 
 /** A tool of the backend that another engine can call (for Codex a dynamic tool, for ACP via MCP). */
@@ -347,6 +376,8 @@ export interface EngineTarget {
     delta(text: string): void;
     tool(call: ToolCall): void;
     toolResult(id: string, ok: boolean, result: string, durationMs?: number): void;
+    /** The engine's plan for the turn, whole, after every change; Codex only. */
+    checklist?(items: ChecklistItem[]): void;
     /** `max`: the model's context window, if the engine reports it. */
     context(tokens: number, max?: number): void;
     /** Tokens or cost the engine reports during the turn, added up by the session. */
@@ -507,6 +538,8 @@ export class CodexRun {
             approvalPolicy: 'untrusted',
             sandbox: 'danger-full-access',
             developerInstructions: s.instructions,
+            // the newer models get the plan's tool (the checklist in the chat) only with this setting (Codex 0.180.0, 2026-12-27)
+            config: { 'tools.update_plan.enabled': true },
         };
         type Answer = { thread: { id: string }; model: string };
         let r: Answer | null = null;
@@ -554,6 +587,9 @@ export class CodexRun {
             case 'item/completed':
                 this.itemDone(p.item as Item);
                 break;
+            case 'turn/plan/updated':
+                this.z.checklist?.(planChecklist(p.plan));
+                break;
             case 'thread/tokenUsage/updated': {
                 const tu = p.tokenUsage as { last?: { inputTokens?: number; outputTokens?: number; cachedInputTokens?: number }; modelContextWindow?: number | null };
                 const last = tu.last;
@@ -563,7 +599,7 @@ export class CodexRun {
                 break;
             }
             case 'account/rateLimits/updated':
-                this.reportLimits(p.rateLimits as CodexLimits);
+                if (p.rateLimits) this.reportLimits(mergeCodexLimits(this.lastLimits, p.rateLimits as CodexLimits) ?? undefined);
                 break;
             case 'error': {
                 const e = p as { error?: { message?: string }; willRetry?: boolean };

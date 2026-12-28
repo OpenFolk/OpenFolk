@@ -1,6 +1,7 @@
 // Tests for open approval cards that end without a tap:  node local/src/approval-close.test.ts
 // A new message of the user in the same chat closes the cards (the bot is told nothing happened and to stop), but not
-// in a group; a card nobody answers within 30 minutes ends as expired, which the web app keeps visible.
+// in a group; a card nobody answers within 30 minutes ends as expired, which the web app keeps visible. A question stays
+// open through all of that, until the user answers or cancels it (2026-12-26).
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -127,6 +128,33 @@ m.handle({ type: 'approval_reply', id: cCard?.id, allow: false, message: 'The us
 const cResult = await settled(cancelling) as (Result & { interrupt?: boolean }) | null;
 check('cancelled question: denied with interrupt', cResult?.behavior === 'deny' && cResult?.interrupt === true, cResult);
 check('… and the bot\'s turn is stopped', interrupted === 1, interrupted);
+
+// ---- everything else leaves a question open: a new message, a stop, the turn's end, a restart (2026-12-26)
+const { readJson, writeJson } = await import('./store.ts');
+const stored = () => readJson<{ id: string; ts: string }[]>('late-questions.json', []);
+check('answered and cancelled questions are off the list', stored().length === 0, stored());
+const openQuestion = async (end: (abort: AbortController) => void) => {
+    frames.length = 0;
+    const abort = new AbortController();
+    const p = m.approval(session('ghost'), { chatId: 'ghost', from: 'me' }, 'AskUserQuestion', question, abort.signal);
+    const id = (frames.find((f) => f.type === 'approval') as unknown as { approval: { id: string } }).approval.id;
+    const kept = stored().some((a) => a.id === id);
+    frames.length = 0;
+    end(abort);
+    const r = await settled(p);
+    const again = frames.find((f) => f.type === 'approval')?.approval as { id: string; late?: boolean } | undefined;
+    return { kept, ok: r?.behavior === 'deny' && again?.id === id && again.late === true && stored().some((a) => a.id === id) && !frames.some((f) => f.type === 'approval_done'), r };
+};
+const byMessage = await openQuestion(() => m.handle({ type: 'send', chatId: 'ghost', text: 'Something else first.' }, 'c1'));
+check('a question is stored the moment it is asked', byMessage.kept);
+check('a new message leaves the question open', byMessage.ok && /stays open/.test(byMessage.r?.message ?? ''), byMessage);
+const byStop = await openQuestion(() => m.handle({ type: 'interrupt', chatId: 'ghost' }, 'c1'));
+check('a stop leaves it open', byStop.ok, byStop);
+const byEnd = await openQuestion((a) => a.abort());
+check('the end of the turn leaves it open', byEnd.ok, byEnd);
+writeJson('late-questions.json', stored().map((a) => ({ ...a, ts: '2020-01-01T00:00:00.000Z' })));
+const listed = () => { frames.length = 0; (m as unknown as { sendBots: () => void }).sendBots(); return ((frames.find((f) => f.type === 'bots') as unknown as { approvals: { kind: string }[] }).approvals).filter((a) => a.kind === 'question').length; };
+check('no age closes them: all are listed for the app', listed() === 3, listed());
 
 try { removeTree(root); removeTree(process.env.DATA_DIR!); removeTree(process.env.CLAUDE_CONFIG_DIR!); } catch { /* left for the system's temp cleanup */ }
 if (failures) process.exit(1);

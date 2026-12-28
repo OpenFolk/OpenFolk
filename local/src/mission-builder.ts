@@ -7,7 +7,7 @@ import { language, t } from './i18n.ts';
 import { machineSettings } from './machine-settings.ts';
 import { DEFAULT_RULES, folderTaken } from './missions.ts';
 import { askJson, folderContext } from './suggestions.ts';
-import { MISSION_AUTONOMY, MISSION_PRIORITIES, MISSION_RISK_LEVELS, type BotVoice, type MissionAutonomy, type MissionProposal } from '../../shared/protocol.ts';
+import { MISSION_AUTONOMY, MISSION_PRIORITIES, MISSION_RISK_LEVELS, TONE_MAX, type BotVoice, type MissionAutonomy, type MissionProposal } from '../../shared/protocol.ts';
 
 /** A team bigger than this is hard to lead in one cycle and expensive. */
 export const MAX_TEAM = 8;
@@ -109,7 +109,7 @@ export function proposalFrom(data: unknown, now = new Date()): MissionProposal {
     const o = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>;
     const goal = str(o.goal, 4000);
     const team = (Array.isArray(o.team) ? o.team : []).slice(0, MAX_TEAM).map((x: Record<string, unknown>) => ({
-        name: str(x?.name, 40), area: str(x?.area, 40) || undefined, role: str(x?.role, 120), tone: str(x?.tone, 4000) || undefined,
+        name: str(x?.name, 40), area: str(x?.area, 40) || undefined, role: str(x?.role, 120), tone: str(x?.tone, TONE_MAX) || undefined,
         voice: (x?.voice === 'male' ? 'male' : 'female') as BotVoice, supervisor: x?.supervisor === true,
     })).filter((x) => x.name);
     if (!goal || !team.length) throw new Error(t('missions.proposalUnusable'));

@@ -8,10 +8,10 @@ import { t } from './i18n.ts';
 import type { Bot, BotVoice, Language, TalkMode } from '../../shared/protocol.ts';
 
 const MODELS: Record<Exclude<TalkMode, 'app'>, string> = { openai: 'gpt-realtime-2.1', 'openai-mini': 'gpt-realtime-2.1-mini' };
-// marin and cedar are the voices OpenAI recommends, the same as for reading aloud (speech.ts)
+// marin and cedar are the voices OpenAI recommends
 const VOICES: Record<BotVoice, string> = { female: 'marin', male: 'cedar' };
 /** The voices of the Realtime models; the bot's own OpenAI voice is used when it is one of them (fable, nova and onyx are not). */
-const REALTIME_VOICES = new Set(['alloy', 'ash', 'ballad', 'coral', 'echo', 'sage', 'shimmer', 'verse', 'marin', 'cedar']);
+export const REALTIME_VOICES = new Set(['alloy', 'ash', 'ballad', 'coral', 'echo', 'sage', 'shimmer', 'verse', 'marin', 'cedar']);
 const LANGUAGE_NAMES: Record<Language, string> = { en: 'English', de: 'German' };
 const CALLS_URL = 'https://api.openai.com/v1/realtime/calls';
 const TIMEOUT_MS = 20_000;

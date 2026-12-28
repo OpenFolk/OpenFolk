@@ -5,7 +5,7 @@
 // up: without an answer the message goes out as it is. No pop-up, no block.
 import { locale, t } from './i18n.js';
 import { node, state } from './core.js';
-import { bot, isGroup, isPerson, modelOf, responsibleMachine } from './e2e.js';
+import { bot, isGroup, isPerson, modelOf, machineOfChat } from './e2e.js';
 import { engineOfModel } from './menus.js';
 import { chatStatus } from './list.js';
 
@@ -90,7 +90,7 @@ export function pauseFacts(chatId, now = Date.now()) {
     if (engineOfModel(modelOf(chatId)) !== 'claude' || chatStatus(chatId).state !== 'idle') return null;
     const last = lastActive(chatId);
     if (!last) return null;
-    const host = responsibleMachine(b);
+    const host = machineOfChat(chatId);
     const apikey = !!(host && state.machineSettings[host] && state.machineSettings[host].settings.claudeAuth === 'apikey');
     return {
         tokens: state.context[chatId] || 0, max: state.contextMax[chatId] || 0, minutesAgo: Math.floor((now - last) / 60000), lastActive: last,

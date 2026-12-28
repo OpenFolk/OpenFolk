@@ -1,4 +1,4 @@
-// The group editor like a new group in WhatsApp (wish of the user, 2026-12-15): "New group", group name, the
+// The group editor like a new group in WhatsApp (wish of the user, 2026-12-15): "New group chat", group name, the
 // participants by section with a box per section (a dash while only some are ticked), the order of ticking kept (the
 // first answers without @), and "Create with AI" asking for a symbolic picture from the name and the participants.
 import { bot } from './harness.mjs';
@@ -21,7 +21,7 @@ export default async function ({ start, check }) {
 
     await p.evaluate(() => openGroupEditor(null));
     await h.wait(150);
-    check('titled "New group", the field "Group name"', (await p.textContent('#group-title')) === 'New group' && (await p.textContent('#group-form label:has(#group-name) span')) === 'Group name');
+    check('titled "New group chat", the field "Group chat name"', (await p.textContent('#group-title')) === 'New group chat' && (await p.textContent('#group-form label:has(#group-name) span')) === 'Group chat name');
     const heads = await p.evaluate(() => [...document.querySelectorAll('#group-members .member-head')].map((x) => x.textContent).join('|'));
     check('participants under their sections, the rest under "No section"', heads === 'Website|No section', heads);
     check('a row shows avatar, name and field of work', await p.isVisible('#group-members .member-row:has(input[value=anna]) .agent-avatar') && (await p.textContent('#group-members .member-row:has(input[value=anna]) .agent-role')) === 'Web design');

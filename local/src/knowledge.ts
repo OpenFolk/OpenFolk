@@ -11,6 +11,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadBots, loadGroups, underAllowedRoot } from './bots.ts';
+import { guestBots } from './chat-homes.ts';
 import { ensureClaudeBridge } from './claude-md.ts';
 import { t } from './i18n.ts';
 import { machineSettings } from './machine-settings.ts';
@@ -90,7 +91,8 @@ const POINTER = /<!-- openfolk:knowledge -->[\s\S]*?<!-- \/openfolk:knowledge --
  * here and lies under the allowed folders; '' if there is none (the bot lives elsewhere, the folder is gone).
  */
 export function folderOf(key: string): string {
-    for (const b of loadBots()) {
+    const all = loadBots();
+    for (const b of [...all, ...guestBots(all)]) {
         if (!b.folder || folderKey(b.folder) !== key) continue;
         try {
             if (fs.statSync(b.folder).isDirectory() && underAllowedRoot(path.resolve(b.folder))) return b.folder;
@@ -249,6 +251,22 @@ export function readFacts(location: KnowledgeLocation): KnowledgeFact[] {
     return folder ? readFactsIn(folder) : [];
 }
 
+/**
+ * Facts read before, by file, while it is unchanged. Every sync between machines takes all of them (snapshot), and
+ * opening some 180 files held up the backend for 5 s while the disk was busy (2026-12-27); looking at their time does not.
+ */
+const factFiles = new Map<string, { mtimeMs: number; size: number; fact: KnowledgeFact | null }>();
+
+function readFactFile(file: string, name: string): KnowledgeFact | null {
+    const st = fs.statSync(file);
+    let known = factFiles.get(file);
+    if (known?.mtimeMs !== st.mtimeMs || known.size !== st.size) {
+        known = { mtimeMs: st.mtimeMs, size: st.size, fact: parseFact(fs.readFileSync(file, 'utf8'), name) };
+        factFiles.set(file, known);
+    }
+    return known.fact && { ...known.fact };
+}
+
 function readFactsIn(folder: string): KnowledgeFact[] {
     let names: string[];
     try {
@@ -259,10 +277,11 @@ function readFactsIn(folder: string): KnowledgeFact[] {
     const facts: KnowledgeFact[] = [];
     for (const n of names) {
         try {
-            const f = parseFact(fs.readFileSync(path.join(folder, n), 'utf8'), n.slice(0, -3));
+            const f = readFactFile(path.join(folder, n), n.slice(0, -3));
             if (f) facts.push(f);
         } catch {
             // file just gone
+            factFiles.delete(path.join(folder, n));
         }
     }
     return facts.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.name.localeCompare(b.name));

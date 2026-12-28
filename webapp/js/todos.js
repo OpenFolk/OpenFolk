@@ -5,15 +5,17 @@
    in a chat is its unread mark and the number on the tab "Bots" (list.js). The list icon in a chat header counts only the open points
    (ask_user, local/src/todos.ts) of that chat's bot (a group: of its members) and opens them in a panel (#todos): a page on the phone, a side panel over the chat on a tablet, a column of
    its own on wide screens (.app.todos-docked), taking turns with the bot's page and the folder tree. An open point is also a card above the bot's
-   chat; done with an optional short answer or dropped with a reason, the bot's machine wakes the bot with it.
+   chat; done or dropped, either with an optional short answer, the bot's machine wakes the bot with it.
    Opening a chat reads its notifications (markSeen in chat-features.js), opening the panel reads nothing.
    For a bot's chat the panel also shows the tasks.md of its folder (local/src/tasks-file.ts), read each time it opens,
    in the file's blocks. Done, back to open (task_tick) and deleting (task_change "delete") the machine writes itself at
    once; a new task and a move go to the bot as a job (task_change), which writes them in the file's own format; until
    then they show as being entered. */
+import { noteTasks } from './celebrate.js';
 import { el, md, node, state, storage } from './core.js';
 import { locale, t, tn } from './i18n.js';
-import { bot, botIdOf, group, isGroup, isPerson, responsibleMachine, send, senderName } from './e2e.js';
+import { MISSION_OVER, bot, botIdOf, group, isGroup, isPerson, chatHomeOf, machineOfChat, responsibleMachine, send, senderName } from './e2e.js';
+import { answerApproval, isAnswering } from './answers.js';
 import { layoutPanes, panes, visibleChats } from './panes.js';
 import { openChat } from './chat.js';
 import { closeSideExcept, renderSideButton, setPanelFoot } from './side.js';
@@ -21,10 +23,14 @@ import { closeGitPage } from './menus.js';
 import { openCardsOf, openNewTask, openTaskCard, openTasksPage, refreshBoard, renderTasksBadge } from './board.js';
 import { renderStatusBadge } from './machines.js';
 import { openFileOf } from './files.js';
-import { MISSION_OVER, openMissionApproval } from './missions.js';
+import { applyAccountCard } from './accounts.js';
+import { openMissionApproval } from './missions.js';
+import { closeTopNotice, topNotice } from './top-notice.js';
+import { confirmDialog } from './dialogs.js';
+import { decidedText, itemsChanged, openItems } from './todo-items.js';
 
-/** @typedef {{ id: string, botId: string, chatId: string, title: string, steps: string, link?: string, blocks?: boolean, state: string, answer?: string, createdAt: string }} Todo */
-/** @typedef {{ id: string, kind: string, title: string, body: string, url: string, chatId?: string, botId?: string, entryId?: string, repo?: string, ts: string, readAt?: string, updatedAt: string }} Notice */
+/** @typedef {{ id: string, botId: string, chatId: string, title: string, steps: string, link?: string, blocks?: boolean, state: string, answer?: string, createdAt: string, items?: import('../../shared/protocol.ts').TodoItem[], answers?: import('../../shared/protocol.ts').TodoItemAnswer[], itemCount?: number, replaced?: string[] }} Todo */
+/** @typedef {{ id: string, kind: string, title: string, body: string, url: string, chatId?: string, botId?: string, entryId?: string, repo?: string, digest?: import('../../shared/protocol.ts').RoutineDigest, ts: string, readAt?: string, updatedAt: string }} Notice */
 
 /** @returns {Todo[]} */
 export const open = () => (state.todos || []).filter((x) => x.state === 'open');
@@ -60,6 +66,7 @@ export function receiveTodos(list, machine) {
     state.todosBy[machine || '?'] = (Array.isArray(list) ? list : []).filter((x) => x && typeof x.id === 'string');
     unite();
     renderTodos();
+    itemsChanged();
 }
 
 function unite() {
@@ -121,6 +128,36 @@ export function receiveNotifications(list, machine) {
     const onScreen = unread().filter((x) => x.chatId && shown.includes(x.chatId)).map((x) => x.id);
     if (onScreen.length) readNotices(onScreen);
     else renderTodos();
+    showDigest();
+}
+
+/** The digest in the panel at the top right now, and those this page has shown. */
+let digestShown = '';
+const digestsSeen = new Set();
+const DIGEST_ROWS = 8;
+
+/** What the routines did in the quiet hours, once per page until it is read, here or on another device. */
+function showDigest() {
+    const x = unread().find((n) => n.digest);
+    if (digestShown && !unread().some((n) => n.id === digestShown)) {
+        if (document.querySelector('#top-notice.with-rows')) closeTopNotice();
+        digestShown = '';
+    }
+    if (!x || digestsSeen.has(x.id)) return;
+    digestsSeen.add(x.id);
+    digestShown = x.id;
+    const items = x.digest.items || [];
+    const rest = [
+        ...(items.length > DIGEST_ROWS ? [t('digest.more', { n: items.length - DIGEST_ROWS })] : []),
+        ...(x.digest.quiet ? [t('digest.quiet', { n: x.digest.quiet })] : []),
+    ].join(' · ');
+    topNotice({
+        title: x.title, sub: rest, ms: 0, onClose: () => readNotices([x.id]),
+        rows: items.slice(0, DIGEST_ROWS).map((i) => ({
+            text: `${senderName(i.botId)} · ${i.name}`, state: i.status,
+            sub: i.status === 'ok' ? '' : i.error || t(`routine.status.${i.status}`), run: () => openChat(i.chatId, i.entryId),
+        })),
+    });
 }
 
 /** To every machine awake: a frame without a machine reaches only the first one, and each keeps its own. */
@@ -225,16 +262,18 @@ function approvalRow({ mission, a }) {
         }
     });
     open.appendChild(node('span', 'task-tag', mission ? `${mission.name} · ${a.requestedBy === 'system' ? t('approvals.system') : senderName(a.requestedBy)}` : senderName(a.botId)));
-    open.appendChild(node('span', 'task-title', mission ? a.title : a.kind === 'question' ? t('approvals.question') : `${a.tool}: ${a.summary || ''}`.trim()));
+    open.appendChild(node('span', 'task-title', mission ? a.title : a.kind === 'question' ? t('approvals.question') : a.tool.startsWith('openfolk_') ? a.summary || '' : `${a.tool}: ${a.summary || ''}`.trim()));
     const line = node('div', 'task-line');
     line.appendChild(open);
     // a question has answers to pick: in the chat; a mission's approval or a bot's tool gets allow and deny here
     if (mission || a.kind !== 'question') {
         const reply = (allow) => {
             li.classList.add('sent');
-            if (mission) send({ type: 'mission_approval_reply', missionId: mission.id, id: a.id, allow }, mission.machine);
-            else send({ type: 'approval_reply', id: a.id, allow, ...(allow ? {} : { message: t('approvals.deniedMessage') }) }, a.machine);
+            if (mission) answerApproval({ type: 'mission_approval_reply', missionId: mission.id, id: a.id, allow }, mission.machine);
+            else if (a.account && allow) applyAccountCard(a, (f) => answerApproval(f, a.machine));
+            else answerApproval({ type: 'approval_reply', id: a.id, allow, ...(allow ? {} : { message: t('approvals.deniedMessage') }) }, a.machine);
         };
+        if (isAnswering(a.id)) li.classList.add('sent');
         line.append(button(t('approvals.allow'), 'btn small primary', () => reply(true)), button(t('approvals.deny'), 'btn small', () => reply(false)));
     }
     li.appendChild(line);
@@ -330,6 +369,12 @@ function noticeTodoItem(x, redraw) {
     tick.setAttribute('aria-label', t('todo.done'));
     tick.addEventListener('change', () => {
         tick.blur();
+        // ticking off releases nothing: a card with items opens instead
+        if (x.items?.length) {
+            tick.checked = false;
+            openItems(x.id);
+            return;
+        }
         if (!state.online.length) {
             tick.checked = false;
             hint.textContent = t('todo.asleep');
@@ -464,6 +509,8 @@ function renderTodoPage() {
     const mine = openOf(scope).filter((x) => (!file || !inFile(x)) && panelMatch(`${x.title} ${x.steps}`));
     el.todoList.replaceChildren(...(mine.length ? [todoBlock(mine, 'panel', renderTodoPage)] : []));
     if (!mine.length && !file) el.todoList.appendChild(node('p', 'empty-small', t(panelQuery ? 'todo.noHits' : 'todo.none')));
+    // the tasks belong to the bot, also in a chat moved on its own
+    if (file && chatHomeOf(scope)) el.todoList.prepend(node('p', 'empty-small', t('todo.staysWithBot', { name })));
     if (file) el.todoList.appendChild(file);
     setPanelFoot(el.todos, isGroup(scope) || isPerson(scope) ? [] : tasksFoot(botIdOf(scope)));
 }
@@ -494,6 +541,7 @@ export function loadTasks(botId) {
 export function receiveTasks(f) {
     if (!f || typeof f.botId !== 'string') return;
     taskFiles.set(f.botId, { botId: f.botId, file: f.file, blocks: Array.isArray(f.blocks) ? f.blocks : [], pending: Array.isArray(f.pending) ? f.pending : [], chatId: f.chatId, work: f.work && typeof f.work === 'object' ? f.work : {}, evaluating: Array.isArray(f.evaluating) ? f.evaluating : [], plans: Array.isArray(f.plans) ? f.plans : [] });
+    noteTasks(f.botId, Array.isArray(f.blocks) ? f.blocks : []);
     for (const k of taskTexts.keys()) if (k.startsWith(f.botId + '|')) taskTexts.delete(k);
     if (!el.todos.hidden && !isGroup(scope) && botIdOf(scope) === f.botId) renderTodoPage();
     refreshBoard();
@@ -896,6 +944,15 @@ export function todoBody(x) {
             }
         } catch { /* not shown */ }
     }
+    if (x.items?.length) {
+        const row = node('div', 'todo-actions');
+        row.append(button(t('todoItems.open'), 'primary small', () => openItems(x.id)), button(t('todo.drop'), 'btn small', async () => {
+            if (await confirmDialog(t('todoItems.dropAll', { n: x.items?.length || 0 }), { ok: t('todo.drop') })) resolve(x, 'dropped', '', hintOf(row));
+        }));
+        out.push(node('p', 'todo-items-count', decidedText(x)), row);
+        return out;
+    }
+    if (x.itemCount) out.push(node('p', 'error', t('todoItems.missing', { n: x.itemCount })));
     const answer = /** @type {HTMLTextAreaElement} */ (document.createElement('textarea'));
     answer.className = 'todo-answer';
     answer.rows = 1;
@@ -908,25 +965,26 @@ export function todoBody(x) {
     done.addEventListener('click', () => resolve(x, 'done', answer.value, hint));
     const drop = node('button', 'btn small', t('todo.drop'));
     drop.type = 'button';
-    drop.addEventListener('click', () => {
-        if (!answer.value.trim()) {
-            hint.textContent = t('todo.dropReason');
-            hint.hidden = false;
-            answer.focus();
-            return;
-        }
-        resolve(x, 'dropped', answer.value, hint);
-    });
+    drop.addEventListener('click', () => resolve(x, 'dropped', answer.value, hint));
     const actions = node('div', 'todo-actions');
     actions.append(done, drop);
     out.push(answer, hint, actions);
     return out;
 }
 
+/** A line for an error below a row of buttons, made when it is needed. @param {HTMLElement} row */
+function hintOf(row) {
+    const hint = node('p', 'error', '');
+    hint.hidden = true;
+    row.after(hint);
+    return hint;
+}
+
 /** To the bot's machine, which wakes it; shown as answered at once, the backend's list follows. */
 export function resolve(x, how, answer, hint) {
     const b = bot(x.botId);
-    const where = b ? responsibleMachine(b) : undefined;
+    // the file of the machine its chat works on (todos.ts pointHere)
+    const where = machineOfChat(x.chatId) || (b ? responsibleMachine(b) : undefined);
     if (!state.online.length) {
         hint.textContent = t('todo.asleep');
         hint.hidden = false;

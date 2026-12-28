@@ -3,7 +3,7 @@ import { t } from './i18n.js';
 import { el, md, node, sortMachines, state } from './core.js';
 import { codeBlocks } from './code-blocks.js';
 import { paneFor } from './panes.js';
-import { bot, clockTime, fileSize, modelOf, responsibleMachine, send, shortFolder, upper } from './e2e.js';
+import { bot, clockTime, fileSize, modelOf, responsibleMachine, send, shortFolder, upper, machineOfChat } from './e2e.js';
 import { engineOfModel } from './menus.js';
 import { renderTools, showEvent, toolRow } from './queue.js';
 import { alertDialog, confirmDialog } from './dialogs.js';
@@ -269,6 +269,7 @@ function openVscodeSession(machine, s) {
     el.vsList.hidden = true;
     el.vsShow.hidden = true;
     el.vsTerminal.hidden = true;
+    el.vsDesktop.hidden = true;
     el.vsError.hidden = true;
     el.vsHistory.hidden = false;
     el.vsHistory.innerHTML = '';
@@ -426,23 +427,24 @@ function ideOf(where) {
  */
 export function ideHandoverLabel(chatId) {
     const b = bot(chatId);
-    const where = b && responsibleMachine(b);
+    const where = b && machineOfChat(chatId);
     if (!where || !state.backendPerMachine[where]?.handover?.includes('ide')) return null;
     if (engineOfModel(modelOf(chatId)) !== 'claude') return null;
     const ide = ideOf(where);
     return ide ? t('vscode.showIn', { ide }) : t('vscode.showIde');
 }
 
-/** @param {'ide' | 'terminal'} target */
+/** @param {'ide' | 'terminal' | 'desktop'} target */
 function placeOf(target, where) {
     const ide = target === 'ide' ? ideOf(where) : null;
+    if (target === 'desktop') return t('vscode.inApp', { ide: 'Claude Desktop' });
     return ide ? t('vscode.inApp', { ide }) : t(target === 'ide' ? 'vscode.inIde' : 'vscode.inTerminal');
 }
 
 /** The buttons for the targets the chat's machine offers; a backend from before knows only the IDE. */
 function renderHandoverButtons() {
     const b = vs.chatId ? bot(vs.chatId) : null;
-    const where = b && responsibleMachine(b);
+    const where = b && machineOfChat(vs.chatId);
     const status = where ? state.backendPerMachine[where] : null;
     const targets = vs.chatId ? (status?.handover ?? ['ide']) : [];
     el.vsShow.hidden = !targets.includes('ide');
@@ -450,15 +452,17 @@ function renderHandoverButtons() {
     const ide = ideOf(where);
     el.vsShow.textContent = ide ? t('vscode.showIn', { ide }) : t('vscode.showIde');
     el.vsTerminal.hidden = !targets.includes('terminal');
+    el.vsDesktop.hidden = !targets.includes('desktop');
+    el.vsDesktop.textContent = t('vscode.showIn', { ide: 'Claude Desktop' });
 }
 
 /**
  * Returns whether the request went out.
- * @param {'ide' | 'terminal'} target
+ * @param {'ide' | 'terminal' | 'desktop'} target
  */
 export async function showInVscode(chatId, target) {
     const b = bot(chatId);
-    const where = b && responsibleMachine(b);
+    const where = b && machineOfChat(chatId);
     if (!b) return false;
     if (!where) { void alertDialog(t('bot.sleepsNoMachine', { name: b.name }) + '.'); return false; }
     if (!(await confirmDialog(t('vscode.showConfirm', { place: placeOf(target, where), machine: upper(where), name: b.name })))) return false;

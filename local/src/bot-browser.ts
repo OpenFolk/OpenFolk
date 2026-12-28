@@ -3,6 +3,7 @@
 // session.ts), the browser view of the app (browser-view.ts) shows it. Started on first use, ended when unused; the
 // profile and its sign-ins stay. A browser left running by an earlier backend (a restart) is taken over by its port
 // file, since a second start on the same profile would only hand its arguments to that one and exit.
+// With the machine setting botBrowserShared the bots use one such browser together, each in its own tabs (browser-tabs.ts).
 //
 // A backend without a desktop (a Windows task in session 0) has the desktop app in the user's session start the
 // browser (`launch`, desktop-browser.ts; wish of the user, 2026-12-08): it opens as a window there, the user sees what
@@ -12,6 +13,7 @@ import { spawn, execFile, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { tabOwner } from './browser-tabs.ts';
 import { connectCdp, type Cdp } from './cdp.ts';
 
 export interface BotBrowser {
@@ -136,19 +138,20 @@ export function startBotBrowser(profile: string, opts: StartOptions): Promise<Bo
             ...(process.env.OPENFOLK_CONTAINER === '1' ? ['--no-sandbox', '--disable-dev-shm-usage'] : []),
             ...(opts.headless ? ['--headless=new'] : []), 'about:blank',
         ];
-        if (!opts.headless && opts.launch && await opts.launch(opts.exe, args).catch(() => false)) {
-            const b = await waitAlive(profile, 20_000);
-            if (!b) throw new Error('browser did not start');
-            fs.writeFileSync(marker, '');
-            entry.desktop = true;
-            watchEnd(profile, entry);
-            return b;
-        }
-        // the desktop app may have started it after all, a moment too late for its answer
-        const late = await alive(profile);
-        if (late) {
-            watchEnd(profile, entry);
-            return late;
+        if (!opts.headless && opts.launch) {
+            // The browser itself says when it is there, not the desktop app: that answers only after ten seconds, since
+            // the browser holds the pipes of the command that started it, and a late answer took the window for one
+            // out of sight, which browser_show then closed in front of the user (2026-12-27)
+            let answer: boolean | null = null;
+            opts.launch(opts.exe, args).then((ok) => { answer = ok; }, () => { answer = false; });
+            const b = await waitAlive(profile, 30_000, () => answer === false);
+            if (b) {
+                fs.writeFileSync(marker, '');
+                entry.desktop = true;
+                watchEnd(profile, entry);
+                return b;
+            }
+            if (answer !== false) throw new Error('browser did not start');
         }
         entry.desktop = !opts.headless && Boolean(await opts.desktop?.().catch(() => false));
         const child = spawn(opts.exe, args, { stdio: 'ignore', detached: process.platform !== 'win32' });
@@ -189,15 +192,16 @@ export function startBotBrowser(profile: string, opts: StartOptions): Promise<Bo
     return entry.info;
 }
 
-/** The browser on this profile, once its port file answers; null after `ms`. */
-async function waitAlive(profile: string, ms: number): Promise<BotBrowser | null> {
+/** The browser on this profile, once its port file answers; null after `ms` or once `givenUp`. */
+async function waitAlive(profile: string, ms: number, givenUp: () => boolean): Promise<BotBrowser | null> {
     const end = Date.now() + ms;
-    while (Date.now() < end) {
+    for (;;) {
+        // read before the look: a browser that came just before the refusal still counts
+        const last = givenUp() || Date.now() >= end;
         const b = await alive(profile);
-        if (b) return b;
+        if (b || last) return b;
         await new Promise((ok) => setTimeout(ok, 200));
     }
-    return null;
 }
 
 /** A browser without a child process of this backend (taken over, or started by the desktop app): asked for its end. */
@@ -246,6 +250,7 @@ export async function stopBotBrowser(profile: string): Promise<void> {
     const b = r ? await r.info.catch(() => null) : await alive(profile);
     if (b) {
         const cdp = await connectCdp(b.wsUrl, 3000).catch(() => null);
+        if (cdp) await keepPages(profile, cdp).catch(() => undefined);
         await cdp?.call('Browser.close').catch(() => undefined);
     }
     const child = r?.child;
@@ -266,6 +271,64 @@ export async function stopBotBrowser(profile: string): Promise<void> {
     }
 }
 
+/** The addresses open when OpenFolk ended the browser, in its profile, for the user who comes back to it (takePages). */
+const PAGES = 'openfolk-pages.json';
+const PAGES_KEPT_MS = 24 * 60 * 60_000;
+
+/** Pages of this machine itself stay out: their server may be gone, and the folder's website is found anew (bot-website.ts). */
+async function keepPages(profile: string, cdp: Cdp): Promise<void> {
+    const { targetInfos } = await cdp.call<{ targetInfos: { targetId: string; type: string; url: string }[] }>('Target.getTargets');
+    const pages = targetInfos.filter((x) => x.type === 'page' && /^https?:/i.test(x.url) && !/^(localhost|.*\.localhost|127\.0\.0\.1|\[::1\])$/i.test(new URL(x.url).hostname));
+    // an empty browser keeps what the one before it left; in a browser several bots share, each page with its bot
+    if (pages.length) fs.writeFileSync(path.join(profile, PAGES), JSON.stringify({ at: Date.now(), urls: pages.map((x) => x.url), owners: pages.map((x) => tabOwner(profile, x.targetId) ?? null) }), { mode: 0o600 });
+}
+
+/** The pages the ended browser showed, once; none after a day. With `owner`: those of that bot, the others stay kept. */
+export function takePages(profile: string, owner?: string): string[] {
+    const file = path.join(profile, PAGES);
+    try {
+        const kept = JSON.parse(fs.readFileSync(file, 'utf8')) as { at: number; urls: string[]; owners?: (string | null)[] };
+        const mine = (i: number) => owner === undefined || kept.owners?.[i] === owner;
+        const rest = kept.urls.map((url, i) => ({ url, owner: kept.owners?.[i] ?? null })).filter((_, i) => !mine(i));
+        if (rest.length) fs.writeFileSync(file, JSON.stringify({ at: kept.at, urls: rest.map((x) => x.url), owners: rest.map((x) => x.owner) }), { mode: 0o600 });
+        else fs.rmSync(file, { force: true });
+        return Date.now() - kept.at < PAGES_KEPT_MS ? kept.urls.filter((_, i) => mine(i)) : [];
+    } catch {
+        return [];
+    }
+}
+
+/**
+ * Calls `end` once a browser was unused for `idleMs`, counted from its last use: work that ends just before a look
+ * still leaves the user the whole time. `shown` (a window someone may be working in) is asked only then. Returns the
+ * way to stop watching.
+ */
+export function endWhenUnused(o: { used: () => boolean; shown: () => Promise<boolean>; end: () => void; idleMs: number; checkMs: number }): () => void {
+    let last = Date.now();
+    let stopped = false;
+    let looking = false;
+    const timer = setInterval(async () => {
+        if (o.used()) last = Date.now();
+        if (looking || Date.now() - last < o.idleMs) return;
+        looking = true;
+        const shown = await o.shown().catch(() => false);
+        looking = false;
+        if (stopped) return;
+        if (shown || o.used()) {
+            last = Date.now();
+            return;
+        }
+        stop();
+        o.end();
+    }, o.checkMs);
+    timer.unref();
+    const stop = () => {
+        stopped = true;
+        clearInterval(timer);
+    };
+    return stop;
+}
+
 /** The pages of a browser and the window of each, for bringToFront and windowsShown. */
 async function windows(cdp: Cdp): Promise<{ targetId: string; windowId: number }[]> {
     const { targetInfos } = await cdp.call<{ targetInfos: { targetId: string; type: string }[] }>('Target.getTargets');
@@ -284,7 +347,12 @@ async function windows(cdp: Cdp): Promise<{ targetId: string; windowId: number }
 export async function bringToFront(wsUrl: string): Promise<void> {
     const cdp = await connectCdp(wsUrl, 3000);
     try {
-        const [first] = await windows(cdp);
+        let [first] = await windows(cdp);
+        // nothing of this bot's to show yet (a browser several bots share): an empty tab of its own
+        if (!first) {
+            await cdp.call('Target.createTarget', { url: 'about:blank' });
+            [first] = await windows(cdp);
+        }
         if (!first) return;
         await cdp.call('Browser.setWindowBounds', { windowId: first.windowId, bounds: { windowState: 'minimized' } });
         await new Promise((ok) => setTimeout(ok, 250));
@@ -295,12 +363,15 @@ export async function bringToFront(wsUrl: string): Promise<void> {
     }
 }
 
-/** The addresses of the pages a bot's browser shows; null while it does not run or does not answer. */
-export async function browserPages(profile: string): Promise<string[] | null> {
+/**
+ * The addresses of the pages a bot's browser shows; null while it does not run or does not answer. `through`: the
+ * address to ask at instead of the browser's own (one bot's tabs in a browser several share).
+ */
+export async function browserPages(profile: string, through?: (b: BotBrowser) => string): Promise<string[] | null> {
     const r = running.get(profile);
     const b = r ? await r.info.catch(() => null) : null;
     if (!b) return null;
-    const cdp = await connectCdp(b.wsUrl, 3000).catch(() => null);
+    const cdp = await connectCdp(through ? through(b) : b.wsUrl, 3000).catch(() => null);
     if (!cdp) return null;
     try {
         const { targetInfos } = await cdp.call<{ targetInfos: { type: string; url: string }[] }>('Target.getTargets');

@@ -33,6 +33,8 @@ import { $, PANES_KEY, el, storage } from './core.js';
  * @property {HTMLButtonElement} chatExplain
  * @property {HTMLElement} headerMenu
  * @property {HTMLButtonElement} btnBack
+ * @property {HTMLButtonElement} chatPrev
+ * @property {HTMLButtonElement} chatNext
  * @property {HTMLElement} backCount
  * @property {HTMLButtonElement} btnClose
  * @property {HTMLElement} chatSearch
@@ -48,6 +50,8 @@ import { $, PANES_KEY, el, storage } from './core.js';
  * @property {HTMLElement} loadingBar
  * @property {HTMLElement} messages
  * @property {HTMLButtonElement} toBottom
+ * @property {HTMLElement} jumpMarks
+ * @property {HTMLElement} jumpPreview
  * @property {HTMLElement} working
  * @property {HTMLElement} workingStar
  * @property {HTMLElement} workingText
@@ -68,6 +72,7 @@ import { $, PANES_KEY, el, storage } from './core.js';
  * @property {HTMLElement} attachments
  * @property {HTMLElement} replyBar
  * @property {HTMLElement} pauseHint
+ * @property {HTMLElement} contactRequest
  * @property {HTMLElement} rbWho
  * @property {HTMLElement} rbText
  * @property {HTMLButtonElement} rbCancel
@@ -80,6 +85,7 @@ import { $, PANES_KEY, el, storage } from './core.js';
  * @property {HTMLButtonElement} btnTalk
  * @property {HTMLButtonElement} btnLater
  * @property {HTMLButtonElement} btnSuggest
+ * @property {HTMLElement} kept
  * @property {HTMLElement} recording
  * @property {HTMLButtonElement} recDiscard
  * @property {HTMLElement} recDot
@@ -101,6 +107,7 @@ import { $, PANES_KEY, el, storage } from './core.js';
  * @property {boolean} [later]       the next message goes after the running job, not into it
  * @property {boolean} follow          follows new content until the user scrolls up
  * @property {boolean} queueOpen
+ * @property {boolean} jobsOpen        the bar of jobs given to other bots is unfolded
  * @property {any} queueSettle
  * @property {any[]} uploads           { name, type, size, data, thumb }
  * @property {any} replyTo             quote for the next message
@@ -171,7 +178,7 @@ export function createPane() {
     applyI18n(root);
     /** @type {Pane} */
     const p = {
-        root, el: els, chatId: null, follow: true, queueOpen: false, queueSettle: null, uploads: [], replyTo: null, dictating: null, caret: null,
+        root, el: els, chatId: null, follow: true, queueOpen: false, jobsOpen: false, queueSettle: null, uploads: [], replyTo: null, dictating: null, caret: null,
         jumpTo: null, globalSearch: null, rendered: { id: null, snapshot: '' }, fxIndex: 0,
         cs: { hits: [], index: 0, timer: null }, mention: { start: -1, hits: [], active: 0, kind: 'bot' }, loadingTimer: null,
         dispose: () => undefined,
@@ -333,7 +340,7 @@ function renderTabs() {
     // a file of a bot's folder (files.js) belongs to its chat, like the bot's repos: a page without the tabs
     // Mission Control opens from the settings (2026-12-06), a file belongs to its chat
     const ownPage = !el.settings.hidden && !el.settings.classList.contains('in-side');
-    const tab = ownPage || page === 'missions' ? 'settings' : page === 'market' ? 'team' : page === 'bot' ? 'machines' : page === 'file' ? 'bots' : page || 'bots';
+    const tab = ownPage || page === 'missions' ? 'settings' : page === 'market' || page === 'routines' ? 'team' : page === 'bot' ? 'machines' : page === 'file' ? 'bots' : page || 'bots';
     for (const b of el.tabBar.querySelectorAll('.tab')) {
         const on = /** @type {HTMLElement} */ (b).dataset.tab === tab;
         b.classList.toggle('on', on);

@@ -6,7 +6,9 @@
 // Who may chat with whom is the relay's list of accounts with their reach (shared/protocol.ts `reaches`): a customer
 // account reaches only the admins. The list lives in memory; the relay sends it on every connect.
 
+import { findContact } from './remote-contacts.ts';
 import { readJson, writeJson } from './store.ts';
+import { isHandle } from '../../shared/address.ts';
 import { isAccountAvatar, reaches, type Person, type PersonChat } from '../../shared/protocol.ts';
 
 const FILE = 'person-chats.json';
@@ -48,6 +50,11 @@ export function setPersonCategory(id: string, category: string): void {
 /** A deleted folder: the person chats in it stay, without one. */
 export function dropPersonCategory(category: string): void {
     for (const c of loadPersonChats().filter((x) => x.category === category)) change(c.id, (x) => { delete x.category; });
+}
+
+/** A record without a flag: the chat with a contact removed stays in the list until it is deleted. */
+export function keepPersonChat(id: string): void {
+    change(id, () => undefined);
 }
 
 /** Deleted on this side: entries up to now stay away; favorite and mute go too. */
@@ -96,12 +103,17 @@ export function setPeople(list: Person[]): void {
         .map((p) => {
             const reach = p.reach === 'admins' || p.reach === 'listed' ? p.reach : 'all';
             const contacts = reach === 'listed' && Array.isArray(p.contacts) ? p.contacts.filter((c) => typeof c === 'string') : undefined;
-            return { id: p.id, name: p.name, admin: p.admin === true, reach, ...(contacts ? { contacts } : {}), ...(isAccountAvatar(p.avatar) ? { avatar: p.avatar } : {}), ...(p.demo === true ? { demo: true } : {}) };
+            return { id: p.id, name: p.name, admin: p.admin === true, reach, ...(contacts ? { contacts } : {}), ...(isAccountAvatar(p.avatar) ? { avatar: p.avatar } : {}), ...(p.demo === true ? { demo: true } : {}), ...(isHandle(p.handle) ? { handle: p.handle } : {}), ...(p.manageBots === false ? { manageBots: false as const } : {}) };
         });
 }
 
 export function allPeople(): Person[] {
     return everyone;
+}
+
+/** Whether the account may create, change and delete bots; one the relay says nothing about (a relay from before) may. */
+export function mayManageBots(id: string): boolean {
+    return everyone.find((p) => p.id === id)?.manageBots !== false;
 }
 
 /** The people account `me` can chat with. */
@@ -115,5 +127,21 @@ export function canReach(me: string, other: string): boolean {
 }
 
 export function personName(id: string): string {
-    return everyone.find((p) => p.id === id)?.name ?? id;
+    return everyone.find((p) => p.id === id)?.name ?? (id.includes('@') ? findContact(id)?.name : undefined) ?? id;
+}
+
+/** What stands behind the @ of this relay's addresses, as the relay said last; null = no chats across relays. */
+let addressDomain: string | null = null;
+
+export function setAddressDomain(domain: string | null): void {
+    addressDomain = domain;
+}
+
+/**
+ * The address of an account of this relay for people on other relays; null if it has none. As the relay decides it
+ * (Accounts.federationUser): an account that reaches only the admins or chosen contacts, and a demo one, stays inside.
+ */
+export function addressOf(account: string): string | null {
+    const p = everyone.find((x) => x.id === account);
+    return p?.handle && addressDomain && !p.demo && (p.id === 'main' || p.admin || p.reach === 'all') ? `${p.handle}@${addressDomain}` : null;
 }

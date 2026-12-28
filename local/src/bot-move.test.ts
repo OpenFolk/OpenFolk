@@ -14,6 +14,7 @@ process.env.MACHINE_NAME = 'workstation';
 process.env.ALLOWED_ROOTS = root;
 const bots = await import('./bots.ts');
 const { BotManager } = await import('./agent.ts');
+const { readHistory } = await import('./history.ts');
 const { removeTree } = await import('./remove-tree.ts');
 
 let failures = 0;
@@ -55,6 +56,7 @@ const here = path.join(root, 'here');
 m.handle({ type: 'machine_settings_save', settings: { botFolder: slash(here) } }, 'c1');
 bots.saveBots([...bots.loadBots(), {
     ...base, id: 'notes', name: 'Notes', folder: 'C:/elsewhere/notes/daily', machine: 'office', machineOnly: true, place: { path: 'notes/daily' },
+    conversations: [{ id: 'abc', title: 'Plans', createdAt: '2026-11-06T00:00:00Z' }, { id: 'def', title: 'Other', createdAt: '2026-11-06T00:00:00Z' }],
     createdAt: '2026-11-06T00:00:00Z', updatedAt: '2026-11-06T00:00:00Z',
 }]);
 frames.length = 0;
@@ -62,15 +64,21 @@ m.handle({ type: 'bot_move', botId: 'notes', dryRun: true }, 'c1');
 await wait(() => frames.some((f) => f.type === 'bot_moved'));
 const dry = frames.find((f) => f.type === 'bot_moved');
 check('dry run: the folder there and that it is created', dry?.ok === true && dry.dryRun === true && dry.action === 'create' && dry.folder === slash(path.join(here, 'notes', 'daily')), dry);
+check('dry run: no line in the chat', readHistory('notes').length === 0);
 check('dry run: nothing created, the bot still on its machine', !fs.existsSync(path.join(here, 'notes')) && bots.findBot('notes')?.machine === 'office');
 
 frames.length = 0;
-m.handle({ type: 'bot_move', botId: 'notes' }, 'c1');
+m.handle({ type: 'bot_move', botId: 'notes', chatId: 'notes~abc' }, 'c1');
 await wait(() => frames.some((f) => f.type === 'bot_moved'));
 const done = frames.find((f) => f.type === 'bot_moved');
 const notes = bots.findBot('notes');
 check('moved: answered with the folder', done?.ok === true && !done.dryRun && done.folder === slash(path.join(here, 'notes', 'daily')), done);
 check('moved: the bot lives here in that folder', notes?.machine === 'workstation' && notes.folder === slash(path.join(here, 'notes', 'daily')) && fs.statSync(notes.folder).isDirectory(), notes);
+const lines = (chatId: string) => readHistory(chatId).filter((e) => e.role === 'event').map((e) => e.text);
+const line = 'Moved from OFFICE to WORKSTATION.';
+check('moved: one line in the main chat and one in the conversation it was moved from', JSON.stringify([lines('notes'), lines('notes~abc')]) === JSON.stringify([[line], [line]]), [lines('notes'), lines('notes~abc')]);
+check('moved: no line in another conversation', lines('notes~def').length === 0, lines('notes~def'));
+check('moved: the browsers get the line at once', frames.filter((f) => f.type === 'user' && (f.entry as { text: string }).text === line).length === 2);
 await wait(() => bots.findBot('notes')?.place?.path === 'notes/daily');
 check('moved: the place written down again, relative to this machine', JSON.stringify(bots.findBot('notes')?.place) === JSON.stringify({ path: 'notes/daily' }), bots.findBot('notes')?.place);
 

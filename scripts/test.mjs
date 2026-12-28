@@ -5,6 +5,7 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { testSlot } from './test-slots.mjs';
 
 const [dir, filter = ''] = process.argv.slice(2);
 if (!dir) {
@@ -17,15 +18,20 @@ const files = fs.readdirSync(dir).filter((n) => n.endsWith('.test.ts') && n.incl
 // installation it runs in (#106); each test sets what it needs itself.
 const INSTALLATION = ['OPENFOLK_ENV_FILE', 'DATA_DIR', 'RELAY_URL', 'RELAY_PORT', 'AGENT_TOKEN', 'E2E_KEY'];
 const testEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => !INSTALLATION.includes(k)));
+// A test that hangs would keep its slot from every other run on this computer
+const TIME_LIMIT_MS = 5 * 60_000;
 const failed = [];
 const t0 = Date.now();
 for (const file of files) {
+    const free = await testSlot();
     const started = Date.now();
-    const r = spawnSync(process.execPath, [path.join(dir, file)], { stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', env: { ROUTINES_FILE: 'off', ...testEnv, NODE_NO_WARNINGS: '1' } });
+    const r = spawnSync(process.execPath, [path.join(dir, file)], { stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', timeout: TIME_LIMIT_MS, env: { ROUTINES_FILE: 'off', ...testEnv, NODE_NO_WARNINGS: '1' } });
+    await free();
     const out = `${r.stdout ?? ''}${r.stderr ?? ''}`;
     const ok = r.status === 0 && !/^FAIL/m.test(out);
     const checks = (out.match(/^ok /gm) ?? []).length;
     console.log(`${ok ? 'ok    ' : 'FAILED'} ${file} (${checks} checks, ${((Date.now() - started) / 1000).toFixed(1)} s)`);
+    if (r.signal) console.log(`       ended by ${r.signal} after ${((Date.now() - started) / 1000).toFixed(0)} s`);
     if (!ok) {
         failed.push(file);
         console.log(out.split('\n').filter((l) => /^FAIL|Error|error/.test(l)).slice(0, 10).map((l) => `       ${l}`).join('\n'));

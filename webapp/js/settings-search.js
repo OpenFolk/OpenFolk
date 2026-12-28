@@ -3,10 +3,12 @@
    shows right now: the headings of the blocks, the names of fields, switches and choices, the folded machine sections
    and the hints under them (also those folded into a tooltip). A hit names its block; a tap closes the search, opens a
    folded section on the way and scrolls to the place, which lights up for a moment.
-   The same search runs on the bot's page, always open at its top (wish of the user, 2026-12-10): makePageFind. */
+   The same search runs on the bot's page (wish of the user, 2026-12-10): makePageFind. In the chat menu the magnifier
+   in its head opens and closes both (side-search.js). */
 import { openListOf } from './clamp-list.js';
 import { t } from './i18n.js';
 import { el, node } from './core.js';
+import { foldPanelFind } from './side-search.js';
 
 /** Where a hit can be: headings, labels of fields and switches, legends, the summary of a folded section. */
 const PLACES = 'h2, h3, h4, h5, legend, summary, label';
@@ -38,7 +40,7 @@ function hintsOf(x) {
 
 /**
  * A search through a page: a field, the list of hits below it, the box it looks through. With a bar and a toggle it
- * is hidden until the toggle opens it (the settings page); without, it is always there (the bot's page).
+ * is hidden until the toggle opens it (the settings page); without, the page shows and hides it (the bot's page).
  * @param {{ field: HTMLInputElement, list: HTMLElement, box: () => Element | null, places?: string, own?: string, bar?: HTMLElement, toggle?: HTMLElement }} o
  *   own: the element whose own [hidden] does not count (the page itself may be hidden while closed)
  */
@@ -129,13 +131,14 @@ export function makePageFind(o) {
         field.focus();
     }
 
-    /** Empties the field; a bar of its own closes. */
+    /** Empties the field; a bar of its own closes, in the chat menu the search folds away. */
     function close() {
         field.value = '';
         render();
         field.blur();
         if (o.bar) o.bar.hidden = true;
         o.toggle?.setAttribute('aria-pressed', 'false');
+        foldPanelFind(field);
     }
 
     o.toggle?.addEventListener('click', () => { if (o.bar?.hidden) open(); else close(); });

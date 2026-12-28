@@ -11,12 +11,12 @@ process.env.ALLOWED_ROOTS = root;
 let failures = 0;
 const check = (name: string, ok: boolean, info?: unknown) => { console.log(`${ok ? 'ok    ' : 'FAILED'} ${name}${ok || info === undefined ? '' : ` (is ${JSON.stringify(info)})`}`); if (!ok) failures++; };
 
-const { loadBots, saveBot } = await import('./bots.ts');
+const { deleteBot, loadBots, saveBot } = await import('./bots.ts');
 const { config } = await import('./config.ts');
 const { inAccount, ownerAccount } = await import('./store.ts');
 const { CHIEF_FILE, SETUP_BOTS_FILE, makeChief, takeChiefSetup, takeSetupBots } = await import('./setup-bots.ts');
-const { loadSettings } = await import('./settings.ts');
-const { readJson } = await import('./store.ts');
+const { loadSettings, resetSettingsCache } = await import('./settings.ts');
+const { readJson, writeJson } = await import('./store.ts');
 
 const dir = (name: string) => { const p = path.join(root, name); fs.mkdirSync(p, { recursive: true }); return p; };
 const shop = dir('shop');
@@ -27,7 +27,7 @@ const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-setup-bots-outsi
 const file = path.join(config.dataDir, SETUP_BOTS_FILE);
 
 // The chief first: the lead of all bots, its setup turn waiting for an engine
-const chief = makeChief();
+const chief = makeChief('en');
 const chiefBot = inAccount(ownerAccount(), loadBots).find((b) => b.name === chief);
 check('a new installation: the chief is the first bot, in the root folder for bots, the lead of all bots', chief === 'Chief' && Boolean(chiefBot) && chiefBot!.area === 'Lead'
     && chiefBot!.folder === root.replaceAll(path.sep, '/') && inAccount(ownerAccount(), () => loadSettings().lead) === chiefBot!.id, chiefBot);
@@ -45,6 +45,16 @@ check('a folder with a bot already, outside the allowed folders or not absolute:
 check('the file is gone afterwards: once only', !fs.existsSync(file) && takeSetupBots().length === 0);
 fs.writeFileSync(file, '{broken');
 check('a broken file: nothing made, the file gone', takeSetupBots().length === 0 && !fs.existsSync(file));
+
+// The language of a new installation: the machine's, before the chief gets its name; without one the first browser's
+const fresh = (language: 'de' | null) => {
+    resetSettingsCache();
+    return inAccount(ownerAccount(), () => { writeJson('settings.json', {}); for (const b of loadBots()) deleteBot(b.id); return { name: makeChief(language), settings: loadSettings() }; });
+};
+const german = fresh('de');
+check('a German machine: German chosen, the chief named in it, still the lead', german.name === 'Chef' && german.settings.language === 'de' && Boolean(german.settings.updatedAt) && Boolean(german.settings.lead), german);
+const none = fresh(null);
+check('a machine without a language: nothing chosen, the first browser decides, the lead is kept', none.name === 'Chief' && none.settings.updatedAt === '' && Boolean(none.settings.lead), none);
 
 for (const d of [root, outside, process.env.DATA_DIR!]) fs.rmSync(d, { recursive: true, force: true });
 if (failures) process.exit(1);

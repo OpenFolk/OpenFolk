@@ -31,4 +31,17 @@ export default async function ({ start, check }) {
     await h.wait(100);
     const dialog = (await p.textContent('#settings-dialog:not([hidden]) .settings-engine[data-engine="claude"]')) || '';
     check('the engine\'s dialog: why, and "Sign in again"', dialog.includes('The stored sign-in no longer works') && dialog.includes('Sign in again'), dialog);
+
+    // its last week (#131): the row counts the days and offers to sign in again; before that it says nothing
+    const ends = async (days) => {
+        await h.push({ type: 'setup_status', machine: 'desk', relay: 'embedded', container: false, claudeTerminal: true, engines: { claude: 'ready', codex: 'ready' }, claudeExpires: new Date(Date.now() + days * 86400000 - 60000).toISOString() });
+        await h.wait(150);
+        return { text: (await p.textContent(`${row} .d-text`)) || '', button: (await p.$$(`${row} .settings-engine-sign-in`)).length };
+    };
+    const late = await ends(20);
+    check('20 days left: ready, nothing to do', !late.text.includes('ends') && late.button === 0, late);
+    const soon = await ends(5);
+    check('5 days left: the row says so and has "Sign in again"', soon.text.includes('sign-in ends in 5 days') && soon.button === 1, soon);
+    const last = await ends(1);
+    check('the last day', last.text.includes('sign-in ends within a day') && last.button === 1, last);
 }

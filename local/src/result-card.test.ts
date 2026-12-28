@@ -63,6 +63,17 @@ const entry = readHistory('hub').at(-1);
 check('the entry carries the card with the real evidence and the cost', entry?.result?.title === 'Form live' && entry.result.checks[0].ran && entry.result.checks[0].output === 'tests 21 pass 21' && entry.result.costUsd === 0.12 && entry.result.text === 'All done.', entry?.result);
 check('… and the fallback as its text', !!entry?.text.startsWith('**Form live**') && entry.text.includes('All done.'));
 check('a later answer without send_result: plain text again', (() => { mgr.done(s, { chatId: 'hub', from: 'me', hop: 0, chain: [] }, { text: 'Next.', tools: [], attachments: [], durationMs: 1, costUsd: 0 }); const x = readHistory('hub').at(-1); return x?.text === 'Next.' && !x.result; })());
+
+// ---- the answer to another bot's job knows whom it went to
+const job = { id: 'j1', machine: 'workstation', botId: 'chief', chatId: 'chief~a1', chain: ['chief'], chats: ['chief~a1'] };
+const answered = (turn: object, more: object = {}) => {
+    mgr.done(s, { chatId: 'hub', hop: 0, chain: [], ...turn }, { text: 'Checked.', tools: [], attachments: [], durationMs: 1, costUsd: 0, ...more });
+    return readHistory('hub').findLast((x) => x.role === 'assistant')?.answerTo;
+};
+const to = answered({ from: 'chief', job });
+check('a job of another bot: the answer names the bot and its chat', to?.botId === 'chief' && to.chatId === 'chief~a1', to);
+check('… not when it failed or was stopped', !answered({ from: 'chief', job }, { error: 'x' }) && !answered({ from: 'chief', job }, { stopped: true }));
+check('… nor for the user or a second opinion', !answered({ from: 'me' }) && !answered({ from: 'me', job }));
 void feedback;
 
 console.log(failures ? `\n${failures} FAILED` : '\nall ok');

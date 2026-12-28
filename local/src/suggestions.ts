@@ -39,9 +39,10 @@ export function photoModel(has: (p: 'gemini' | 'openai') => boolean = (p) => Boo
 }
 /**
  * The model OpenAI makes the photo with. The setting keeps the value 'gpt-image-1' as "OpenAI" (stored settings and
- * older apps name it), but OpenAI retired that model; its successor answers the same request.
+ * older apps name it), but OpenAI retired that model; its successors answer the same request. Flare over Sunburst: same
+ * tokens and price, 7 s instead of 18 s for the same picture (measured 2026-12-27).
  */
-const OPENAI_IMAGE_MODEL = 'gpt-image-2';
+const OPENAI_IMAGE_MODEL = 'gpt-image-2.6-flare';
 const photoProvider = (): 'gemini' | 'openai' => ((photoModel() ?? avatarModel()).startsWith('gemini') ? 'gemini' : 'openai');
 
 const LANGUAGE_NAMES: Record<Language, string> = { en: 'English', de: 'German' };
@@ -67,6 +68,10 @@ const SCHEMAS = {
     photo: { type: 'object', properties: { description: { type: 'string' } }, required: ['description'], additionalProperties: false },
     groupPhoto: { type: 'object', properties: { description: { type: 'string' } }, required: ['description'], additionalProperties: false },
 } as const;
+
+/** The shapes of make_image. */
+export const IMAGE_SHAPES = ['square', 'landscape', 'portrait'] as const;
+export type ImageShape = (typeof IMAGE_SHAPES)[number];
 
 /** Whether photos are possible: a key of an image model's provider is in the settings. */
 export function photoPossible(): boolean {
@@ -381,9 +386,22 @@ async function askClaude(q: JsonQuestion): Promise<unknown> {
     }
 }
 
-/** Lets the image model create a square photo; result as data URL. */
-async function createPhoto(promptText: string, small: boolean): Promise<string> {
-    return photoProvider() === 'gemini' ? photoGemini(promptText, small) : photoOpenai(promptText, small);
+/** The shapes a picture can have, as both providers know them. */
+const IMAGE_SIZES: Record<ImageShape, { gemini: string; openai: string }> = {
+    square: { gemini: '1:1', openai: '1024x1024' },
+    landscape: { gemini: '3:2', openai: '1536x1024' },
+    portrait: { gemini: '2:3', openai: '1024x1536' },
+};
+
+/** Lets the image model create a photo, square unless said otherwise; result as data URL. */
+async function createPhoto(promptText: string, small: boolean, shape: ImageShape = 'square'): Promise<string> {
+    return photoProvider() === 'gemini' ? photoGemini(promptText, small, shape) : photoOpenai(promptText, small, shape);
+}
+
+/** A picture of anything (make_image), by the prompt as it is; result as data URL. */
+export async function createImage(promptText: string, shape: ImageShape): Promise<string> {
+    if (!photoPossible()) throw new Error(t('suggest.noImageModel'));
+    return createPhoto(promptText, false, shape);
 }
 
 async function imageRequest(url: string, headers: Record<string, string>, body: unknown): Promise<{ ok: boolean; status: number; json: Record<string, unknown> }> {
@@ -398,14 +416,14 @@ async function imageRequest(url: string, headers: Record<string, string>, body: 
 }
 
 /** Google Gemini (Nano Banana): generateContent with image output, image in candidates[].content.parts[].inlineData. */
-async function photoGemini(promptText: string, small: boolean): Promise<string> {
+async function photoGemini(promptText: string, small: boolean, shape: ImageShape): Promise<string> {
     const { ok, status, json } = await imageRequest(
         `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(photoModel() ?? avatarModel())}:generateContent`,
         { 'x-goog-api-key': photoKey() },
         {
             contents: [{ parts: [{ text: promptText }] }],
             // 512 only from Nano Banana 2 on; an older image model answers with its error
-            generationConfig: { responseModalities: ['IMAGE'], imageConfig: { aspectRatio: '1:1', imageSize: small ? '512' : '1K' } },
+            generationConfig: { responseModalities: ['IMAGE'], imageConfig: { aspectRatio: IMAGE_SIZES[shape].gemini, imageSize: small ? '512' : '1K' } },
         },
     );
     const error = (json.error as { message?: string } | undefined)?.message;
@@ -424,12 +442,12 @@ async function photoGemini(promptText: string, small: boolean): Promise<string> 
 }
 
 /** OpenAI Images (gpt-image): image as b64_json. */
-async function photoOpenai(promptText: string, small: boolean): Promise<string> {
+async function photoOpenai(promptText: string, small: boolean, shape: ImageShape): Promise<string> {
     const { ok, status, json } = await imageRequest(
         'https://api.openai.com/v1/images/generations',
         { authorization: `Bearer ${photoKey()}` },
         // gpt-image makes no 512: a stronger JPEG compression keeps the picture small instead
-        { model: OPENAI_IMAGE_MODEL, prompt: promptText, n: 1, size: '1024x1024', quality: 'medium', output_format: 'jpeg', ...(small ? { output_compression: 60 } : {}) },
+        { model: OPENAI_IMAGE_MODEL, prompt: promptText, n: 1, size: IMAGE_SIZES[shape].openai, quality: 'medium', output_format: 'jpeg', ...(small ? { output_compression: 60 } : {}) },
     );
     const error = (json.error as { message?: string } | undefined)?.message;
     if (!ok) throw new Error(`Image model ${OPENAI_IMAGE_MODEL}: ${error || `HTTP ${status}`}`);

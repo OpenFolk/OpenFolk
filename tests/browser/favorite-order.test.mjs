@@ -27,6 +27,26 @@ export default async function ({ start, check }) {
     await h.push({ type: 'done', machine: 'desk', chatId: 'anna', botId: 'anna', entry: { id: 'a2', role: 'assistant', botId: 'anna', text: 'Done', ts: new Date().toISOString() } });
     await h.waitList();
     check('Anna done with a new answer: in front of the rest', (await order()).startsWith('Anna'), await order());
+    // a job given to another bot: not done yet, so no dot and no place in front (wish of the user, 2026-12-27)
+    const dots = async () => (await p.locator('#chat-list .fav-tile:has(.dot.new) .fav-name').allTextContents()).join(' ');
+    await h.push({ type: 'done', machine: 'desk', chatId: 'cleo', botId: 'cleo', entry: { id: 'c2', role: 'assistant', botId: 'cleo', text: 'Done', ts: new Date().toISOString() } });
+    await h.push({ type: 'done', machine: 'desk', chatId: 'bert', botId: 'bert', entry: { id: 'b2', role: 'assistant', botId: 'bert', text: 'Asked Cleo', ts: new Date().toISOString() } });
+    await h.waitList();
+    check('all done: a dot each', (await dots()) === 'Bert Cleo Anna', await dots());
+    await h.push({ type: 'jobs', machine: 'desk', jobs: [{ id: 'j1', from: { botId: 'bert', chatId: 'bert' }, to: { machine: 'desk', botId: 'cleo', chatId: 'cleo' }, text: 'Check the build', ts: new Date().toISOString(), state: 'running' }] });
+    await h.waitList();
+    check('Bert waits for another bot: no dot', (await dots()) === 'Cleo Anna', await dots());
+    const bert = async () => {
+        const row = p.locator('#chat-list li[data-chat="bert"]:not(.fav-tile)');
+        const heading = await row.evaluate((x) => { while (x && !x.classList.contains('section')) x = x.previousElementSibling; return x?.textContent ?? 'one section'; });
+        return `${heading} / ${await row.evaluate((x) => x.classList.contains('unread'))} / ${await row.locator('.dot').count()} / ${await p.textContent('#tab-bots-badge')}`;
+    };
+    check('… its row is not unread either, nor counted', (await bert()) === 'All / false / 0 / 2', await bert());
+    check('… and behind the finished ones', (await order()) === 'Cleo Anna Bert', await order());
+    await h.push({ type: 'jobs', machine: 'desk', jobs: [] });
+    await h.waitList();
+    check('… the job done: dot and place are back', (await dots()) === 'Bert Cleo Anna', await dots());
+    check('… and the row is unread again', (await bert()) === 'one section / true / 1 / 3', await bert());
     check('no errors', h.errors.length === 0, h.errors);
     await h.close();
 }

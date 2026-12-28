@@ -62,6 +62,20 @@ i.active = newTurn({ chatId: 'fred', from: 'routine:daily', text: 'x', content: 
 s.send(turn());
 check('a routine runs: queued', i.pending.length === 1);
 
+// A slash command is one only at the very start of the message (#143)
+{
+    const { saveSettings, loadSettings } = await import('./settings.ts');
+    saveSettings({ ...loadSettings(), explain: true });
+    const sent = (content: string) => {
+        const f = fresh();
+        f.i.active = null;
+        f.s.send(turn({ text: content, content }));
+        return String((f.i.inbox[0] as unknown as { message: { content: unknown } }).message.content);
+    };
+    check('explain mode on: a command goes out exactly as typed', sent('/compact') === '/compact', sent('/compact'));
+    check('… a normal message gets the note in front', sent('Also add tests').length > 'Also add tests'.length && sent('Also add tests').endsWith('Also add tests'));
+}
+
 check('frame: send with later passes', checkClientFrame({ type: 'send', chatId: 'fred', text: 'x', later: true }).ok);
 
 console.log(failures ? `\n${failures} FAILED` : '\nall ok');

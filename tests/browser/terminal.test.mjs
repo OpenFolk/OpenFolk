@@ -15,9 +15,9 @@ export default async function ({ start, check }) {
     await p.$eval('.pane:not([hidden]) [data-el=chat-settings]', (b) => b.click());
     await h.wait(200);
     const tabs = await p.$$eval('#side-tabs [data-side]:not([hidden])', (n) => n.map((b) => b.dataset.side));
-    check('the tab "Terminal" stands after the open changes, before the browser', tabs.join().includes('changes,terminal,browser'), tabs);
+    check('the tab "Tools" (terminal and browser) stands after the open changes', tabs.join().includes('changes,tools,setup'), tabs);
 
-    await p.click('#side-tabs [data-side=terminal]');
+    await p.click('#side-tabs [data-side=tools]');
     await h.wait(200);
     check('the tab opens the terminal', !(await p.evaluate(() => document.getElementById('terminal').hidden)) && (await p.textContent('#terminal .side-title')) === 'Terminal');
     const fill = await p.evaluate(() => {

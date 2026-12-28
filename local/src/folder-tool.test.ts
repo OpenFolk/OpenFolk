@@ -74,6 +74,28 @@ check('an empty folder takes it out', categoryOf('cloud') === '' && (await run('
 // ---- create_bot: a new bot like "New bot" in the app, set up in its own chat
 const turns: { botId: string; chatId: string }[] = [];
 (m as unknown as { startTurn: (b: { id: string }, spec: { chatId: string }) => void }).startTurn = (b, spec) => { turns.push({ botId: b.id, chatId: spec.chatId }); };
+// Several levels (#139): `parent` puts a section into another; two units may each have a section of the same name
+const pathOf = (id: string) => { const all = bots.loadCategories(); return bots.categoryPath(all.find((c) => c.id === id)!, all); };
+const missing = await run('set_folder', { folder: 'HR', chats: [], parent: 'Holding' });
+check('parent: an unknown one is refused, nothing made', missing.error && !bots.loadCategories().some((c) => c.name === 'HR'), missing);
+bots.saveCategory({ id: '', name: 'Holding' });
+await run('set_folder', { folder: 'Delivery', chats: [], parent: 'Holding' });
+check('parent: a section moves without its chats being named', pathOf('delivery') === 'Holding › Delivery' && categoryOf('chief') === 'Delivery' && Boolean(readHistory('chief').at(-1)?.text.includes('Holding')), pathOf('delivery'));
+const hr = await run('set_folder', { folder: 'HR', chats: ['chief'], parent: 'Holding' });
+const hr2 = await run('set_folder', { folder: 'HR', chats: ['cloud'], parent: 'Agenten' });
+check('parent: the same name in two units gives two sections', !hr.error && !hr2.error && bots.loadCategories().filter((c) => c.name === 'HR').length === 2 && hr2.text.includes('Agenten › HR'), hr2);
+const which = await run('set_folder', { folder: 'HR', chats: ['mail'] });
+check('a name that fits two: asks which, nothing changed', which.error && which.text.includes('"Holding › HR"') && categoryOf('mail') === 'Agenten', which);
+await run('set_folder', { folder: 'Holding › HR', chats: ['mail'] });
+check('… by its path it is clear', bots.loadBots().find((b) => b.id === 'mail')?.category === bots.loadBots().find((b) => b.id === 'chief')?.category);
+const round = await run('set_folder', { folder: 'Holding', chats: [], parent: 'Holding › HR' });
+check('parent: no circles', round.error && pathOf('holding') === 'Holding', round);
+check('list_folders shows the levels', (await run('list_folders', {})).text.includes('- Holding › HR: '));
+await run('set_folder', { folder: 'Delivery', chats: [], parent: '' });
+check('parent "": back on the top level', pathOf('delivery') === 'Delivery');
+check('neither chats nor a parent: refused', (await run('set_folder', { folder: 'Delivery', chats: [] })).error);
+await run('set_folder', { folder: 'Agenten', chats: ['cloud', 'mail'] });
+
 check('create_bot is a tool of the other engines too', engineToolsFor(s as never, m.toolHost as never).some((x) => x.name === 'create_bot'));
 const made = await run('create_bot', { name: 'Hugo', folder, area: 'Hub', role: 'Hub and core', folder_of_list: 'Agenten' });
 const hugo = bots.loadBots().find((b) => b.name === 'Hugo');

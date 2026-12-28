@@ -1,31 +1,41 @@
 /* OpenFolk web app: connection to the relay and handling of incoming frames. */
 import { t, tn } from './i18n.js';
 import { receivePackageExported, receivePackageInstalled, receiveCatalog, receivePackagePreviewed, receivePackageTelemetry, receivePackageUpdated } from './packages.js';
+import { saveAnswered } from './field-saved.js';
 import { COLLAPSED_KEY, DEVICE_KEY, SIGNED_OUT_KEY, TOKEN_KEY, el, peopleWithPictures, state, storage, toast } from './core.js';
 import { activePane, canDockInfo, canSplit, paneFor, panes, rememberedChat, rememberedChats, visibleChats } from './panes.js';
-import { askForKey, askHistory, bot, botIdOf, decrypt, e2e, group, imageOriginal, isGroup, isPerson, mergeStates, plain, send, senderName, upper } from './e2e.js';
+import { askForKey, askHistory, bot, botIdOf, decrypt, e2e, fillKeptPictures, group, imageOriginal, isGroup, isPerson, isRemotePerson, mergeStates, plain, send, senderName, upper } from './e2e.js';
 import { jumpToEntry, listTap, renderChatList, renderSearchResult, scheduleChatList, renderPlanMeter, renderUsage, setSearchMarks, usageRefreshDone } from './list.js';
 import { cachedLast, saveListCache } from './list-cache.js';
 import { BRIEFLY_GONE_MS, closeChat, splitChat, conversationCreated, keepNewChats, loadingBar, openChat, renderChatHeader, renderHeaders, updateSendAllowed } from './chat.js';
 import { BACKEND_GONE_MS, refreshMachinesPage, renderMachines, scheduleWakePoll } from './machines.js';
 import { renderExtension, vaultLoginDone } from './extension.js';
 import { renderPersonSide } from './person-side.js';
-import { autoMarkOpen, historyUnchanged, markSeen, receiveCommands, noteIncoming, receiveRewindResult, receiveSeen, renderEntry, renderHistory, renderPinned, reportFailed, reportSent, scroll, setLike, setRead, setTranscript } from './chat-features.js';
+import { syncSide } from './side.js';
+import { contactListed, contactOf, contactRequests, contactsArrived, remoteChatIds } from './contacts.js';
+import { receiveAsk } from './person-ask.js';
+import { federationArrived, renderRelayChats } from './relay-chats.js';
+import { topNotice } from './top-notice.js';
+import { autoMarkOpen, historyUnchanged, markSeen, receiveCommands, noteIncoming, receiveRewindResult, receiveSeen, renderEntry, renderHistory, renderPinned, reportFailed, reportSent, scroll, setDelivery, setLike, setRead, setTranscript } from './chat-features.js';
 import { receiveContextDetail } from './context-detail.js';
 import { takeSignIns } from './claude-signins.js';
+import { accountFoldersFailed, takeAccountFolders } from './account-folders.js';
 import { takeCodexSignIns } from './codex-signins.js';
+import { takeMcpServers } from './mcp-servers.js';
+import { showLiveChecklist } from './checklist.js';
 import { approvalsToBottom, attachmentBar, composerButtons, dropStaleLive, expireApprovalCard, finishLiveText, getLive, isQueued, dropPauseHint, offerPauseHint, liveWrap, receiveToolOutput, renderApprovals, renderJobs, renderLiveText, renderQueue, setDeleted, setDiscarded, setMoved, setSuggestion, showEvent, toolRow } from './queue.js';
-import { dictationDone, dictationRefused, imageRequested, playback, removeVoicePending, startPlayback } from './voice.js';
+import { dictationDone, dictationRefused, imageRequested, playback, rec, removeVoicePending, startPlayback } from './voice.js';
 import { mediaArrived } from './media.js';
 import { fileDone, filePart } from './download-progress.js';
 import { bundled, connectionVia, desktopMachine, needsRelayAddress, relayAddress, saveFile, socketUrl } from './platform.js';
-import { answerFolderAsk, closeDialog, contextShare, gitError, listContextLevel, modelRefused, receiveDuplicated, receiveGitBranch, receiveGitChanges, receiveGitCommit, receiveGitStatus, keepArchiving, renderGitTotal, renderInfoChat } from './menus.js';
+import { answerFolderAsk, closeDialog, contextShare, gitAllResume, gitError, listContextLevel, modelRefused, receiveDuplicated, receiveGitBranch, receiveGitChanges, receiveGitCommit, receiveGitShow, receiveGitStatus, keepArchiving, renderGitTotal, renderInfoChat } from './menus.js';
 import { previewCame, receiveChatsSessions } from './chats.js';
 import { importError, knowledgeError, receiveImported, receiveKnowledge } from './knowledge.js';
 import { receiveVscodeHistory, receiveVscodeSessions, vs, vscodeError, vscodeReconnected, vscodeShown } from './vscode.js';
 import {
     continueMove, fillInfo, folderRequestUnknown, moveRequestFailed, openInfo, pickerFailed, receiveCloned, receiveFolderChecked, receiveFolderCreated, receiveFolderListed, receiveFolderProposed, receiveFolderReposListed, receiveMoved, refreshInfo, rulesError,
     receiveSuggestion, refreshRoutineEditor, renderRoutines, suggestButton, browserToolsMissing,
+    refreshBotSettings, chatMoveFailed, receiveChatMoved,
 } from './editors.js';
 import { groupAvatarPending, receiveGroupAvatar } from './group-members.js';
 import { checkPush, renderPushSettings } from './push.js';
@@ -38,13 +48,16 @@ import {
 import { accountError, dropCurrentAccount, newAccountFailed, receiveAccountCreated, receiveInvite, rememberAccount, renderAccountList, renderAccounts, renderChooser } from './accounts.js';
 import { receiveSetupLink, receiveSetups, setRelayMachines } from './setups.js';
 import { receivePasswordManagers } from './password-managers.js';
+import { envSyncError, receiveEnvSame, receiveEnvSync } from './env-sync.js';
 import { receiveVault, receiveVaultFolder, renderVault, vaultError, vaultFolderError } from './vault.js';
 import { receiveUsage, weekReport } from './usage.js';
 import { receiveNotifications, receiveTaskDetail, receiveTaskWork, receiveTasks, receiveTasksArchive, receiveTodos, renderTodos } from './todos.js';
+import { receiveTodoAnswers, receiveTodoGone } from './todo-items.js';
 import { receiveHosting, renderHosting } from './hosting.js';
 import { connectOthers } from './others.js';
 import { signInTerminalAnswer } from './welcome.js';
 import { claudeTerminalFrame } from './claude-terminal.js';
+import { receiveWorkshop, receiveWorkshopStaged } from './workshop.js';
 import { announceMove, relayClaimed, relayClaimFailed } from './relay-claim.js';
 import { bookedRelayClaimed, relayLeaveFailed, relayLeft, relayOrderFailed, relayOrderState } from './relay-order.js';
 import { approvalError, approvalLink, approvalWaiting, receivePairApproved, receivePairRequest, startApproval, startQrLogin, stopQrLogin } from './qr-login.js';
@@ -52,12 +65,17 @@ import { answerDone, speechAudio } from './read-aloud.js';
 import { alertDialog } from './dialogs.js';
 import { talkAnswer, talkDelta, talkError, talkHeard, talkInterim, talkStarted } from './talk.js';
 import { talkAnswerSdp, talkRefused } from './talk-realtime.js';
+import { celebrateFromNow, receiveCareerNews } from './celebrate.js';
+import { askCareersOf, careersFromNow, receiveCareers } from './career.js';
+import { receiveRecap } from './recap.js';
 import { missionError, missionSaved, receiveMissionDetail, receiveMissions, receiveProposal, refreshMissionsPage } from './missions.js';
-import { receiveJobStats, refreshJobLines } from './team-map.js';
+import { receiveJobStats, refreshJobLines, refreshTeamMap } from './team-map.js';
+import { refreshRoutinePlan } from './routine-plan.js';
 import { refused, resendWaiting, stored } from './outbox.js';
+import { checkAnswers, forget } from './answers.js';
 import { filesAfterTurn, filesBotsChanged, fileForShare, filesError, receiveFileContent, receiveFilesFound, receiveFilesListed, receiveFileWritten } from './files.js';
 import { terminalDone, terminalError, terminalOutput } from './terminal.js';
-import { browserChooser, browserClosed, browserCopied, browserCursor, browserDownload, browserFields, browserFocus, browserError, browserFileFailed, browserFileOpened, browserFrame, browserShowFailed, browserShown, browserState } from './browser-view.js';
+import { browserChooser, browserClosed, browserCopied, browserCursor, browserDownload, browserFields, browserFocus, browserError, browserFileFailed, browserFileOpened, browserFrame, browserOnline, browserShowFailed, browserShown, browserState } from './browser-view.js';
 
 // ================================================================ Connection
 
@@ -173,6 +191,7 @@ const MESSAGE_CODES = {
     machine_outdated: 'code.machineOutdated',
     not_allowed: 'code.notAllowed',
     account_name_taken: 'code.accountNameTaken',
+    account_handle_taken: 'code.accountHandleTaken',
 };
 
 function messageText(f) {
@@ -228,7 +247,11 @@ export function connect() {
     const ws = new WebSocket(socketUrl('/ws/client'));
     state.ws = ws;
     let inbox = Promise.resolve();
-    ws.onopen = () => ws.send(JSON.stringify(auth));
+    ws.onopen = () => {
+        celebrateFromNow();
+        careersFromNow();
+        ws.send(JSON.stringify(auth));
+    };
     ws.onmessage = (ev) => {
         if (state.ws !== ws) return;
         state.lastReceived = Date.now();
@@ -286,7 +309,7 @@ export function checkConnection() {
  * Frames that arrive unencrypted even with end-to-end encryption: the relay's own (RelayFrame) and errors. pair_wait and
  * pair_first are RelayFrames too, but they only reach the sign-in page (qr-login.js), which has its own socket.
  */
-const PLAIN_TYPES = new Set(['agents', 'auth', 'devices', 'accounts', 'account_created', 'account_invite', 'pair_request', 'pair_approved', 'machine_status', 'wake_result', 'machine_tokens', 'machine_own', 'totp', 'totp_setup', 'error']);
+const PLAIN_TYPES = new Set(['agents', 'auth', 'devices', 'accounts', 'account_created', 'account_invite', 'pair_request', 'pair_approved', 'machine_status', 'wake_result', 'machine_tokens', 'machine_own', 'totp', 'totp_setup', 'federation', 'error']);
 let plainWarned = false;
 
 async function handleIncoming(f) {
@@ -306,6 +329,7 @@ async function handleIncoming(f) {
         if (!inner) return;
         if (f.machine) inner.machine = f.machine;
         receive(inner);
+        saveAnswered(inner);
         return;
     }
     if (f.type === 'e2e_required') {
@@ -325,6 +349,7 @@ async function handleIncoming(f) {
         return;
     }
     receive(f);
+    saveAnswered(f);
 }
 
 export function setAgentStatus(online, text) {
@@ -354,6 +379,7 @@ function receive(f) {
                 el.loginToken.value = '';
                 el.loginTotp.value = '';
                 state.signedIn = true;
+                state.seenKnown = false;
                 announceMove();
                 state.catchUp = true;
                 state.retryDelay = 1000;
@@ -362,6 +388,8 @@ function receive(f) {
                 // The machines awake follow ('agents') and get the presence then
                 presenceUnknown();
                 send({ type: 'wake_status' });
+                // The own picture (team map, tasks, missions) comes only with this answer, not with 'auth'
+                if (state.account) send({ type: 'accounts' });
                 scheduleWakePoll();
                 startApproval();
                 offerOwnMachine();
@@ -403,6 +431,12 @@ function receive(f) {
         case 'todos':
             receiveTodos(f.list, f.machine);
             break;
+        case 'todo_answers':
+            receiveTodoAnswers(f);
+            break;
+        case 'todo_gone':
+            receiveTodoGone(f);
+            break;
         case 'tasks':
             receiveTasks(f);
             break;
@@ -429,6 +463,12 @@ function receive(f) {
             break;
         case 'vault_folder':
             receiveVaultFolder(f);
+            break;
+        case 'env_sync':
+            receiveEnvSync(f);
+            break;
+        case 'env_same':
+            void receiveEnvSame(f);
             break;
         case 'password_managers':
             receivePasswordManagers(f);
@@ -467,6 +507,8 @@ function receive(f) {
         case 'agents': {
             const before = state.online;
             state.online = f.online;
+            // the bots' levels, for the frames of their pictures
+            for (const m of f.online) askCareersOf(m);
             state.clashes = Array.isArray(f.clashes) ? f.clashes : [];
             resendWaiting();
             state.onlineKnown = true;
@@ -510,6 +552,7 @@ function receive(f) {
                 }
             }
             setAgentStatus(f.online.length > 0);
+            browserOnline();
             const open = openChats();
             if (f.online.length && open.length && !before.length) for (const id of open) askHistory(id);
             // Reconnected while machines stayed awake: what happened in the pause is missing otherwise in the open chats
@@ -545,7 +588,7 @@ function receive(f) {
         }
         case 'machine_capabilities': {
             const r = f.machine || '?';
-            state.capabilities[r] = { shutdown: f.shutdown, shutdownSeconds: f.shutdownSeconds, cancelShutdown: f.cancelShutdown, autologon: f.autologon, restart: f.restart, userChrome: f.userChrome };
+            state.capabilities[r] = { shutdown: f.shutdown, shutdownSeconds: f.shutdownSeconds, cancelShutdown: f.cancelShutdown, autologon: f.autologon, restart: f.restart, userChrome: f.userChrome, chatMove: f.chatMove };
             // Setup opened before the machine reported what it can (right after a reload): ask now, only if it can (#112)
             if (f.autologon && !el.settings.hidden && !state.autologon[r]) send({ type: 'machine_autologon' }, r);
             renderMachines();
@@ -559,6 +602,9 @@ function receive(f) {
         case 'claude_signins':
             takeSignIns(f.machine || '?', f.state);
             refreshAgentLines();
+            break;
+        case 'mcp_servers':
+            takeMcpServers(f.machine || '?', f.state, f.account);
             break;
         case 'codex_signins':
             takeCodexSignIns(f.machine || '?', f.state);
@@ -599,11 +645,12 @@ function receive(f) {
             break;
         case 'bots':
             state.botsKnown = true;
+            fillKeptPictures(f);
             // The desktop app's first start after an update: the notes of the new version, once
             window.setTimeout(showNotesAfterUpdate, 600);
             keepArchiving(f.bots);
             keepNewChats(f.bots);
-            state.bots = f.bots;
+            state.bots = keepNewerBots(f.bots, f.machine);
             state.groups = f.groups;
             // "Keep its bots in the folder" just set, and the machine's answer does not carry it: its backend predates it
             const stayAsked = state.categoryStayPending;
@@ -612,9 +659,16 @@ function receive(f) {
                 if (back && Boolean(back.stay) !== stayAsked.stay) toast(t('category.stayNeedsBackend', { machine: upper(f.machine || '') }), 6000);
                 if (back) state.categoryStayPending = null;
             }
+            const parentAsked = state.categoryParentPending;
+            if (parentAsked && Date.now() < parentAsked.until) {
+                const back = (f.categories || []).find((c) => c.id === parentAsked.id);
+                if (back && (back.parent || '') !== parentAsked.parent) toast(t('category.stayNeedsBackend', { machine: upper(f.machine || '') }), 6000);
+                if (back) state.categoryParentPending = null;
+            }
             state.categories = f.categories || [];
             Object.assign(state.context, f.context || {});
             Object.assign(state.contextMax, f.contextMax || {});
+            const homesMoved = takeChatHomes(f);
             if (f.machine) state.defaultModelsPerMachine[f.machine] = f.defaultModels || {};
             if (f.machine) state.backgroundPerMachine[f.machine] = f.background || {};
             if (f.machine) {
@@ -623,6 +677,7 @@ function receive(f) {
             }
             mergeStates();
             for (const a of f.approvals || []) state.approvals[a.id] = Object.assign({ machine: f.machine }, a);
+            checkAnswers(f.machine);
             renderTodos();
             // a preview from the cache (list-cache.js) is asked for once more, it may be old
             for (const id of allChats()) if (!(id in state.last) || cachedLast.delete(id)) send({ type: 'history', chatId: id, limit: 1 });
@@ -632,6 +687,7 @@ function receive(f) {
             renderGitTotal();
             refreshInfo();
             filesBotsChanged();
+            if (homesMoved) syncSide();
             if (state.openNewBot) {
                 // A bot just created in the editor: its chat, where it asks its setup questions
                 const created = state.openNewBot.until > Date.now() ? f.bots.find((x) => !state.openNewBot.known.includes(x.id)) : null;
@@ -645,7 +701,8 @@ function receive(f) {
                 restorePanes();
             } else {
                 // chats that disappeared (bot or group deleted, conversation archived on another device)
-                for (const p of panes.filter((x) => x.chatId && !allChats().includes(x.chatId))) closeChat(p);
+                // (not under a recording: a list that lacks the bot for a moment would end it, the next one decides)
+                for (const p of panes.filter((x) => x.chatId && !allChats().includes(x.chatId) && rec.pane !== x)) closeChat(p);
                 for (const p of panes) {
                     if (!p.chatId) continue;
                     renderChatHeader(p);
@@ -659,6 +716,12 @@ function receive(f) {
         case 'people': {
             state.people = peopleWithPictures(state.peopleByMachine, f);
             state.personChats = f.chats || [];
+            // an admin may have given or taken the right to manage bots; a backend from before it says nothing
+            if (typeof f.manageBots === 'boolean' && f.manageBots !== state.manageBots) {
+                state.manageBots = f.manageBots;
+                refreshBotSettings();
+                refreshTeamMap();
+            }
             for (const id of personChatIds()) if (!(id in state.last)) send({ type: 'history', chatId: id, limit: 1 });
             renderChatList();
             for (const p of panes) if (p.chatId && isPerson(p.chatId)) renderChatHeader(p);
@@ -669,6 +732,31 @@ function receive(f) {
             }
             break;
         }
+        case 'contacts': {
+            contactsArrived(f);
+            const chats = [...remoteChatIds(state.personChats.map((c) => c.id)), ...contactRequests().map((c) => 'p:' + c.address)];
+            for (const id of chats) if (!(id in state.last)) send({ type: 'history', chatId: id, limit: 1 });
+            renderChatList();
+            for (const p of panes) if (p.chatId && isRemotePerson(p.chatId)) renderChatHeader(p);
+            renderPersonSide();
+            renderRelayChats();
+            // a tapped notification: a request opens too, its answers stand above the composer
+            if (state.openAfterBots && contactOf(state.openAfterBots)) {
+                openChat(state.openAfterBots);
+                state.openAfterBots = null;
+            }
+            break;
+        }
+        case 'contact_added':
+            if (f.error) topNotice({ title: t('contacts.addFailed'), sub: t(`contacts.addError.${f.error}`, { address: f.address }) });
+            else openChat('p:' + f.address);
+            break;
+        case 'delivery':
+            setDelivery(f.chatId, f.id, f.state);
+            break;
+        case 'federation':
+            federationArrived(f);
+            break;
         case 'history': {
             const last = f.entries[f.entries.length - 1];
             setLast(f.chatId, last);
@@ -679,6 +767,7 @@ function receive(f) {
             // a preview (limit 1) must not replace the full history of an open chat
             const p = paneFor(f.chatId);
             if (p && (f.entries.length > 1 || f.live.length || !state.history[f.chatId] || f.entries.length === 0)) {
+                state.historyLoaded.add(f.chatId);
                 if (f.machine) state.historyFrom[f.chatId] = f.machine;
                 if (!historyUnchanged(p, f.chatId, f.entries, f.live)) {
                     state.history[f.chatId] = f.entries;
@@ -727,6 +816,9 @@ function receive(f) {
             break;
         case 'transcript':
             setTranscript(f.chatId, f.entryId, f.text);
+            break;
+        case 'ask':
+            receiveAsk(f);
             break;
         case 'liked':
             setLike(f.chatId, f.entryId, f.on);
@@ -800,6 +892,9 @@ function receive(f) {
         case 'git_branch':
             receiveGitBranch(f);
             break;
+        case 'git_show':
+            receiveGitShow(f);
+            break;
         case 'git_status':
             receiveGitStatus(f);
             break;
@@ -844,6 +939,7 @@ function receive(f) {
             break;
         case 'backend_status':
             state.backendPerMachine[f.machine || '?'] = f;
+            gitAllResume(f.machine);
             if (!el.settings.hidden) renderAbout();
             renderGitTotal();
             refreshMachinesPage();
@@ -948,6 +1044,16 @@ function receive(f) {
             }
             break;
         }
+        case 'checklist': {
+            const l = getLive(f.chatId, f.botId);
+            l.checklist = f.items;
+            const p = paneFor(f.chatId);
+            if (p) {
+                showLiveChecklist(liveWrap(f.chatId, f.botId), f.items);
+                scroll(p);
+            }
+            break;
+        }
         case 'rewind_result':
             void receiveRewindResult(f);
             break;
@@ -1022,6 +1128,7 @@ function receive(f) {
             break;
         case 'approval':
             state.approvals[f.approval.id] = Object.assign({ machine: f.machine }, f.approval);
+            checkAnswers(f.machine);
             // Seen on screen: the backend need not remind a phone of it later
             if (!document.hidden && visibleChats().includes(f.approval.chatId)) markSeen(f.approval.chatId);
             renderChatList();
@@ -1031,6 +1138,7 @@ function receive(f) {
         case 'approval_done': {
             const done = state.approvals[f.id];
             delete state.approvals[f.id];
+            forget(f.id);
             const card = document.querySelector(`[data-approval="${f.id}"]`);
             // Expired: the card stays where the user would look for it, without its buttons, saying nothing happened
             if (card && f.expired) expireApprovalCard(card, f.result, done);
@@ -1056,6 +1164,10 @@ function receive(f) {
             }
             if (f.request === 'vault_folder' || f.request === 'vault_folder_save' || f.request === 'vault_folder_delete' || f.request === 'vault_move') {
                 vaultFolderError(message);
+                break;
+            }
+            if (typeof f.request === 'string' && f.request.startsWith('env_s')) {
+                envSyncError(message);
                 break;
             }
             // in the terminal, under the command it refused
@@ -1087,8 +1199,17 @@ function receive(f) {
             }
             // Another account, or a relay from before invitations: no "Add machine"
             if (f.request === 'machine_tokens') break;
+            // A relay from before chats across relays passes the question on to a backend
+            if (f.request === 'federation' || f.request === 'federation_set') break;
             if (f.request === 'machine_join_link' || f.request === 'machine_token_remove') {
                 machineJoinError(message);
+                break;
+            }
+            // A backend from before the limits: the account's dialog goes on without them
+            // … and Claude's dialog without its MCP servers (also for an account that is no admin)
+            if (f.request === 'account_folders' || f.request === 'mcp_servers') break;
+            if (f.request === 'account_folders_save') {
+                accountFoldersFailed(message);
                 break;
             }
             if (f.request && f.request.startsWith('account_')) {
@@ -1148,6 +1269,10 @@ function receive(f) {
                 moveRequestFailed();
                 break;
             }
+            if (f.request === 'chat_move') {
+                chatMoveFailed(message);
+                break;
+            }
             if (f.request === 'backend_restart') {
                 void alertDialog(message);
                 break;
@@ -1204,6 +1329,12 @@ function receive(f) {
         case 'package_previewed':
             receivePackagePreviewed(f);
             break;
+        case 'workshop_listed':
+            receiveWorkshop(f);
+            break;
+        case 'workshop_staged':
+            receiveWorkshopStaged(f);
+            break;
         case 'catalog_listed':
             receiveCatalog(f);
             break;
@@ -1228,8 +1359,14 @@ function receive(f) {
         case 'bot_moved':
             receiveMoved(f);
             break;
+        case 'chat_moved':
+            receiveChatMoved(f);
+            break;
         case 'bot_duplicated':
             receiveDuplicated(f);
+            break;
+        case 'account_folders':
+            takeAccountFolders(f.machine || '?', f.account, f.folders);
             break;
         case 'folder_listed':
             receiveFolderListed(f);
@@ -1254,6 +1391,18 @@ function receive(f) {
             // a running job is a dot on its line in the team map
             refreshJobLines();
             break;
+        case 'careers':
+            if (receiveCareers(f)) refreshTeamMap();
+            break;
+        case 'recap':
+            receiveRecap(f);
+            break;
+        case 'career_news':
+            // its page, if open, and the team map follow
+            if (state.infoBot === f.botId && !el.info.hidden) send({ type: 'bot_info', botId: f.botId }, f.machine);
+            if (receiveCareers({ levels: f.level ? { [f.botId]: f.level } : {} })) refreshTeamMap();
+            receiveCareerNews(f, openInfo);
+            break;
         case 'job_stats':
             receiveJobStats(f);
             break;
@@ -1276,7 +1425,7 @@ function receive(f) {
             renderChatList();
             break;
         case 'account':
-            // Every engine reports its account separately; Codex, Cursor, Copilot, Antigravity, OpenCode, Hermes and Langdock appear once a bot ran with them
+            // Every engine reports its account separately; Codex, Cursor, Copilot, Antigravity, OpenCode, Hermes, Qwen Code, Goose and Langdock appear once a bot ran with them
             (state.accounts ||= {})[f.engine || 'claude'] = f;
             renderAccount();
             // the subscription decides which limits the head shows by default
@@ -1295,11 +1444,14 @@ function receive(f) {
         case 'routines':
             state.routines = f.routines;
             if (state.infoBot) renderRoutines();
+            // the plan of all routines and the clocks on the team map
+            refreshRoutinePlan();
+            refreshTeamMap();
             refreshRoutineEditor();
             weekReport();
             break;
         case 'missions':
-            receiveMissions(f.missions);
+            receiveMissions(f.missions, f.machine);
             break;
         case 'mission_detail':
             receiveMissionDetail(f);
@@ -1367,7 +1519,10 @@ export function renderAccount() {
         a.antigravity && `Antigravity ${a.antigravity.version}`,
         a.opencode && `OpenCode ${a.opencode.version}`,
         a.hermes && `Hermes ${a.hermes.version}`,
+        a.qwen && `Qwen Code ${a.qwen.version}`,
+        a.goose && `Goose ${a.goose.version}`,
         a.langdock && `Langdock · Claude Code ${a.langdock.version}`,
+        a.endpoint && `${t('ai.endpointName')} · OpenCode ${a.endpoint.version}`,
     ].filter(Boolean).join(' | ');
 }
 
@@ -1383,6 +1538,7 @@ function flagsOf(chatId) {
 
 /** Whether this account blocked the person of a person chat. */
 export function isBlocked(chatId) {
+    if (isRemotePerson(chatId)) return contactOf(chatId)?.state === 'blocked';
     return isPerson(chatId) && state.personChats.some((c) => 'p:' + c.id === chatId && c.blocked);
 }
 
@@ -1413,9 +1569,10 @@ export function toggleMuted(chatId) {
     renderChatList();
 }
 
-/** Person chats there can be: one per contact, and those with someone this account no longer reaches. */
+/** Person chats there can be: one per person and contact, and those with someone this account no longer reaches. */
 export function personChatIds() {
-    return [...new Set([...state.people.map((p) => p.id), ...state.personChats.filter((c) => !c.cleared || state.lastTs['p:' + c.id]).map((c) => c.id)])].map((id) => 'p:' + id);
+    const kept = state.personChats.filter((c) => !c.cleared || state.lastTs['p:' + c.id]).map((c) => c.id);
+    return [...new Set([...state.people.map((p) => p.id), ...kept.filter((id) => !id.includes('@'))])].map((id) => 'p:' + id).concat(remoteChatIds(kept));
 }
 
 /**
@@ -1427,11 +1584,43 @@ export function baseChats() {
     const contactsListed = state.account && state.account.id !== 'main';
     const people = new Set(state.people.map((p) => 'p:' + p.id));
     return [...state.bots.map((b) => b.id), ...state.groups.map((g) => 'g:' + g.id),
-        ...personChatIds().filter((id) => state.lastTs[id] || isFavorite(id) || paneFor(id) || (contactsListed && people.has(id)))];
+        ...personChatIds().filter((id) => state.lastTs[id] || isFavorite(id) || paneFor(id) || (contactsListed && people.has(id)) || contactListed(id))];
 }
 
 export function conversationsOf(b) {
     return (b.conversations || []).filter((c) => !c.archived).map((c) => `${b.id}~${c.id}`);
+}
+
+/** The machine whose list a bot's shown state came from. @type {Map<string, string>} */
+const botSource = new Map();
+
+/** Where moved chats run: the newest entry per chat, as between the machines. Whether one changed. @param {{ chatHomes?: { id: string, machine: string, updatedAt: string }[], guestFolders?: Record<string, string>, machine?: string }} f */
+function takeChatHomes(f) {
+    if (f.machine) state.guestFolders[f.machine] = f.guestFolders || {};
+    let moved = false;
+    for (const h of f.chatHomes || []) {
+        const known = state.chatHomes[h.id];
+        if (known && known.updatedAt >= h.updatedAt) continue;
+        if ((known?.machine || '') !== h.machine) moved = true;
+        state.chatHomes[h.id] = { machine: h.machine, updatedAt: h.updatedAt };
+    }
+    return moved;
+}
+
+/**
+ * Every machine awake reports its own copy of all bots. One that has not synced yet has an older copy, in which a
+ * conversation just made is missing: taken as it is, the window of that chat would close. So another machine's copy
+ * counts only from the same updatedAt on, as between the machines (mergeById in sync.ts); the machine the shown state
+ * is from is believed always, e.g. after a restored backup.
+ */
+function keepNewerBots(bots, machine = '') {
+    return bots.map((b) => {
+        const known = state.bots.find((x) => x.id === b.id);
+        const source = botSource.get(b.id);
+        if (known && source !== undefined && source !== machine && state.online.includes(source) && (known.updatedAt || '') > (b.updatedAt || '')) return known;
+        botSource.set(b.id, machine);
+        return b;
+    });
 }
 
 /** Archived conversations of a bot, most recently archived first. */
@@ -1467,10 +1656,49 @@ export function toggleCollapsed(key) {
     renderChatList();
 }
 
-/** The folders of the chat list in the order shown: by name. */
-/** The folders as the list shows them: by their place (moved by the user), the rest by name after them. */
-export function sortedCategories() {
-    return [...state.categories].sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity) || a.name.localeCompare(b.name));
+/** The folder this one is part of (#139); undefined at the top, also when the stored one is gone or closes a circle. */
+export function parentCategory(c) {
+    const up = (x) => (x.parent ? state.categories.find((y) => y.id === x.parent) : undefined);
+    const seen = new Set();
+    for (let x = up(c); x && !seen.has(x.id); x = up(x)) {
+        if (x.id === c.id) return undefined;
+        seen.add(x.id);
+    }
+    return up(c);
+}
+
+/** The folders above this one, the next first. */
+export function categoriesAbove(c) {
+    const above = [];
+    for (let x = parentCategory(c); x; x = parentCategory(x)) above.push(x);
+    return above;
+}
+
+/** "Holding › HR", where a folder is chosen: two units may both have an "HR". */
+export function categoryPath(c) {
+    return [c, ...categoriesAbove(c)].toReversed().map((x) => x.name).join(' › ');
+}
+
+/** The folders right inside one ('' = the top level): by their place (moved by the user), the rest by name after them. */
+export function categoriesIn(id) {
+    return state.categories.filter((c) => (parentCategory(c)?.id || '') === id)
+        .sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity) || a.name.localeCompare(b.name));
+}
+
+/** The folders as the list shows them: every one followed by those in it. */
+export function sortedCategories(id = '') {
+    return categoriesIn(id).flatMap((c) => [c, ...sortedCategories(c.id)]);
+}
+
+/** Puts a folder into another ('' = the top level); shown at once, the backend stores it. */
+export function setCategoryParent(id, parent) {
+    const c = state.categories.find((x) => x.id === id);
+    if (!c || (parentCategory(c)?.id || '') === parent) return;
+    c.parent = parent || undefined;
+    // an older backend drops the field and sends the folder back without it: then the app says so
+    state.categoryParentPending = { id, parent, until: Date.now() + 15_000 };
+    send({ type: 'category_save', category: { id, name: c.name, parent } });
+    renderChatList();
 }
 
 /** Moves a folder to `index` among the folders (drag and drop, or up/down in its menu); shown at once. */

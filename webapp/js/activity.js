@@ -24,7 +24,7 @@ const told = new Set();
 const inUse = () => !document.hidden && Date.now() - lastInput < IDLE_MS;
 
 function frame() {
-    return { type: 'presence', visible: !document.hidden, desktop: isDesktop(), ...(isDesktop() ? { active } : {}) };
+    return { type: 'presence', pictures: true, visible: !document.hidden, desktop: isDesktop(), ...(isDesktop() ? { active } : {}) };
 }
 
 /** Sends the current state to every machine awake: a bot's push is decided on its own machine. */

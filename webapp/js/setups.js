@@ -2,8 +2,10 @@
    a token and how far it may go), whom the person can write to and whom the bots hand over to; the backend keeps that
    and sends it to the person's computer, which joins with the setup link and makes the bots from it. The page a setup
    link opens in a browser only points to the desktop app: a setup needs a computer that runs the bots. */
+import { addressWith, handleTyped } from './accounts.js';
 import { locale, t } from './i18n.js';
 import { el, node, startParams, state, toast } from './core.js';
+import { accountFoldersPart } from './account-folders.js';
 import { fillAvatar, send } from './e2e.js';
 import { shrinkImage } from './voice.js';
 import { closeSettingsDialog, openSettingsDialog } from './menus.js';
@@ -13,7 +15,7 @@ import { approvalLink } from './qr-login.js';
 
 /** @typedef {{ key: string, name: string, role: string, tone: string, approval: string, repo: string, gitUser: string, model?: string, avatarFrom?: string, token: boolean | string }} SetupBotRow */
 /** @typedef {{ account: string, bots: SetupBotRow[], handover: string, updatedAt?: string }} SetupView */
-/** @typedef {{ id: string, name: string, admin: boolean, reach?: string, contacts?: string[], setupBy?: string, machines?: string[], avatar?: string }} AccountRow */
+/** @typedef {{ id: string, name: string, admin: boolean, reach?: string, contacts?: string[], setupBy?: string, machines?: string[], manageBots?: boolean, avatar?: string, handle?: string }} AccountRow */
 /** @typedef {{ name: string, account?: string }} RelayMachine */
 
 /** The machines the relay knows ("accounts" for an admin); empty for a relay from before the choice. @type {RelayMachine[]} */
@@ -30,10 +32,10 @@ let rows = [];
 /** Keys of the bots whose card is open; the others show only their head. @type {Set<string>} */
 let expanded = new Set();
 /**
- * What the admin chose in the open dialog and did not save yet, kept over a redraw such as "Remove bot" (#109); null:
- * nothing chosen, the stored value holds. '' as hand-over is "nobody".
+ * The hand-over chosen in the open dialog, kept over a redraw such as "Remove bot" (#109) until the backend's answer
+ * shows it; null: nothing chosen, the stored value holds. '' is "nobody".
  */
-let picked = /** @type {{ contacts: string[] | null, handover: string | null }} */ ({ contacts: null, handover: null });
+let pickedHandover = /** @type {string | null} */ (null);
 /** Why the bots were not saved, shown until the next save; it stays when the dialog is drawn anew on the backend's answer. */
 let problemShown = '';
 
@@ -54,7 +56,7 @@ export function openSetup(account, accounts, me, hooks = {}) {
     // no bot until the admin adds one (#109): whom the person can write to is saved without any
     rows = known ? known.bots.map((b) => ({ ...b, token: '' })) : [];
     expanded = new Set();
-    picked = { contacts: null, handover: null };
+    pickedHandover = null;
     problemShown = '';
     render();
     openSettingsDialog(t('setup.title', { name: account.name }), el.setupBox, true);
@@ -158,12 +160,24 @@ export function hasSetup(id) {
 }
 
 /**
+ * An account no machine serves: neither one of the relay's nor a computer of its own. A pairing link would lead to an
+ * app without a machine, so its invitation is a setup link too, for the person's own computer. Not with the relay inside
+ * a backend, whose links nobody else could open.
+ * @param {AccountRow} account
+ */
+export function needsSetup(account) {
+    return !account.admin && Boolean(account.reach) && account.machines?.length === 0 && !relayMachines.some((m) => m.account === account.id)
+        && !Object.values(state.setupPerMachine).some((s) => s.relay === 'embedded');
+}
+
+/**
  * The invitation of an account with a setup: its setup link, which sets the bots up on the person's computer. A
  * pairing link would not help there, as none of the relay's own machines serves such an account.
  * @param {{ id: string, name: string }} account
  */
 export function inviteWithSetup(account) {
     inviting = { id: account.id, name: account.name };
+    if (!hasSetup(account.id)) send({ type: 'setup_save', setup: { account: account.id, handover: state.account?.id || 'main', bots: [] } });
     send({ type: 'setup_link', account: account.id });
 }
 
@@ -307,9 +321,10 @@ function render() {
 
     // Whom the person can write to; the admin who sets up is ticked from the start
     const others = accounts.filter((a) => a.id !== account.id);
-    const chosen = new Set(picked.contacts ?? (account.reach === 'listed' ? account.contacts || [] : [me]));
+    const chosen = new Set(account.reach === 'listed' ? account.contacts || [] : [me]);
     box.appendChild(node('h4', '', t('setup.contacts', { name: account.name })));
     const contacts = node('div', 'setup-contacts');
+    const tickedContacts = () => [...contacts.querySelectorAll('input:checked')].map((x) => /** @type {HTMLInputElement} */ (x).value);
     for (const a of others) {
         const l = node('label', 'check');
         const c = /** @type {HTMLInputElement} */ (node('input'));
@@ -317,8 +332,17 @@ function render() {
         c.value = a.id;
         c.checked = chosen.has(a.id);
         c.addEventListener('change', () => {
-            picked.contacts = [...contacts.querySelectorAll('input:checked')].map((x) => /** @type {HTMLInputElement} */ (x).value);
+            // saved at once, like the machines above (#134); the relay keeps whom the person reaches
+            account.reach = 'listed';
+            account.contacts = tickedContacts();
+            send({ type: 'account_update', id: account.id, reach: 'listed', contacts: account.contacts });
+            const before = handover.value;
             fillHandover();
+            // whom the bots handed over to can no longer be written to
+            if (handover.value !== before) {
+                pickedHandover = handover.value;
+                if (stored) saveHandover();
+            }
         });
         l.append(c, node('span', '', ` ${a.name}`));
         contacts.appendChild(l);
@@ -326,9 +350,9 @@ function render() {
     box.appendChild(contacts);
     const handover = /** @type {HTMLSelectElement} */ (node('select'));
     const fillHandover = () => {
-        const ticked = [...contacts.querySelectorAll('input:checked')].map((c) => /** @type {HTMLInputElement} */ (c).value);
+        const ticked = tickedContacts();
         // "nobody" is a choice: only a value never chosen nor stored falls back to the admin
-        const was = handover.options.length ? handover.value : picked.handover ?? stored?.handover ?? me;
+        const was = handover.options.length ? handover.value : pickedHandover ?? stored?.handover ?? me;
         handover.replaceChildren(node('option', '', t('setup.handoverNone')));
         /** @type {HTMLOptionElement} */ (handover.firstChild).value = '';
         for (const a of others.filter((x) => ticked.includes(x.id))) {
@@ -339,10 +363,18 @@ function render() {
         handover.value = ticked.includes(was) ? was : '';
     };
     fillHandover();
-    handover.addEventListener('change', () => { picked.handover = handover.value; });
+    /** The hand-over alone: the bots go along as they are stored, not as they stand in the cards. */
+    const saveHandover = () => send({ type: 'setup_save', setup: { account: account.id, handover: handover.value, bots: (stored?.bots || []).map((b) => ({ ...b, token: '' })) } });
+    handover.addEventListener('change', () => {
+        pickedHandover = handover.value;
+        saveHandover();
+    });
     box.appendChild(labelled(t('setup.handover'), handover));
 
-    box.appendChild(node('h4', '', t('setup.bots')));
+    // Only the bots wait for a button of their own: a card half filled in must not reach the person's computer
+    const botBox = node('div', 'setup-bots');
+    botBox.appendChild(node('h4', '', t('setup.bots')));
+    box.appendChild(botBox);
     /** The card of each bot by key: closed, with name, repository and level in its head (a failed save opens it). */
     const cards = new Map();
     rows.forEach((r, i) => {
@@ -380,9 +412,9 @@ function render() {
         fields.appendChild(button(t('setup.removeBot'), ' small danger', () => { rows.splice(i, 1); expanded.delete(r.key); render(); }));
         card.append(head, fields);
         cards.set(r.key, card);
-        box.appendChild(card);
+        botBox.appendChild(card);
     });
-    if (rows.length < 10) box.appendChild(button(t('setup.addBot'), ' small', () => {
+    if (rows.length < 10) botBox.appendChild(button(t('setup.addBot'), ' small', () => {
         let n = rows.length + 1;
         while (rows.some((x) => x.key === `bot-${n}`)) n++;
         rows.push({ key: `bot-${n}`, name: '', role: '', tone: '', approval: 'read', repo: '', gitUser: '', token: '' });
@@ -397,31 +429,51 @@ function render() {
     const actions = node('div', 'actions left');
     actions.append(
         button(t('setup.save'), '', () => {
-            const ticked = [...contacts.querySelectorAll('input:checked')].map((c) => /** @type {HTMLInputElement} */ (c).value);
             const { problem, key } = check(stored);
             problemShown = problem ? `${problem} ${t('setup.botsNotSaved')}` : '';
             error.textContent = problemShown;
             error.hidden = !problem;
-            // Whom the person reaches is the relay's; the setup with the tokens the backend's. Contacts and hand-over
-            // are saved even while a bot's card is incomplete (#109): the bots then stay as they were stored
-            send({ type: 'account_update', id: account.id, reach: 'listed', contacts: ticked });
-            account.reach = 'listed';
-            account.contacts = ticked;
-            picked = { contacts: null, handover: null };
-            const bots = problem
-                ? (stored?.bots || []).map((b) => ({ ...b, token: '' }))
-                : rows.map((r) => ({ ...r, name: r.name.trim(), repo: r.repo.trim(), token: String(r.token || '') }));
-            send({ type: 'setup_save', setup: { account: account.id, handover: handover.value, bots } });
             if (problem) {
                 // The bot with what is missing opens
                 const card = cards.get(key);
                 if (card) card.open = true;
                 return;
             }
+            // The admin is ticked from the start; with the first bots that becomes the choice
+            if (account.reach !== 'listed') {
+                account.reach = 'listed';
+                account.contacts = tickedContacts();
+                send({ type: 'account_update', id: account.id, reach: 'listed', contacts: account.contacts });
+            }
+            const bots = rows.map((r) => ({ ...r, name: r.name.trim(), repo: r.repo.trim(), token: String(r.token || '') }));
+            send({ type: 'setup_save', setup: { account: account.id, handover: handover.value, bots } });
             toast(t('setup.saved'));
         }),
     );
-    box.append(error, actions, removePart(account));
+    // without a bot there is nothing to save, unless the last one was just removed
+    if (rows.length || stored?.bots.length) botBox.append(error, actions);
+    box.appendChild(removePart(account));
+}
+
+/**
+ * The account's user name (none on a relay from before them) and, where the account is reachable from other relays,
+ * its address. @param {AccountRow} account
+ */
+function handleParts(account) {
+    if (!account.handle) return [];
+    const field = input(account.handle, () => undefined, { maxLength: 32, autocapitalize: 'none' });
+    field.dataset.el = 'account-handle';
+    field.addEventListener('change', () => {
+        const typed = field.value.trim();
+        const handle = handleTyped(typed);
+        if (!typed) field.value = account.handle || '';
+        else if (!handle) toast(t('accounts.handleInvalid'), 5000);
+        else if (handle !== account.handle) send({ type: 'account_update', id: account.id, handle });
+    });
+    field.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') field.blur(); });
+    // a customer is not reachable from other relays (relay/src/accounts.ts federationUser)
+    const reachable = state.myAddress && (account.id === 'main' || account.admin || account.reach === 'all');
+    return [labelled(t('accounts.handle'), field), ...(reachable ? [node('p', 'hint explain', t('accounts.addressLine', { address: addressWith(account.handle) }))] : [])];
 }
 
 /**
@@ -437,19 +489,37 @@ export function accountPart(account) {
         if (!v) name.value = account.name;
         else if (v !== account.name) {
             send({ type: 'account_update', id: account.id, name: v });
-            toast(t('accounts.saved'));
         }
     });
     name.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') name.blur(); });
     const row = node('div', 'setup-name');
     row.append(name);
-    part.append(node('h4', '', t('setup.account')), labelled(t('accounts.name'), row), labelled(t('accounts.picture'), accountAvatarField(account)));
+    part.append(node('h4', '', t('setup.account')), labelled(t('accounts.name'), row), ...handleParts(account), labelled(t('accounts.picture'), accountAvatarField(account)));
     // The relay's machines it runs on; 'main' runs on all of them
     const picker = account.id === 'main' ? null : machinePicker(account.machines, (machines) => {
         send({ type: 'account_update', id: account.id, machines });
         account.machines = machines ?? undefined;
     }, account.id);
+    // An admin manages bots in any case; a relay from before the right says nothing about it
+    if (!account.admin && typeof account.manageBots === 'boolean') {
+        const l = node('label', 'check');
+        const c = /** @type {HTMLInputElement} */ (node('input'));
+        c.type = 'checkbox';
+        c.name = 'manage-bots';
+        c.checked = account.manageBots;
+        c.addEventListener('change', () => {
+            account.manageBots = c.checked;
+            send({ type: 'account_update', id: account.id, manageBots: c.checked });
+        });
+        l.append(c, node('span', '', t('accounts.manageBots')));
+        part.append(node('h4', '', t('accounts.rights')), l, node('p', 'hint explain', t('accounts.manageBotsHint', { name: account.name })));
+    }
     if (picker) part.append(node('h4', '', t('machines.pickTitle')), node('p', 'hint explain', t('machines.pickHint', { name: account.name })), picker.box);
+    // On these of the owner's machines: the whole of the allowed folders or only some (#132); a computer of its own is its own
+    if (account.id !== 'main' && state.account?.id === 'main') {
+        const on = relayMachines.filter((m) => !m.account && (!account.machines || account.machines.includes(m.name))).map((m) => m.name);
+        if (on.length) part.appendChild(accountFoldersPart(account.id, on));
+    }
     const actions = node('div', 'actions left');
     // An account set up runs on someone else's machine: it is no admin (the relay refuses it)
     if (!account.setupBy) {

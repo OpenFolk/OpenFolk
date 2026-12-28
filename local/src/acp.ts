@@ -1,8 +1,9 @@
 // Connection to agents via the Agent Client Protocol (ACP, JSON-RPC over stdio): Cursor (`agent acp`), GitHub
-// Copilot (`copilot --acp`), Google Antigravity, OpenCode (`opencode acp`) and Hermes Agent (`hermes acp`). A bot runs
-// with one of them if its model is 'cursor', 'copilot', 'antigravity', 'opencode', 'hermes' or '<engine>:<model>'.
+// Copilot (`copilot --acp`), Google Antigravity, OpenCode (`opencode acp`), Hermes Agent (`hermes acp`), Qwen Code
+// (`qwen --acp`) and Goose (`goose acp`). A bot runs with one of them if its model is 'cursor', 'copilot',
+// 'antigravity', 'opencode', 'hermes', 'qwen', 'goose' or '<engine>:<model>'.
 // Langdock's models besides Claude's run on OpenCode too, with Langdock as its only provider (langdock.ts).
-// Sign-in via the respective CLI's login (subscription; OpenCode's free models need none; Hermes its own setup) or,
+// Sign-in via the respective CLI's login (subscription; OpenCode's free models need none; Hermes, Qwen Code and Goose their own setup) or,
 // where the machine settings say so, the key stored there (Cursor, Copilot, Antigravity). Keys from the environment
 // and own providers (BYOK) are never passed on.
 //
@@ -21,6 +22,7 @@ import { isCommand } from './commands.ts';
 import { projectRoot } from './config.ts';
 import { engineKeyFor, withoutBackendSecrets } from './engine-home.ts';
 import { enginePackage, fetchedPackage, fetchingNow } from './engine-install.ts';
+import { KEY_VAR as ENDPOINT_KEY_VAR, endpointConfig, endpointModels, endpointUrl, knownEndpoint } from './endpoint.ts';
 import { KEY_VAR as LANGDOCK_KEY_VAR, knownModels as langdockKnown, langdockKey, langdockModels, opencodeConfig } from './langdock.ts';
 import { t } from './i18n.ts';
 import { toolAccess, type ToolAccess } from './mcp-http.ts';
@@ -32,7 +34,7 @@ const MAX_RESULT = 4000;
 
 /** What differs per ACP agent. */
 export interface AcpAgent {
-    engine: 'cursor' | 'copilot' | 'antigravity' | 'opencode' | 'hermes' | 'langdock';
+    engine: 'cursor' | 'copilot' | 'antigravity' | 'opencode' | 'hermes' | 'qwen' | 'goose' | 'langdock' | 'endpoint';
     name: string;
     /** Program, arguments and environment for ACP mode */
     command(): { command: string; args: string[]; env: NodeJS.ProcessEnv };
@@ -50,6 +52,13 @@ export interface AcpAgent {
     shell?: 'Bash' | 'PowerShell';
     /** The agent's value for a model id of OpenFolk's (Langdock: 'gpt-5.2' → 'langdock/gpt-5.2'). */
     modelValue?(id: string): string;
+    /**
+     * Its "always allow" writes a rule into its own settings that outlives the session (Qwen Code, Goose): the card
+     * offers no "always", which promises this session only.
+     */
+    alwaysForGood?: boolean;
+    /** A tool call in the words of ACP where the agent says what it is in fields of its own. */
+    precise?(x: AcpToolCall): AcpToolCall;
 }
 
 /** This long `authenticate` may take when the login is there. */
@@ -158,10 +167,11 @@ export const COPILOT: AcpAgent = {
 
 /**
  * Missing login as a clear message (Copilot: "Authentication required" on session/new; Hermes: "No LLM provider
- * configured" when its config names a provider whose key is missing).
+ * configured" when its config names a provider whose key is missing; Goose: "Configuration value not found:
+ * GOOSE_PROVIDER").
  */
 function signInError(agent: AcpAgent, e: Error): Error {
-    return /auth|no llm provider/i.test(e.message) ? new Error(`${agent.notSignedIn()} (${e.message})`) : e;
+    return /auth|no llm provider|GOOSE_(PROVIDER|MODEL)/i.test(e.message) ? new Error(`${agent.notSignedIn()} (${e.message})`) : e;
 }
 
 /**
@@ -312,6 +322,27 @@ export const LANGDOCK: AcpAgent = {
     modelValue: (id) => `langdock/${id}`,
 };
 
+/** The user's own OpenAI-compatible endpoint: OpenCode with it as the only provider (endpoint.ts), as for Langdock. */
+export const ENDPOINT: AcpAgent = {
+    engine: 'endpoint',
+    name: 'Endpoint',
+    notSignedIn: () => t('acp.endpointNotSet'),
+    command() {
+        const env: NodeJS.ProcessEnv = {};
+        for (const [k, v] of Object.entries(withoutBackendSecrets(process.env))) if (!OPENCODE_FOREIGN.test(k)) env[k] = v;
+        const key = engineKeyFor('endpoint');
+        env.OPENCODE_CONFIG_CONTENT = endpointConfig(knownEndpoint(), Boolean(key), OPENCODE_PERMISSION);
+        if (key) env[ENDPOINT_KEY_VAR] = key;
+        return { command: opencodeBinary(), args: ['acp'], env };
+    },
+    async signedIn() {
+        if (!endpointUrl()) return false;
+        await endpointModels();
+        return true;
+    },
+    modelValue: (id) => `endpoint/${id}`,
+};
+
 /**
  * Hermes Agent (Nous Research): a Python program the user installs (`uv tool install "hermes-agent[acp,mcp]"`, not
  * npm, so not bundled). HERMES_BIN names it, otherwise `hermes` on the PATH or in ~/.local/bin (uv's and Hermes'
@@ -380,8 +411,147 @@ export function hermesConfigured(home: string): boolean {
     return /^[ \t]+default:[ \t]*["']?[^"'\s#]/m.test(block);
 }
 
+/** The first of `names` in the folders of the PATH and in `more`. */
+function onPath(names: string[], more: string[]): string | undefined {
+    for (const dir of [...(process.env.PATH ?? '').split(path.delimiter).filter(Boolean), ...more]) {
+        for (const name of names) {
+            const file = path.join(dir, name);
+            if (fs.existsSync(file)) return file;
+        }
+    }
+    return undefined;
+}
+
+/**
+ * Variables through which Qwen Code or Goose would pick a provider, a key or a mode on their own; both read every
+ * provider's key from the environment. Their own settings and stored keys they read themselves.
+ */
+const PROVIDER_KEYS = /(_API_KEY|_KEY|_TOKEN|_SECRET|_PASSWORD)$|^(AWS_|AZURE_|GOOGLE_|VERTEX|OPENROUTER_|OPENAI_|ANTHROPIC_|GEMINI_)/i;
+
+function withoutProviders(own: RegExp): NodeJS.ProcessEnv {
+    const env: NodeJS.ProcessEnv = {};
+    for (const [k, v] of Object.entries(withoutBackendSecrets(process.env))) if (!PROVIDER_KEYS.test(k) && !own.test(k)) env[k] = v;
+    return env;
+}
+
+/** The bin folder of Git for Windows, whose bash an agent can use; undefined where Git is not installed. */
+function gitBashFolder(): string | undefined {
+    const roots = [process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Programs')];
+    return roots.filter((r) => !!r).map((r) => path.join(r!, 'Git', 'bin')).find((d) => fs.existsSync(path.join(d, 'bash.exe')));
+}
+
+/**
+ * Qwen Code (Alibaba): an npm program the user installs (`npm install -g @qwen-code/qwen-code`, 170 MB, so not
+ * bundled). QWEN_BIN names it, otherwise `qwen` on the PATH or in npm's global folder. On Windows npm leaves a
+ * qwen.cmd there, which cannot be started without a shell: the script next to it runs with this Node instead.
+ */
+export function qwenCommand(): { command: string; script?: string } {
+    const own = process.env.QWEN_BIN?.trim();
+    const found = own || (process.platform === 'win32'
+        ? onPath(['qwen.exe', 'qwen.cmd'], process.env.APPDATA ? [path.join(process.env.APPDATA, 'npm')] : [])
+        : onPath(['qwen'], [path.join(os.homedir(), '.local', 'bin'), '/opt/homebrew/bin', '/usr/local/bin']));
+    if (!found) throw new Error(t('acp.qwenMissing'));
+    if (/\.[cm]?js$/i.test(found)) return { command: process.execPath, script: found };
+    if (!/\.cmd$/i.test(found)) return { command: found };
+    const script = path.join(path.dirname(found), 'node_modules', '@qwen-code', 'qwen-code', 'cli-entry.js');
+    if (!fs.existsSync(script)) throw new Error(t('acp.qwenMissing'));
+    return { command: process.execPath, script };
+}
+
+/**
+ * Provider, model and key come from Qwen Code's own setup (`qwen`, then /auth → ~/.qwen/settings.json). It asks before
+ * edits and commands whatever its settings say (--approval-mode), and never through a question tool of its own, whose
+ * form ACP has no words for. Without a setup session/new answers "Authentication required".
+ */
+export const QWEN: AcpAgent = {
+    engine: 'qwen',
+    name: 'Qwen Code',
+    notSignedIn: () => t('acp.qwenNotSignedIn'),
+    alwaysForGood: true,
+    get shell() {
+        return process.platform === 'win32' && !gitBashFolder() ? 'PowerShell' : 'Bash';
+    },
+    command() {
+        const { command, script } = qwenCommand();
+        const env = withoutProviders(/^(QWEN_(SERVER|DAEMON|SANDBOX|SYSTEM|CODE_SERVE)|MSYSTEM$|TERM$)/i);
+        if (process.platform === 'win32') {
+            // It would take cmd.exe, where a single quote quotes nothing: "git log --grep='x & …'" runs a second command
+            // that shell-policy.ts reads as text. So a shell it knows: Git Bash (first on the PATH, before WSL's), else PowerShell
+            const bash = gitBashFolder();
+            if (bash) {
+                const key = Object.keys(env).find((k) => k.toLowerCase() === 'path') ?? 'PATH';
+                env[key] = [bash, env[key]].filter(Boolean).join(path.delimiter);
+                env.MSYSTEM = 'MINGW64';
+            } else {
+                for (const k of Object.keys(env)) if (k.toLowerCase() === 'comspec') delete env[k];
+                env.ComSpec = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+            }
+        }
+        if (script && process.versions.electron) env.ELECTRON_RUN_AS_NODE = '1';
+        return { command, args: [...(script ? [script] : []), '--acp', '--approval-mode', 'default', '--exclude-tools', 'ask_user_question'], env };
+    },
+    precise(x) {
+        const tool = text(x._meta?.toolName);
+        const own = /^mcp__openfolk__(\w+)$/.exec(tool)?.[1];
+        if (own) return { ...x, name: own, kind: 'other' };
+        // the title of another server's tool is its bare name: it must not pass as one of OpenFolk's
+        return tool.startsWith('mcp__') ? { ...x, name: tool, title: tool } : tool ? { ...x, name: tool } : x;
+    },
+};
+
+/**
+ * Goose (Agentic AI Foundation): a program the user installs. GOOSE_BIN names it, otherwise `goose` on the PATH or
+ * where its installers put it.
+ */
+export function gooseBinary(): string {
+    const own = process.env.GOOSE_BIN?.trim();
+    const home = os.homedir();
+    const found = own || onPath([process.platform === 'win32' ? 'goose.exe' : 'goose'], [path.join(home, '.local', 'bin'), path.join(home, 'goose'), '/opt/homebrew/bin', '/usr/local/bin']);
+    if (!found) throw new Error(t('acp.gooseMissing'));
+    return found;
+}
+
+/** What Goose's built-in extension "developer" does, in ACP's kinds; Goose itself sends none, or "other". */
+const GOOSE_KINDS: Record<string, string> = { shell: 'execute', write: 'edit', edit: 'edit', tree: 'read', read_image: 'read', analyze: 'read' };
+
+/**
+ * Provider, model and key come from `goose configure`. Its own default runs everything without asking; GOOSE_MODE goes
+ * before its config file, so with "approve" every tool call reaches the bot's approval rules.
+ */
+export const GOOSE: AcpAgent = {
+    engine: 'goose',
+    name: 'Goose',
+    notSignedIn: () => t('acp.gooseNotSignedIn'),
+    alwaysForGood: true,
+    shell: process.platform === 'win32' ? 'PowerShell' : 'Bash',
+    command() {
+        const env = withoutProviders(/^GOOSE_(SHELL$|MODE|PROVIDER|MODEL|SERVER_|SUBAGENT_|ALLOWLIST|SYSTEM_PROMPT)/i);
+        env.GOOSE_MODE = 'approve';
+        // not cmd.exe, which shell-policy.ts cannot read (see QWEN)
+        if (process.platform === 'win32') env.GOOSE_SHELL = 'powershell';
+        // a title for its own session list would cost a request of its own
+        env.GOOSE_DISABLE_SESSION_NAMING = 'true';
+        return { command: gooseBinary(), args: ['acp'], env };
+    },
+    precise(x) {
+        const call = (x._meta?.goose as { toolCall?: { toolName?: unknown; extensionName?: unknown } } | undefined)?.toolCall;
+        const tool = text(call?.toolName);
+        const extension = text(call?.extensionName);
+        // a subagent's request says nothing about where its tool comes from: never one of OpenFolk's, so it is asked for
+        if (!tool) return { ...x, title: `goose: ${x.title ?? ''}` };
+        if (extension === 'openfolk') return { ...x, name: tool.replace(/^openfolk__/, ''), kind: 'other' };
+        const kind = extension === 'developer' ? GOOSE_KINDS[tool] : undefined;
+        // the title too, which may be the bare name: another extension's tool must not pass as one of OpenFolk's
+        if (!kind) return { ...x, name: `${extension}_${tool}`, title: `${extension}_${tool}`, kind: 'other' };
+        const raw = (x.rawInput && typeof x.rawInput === 'object' ? x.rawInput : {}) as Record<string, unknown>;
+        const file = text(raw.path);
+        if (kind !== 'edit' || !file) return { ...x, kind };
+        return { ...x, kind, content: [{ type: 'diff', path: file, oldText: text(raw.before) || null, newText: text(raw.after) || text(raw.content) }, ...(x.content ?? [])] };
+    },
+};
+
 /** ACP agents per engine. */
-export const ACP_AGENTS: Record<AcpAgent['engine'], AcpAgent> = { cursor: CURSOR, copilot: COPILOT, antigravity: ANTIGRAVITY, opencode: OPENCODE, hermes: HERMES, langdock: LANGDOCK };
+export const ACP_AGENTS: Record<AcpAgent['engine'], AcpAgent> = { cursor: CURSOR, copilot: COPILOT, antigravity: ANTIGRAVITY, opencode: OPENCODE, hermes: HERMES, qwen: QWEN, goose: GOOSE, langdock: LANGDOCK, endpoint: ENDPOINT };
 
 // ------------------------------------------------------------------ Connection
 
@@ -514,7 +684,7 @@ export async function acpModels(agent: AcpAgent): Promise<ModelInfo[]> {
 /** Approval "always for this session": the agent remembers it itself (allow_always). */
 const SESSION_ALWAYS: PermissionUpdate[] = [{ type: 'addRules', rules: [{ toolName: 'acp' }], behavior: 'allow', destination: 'session' }];
 
-interface AcpToolCall {
+export interface AcpToolCall {
     toolCallId: string;
     title?: string | null;
     name?: string | null;
@@ -523,6 +693,7 @@ interface AcpToolCall {
     rawInput?: unknown;
     rawOutput?: unknown;
     locations?: { path: string }[] | null;
+    _meta?: Record<string, unknown> | null;
     content?: ({ type: 'content'; content: { type: string; text?: string } } | { type: 'diff'; path: string; oldText?: string | null; newText: string } | { type: 'terminal'; terminalId: string })[] | null;
 }
 
@@ -554,6 +725,8 @@ export class AcpRun {
     private lastKind: 'text' | 'tool' | null = null;
     private calls = new Map<string, AcpToolCall>();
     private toolStart = new Map<string, number>();
+    /** Calls announced without their input yet. */
+    private preparing = new Set<string>();
     private requests = new Map<string, AbortController>();
     /** The slash commands the agent announced for its session (available_commands_update); null before it did (#92). */
     commands: SlashCommand[] | null = null;
@@ -614,6 +787,7 @@ export class AcpRun {
         if (!this.active) return;
         this.active = false;
         this.calls.clear();
+        this.preparing.clear();
         this.toolStart.clear();
         this.z.done(error);
     }
@@ -732,11 +906,15 @@ export class AcpRun {
                 break;
             }
             case 'tool_call':
-                this.toolStarts(u);
+                // Qwen Code announces a call while the model still writes its input: shown once that is there
+                if (u._meta?.phase === 'preparing') {
+                    this.calls.set(u.toolCallId, u);
+                    this.preparing.add(u.toolCallId);
+                } else this.toolStarts(u);
                 break;
             case 'tool_call_update': {
-                if (!this.calls.has(u.toolCallId)) this.toolStarts(u);
-                const x = { ...this.calls.get(u.toolCallId)!, ...withoutEmpty(u) };
+                const x = merged(this.calls.get(u.toolCallId), u);
+                if (!this.calls.has(u.toolCallId) || (this.preparing.has(u.toolCallId) && (u.rawInput || u.status === 'failed'))) this.toolStarts(x);
                 this.calls.set(u.toolCallId, x);
                 if (x.status === 'completed' || x.status === 'failed') this.toolDone(x);
                 break;
@@ -754,9 +932,15 @@ export class AcpRun {
         }
     }
 
+    /** The call as name and input (acpTool), after the agent's own fields were read. */
+    private tool(x: AcpToolCall): ReturnType<typeof acpTool> {
+        return acpTool(this.agent.precise?.(x) ?? x, this.ownTools, this.agent.shell);
+    }
+
     private toolStarts(x: AcpToolCall): void {
         this.calls.set(x.toolCallId, x);
-        const a = acpTool(x, this.ownTools, this.agent.shell);
+        this.preparing.delete(x.toolCallId);
+        const a = this.tool(x);
         if (!a) return;
         this.lastKind = 'tool';
         this.toolStart.set(x.toolCallId, Date.now());
@@ -799,11 +983,12 @@ export class AcpRun {
     }
 
     private async permission(p: { toolCall: AcpToolCall; options: { optionId: string; kind: string }[] }, signal: AbortSignal): Promise<unknown> {
-        const x = { ...this.calls.get(p.toolCall.toolCallId), ...withoutEmpty(p.toolCall) } as AcpToolCall;
-        const a = acpTool(x, this.ownTools, this.agent.shell) ?? { name: 'mcp__acp__tool', input: { title: x.title ?? '' } };
-        const r = await this.z.approval(a.name, a.input, signal, SESSION_ALWAYS);
+        const x = merged(this.calls.get(p.toolCall.toolCallId), p.toolCall);
+        if (this.preparing.has(x.toolCallId)) this.toolStarts(x);
+        const a = this.tool(x) ?? { name: 'mcp__acp__tool', input: { title: x.title ?? '' } };
+        const r = await this.z.approval(a.name, a.input, signal, this.agent.alwaysForGood ? undefined : SESSION_ALWAYS);
         if (signal.aborted) return { outcome: { outcome: 'cancelled' } };
-        const option = choose(p.options, r);
+        const option = choose(this.agent.alwaysForGood ? p.options.filter((o) => !o.kind.endsWith('_always')) : p.options, r);
         return option ? { outcome: { outcome: 'selected', optionId: option } } : { outcome: { outcome: 'cancelled' } };
     }
 
@@ -853,6 +1038,11 @@ function stopReason(reason: string): string | undefined {
 
 function withoutEmpty<T extends object>(o: T): Partial<T> {
     return Object.fromEntries(Object.entries(o).filter(([, w]) => w !== null && w !== undefined)) as Partial<T>;
+}
+
+/** A call with an update's fields; `_meta` adds up, since some updates carry only a part of it. */
+function merged(x: AcpToolCall | undefined, u: AcpToolCall): AcpToolCall {
+    return { ...x, ...withoutEmpty(u), _meta: { ...x?._meta, ...u._meta } } as AcpToolCall;
 }
 
 function text(x: unknown): string {

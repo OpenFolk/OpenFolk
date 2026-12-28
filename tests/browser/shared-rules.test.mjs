@@ -6,7 +6,7 @@ import path from 'node:path';
 
 export default async function ({ start, check }) {
     process.env.DATA_DIR ||= fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-rules-'));
-    const { responsibleMachine, titleFrom } = await import('../../local/src/agent.ts');
+    const { machineOfChat, responsibleMachine, titleFrom } = await import('../../local/src/agent.ts');
     const h = await start({});
     const p = h.page;
 
@@ -17,6 +17,18 @@ export default async function ({ start, check }) {
     const backend = machineCases.map(({ b, online }) => responsibleMachine(b, online));
     const machineDiff = machineCases.filter((_, i) => app[i] !== backend[i]).map((c, i) => ({ ...c, app: app[i], backend: backend[i] }));
     check(`responsibleMachine: app and backend agree (${machineCases.length} cases)`, machineDiff.length === 0, machineDiff);
+
+    // a further chat moved on its own (chat_move): only an existing one, only where it is not the bot's machine
+    const chatBots = ['', 'desk', 'laptop'].map((machine) => ({ id: 'dev', name: 'Dev', machine, folder: '/w', conversations: [{ id: 'aaa', title: 'A' }] }));
+    const homeSets = [[], [{ id: 'dev~aaa', machine: 'laptop' }], [{ id: 'dev~aaa', machine: 'zeta' }], [{ id: 'dev~aaa', machine: '' }], [{ id: 'dev~gone', machine: 'laptop' }, { id: 'dev', machine: 'laptop' }]];
+    const chatCases = chatBots.flatMap((b) => homeSets.flatMap((homes) => onlines.flatMap((online) => ['dev', 'dev~aaa', 'dev~gone'].map((chatId) => ({ b, homes, online, chatId })))));
+    const appChat = await p.evaluate((cases) => cases.map(({ b, homes, online, chatId }) => {
+        state.bots = [b];
+        state.chatHomes = Object.fromEntries(homes.map((x) => [x.id, x]));
+        return machineOfChat(chatId, online);
+    }), chatCases);
+    const chatDiff = chatCases.map((c, i) => ({ ...c, app: appChat[i], backend: machineOfChat(c.b, c.chatId, c.online, c.homes) })).filter((c) => c.app !== c.backend);
+    check(`machineOfChat: app and backend agree (${chatCases.length} cases)`, chatDiff.length === 0, chatDiff.slice(0, 3));
 
     const texts = [
         '', 'Short title', 'A title that is exactly forty chars long', 'A much longer first line that goes well beyond forty characters in total',

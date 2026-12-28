@@ -1,5 +1,5 @@
-// The block "Chats" of the bot's page (wish of the user, 2026-12-17; until then a panel of the column): like the
-// knowledge, the order and a magnifier in its head; a card per chat with its state as chips. The search finds a chat by
+// The panel "Chats" of the column (wish of the user, 2026-12-28; from 2026-12-17 a block of the bot's page): a tab of its
+// own right after the bot's, the search behind the head's magnifier, the order above the cards; a card per chat with its state as chips. The search finds a chat by
 // its title, the open ones and the closed ones; Enter opens the first one found, another bot starts unfiltered.
 import { bot } from './harness.mjs';
 
@@ -20,14 +20,20 @@ export default async function ({ start, check }) {
     await p.setViewportSize({ width: 1440, height: 800 });
     await h.wait(200);
     await h.openChat('Skool');
-    const page = async () => { await p.evaluate(() => openTitlePage()); await h.wait(250); };
-    await page();
+    const page = async () => { await p.evaluate(() => openChatsPanel('skool')); await h.wait(250); };
+    await p.evaluate(() => openTitlePage());
+    await h.wait(250);
+    check('no chats on the bot\'s page any more', (await p.locator('#info #chats-list').count()) === 0);
+    const views = await p.$$eval('#side-tabs [data-side]:not([hidden])', (n) => n.map((b) => b.dataset.side));
+    check('the tab "Chats" stands right after the bot\'s', views.slice(0, 3).join() === 'info,chats,files', views);
+    await p.click('#side-tabs [data-side=chats]');
+    await h.wait(250);
+    check('its tab opens the panel and is marked', await p.isVisible('#chats') && await p.isHidden('#info') && await p.$eval('#side-tabs [data-side=chats]', (b) => b.classList.contains('on')));
     const rows = () => p.locator('#chats-list .chats-title').allTextContents();
     const open = () => p.locator('#chats-list .chats-list:first-of-type .chats-title').allTextContents();
-    check('no tab "Chats" in the chat menu any more', (await p.locator('#side-tabs [data-side="chats"]').count()) === 0);
-    check('a block "Chats" on the bot\'s page: the order and a magnifier in its head, the field hidden, every chat below',
-        await p.isVisible('#info-chats h3') && await p.isVisible('#chats-sort') && await p.isVisible('#chats-search-button') && await p.isHidden('#chats-search-box') && (await rows()).length === 5, await rows());
-    check('no "New chat" below the block (2026-12-17)', (await p.locator('#info-chats .btn', { hasText: 'New chat' }).count()) === 0);
+    check('the order and the head\'s magnifier, the field hidden, every chat below',
+        await p.isVisible('#chats-sort') && await p.isVisible('#side-find') && await p.isHidden('#chats-search') && (await rows()).length === 5, await rows());
+    check('no "New chat" below the list (2026-12-17)', (await p.locator('#chats .btn', { hasText: 'New chat' }).count()) === 0);
 
     // the state as chips: unread, flagged; the closed ones say so
     await p.evaluate(() => { toggleUnread('skool~aa11'); toggleFlag('skool~bb22'); });
@@ -44,7 +50,7 @@ export default async function ({ start, check }) {
     check('the newest first', (await open()).join('|') === 'Main chat|Docs|Release 3.2', await open());
     check('the order is kept on the device', await p.evaluate(() => localStorage.getItem('openfolk-chats-sort')) === 'created');
 
-    await p.click('#chats-search-button');
+    await p.click('#side-find');
     await h.wait(100);
     check('the magnifier shows the field and focuses it', await p.isVisible('#chats-search') && await p.evaluate(() => document.activeElement?.id === 'chats-search'));
     await p.fill('#chats-search', 'release');
@@ -60,7 +66,6 @@ export default async function ({ start, check }) {
 
     // a closed chat: no bin in the card, unfolded a button at the bottom deletes it for good, after asking
     await page();
-    await p.fill('#chats-search', '');
     await h.wait(100);
     await p.hover('#chats-list .chats-row:has(.chats-open.closed)');
     check('no bin in any card, not even on hover', (await p.locator('#chats-list .chats-row .chats-delete').count()) === 0);
@@ -82,14 +87,15 @@ export default async function ({ start, check }) {
     await h.wait(150);
     check('… "Continue" opens the chat again', h.sent.some((f) => f.type === 'conversation_archive' && f.chatId === 'skool~dd44' && f.on === false), h.sent.filter((f) => f.chatId === 'skool~dd44').map((f) => f.type));
 
-    // another bot: its page starts without a search
-    await p.evaluate(() => openInfo('pdf'));
+    // another bot: the panel starts without a search
+    await page();
+    await p.click('#side-find');
+    await p.fill('#chats-search', 'docs');
+    await p.evaluate(() => closeDialog(document.getElementById('chats')));
+    await h.openChat('PDF');
+    await p.evaluate(() => openChatsPanel('pdf'));
     await h.wait(250);
-    check('another bot: the search starts empty and hidden', (await p.inputValue('#chats-search')) === '' && await p.isHidden('#chats-search-box') && (await rows()).join('|') === 'Main chat', await rows());
-    // the old way in (the "All" of the quick pick under "+"): the bot's page at this block
-    await p.evaluate(() => openChatsBlock('skool'));
-    await h.wait(250);
-    check('openChatsBlock: the bot\'s page at its chats', await p.isVisible('#info-chats') && (await rows()).includes('Docs'), await rows());
+    check('another bot: the search starts empty and hidden', (await p.inputValue('#chats-search')) === '' && await p.isHidden('#chats-search') && (await rows()).join('|') === 'Main chat', await rows());
     check('no errors', h.errors.length === 0, h.errors);
     await h.close();
 }

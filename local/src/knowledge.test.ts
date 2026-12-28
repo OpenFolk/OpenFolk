@@ -51,6 +51,17 @@ const f = k.saveFact(ANNA, { name: 'tea', description: 'What  Anna\n drinks', te
 check('description on one line', f.description === 'What Anna drinks');
 check('fact readable', k.readFact(ANNA, 'tea')?.text === 'Green tea, no sugar.' && k.readFact(ANNA, 'tea')?.type === 'user');
 check('stored with English front matter', fs.readFileSync(path.join(process.env.DATA_DIR!, 'accounts', 'main', 'knowledge', 'bot', 'anna', 'tea.md'), 'utf8').includes('\ndescription: What Anna drinks\ntype: user\n'));
+// Facts are kept while their file is unchanged: an edit by hand or by git shows at once, and nobody changes the kept one
+k.saveFact(ANNA, { name: 'kept', description: 'Kept', text: 'first', type: 'note' });
+const keptText = () => k.readFacts(ANNA).find((f) => f.name === 'kept')?.text;
+k.readFacts(ANNA).find((f) => f.name === 'kept')!.text = 'changed by a caller';
+check('a caller cannot change the kept fact', keptText() === 'first');
+const keptFile = path.join(process.env.DATA_DIR!, 'accounts', 'main', 'knowledge', 'bot', ANNA.key, 'kept.md');
+fs.writeFileSync(keptFile, fs.readFileSync(keptFile, 'utf8').replace('first', 'second'));
+check('an edit of the file shows', keptText() === 'second');
+fs.rmSync(keptFile);
+check('a deleted file is gone', keptText() === undefined);
+
 check('wrong name rejected', throws(() => k.saveFact(ANNA, { name: 'Tea Time', description: '', text: 'x', type: 'note' })).includes('name'));
 check('empty text rejected', throws(() => k.saveFact(ANNA, { name: 'empty', description: '', text: '  ', type: 'note' })).includes('empty'));
 check('too long text rejected', throws(() => k.saveFact(ANNA, { name: 'long', description: '', text: 'x'.repeat(k.MAX_TEXT + 1), type: 'note' })).includes('longer'));
@@ -79,7 +90,7 @@ check('folder not on this machine: nothing to read, saving refused', k.readFacts
 // Index in the system prompt
 k.saveFact({ scope: 'group', key: 'team' }, { name: 'standup', description: 'Standup at 9', text: 'Daily at 9.', type: 'project' });
 const idx = k.knowledgeIndex(anna, groups);
-check('index contains all of Anna\'s scopes', ['- tea (user): What Anna drinks', '- deploy (project)', '- standup (project)', '- style (note)', 'group "Team"'].every((x) => idx.includes(x)), idx);
+check('index contains all of Anna\'s scopes', ['- tea (user): What Anna drinks', '- deploy (project)', '- standup (project)', '- style (note)', 'group chat "Team"'].every((x) => idx.includes(x)), idx);
 check('index without full text', !idx.includes('Green tea'));
 check('Bert sees Anna\'s folder knowledge, but not hers', k.knowledgeIndex(bert, groups).includes('deploy') && !k.knowledgeIndex(bert, groups).includes('tea'));
 check('Carl sees the group, not the folder', k.knowledgeIndex(carl, groups).includes('standup') && !k.knowledgeIndex(carl, groups).includes('deploy'));

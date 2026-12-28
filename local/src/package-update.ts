@@ -28,7 +28,8 @@ const newer = (a: string, b: string): boolean => {
 
 /** Fetches the tags and returns a tag newer than the installed one, or null. */
 export async function findUpdate(bot: Bot): Promise<string | null> {
-    if (!bot.package) return null;
+    // a test copy from the workshop has no repository to ask
+    if (!bot.package || bot.package.source.startsWith('workshop:')) return null;
     await gitq(bot.folder, ['fetch', '--quiet', '--tags', '--no-recurse-submodules', 'origin'], 120_000);
     const tags = (await gitq(bot.folder, ['tag', '--list'])).split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
     const top = latestTag(tags);

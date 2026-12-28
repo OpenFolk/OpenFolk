@@ -105,6 +105,18 @@ export default async function ({ start, check }) {
     check('the call to join in: community, recommend, star on GitHub', JSON.stringify(look.cta) === JSON.stringify([
         ['Join the community', 'https://www.skool.com/experten-1561'], ['Recommend', null], ['Star on GitHub', 'https://github.com/OpenFolk/OpenFolk'],
     ]), look.cta);
+    // "Try what is new": the one large button, there once a lead of all bots is chosen; it hands the notes to the lead
+    check('without a lead of all bots: no "Try what is new"', !(await p.isVisible('#settings-dialog .release-cta-try')));
+    await web.push({ type: 'settings', machine: 'desk', settings: { language: 'en', lead: 'pdf', updatedAt: new Date().toISOString() } });
+    await web.wait(200);
+    const tour = await p.evaluate(() => {
+        const b = document.querySelector('#settings-dialog .release-cta-try');
+        const other = document.querySelector('#settings-dialog .release-cta-community');
+        return { text: b?.textContent, hint: document.querySelector('#settings-dialog .release-cta-try-hint')?.textContent, first: document.querySelector('#settings-dialog .release-cta')?.firstElementChild?.contains(b),
+            larger: b && other ? b.getBoundingClientRect().height > other.getBoundingClientRect().height && b.getBoundingClientRect().width > other.getBoundingClientRect().width : false };
+    });
+    check('with a lead: "Try what is new" first in the bar at the bottom, larger than the other buttons, with who goes through it', (await p.isVisible('#settings-dialog .release-cta-try'))
+        && tour.text === 'Try what is new' && tour.hint === 'PDF-Reader goes through it with you in the chat, explains it and sets it up if you like.' && tour.first && tour.larger, tour);
     // Another version from the list replaces the whole content; the call to join in stays at the bottom of the pop-up
     await p.selectOption('#settings-dialog-title select.release-pick', '0.1.0');
     await web.wait(100);
@@ -118,7 +130,7 @@ export default async function ({ start, check }) {
     }));
     check('another version from the list: its notes instead of these, the call to join in fixed at the bottom', other.hero === '0.1.0' && other.heroes === 1 && other.items > 0
         && other.cta === 1 && other.last === 'release-cta' && other.sticky === 'sticky', other);
-    await p.click('#settings-dialog-actions [data-close]');
+    await p.click('#settings-dialog :is(.settings-dialog-close, [data-page-back]):visible');
     await web.wait(100);
     check('closing it leaves the settings open, the notes back in their place', !(await p.isVisible('#settings-dialog')) && (await p.isVisible('#settings-about')) && (await p.locator('#settings-about #release-notes').count()) === 1);
     // The version next to the name at the top of the sidebar opens the same notes, also with the settings closed
@@ -130,9 +142,18 @@ export default async function ({ start, check }) {
     await web.wait(200);
     check('sidebar: a click on the version opens the release notes', await p.isVisible('#settings-dialog') && (await titleOf(p)) === `New in OpenFolk ${VERSION}`
         && (await p.locator('#settings-dialog .release-notes-current li').count()) > 0);
-    await p.click('#settings-dialog-actions [data-close]');
+    await p.click('#settings-dialog :is(.settings-dialog-close, [data-page-back]):visible');
     await web.wait(100);
     check('sidebar: closed again, the notes back in the settings', !(await p.isVisible('#settings-dialog')) && (await p.locator('#settings-about #release-notes').count()) === 1);
+    // The tour starts: the frame goes to the lead's machine, the lead's chat takes the place of the notes
+    await p.click('#brand-version');
+    await web.wait(200);
+    await p.click('#settings-dialog .release-cta-try');
+    await web.wait(300);
+    const asked = web.sent.find((f) => f.type === 'release_tour');
+    check('a click: release_tour with the version and its notes, highlights first', asked?.version === VERSION && asked.notes.length > 200
+        && (!current.highlights || asked.notes.startsWith(`## Highlights\n- **${current.highlights[0].title}**: `)), asked && { ...asked, notes: asked.notes.slice(0, 120) });
+    check('… the notes close and the chat of the lead opens', !(await p.isVisible('#settings-dialog')) && (await p.isVisible('.composer textarea[data-el=text]')) && (await p.locator('#settings-about #release-notes').count()) === 1);
     check('no page errors', web.errors.length === 0, web.errors);
     await web.close();
 
@@ -145,6 +166,12 @@ export default async function ({ start, check }) {
         headings: [...document.querySelectorAll('#settings-dialog .release-notes-current h3')].map((h) => h.textContent),
         body: document.getElementById('settings-dialog-body').textContent,
     }));
+    await german.push({ type: 'settings', machine: 'desk', settings: { language: 'de', lead: 'pdf', updatedAt: new Date().toISOString() } });
+    await german.wait(200);
+    check('German: "Neuerungen ausprobieren"; the machine of the lead asleep: a note instead of the tour', (await german.page.textContent('#settings-dialog .release-cta-try')) === 'Neuerungen ausprobieren');
+    await german.page.click('#settings-dialog .release-cta-try');
+    await german.wait(200);
+    check('… nothing is sent, the notes stay open', !german.sent.some((f) => f.type === 'release_tour') && (await german.page.isVisible('#release-notes')));
     check('German: the title and the German notes of this version, no hint about English', (await titleOf(german.page)) === `Neu in OpenFolk ${VERSION}`
         && de.headings.length > 0 && de.headings.every((h) => DE.includes(h)) && !de.body.includes('nur auf Englisch'), de.headings);
     await german.close();
@@ -162,7 +189,7 @@ export default async function ({ start, check }) {
         bots: [bot('pdf', 'PDF-Reader')], online: [],
         // A script as text, so it carries the version (the harness hands it to addInitScript)
         before: `Object.defineProperty(navigator, 'userAgent', { get: () => 'Mozilla/5.0 OpenFolk/1.2.0 Electron/44' });
-            localStorage.setItem('openfolk-notes-seen', ${JSON.stringify(seen)});`,
+            ${seen ? `localStorage.setItem('openfolk-notes-seen', ${JSON.stringify(seen)});` : ''}`,
     });
     const updated = await desktopAt('0.9.0');
     await updated.wait(1200);
@@ -173,4 +200,10 @@ export default async function ({ start, check }) {
     await same.wait(1200);
     check('desktop, same version as last time: nothing opens', !(await same.page.isVisible('#settings-dialog')));
     await same.close();
+    // Signed in like every page of the harness, as a new installation is by then
+    const fresh = await desktopAt('');
+    await fresh.wait(1200);
+    check('desktop, a new installation: nothing opens, the version is remembered', !(await fresh.page.isVisible('#settings-dialog'))
+        && (await fresh.page.evaluate(() => localStorage.getItem('openfolk-notes-seen'))) === VERSION);
+    await fresh.close();
 }

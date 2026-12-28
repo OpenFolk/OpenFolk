@@ -122,5 +122,21 @@ check('settings: a removal is no missing field, it syncs', settings.mergeSetting
     && settings.mergeSettings({ language: 'en', lead: '', updatedAt: '2099-01-03T00:00:00.000Z' }) && !settings.loadSettings().lead);
 check('frame: settings_save with lead', checkClientFrame({ type: 'settings_save', settings: { lead: 'anna' } }).ok);
 
+// A section inside another (#139): kept by a rename, no circles, deleted ones hand their sections up
+const [top, mid, low] = ['Holding', 'Tochter', 'Team A'].map((name) => bots.saveCategory({ id: '', name }));
+const cat = (id: string) => bots.loadCategories().find((c) => c.id === id)!;
+bots.saveCategory({ id: mid!.id, name: 'Tochter', parent: top!.id });
+bots.saveCategory({ id: low!.id, name: 'Team A', parent: mid!.id });
+bots.saveCategory({ id: low!.id, name: 'Team B' });
+check('parent: stored, kept by a rename', cat(low!.id).parent === mid!.id && bots.categoryPath(cat(low!.id), bots.loadCategories()) === 'Holding › Tochter › Team B', cat(low!.id));
+check('parent: itself, one below it or an unknown one is refused', [top!.id, low!.id, 'nope'].every((parent) => throws(() => bots.saveCategory({ id: top!.id, name: 'Holding', parent }))) && cat(top!.id).parent === undefined);
+bots.deleteCategory(mid!.id);
+check('parent: the deleted one hands its sections up', cat(low!.id).parent === top!.id, cat(low!.id));
+bots.saveCategory({ id: low!.id, name: 'Team B', parent: '' });
+check('parent: "" puts it on the top level', cat(low!.id).parent === undefined);
+const circle = [{ id: 'a', name: 'A', parent: 'b' }, { id: 'b', name: 'B', parent: 'a' }, { id: 'c', name: 'C', parent: 'a' }, { id: 'd', name: 'D', parent: 'gone' }].map((c) => ({ ...c, createdAt: T, updatedAt: T }));
+check('parent: a circle or a gone one from another machine counts as the top', circle.map((c) => bots.parentCategory(c, circle)?.id ?? '').join() === ',,a,');
+check('frame: category_save with parent', checkClientFrame({ type: 'category_save', category: { id: 'a', name: 'A', parent: 'b' } }).ok && !checkClientFrame({ type: 'category_save', category: { id: 'a', name: 'A', parent: 1 } }).ok);
+
 fs.rmSync(dir, { recursive: true, force: true });
 if (failures) process.exit(1);

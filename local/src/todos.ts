@@ -9,15 +9,19 @@
 // The machine the bot runs on reads its points from the file; answering ticks the task (with the answer as a line
 // below it), dropping takes it out. The file travels between machines with the repository like any other task, so
 // there is no sync of its own; the old todos.json is moved into the files once (migrateTodos) and then put aside.
+// A point with items to decide one by one says `items:<count>` in the comment; the items are kept by todo-items.ts.
 
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Bot, Todo } from '../../shared/protocol.ts';
+import { TODO_ITEM_LIMITS, type Bot, type HistoryEntry, type Todo, type TodoItem, type TodoItemAnswer } from '../../shared/protocol.ts';
 import { findBot, loadBots } from './bots.ts';
+import { botOfChat, chatHomeOf, guestBots } from './chat-homes.ts';
+import { isCommand } from './commands.ts';
 import { config } from './config.ts';
 import { t } from './i18n.ts';
 import { accountPath, readJson } from './store.ts';
+import { countText, dropItems, keepItems, resultsOf, storedItems, withdrawItems, type ItemResult } from './todo-items.ts';
 import { findTasksFile, parseTasks, readTasks, removeTaskFile, tickTaskFile, type TasksRead } from './tasks-file.ts';
 
 export const TODO_LIMITS = { title: 160, steps: 4000, link: 500, answer: 500 };
@@ -32,6 +36,7 @@ interface Meta {
     at?: string;
     waits: boolean;
     from?: string;
+    items?: number;
 }
 
 function readMeta(line: string): Meta | null {
@@ -42,6 +47,7 @@ function readMeta(line: string): Meta | null {
         const [k, ...v] = word.split(':');
         const val = v.join(':');
         if (k === 'waits') out.waits = true;
+        else if (k === 'items') out.items = Number(val) || undefined;
         else if (k === 'bot' || k === 'chat' || k === 'at' || k === 'from') out[k] = val;
     }
     return out;
@@ -49,7 +55,17 @@ function readMeta(line: string): Meta | null {
 
 /** Bots whose points this machine keeps: the ones placed here, and those without a machine yet. */
 function botsHere(): Bot[] {
-    return loadBots().filter((b) => !b.machine || b.machine === config.machine);
+    const all = loadBots();
+    return [...all.filter((b) => !b.machine || b.machine === config.machine), ...guestBots(all)];
+}
+
+/**
+ * Whether a point of the file is this machine's: git carries the same tasks.md to every machine, and a point belongs
+ * where its chat works, which may be another one than the bot's (chat-homes.ts).
+ */
+function pointHere(bot: Bot, chatId: string): boolean {
+    const home = chatHomeOf(bot, chatId);
+    return home ? home === config.machine : !bot.machine || bot.machine === config.machine;
 }
 
 /** A task with the comment, turned into the point the apps know; null for any other task. */
@@ -72,10 +88,12 @@ function todoOf(bot: Bot, r: TasksRead, key: string, checked: boolean): Todo | n
     const title = first.replace(TODO_META, '').replace(/(^|\s)@(?:du|you)(?=\s|$)/i, ' ').replace(/\*\*|__|`/g, '').replace(/\s+/g, ' ').trim();
     const at = meta.at && !Number.isNaN(Date.parse(meta.at)) ? meta.at : new Date(0).toISOString();
     const [obot, ...ochat] = (meta.from ?? '').split('@');
+    const kept = meta.items ? storedItems(meta.id) : null;
     return {
         id: meta.id, botId: bot.id, chatId: meta.chat || bot.id, title, steps: steps.join('\n').trim(),
         ...(link ? { link } : {}), ...(meta.waits ? { blocks: true } : {}),
         ...(meta.from && obot && ochat.length ? { origin: { botId: obot, chatId: ochat.join('@') } } : {}),
+        ...(meta.items ? { itemCount: meta.items } : {}), ...(kept ? { items: kept.items, answers: kept.answers, ...(kept.replaced ? { replaced: kept.replaced } : {}) } : {}),
         state: checked ? 'done' : 'open', ...(answer ? { answer } : {}), createdAt: at, updatedAt: at,
     };
 }
@@ -94,7 +112,7 @@ export function allTodos(bots: Bot[] = botsHere()): Todo[] {
         for (const b of r.blocks) for (const x of b.tasks) {
             if (!x.todo) continue;
             const todo = todoOf(bot, r, x.key, x.checked || b.done);
-            if (todo && !seen.has(todo.id)) {
+            if (todo && !seen.has(todo.id) && pointHere(bot, todo.chatId)) {
                 seen.add(todo.id);
                 out.push(todo);
             }
@@ -119,7 +137,7 @@ export function plain(s: string): string {
 
 /** The task's lines: marker, bold title, the comment, the steps and the link indented below. */
 function linesOf(todo: Todo): string[] {
-    const meta = [`todo:${todo.id}`, `bot:${todo.botId}`, `chat:${todo.chatId}`, `at:${todo.createdAt}`, ...(todo.blocks ? ['waits'] : []),
+    const meta = [`todo:${todo.id}`, `bot:${todo.botId}`, `chat:${todo.chatId}`, `at:${todo.createdAt}`, ...(todo.blocks ? ['waits'] : []), ...(todo.items ? [`items:${todo.items.length}`] : []),
         ...(todo.origin ? [`from:${todo.origin.botId}@${todo.origin.chatId}`] : [])].join(' ');
     const title = plain(todo.title).replace(/\*/g, '');
     const out = [`- [ ] ${t('todos.marker')} **${title}** <!-- ${meta} -->`];
@@ -187,10 +205,26 @@ function readTasksText(text: string) {
     return parseTasks(text).blocks.flatMap((b) => b.tasks);
 }
 
-/** A new open point of a bot, written into its tasks.md (made with a heading if the folder has none). */
-export function addTodo(input: Omit<Todo, 'id' | 'state' | 'createdAt' | 'updatedAt'>, now = new Date()): Todo {
-    const bot = findBot(input.botId);
-    if (!bot) throw new TodoError(`No bot ${input.botId}.`);
+/** An open point of this bot, for changing it; a card answered meanwhile is the user's word and stays as it is. */
+function ownOpen(id: string, botId: string): { bot: Bot; key: string; todo: Todo } {
+    const found = findOpen(id);
+    if (!found || found.todo.botId !== botId) {
+        throw new TodoError(`${id} is no open card of yours. If the user answered it just now, the answer comes to you as a message and counts; nothing was changed.`);
+    }
+    return found;
+}
+
+/**
+ * A new open point of a bot, written into its tasks.md (made with a heading if the folder has none). `replaces`: an open
+ * point of the same bot that it takes the place of. It gets an id of its own, so an answer still on its way from an app
+ * that shows the old card can never release a wording of the new one.
+ */
+export function addTodo(input: Omit<Todo, 'id' | 'state' | 'createdAt' | 'updatedAt' | 'answers' | 'itemCount' | 'replaced'>, now = new Date(), replaces?: string): Todo {
+    const known = findBot(input.botId);
+    if (!known) throw new TodoError(`No bot ${input.botId}.`);
+    const bot = botOfChat(known, input.chatId);
+    const old = replaces ? ownOpen(replaces, bot.id).todo : undefined;
+    const origin = input.origin ?? old?.origin;
     let link = '';
     if (input.link) {
         let u: URL;
@@ -206,14 +240,69 @@ export function addTodo(input: Omit<Todo, 'id' | 'state' | 'createdAt' | 'update
     const todo: Todo = {
         id: `todo-${randomBytes(4).toString('hex')}`, botId: bot.id, chatId: input.chatId,
         title: input.title.replace(/\s+/g, ' ').trim().slice(0, TODO_LIMITS.title), steps: input.steps.trim().slice(0, TODO_LIMITS.steps),
-        ...(link ? { link } : {}), ...(input.blocks ? { blocks: true } : {}), ...(input.origin ? { origin: input.origin } : {}),
+        ...(link ? { link } : {}), ...(input.blocks ? { blocks: true } : {}), ...(origin ? { origin } : {}), ...(input.items?.length ? { items: input.items } : {}),
         state: 'open', createdAt: at, updatedAt: at,
     };
     if (!todo.title) throw new TodoError('The title is empty.');
+    if (todo.items) {
+        // in the steps, so an app that does not know items says it as well
+        todo.steps = `${todo.steps}\n\n${t('todos.itemsHint', { n: String(todo.items.length) })}`.trim();
+        // before the task: a crash in between leaves items without a card, never a card without its items
+        keepItems(todo.id, todo.items, new Set(loadTodos().map((x) => x.id)), now, replaces);
+    }
     // the chat that works on a task: the point goes right below that task
     const after = bot.conversations?.find((c) => `${bot.id}~${c.id}` === todo.chatId && !c.archived)?.task;
     writeTodo(bot, linesOf(todo), after);
+    // looked up again: the new task may have moved the old one or taken its key
+    if (replaces) removeOpen(ownOpen(replaces, bot.id));
     return todo;
+}
+
+function removeOpen(found: { bot: Bot; key: string; todo: Todo }): void {
+    removeTaskFile(found.bot, found.key);
+    if (found.todo.itemCount) dropItems(found.todo.id);
+}
+
+/**
+ * The bot takes back an open point of its own, or only some items of its card; without an item left the card goes too.
+ * Returns the point as it was, what was taken back and how many items are left (0: the card is gone).
+ */
+export function withdrawTodo(id: string, botId: string, ids?: string[]): { todo: Todo; items: TodoItem[]; left: number } {
+    const found = ownOpen(id, botId);
+    const { todo } = found;
+    if (!ids?.length) {
+        removeOpen(found);
+        return { todo, items: todo.items ?? [], left: 0 };
+    }
+    if (!todo.items) throw new TodoError(`${id} has no items here; withdraw the whole card or replace it.`);
+    const unknown = ids.filter((x) => !todo.items?.some((y) => y.id === x));
+    if (unknown.length) throw new TodoError(`No such item on ${id}: ${unknown.join(', ')}. It has ${todo.items.map((x) => x.id).join(', ')}. Nothing was withdrawn.`);
+    const items = todo.items.filter((x) => ids.includes(x.id));
+    const left = todo.items.length - items.length;
+    if (!left) {
+        removeOpen(found);
+        return { todo, items, left };
+    }
+    withdrawItems(id, ids);
+    recount(found.bot, id, todo.items.length, left);
+    return { todo, items, left };
+}
+
+/** The number of items in the card's task: in the comment and in the line that says so. */
+function recount(bot: Bot, id: string, before: number, now: number): void {
+    const abs = path.join(bot.folder, findTasksFile(bot.folder)!);
+    const text = fs.readFileSync(abs, 'utf8');
+    const lines = text.split(/\r?\n/);
+    const at = lines.findIndex((l) => l.match(TODO_META)?.[1] === id);
+    if (at < 0) return;
+    lines[at] = lines[at].replace(TODO_META, (c) => c.replace(/ items:\d+/, ` items:${now}`));
+    const hint = t('todos.itemsHint', { n: String(before) });
+    for (let i = at + 1; i < lines.length && !TASK_LINE.test(lines[i]) && !HEADING.test(lines[i]); i++) {
+        if (lines[i].trim() === hint) lines[i] = lines[i].replace(hint, t('todos.itemsHint', { n: String(now) }));
+    }
+    const tmp = `${abs}.${randomBytes(3).toString('hex')}.tmp`;
+    fs.writeFileSync(tmp, lines.join(text.includes('\r\n') ? '\r\n' : '\n'));
+    fs.renameSync(tmp, abs);
 }
 
 function writeTodo(bot: Bot, lines: string[], after?: string): void {
@@ -245,17 +334,22 @@ function findOpen(id: string): { bot: Bot; key: string; todo: Todo } | null {
 
 /**
  * Done (the task is ticked, the answer a line below it) or dropped (the task leaves the file, the reason goes only to
- * the bot); null if there is no such open point here.
+ * the bot); null if there is no such open point here. A card with items: `given` are the decisions as the app showed
+ * them, without it the ones kept so far count; `results` says for each item what was decided, and the file gets only
+ * their numbers, no wording.
  */
-export function resolveTodo(id: string, state: 'done' | 'dropped', answer: string): Todo | null {
+export function resolveTodo(id: string, state: 'done' | 'dropped', answer: string, given?: TodoItemAnswer[], redact?: (s: string) => string): Todo & { results?: ItemResult[] } | null {
     const found = findOpen(id);
     if (!found) return null;
     const now = new Date().toISOString();
-    const said = answer.replace(/\s+/g, ' ').trim().slice(0, TODO_LIMITS.answer);
+    const { items, itemCount } = found.todo;
+    const results = items && resultsOf(items, given ?? found.todo.answers ?? [], state, redact);
+    const said = itemCount ? answer.trim().slice(0, TODO_ITEM_LIMITS.note) : answer.replace(/\s+/g, ' ').trim().slice(0, TODO_LIMITS.answer);
+    const line = results ? countText(results) : said.replace(/\s+/g, ' ');
     if (state === 'dropped') {
         if (!removeTaskFile(found.bot, found.key)) return null;
     } else {
-        if (said) {
+        if (line) {
             const name = findTasksFile(found.bot.folder)!;
             const abs = path.join(found.bot.folder, name);
             const text = fs.readFileSync(abs, 'utf8');
@@ -265,7 +359,7 @@ export function resolveTodo(id: string, state: 'done' | 'dropped', answer: strin
                 let end = item.line;
                 while (end < lines.length && (lines[end].trim() === '' || /^\s/.test(lines[end])) && !TASK_LINE.test(lines[end])) end++;
                 while (end > item.line && lines[end - 1].trim() === '') end--;
-                lines.splice(end, 0, `  ↳ ${t('todos.answer')}: ${plain(said)}`);
+                lines.splice(end, 0, `  ↳ ${t('todos.answer')}: ${plain(line)}`);
                 const tmp = `${abs}.${randomBytes(3).toString('hex')}.tmp`;
                 fs.writeFileSync(tmp, lines.join(text.includes('\r\n') ? '\r\n' : '\n'));
                 fs.renameSync(tmp, abs);
@@ -273,8 +367,25 @@ export function resolveTodo(id: string, state: 'done' | 'dropped', answer: strin
         }
         if (!tickTaskFile(found.bot, found.key, true)) return null;
     }
-    return { ...found.todo, state, updatedAt: now, resolvedAt: now, ...(said ? { answer: said } : {}) };
+    if (itemCount) dropItems(id);
+    return { ...found.todo, state, updatedAt: now, resolvedAt: now, ...(said ? { answer: said } : {}), ...(results ? { results } : {}) };
 }
+
+/**
+ * The points dropped without a word since the message before `current`, for the bot to read with `current`: such a drop
+ * wakes no bot (wish of the user, 2026-12-28), yet without knowing of it the bot would ask again. Taken from the chat's
+ * history, which every machine has, so it survives a restart and a bot that moved. Routines and slash commands carry no
+ * note, so they do not count as the message before either. '' without any.
+ */
+export function droppedNote(entries: HistoryEntry[], current: string): string {
+    const now = entries.find((e) => e.id === current);
+    if (!now || !carriesNote(now)) return '';
+    const before = entries.filter((e) => e !== now && e.ts <= now.ts && carriesNote(e)).reduce((ts, e) => (e.ts > ts ? e.ts : ts), '');
+    const dropped = entries.filter((e) => e.todoDropped && e.ts > before && e.ts <= now.ts);
+    return dropped.length ? `${t('prompt.todoDropped')}\n${dropped.map((e) => `- ${e.text}`).join('\n')}` : '';
+}
+
+const carriesNote = (e: HistoryEntry): boolean => e.role === 'user' && !e.deletedAt && !e.discardedAt && !e.movedTo && !e.from?.startsWith('routine:') && !isCommand(e.text);
 
 /**
  * Once per machine: the open points of the old todos.json go into the tasks.md of their bots kept here, answered ones

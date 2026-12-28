@@ -37,7 +37,7 @@ export default async function ({ start, check }) {
         },
     });
     const p = h.page;
-    await h.push({ type: 'settings', machine: 'desk', settings: { language: 'en', readAloud: 'auto', apiKeys: { openai: true, gemini: false }, updatedAt: '2026-10-29T10:00:00Z' } });
+    await h.push({ type: 'settings', machine: 'desk', settings: { language: 'en', readAloud: 'auto', apiKeys: { openai: false, gemini: true }, updatedAt: '2026-10-29T10:00:00Z' } });
     await h.openChat('PDF');
     await p.click('.bubble.bot .speak');
     await h.wait(30);
@@ -101,7 +101,7 @@ export default async function ({ start, check }) {
     await h.openChat('PDF');
 
     // without a key the device's voice reads, nothing goes to the backend
-    await h.push({ type: 'settings', machine: 'desk', settings: { language: 'en', readAloud: 'auto', apiKeys: { openai: false, gemini: false }, updatedAt: '2026-10-29T11:00:00Z' } });
+    await h.push({ type: 'settings', machine: 'desk', settings: { language: 'en', readAloud: 'auto', apiKeys: { openai: true, gemini: false }, updatedAt: '2026-10-29T11:00:00Z' } });
     const before = h.sent.filter((f) => f.type === 'speech_get').length;
     await p.evaluate(() => { window.__spoken = []; });
     await p.click('.bubble.bot .speak');

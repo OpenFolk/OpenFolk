@@ -165,7 +165,7 @@ export default async function ({ start, check }) {
     await p.click('#group-actions button[data-action="group_delete"]');
     await h.wait(200);
     accept = true;
-    check('delete group asks first, naming the group', dialog && dialog.text.startsWith('Delete group “Team”?'), dialog);
+    check('delete group asks first, naming the group', dialog && dialog.text.startsWith('Delete group chat “Team”?'), dialog);
     check('declined, the editor stays', await p.isVisible('#group-editor') && await p.locator('.overlay.ask').count() === 0 && !h.sent.some((f) => f.type === 'group_delete'));
     if (await p.isHidden('#group-editor')) { await p.evaluate(() => openTitlePage()); await h.wait(200); }
     await p.keyboard.press('Escape');

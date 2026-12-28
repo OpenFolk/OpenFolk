@@ -29,18 +29,21 @@ export const ROUTINES_FILE = 'routines.md';
 const STATE_FILE = 'routines-files.json';
 const MAX_BYTES = 1024 * 1024;
 
-type Field = 'bot' | 'cron' | 'trigger' | 'model' | 'session' | 'enabled' | 'wake' | 'webhook' | 'check' | 'command' | 'notify' | 'result';
+type Field = 'bot' | 'cron' | 'trigger' | 'model' | 'session' | 'enabled' | 'wake' | 'webhook' | 'check' | 'vault' | 'command' | 'notify' | 'result' | 'catchup' | 'retry' | 'ownchat';
 
 /** The field names as written, per language; reading takes those of both and a few more. */
 const LABELS: Record<Language, Record<Field, string>> = {
-    de: { bot: 'Bot', cron: 'Zeitplan', trigger: 'Auslöser', model: 'Modell', session: 'Sitzung', enabled: 'Aktiv', wake: 'Wecken', webhook: 'Webhook', check: 'Vorprüfung', command: 'Nur Befehl', notify: 'Leermeldung', result: 'Ergebnis an' },
-    en: { bot: 'Bot', cron: 'Schedule', trigger: 'Trigger', model: 'Model', session: 'Session', enabled: 'Active', wake: 'Wake', webhook: 'Webhook', check: 'Check', command: 'Command only', notify: 'Skip note', result: 'Result to' },
+    de: { bot: 'Bot', cron: 'Zeitplan', trigger: 'Auslöser', model: 'Modell', session: 'Sitzung', enabled: 'Aktiv', wake: 'Wecken', webhook: 'Webhook', check: 'Vorprüfung', vault: 'Vorprüfung-Tresor', command: 'Nur Befehl', notify: 'Leermeldung', result: 'Ergebnis an', catchup: 'Nachholen', retry: 'Wiederholen', ownchat: 'Eigener Chat' },
+    en: { bot: 'Bot', cron: 'Schedule', trigger: 'Trigger', model: 'Model', session: 'Session', enabled: 'Active', wake: 'Wake', webhook: 'Webhook', check: 'Check', vault: 'Check vault', command: 'Command only', notify: 'Skip note', result: 'Result to', catchup: 'Catch up', retry: 'Retry', ownchat: 'Own chat' },
 };
 const ALIASES: Record<string, Field> = {
     bot: 'bot', auslöser: 'trigger', ausloeser: 'trigger', trigger: 'trigger', zeitplan: 'cron', schedule: 'cron', cron: 'cron', modell: 'model', model: 'model', sitzung: 'session', session: 'session', chat: 'session', aktiv: 'enabled', active: 'enabled',
     enabled: 'enabled', wecken: 'wake', wake: 'wake', webhook: 'webhook', vorprüfung: 'check', vorpruefung: 'check', check: 'check',
+    'vorprüfung-tresor': 'vault', 'vorpruefung-tresor': 'vault', 'check vault': 'vault', 'check-vault': 'vault', checkvault: 'vault',
     leermeldung: 'notify', 'skip note': 'notify', notiz: 'notify', note: 'notify', notifyskipped: 'notify',
     'nur befehl': 'command', 'command only': 'command', commandonly: 'command',
+    nachholen: 'catchup', 'catch up': 'catchup', catchup: 'catchup', wiederholen: 'retry', retry: 'retry',
+    'eigener chat': 'ownchat', 'own chat': 'ownchat', ownchat: 'ownchat',
     'ergebnis an': 'result', 'result to': 'result', ergebnis: 'result', result: 'result', resulturl: 'result',
 };
 const WORDS: Record<Language, { yes: string; no: string; none: string; content: string; signed: string; limit: string; reset: string}> = {
@@ -105,8 +108,12 @@ export function renderRoutinesFile(routines: Routine[], bots: Bot[], lang: Langu
         if (r.wake) out.push(`- ${L.wake}: ${W.yes}`);
         if (r.hook) out.push(`- ${L.webhook}: ${r.hook.payload ? `${W.content}${r.hook.signed ? `, ${W.signed}` : ''}` : W.yes}`);
         if (r.check) out.push(`- ${L.check}: ${code(r.check)}`);
+        if (r.check && r.checkVault) out.push(`- ${L.vault}: ${r.checkVault.join(', ') || W.none}`);
         if (r.commandOnly) out.push(`- ${L.command}: ${W.yes}`);
         if (r.notifySkipped) out.push(`- ${L.notify}: ${W.yes}`);
+        if (r.catchUp) out.push(`- ${L.catchup}: ${W.yes}`);
+        if (r.retry) out.push(`- ${L.retry}: ${W.yes}`);
+        if (r.ownChat) out.push(`- ${L.ownchat}: ${W.yes}`);
         if (r.resultUrl) out.push(`- ${L.result}: ${code(r.resultUrl)}`);
         out.push('', escapePrompt(r.prompt.trim()));
     }
@@ -175,8 +182,11 @@ const yesNo = (v: string | undefined, fallback: boolean): boolean | null => {
 };
 
 /** The definition of a routine as the file holds it, to tell whether anything changed. */
-const definition = (r: Routine) => JSON.stringify([r.botId, r.name, r.cron, r.prompt, r.enabled, !!r.wake, r.model ?? '', r.check ?? '', !!r.notifySkipped, !!r.commandOnly, r.resultUrl ?? '',
+const definition = (r: Routine) => JSON.stringify([r.botId, r.name, r.cron, r.prompt, r.enabled, !!r.wake, r.model ?? '', r.check ?? '', !!r.notifySkipped, !!r.commandOnly, !!r.catchUp, !!r.retry, !!r.ownChat, r.resultUrl ?? '', r.checkVault ?? null,
     r.hook ? [!!r.hook.payload, !!r.hook.signed] : null, r.trigger ? [r.trigger.event, r.trigger.engine] : null]);
+
+/** Whether a check would get credentials it did not get before: that waits for the user like a new command. */
+const widened = (before: string[] | undefined, after: string[] | undefined): boolean => !!before && (!after || after.some((x) => !before.includes(x)));
 
 interface Taken {
     /** The routines of the folder's bots after the file, in its order. */
@@ -218,6 +228,9 @@ export function takeRoutinesFile(text: string, own: Routine[], bots: Bot[], now 
         }
         const check = s.fields.check === undefined ? '' : unquote(s.fields.check);
         const checkOn = !NONE.test(check) ? check : '';
+        // no such line = all the bot's credentials; names that do not exist (yet) stay, they give nothing
+        const vaultRaw = s.fields.vault === undefined ? undefined : unquote(s.fields.vault);
+        const checkVault = vaultRaw === undefined ? undefined : NONE.test(vaultRaw) ? [] : [...new Set(vaultRaw.split(/[\s,;]+/).map(unquote).filter(Boolean))];
         const command = yesNo(s.fields.command, false);
         // a routine that only runs its command needs no instruction
         if (!s.prompt && !(command && checkOn)) {
@@ -239,8 +252,13 @@ export function takeRoutinesFile(text: string, own: Routine[], bots: Bot[], now 
         const enabled = yesNo(s.fields.enabled, existing?.enabled ?? true);
         const wake = yesNo(s.fields.wake, false);
         const notify = yesNo(s.fields.notify, false);
-        if (enabled === null || wake === null || notify === null || command === null) {
-            problem(s, 'routinesFile.badValue', { value: unquote((enabled === null ? s.fields.enabled : wake === null ? s.fields.wake : notify === null ? s.fields.notify : s.fields.command) ?? '') });
+        const catchUp = yesNo(s.fields.catchup, false);
+        const retry = yesNo(s.fields.retry, false);
+        const ownChat = yesNo(s.fields.ownchat, false);
+        if (enabled === null || wake === null || notify === null || command === null || catchUp === null || retry === null || ownChat === null) {
+            const bad = enabled === null ? s.fields.enabled : wake === null ? s.fields.wake : notify === null ? s.fields.notify
+                : command === null ? s.fields.command : catchUp === null ? s.fields.catchup : retry === null ? s.fields.retry : s.fields.ownchat;
+            problem(s, 'routinesFile.badValue', { value: unquote(bad ?? '') });
             keep();
             continue;
         }
@@ -284,20 +302,24 @@ export function takeRoutinesFile(text: string, own: Routine[], bots: Bot[], now 
         // what is new or brings a new command waits for the user (decision of the user, 2026-12-10)
         const pending: Routine['pending'] = !existing ? 'new'
             : existing.pending === 'new' ? 'new'
-            : checkOn && checkOn !== (existing.check ?? '') ? 'check'
+            : checkOn && (checkOn !== (existing.check ?? '') || widened(existing.checkVault, checkVault)) ? 'check'
             : existing.pending === 'check' && checkOn ? 'check' : undefined;
         const r: Routine = {
             ...existing,
             id, botId: bot.id, name: s.name || 'Routine', cron, prompt: s.prompt, enabled, updatedAt: existing?.updatedAt ?? now.toISOString(),
         };
-        for (const k of ['wake', 'hook', 'trigger', 'model', 'check', 'pending', 'fresh', 'notifySkipped', 'commandOnly', 'resultUrl'] as const) delete r[k];
+        for (const k of ['wake', 'hook', 'trigger', 'model', 'check', 'checkVault', 'pending', 'fresh', 'notifySkipped', 'commandOnly', 'catchUp', 'retry', 'ownChat', 'resultUrl'] as const) delete r[k];
         if (wake) r.wake = true;
         if (hook) r.hook = hook;
         if (trigger) r.trigger = trigger;
         if (model) r.model = model;
         if (checkOn) r.check = checkOn;
+        if (checkOn && checkVault) r.checkVault = checkVault;
         if (notify) r.notifySkipped = true;
         if (command && checkOn) r.commandOnly = true;
+        if (catchUp) r.catchUp = true;
+        if (retry) r.retry = true;
+        if (ownChat) r.ownChat = true;
         if (resultUrl) r.resultUrl = resultUrl;
         if (pending) r.pending = pending;
         if (!existing || definition(existing) !== definition(r) || existing.pending !== r.pending) r.updatedAt = now.toISOString();

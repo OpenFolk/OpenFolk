@@ -31,7 +31,25 @@ check('reveal on Linux: the folder', revealCommand('/home/a/x.md', 'linux') === 
 check('reveal: a line break is refused', revealCommand('/a\nb', 'darwin') === null);
 
 // ---- Templates
-check('targets: both by default', handoverTargets().join() === 'ide,terminal', handoverTargets());
+const data = process.platform === 'win32' ? 'APPDATA' : 'XDG_CONFIG_HOME';
+const appData = process.env[data];
+process.env[data] = path.join(folder, 'nothing');
+if (process.platform !== 'darwin') check('targets: IDE and terminal by default, Claude Desktop only where it was used', handoverTargets().join() === 'ide,terminal', handoverTargets());
+// macOS keeps the app's data in the home folder, which the test leaves alone
+if (process.platform !== 'darwin') {
+    process.env[data] = folder;
+    fs.mkdirSync(path.join(folder, 'Claude'));
+    check('Claude Desktop used here: offered', handoverTargets().join() === 'ide,terminal,desktop', handoverTargets());
+    const desktop = handoverCommand('desktop', folder, ID);
+    check('Claude Desktop takes the same session', desktop.includes(`--desktop --resume ${ID}`), desktop);
+    check('… never with something else than a session id', fails(() => handoverCommand('desktop', folder, 'x" & calc')) !== '');
+    saveMachineSettings({ handoverDesktop: false });
+    check('… off in the settings', handoverTargets().join() === 'ide,terminal' && fails(() => handoverCommand('desktop', folder, ID)).includes('does not offer'));
+    fs.rmdirSync(path.join(folder, 'Claude'));
+}
+saveMachineSettings({ handoverDesktop: false });
+if (appData === undefined) delete process.env[data];
+else process.env[data] = appData;
 const ide = handoverCommand('ide', folder, ID);
 check('default IDE: opens the folder, then the session in Claude Code for VS Code',
     ide.startsWith(`code "${path.resolve(folder)}"`) && ide.includes(`vscode://anthropic.claude-code/open?session=${ID}`), ide);

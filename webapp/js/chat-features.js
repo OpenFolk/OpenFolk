@@ -7,10 +7,12 @@ import { baseTokens } from './base-tokens.js';
 import { fileLinks } from './file-links.js';
 import { browserLinks } from './browser-view.js';
 import { paneFor, paneOf, panes, visibleChats } from './panes.js';
-import { bot, botIdOf, colorOf, timeStamp, conversationTitle, duration, fillAvatar, group, isConversation, isGroup, isPerson, modelOf, person, plain, responsibleMachine, send, senderName, upper } from './e2e.js';
+import { bot, botIdOf, colorOf, timeStamp, conversationTitle, duration, fillAvatar, group, isConversation, isGroup, isPerson, modelOf, person, plain, responsibleMachine, send, senderName, upper, machineOfChat, botPlace, placeOfFrame, botAt } from './e2e.js';
 import { jumpToEntry, jumpToMessage, listTap, renderChatList } from './list.js';
 import { openChat } from './chat.js';
 import { allChats, isBlocked } from './connection.js';
+import { foldJob } from './job-fold.js';
+import { checklistNode, keepsChecklist, showLiveChecklist } from './checklist.js';
 import { attachmentBar, composerButtons, displayTime, getLive, isQueued, liveWrap, renderApprovals, renderLiveText, renderQueue, renderTools, speaker, textHeight, titleFrom, toolRow } from './queue.js';
 import { renderVoicePending, voicePlayer } from './voice.js';
 import { ICONS, engineOfModel, menuButton, secondOpinionModels } from './menus.js';
@@ -20,6 +22,8 @@ import { alertDialog, confirmDialog } from './dialogs.js';
 import { renderOutbox } from './outbox.js';
 import { isNative } from './platform.js';
 import { readChatNotices } from './todos.js';
+import { openItems } from './todo-items.js';
+import { askCard } from './person-ask.js';
 import { explainChanged, explainLine, openExplain } from './explain.js';
 import { noteSide, renderSideButton } from './side.js';
 import { chatSignInButton } from './welcome.js';
@@ -168,13 +172,14 @@ function commandBot(chatId) {
 }
 
 /** The known list (null = none yet); asks the bot's machine when there is none or it has grown old. */
-function commandsOf(b) {
-    const known = commandLists.get(b.id);
+function commandsOf(b, chatId) {
+    const place = botPlace(chatId);
+    const known = commandLists.get(place);
     if (!known || Date.now() - known.at > (known.list && !known.list.length ? EMPTY_FRESH_MS : COMMANDS_FRESH_MS)) {
-        const r = responsibleMachine(b);
+        const r = responsibleMachine(botAt(place));
         if (r) {
             send({ type: 'commands', botId: b.id }, r);
-            commandLists.set(b.id, { list: known ? known.list : null, at: Date.now() });
+            commandLists.set(place, { list: known ? known.list : null, at: Date.now() });
         }
     }
     return known ? known.list : null;
@@ -183,7 +188,7 @@ function commandsOf(b) {
 /** @param {Pane} p @param {string} query typed after the "/" */
 function checkCommand(p, query) {
     const b = commandBot(p.chatId);
-    const list = b && commandsOf(b);
+    const list = b && commandsOf(b, isGroup(p.chatId) ? b.id : p.chatId);
     const q = query.toLowerCase();
     const hits = (list || [])
         .filter((c) => c.name.toLowerCase().includes(q))
@@ -199,7 +204,7 @@ function checkCommand(p, query) {
 
 /** The machine's answer; an input still waiting for it gets the list right away. */
 export function receiveCommands(f) {
-    commandLists.set(f.botId, { list: f.commands || [], at: Date.now() });
+    commandLists.set(placeOfFrame(f), { list: f.commands || [], at: Date.now() });
     for (const p of panes) {
         if (p.chatId && botIdOf(p.chatId) === f.botId && document.activeElement === p.el.text) checkMention(p);
     }
@@ -219,11 +224,46 @@ export function historyUnchanged(p, chatId, entries, live) {
         && p.rendered.snapshot === historySnapshot(entries);
 }
 
+/** Where the user was reading in a chat left scrolled up (#123), for this session. @type {Map<string, Place>} */
+const places = new Map();
+/** The first message on screen and how far its top is from the list's, or the plain position without one.
+ * @typedef {{ eid: string, offset: number, top: number }} Place */
+
+/** @param {Pane} p @returns {Place} */
+function placeOf(p) {
+    const m = p.el.messages;
+    const edge = m.getBoundingClientRect().top;
+    for (const n of /** @type {NodeListOf<HTMLElement>} */ (m.querySelectorAll('[data-eid], [data-id]'))) {
+        const r = n.getBoundingClientRect();
+        if (r.height && r.bottom > edge) return { eid: n.dataset.eid || n.dataset.id || '', offset: r.top - edge, top: m.scrollTop };
+    }
+    return { eid: '', offset: 0, top: m.scrollTop };
+}
+
+/** @param {Pane} p @param {Place} place */
+function goToPlace(p, place) {
+    const m = p.el.messages;
+    const id = CSS.escape(place.eid);
+    const n = place.eid ? m.querySelector(`[data-eid="${id}"], [data-id="${id}"]`) : null;
+    if (n) m.scrollTop += n.getBoundingClientRect().top - m.getBoundingClientRect().top - place.offset;
+    else m.scrollTop = place.top;
+}
+
+/** The pane leaves its chat: scrolled up, the place is kept; at the end the chat opens at the end again. @param {Pane} p */
+export function keepPlace(p) {
+    if (!p.chatId || p.rendered.id !== p.chatId) return;
+    if (p.follow || !p.el.messages.clientHeight) places.delete(p.chatId);
+    else places.set(p.chatId, placeOf(p));
+}
+
 /** @param {Pane} p */
 export function renderHistory(p, live) {
     const id = p.chatId;
-    // the same chat drawn anew (its history from the machine, a reconnect): where the user scrolled up, it stays (#104)
-    const kept = p.rendered.id === id && !p.follow ? p.el.messages.scrollTop : null;
+    // the same chat drawn anew (its history from the machine, a reconnect): where the user scrolled up, it stays (#104);
+    // back in a chat left scrolled up: the place from then (#123), unless a message to jump to was asked for
+    const again = p.rendered.id === id;
+    const kept = again ? (p.follow ? null : placeOf(p)) : p.jumpTo ? null : places.get(id) ?? null;
+    if (!again) places.delete(id);
     p.rendered = { id, snapshot: historySnapshot(state.history[id] || []) };
     const entries = (state.history[id] || []).map((e, i) => ({ e, i, ts: displayTime(e) }))
         .sort((a, b) => a.ts.localeCompare(b.ts) || a.i - b.i).map((x) => x.e);
@@ -240,6 +280,7 @@ export function renderHistory(p, live) {
         const l = getLive(id, lt.botId);
         l.text = lt.text;
         l.tools = new Map(lt.tools.map((tool) => [tool.id, tool]));
+        l.checklist = lt.checklist || null;
     }
     for (const [botId, l] of Object.entries(state.live[id] || {})) {
         l.wrap = null;
@@ -252,6 +293,7 @@ export function renderHistory(p, live) {
         }
         if (l.text) renderLiveText(id, botId, true);
         else liveWrap(id, botId);
+        showLiveChecklist(liveWrap(id, botId), l.checklist);
     }
     renderVoicePending(p);
     renderOutbox(p.chatId);
@@ -259,7 +301,8 @@ export function renderHistory(p, live) {
     renderQueue(p);
     if (kept === null) scroll(p, true);
     else {
-        p.el.messages.scrollTop = kept;
+        p.follow = false;
+        goToPlace(p, kept);
         scroll(p);
     }
 }
@@ -293,6 +336,7 @@ export function renderEntry(p, e) {
     if (e.role === 'event') {
         const ev = node('div', 'event' + (e.person || e.from ? ' handover' : ''), typeof e.baseLoad === 'number'
             ? t('chat.baseLoad', { tokens: e.baseLoad.toLocaleString(locale()) }) + (e.baseMax ? ` · ${t('chat.baseShare', { percent: pctText((e.baseLoad / e.baseMax) * 100) })}` : '') : e.text);
+        ev.dataset.ts = e.ts;
         // what went in, for everyone: the parts of the prompt OpenFolk knows and the MCP servers (wish of the user, 2026-12-14)
         if (typeof e.baseLoad === 'number' && e.baseOf) ev.appendChild(baseParts(e.baseOf, e.baseLoad, e.baseMax, e.basePlan));
         // a new session began: what it loaded, and the way to the bot's base load (wish of the user, 2026-12-11);
@@ -304,6 +348,14 @@ export function renderEntry(p, e) {
             const go = node('button', 'handover-link event-base-load-open', t('chat.baseLoadOpen'));
             go.type = 'button';
             go.addEventListener('click', () => openBaseLoad(lb.id));
+            ev.appendChild(go);
+        }
+        // a card with items to decide one by one (ask_user): straight to its page
+        if (e.todo && e.todoItems) {
+            const id = e.todo;
+            const go = node('button', 'handover-link', t('todoItems.open'));
+            go.type = 'button';
+            go.addEventListener('click', () => openItems(id));
             ev.appendChild(go);
         }
         // A bot handed the chat over to a person: the way to the chat with them
@@ -320,7 +372,7 @@ export function renderEntry(p, e) {
             undo.type = 'button';
             undo.addEventListener('click', () => {
                 undo.remove();
-                send({ type: 'restart_undo', botId: b.id, chatId }, responsibleMachine(b) || undefined);
+                send({ type: 'restart_undo', botId: b.id, chatId }, machineOfChat(chatId) || undefined);
             });
             ev.appendChild(undo);
         }
@@ -331,7 +383,7 @@ export function renderEntry(p, e) {
             cancel.type = 'button';
             cancel.addEventListener('click', () => {
                 cancel.remove();
-                send({ type: 'limit_resume_cancel', chatId }, responsibleMachine(rb) || undefined);
+                send({ type: 'limit_resume_cancel', chatId }, machineOfChat(chatId) || undefined);
             });
             ev.appendChild(cancel);
         }
@@ -356,34 +408,34 @@ export function renderEntry(p, e) {
         const routine = e.from && e.from.startsWith('routine:');
         // The other person writes like the user does, from the other side; in a chat of two no name above it
         const human = !fromMe && e.from.startsWith('person:');
-        const b = node('div', 'bubble ' + (fromMe ? 'me' : routine ? 'me routine' : human ? 'bot person' : 'bot job'));
-        // The result of a job: who answered in which chat, a tap opens that chat at the job it answers
+        const b = node('div', 'bubble ' + (fromMe ? 'me' : routine ? 'me routine job' : human ? 'bot person' : 'bot job'));
+        // The result of a job: who answered in which chat; its button opens that chat at the job it answers
         const answered = !fromMe && !human && !routine && e.fromChat;
         const there = Boolean(answered && allChats().includes(e.fromChat));
-        const openAnswer = (ev) => { ev.stopPropagation(); openChat(e.fromChat, e.replyTo && e.replyTo.id, undefined, p); };
+        let who = '';
+        // in a bot's chat: an instruction or an answer of another person, through a card (person-ask.js)
+        if (human && !isPerson(chatId)) b.appendChild(node('div', 'sender', t('ask.from', { name: senderName(e.from) })));
         if (!fromMe && !human) {
-            const head = node(there ? 'button' : 'div', 'sender', routine ? senderName(e.from)
+            who = routine ? senderName(e.from)
                 : answered ? t('chat.replyFrom', { name: senderName(e.from), chat: isConversation(e.fromChat) ? conversationTitle(e.fromChat) : t('chat.replyMainChat') })
-                    : t('chat.jobFrom', { name: senderName(e.from) }));
+                    : t('chat.jobFrom', { name: senderName(e.from) });
+            const head = node('div', 'sender', who);
             if (!routine) head.style.color = colorOf(e.from);
-            if (there) {
-                /** @type {HTMLButtonElement} */ (head).type = 'button';
-                head.classList.add('reply-from');
-                head.title = t('chat.openReply');
-                head.addEventListener('click', openAnswer);
-            }
             b.appendChild(head);
         }
         // The job's entry is in the answering chat, not in this one
-        if (e.replyTo) b.appendChild(quoteNode(p, e.replyTo, answered ? (there ? openAnswer : () => {}) : undefined));
+        if (e.replyTo) b.appendChild(quoteNode(p, e.replyTo, Boolean(answered)));
         let attachments = e.attachments || [];
-        if (e.voice) {
+        if (e.ask && isPerson(chatId)) {
+            b.classList.add('ask');
+            b.appendChild(askCard(chatId, e));
+        } else if (e.voice) {
             // voice message: player, below it the transcript
             b.classList.add('voice');
             for (const a of attachments.filter((x) => x.type.startsWith('audio/'))) b.appendChild(voicePlayer(a));
             attachments = attachments.filter((x) => !x.type.startsWith('audio/'));
             b.appendChild(node('div', 'transcript', e.text || t('voice.notTranscribed')));
-        } else if (e.text && ((!fromMe && !human && !routine) || isPerson(chatId))) {
+        } else if (e.text && ((!fromMe && !routine) || isPerson(chatId))) {
             // a job or an answer of another bot: written as Markdown like every answer of a bot, so shown as one; in a
             // person chat both sides too, as texts there often come from a bot (wish of the user, 2026-12-21)
             const content = node('div', 'text content');
@@ -394,6 +446,7 @@ export function renderEntry(p, e) {
             b.appendChild(node('div', 'text', e.text));
         }
         if (attachments.length) b.appendChild(attachmentBar(attachments));
+        if (there) b.appendChild(otherChatButton(t('chat.openReply'), () => openChat(e.fromChat, e.replyTo && e.replyTo.id, undefined, p)));
         const time = node('span', 'time');
         time.appendChild(timeStamp(e.ts));
         if (e.id && likeable(chatId, e, entryFrom(chatId, e))) time.prepend(likeButton(e, chatId));
@@ -403,12 +456,14 @@ export function renderEntry(p, e) {
         if (markable(chatId, e)) time.prepend(markButton(chatId, e));
         if (fromMe) {
             b.dataset.id = e.id || '';
-            time.appendChild(ticks(isRead(e)));
+            time.appendChild(e.delivery ? deliveryMark(e.delivery) : ticks(isRead(e)));
         }
         b.appendChild(time);
         if (e.id) b.dataset.eid = e.id;
         markBubble(b, chatId, e);
         showLike(b, e, chatId);
+        // between bots: one line per job, the message on a tap (#124); a routine's instruction too (wish of the user, 2026-12-28)
+        if (!fromMe && !human) foldJob(b, e, who, routine ? '' : colorOf(e.from), routine ? null : messages.lastElementChild);
         messages.appendChild(b);
         return;
     }
@@ -416,20 +471,31 @@ export function renderEntry(p, e) {
     const wrap = node('div', 'answer');
     markAccent(wrap, e.botId || (isGroup(chatId) ? '' : botIdOf(chatId)));
     if (isGroup(chatId) && e.botId) wrap.appendChild(speaker(e.botId));
-    renderTools(wrap, e.tools || [], { chatId, entryId: e.id });
+    const list = e.checklist && e.checklist.length ? e.checklist : null;
+    renderTools(wrap, (e.tools || []).filter((tool) => !list || !keepsChecklist(tool)), { chatId, entryId: e.id });
+    if (list) wrap.appendChild(checklistNode(list));
     if (e.text || (e.attachments && e.attachments.length)) {
-        const b = node('div', 'bubble bot' + (e.result ? ' result' : ''));
+        // the answer to another bot's job looks like the job itself; its button opens the chat that asked
+        const to = e.answerTo;
+        const b = node('div', 'bubble bot' + (e.result ? ' result' : '') + (to ? ' job' : ''));
+        const who = to ? t('chat.answerTo', { name: senderName(to.botId) }) : '';
+        if (to) {
+            const head = node('div', 'sender', who);
+            head.style.color = colorOf(to.botId);
+            b.appendChild(head);
+        }
         if (e.result) b.appendChild(resultCard(e.result, e.attachments || []));
         else if (e.text) {
             const content = node('div', 'content');
             content.innerHTML = mdCached(e.text);
             commandButtons(content, chatId, e.botId || (isGroup(chatId) ? null : botIdOf(chatId)));
             codeBlocks(content);
-            fileLinks(content, e.botId || (isGroup(chatId) ? null : botIdOf(chatId)));
+            fileLinks(content, isGroup(chatId) ? e.botId : chatId);
             browserLinks(content, e.botId || (isGroup(chatId) ? null : chatId));
             b.appendChild(content);
         }
         if (!e.result && e.attachments && e.attachments.length) b.appendChild(attachmentBar(e.attachments));
+        if (to && allChats().includes(to.chatId)) b.appendChild(otherChatButton(t('chat.openAsking'), () => openChat(to.chatId, undefined, undefined, p)));
         const time = node('span', 'time');
         if (e.id) time.appendChild(moreButton());
         if (markable(chatId, e)) time.appendChild(markButton(chatId, e));
@@ -441,6 +507,7 @@ export function renderEntry(p, e) {
         if (e.id) b.dataset.eid = e.id;
         markBubble(b, chatId, e);
         showLike(b, e, chatId);
+        if (to) foldJob(b, e, who, colorOf(to.botId), null);
         wrap.appendChild(b);
     }
     messages.appendChild(wrap);
@@ -532,7 +599,7 @@ function commandButtons(content, chatId, botId) {
 async function runCommand(chatId, botId, command) {
     const b = bot(botId);
     if (!b || !chatId) return;
-    const where = responsibleMachine(b);
+    const where = isGroup(chatId) ? responsibleMachine(b) : machineOfChat(chatId);
     if (!where || !state.agentOnline) { void alertDialog(t('bot.sleepsNoMachine', { name: b.name }) + '.'); return; }
     if (!(await confirmDialog(t('command.confirm', { name: b.name, command, machine: upper(where) })))) return;
     // in groups addressed to the bot that named the command
@@ -545,6 +612,8 @@ async function runCommand(chatId, botId, command) {
 // devices ({ until, unread, updatedAt } per chat, the newer state wins). The browser storage holds the state as long
 // as no machine is awake; on the next connection newer entries are sent. Newer incoming messages show an orange dot
 // in the overview. On the very first start everything up to now counts as seen (`_since`).
+// `marksAt` (this device only, never sent): the state the entry's flag and marks come from. Reading carries them over
+// from what this device knows, so a newer read time alone says nothing about them (#136).
 const seen = (() => {
     let s = null;
     try { s = JSON.parse(storage.get(SEEN_KEY) || 'null'); } catch { /* create new */ }
@@ -575,8 +644,13 @@ function rememberSeen(chatId, entry) {
 
 function sendSeen() {
     const changed = Object.assign({}, seenPending);
-    if (!Object.keys(changed).length || !state.signedIn || !state.agentOnline) return;
-    for (const id of Object.keys(changed)) delete seenPending[id];
+    // not before the machines' state has come: until then this device may not know the marks set elsewhere (#136)
+    if (!Object.keys(changed).length || !state.signedIn || !state.agentOnline || !state.seenKnown) return;
+    for (const id of Object.keys(changed)) {
+        delete seenPending[id];
+        const { marksAt: _marksAt, ...entry } = changed[id];
+        changed[id] = entry;
+    }
     send({ type: 'seen', state: changed });
 }
 
@@ -593,11 +667,17 @@ export function receiveSeen(f) {
     let changed = false;
     for (const [id, e] of Object.entries(f.state || {})) {
         const here = seen[id];
-        if (here && typeof here === 'object' && here.updatedAt >= e.updatedAt) continue;
-        seen[id] = e;
+        if (here && typeof here === 'object' && here.updatedAt >= e.updatedAt) {
+            // read here since, without knowing this flag and these marks: the read time stays, they are taken over
+            if ((here.marksAt ?? here.updatedAt) >= e.updatedAt) continue;
+            const { flagged: _flagged, marks: _marks, ...read } = here;
+            seen[id] = { ...read, ...carried(e), marksAt: e.updatedAt };
+            if (seenPending[id]) seenPending[id] = seen[id];
+        } else seen[id] = e;
         changed = true;
     }
     if (f.all) {
+        state.seenKnown = true;
         for (const [id, e] of Object.entries(seen)) {
             if (id.startsWith('_') || !e || typeof e !== 'object') continue;
             const there = f.state && f.state[id];
@@ -666,7 +746,7 @@ export function isFlagged(chatId) {
 /** "Remove flag" means the chat is dealt with: the hand flag goes and its open messages count as done. */
 export function toggleFlag(chatId) {
     const on = isFlagged(chatId);
-    const { flagged: _flagged, marks, ...rest } = seenOf(chatId);
+    const { flagged: _flagged, marks, marksAt: _marksAt, ...rest } = seenOf(chatId);
     const next = on && marks ? Object.fromEntries(Object.entries(marks).map(([id, m]) => [id, m.state === 'open' ? { state: 'done', ts: m.ts } : m])) : marks;
     rememberSeen(chatId, { ...rest, ...(on ? {} : { flagged: true }), ...(next ? { marks: next } : {}), updatedAt: new Date().toISOString() });
     listTap.active = false;
@@ -682,7 +762,12 @@ function seenOf(chatId) {
 
 /** What a new read state of the chat carries over from the old one: the hand flag and the marked messages. */
 function kept(chatId) {
-    const { flagged, marks } = seenOf(chatId);
+    const e = seenOf(chatId);
+    return { ...carried(e), marksAt: e.marksAt ?? e.updatedAt ?? '' };
+}
+
+/** The hand flag and the marked messages of a read state. @param {Record<string, any>} e */
+function carried({ flagged, marks }) {
     return { ...(flagged ? { flagged: true } : {}), ...(marks && Object.keys(marks).length ? { marks } : {}) };
 }
 
@@ -738,7 +823,7 @@ export function openMarks(chatId) {
 
 /** Marks a message open or done, or takes the mark away (null). @param {'open' | 'done' | null} mark */
 function setMark(chatId, e, mark) {
-    const { marks: old, ...rest } = seenOf(chatId);
+    const { marks: old, marksAt: _marksAt, ...rest } = seenOf(chatId);
     const marks = { ...old };
     if (!mark) delete marks[e.id];
     else if (mark === 'open') marks[e.id] = { state: 'open', ts: e.ts, text: markText(e) };
@@ -839,7 +924,7 @@ export function openMarksMenu(p, x, y) {
     all.addEventListener('click', (ev) => {
         ev.stopPropagation();
         m.hidden = true;
-        const { marks, ...rest } = seenOf(chatId);
+        const { marks, marksAt: _marksAt, ...rest } = seenOf(chatId);
         const next = Object.fromEntries(Object.entries(marks || {}).map(([id, mk]) => [id, mk.state === 'open' ? { state: 'done', ts: mk.ts } : mk]));
         rememberSeen(chatId, { ...rest, ...(Object.keys(next).length ? { marks: next } : {}), updatedAt: new Date().toISOString() });
         renderChatList();
@@ -887,7 +972,7 @@ function entryFrom(chatId, e) {
 function toggleLike(chatId, e) {
     const liked = !!e.like && e.like.on;
     const b = isPerson(chatId) ? null : bot(chatId);
-    send({ type: 'like', chatId, entryId: e.id, on: !liked }, (b && responsibleMachine(b)) || undefined);
+    send({ type: 'like', chatId, entryId: e.id, on: !liked }, (b && machineOfChat(chatId)) || undefined);
 }
 
 // a thumb up (wish of the user, 2026-12-05; a heart until then), Lucide's shape
@@ -923,10 +1008,12 @@ function likeButton(e, chatId) {
     return k;
 }
 
-/** Liked: the title says so (a bot hears of it with the next message), the label names the action. */
+/** The title says what a like does (wish of the user, 2026-12-27), for a bot and a person each; the label names the action. */
 function paintLikeButton(k, on, chatId) {
     k.classList.toggle('on', on);
-    k.title = !on ? t('message.like') : isPerson(chatId) ? t('message.likedByMe') : t('message.likedBot', { name: (bot(chatId) || {}).name || '' });
+    const name = (isPerson(chatId) ? person(chatId).name : bot(chatId)?.name) || '';
+    if (isPerson(chatId)) k.title = on ? t('message.likedByMe') : t('message.likePersonTip', { name });
+    else k.title = t(on ? 'message.likedBot' : 'message.likeBotTip', { name });
     k.setAttribute('aria-label', t(on ? 'message.unlike' : 'message.like'));
     k.setAttribute('aria-pressed', String(on));
 }
@@ -1066,10 +1153,22 @@ export function setReply(p, q) {
     p.el.text.focus();
 }
 
-/** @param {Pane} p */
-/** @param {(ev: Event) => void} [open] instead of jumping to the quoted message in this chat */
-function quoteNode(p, q, open) {
-    const k = node('div', 'quote' + (q.forwarded ? ' forwarded' : ''));
+/**
+ * The way from a job or its result to the other chat: only this button leaves the chat, as a tap on the head or the
+ * quote opened it by accident (wish of the user, 2026-12-27).
+ * @param {string} title @param {() => void} open
+ */
+function otherChatButton(title, open) {
+    const go = node('button', 'open-other-chat', t('chat.openOther'));
+    go.type = 'button';
+    go.title = title;
+    go.addEventListener('click', (ev) => { ev.stopPropagation(); open(); });
+    return go;
+}
+
+/** @param {Pane} p @param {any} q @param {boolean} [elsewhere] the quoted message is in another chat: a tap does nothing */
+function quoteNode(p, q, elsewhere) {
+    const k = node('div', 'quote' + (q.forwarded ? ' forwarded' : '') + (elsewhere ? ' elsewhere' : ''));
     const body = node('span');
     quoteBody(body, q);
     k.append(node('strong', '', quoteHead(q)), body);
@@ -1084,9 +1183,9 @@ function quoteNode(p, q, open) {
         }
         k.append(origin);
     }
+    if (elsewhere) return k;
     k.addEventListener('click', (ev) => {
         ev.stopPropagation();
-        if (open) return open(ev);
         // A forward opens to its full text and closes again; the text stays selectable while open
         if (q.forwarded) {
             if (window.getSelection().toString()) return;
@@ -1149,7 +1248,7 @@ function openSecondOpinion(chatId, e) {
                 ev.stopPropagation();
                 el.secondOpinion.hidden = true;
                 const b = bot(botIdOf(chatId));
-                send({ type: 'second_opinion', chatId, entryId: e.id, model: m.value }, (b && responsibleMachine(b)) || undefined);
+                send({ type: 'second_opinion', chatId, entryId: e.id, model: m.value }, (b && machineOfChat(chatId)) || undefined);
                 toast(t('secondOpinion.started', { model: m.text }));
             });
             return k;
@@ -1288,7 +1387,7 @@ export function reportFailed(message) {
 
 /** Asks the bot's machine what rewinding the files to before this message would change (dryRun) or rewinds them. */
 function askRewind(chatId, entryId, real) {
-    send({ type: 'rewind_files', chatId, entryId, dryRun: !real }, responsibleMachine(bot(botIdOf(chatId))) || undefined);
+    send({ type: 'rewind_files', chatId, entryId, dryRun: !real }, machineOfChat(chatId) || undefined);
 }
 
 /** The machine's answer to rewind_files: the preview asks first, the real run reports. */
@@ -1415,12 +1514,37 @@ function ticks(read) {
     return s;
 }
 
+/** Own message to another relay that is not there yet (HistoryEntry.delivery): a small clock, or that it was given up. */
+function deliveryMark(state) {
+    const failed = state === 'failed';
+    const d = node('span', 'delivery' + (failed ? ' failed' : ''), failed ? t('contacts.failed') : '');
+    d.dataset.el = 'delivery';
+    d.dataset.state = state;
+    d.title = t(failed ? 'contacts.failedTitle' : 'contacts.pendingTitle');
+    if (!failed) d.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
+    return d;
+}
+
+/** The backend says what became of a message to another relay: arrived, or given up after a week. */
+export function setDelivery(chatId, id, state_) {
+    const e = (state.history[chatId] || []).find((x) => x.id === id);
+    if (e && state_ === 'failed') e.delivery = 'failed';
+    else if (e) delete e.delivery;
+    const p = paneFor(chatId);
+    const mark = p && p.el.messages.querySelector(`.bubble[data-id="${CSS.escape(id)}"] [data-el=delivery]`);
+    if (mark) mark.replaceWith(state_ === 'failed' ? deliveryMark('failed') : ticks(Boolean(e && isRead(e))));
+}
+
 export function setRead(chatId, id, ts) {
     const e = (state.history[chatId] || []).find((x) => x.id === id);
-    if (e) e.readAt = ts;
+    if (e) {
+        e.readAt = ts;
+        // read over there means it arrived
+        delete e.delivery;
+    }
     const p = paneFor(chatId);
     if (!p) return;
-    const b = p.el.messages.querySelector(`.bubble[data-id="${CSS.escape(id)}"] .read-ticks`);
+    const b = p.el.messages.querySelector(`.bubble[data-id="${CSS.escape(id)}"] :is(.read-ticks, [data-el=delivery])`);
     if (b) b.replaceWith(ticks(true));
     renderQueue(p);
 }

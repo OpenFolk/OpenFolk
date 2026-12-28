@@ -37,9 +37,12 @@ async function prompt(p) {
     if (all.includes('image')) text(s, all.includes('[image image/png]') ? 'Image received' : 'no image');
     if (all.includes('model')) text(s, `Model ${model}`);
     if (all.includes('command')) {
-        if (hermes) update(s, { sessionUpdate: 'tool_call', toolCallId: 't1', title: 'terminal: git status', kind: 'execute', status: 'pending' });
+        // like Qwen Code: announced while the model still writes the input, which comes with the approval
+        const preparing = process.env.FAKE_PREPARING === '1';
+        if (preparing) update(s, { sessionUpdate: 'tool_call', toolCallId: 't1', title: 'Shell', kind: 'execute', status: 'pending', rawInput: {}, _meta: { toolName: 'run_shell_command', phase: 'preparing' } });
+        else if (hermes) update(s, { sessionUpdate: 'tool_call', toolCallId: 't1', title: 'terminal: git status', kind: 'execute', status: 'pending' });
         else update(s, { sessionUpdate: 'tool_call', toolCallId: 't1', title: 'Run git status', kind: 'execute', status: 'pending', rawInput: { command: 'git status' } });
-        const r = await call('session/request_permission', { sessionId: s, toolCall: hermes ? { toolCallId: 't1', kind: 'execute', rawInput: { command: 'git status', description: 'git' } } : { toolCallId: 't1' }, options: permissionOptions });
+        const r = await call('session/request_permission', { sessionId: s, toolCall: hermes || preparing ? { toolCallId: 't1', kind: 'execute', rawInput: { command: 'git status', description: 'git' } } : { toolCallId: 't1' }, options: permissionOptions });
         const allowed = r.outcome.outcome === 'selected' && r.outcome.optionId.startsWith('allow');
         update(s, { sessionUpdate: 'tool_call_update', toolCallId: 't1', status: allowed ? 'completed' : 'failed', content: [{ type: 'content', content: { type: 'text', text: allowed ? 'clean' : 'rejected' } }] });
         text(s, `Answer ${r.outcome.optionId ?? r.outcome.outcome}`);

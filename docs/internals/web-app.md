@@ -149,10 +149,21 @@ The panel of a bot's points also shows the `tasks.md` of its folder (`local/src/
   wake the right chat, in the file itself, so there is no second store and no sync of its own (the file travels with
   git). It goes right below the task whose chat asked (a review), else on top of the first open block. Done ticks it
   with a line `↳ Answer: …` below, dropped takes it out; a `task_tick` or delete on such a task is turned into the
-  answer, so the bot always hears of it. The machine a bot is placed on lists its points (`todos` frame); the web app
+  answer, so the bot always hears of it. Dropped without a word and with no job waiting it costs no turn: the chat gets
+  an event `todoDropped`, and `droppedNote` puts it in front of the chat's next message. The machine a bot is placed on lists its points (`todos` frame); the web app
   shows a point inside its file (todos.js `inFile`) and lists only the rest on its own. The old `todos.json` moves
   into the files once per account and machine (`migrateTodos`, kept as `todos.migrated.json`). A package's folder
   ignores an untracked `tasks.md`, so it does not block the package's update.
+- **The items of a card are the exception** (`ask_user` with `items`, `todo-items.ts`, `webapp/js/todo-items.js`). They
+  hold messages in the user's name to other people, which must not end up in a repository, and would swell a file every
+  bot of the folder reads. So the task only says `items:<count>` in its comment, the items and the decisions so far lie in
+  the account's `todo-items.json` and go once the card is answered; the ticked task keeps the numbers only. They do not
+  follow a bot to another machine: there the card says so and its answer releases nothing. That is the rule everywhere:
+  without a decision that fits, on a dropped card or without the data an item is reported as `unanswered`. "Send" carries
+  the decisions as the page shows them, because one lost on a dead connection must not leave an older one standing.
+  A bot takes items back with `ask_user_withdraw` or replaces the card (`ask_user` with `replaces`). A replacement is a
+  new card with its own id, never a change of the old one: an answer still on its way from an app showing the old card
+  could otherwise release a wording the user never saw. Decisions go along only for items that are the same in every word.
 - **tasks-done.md** (wish of the user 2026-12-06): tickTask writes "✅ YYYY-MM-DD" at the end of the first line (before
   a hidden comment) and takes it away on unticking; `TaskItem.doneAt`. Once a day per bot, when its tasks are sent and
   no bot of that folder works, `archiveTasksFile` moves the ticked tasks of 14 days or more with their lines into

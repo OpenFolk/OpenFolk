@@ -5,15 +5,18 @@ import { marketBack } from './market.js';
 import { t } from './i18n.js';
 import { $, el, node, state, closest, SPLIT_TABS_KEY, TAB_ORDER_KEY, storage } from './core.js';
 import { MAX_PANES, activePane, canSplit, closeSettings, createPane, layoutPanes, paneFor, paneOf, panes, removePane, savePanes, setActivePane } from './panes.js';
-import { askHistory, bot, conversationTitle, fillAvatar, group, isConversation, isGroup, isPerson, modelOf, modelsOfChat, person, planOf, effortInfo, thriftyOf, responsibleMachine, send, senderName, upper, clockTime } from './e2e.js';
-import { backgroundOf, backgroundText, backgroundTitle, chatStatus, closeChatSearch, latest, renderChatList, revealInList } from './list.js';
+import { watchJumpMarks } from './jump-marks.js';
+import { askHistory, bot, conversationTitle, fillAvatar, group, isConversation, isGroup, isPerson, isRemotePerson, modelOf, modelsOfChat, person, planOf, effortInfo, thriftyOf, responsibleMachine, send, senderName, upper, clockTime, machineOfChat, chatHomeOf, botAt, botPlace } from './e2e.js';
+import { backgroundOf, backgroundText, backgroundTitle, chatStatus, closeChatSearch, latest, renderChatList, revealInList, showsUnread } from './list.js';
 import { renderMembers } from './machines.js';
-import { closeMention, isFlagged, isUnread, markSeen, renderHistory, renderReadDots, renderPinned, setReply } from './chat-features.js';
-import { rec, renderUploads, stopRecording } from './voice.js';
-import { ICONS, chooseMachine, closeGitPage, engineOfModel, fillContextRing, gitPageFromChat, machineHosts, modelDisplay, renderInfoChat, gitCountOf, gitCountLabel } from './menus.js';
+import { closeMention, isFlagged, isUnread, keepPlace, markSeen, renderHistory, renderReadDots, renderPinned, setReply } from './chat-features.js';
+import { keepRecording, rec, renderUploads } from './voice.js';
+import { hasKept, renderKept } from './kept-recordings.js';
+import { ICONS, canMoveChat, chooseMachine, closeGitPage, engineOfModel, fillContextRing, gitPageFromChat, machineHosts, modelDisplay, moveChat, renderInfoChat, gitCountOf, gitCountLabel } from './menus.js';
 import { allChats, conversationsOf, isBlocked } from './connection.js';
 import { composerButtons, draftOf, loadDraft, saveDraft } from './queue.js';
 import { hasPending } from './outbox.js';
+import { composerState, contactOf, requestActions, requestNext } from './contacts.js';
 import { confirmDialog } from './dialogs.js';
 import { fileShownIn, fileTabsOf, filesOpenFor, leaveFilePage } from './files.js';
 import { renderSideButton, syncSide } from './side.js';
@@ -51,13 +54,14 @@ export function openChat(id, jumpTo, searchWord, target) {
     if (other && paneBot(other) && paneBot(other)?.id !== (botOfChat(id)?.id ?? '-')) closeSplit(other);
     else assignTab(id, p);
     setActivePane(p);
-    // A voice message belongs to the chat it was started in
-    if (rec.pane === p && p.chatId !== id) stopRecording(false);
+    // A voice message belongs to the chat it was started in: it waits there
+    if (rec.pane === p && p.chatId !== id) void keepRecording();
     p.jumpTo = jumpTo || null;
     // What was typed stays with the chat it was typed in; this chat brings its own draft, or an empty field
     const switching = p.chatId !== id;
     const left = p.chatId;
     if (switching) saveDraft(p);
+    if (switching) keepPlace(p);
     // so do the attachments not sent yet (#94)
     if (switching) keepUploads(p);
     p.chatId = id;
@@ -71,10 +75,12 @@ export function openChat(id, jumpTo, searchWord, target) {
     if (fileShownIn(p) || !panes.some((x) => fileShownIn(x))) leaveFilePage();
     el.gitPage.hidden = true;
     renderUploads(p);
+    renderKept(p);
     renderChatHeader(p);
     renderMembers(p);
     closeMention(p);
     p.queueOpen = false;
+    p.jobsOpen = false;
     p.el.queue.hidden = true;
     p.fxIndex = 0;
     el.messageMenu.hidden = true;
@@ -88,7 +94,8 @@ export function openChat(id, jumpTo, searchWord, target) {
     if (state.live[id]) for (const l of Object.values(state.live[id])) { l.wrap = null; l.bubble = null; l.rows = new Map(); }
     if (state.history[id]) renderHistory(p, []);
     markSeen(id);
-    loadingBar(p, true);
+    // shown from memory already: refreshed quietly, the bar is for a chat with nothing to show yet (#127)
+    loadingBar(p, Boolean(jumpTo) || !state.historyLoaded.has(id));
     askHistory(id, jumpTo ? 5000 : undefined);
     layoutPanes();
     savePanes();
@@ -114,6 +121,7 @@ export function splitChat(id, from, restore = false) {
         // a new split starts with every tab on the left, the one split off goes right; a reload keeps the sides
         if (!restore) clearSides();
         other = createPane();
+        watchJumpMarks(other);
     }
     if (!other) return;
     if (from.chatId === id) {
@@ -143,6 +151,7 @@ export function openEmptySide(from) {
         if (panes.length >= MAX_PANES) return null;
         clearSides();
         other = createPane();
+        watchJumpMarks(other);
         other.emptyOf = b.id;
     }
     for (const x of panes) renderConversationTabs(x);
@@ -166,7 +175,7 @@ export function closeSplit(p) {
     if (panes.length < 2) return;
     clearSides();
     if (p.chatId) saveDraft(p);
-    if (rec.pane === p) stopRecording(false);
+    if (rec.pane === p) void keepRecording();
     // the file page stands in the pane that goes: back to where it waits first
     if (fileShownIn(p)) leaveFilePage();
     removePane(p);
@@ -388,13 +397,15 @@ export function closeChat(p = activePane()) {
     const left = p.chatId;
     if (fileShownIn(p)) leaveFilePage();
     markSeen(p.chatId);
-    if (rec.pane === p) stopRecording(false);
+    if (rec.pane === p) void keepRecording();
     loadingBar(p, false);
     saveDraft(p);
+    keepPlace(p);
     keepUploads(p);
     p.chatId = null;
     loadDraft(p);
     renderUploads(p);
+    renderKept(p);
     savePanes();
     renderWorking();
     paneActivated();
@@ -419,9 +430,10 @@ function keepUploads(p) {
 function dropIfEmpty(id) {
     if (!id || !isConversation(id) || paneFor(id)) return;
     const b = bot(id);
-    const machine = b ? responsibleMachine(b) : null;
+    const machine = b ? machineOfChat(id) : null;
     if (!b || !(b.conversations || []).some((c) => `${b.id}~${c.id}` === id)) return;
     if (!machine || !Array.isArray(state.history[id]) || state.history[id].length || state.lastTs[id]) return;
+    if ((rec.chatId === id && !rec.talk) || hasKept(id)) return;
     if (draftOf(id).trim() || pendingUploads.get(id)?.length || hasPending(id) || chatStatus(id).state !== 'idle' || backgroundOf(id).length) return;
     send({ type: 'conversation_delete', chatId: id }, machine);
     // made here a moment ago: it goes from the tabs at once, not only with the machine's next bot list
@@ -434,12 +446,12 @@ function dropIfEmpty(id) {
 /**
  * Phone: swiping to the right closes the chat like the back button. The chat follows the finger;
  * from a third of the width (or with momentum) it closes, otherwise it springs back.
- * Not in fields and horizontally scrollable blocks (code, tables), there the gesture belongs to the content.
+ * Not while a voice message is recorded: a thumb on its buttons would end it. Not in fields and horizontally scrollable blocks (code, tables), there the gesture belongs to the content.
  */
 export function setupSwipeBack() {
     const chat = $('chat');
     swipeBack(chat, {
-        allowed: (ev) => (!!activePane().chatId || !el.gitPage.hidden) && !closest(ev, 'textarea, input, select, pre, table, .mention, .members, .attachments, .queue-list'),
+        allowed: (ev) => (!!activePane().chatId || !el.gitPage.hidden) && !(rec.recorder && !rec.talk && el.gitPage.hidden) && !closest(ev, 'textarea, input, select, pre, table, .mention, .members, .attachments, .queue-list'),
         // the list lies underneath, unless the git page goes back to its chat
         moving: (on) => el.app.classList.toggle('swiping', on && !gitPageFromChat()),
         close: () => {
@@ -858,7 +870,7 @@ export function renderConversationTabs(p) {
         // open, else unread; only a sign, read and unread are switched in the tab's menu (wish of the user, 2026-12-10)
         const st = chatStatus(cid).state;
         const busy = cid !== id && (st === 'thinking' || st === 'waiting' || backgroundOf(cid).length);
-        if (busy || isUnread(cid)) {
+        if (busy || showsUnread(cid)) {
             const dot = node('span', 'conv-dot');
             dot.appendChild(node('i', 'dot ' + (busy ? (st === 'waiting' ? 'waiting' : 'thinking') : 'new')));
             k.firstElementChild?.after(dot);
@@ -870,6 +882,9 @@ export function renderConversationTabs(p) {
             flag.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS.flag}</svg>`;
             k.firstElementChild?.after(flag);
         }
+        // moved to another machine on its own: that machine's name
+        const home = chatHomeOf(cid);
+        if (home) k.firstElementChild?.after(node('span', 'machine-badge', upper(home)));
         // a further chat moves with the mouse; the main chat stays first, in a split it may change sides
         if ((cid !== b.id || splitBot()) && FINE.matches) k.draggable = true;
         // with a mouse, on hover: the x that closes a conversation (it goes to the archive, from where it comes back); the
@@ -950,6 +965,7 @@ export function renderChatHeader(p) {
     const id = p.chatId;
     renderConversationTabs(p);
     renderReadDots();
+    renderRequestBar(p);
     // the points "for you to do" belong to the account: the same icon and number in every header
     renderTodoButton(p.el.chatTodos);
     if (isPerson(id)) {
@@ -1003,19 +1019,19 @@ export function renderChatHeader(p) {
         p.el.chatModel.title = `${modelDisplay(modelOf(id), modelsOfChat(id), true)}${plan ? ` · ${t('model.planMode')}` : ''}${effortText} · ${t('header.switchModel')}`;
     }
     // the machine next to it, only where there is more than one to choose
-    p.el.chatMachine.hidden = !b || machineHosts(b).length < 2;
-    if (!p.el.chatMachine.hidden) p.el.chatMachine.textContent = upper(b.machine || responsibleMachine(b) || '');
+    p.el.chatMachine.hidden = !b || machineHosts(b, id).length < 2;
+    if (!p.el.chatMachine.hidden) p.el.chatMachine.textContent = upper(chatHomeOf(id) || b.machine || responsibleMachine(b) || '');
     // open changes of the bot's repos: always the icon for a bot, their number as a badge like the tasks'
-    const git = b ? gitCountOf(b) : { count: 0, files: 0, restart: false, repos: 0 };
+    const git = b ? gitCountOf(botAt(id)) : { count: 0, files: 0, restart: false, repos: 0 };
     p.el.chatGit.hidden = !b;
     const gitBadge = /** @type {HTMLElement} */ (p.el.chatGit.querySelector('.badge'));
     gitBadge.textContent = String(git.count);
     gitBadge.hidden = !git.count;
     p.el.chatGit.title = gitCountLabel(git);
     p.el.chatGit.setAttribute('aria-label', p.el.chatGit.title);
-    p.el.chatGit.setAttribute('aria-pressed', String(Boolean(b) && !el.changes.hidden && state.changesBot === b.id));
+    p.el.chatGit.setAttribute('aria-pressed', String(Boolean(b) && !el.changes.hidden && state.changesBot === botPlace(id)));
     renderSideButton(p);
-    p.el.btnStop.hidden = st !== 'thinking' && st !== 'waiting';
+    p.el.btnStop.hidden = st !== 'thinking' && (st !== 'waiting' || chatStatus(id).turn === false);
     setPlaceholder(p, g ? t('composer.placeholderGroup') : t('composer.placeholder'));
     renderSleepHint(p);
     renderHereHint(p);
@@ -1028,7 +1044,8 @@ function renderPersonHeader(p) {
     const who = person(p.chatId);
     fillAvatar(p.el.chatAvatar, who, p.chatId);
     p.el.chatName.textContent = who.name;
-    p.el.chatSub.textContent = who.gone ? t('people.unreachableShort') : isBlocked(p.chatId) ? t('people.blocked') : t('people.badge');
+    p.el.chatSub.textContent = who.gone ? t('people.unreachableShort') : isBlocked(p.chatId) ? t('people.blocked')
+        : who.remote ? who.id : t('people.badge');
     p.el.chatModel.hidden = true;
     p.el.contextRing.hidden = true;
     p.el.chatGit.hidden = true;
@@ -1037,10 +1054,19 @@ function renderPersonHeader(p) {
     p.el.chatFiles.hidden = true;
     p.el.btnStop.hidden = true;
     p.el.btnStopTasks.hidden = true;
-    setPlaceholder(p, t(isBlocked(p.chatId) ? 'people.blockedPlaceholder' : 'people.placeholder', { name: who.name }));
+    // to someone on another relay: why nothing may be written right now, or that this will be the contact request
+    setPlaceholder(p, t(composerState(p.chatId) || (requestNext(p.chatId) ? 'contacts.requestPlaceholder' : isBlocked(p.chatId) ? 'people.blockedPlaceholder' : 'people.placeholder'), { name: who.name }));
     renderSleepHint(p);
     renderHereHint(p);
     updateSendAllowed();
+}
+
+/** A contact request opened from its notification: the answers above the composer; hidden for every other chat. @param {Pane} p */
+function renderRequestBar(p) {
+    const c = isRemotePerson(p.chatId) ? contactOf(p.chatId) : null;
+    const bar = p.el.contactRequest;
+    bar.hidden = c?.state !== 'request';
+    bar.replaceChildren(...(bar.hidden ? [] : [node('span', '', t('contacts.requestBar', { name: c.name, address: c.address })), requestActions(c.address)]));
 }
 
 /** The box's own placeholder; Claude's guess for the next message stands there instead while it has one (queue.js). */
@@ -1066,8 +1092,8 @@ export function machineToWake(id) {
     const online = almostOnline();
     if (isGroup(id)) return online.length ? null : (preferredMachine() || '?');
     const b = bot(id);
-    if (!b || responsibleMachine(b, online)) return null;
-    return b.machine || preferredMachine() || '?';
+    if (!b || machineOfChat(id, online)) return null;
+    return chatHomeOf(id) || b.machine || preferredMachine() || '?';
 }
 
 /** Any known machine to wake (from the wake status), preferably the first. */
@@ -1114,19 +1140,21 @@ const hereOffKey = (botId, host) => `openfolk-here-off:${botId}:${host}`;
 function renderHereHint(p) {
     const b = bot(p.chatId);
     const here = b ? hereMachine() : null;
-    const current = b ? b.machine || responsibleMachine(b) : null;
+    const current = b ? chatHomeOf(p.chatId) || b.machine || responsibleMachine(b) : null;
     const show = !!here && !!current && current !== here && !storage.get(hereOffKey(b.id, here));
     p.el.hereHint.hidden = !show;
     if (!show) return;
-    p.el.hereText.textContent = t('here.text', { here: upper(here), name: b.name, machine: upper(current) });
-    p.el.hereMove.textContent = t('here.move', { machine: upper(here) });
+    p.el.hereText.textContent = t(canMoveChat(p.chatId) ? 'here.textChat' : 'here.text', { here: upper(here), name: b.name, machine: upper(current) });
+    p.el.hereMove.textContent = t(canMoveChat(p.chatId) ? 'here.moveChat' : 'here.move', { machine: upper(here) });
 }
 
 /** "Move here" of the hint: as the machine switch in the composer does. @param {Pane} p */
 export function hereMove(p) {
     const b = bot(p.chatId);
     const here = hereMachine();
-    if (b && here) chooseMachine(b, here);
+    if (!b || !here) return;
+    if (canMoveChat(p.chatId)) void moveChat(p.chatId, here);
+    else chooseMachine(b, here, p.chatId);
 }
 
 /** "Do not ask again" of the hint, for this bot on this machine. @param {Pane} p */
@@ -1139,5 +1167,5 @@ export function hereOff(p) {
 
 /** Send buttons of all panes: only with a connection and an awake machine for the chat. */
 export function updateSendAllowed() {
-    for (const p of panes) p.el.btnSend.disabled = !state.agentOnline || !!machineToWake(p.chatId) || (isPerson(p.chatId) && (!!person(p.chatId).gone || isBlocked(p.chatId)));
+    for (const p of panes) p.el.btnSend.disabled = !state.agentOnline || !!machineToWake(p.chatId) || (isPerson(p.chatId) && (!!person(p.chatId).gone || isBlocked(p.chatId) || !!composerState(p.chatId)));
 }

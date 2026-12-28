@@ -1,9 +1,11 @@
 // Routines: per bot a job on a schedule. The scheduler checks every 20 seconds whether a routine is
-// due; missed runs (machine off) are not caught up. The last runs are kept in the routine itself (routines.json):
+// due; runs missed while it did not run (machine off) are recorded and, where the routine asks for it, made up for once
+// (missedRun). The last runs are kept in the routine itself (routines.json):
 // they travel with it to the other machines in the sync, and since only the responsible machine runs a routine,
 // the newest state (updatedAt) carries them.
 
 import { randomUUID } from 'node:crypto';
+import { countActivity } from './activity.ts';
 import { nextRun, parseCron, runs } from './cron.ts';
 import { t } from './i18n.ts';
 import { findBot, validModel } from './bots.ts';
@@ -40,12 +42,23 @@ export function saveRoutines(list: Routine[]): void {
 /** Whether the routine may run: not while it waits for the user's approval of a change from its routines.md. */
 export const mayRun = (r: Pick<Routine, 'enabled' | 'pending'>): boolean => r.enabled && !r.pending;
 
+/** The user declined a waiting routine: it stays, does not run and asks no more until it changes. `version`: what they saw. */
+export function declineRoutine(id: string, version: string): void {
+    const list = loadRoutines();
+    const r = list.find((x) => x.id === id);
+    if (!r?.pending) return;
+    r.declined = version;
+    r.updatedAt = new Date().toISOString();
+    saveRoutines(list);
+}
+
 /** The user approved a routine that came from the folder's routines.md (new, or with a new check). */
 export function approveRoutine(id: string): boolean {
     const list = loadRoutines();
     const r = list.find((x) => x.id === id);
     if (!r?.pending) return false;
     delete r.pending;
+    delete r.declined;
     r.updatedAt = new Date().toISOString();
     saveRoutines(list);
     return true;
@@ -64,7 +77,11 @@ export function saveRoutine(input: RoutineInput): Routine {
     else if (!hook && !trigger) throw new Error(t('routines.scheduleOrHook'));
     const model = input.model === undefined ? existing?.model : routineModel(input.botId, input.model);
     const check = input.check === undefined ? existing?.check : input.check.trim() || undefined;
+    const checkVault = !check ? undefined : input.checkVault === undefined ? existing?.checkVault : input.checkVault === null ? undefined : [...new Set(input.checkVault)];
     const notifySkipped = input.notifySkipped ?? existing?.notifySkipped;
+    const catchUp = input.catchUp ?? existing?.catchUp;
+    const retry = input.retry ?? existing?.retry;
+    const ownChat = input.ownChat ?? existing?.ownChat;
     const commandOnly = (input.commandOnly ?? existing?.commandOnly) && !!check;
     if ((input.commandOnly ?? existing?.commandOnly) && !check) throw new Error(t('routines.commandMissing'));
     // a routine that only runs its command needs no instruction: without one, a failed command only fails the run
@@ -89,12 +106,16 @@ export function saveRoutine(input: RoutineInput): Routine {
         ...(trigger ? { trigger } : {}),
         model,
         ...(check ? { check } : {}),
+        ...(checkVault ? { checkVault } : {}),
         ...(notifySkipped ? { notifySkipped: true } : {}),
         ...(commandOnly ? { commandOnly: true } : {}),
+        ...(catchUp ? { catchUp: true } : {}),
+        ...(retry ? { retry: true } : {}),
+        ...(ownChat ? { ownChat: true } : {}),
         ...(resultUrl ? { resultUrl } : {}),
         modelHintOff: existing?.modelHintOff,
         // a save from the app or the bot does not approve what came from the file: only routine_approve does
-        ...(existing?.pending ? { pending: existing.pending } : {}),
+        ...(existing?.pending ? { pending: existing.pending, ...(existing.declined ? { declined: existing.declined } : {}) } : {}),
         lastRun: existing?.lastRun,
         lastStatus: existing?.lastStatus,
         runs: existing?.runs,
@@ -154,8 +175,12 @@ export function copyRoutines(fromBot: string, toBot: string): Routine[] {
         .map((r) => ({ from: r, copy: saveRoutine({
             id: '', botId: toBot, name: r.name, cron: r.cron, prompt: r.prompt, enabled: false, wake: r.wake, model: r.model ?? '',
             ...(r.check ? { check: r.check } : {}),
+            ...(r.checkVault ? { checkVault: r.checkVault } : {}),
             ...(r.notifySkipped ? { notifySkipped: true } : {}),
             ...(r.commandOnly ? { commandOnly: true } : {}),
+            ...(r.catchUp ? { catchUp: true } : {}),
+            ...(r.retry ? { retry: true } : {}),
+            ...(r.ownChat ? { ownChat: true } : {}),
             ...(r.resultUrl ? { resultUrl: r.resultUrl } : {}),
             ...(r.hook ? { hook: { payload: !!r.hook.payload, signed: !!r.hook.signed } } : {}),
             ...(r.trigger ? { trigger: r.trigger } : {}),
@@ -190,21 +215,31 @@ function changeRoutine(id: string, change: (r: Routine) => void): void {
     saveRoutines(list);
 }
 
+/** What a run is besides a scheduled one: started by the webhook, made up for a missed one, the second try. */
+export type RunOrigin = Pick<RoutineRun, 'via' | 'dueAt' | 'retry' | 'chatId'>;
+
 /**
- * A run begins; `start` names it until it ends. `entryId`: the routine's message in the chat, `model` the one it runs on,
- * `via` 'hook' for a run its webhook started.
+ * A run begins; `start` names it until it ends. `entryId`: the routine's message in the chat, `model` the one it runs on.
  */
-export function runStarted(id: string, start: string, entryId?: string, model?: string, via?: 'hook'): void {
+export function runStarted(id: string, start: string, entryId?: string, model?: string, origin: RunOrigin = {}): void {
     changeRoutine(id, (r) => {
         r.lastStatus = 'running';
         r.lastRun = start;
-        const run: RoutineRun = { start, status: 'running', entryId, ...(model ? { model } : {}), ...(via ? { via } : {}) };
+        const run: RoutineRun = { start, status: 'running', entryId, ...(model ? { model } : {}), ...origin };
         r.runs = [run, ...(r.runs ?? [])].slice(0, RUNS_KEPT);
     });
 }
 
+/** The running run went on in a conversation of its own (it asks the user something); `entryId`: its message there. */
+export function runMoved(id: string, chatId: string, entryId?: string): void {
+    changeRoutine(id, (r) => {
+        const run = r.runs?.find((x) => x.status === 'running');
+        if (run) Object.assign(run, { chatId, entryId });
+    });
+}
+
 /** A run ended; with the answer's entry, if there was one, to jump to, and what it cost as far as reported. */
-export function runFinished(id: string, start: string, result: { error?: string; entryId?: string; usage?: TurnUsage; costUsd?: number; subscription?: boolean; quotaPct?: number; plan?: 'claude' | 'codex'; tools?: unknown[] }, end = new Date()): void {
+export function runFinished(id: string, start: string, result: { error?: string; entryId?: string; usage?: TurnUsage; costUsd?: number; subscription?: boolean; quotaPct?: number; plan?: 'claude' | 'codex'; tools?: unknown[]; quiet?: string }, end = new Date()): void {
     changeRoutine(id, (r) => {
         const status = result.error ? 'error' : 'ok';
         r.lastStatus = status;
@@ -212,8 +247,13 @@ export function runFinished(id: string, start: string, result: { error?: string;
         if (!run) return;
         run.end = end.toISOString();
         run.status = status;
+        countActivity(r.botId, result.error ? 'routinesFailed' : 'routinesOk');
         if (result.error) run.error = result.error.slice(0, 500);
         if (result.entryId) run.entryId = result.entryId;
+        if (result.quiet !== undefined) {
+            run.quiet = true;
+            if (result.quiet) run.note = result.quiet;
+        }
         const usage: TurnUsage = { ...result.usage, ...(result.costUsd ? { costUsd: result.costUsd } : {}) };
         if (Object.keys(usage).length) run.usage = usage;
         if (result.subscription) run.subscription = true;
@@ -228,13 +268,14 @@ export function runFinished(id: string, start: string, result: { error?: string;
  * failed) or, for a routine that only runs its command, 'ok' (it succeeded). Recorded as a finished run, so the page
  * shows that it was checked.
  */
-export function runChecked(id: string, start: string, status: 'skipped' | 'error' | 'ok', text: string, via?: 'hook', end = new Date()): void {
+export function runChecked(id: string, start: string, status: 'skipped' | 'error' | 'ok', text: string, origin: RunOrigin = {}, end = new Date()): void {
     changeRoutine(id, (r) => {
         r.lastStatus = status;
         r.lastRun = start;
-        const run: RoutineRun = { start, end: end.toISOString(), status, ...(via ? { via } : {}) };
+        const run: RoutineRun = { start, end: end.toISOString(), status, ...origin };
         if (status === 'error') run.error = text.slice(0, 500);
         else if (text) run.note = text.slice(0, 300);
+        countActivity(r.botId, status === 'ok' ? 'routinesOk' : status === 'error' ? 'routinesFailed' : 'routinesSkipped');
         r.runs = [run, ...(r.runs ?? [])].slice(0, RUNS_KEPT);
     });
 }
@@ -244,6 +285,43 @@ export function runResultFailed(id: string, start: string, error: string): void 
     changeRoutine(id, (r) => {
         const run = r.runs?.find((x) => x.start === start);
         if (run) run.resultError = error.slice(0, 300);
+    });
+}
+
+/** Missed runs are looked for this far back. */
+const MISSED_DAYS = 7;
+/** A missed run is only recorded when the next one is further away than this: of an hourly routine nothing is lost. */
+const MISSED_RECORD_MS = 3600_000;
+
+/**
+ * The runs of a routine that were due since it last ran or was changed and did not happen: the last of them, how many,
+ * and what to do about it. 'run': made up for now, once, only on the same day and when the next run is further away than
+ * the missed one; 'record': only noted in the runs. The current minute is the scheduler's.
+ */
+export function missedRun(r: Routine, now = new Date()): { at: Date; count: number; action: 'run' | 'record' } | null {
+    if (!mayRun(r) || !r.cron.trim()) return null;
+    const since = Math.max(Date.parse(r.lastRun ?? '') || 0, Date.parse(r.updatedAt) || 0, now.getTime() - MISSED_DAYS * 24 * 3600_000);
+    let due: Date[];
+    let next: Date | null;
+    try {
+        due = runs(r.cron, new Date(since), new Date(now.getTime() - 60_000), MISSED_DAYS * 24 * 60);
+        next = due.length ? nextRun(r.cron, now) : null;
+    } catch {
+        return null; // invalid expression: already caught when saving
+    }
+    const at = due.at(-1);
+    if (!at) return null;
+    const ahead = next ? next.getTime() - now.getTime() : Infinity;
+    if (r.catchUp && at.toDateString() === now.toDateString() && now.getTime() - at.getTime() < ahead) return { at, count: due.length, action: 'run' };
+    return ahead > MISSED_RECORD_MS ? { at, count: due.length, action: 'record' } : null;
+}
+
+/** Notes runs that were missed and not made up for; the routine's last result stays what it was. */
+export function runMissed(id: string, at: Date, count: number): void {
+    changeRoutine(id, (r) => {
+        const start = at.toISOString();
+        const run: RoutineRun = { start, end: start, status: 'missed', ...(count > 1 ? { missed: count } : {}) };
+        r.runs = [run, ...(r.runs ?? [])].slice(0, RUNS_KEPT);
     });
 }
 
@@ -276,12 +354,16 @@ export function runRefused(id: string, error: string, at = new Date()): void {
     });
 }
 
+/** More than this between two looks of the scheduler: a minute may have gone by unseen (the machine slept, a long block). */
+const GAP_MS = 60_000;
+
 /**
  * Starts the scheduler; `run` is called for every due routine. `tick` runs every 20 seconds before that (the look at
- * the folders' routines.md), its errors do not stop the scheduler.
+ * the folders' routines.md), its errors do not stop the scheduler. `gap`: time went by without a look.
  */
-export function startScheduler(run: (r: Routine) => void, tick?: () => void): NodeJS.Timeout {
+export function startScheduler(run: (r: Routine) => void, tick?: () => void, gap?: () => void): NodeJS.Timeout {
     let lastMinute = '';
+    let lastLook = Date.now();
     const check = () => {
         try {
             tick?.();
@@ -289,6 +371,8 @@ export function startScheduler(run: (r: Routine) => void, tick?: () => void): No
             console.error(`routines: ${(e as Error).message}`);
         }
         const now = new Date();
+        if (now.getTime() - lastLook > GAP_MS) gap?.();
+        lastLook = now.getTime();
         const minute = `${now.getFullYear()}-${now.getMonth()}-${now.getDate()} ${now.getHours()}:${now.getMinutes()}`;
         if (minute === lastMinute) return;
         lastMinute = minute;

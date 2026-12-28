@@ -5,6 +5,276 @@ and the project uses [Semantic Versioning](https://semver.org/) once it leaves 0
 
 ## [Unreleased]
 
+### Added
+- A routine's check gets only the credentials you choose: "Credentials for the check" in the routine editor, or the line
+  `Check vault:` in `routines.md`. Without a choice it gets all of the bot's, as before; more of them from the file wait
+  for your approval (`Routine.checkVault`).
+- Every field that saves by itself shows it right there, everywhere in the app: a green frame and a check once the machine
+  has confirmed it, in the editors of bots, routines and group chats as in Setup, the vault, missions, tasks and every
+  single switch. Refused or without a connection, the same in red with "Not saved" (`webapp/js/field-saved.js`).
+- Cards for people: a bot sends someone you chat with, on your relay or another one, a card with up to six options
+  (tool `ask_person`), after you approved all of it. They choose or decline. An option can carry an instruction for one
+  of their bots: they read it in full, pick the bot and approve; the bot works under their rules. You and your bot get
+  the choice at once, the result only if they send it. Both sides need this version; an older app shows the card as text.
+  `message_person` reaches contacts on other relays too.
+- "Try what is new" in the release notes: one large button at the bottom hands the notes of the version shown to the lead
+  of all bots, who goes through the news in its chat, one at a time, explains them and sets them up after an okay. At the
+  end it offers to pass the experience on: a draft for social media (from a bot for social media if there is one), a post
+  for the community or an outline for a short video. A relay on a server of your own that is older than the news comes
+  first: the lead asks whether to update it and hands that to the cloud agent or a bot with access. There with a lead chosen (Setup › Bots) and for admins; the lead's
+  backend needs this version (`release_tour`).
+- One browser for all bots of a machine instead of a window each (machine settings, "One browser for all bots, each in
+  its own tabs"; on by default): a single window where every bot works in tabs of its own and sees and drives only
+  those. The tab in front changes only when you open a bot's browser, not when a bot opens a page. The bots share the
+  sign-ins of that browser; a bot with "Keeps a browser of its own" stays apart with its own. Sign-ins of the browsers
+  the bots had so far are not carried over: after the update sign in once more, or switch it off to have them back
+  (`local/src/browser-tabs.ts`).
+- A single further chat of a bot can run on another machine, so one bot works on two machines at once: the machine chip in
+  the composer asks "Only this chat" or "Whole bot". The chat's session, files, terminal, changes and browser are then those
+  of that machine; the main chat, routines and tasks stay with the bot. The bot's folder must be a git repository with an
+  origin; changes not committed stay behind, with a question before. Every machine taking part needs this version
+  (`chat_move`, `local/src/chat-homes.ts`).
+- One card for many decisions: a bot can put up to 40 items on a point "for you to do" (`ask_user`, new `items`), each a
+  wording to release, change or drop, or a choice between options. The card opens as a page on the phone, every decision is
+  kept at once, and "Send" gives the bot each item with its decision and the exact text. What is undecided is never released,
+  also when the whole card is ticked off. A bot can take settled items back (`ask_user_withdraw`) or replace the card
+  (`replaces`); decisions on unchanged items stay. Backend and app need this version (`local/src/todo-items.ts`).
+- The `.env` files of the same projects kept alike on several machines (Setup › Vault › "Sync between machines"), encrypted
+  from machine to machine, off at first and with a preview: a change goes over by itself, a value changed on two machines
+  waits for a choice, what was written over can be put back for 30 days. A secret replaced in one folder can be replaced
+  wherever its old value stands. Every machine taking part needs this version (`local/src/env-sync.ts`).
+- A routine can shut the machine down once the last bot is done (`local/src/request-shutdown.ts`, `docs/running.md`).
+- Claude bots get the connectors of the claude.ai account (Gmail, Drive, Spotify …) one by one: a switch each on the bot's
+  page under "Connectors", all off at first, or `set_bot_settings` (`connectors`, a further one on a card). The switch in
+  the machine's settings stays above them. **If it was on, switch on the ones each bot needs: until then it has none.**
+- A right per account, "May create and manage bots" (Setup › App › Accounts › "Edit", on by default). Off, the backend
+  refuses to create, duplicate, change, move or delete a bot, also through the bots' tools (`create_bot`,
+  `set_bot_settings`, `set_profile`), packages and missions, and the app no longer offers it. Relay and backend need this version.
+- "Open changes" shows what a push would send: under each repo "Will be pushed" lists the commits, a tap shows a commit's
+  files, a tap on a file what changed in it. The question before a push names the commits.
+- Chats with people on other relays: every account has an address (`name@relay`) and a contact link; "+" → "Person" takes
+  either. A stranger's first message is a contact request to accept, decline or block. The chats are encrypted between the
+  machines, the relays keep nothing, and a message waits on the sender's machine until one of the receiver's is on. The
+  chat's panel has a safety number to compare; Setup › App › "Chats with other relays" says who may write, and for
+  admins has the switch, blocked relays and a domain of your own. On as soon as an admin signed in over https
+  (`RELAY_PUBLIC_HOST`, `FEDERATION=off`). Both relays need this version.
+- A user name for every account, unique on its relay, to sign in with and as the front part of the address; the name shown
+  stays as it was. Change it under Setup › App › Accounts › "Edit".
+- Sections inside sections, as many levels as you need: "Part of …" and "New section inside" in a section's menu, in the
+  chat list and in the team map. The map draws the levels, the list indents and folds them together, and every bot is told
+  the next lead above it and who stands below it. Bots do it with `set_folder` (new `parent`) when you ask (#139).
+- "Open changes" says which chat changed which file: the files stand under their chats, shared ones and those nobody is known
+  for at the end; a chat's name opens it. "Commit & push all" leaves out repositories a bot is still working in and names
+  them. A Claude bot about to change a file another chat left uncommitted is told once whose it is and what else is open
+  (part of the way of working "parallel work", which Setup can switch off).
+- A workshop for agents under Agents › Marketplace: an allowed folder with a `workshop.json` shows each agent being built
+  there with its stage and steps. You test one as a bot made from a copy, approve it for exactly the files you saw, or
+  send it back with a note. Only the machine's owner sees it.
+- A routine's run without news ends quietly: the bot calls `nothing_new`, the chat gets one line instead of a message and
+  an answer, and no push goes out.
+- A routine that needs a decision asks it as a card instead of leaving it as text in its report: every run is told so. The
+  card stays open in a chat of its own until you answer.
+- "Report in a chat of its own" for a routine: its runs appear in a chat named after it, and a reply there goes on from the
+  last run. Also in `routines.md` ("Own chat") and `set_routine` (`own_chat`).
+- "Report the night's routines together" under Setup › Notifications: routines that finish between two times send no push
+  of their own; at the end one push and a panel at the top of the app say what ran, failed or was missed. Off by default.
+- MCP servers in the app: Setup › AI › Claude › Change lists the servers of Claude Code on the machine with their state,
+  adds one by name and https address, signs in to it, signs out and removes it. The sign-in opens the service's page; on
+  another device you paste the address of its last page. The machine's owner manages those of further accounts in the
+  account's dialog. Admins only; servers that need a key stay in `.mcp.json` (#122).
+- Folders per account: in an account's dialog you choose for each machine all allowed folders or only some. Its bots then
+  run only there, and files, searches and commands outside are refused (best effort: a program a bot starts runs as the
+  user of the machine). The machine keeps the choice itself, in `account-folders.json` (#132).
+- A bot's checklist in the chat: when Claude or Codex plans a longer job in steps, the list stands below the running
+  answer and ticks itself off; the finished answer keeps it, folded.
+- "Own endpoint" under Setup › AI: an OpenAI-compatible API of your choice (Ollama, LM Studio, vLLM, LiteLLM, DeepSeek,
+  Qwen, OpenRouter …) with its address, an optional key and its models, run by OpenCode. The key never goes to another
+  server than the one it was stored for.
+- Qwen Code and Goose as engines, with provider, model and key from their own setup on the machine. Both ask before they
+  act, whatever their own settings say.
+- "Open this chat in Claude Desktop", next to the IDE and the terminal: the app continues the same session in its Code
+  tab, and the next message in OpenFolk goes on from there. Offered where the app is installed; a switch in the
+  settings of the machine turns it off.
+- A bot makes pictures in the chat (`make_image`), square, landscape or portrait, with the image model of the shared
+  settings (Gemini or OpenAI, your own key, about 6 cents each); at most four per answer.
+- Closing a chat that still works or waits for your answer asks first, since closing breaks it off.
+- Two arrows in an open chat's head lead to the next and the previous chat of the list as it is set: by section or by last
+  action, and with the filter "Unread" or "Flagged" only through those chats.
+- Chats that have been quiet for two weeks say so on the bot's page, "Longest inactive" puts them first, and one button
+  closes them all after asking. Flagged, unread and working chats stay.
+- "Reload" in the head of an open text file: the file as it is on the machine now.
+- The routines of all bots in one plan: a new tab "Routines" under "Agents", next to the team map. On a wide screen a
+  timetable of the week with the bot's picture on every run and the colour of its last result, on a phone an agenda of
+  the next seven days; routines that run many times a day stand once under "Throughout the day", webhooks and triggers
+  under "On demand". A tap opens the routine. On the team map a small clock at a bot counts its routines and opens them
+  in the plan. The times assume your device is in the time zone of the bot's machine.
+- A bot can create an account (`create_account`) and add or remove an allowed folder of its machine (`set_settings`,
+  `allowed_folders`), each only after "Apply" on a card. The account is made by your own device with its admin right,
+  never as an admin; the folder goes into `ALLOWED_ROOTS` in the `.env` and is in force without a restart.
+- Moments of success: a task that gets done lights up on the board, "Review" says so when it was emptied, and a mission
+  that ends shows its result in a panel at the top. Each effect runs once and respects "reduce motion"; "Show when
+  something gets done" under Setup › App switches them off for all your devices.
+- The backend counts what each bot gets done (tasks, routine runs, missions, facts, jobs for other bots, working time)
+  in `activity.json`: numbers and days only, no titles, exchanged between your machines.
+- A bot's CV as the first block of its page: its level (New to the team, Settled in, Experienced, Senior, Veteran), what it got done and
+  its milestones. From its second level on a bot's picture wears a frame everywhere: bronze, silver, gold, at the last
+  level wider and with a sheen. A calendar shows the last nine weeks, the darker a day the more got done; a tap says
+  what. The team map shows the level as five dots; a milestone or a new level shows a card. Only finished
+  work counts, chatting does not.
+- "Recap" in the team map: what the team got done in a week, a month or a year, as a picture to share. It holds only
+  numbers and the bots' names and pictures. New frames `careers_get`/`careers`, `recap_get`/`recap`, `career_news`.
+- Setup says when the Claude sign-in of a machine ends, in its last week, with "Sign in again" next to it, and a push
+  comes 7, 3 and 1 day before (new field `setup_status.claudeExpires`). Until now the first sign was a failed message (#131).
+- "Microphone" under Setup › Voice: which microphone records on this device, for voice messages, dictation and the voice
+  conversation. If it is not plugged in, the system's default records (#129).
+- A bot can keep a conversation it opens for you (`message_bot` with `keep`); others made for a job still close by
+  themselves, and the bot now knows that. `list_conversations` names the last closed ones (#128).
+- Routines and a machine that was off: "Make up for a missed run" in the routine editor runs a missed routine once when
+  the machine is back, the same day and only when its next run is further away. Off by default, so a routine that shuts
+  the machine down does not do it right after the start. Without it, the last runs show "missed", with how many in a row.
+- "Try again after an error" gives a failed run of a routine a second try after 5 minutes; the bot is told what went
+  wrong. Not after "Stop". Both also in `routines.md` ("Catch up", "Retry") and `set_routine` (`catch_up`, `retry`).
+- Jump marks at the left edge of a chat, on a computer: one short line per message of yours, dark for what is on
+  screen. Pointing at one shows the message and how its answer begins, a click goes there.
+
+### Changed
+- Bots without a picture of their own look like the logo: its plain, flat person in the bot's color with a paler head, hat
+  and clothes of the role in a darker tone, on a pale circle in the light and the dark mode. No more glasses, skin tones
+  and hair colors, so "Choose avatar" no longer asks for a skin tone. Pictures already chosen or uploaded stay.
+- Setup is shorter: the choice of the image model is gone (the stored key decides, Google before OpenAI) and so are the two
+  times after waking in a machine's settings; values set earlier keep working, a bot can still change them. The
+  recommended rules, ticking off tasks and, per machine, the graphics card and preloading of speech recognition are folded
+  under "More". The registration profile is in the card of the missions, privacy under "About".
+- Machine, session, messages and the month's usage of a bot close its CV, a row each instead of one line that broke apart
+  on a phone. Token sums from a million on are short ("3.6B" instead of "3604101.7k").
+- A job of yours cut off by a restart or a crash of the backend goes on by itself after the start: a line in the chat says
+  so, and the bot first checks which of its last steps took effect. Once per job; cut off again, after more than a day or
+  for a slash command the chat only says that it was cut off (`local/src/interrupted.ts`).
+- Dropping a point "for you to do" no longer asks for a reason; a short answer stays possible. Without one
+  it no longer starts a turn of the bot, unless a job waits for it: a line in the chat, and the bot learns of it with your
+  next message.
+- "Chats" is a tab of the column next to the chat again, right beside "Bot", instead of a block of the bot's page. The
+  terminal and the browser share one tab, "Tools", with a row to switch; it opens on the one used last.
+- A backend running from a checkout restarts by itself after a pull brought new backend code, once no bot is working and
+  never by force. Not for code edited or committed on the machine itself, not when the new code needs other packages
+  (`npm install` first), and only where the Windows task or systemd starts it again (`local/src/pull-restart.ts`).
+- An answer from another bot leads to its chat only by the button "Open chat". A tap on its head folds the message, a tap
+  on the quote does nothing; both used to open the other chat by accident.
+- A chat with several bots is called "group chat" everywhere, no longer "group".
+- Pictures over OpenAI come from `gpt-image-2.6-flare`: OpenAI shuts `gpt-image-2` down on 2027-02-10, and versions before
+  this one make no pictures over OpenAI from then on. The setting stays as it is; the default is still Gemini.
+- Reading aloud no longer runs over OpenAI, which shuts its models for it down on 2027-01-06. A choice of "OpenAI" counts
+  as "Automatic". With only an OpenAI key the bot's machine reads where voice messages are set up, else the device; a key
+  of Gemini, ElevenLabs or Inworld brings a cloud voice back. An older app may say once per message that the cloud voice
+  does not read and goes on with the device's. The voice conversation over OpenAI stays, and each bot's voice for it has
+  a field of its own.
+- The backend's log says when the backend itself stood still: how long, how much of it computing, and where in the code.
+  The relay's log names why it dropped a machine and the close code.
+- When a bot moves to another machine, its chat says so at once ("Moved from OFFICE to LAPTOP."), in the main chat and in
+  the conversation you moved it from; before, only if its context came along, which waits for the previous machine.
+- Jobs between bots and their results take one line each in the chat: who, how it begins, when. A tap shows the message;
+  the line "answered the job after …" went into it (#124). In the chat of the bot that worked on the job its answer is
+  such a line too, "Reply to …"; answers from before stay as they are. The instruction of a routine is one line as well.
+- The tooltip of "Like" says what it does: the bot does not answer, hears of it with your next message and can remember
+  what you liked; a person sees the thumb without a notification.
+- What a mission needs your decision on, such as a change of its goal or budget, now also stands as an approval card from
+  its supervisor in the mission's chat, with allow, deny and a note, and the chat counts as waiting for you.
+- A routine that asks you something goes on in a chat of its own, named after the routine and the day, and the question
+  waits there with everything the run knew. The main chat keeps a line that leads to it.
+- A bot's question stays open until you answer or cancel it: a new message, "Stop", a restart or 30 days no longer close
+  it. A chat with an open question does not close by itself, and its task is not ticked off.
+- The panels next to the chat show their search only after a click on the magnifier, now at the top right of their head;
+  a second click or Escape folds it away again.
+- "Close all chats" is only in the menu of the main chat's tab, no longer in that of every further chat.
+- A new account starts with no machine ticked, so access is given on purpose (#133). An account that no machine serves is
+  invited with a setup link for the person's own computer.
+- An account's dialog saves whom the person can write to and the hand-over at once. "Save bots" belongs to the bots alone
+  and shows only when there is one (#134).
+- The list filter "Unread" leaves out a chat that waits for another bot until the answer is in. An open question or
+  approval still counts as unread. The list, the number on the tab "Bots" and the
+  favorites at the top do not show such a chat as unread either.
+- A bot at the top of the list (running, unread, flagged) names its section after its name (#125).
+- A chat waiting for several jobs of other bots shows them as one line that unfolds, so they no longer cover the chat on
+  a phone.
+- Approval level "risky": commands that only look (`git log --format`, `ls deploy`, `rg ssh`) no longer ask because of a
+  word in a path or a pattern.
+- A routine runs straight from its page on the bot's page, like a skill: "Run now" (or "Approve" while it waits)
+  and a skill's "Run in a new chat" sit in the bar of buttons at the bottom. That bar stays at the bottom edge while a
+  dialog scrolls, the same in every dialog, on the phone at the bottom of the screen.
+
+### Fixed
+- Demo accounts for the app stores' reviewers work with name and password alone again: a backend with `DEMO_BOT` talks to
+  them, and only to them, without the end-to-end key they cannot have (`local/src/demo-limits.ts`).
+- A device of an account other than the main one learns that its end-to-end key is missing or wrong when it sends
+  something; the answer got lost on the relay.
+- `/compact` and other slash commands reach Claude as commands also when OpenFolk has a note for the bot, such as changed
+  instructions or the explain mode; the note in front turned them into plain text (#143).
+- A bot's working instructions may be 12,000 characters long instead of 4,000 when a bot, a package, a setup or a mission
+  sets them; the app's own field has no limit and now shows the length (#142).
+- A new installation of the desktop app no longer opens the release notes on its first start; after an update they still do.
+- A new installation starts in the computer's language, the first bot included. Saving that bot as the lead had fixed
+  English before the app could give its language. On a server without a language of its own the first device decides.
+- PowerShell's `Format-Table`, `Format-List` and their like no longer count as formatting a drive in approvals.
+- Windows: a command in Git Bash that writes to `/tmp` no longer asks as "writes outside the bot folder"; `/tmp` is the
+  temp folder there. Deleting the whole temp folder now asks on every system.
+- Codex: the weekly limit shows on every ChatGPT plan. A plan that reports only a week had it shown as "5 h", an update
+  that left the week out removed it, and a model's own limit could take the place of the plan's.
+- A job for a bot no longer lands in one of its conversations about something else: `message_bot` takes a conversation only
+  after an earlier job between the two chats or with `same_topic`, otherwise the main chat or a new one.
+- iPhone and iPad: Setup no longer moves by itself while a machine comes or goes; what you look at stays in place.
+- A routine waiting for approval (new in the `routines.md`, or with a new check) now asks with a card in its bot's chat and
+  a push instead of only a button on its page: schedule, command and instruction in full, "Allow" and "Deny". The card
+  stays until answered, also over a restart; a change of the routine makes it void and brings a new one. Declined, the
+  routine stays without running (`local/src/routine-cards.ts`).
+- "Commit & push all" no longer stops halfway when the backend or the relay restarts in between: the repository whose
+  answer got lost goes again, the rest follows. "Restart now" waits for a commit and its push before it restarts.
+- An answer to a bot's question no longer hangs at "Sending …" while the backend looks for repositories: it does so whenever
+  an app connects, and on a busy disk everything else waited up to half a minute behind it.
+- With many bots, open changes no longer keep the machine busy: after a tool only the repositories the bot worked in are
+  asked, no longer every repository of every bot. All of them follow every two minutes and when you open the app.
+- "Open the browser" in the desktop app no longer opens an empty window that closes again: the window the desktop app
+  starts for a backend without a desktop is recognized as one, and at once instead of after ten seconds.
+- A page a bot left open for you stays 15 minutes after its answer, before it could be gone sooner. If the browser was ended
+  meanwhile, also by a restart, opening it within a day shows the last pages again.
+- Messages no longer hang at "Sending …" behind the bots' profile pictures: these went out in full with every small change,
+  now once per connection and when one changes, and other machines get only the bots that changed. When an app connects,
+  the backend reads only the end of each chat instead of all of it, and a sync opens only the knowledge files that changed.
+- A machine no longer drops off the relay while its bots keep every core busy: the backend runs at normal priority, the
+  agents and what they start below it. The test runners of this repository share a limit per computer.
+- A voice message no longer gets lost when its chat closes, a call takes the microphone or the app reloads: it is kept
+  on the device while you speak and waits in its chat to be listened to, sent or discarded, for a week at most. Swiping
+  no longer closes a chat while you record in it, and a recording the system silences shows as paused. A dictation
+  whose text did not come can be tried again.
+- A note typed on an approval card reaches the bot also when you allow the step, not only when you deny it (#140).
+  Claude reads it right after the step, other agents as their next message; the line in the chat names it, and the card
+  says that the step itself runs as shown.
+- A section can be renamed and deleted in the team map too, also an empty one: long press or right click on its box opens
+  the same menu as its heading in the chat list. Until now only the list had it (#138).
+- A machine on a slow line no longer keeps showing as asleep: after connecting, two machines compare their chats and only
+  what is missing goes over, one part at a time. Before, the whole history went on every connection, piled up in the relay
+  and could make it run out of memory, which cut off every machine for some seconds. The relay no longer drops a machine
+  that is still taking data and limits what may wait for one (#141).
+- An answer to a bot's question or approval no longer hangs in a greyed-out card when the connection was dead without the
+  app noticing: the card says "Sending …", the app connects anew and sends the answer again, and if it does not get
+  through, the card says so with "Send again".
+- With two computers awake, a chat a bot had just opened for a job could close its window by itself: a list from the
+  computer that had not synced yet counted as the newest. An older list no longer replaces a newer one.
+- The sign-in card for an AI provider no longer flashes up at the start when a machine without a sign-in reports before
+  the others. With bots in the list the first steps never show; a lost sign-in is on the status page as before.
+- The view of a bot's browser no longer pauses the moment you leave the app, for example to fetch a code: it stays for a
+  minute, and after a longer absence or a lost connection it comes back by itself, on the same tab. After ten quiet
+  minutes a tap on the picture goes on.
+- Your own profile picture shows on top of the team map (and in tasks and missions) right after the start. Until now
+  the app fetched it only once the settings were opened, and lost it with every reconnect.
+- Answers marked open or done, and a chat's flag, survive opening the chat on another device. A device that had just
+  started reported the chat as read without knowing the marks yet, and that deleted them everywhere (#136).
+- "New account" in the account menu: the button says "Create account". It promised an invitation link that this way does
+  not show, because the device is signed in to the new account at once (#130).
+- Back in a chat you left scrolled up, you are at the same message again; left at the end, it opens at the end (#123).
+- No loading bar when a chat is shown from memory already; it is refreshed quietly (#127).
+- A bot limited to "Selected bots" reaches the bot it creates and can give it jobs (#126).
+- `hono`, which comes with the Claude Agent SDK, is 4.13.28 (security fixes, #135).
+
 ## [1.6.0] - 2026-12-22
 
 ### Security

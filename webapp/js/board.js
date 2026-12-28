@@ -6,10 +6,11 @@
    its chat ends with nothing open for the user (agent.ts autoTick), so "Review" holds only what needs the user: an
    approval, a point of ask_user (a review the bot asks for), an error, or a chat that stopped short.
    Decisions of the user, 2026-12-04: .claude/plans/2026-12-04-board-ueber-tasks-md.md */
+import { anyJustDone, clearedLine, markJustDone, reviewCleared } from './celebrate.js';
 import { el, md, node, state, storage } from './core.js';
 import { locale, t, tn } from './i18n.js';
 import { openFileOf } from './files.js';
-import { bot, fillAvatar, openApprovals, responsibleMachine, send } from './e2e.js';
+import { bot, fillAvatar, openApprovals, responsibleMachine, send, machineOfChat } from './e2e.js';
 import { chatStatus } from './list.js';
 import { categoryOf, sortedCategories } from './connection.js';
 import { openChat, swipeBack } from './chat.js';
@@ -19,6 +20,7 @@ import {
     askBot, blockOf, closeTodos, pendingApprovals, renderApprovalBlock, stuckRepos, itemOf, loadArchive, loadTasks, open as openPoints, renderNoticeTodos, requestText, taskArchives, taskBadges, taskFiles, taskText,
     tasksSection, todoBody, workOn,
 } from './todos.js';
+import { openItems } from './todo-items.js';
 
 /** @typedef {import('./todos.js').TasksFile} TasksFile */
 /** @typedef {{ key: string, line: number, checked: boolean, doing?: boolean, num?: number, tag?: string, marks?: string[], title: string, prio?: number, due?: string, you?: boolean, todo?: string, who?: string[], doneAt?: string }} TaskItem */
@@ -671,11 +673,13 @@ function boardOf() {
         b.append(node('span', '', t(`board.col.${col}`)), node('span', 'board-tab-count', String(n)));
         b.dataset.col = col;
         b.setAttribute('aria-pressed', String(col === current));
+        if (col === 'done' && anyJustDone(by.done.flatMap(idsOf))) b.classList.add('just-done');
         tabs.appendChild(b);
     }
     const board = node('div', 'board' + (cols.length > 4 ? ' with-plans' : ''));
     board.dataset.col = current;
-    for (const col of COLS) board.appendChild(columnOf(col, by[col], col === current, col === 'open' ? pendingNew : []));
+    const cleared = reviewCleared(JSON.stringify([[...picked].sort(), [...persons].sort(), query]), by.review.length);
+    for (const col of COLS) board.appendChild(columnOf(col, by[col], col === current, col === 'open' ? pendingNew : [], col === 'review' && cleared));
     if (cols.length > 4) board.appendChild(plansColumn(plans, current === 'plans'));
     swipe(board, current, cols);
     const empty = !all.length && !pendingNew.length;
@@ -786,8 +790,8 @@ function planCardEl(p) {
     return li;
 }
 
-/** @param {string} col @param {Card[]} list @param {boolean} current @param {import('./todos.js').TaskChange[]} adds */
-function columnOf(col, list, current, adds) {
+/** @param {string} col @param {Card[]} list @param {boolean} current @param {import('./todos.js').TaskChange[]} adds @param {boolean} [cleared] emptied just now */
+function columnOf(col, list, current, adds, cleared = false) {
     const box = node('section', `board-col col-${col}` + (current ? ' on' : ''));
     box.dataset.col = col;
     const head = node('div', 'board-col-head');
@@ -803,7 +807,7 @@ function columnOf(col, list, current, adds) {
     const limit = col === 'done' ? DONE_SHOWN : col === 'open' && !filter ? OPEN_SHOWN : Infinity;
     const cut = expanded.has(col) ? all : all.slice(0, limit);
     for (const c of cut) ul.appendChild(cardEl(c));
-    if (!all.length && !adds.length) ul.appendChild(node('li', 'board-empty', t(`board.none.${col}`)));
+    if (!all.length && !adds.length) ul.appendChild(cleared ? clearedLine() : node('li', 'board-empty', t(`board.none.${col}`)));
     box.appendChild(ul);
     if (all.length > cut.length) box.appendChild(button(t('board.more', { n: all.length - cut.length }), 'link board-more', () => { expanded.add(col); renderTasksPage(); }));
     // dropping a card does what the column stands for; "Review" is no target, it waits for the user
@@ -841,6 +845,8 @@ const forYou = (c) => !!(c.item.todo || c.item.you) && c.col !== 'done';
 async function moveTo(c, col) {
     // dragged to "In progress": marked as begun in the file ("- [/]"), no chat starts (wish of the user, 2026-12-06)
     if (col === 'work') markDoing(c, true);
+    // a card with items is decided item by item, not ticked off
+    else if (col === 'done' && c.item.todo && c.todo?.items?.length) openItems(c.todo.id);
     else if (col === 'done') tick(c, true);
     else if (c.col === 'done') tick(c, false);
     else await backToOpen(c);
@@ -872,7 +878,7 @@ async function backToOpen(c) {
     const b = bot(c.botId);
     if (chatStatus(c.chatId).state === 'thinking') {
         if (!(await confirmDialog(t('board.stopConfirm', { title: c.item.title }), { ok: t('board.backToOpen') }))) return;
-        send({ type: 'interrupt', chatId: c.chatId }, (b && responsibleMachine(b)) || undefined);
+        send({ type: 'interrupt', chatId: c.chatId }, (b && machineOfChat(c.chatId)) || undefined);
     }
     archiveConversation(c.chatId, true);
     const f = taskFiles.get(c.botId);
@@ -891,6 +897,9 @@ function goToChat(chatId) {
     closeGitPage();
     openChat(chatId);
 }
+
+/** The card's task under each bot of its folder: whose list told of it varies. @param {Card} c */
+const idsOf = (c) => c.bots.map((id) => `${id}|${c.key}`);
 
 /** @param {Card} c */
 function cardEl(c) {
@@ -951,6 +960,7 @@ function cardEl(c) {
         head.appendChild(foot);
     }
     li.appendChild(head);
+    if (c.col === 'done') markJustDone(li, idsOf(c));
     return li;
 }
 
@@ -1115,8 +1125,9 @@ export function openNewTask(forBot = '') {
         refreshBoard();
     };
     title.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); submit(); } });
-    const actions = node('div', 'todo-actions board-actions');
-    actions.append(button(t('tasks.submit'), 'primary small', submit), button(t('common.cancel'), 'btn small', closeDetail));
+    // the bar at the bottom, as in every dialog: Cancel, then the main button on the right
+    const actions = node('div', 'actions');
+    actions.append(button(t('common.cancel'), 'btn', closeDetail), button(t('tasks.submit'), 'primary', submit));
     box.append(title, text, grid, actions);
     title.focus();
 }
@@ -1232,6 +1243,8 @@ function renderDetail(first = false) {
     // the description reads as rendered Markdown; a click on it (not on a link) turns it into the field to edit, leaving
     // the field shows it rendered again (wish of the user, 2026-12-22)
     const view = node('div', 'board-detail-text-view task-text');
+    // stands in for the field once that is left: the check of its save shows here (field-saved.js)
+    view.dataset.savedView = '';
     const showView = () => {
         const value = text.value.trim();
         view.classList.toggle('empty', !value);
@@ -1278,8 +1291,8 @@ function renderDetail(first = false) {
     if (actions.childElementCount) box.appendChild(actions);
     if (evaluate) box.appendChild(evaluate);
     if (!c.todo && !c.pending && !c.archived) {
-        const foot = node('div', 'board-detail-foot');
-        foot.appendChild(button(t('tasks.delete'), 'btn small danger board-delete', async () => {
+        const foot = node('div', 'actions board-detail-foot');
+        foot.appendChild(button(t('tasks.delete'), 'btn danger board-delete', async () => {
             if (!(await confirmDialog(t('tasks.deleteConfirm', { title: c.item.title }), { ok: t('tasks.delete') }))) return;
             askBot(c.botId, { action: 'delete', key: c.key, title: c.item.title });
             closeDetail();

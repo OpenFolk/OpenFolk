@@ -7,9 +7,13 @@
 // reach the approval.
 
 import path from 'node:path';
+import { accountFolders, allowedRoots } from './account-folders.ts';
 import { isUnder } from './bots.ts';
+import { engineHome } from './engine-home.ts';
 import { t } from './i18n.ts';
 import { FILE_TOOLS, pathWords, SEARCH_TOOLS } from './rules-hard.ts';
+import { accountPath } from './store.ts';
+import { projectDir } from './vscode.ts';
 
 const WINDOWS = process.platform === 'win32';
 /** The home folder and the usual variables for places outside: the check cannot resolve them, so they count as outside. */
@@ -34,10 +38,10 @@ function outsideWord(w: string, folder: string, outside: (abs: string) => boolea
  * Why a tool call leaves the bot's folder, or null. `also`: places outside the folder that still belong to the bot
  * (Claude Code's project folder with its memory).
  */
-export function folderOnlyCheck(tool: string, input: Record<string, unknown>, folder: string, also: readonly string[] = []): string | null {
+export function folderOnlyCheck(tool: string, input: Record<string, unknown>, folder: string, also: readonly string[] = [], reason: 'policy.ownFolderOnly' | 'policy.accountFolders' = 'policy.ownFolderOnly'): string | null {
     const outside = (abs: string) => !isUnder(abs, folder) && !also.some((a) => isUnder(abs, a));
     const at = (p: string) => path.resolve(folder, p);
-    const refuse = (p: string) => t('policy.ownFolderOnly', { path: p });
+    const refuse = (p: string) => t(reason, { path: p });
 
     const files = Array.isArray(input.files) ? input.files.map(String) : (FILE_TOOLS[tool] ?? []).map((k) => String(input[k] ?? '')).filter(Boolean);
     const file = files.find((f) => outside(at(f)));
@@ -57,4 +61,16 @@ export function folderOnlyCheck(tool: string, input: Record<string, unknown>, fo
         if (word) return refuse(word);
     }
     return null;
+}
+
+/**
+ * Why a call of this bot is refused, or null: outside its own folder when it is fenced into it, otherwise outside the
+ * folders its account is limited to on this machine (account-folders.ts). What belongs to the account itself stays
+ * free: its uploads, its engine folders and Claude Code's project folder of the bot (its memory).
+ */
+export function folderFence(bot: { folder: string; ownFolderOnly?: boolean }, tool: string, input: Record<string, unknown>): string | null {
+    if (bot.ownFolderOnly) return folderOnlyCheck(tool, input, bot.folder, [projectDir(bot.folder)]);
+    if (!accountFolders()) return null;
+    const own = [engineHome('claude'), engineHome('codex')].filter((d): d is string => Boolean(d));
+    return folderOnlyCheck(tool, input, bot.folder, [...allowedRoots(), projectDir(bot.folder), accountPath('uploads'), ...own], 'policy.accountFolders');
 }

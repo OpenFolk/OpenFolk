@@ -1,0 +1,380 @@
+/* OpenFolk web app: the page of a card with items (ask_user, local/src/todo-items.ts): things to decide one by one, a
+   wording to release, change or drop, or a choice between options. A page on the phone, a window elsewhere; opened from
+   the point in the panel or on the board (todos.js todoBody) and from its line in the chat (chat-features.js).
+   Every decision goes to the bot's machine at once and is kept there, so half a card can wait and be finished on another
+   device; the bot hears of it only with "Send". That frame carries the decisions exactly as this page shows them: a
+   decision lost on a dead connection must not leave an older one standing, for texts go out in the user's name.
+   What is released is always the wording on screen. An open change that was not taken over holds up sending. */
+import { md, node, state, toast } from './core.js';
+import { t, tn } from './i18n.js';
+import { bot, machineOfChat, responsibleMachine, send, senderName } from './e2e.js';
+import { confirmDialog } from './dialogs.js';
+import { swipeBack } from './chat.js';
+import { checkConnection } from './connection.js';
+
+/** @typedef {import('../../shared/protocol.ts').TodoItem} Item */
+/** @typedef {import('../../shared/protocol.ts').TodoItemAnswer} Answer */
+/** @typedef {import('./todos.js').Todo} Todo */
+
+/** TODO_ITEM_LIMITS in shared/protocol.ts. */
+const TEXT_MAX = 5000;
+const NOTE_MAX = 2000;
+/** No confirmation this long after "Send": the connection is checked and the button offers it again. */
+const SENT_MS = 8_000;
+
+/** Decisions made here that the machine has not confirmed, by card and item; null: taken back; with the connection it went out on. @type {Map<string, Map<string, { a: Answer | null, ws: WebSocket | null }>>} */
+const unsent = new Map();
+/** Wordings changed here, by card|item: what the item shows, also while it is undecided. @type {Map<string, string>} */
+const edits = new Map();
+/** Open change fields with what is typed in them, by card|item. @type {Map<string, string>} */
+const typing = new Map();
+/** Notes typed and not sent, by card. @type {Map<string, string>} */
+const notes = new Map();
+
+/** Cards the machine says are closed without what was sent from here. @type {Set<string>} */
+const gone = new Set();
+
+/** `items`: as the page shows them, to go on with on the card that takes its place. @type {{ id: string, items: Item[], overlay: HTMLElement, before: Element | null, sending: boolean, timer: any } | null} */
+let page = null;
+
+/** @param {string} id @returns {Todo | undefined} */
+const cardOf = (id) => (state.todos || []).find((x) => x.id === id && x.state === 'open' && x.items?.length);
+
+/** The open card that took the place of this one. @param {string} id @returns {Todo | undefined} */
+const nextOf = (id) => (state.todos || []).find((x) => x.state === 'open' && x.items?.length && x.replaced?.includes(id));
+
+/** The decisions as shown: the machine's, with the ones made here on top. @param {Todo} x @returns {Map<string, Answer>} */
+function answersOf(x) {
+    const out = new Map((x.answers || []).map((a) => [a.id, a]));
+    for (const [id, { a }] of unsent.get(x.id) || []) {
+        if (a) out.set(id, a);
+        else out.delete(id);
+    }
+    return out;
+}
+
+/** "3 of 12 decided". @param {Todo} x */
+export const decidedText = (x) => t('todoItems.decided', { n: answersOf(x).size, all: x.items?.length || 0 });
+
+/** @param {string} label @param {string} cls @param {() => void} run */
+function button(label, cls, run) {
+    const b = /** @type {HTMLButtonElement} */ (node('button', cls, label));
+    b.type = 'button';
+    b.addEventListener('click', run);
+    return b;
+}
+
+const same = (/** @type {Answer | null | undefined} */ a, /** @type {Answer | null | undefined} */ b) =>
+    a?.decision === b?.decision && (a?.text || '') === (b?.text || '') && (a?.option || '') === (b?.option || '');
+
+const machineOf = (/** @type {Todo} */ x) => { const b = bot(x.botId); return machineOfChat(x.chatId) || (b && responsibleMachine(b)) || undefined; };
+
+/** One decision, or with null none any more: shown at once, sent to the machine. @param {Todo} x @param {Item} item @param {Answer | null} a */
+function decide(x, item, a) {
+    const mine = unsent.get(x.id) || new Map();
+    unsent.set(x.id, mine);
+    sendDecision(x, item.id, a);
+    drawItem(x, item);
+    drawFoot(x);
+}
+
+/** @param {Todo} x @param {string} item @param {Answer | null} a */
+function sendDecision(x, item, a) {
+    unsent.get(x.id)?.set(item, { a, ws: state.ws });
+    const { id: _id, ...rest } = a || { id: '' };
+    send({ type: 'todo_item', id: x.id, item, answer: a ? rest : null }, machineOf(x));
+}
+
+/** The machine confirmed a decision (of this device or another). @param {{ id: string, answers: Answer[] }} f */
+export function receiveTodoAnswers(f) {
+    if (!f || typeof f.id !== 'string' || !Array.isArray(f.answers)) return;
+    for (const list of Object.values(state.todosBy)) for (const x of list) if (x.id === f.id) x.answers = f.answers;
+    const x = cardOf(f.id);
+    if (!x) return;
+    const mine = unsent.get(f.id);
+    for (const [id, { a }] of mine || []) if (same(a, f.answers.find((y) => y.id === id))) mine?.delete(id);
+    if (page?.id === f.id) drawAll(x);
+}
+
+/** A card is closed and nothing sent from here counted; the list that follows closes its page. @param {{ id: string }} f */
+export function receiveTodoGone(f) {
+    if (f && typeof f.id === 'string') gone.add(f.id);
+}
+
+/**
+ * The bot replaced the card on screen: what was typed, changed or decided here and is not on the machine yet goes along,
+ * for items that are exactly the same. @param {string} from @param {Item[]} items @param {Todo} to
+ */
+function takeAlong(from, items, to) {
+    const plain = (/** @type {Item} */ i) => JSON.stringify({ ...i, n: 0 });
+    for (const item of to.items || []) {
+        const old = items.find((i) => i.id === item.id);
+        if (!old || plain(old) !== plain(item)) continue;
+        for (const m of [edits, typing]) {
+            const text = m.get(`${from}|${item.id}`);
+            if (text !== undefined) m.set(`${to.id}|${item.id}`, text);
+        }
+        const mine = unsent.get(from)?.get(item.id);
+        if (!mine) continue;
+        if (!unsent.has(to.id)) unsent.set(to.id, new Map());
+        sendDecision(to, item.id, mine.a);
+    }
+    const note = notes.get(from);
+    if (note) notes.set(to.id, note);
+}
+
+/** The lists of points changed (todos.js): a card answered elsewhere closes, decisions lost with their connection go again. */
+export function itemsChanged() {
+    const next = page && !cardOf(page.id) ? nextOf(page.id) : undefined;
+    if (page && next) takeAlong(page.id, page.items, next);
+    for (const [id, mine] of unsent) {
+        const x = cardOf(id);
+        if (!x) unsent.delete(id);
+        else for (const [item, { a, ws }] of mine) {
+            if (same(a, x.answers?.find((y) => y.id === item))) mine.delete(item);
+            else if (ws !== state.ws) sendDecision(x, item, a);
+        }
+    }
+    if (!page) return;
+    const x = cardOf(page.id);
+    if (x) {
+        // items withdrawn meanwhile leave the page
+        for (const li of page.overlay.querySelectorAll('.todo-item')) if (!x.items?.some((i) => i.id === /** @type {HTMLElement} */ (li).dataset.item)) li.remove();
+        for (const i of page.items) if (!x.items?.some((y) => y.id === i.id)) typing.delete(`${x.id}|${i.id}`);
+        page.items = x.items || [];
+        drawAll(x);
+        return;
+    }
+    const closed = gone.has(page.id);
+    if (next) toast(t('todoItems.replaced'), 5000);
+    else if (closed) toast(t('todoItems.gone'), 5000);
+    else if (page.sending) toast(t('todoItems.sent'));
+    for (const m of [edits, typing]) for (const k of m.keys()) if (k.startsWith(`${page.id}|`)) m.delete(k);
+    notes.delete(page.id);
+    closeItems();
+    if (next) openItems(next.id);
+}
+
+export function closeItems() {
+    if (!page) return;
+    clearTimeout(page.timer);
+    document.removeEventListener('keydown', onKey, true);
+    page.overlay.remove();
+    const before = page.before;
+    page = null;
+    if (before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true });
+}
+
+/** @param {KeyboardEvent} ev */
+function onKey(ev) {
+    if (ev.key !== 'Escape' || document.querySelector('.overlay.ask')) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    closeItems();
+}
+
+/** Opens the page of a card; one answered already only says so. @param {string} id */
+export function openItems(id) {
+    const x = cardOf(id) || nextOf(id);
+    if (!x) {
+        toast(t(state.online.length ? 'todoItems.gone' : 'todo.asleep'));
+        return;
+    }
+    closeItems();
+    const overlay = node('div', 'overlay page todo-items-overlay');
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.setAttribute('aria-label', x.title);
+    let pressed = false;
+    overlay.addEventListener('pointerdown', (ev) => { pressed = ev.target === overlay; });
+    overlay.addEventListener('click', (ev) => { if (ev.target === overlay && pressed) closeItems(); pressed = false; });
+    const box = node('div', 'dialog todo-items');
+    swipeBack(overlay, { allowed: (ev) => !(ev.target instanceof Element && ev.target.closest('textarea')), moved: () => box, close: closeItems });
+
+    const head = node('div', 'board-detail-head');
+    const close = button('', 'icon-btn board-detail-close', closeItems);
+    close.setAttribute('aria-label', t('common.close'));
+    close.title = t('common.close');
+    close.innerHTML = '<svg class="x" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg><svg class="back" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>';
+    const names = node('div', 'todo-items-names');
+    names.append(node('h2', 'board-detail-title', x.title), node('p', 'todo-items-from', senderName(x.botId)));
+    head.append(names, close);
+    box.appendChild(head);
+    if (x.steps) {
+        const steps = node('div', 'todo-steps content');
+        steps.innerHTML = md(x.steps);
+        box.appendChild(steps);
+    }
+    const list = node('ol', 'todo-item-list');
+    for (const item of x.items || []) {
+        const li = node('li', 'todo-item');
+        li.dataset.item = item.id;
+        list.appendChild(li);
+    }
+    const note = /** @type {HTMLTextAreaElement} */ (document.createElement('textarea'));
+    note.className = 'todo-answer todo-items-note';
+    note.rows = 2;
+    note.maxLength = NOTE_MAX;
+    note.value = notes.get(x.id) || '';
+    note.placeholder = t('todoItems.note', { bot: senderName(x.botId) });
+    note.setAttribute('aria-label', note.placeholder);
+    note.addEventListener('input', () => notes.set(x.id, note.value));
+    const foot = node('div', 'actions todo-items-foot');
+    foot.append(node('span', 'todo-items-count'), button(t('todoItems.send'), 'primary', () => void submit()));
+    box.append(list, note, foot);
+    overlay.appendChild(box);
+    page = { id: x.id, items: x.items || [], overlay, before: document.activeElement, sending: false, timer: 0 };
+    document.body.appendChild(overlay);
+    document.addEventListener('keydown', onKey, true);
+    drawAll(x);
+    close.focus({ preventScroll: true });
+}
+
+/** Every item that shows something else than now, and the foot; the list itself stays, so nothing jumps. @param {Todo} x */
+function drawAll(x) {
+    for (const item of x.items || []) drawItem(x, item);
+    drawFoot(x);
+}
+
+/** @param {Todo} x */
+function drawFoot(x) {
+    if (page?.id !== x.id) return;
+    /** @type {HTMLElement} */ (page.overlay.querySelector('.todo-items-count')).textContent = page.sending ? t('outbox.sending') : decidedText(x);
+    /** @type {HTMLButtonElement} */ (page.overlay.querySelector('.todo-items-foot .primary')).disabled = page.sending || answersOf(x).size === 0;
+}
+
+/** @param {Todo} x @param {Item} item */
+function drawItem(x, item) {
+    const li = /** @type {HTMLElement | null} */ (page?.id === x.id ? page.overlay.querySelector(`.todo-item[data-item="${CSS.escape(item.id)}"]`) : null);
+    if (!li) return;
+    const key = `${x.id}|${item.id}`;
+    const a = answersOf(x).get(item.id);
+    if (a?.decision === 'changed' && a.text) edits.set(key, a.text);
+    // another device released the bot's own wording: that is what this page shows then
+    else if (a?.decision === 'approved') edits.delete(key);
+    const text = edits.get(key) ?? item.text ?? '';
+    const editing = typing.has(key);
+    const shown = JSON.stringify([a || null, text, editing]);
+    if (li.dataset.shown === shown) return;
+    const focused = li.contains(document.activeElement) ? /** @type {HTMLElement} */ (document.activeElement).dataset.act : undefined;
+    li.dataset.shown = shown;
+    li.dataset.state = a?.decision || '';
+    li.replaceChildren();
+
+    const head = node('div', 'todo-item-head');
+    head.append(node('span', 'todo-item-num', String(item.n)), node('span', 'todo-item-title', item.title));
+    if (a) head.appendChild(node('span', 'todo-item-state', a.decision === 'chosen' ? a.option || '' : t(`todoItems.state.${a.decision}`)));
+    li.appendChild(head);
+    if (item.context) {
+        const context = node('div', 'todo-item-context content');
+        context.innerHTML = md(item.context);
+        li.appendChild(context);
+    }
+    if (item.options) li.appendChild(optionsOf(x, item, a));
+    else if (editing) li.appendChild(editorOf(x, item, key, text));
+    else {
+        // the wording exactly as it goes out, no Markdown
+        li.appendChild(node('div', 'todo-item-text', text));
+        if (text !== item.text) {
+            const line = node('div', 'todo-item-changed');
+            line.append(node('span', '', t('todoItems.changedHere')), button(t('todoItems.original'), 'link', () => { edits.delete(key); decide(x, item, null); }));
+            li.appendChild(line);
+        }
+        const released = a?.decision === 'approved' || a?.decision === 'changed';
+        const row = node('div', 'todo-item-actions');
+        const act = (/** @type {string} */ name, /** @type {string} */ label, /** @type {boolean | null} */ on, /** @type {() => void} */ run) => {
+            const b = button(label, 'btn small', run);
+            b.dataset.act = name;
+            if (on !== null) b.setAttribute('aria-pressed', String(on));
+            row.appendChild(b);
+        };
+        // a second tap takes the decision back
+        act('approve', t(text === item.text ? 'todoItems.approve' : 'todoItems.approveChanged'), released,
+            () => decide(x, item, released ? null : text === item.text ? { id: item.id, decision: 'approved' } : { id: item.id, decision: 'changed', text }));
+        act('edit', t('todoItems.edit'), null, () => { typing.set(key, text); drawItem(x, item); /** @type {HTMLElement | null} */ (li.querySelector('textarea'))?.focus(); });
+        act('drop', t('todo.drop'), a?.decision === 'dropped', () => decide(x, item, a?.decision === 'dropped' ? null : { id: item.id, decision: 'dropped' }));
+        li.appendChild(row);
+    }
+    if (focused) /** @type {HTMLElement | null} */ (li.querySelector(`[data-act="${focused}"]`))?.focus({ preventScroll: true });
+}
+
+/** The choices below each other, the recommended one marked but never chosen by itself. @param {Todo} x @param {Item} item @param {Answer | undefined} a */
+function optionsOf(x, item, a) {
+    const box = node('div', 'todo-item-options');
+    for (const o of item.options || []) {
+        const on = a?.option === o.id;
+        const b = button('', 'todo-item-option', () => decide(x, item, on ? null : { id: item.id, decision: 'chosen', option: o.id }));
+        b.dataset.act = `option-${o.id}`;
+        b.setAttribute('aria-pressed', String(on));
+        const words = node('span', 'todo-item-option-words');
+        words.appendChild(node('span', 'todo-item-option-label', o.label));
+        if (o.hint) words.appendChild(node('span', 'todo-item-option-hint', o.hint));
+        b.append(node('span', 'todo-item-option-letter', o.id), words);
+        if (item.recommended === o.id) b.appendChild(node('span', 'todo-item-recommended', t('todoItems.recommended')));
+        box.appendChild(b);
+    }
+    return box;
+}
+
+/** The field to change a wording; taking it over releases it. @param {Todo} x @param {Item} item @param {string} key @param {string} text */
+function editorOf(x, item, key, text) {
+    const box = node('div', 'todo-item-editor');
+    const field = /** @type {HTMLTextAreaElement} */ (document.createElement('textarea'));
+    field.maxLength = TEXT_MAX;
+    field.value = typing.get(key) ?? text;
+    field.setAttribute('aria-label', t('todoItems.editLabel', { title: item.title }));
+    const fit = () => { field.style.height = 'auto'; field.style.height = `${field.scrollHeight + 2}px`; };
+    const over = button(t('todoItems.takeOver'), 'primary small', () => {
+        const now = field.value.trim();
+        typing.delete(key);
+        edits.delete(key);
+        if (now !== item.text) edits.set(key, now);
+        decide(x, item, now === item.text ? { id: item.id, decision: 'approved' } : { id: item.id, decision: 'changed', text: now });
+    });
+    over.dataset.act = 'take-over';
+    field.addEventListener('input', () => { typing.set(key, field.value); over.disabled = !field.value.trim(); fit(); });
+    over.disabled = !field.value.trim();
+    const row = node('div', 'todo-item-actions');
+    row.append(over, button(t('common.cancel'), 'btn small', () => { typing.delete(key); drawItem(x, item); }));
+    box.append(field, row);
+    // its height is known once it is on the page
+    queueMicrotask(fit);
+    return box;
+}
+
+/** "Send": the decisions as shown, after a question when some are open. */
+async function submit() {
+    const x = page && cardOf(page.id);
+    if (!page || !x || page.sending) return;
+    const open = (x.items || []).find((i) => typing.has(`${x.id}|${i.id}`));
+    if (open) {
+        const li = page.overlay.querySelector(`.todo-item[data-item="${CSS.escape(open.id)}"]`);
+        li?.scrollIntoView({ block: 'center' });
+        /** @type {HTMLElement | null | undefined} */ (li?.querySelector('textarea'))?.focus({ preventScroll: true });
+        toast(t('todoItems.stillEditing', { n: open.n }), 4000);
+        return;
+    }
+    if (!state.online.length) {
+        toast(t('todo.asleep'), 4000);
+        return;
+    }
+    const left = (x.items?.length || 0) - answersOf(x).size;
+    if (left && !(await confirmDialog(tn('todoItems.confirm', left, { bot: senderName(x.botId) }), { ok: t('todoItems.send') }))) return;
+    // the question took a while: the page may show another card or other decisions by now
+    const now = page && cardOf(x.id);
+    if (!page || page.id !== x.id || !now) return;
+    const note = (notes.get(x.id) || '').trim();
+    page.sending = true;
+    drawFoot(now);
+    send({ type: 'todo_resolve', id: x.id, state: 'done', ...(note ? { answer: note } : {}), items: [...answersOf(now).values()] }, machineOf(now));
+    // the page closes when the machine's list no longer has the card (itemsChanged)
+    const mine = page;
+    page.timer = setTimeout(() => {
+        if (page !== mine) return;
+        mine.sending = false;
+        checkConnection();
+        toast(t('todoItems.notConfirmed'), 5000);
+        const still = cardOf(mine.id);
+        if (still) drawFoot(still);
+    }, SENT_MS);
+}

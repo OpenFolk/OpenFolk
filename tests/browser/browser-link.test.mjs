@@ -28,7 +28,7 @@ export default async function ({ start, check }) {
     check('a tap opens the chat menu on the bot\'s browser', !(await p.$eval('#browser', (n) => n.hidden)));
     check('… and asks the bot\'s machine for the view', h.sent.some((f) => f.type === 'browser_view_open' && f.botId === 'skool' && f.machine === 'desk'));
     check('no new tab opened', p.context().pages().length === pages);
-    check('the tab "Browser" is the one marked', (await p.$$eval('#side-tabs [data-side][aria-pressed=true]', (n) => n.map((b) => b.dataset.side))).includes('browser'));
+    check('the tab "Tools" and in it "Browser" are marked', (await p.$$eval('#side-tabs [data-side][aria-pressed=true], #side-tools [aria-pressed=true]', (n) => n.map((b) => b.dataset.side || b.dataset.tool))).join() === 'tools,browser');
 
     // an approval card of the browser tool
     await p.keyboard.press('Escape');

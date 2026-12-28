@@ -7,6 +7,7 @@ import { el, node, state } from './core.js';
 import { clockTime, fillAvatar, isPerson, person } from './e2e.js';
 import { categoryOf, isBlocked, isFavorite, isMuted } from './connection.js';
 import { chatMenuAction, chatMenuButtons } from './menus.js';
+import { hostOf } from './contacts.js';
 import { closeSideExcept } from './side.js';
 import { layoutPanes } from './panes.js';
 import { listedAccounts } from './accounts.js';
@@ -41,6 +42,7 @@ export function closePersonSide() {
 
 /** The person's role as Setup names it: admin, customer (reaches only the admins), chosen contacts, or the team. */
 function roleOf(p) {
+    if (p.remote) return p.gone ? t('contacts.composer.unknown') : t('contacts.role', { host: hostOf(p.id) });
     if (p.gone) return t('people.unreachableShort');
     if (p.admin) return t('person.roleAdmin');
     if (p.reach === 'admins') return t('person.roleCustomer');
@@ -75,6 +77,12 @@ export function renderPersonSide() {
     fact(t('person.role'), roleOf(p));
     if (isBlocked(chatId)) fact(t('person.status'), t('people.blocked'));
     else if (isMuted(chatId)) fact(t('person.status'), t('person.muted'));
+    if (p.contact) {
+        fact(t('contacts.address'), p.id);
+        fact(t('contacts.safetyNumber'), p.contact.safetyNumber);
+        fact(t('contacts.verified'), t(p.contact.verified ? 'contacts.verifiedYes' : 'contacts.verifiedNo', { name: p.name }));
+        if (p.contact.keyChanged) fact(t('contacts.key'), t('contacts.keyChangedFact'));
+    }
     const first = history.find((e) => e.ts && !e.deletedAt);
     fact(t('person.since'), first ? clockTime(first.ts) : t('people.noMessages'));
     if (state.lastTs[chatId]) fact(t('person.last'), clockTime(state.lastTs[chatId]));

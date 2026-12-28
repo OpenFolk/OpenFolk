@@ -1,4 +1,4 @@
-// The search first in the panels of the chat menu (wishes of the user, 2026-12-10): the bot's page has one at its top
+// The search on top in the panels of the chat menu, behind the magnifier in the head (wishes of the user, 2026-12-10, -26): the bot's page has one at its top
 // that finds headings, fields, facts and routines like the search of Setup; the panel "Tasks" filters its tasks as one
 // types, the done block unfolded when it has a hit; Setup there looks like the other panels (head, search field).
 import { bot } from './harness.mjs';
@@ -21,6 +21,7 @@ export default async function ({ start, check }) {
     // the bot's page: the search above the picture, a hit scrolls to its place
     await p.click('#side-tabs [data-side=info]');
     await h.wait(300);
+    await p.click('#side-find');
     const order = await p.evaluate(() => {
         const f = document.getElementById('info-find').getBoundingClientRect();
         const a = document.getElementById('info-avatar').getBoundingClientRect();
@@ -33,7 +34,7 @@ export default async function ({ start, check }) {
     check('… finds the block of the routines', hits.some((x) => x.startsWith('Routines')), hits);
     await p.keyboard.press('Enter');
     await h.wait(300);
-    check('… Enter goes there and lights it up, the field empties', await p.evaluate(() => document.querySelector('#info .settings-found')?.textContent === 'Routines' && document.getElementById('info-find').value === ''));
+    check('… Enter goes there and lights it up, the search empties and folds', await p.isHidden('#info-find') && await p.evaluate(() => document.querySelector('#info .settings-found')?.textContent === 'Routines' && document.getElementById('info-find').value === ''));
 
     // the panel "Tasks": the search filters
     await p.click('#side-tabs [data-side=todos]');
@@ -42,6 +43,7 @@ export default async function ({ start, check }) {
     await h.wait(200);
     const shown = () => p.evaluate(() => [...document.querySelectorAll('#todo-list .task-block')].map((b) => `${b.querySelector('.task-block-name').textContent}:${b.querySelectorAll('.task-item').length}`).join());
     check('Tasks: the open ones by status without a search', await shown() === 'Open:2', await shown());
+    await p.click('#side-find');
     check('… the search first, right below the tabs', await p.evaluate(() => {
         const s = document.getElementById('todos-search').getBoundingClientRect();
         const l = document.getElementById('todo-list').getBoundingClientRect();
@@ -64,6 +66,7 @@ export default async function ({ start, check }) {
     const look = async (view, sel) => {
         await p.click(`#side-tabs [data-side=${view}]`);
         await h.wait(300);
+        await p.click('#side-find');
         return p.evaluate((sel) => {
             const head = [...document.querySelectorAll('#side-tabs .side-head')].find((x) => x.getBoundingClientRect().width)?.getBoundingClientRect();
             const inp = document.querySelector(sel);

@@ -6,10 +6,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { isNewDataDir, migrateDataDir } from './migrate.ts';
+import { backendFirst } from './priority.ts';
+import { watchStalls } from './stall.ts';
 // In the desktop app Electron runs this process as Node (ELECTRON_RUN_AS_NODE). Everything the bots start would
 // inherit that and could not open an Electron program (VS Code, the desktop apps) any more; auth.ts sets it again
 // only where Electron itself has to run as Node.
 if (process.versions.electron) delete process.env.ELECTRON_RUN_AS_NODE;
+backendFirst();
 // The data must be in the current format before any other module reads it
 const newDataDir = isNewDataDir();
 const migrated = migrateDataDir();
@@ -25,6 +28,10 @@ const { config, embeddedRelay, movedToSettings, pinMachineName } = await import(
 const { e2eOffIgnored, setupE2eKey } = await import('./e2e.ts');
 const { accountIds, DEFAULT_ACCOUNT, inAccount, secureDataDir } = await import('./store.ts');
 const { watchRestart } = await import('./restart.ts');
+const { watchPull } = await import('./pull-restart.ts');
+const { committing } = await import('./git.ts');
+const { watchShutdown } = await import('./shutdown-idle.ts');
+const { shutdown } = await import('./shutdown.ts');
 const { allKnowledgeFolder, migrateFolderKnowledge, migrateNotes, moveAllKnowledge } = await import('./knowledge.ts');
 const { machineSummary } = await import('./machine-config.ts');
 const { applyGitPush, startWithoutEngines } = await import('./machine-settings.ts');
@@ -124,6 +131,7 @@ if (config.relay.mode === 'embedded') {
     console.log(t('setup.embedded', { url: `http://127.0.0.1:${config.relay.port}` }));
 }
 
+watchStalls();
 const relay = new RelayClient();
 // Claimed from the app (relay-switch.ts): connect there, the embedded relay is done. '' = back to the embedded one,
 // which leaveRelay has started already.
@@ -196,7 +204,32 @@ const { PersonRoute } = await import('./person-route.ts');
 const personRoute = new PersonRoute((data, from, to, id, all) => relay.person(data, from, to, id, all));
 accounts.route = personRoute;
 relay.onPersonResult = (id, ok) => personRoute.result(id, ok);
-relay.onAgents = () => personRoute.retry();
+// Messages to people on other relays (remote-chat.ts): an outbox of its own, sealed per message for the contact's keys
+const { seal } = await import('./identity.ts');
+const { findContact } = await import('./remote-contacts.ts');
+const { addressOf } = await import('./people.ts');
+const remoteRoute = new PersonRoute((data, from, to, id) => inAccount(from, () => {
+    const contact = findContact(to);
+    const me = addressOf(from);
+    // a contact removed or blocked meanwhile, other keys the user has not taken, no chats across relays: nothing goes out, the week runs
+    if (!contact || !me || contact.changed || (data.kind === 'person_ack' ? contact.state === 'blocked' : contact.state !== 'accepted' && contact.state !== 'asked')) return false;
+    return relay.remote(seal(data, { from: me, to, id }, contact.identity), from, to, id);
+}), {
+    files: { outbox: 'remote-outbox.json', seen: 'remote-seen.json', ackers: 'remote-ackers.json' }, alwaysAck: true,
+    onDone: (p) => accounts.remoteDone(p.from, p.to, p.data, true),
+    onGone: (p) => accounts.remoteDone(p.from, p.to, p.data, false),
+});
+accounts.remoteRoute = remoteRoute;
+accounts.remoteLookup = (address) => relay.remoteLookup(address);
+accounts.sendIdentity = (identity, account) => relay.identity(identity, account);
+relay.onRemoteResult = (id, result) => remoteRoute.result(id, result === 'delivered', result === 'refused');
+relay.onRemoteAwake = () => remoteRoute.retry(Date.now(), true);
+// the other relay calls back when a machine wakes; this catches a call that got lost
+setInterval(() => remoteRoute.retry(), 5 * 60_000).unref();
+relay.onAgents = () => {
+    personRoute.retry();
+    remoteRoute.retry();
+};
 // App push through the relay for channels this machine has no credentials for
 relayPush.channels = () => relay.relayPushChannels;
 relayPush.send = (subscriptions, message) => relay.pushViaRelay(subscriptions, message);
@@ -244,6 +277,13 @@ function exit(): void {
 watchRestart(() => accounts.busy(), (reason) => {
     console.log(`restart: ${reason}`);
     exit();
+}, committing);
+watchPull();
+watchShutdown(() => [...accounts.workingNames(), ...(committing() ? ['git'] : [])], (seconds) => {
+    shutdown(false, seconds).then(
+        ({ at }) => console.log(`shutdown when idle: planned for ${at}`),
+        (e: Error) => console.log(`shutdown when idle: error: ${e.message}`),
+    );
 });
 process.on('SIGINT', exit);
 process.on('SIGTERM', exit);

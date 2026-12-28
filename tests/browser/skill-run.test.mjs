@@ -36,12 +36,18 @@ export default async function ({ start, check }) {
     const runs = [];
     for (const r of rows) {
         await openSkill(p, r.name);
-        runs.push(await p.isVisible('#detail-dialog button[data-action=run]'));
+        runs.push(await p.isVisible('#detail-dialog .actions button[data-action=run]'));
     }
     check('its page: a run button where there is a run text', runs.join() === 'true,true,false', runs);
     await openSkill(p, '/review');
     check('its page: the name, where it comes from, what it is for', (await p.textContent('#detail-title')) === '/review' && (await p.textContent('#detail-sub')).startsWith('Command · ')
         && (await p.textContent('#detail-body .r-prompt')) === 'Reviews the diff');
+    // Run sits in the bar at the bottom (wish of the user, 2026-12-22), which stays at the dialog's bottom edge
+    const bar = await p.$eval('#detail-dialog .actions', (a) => {
+        const d = /** @type {HTMLElement} */ (a.closest('.dialog')).getBoundingClientRect(), r = a.getBoundingClientRect();
+        return { sticky: getComputedStyle(a).position === 'sticky', gap: Math.round(d.bottom - r.bottom), order: [...a.children].filter((b) => !b.hidden).map((b) => b.dataset.action || (b.hasAttribute('data-close') ? 'close' : b.id)) };
+    });
+    check('… in the bar at the bottom edge, after Delete and Close', bar.sticky && Math.abs(bar.gap) <= 1 && bar.order.join() === 'detail-delete,close,run', bar);
     check('the heading names the commands', (await p.textContent('#info-skills-block h3, h3[data-i18n="info.skills"]'))?.includes('commands'));
 
     await p.click('#detail-dialog button[data-action=run]');

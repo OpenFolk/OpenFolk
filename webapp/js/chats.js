@@ -1,54 +1,68 @@
-/* OpenFolk web app: the block "Chats" of the bot's page (wish of the user, 2026-12-17; from 2026-11-30 a panel of the
-   column of its own): like the knowledge, the order and a magnifier in the block's head; a card each for the main chat
-   and the further chats with their state as chips, then the closed ones, the sessions on the machines and "New chat"
-   below. The side tab "Chats" is gone; whatever opened it opens the bot's page at this block. */
+/* OpenFolk web app: the panel "Chats" of the column next to the chat (wish of the user, 2026-12-28; from 2026-12-17 a
+   block of the bot's page): the search behind the head's magnifier, the order, a card each for the main chat and the
+   further chats with their state as chips, then the closed ones and the sessions on the machines. A page on the phone,
+   a panel over the chat on a tablet, a part of the column on wide screens (side.js, .app.chats-docked). */
 import { CHATS_SORT_KEY, el, node, state, storage } from './core.js';
-import { locale, t } from './i18n.js';
-import { bot, conversation, conversationTitle, responsibleMachine, send } from './e2e.js';
-import { activePane } from './panes.js';
-import { chatStatus, backgroundOf } from './list.js';
+import { locale, t, tn } from './i18n.js';
+import { bot, conversation, conversationTitle, send, machineOfChat } from './e2e.js';
+import { activePane, layoutPanes, paneFor } from './panes.js';
+import { resetClampLists } from './clamp-list.js';
+import { closeSideExcept, noteSide } from './side.js';
+import { chatStatus, backgroundOf, jobsOutOf } from './list.js';
+import { confirmDialog } from './dialogs.js';
 import { isFlagged, isUnread } from './chat-features.js';
 import { archivedOf } from './connection.js';
 import { openChat, orderedChats } from './chat.js';
-import { ICONS, archiveConversation, closeDialog, deleteConversation } from './menus.js';
-import { openInfo } from './editors.js';
+import { ICONS, archiveConversation, closeConversations, deleteConversation } from './menus.js';
 import { fitPreview, machineSessionRows, previewToggle, resumeButton, takeOverButton } from './vscode.js';
 
-const SORTS = ['recent', 'name', 'created'];
+const SORTS = ['recent', 'name', 'created', 'quiet'];
+/** A chat without a message for this long is marked and can be closed with the others like it (wish of the user, 2026-12-23). */
+const QUIET_DAYS = 14;
+const DAY_MS = 86_400_000;
 
-/** The bot whose chats the block shows: the one of the bot's page while it is open. */
-const shownBot = () => (!el.info.hidden && state.infoBot ? bot(state.infoBot) : null);
+/** The bot whose chats the panel shows, while it is open. */
+const shownBot = () => (!el.chats.hidden && state.chatsBot ? bot(state.chatsBot) : null);
 
-/** Whether the block shows this chat's bot. @param {string | null | undefined} chatId */
+/** Whether the panel shows this chat's bot. @param {string | null | undefined} chatId */
 export const chatsOpenFor = (chatId) => {
     const b = chatId ? bot(chatId) : null;
     return Boolean(b) && shownBot()?.id === b.id;
 };
 
-/** Opens the bot's page of `chatId` at the block "Chats" (the tabs' "All", the palette, older links). */
-export function openChatsBlock(chatId) {
+/** Opens the panel with the chats of the bot of `chatId` (its main chat or one of its further chats). */
+export function openChatsPanel(chatId) {
     const b = chatId ? bot(chatId) : null;
     if (!b) return;
-    openInfo(chatId);
-    el.infoChats.scrollIntoView({ block: 'start' });
+    closeSideExcept('chats');
+    const opening = el.chats.hidden || state.chatsBot !== b.id;
+    state.chatsBot = b.id;
+    el.chats.hidden = false;
+    // the machines are asked for the bot's sessions when the panel opens or shows another bot, not on every redraw;
+    // the search folds and empties by itself then (side-search.js showPanelFind)
+    if (opening) {
+        resetClampLists(el.chats);
+        askSessions(b);
+    }
+    renderChats();
+    layoutPanes();
 }
 
-/** Nothing of its own to close any more: the bot's page closes as a whole. */
+/** Closes the panel (closeDialog(el.chats) lands here). */
 export function closeChats() {
     el.chats.hidden = true;
+    state.chatsBot = null;
+    layoutPanes();
 }
 
 let pending = false;
-/** The bot the block was last drawn for: another one starts without a search and asks for its sessions. */
-let drawnFor = '';
 
 /** Closed chats whose last message is asked for, with the row to fill when it comes. @type {Map<string, HTMLElement | null>} */
 const previews = new Map();
 
 function askPreview(cid) {
-    const b = bot(cid);
     previews.set(cid, null);
-    send({ type: 'history', chatId: cid, limit: 1 }, b ? responsibleMachine(b) || undefined : undefined);
+    send({ type: 'history', chatId: cid, limit: 1 }, machineOfChat(cid) || undefined);
 }
 
 /** connection.js: a chat's last message came; a preview waiting for it shows it. */
@@ -63,8 +77,8 @@ export function previewCame(chatId) {
 }
 
 /**
- * The bot's sessions on the machines (Claude Code or Codex in VS Code or a terminal), the last section of the block
- * (wish of the user, 2026-12-01): asked every time the bot's page opens, kept per machine as they come.
+ * The bot's sessions on the machines (Claude Code or Codex in VS Code or a terminal), the last section of the panel
+ * (wish of the user, 2026-12-01): asked every time the panel opens, kept per machine as they come.
  */
 const sessions = { botId: '', /** @type {Record<string, any[]>} */ lists: {} };
 
@@ -81,7 +95,7 @@ export function receiveChatsSessions(f) {
     if (shownBot()?.id === f.botId) renderChats();
 }
 
-/** The bot list, a status or the open chat changed: the block follows, once per round. */
+/** The bot list, a status or the open chat changed: the panel follows, once per round. */
 export function chatsChanged() {
     if (pending || !shownBot()) return;
     pending = true;
@@ -91,28 +105,9 @@ export function chatsChanged() {
     });
 }
 
-/**
- * The bot's page drawn (editors.js openInfo): its block "Chats" shows this bot; another bot starts without a search.
- * The machines are asked for its sessions when the page opens or shows another bot, not on every redraw.
- * @param {string} botId @param {boolean} opening
- */
-export function showChatsOf(botId, opening) {
-    const b = bot(botId);
-    if (!b) return;
-    const other = drawnFor !== b.id;
-    if (other) {
-        drawnFor = b.id;
-        el.chatsSearch.value = '';
-        el.chatsSearchBox.hidden = true;
-        el.chatsSearchButton.setAttribute('aria-pressed', 'false');
-    }
-    if (other || opening) askSessions(b);
-    renderChats();
-}
-
-/** A tap on a chat: it opens; on the phone and the tablet the bot's page gives way to it, docked it stays. */
+/** A tap on a chat: it opens; on the phone and the tablet the panel gives way to it, docked it stays. */
 function choose(chatId) {
-    if (!el.app.classList.contains('info-docked')) closeDialog(el.info);
+    if (!el.app.classList.contains('chats-docked')) closeChats();
     openChat(chatId);
 }
 
@@ -128,12 +123,6 @@ export function sortChats(value) {
     if (shownBot()) renderChats();
 }
 
-/** @param {string} value */
-export function searchChats(value) {
-    el.chatsSearch.value = value;
-    if (shownBot()) renderChats();
-}
-
 const titleOf = (cid, b) => (cid === b.id ? t('chat.tabMain') : conversationTitle(cid));
 const createdOf = (cid, b) => (cid === b.id ? b.createdAt : conversation(cid)?.createdAt) || '';
 
@@ -146,8 +135,28 @@ export function chatsOrder(list, b, sort, last = (cid) => state.lastTs[cid] || '
         recent: (x, y) => last(y).localeCompare(last(x)),
         name: (x, y) => titleOf(x, b).localeCompare(titleOf(y, b), undefined, { sensitivity: 'base' }),
         created: (x, y) => createdOf(y, b).localeCompare(createdOf(x, b)),
+        quiet: (x, y) => (last(x) || createdOf(x, b)).localeCompare(last(y) || createdOf(y, b)),
     }[sort];
     return [...list].sort((x, y) => Number(y === b.id) - Number(x === b.id) || by(x, y));
+}
+
+/**
+ * Days a further chat has been quiet, 0 while it is not: under the limit, the main chat, one that is shown, or one that
+ * still works, waits, is unread or flagged. Without a known time it does not count.
+ */
+function quietDays(cid, b) {
+    if (cid === b.id || paneFor(cid) || isUnread(cid) || isFlagged(cid)) return 0;
+    if (chatStatus(cid).state !== 'idle' || backgroundOf(cid).length || jobsOutOf(cid).length) return 0;
+    const at = Date.parse(state.lastTs[cid] || createdOf(cid, b));
+    const days = isNaN(at) ? 0 : Math.floor((Date.now() - at) / DAY_MS);
+    return days >= QUIET_DAYS ? days : 0;
+}
+
+/** Closes the quiet chats after asking; a chat that woke up while the question stood stays. @param {string[]} list */
+async function closeQuiet(list, b) {
+    if (!(await confirmDialog(tn('chats.closeQuietConfirm', list.length, { days: QUIET_DAYS }), { ok: t('chats.closeQuietOk') }))) return;
+    for (const cid of list) if (quietDays(cid, b)) archiveConversation(cid, true);
+    chatsChanged();
 }
 
 /** The chips of a chat's card: what it does or wants now, and the flag. @returns {[string, string][]} */
@@ -160,6 +169,9 @@ function chipsOf(cid, open, closed = false) {
     else if (st === 'thinking' || backgroundOf(cid).length) chips.push(['running', t('chats.chip.running')]);
     else if (cid !== open && isUnread(cid)) chips.push(['unread', t('chats.chip.unread')]);
     if (isFlagged(cid)) chips.push(['flagged', t('chats.chip.flagged')]);
+    const b = bot(cid);
+    const quiet = b ? quietDays(cid, b) : 0;
+    if (quiet) chips.push(['quiet', t('chats.chip.quiet', { n: quiet })]);
     return chips;
 }
 
@@ -194,7 +206,7 @@ function row(chatId, b, open) {
         x.type = 'button';
         x.title = x.ariaLabel = t('conversation.close');
         x.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg>';
-        x.addEventListener('click', () => archiveConversation(chatId, true));
+        x.addEventListener('click', () => closeConversations([chatId]));
         r.append(x);
     }
     return r;
@@ -232,6 +244,13 @@ export function renderChats() {
         parts.push(heading('chats.active', shown.length));
         const list = section('active');
         list.append(...shown.map((cid) => row(cid, b, open)));
+        const quiet = shown.filter((cid) => quietDays(cid, b));
+        if (quiet.length) {
+            const k = node('button', 'btn small chats-close-quiet', tn('chats.closeQuiet', quiet.length));
+            k.type = 'button';
+            k.addEventListener('click', () => { void closeQuiet(quiet, b); });
+            parts.push(k);
+        }
         parts.push(list);
     }
     if (!shown.length && !closed.length) parts.push(node('p', 'chats-empty', t('chats.noHits')));
@@ -279,10 +298,10 @@ export function renderChats() {
     el.chatsList.replaceChildren(...parts);
 }
 
-// no "New chat" below the block (wish of the user, 2026-12-17): the "+" beside the chat's tabs starts one
-// "Take over": the chat takes the place of the bot's page, as a chat chosen in it does; docked the page stays
+// no "New chat" below the list (wish of the user, 2026-12-17): the "+" beside the chat's tabs starts one
+// "Take over": the chat takes the place of the panel, as a chat chosen in it does; docked the panel stays
 el.chatsList.addEventListener('click', (ev) => {
-    if (/** @type {HTMLElement} */ (ev.target).closest('.chats-take') && !el.app.classList.contains('info-docked')) closeDialog(el.info);
+    if (/** @type {HTMLElement} */ (ev.target).closest('.chats-take') && !el.app.classList.contains('chats-docked')) closeChats();
 });
 
 // ---------------------------------------------------------------- Quick pick under "+"
@@ -329,7 +348,7 @@ function showReopen(plus) {
         });
         const all = node('button', 'reopen-all', t('chats.all'));
         all.type = 'button';
-        all.addEventListener('click', () => { hideReopen(); openChatsBlock(b.id); });
+        all.addEventListener('click', () => { hideReopen(); openChatsPanel(b.id); noteSide(); });
         reopenMenu.replaceChildren(node('div', 'reopen-head', t('chats.closed')), ...items, node('div', 'menu-sep'), all);
     }
     reopenMenu.hidden = false;

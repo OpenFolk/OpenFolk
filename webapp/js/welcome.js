@@ -1,7 +1,7 @@
 /* OpenFolk web app: the sign-in to an AI provider in the start view, while no engine of a connected machine is ready. */
 import { t } from './i18n.js';
 import { el, node, state, toast } from './core.js';
-import { responsibleMachine, send, upper } from './e2e.js';
+import { knowsEngine, responsibleMachine, send, upper } from './e2e.js';
 import { keyField, renderSettings } from './settings.js';
 import { isNative } from './platform.js';
 import { renderChatList } from './list.js';
@@ -10,8 +10,8 @@ import { claudeTerminal } from './claude-terminal.js';
 
 /** Engines the web app can sign in with a device code (DEVICE_LOGIN_ENGINES in shared/protocol.ts). */
 const DEVICE_LOGIN = ['codex', 'copilot'];
-const ENGINES = ['claude', 'codex', 'cursor', 'copilot', 'antigravity', 'opencode', 'hermes', 'langdock'];
-const ENGINE_NAMES = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor', copilot: 'Copilot', antigravity: 'Antigravity', opencode: 'OpenCode', hermes: 'Hermes', langdock: 'Langdock' };
+const ALL_ENGINES = ['claude', 'codex', 'cursor', 'copilot', 'antigravity', 'opencode', 'hermes', 'qwen', 'goose', 'langdock', 'endpoint'];
+const ENGINE_NAMES = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor', copilot: 'Copilot', antigravity: 'Antigravity', opencode: 'OpenCode', hermes: 'Hermes', qwen: 'Qwen Code', goose: 'Goose', langdock: 'Langdock', get endpoint() { return t('ai.endpointName'); } };
 /** Where the Claude Console creates API keys. */
 const CONSOLE_KEYS = 'https://platform.claude.com/settings/keys';
 /** The engines ticked in the first steps, sent together with the button: one at a time would end the step at the first. */
@@ -102,6 +102,8 @@ export function claudeSignInNote(machine, again = false) {
 function chooseStep(machine) {
     if (!state.machineSettings[machine]) return { done: false, text: t('welcome.aiNoChoice', { machine: upper(machine) }) };
     const box = node('div', 'welcome-engines');
+    // a backend from before an engine refuses its name
+    const ENGINES = ALL_ENGINES.filter((e) => knowsEngine(state.machineSettings[machine].settings, e));
     const button = /** @type {HTMLButtonElement} */ (node('button', 'primary small', t('welcome.aiPick')));
     button.type = 'button';
     button.disabled = !picked.size;
@@ -376,6 +378,9 @@ function appendKeyAndLogins(extra, machine, claude) {
  * @returns {HTMLElement | null}
  */
 export function setupCard(lost = false) {
+    // With bots there (from the list's cache at once) it is no new installation: no first steps, not even for the moment
+    // in which only a machine without a sign-in has reported yet (wish of the user, 2026-12-25)
+    if (!lost && state.bots.length) return null;
     // Still starting up (the bots not in yet, an engine check not answered): the list shows its loading bar
     // (setupLoading), no card that would vanish a moment later (wish of the user, 2026-12-21)
     if (setupLoading()) return null;

@@ -2,9 +2,11 @@
 // handing chats over, voice messages, the git token for pushing. Stored in machine-settings.json at the root of the
 // data folder and not synced: each machine has its own. The engines' keys and the git token live apart
 // (anthropic-key, engine-key-<engine>, git-push-token) and never leave this machine. What runs commands or draws a security line (scripts,
-// commands, allowed folders) stays in the .env, so a paired device cannot change it.
+// commands, allowed folders) stays in the .env, so no frame of a paired device changes it; a bot adds an allowed folder
+// with set_settings, behind a card (decided by the user on 2026-12-23, settings-bot.ts).
 
 import fs from 'node:fs';
+import { cleanEndpointUrl } from './endpoint-url.ts';
 import { gitPushCredentials } from './git.ts';
 import { dataPath, PRIVATE, readMachineJson, secureDataDir, writeMachineJson } from './store.ts';
 import {
@@ -57,6 +59,7 @@ export function cleanMachineSettings(s: Partial<Record<keyof MachineSettings, un
         idleMinutes: num('idleMinutes'),
         handoverIde: bool('handoverIde'),
         handoverTerminal: bool('handoverTerminal'),
+        handoverDesktop: bool('handoverDesktop'),
         handoverIdeApp: oneOf(HANDOVER_IDES, s.handoverIdeApp) ? s.handoverIdeApp : d.handoverIdeApp,
         voiceModel: oneOf(VOICE_MODELS, s.voiceModel) ? s.voiceModel : d.voiceModel,
         voiceDevice: oneOf(VOICE_DEVICES, s.voiceDevice) ? s.voiceDevice : d.voiceDevice,
@@ -68,7 +71,10 @@ export function cleanMachineSettings(s: Partial<Record<keyof MachineSettings, un
         botFolder: typeof s.botFolder === 'string' ? s.botFolder.trim().replace(/\\/g, '/') : d.botFolder,
         botBrowser: bool('botBrowser'),
         botBrowserHidden: bool('botBrowserHidden'),
+        botBrowserShared: bool('botBrowserShared'),
         knowledgeFolder: typeof s.knowledgeFolder === 'string' ? s.knowledgeFolder.trim().replace(/\\/g, '/') : d.knowledgeFolder,
+        endpointUrl: typeof s.endpointUrl === 'string' ? cleanEndpointUrl(s.endpointUrl) : d.endpointUrl,
+        endpointModels: typeof s.endpointModels === 'string' ? s.endpointModels.trim() : d.endpointModels,
     };
 }
 

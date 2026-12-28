@@ -51,7 +51,8 @@ check('a placeholder needs a declared secret', errorsOf({ ...full, secrets: [] }
 check('a recommended engine must be supported', errorsOf({ ...minimal, engines: { recommended: 'codex', supported: ['claude'] } }).some((e) => e.startsWith('engines.recommended')));
 check('an unknown engine is refused', errorsOf({ ...minimal, engines: { recommended: 'claude', supported: ['claude', 'gpt'] } }).some((e) => e.startsWith('engines.supported')));
 check('two routines of one name are refused', errorsOf({ ...full, routines: [full.routines[0], full.routines[0]] }).some((e) => e.startsWith('routines:')));
-check('a too long tone is refused', errorsOf({ ...minimal, tone: 'x'.repeat(4001) }).some((e) => e.startsWith('tone')));
+check('a tone of 12,000 characters is fine', errorsOf({ ...minimal, tone: 'x'.repeat(12_000) }).length === 0, errorsOf({ ...minimal, tone: 'x'.repeat(12_000) }));
+check('a too long tone is refused', errorsOf({ ...minimal, tone: 'x'.repeat(12_001) }).some((e) => e.startsWith('tone')));
 const broken = parseManifest('{');
 check('not JSON says so', !broken.ok && broken.errors[0].includes('not JSON'), broken);
 

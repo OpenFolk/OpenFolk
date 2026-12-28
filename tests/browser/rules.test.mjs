@@ -101,6 +101,7 @@ export default async function ({ start, check }) {
     check('a tap opens its page with the field', await p.isVisible('#detail-dialog .tone-text') && (await p.textContent('#detail-title')) === 'This bot\'s instructions');
     await p.fill('#detail-dialog .tone-text', 'Answer briefly.\nAsk before deleting.');
     await h.wait(100);
+    check('the page counts the characters', (await p.textContent('#detail-dialog .tone-count')) === '36 characters', await p.textContent('#detail-dialog .tone-count'));
     check('what is typed goes into the bot\'s settings, the card shows its first line', (await p.inputValue('#editor-tone')) === 'Answer briefly.\nAsk before deleting.'
         && (await p.textContent('#info-rules .tone-card .r-text span')) === 'Answer briefly.');
     await p.keyboard.press('Escape');

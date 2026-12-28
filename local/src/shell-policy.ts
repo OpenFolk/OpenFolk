@@ -153,8 +153,11 @@ function commandName(word: string | undefined): string {
     return path.basename(word ?? '').replace(/\.(exe|cmd|bat|ps1)$/i, '').toLowerCase();
 }
 
-/** A path as the shell would see it: home and temp variables expanded; null if it holds another variable. */
-function expand(target: string): string | null {
+/**
+ * A path as the shell would see it: home and temp variables expanded; null if it holds another variable. `bash`: the
+ * command runs in Git Bash on Windows, where /tmp is the user's temp folder; PowerShell takes it for C:\tmp.
+ */
+function expand(target: string, bash: boolean): string | null {
     let p = target
         .replace(/^~(?=$|[\\/])/, os.homedir())
         .replace(/^(\$HOME|\$env:USERPROFILE|%USERPROFILE%)(?=$|[\\/])/i, os.homedir())
@@ -162,12 +165,13 @@ function expand(target: string): string | null {
     if (/[$%]/.test(p)) return null;
     // Git Bash writes C:\ as /c/
     if (process.platform === 'win32') p = p.replace(/^\/([a-z])(?=\/|$)/i, '$1:');
+    if (process.platform === 'win32' && bash) p = p.replace(/^\/tmp(?=\/|$)/, () => os.tmpdir());
     return p;
 }
 
 /** True if a write to `target` (relative to `cwd`) leaves the bot folder; the temp folder is allowed. */
-function outside(target: string, cwd: string, folder: string): boolean {
-    const p = expand(target);
+function outside(target: string, cwd: string, folder: string, bash: boolean): boolean {
+    const p = expand(target, bash);
     if (p === null || !p.trim()) return false;
     if (/^(nul|\$null|\/dev\/(null|stdout|stderr|tty))$/i.test(p) || /^&\d$/.test(p)) return false;
     const abs = path.resolve(cwd, p);
@@ -239,13 +243,19 @@ function deleteTargets(args: string[]): string[] {
     return positional(args).filter((a) => !/^\/[a-z]$/i.test(a));
 }
 
-/** A delete target that leaves the bot folder, is the folder itself, or cannot be told: asked about. */
-function deletesOutside(target: string, cwd: string, folder: string): boolean {
-    const p = expand(target);
+/** The temp folder as a whole (`/tmp`, `/tmp/*`): other programs keep their files there too. */
+function wholeTemp(target: string, cwd: string, bash: boolean): boolean {
+    const p = expand(target, bash);
+    return !!p?.trim() && path.relative(os.tmpdir(), path.resolve(cwd, p).replace(/[\\/]\*$/, '')) === '';
+}
+
+/** A delete target that leaves the bot folder, is the folder itself or the whole temp folder, or cannot be told: asked about. */
+function deletesOutside(target: string, cwd: string, folder: string, bash: boolean): boolean {
+    const p = expand(target, bash);
     if (p === null) return true;
     if (!p.trim()) return false;
     if (path.relative(path.resolve(folder), path.resolve(cwd, p)) === '') return true;
-    return outside(target, cwd, folder);
+    return wholeTemp(target, cwd, bash) || outside(target, cwd, folder, bash);
 }
 
 /**
@@ -312,13 +322,32 @@ export function readOnlyShell(command: string): boolean {
             const opts = rest.slice(i + 1);
             if (sub === 'branch' && opts.some((a) => /^-[dDmMcC]$|^--(delete|move|copy|set-upstream|unset-upstream|edit-description)/.test(a) || !a.startsWith('-'))) return false;
             if (sub === 'remote' && opts.some((a) => !a.startsWith('-'))) return false;
-            if (opts.some((a) => /^--output(=|$)/.test(a))) return false;
+            if (opts.some((a) => a.startsWith('--out')) || (sub === 'grep' && opts.some((a) => /^(-O|--op)/.test(a)))) return false;
             continue;
         }
-        if (name === 'find' && /\s-(delete|exec|execdir|ok|fprint)/.test(part)) return false;
+        if (name === 'find' && rest.some((a) => /^-(delete|exec|ok|fprint|fls)/.test(a))) return false;
+        // options that write a file or start a program
+        if (name === 'sort' && rest.some((a) => /^-[bdfgihMnRrVcCmsuz]*o|^--(o|co)/.test(a))) return false;
+        if (name === 'rg' && rest.some((a) => /^--(pre|hostname-bin)(=|$)/.test(a))) return false;
+        if (name === 'tree' && rest.includes('-o')) return false;
+        if (name === 'uniq' && positional(rest).length > 1) return false;
         if (!LOOKERS.has(name)) return false;
     }
     return true;
+}
+
+/**
+ * Whether a command only looks and is written so plainly that this reader cannot have misread it. The level "risky" lets
+ * such a command pass its word list (`git log --format`, `ls deploy`, `rg ssh`), so doubt counts as no: escaped or
+ * typographic quotes, here-documents and comments over several lines (they shift where a quote ends), PowerShell's
+ * script blocks and brackets, and git options that name a program to run.
+ */
+export function plainLook(command: string): boolean {
+    if (/\\["']|<<|[\u2018-\u201f]/.test(command) || (/[\r\n]/.test(command) && command.includes('#'))) return false;
+    const bare = command.replace(/"[^"]*"|'[^']*'/g, '').replace(/@\{[\w-]+\}|\{[^{}\s]*,[^{}\s]*\}/g, '');
+    if (/[({]/.test(bare)) return false;
+    if (shellParts(command).some((part) => words(part).some((a) => /^(-c|--config-env|--exec-path)(=|$)/.test(a)))) return false;
+    return readOnlyShell(command);
 }
 
 /** Commands that print their arguments, and those that print a variable named as an argument. */
@@ -353,8 +382,8 @@ export function printsVaultValue(command: string, names: readonly string[]): boo
     return false;
 }
 
-/** The first reason for a question in "risky", or null when the command may run without one. */
-export function shellRisk(command: string, folder: string): ShellRisk | null {
+/** The first reason for a question in "risky", or null when the command may run without one. `bash`: see expand(). */
+export function shellRisk(command: string, folder: string, bash = false): ShellRisk | null {
     const line = command.toLowerCase();
     if (new RegExp(`\\b(${DOWNLOADERS})\\b[^|\\n]*\\|\\s*(sudo\\s+)?(${INTERPRETERS})\\b`, 'i').test(command)
         || new RegExp(`\\b(${INTERPRETERS}|source)\\s+<\\(\\s*(${DOWNLOADERS})\\b`, 'i').test(command)
@@ -369,7 +398,7 @@ export function shellRisk(command: string, folder: string): ShellRisk | null {
         if (['sudo', 'doas', 'runas', 'gsudo'].includes(name) || (name === 'start-process' && /-verb\s+runas\b/i.test(part))) return 'elevation';
         args = args.slice(1);
         if (['cd', 'set-location', 'sl', 'pushd', 'chdir'].includes(name)) {
-            const to = expand(positional(args)[0] ?? param(args, ['path', 'literalpath']) ?? '');
+            const to = expand(positional(args)[0] ?? param(args, ['path', 'literalpath']) ?? '', bash);
             if (to) cwd = path.resolve(cwd, to);
             continue;
         }
@@ -383,10 +412,13 @@ export function shellRisk(command: string, folder: string): ShellRisk | null {
         if ((READERS.has(name) && args.some(sensitive)) || [...part.matchAll(/<\s*("[^"]*"|'[^']*'|[^\s;|&<>]+)/g)].some((m) => sensitive(m[1].replace(/^["']|["']$/g, '')))) {
             return 'sensitiveFile';
         }
-        if (DELETERS.has(name) && deleteTargets(args).some((target) => deletesOutside(target, cwd, folder))) return 'deleteOutside';
+        if (DELETERS.has(name) && deleteTargets(args).some((target) => deletesOutside(target, cwd, folder, bash))) return 'deleteOutside';
         // find deletes below its root: the root counts, inside the folder it is free
-        if (name === 'find' && /\s-delete\b|\s-exec\s+rm\b/.test(part) && outside(positional(args)[0] ?? '.', cwd, folder)) return 'deleteOutside';
-        if (writeTargets(part, name, args).some((target) => outside(target, cwd, folder))) return 'outsideFolder';
+        if (name === 'find' && /\s-delete\b|\s-exec\s+rm\b/.test(part)) {
+            const root = positional(args)[0] ?? '.';
+            if (wholeTemp(root, cwd, bash) || outside(root, cwd, folder, bash)) return 'deleteOutside';
+        }
+        if (writeTargets(part, name, args).some((target) => outside(target, cwd, folder, bash))) return 'outsideFolder';
     }
     return null;
 }

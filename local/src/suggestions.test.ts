@@ -5,7 +5,11 @@ import { fileURLToPath } from 'node:url';
 // Allowed root for this test: the folder containing this repo (set before the config is loaded)
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 process.env.ALLOWED_ROOTS = path.dirname(projectRoot);
-const { avatarDataUrl, descriptionFrom, resultFrom, photoPrompt, groupPhotoPrompt, folderContext, prompt, checkSvg, suggestionEngine, jsonIn, photoModel } = await import('./suggestions.ts');
+const { inAccount } = await import('./store.ts');
+const { avatarDataUrl, descriptionFrom, resultFrom, photoPrompt, groupPhotoPrompt, folderContext: contextOf, prompt, checkSvg, suggestionEngine, jsonIn, photoModel } = await import('./suggestions.ts');
+
+// The allowed folders are an account's (account-folders.ts)
+const folderContext = (folder: string) => inAccount('main', () => contextOf(folder));
 
 let failures = 0;
 const check = (name: string, ok: boolean, detail?: string) => { console.log(`${ok ? 'ok    ' : 'FAILED'} ${name}`); if (!ok) { failures++; if (detail) console.log(detail); } };

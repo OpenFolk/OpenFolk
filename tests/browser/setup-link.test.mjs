@@ -81,8 +81,24 @@ export default async function ({ start, check }) {
     // no bot to begin with (#109): whom the person can write to is saved without one
     check('the dialog opens without bots, "Add a bot" offered', await p.isVisible('#setup-box') && (await p.locator('#setup-box .setup-bot').count()) === 0
         && await p.locator('#setup-box button', { hasText: 'Add a bot' }).isVisible() && (await p.textContent('#settings-dialog-title')) === 'Edit Kunde');
+    const saveBots = p.locator('#setup-box').getByRole('button', { name: 'Save bots', exact: true });
+    check('no bot: no button to save (#134)', (await saveBots.count()) === 0);
+    // The hand-over is saved as it is chosen, without a bot too, and stays after closing the dialog
+    const handover = p.locator('#setup-box > label > select');
+    await handover.selectOption('');
+    await h.wait(150);
+    const nobodyYet = h.sent.findLast((f) => f.type === 'setup_save');
+    check('hand-over to nobody: saved at once', nobodyYet?.setup.handover === '' && nobodyYet.setup.bots.length === 0, nobodyYet?.setup);
+    await p.keyboard.press('Escape');
+    await h.wait(100);
+    await kunde.locator('button', { hasText: 'Edit' }).click();
+    await h.wait(200);
+    check('… and still there when the dialog opens again', (await handover.inputValue()) === '');
+    await handover.selectOption('main');
+    await h.wait(150);
     await p.locator('#setup-box button', { hasText: 'Add a bot' }).click();
     await h.wait(100);
+    check('with a bot: "Save bots"', (await saveBots.count()) === 1);
     // Per bot two choices: its approval level, then whose picture it shows (none to begin with)
     const levels = await p.locator('#setup-box .setup-bot select').evaluateAll((s) => s.map((x) => x.value));
     check('a new bot: open, it only reads, no picture yet', levels.join() === 'read,' && await p.locator('#setup-box .setup-bot').evaluateAll((c) => c[0].open), levels);
@@ -91,11 +107,12 @@ export default async function ({ start, check }) {
     const ticked = await p.locator('#setup-box .setup-contacts input:checked').evaluateAll((l) => l.map((x) => x.value));
     check('the admin is the contact from the start', ticked.join() === 'main', ticked);
 
-    await p.locator('#setup-box').getByRole('button', { name: 'Save', exact: true }).click();
+    const saves = () => h.sent.filter((f) => f.type === 'setup_save').length;
+    const savesBefore = saves();
+    await saveBots.click();
     await h.wait(100);
-    const early = h.sent.findLast((f) => f.type === 'setup_save');
-    check('a bot without repository and token: the reason shown, its card open', await p.locator('#setup-box .error').isVisible() && (await p.textContent('#setup-box .error')).includes('the bots stay as they were'));
-    check('… contacts and hand-over saved all the same, without the bot', h.sent.some((f) => f.type === 'account_update' && f.id === 'kunde') && early?.setup.handover === 'main' && early.setup.bots.length === 0, early?.setup);
+    check('a bot without repository and token: the reason shown, its card open', await p.locator('#setup-box .error').isVisible() && (await p.textContent('#setup-box .error')).includes('The bots stay as they were'));
+    check('… and nothing is sent', saves() === savesBefore);
 
     const cards = p.locator('#setup-box .setup-bot');
     await p.locator('#setup-box button', { hasText: 'Add a bot' }).click();
@@ -110,10 +127,12 @@ export default async function ({ start, check }) {
     await pictureOf.selectOption({ index: 1 });
     const followed = await pictureOf.inputValue();
     await p.locator('#setup-box .setup-contacts input[value="anna"]').check();
-    await p.locator('#setup-box').getByRole('button', { name: 'Save', exact: true }).click();
-    await h.wait(300);
+    await h.wait(100);
     const reach = h.sent.findLast((f) => f.type === 'account_update' && f.id === 'kunde');
-    check('saved: whom the person reaches goes to the relay', reach?.reach === 'listed' && reach.contacts.sort().join() === 'anna,main', reach);
+    check('the bots typed in stay while a contact is ticked', (await cards.nth(1).locator('input').first().inputValue()) === 'Dev' && saves() === savesBefore);
+    await saveBots.click();
+    await h.wait(300);
+    check('a contact ticked: whom the person reaches goes to the relay at once', reach?.reach === 'listed' && reach.contacts.sort().join() === 'anna,main', reach);
     const saved = h.sent.findLast((f) => f.type === 'setup_save');
     check('… the bots with their tokens to the backend, the hand-over to the admin',
         saved?.setup.account === 'kunde' && saved.setup.handover === 'main' && saved.setup.bots.map((b) => `${b.name}:${b.approval}:${b.token}`).join() === 'Support:read:read-tok,Dev:risky:write-tok', saved?.setup);
@@ -154,12 +173,15 @@ export default async function ({ start, check }) {
 
     // "nobody" as hand-over and an unticked contact stay over a redraw ("Remove bot") and are saved (#109)
     await p.locator('#setup-box .setup-contacts input[value="anna"]').uncheck();
-    await p.locator('#setup-box > label > select').selectOption('');
+    await handover.selectOption('');
+    await h.wait(100);
+    const alone = h.sent.findLast((f) => f.type === 'setup_save');
+    check('the hand-over alone: the stored bots go along, the unfinished one does not', alone?.setup.handover === '' && alone.setup.bots.length === 2 && alone.setup.bots.every((b) => b.token === ''), alone?.setup);
     await cards.nth(2).locator('button', { hasText: 'Remove bot' }).click();
     await h.wait(100);
     check('after "Remove bot": "nobody" and the unticked contact kept', (await p.locator('#setup-box > label > select').inputValue()) === ''
         && !(await p.locator('#setup-box .setup-contacts input[value="anna"]').isChecked()) && (await cards.count()) === 2);
-    await p.locator('#setup-box').getByRole('button', { name: 'Save', exact: true }).click();
+    await saveBots.click();
     await h.wait(300);
     const nobody = h.sent.findLast((f) => f.type === 'setup_save');
     check('… saved: hand-over to nobody, the two bots', nobody?.setup.handover === '' && nobody.setup.bots.length === 2, nobody?.setup);

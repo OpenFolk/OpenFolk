@@ -8,6 +8,7 @@
 //
 // Only the mission's machine runs it. Its bots live there too (v1); another machine has the mission from the sync.
 
+import { countActivity } from './activity.ts';
 import { parseCron } from './cron.ts';
 import { t } from './i18n.ts';
 import {
@@ -16,6 +17,7 @@ import {
 } from './missions.ts';
 import { entryNames, missionEntries, redact } from './vault.ts';
 import { MAX_TEAM } from './mission-builder.ts';
+import { TONE_MAX } from '../../shared/protocol.ts';
 import type { Bot, Mission, MissionApproval, MissionChange, MissionEvent, MissionMcpServer, MissionTask, MissionTaskInput, MissionTeamInput } from '../../shared/protocol.ts';
 
 /** Pause between two cycles of a mission; reasons arriving meanwhile are collected into one cycle. */
@@ -116,11 +118,20 @@ export class MissionControl {
 
     /** Changes a mission, logs what happened, keeps its guardrail file current and tells the browsers. */
     private update(id: string, change: (m: Mission) => void, event?: Omit<MissionEvent, 'id' | 'ts'>): Mission | undefined {
+        let ended = false;
+        let reached = 0;
         const m = changeMission(id, (x) => {
+            const was = x.status;
+            const open = new Set(x.milestones.filter((y) => y.status !== 'done').map((y) => y.id));
             change(x);
             if (ACTIVE.has(x.status)) delete x.hold;
+            ended = was !== 'completed' && x.status === 'completed';
+            reached = x.milestones.filter((y) => y.status === 'done' && open.has(y.id)).length;
         });
         if (!m) return undefined;
+        // for the one leading it, so the team's sum counts a mission once
+        if (ended) countActivity(m.supervisor, 'missions');
+        if (reached) countActivity(m.supervisor, 'milestones', reached);
         if (event) appendEvent(id, event);
         if (m.machine === this.host.machine) writeGuardrails(m);
         this.host.changed();
@@ -629,7 +640,7 @@ export class MissionControl {
                 const refused = lead() ?? active();
                 if (refused) return refused;
                 const member: MissionTeamInput = {
-                    name: str('name', 60), area: str('area', 60) || undefined, role: str('role', 200), tone: str('tone', 4000) || undefined, voice: args.voice === 'male' ? 'male' : 'female',
+                    name: str('name', 60), area: str('area', 60) || undefined, role: str('role', 200), tone: str('tone', TONE_MAX) || undefined, voice: args.voice === 'male' ? 'male' : 'female',
                 };
                 if (!member.name) return { text: 'name is missing.', error: true };
                 if (!member.role) return { text: 'role is missing: what the bot does in the mission.', error: true };

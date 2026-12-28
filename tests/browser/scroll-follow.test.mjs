@@ -55,5 +55,32 @@ export default async function ({ start, check }) {
     await h.push({ type: 'user', machine: 'desk', chatId: 'sara', entry: { id: 'm1', role: 'user', from: 'me', text: 'My own message', ts: ts(), readAt: ts() } });
     await h.wait(200);
     check('the user\'s own message takes it to the end', (await pos()).fromEnd < 5, await pos());
+
+    // another chat and back (#123): scrolled up, the same message is on top again, also with new ones below and older
+    // ones gone from the history; at the end it opens at the end
+    const topMessage = () => p.evaluate((s) => {
+        const m = document.querySelector(s);
+        const edge = m.getBoundingClientRect().top;
+        const n = [...m.querySelectorAll('[data-eid], [data-id]')].find((x) => x.getBoundingClientRect().bottom > edge);
+        return { id: n.dataset.eid || n.dataset.id, offset: Math.round(n.getBoundingClientRect().top - edge) };
+    }, box);
+    await p.evaluate((s) => { const m = document.querySelector(s); m.scrollTop = 2000; m.dispatchEvent(new Event('scroll')); }, box);
+    await h.wait(100);
+    const reading = await topMessage();
+    await h.openChat('Max');
+    await h.wait(200);
+    await h.openChat('Sara');
+    await h.wait(300);
+    check('back in a chat left scrolled up: the same place', JSON.stringify(await topMessage()) === JSON.stringify(reading) && (await pos()).fromEnd > 100, { reading, now: await topMessage() });
+    await h.push({ type: 'history', machine: 'desk', chatId: 'sara', entries: [...entries.slice(4), { id: 'y', role: 'user', from: 'max', text: 'Newer', ts: ts() }], live: [] });
+    await h.wait(200);
+    check('… and when the machine\'s history starts later', JSON.stringify(await topMessage()) === JSON.stringify(reading), { reading, now: await topMessage() });
+    await p.click('.pane:not([hidden]) [data-el=to-bottom]');
+    await h.wait(200);
+    await h.openChat('Max');
+    await h.wait(200);
+    await h.openChat('Sara');
+    await h.wait(300);
+    check('left at the end: opens at the end', (await pos()).fromEnd < 5, await pos());
     check('no errors', h.errors.length === 0, h.errors);
 }

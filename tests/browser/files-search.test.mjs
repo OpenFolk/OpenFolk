@@ -19,7 +19,9 @@ export default async function ({ start, check }) {
     await h.wait(200);
     await p.$eval('.pane:not([hidden]) [data-el=chat-files]', (b) => b.click());
     await h.wait(300);
-    check('a search field above the tree', await p.isVisible('#files-search'));
+    check('no search field until the magnifier is pressed', await p.isHidden('#files-search') && await p.isVisible('#side-find'));
+    await p.click('#side-find');
+    check('the magnifier shows it above the tree', await p.isVisible('#files-search'));
     await p.fill('#files-search', 'plan');
     await h.wait(500);
     const asked = h.sent.findLast((f) => f.type === 'files_find');
@@ -33,12 +35,13 @@ export default async function ({ start, check }) {
     await h.wait(500);
     await p.click('#files-tree li[data-hit] .tree-row');
     await h.wait(400);
-    check('a file hit opens the file, the tree unfolded to it, the search empty', h.sent.some((f) => f.type === 'file_read' && f.path === 'docs/plan.md') && (await p.inputValue('#files-search')) === '' && h.sent.some((f) => f.type === 'files_list' && f.path === 'docs'));
+    check('a file hit opens the file, the tree unfolded to it, the search empty and folded', h.sent.some((f) => f.type === 'file_read' && f.path === 'docs/plan.md') && (await p.inputValue('#files-search')) === '' && await p.isHidden('#files-search') && h.sent.some((f) => f.type === 'files_list' && f.path === 'docs'));
     await p.evaluate(() => closeFilePage());
     await h.wait(200);
     // the file took the panel's place; open it again
     if (await p.isHidden('#files')) await p.$eval('.pane:not([hidden]) [data-el=chat-files]', (b) => b.click());
     await h.wait(300);
+    await p.click('#side-find');
     await p.fill('#files-search', 'zzz');
     await h.wait(400);
     await p.click('#files .files-search .field-clear');

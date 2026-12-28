@@ -154,9 +154,9 @@ for (const r of ['shop', 'tools/cli', 'tools/lib/deep/too-deep', 'node_modules/p
     execFileSync('git', ['init', '-q'], { cwd: path.join(work, r) });
 }
 fs.mkdirSync(path.join(work, 'plain'));
-const found = reposIn(work);
+const found = await reposIn(work);
 check('repos: up to three levels, sorted, without hidden folders and node_modules', JSON.stringify(found) === JSON.stringify(['shop', 'tools/cli'].map((r) => slash(path.join(work, r)))), found);
-check('repos: a folder without repos has none', reposIn(path.join(work, 'plain')).length === 0);
+check('repos: a folder without repos has none', (await reposIn(path.join(work, 'plain'))).length === 0);
 check('repos: outside the allowed folders refused', (await refused(() => reposIn(os.homedir()))) !== '');
 
 // A new installation without ALLOWED_ROOTS: bots without a folder of their own collect in openfolk in the home folder

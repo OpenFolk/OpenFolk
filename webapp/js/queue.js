@@ -1,24 +1,29 @@
 /* OpenFolk web app: queue, running answers, approvals and questions, sending and attachments. */
 import { readSetting, t, tn, writeSetting } from './i18n.js';
-import { el, md, node, state, closest } from './core.js';
+import { el, md, node, state, closest, toast } from './core.js';
 import { codeBlocks } from './code-blocks.js';
+import { keepsChecklist } from './checklist.js';
 import { fileLinks } from './file-links.js';
 import { browserAllowed, showBrowserOf } from './browser-view.js';
 import { activePane, paneFor, paneOf, panes } from './panes.js';
-import { bot, botIdOf, clockTime, colorOf, timeStamp, conversationTitle, duration, fileSize, fillAvatar, isGroup, isPerson, openApprovals, pictureUrl, responsibleMachine, send, senderName, showImageLarge, upper } from './e2e.js';
+import { bot, botIdOf, clockTime, colorOf, timeStamp, conversationTitle, duration, fileSize, fillAvatar, isGroup, isPerson, isRemotePerson, openApprovals, pictureUrl, send, senderName, showImageLarge, upper, machineOfChat } from './e2e.js';
 import { setLast } from './connection.js';
 import { chatStatus, renderChatList } from './list.js';
 import { machineToWake, openChat } from './chat.js';
 import { isRead, renderEntry, scroll, setReply, termsAccepted, termsNeeded } from './chat-features.js';
 
 /** @typedef {import('./panes.js').Pane} Pane */
-import { canRecord, dictates, finishDictation, imageRequested, rec, renderUploads, startRecording, voiceBlocked } from './voice.js';
+import { composerState, requestNext, requestProblem } from './contacts.js';
+import { canRecord, dictates, dictationOn, finishDictation, imageRequested, rec, renderUploads, startRecording, voiceBlocked } from './voice.js';
 import { dropExpected } from './read-aloud.js';
 import { sendTracked } from './outbox.js';
+import { answerApproval, answeredCard } from './answers.js';
 import { notePauseHint, pauseHintNeeded, pauseHintShown, pauseHintTip, showPauseHint } from './pause-hint.js';
 import { markAccent } from './bot-accent.js';
 import { INLINE_IMAGE_MAX, cachedUrl, fileUrl, isHtml, isMarkdown, isPdf, isVideo, loadWhenVisible, showDocument, showVideo } from './media.js';
 import { currentTab } from './extension.js';
+import { applyAccountCard } from './accounts.js';
+import { cronText } from './editors.js';
 
 // ---------------------------------------------------------- Queue
 // Own messages that arrive while the bot is still working are not in the history, but collapsed above the
@@ -37,8 +42,8 @@ function overtaken(e, chatId) {
 
 export function isQueued(e, chatId) {
     if (!ownUnread(e) || overtaken(e, chatId)) return false;
-    const s = chatStatus(chatId).state;
-    return s === 'thinking' || s === 'waiting' || Object.keys(state.live[chatId] || {}).length > 0;
+    const { state: s, turn } = chatStatus(chatId);
+    return s === 'thinking' || (s === 'waiting' && turn !== false) || Object.keys(state.live[chatId] || {}).length > 0;
 }
 
 /** Position in the history: a message stands where the bot read it, not where it was sent. */
@@ -54,7 +59,8 @@ export function renderJobs(p) {
     if (!p) return;
     const jobs = Object.entries(state.jobs).flatMap(([machine, list]) => list.map((j) => ({ ...j, machine }))).filter((j) => j.from.chatId === p.chatId);
     p.el.jobs.hidden = jobs.length === 0;
-    p.el.jobs.replaceChildren(...jobs.map((j) => {
+    if (jobs.length < 2) p.jobsOpen = false;
+    const rows = jobs.map((j) => {
         const target = bot(j.to.botId);
         const name = (target ? target.name : j.to.botId) + (j.to.chatId !== j.to.botId ? ` · ${conversationTitle(j.to.chatId)}` : '');
         const row = node('div', 'job');
@@ -74,7 +80,22 @@ export function renderJobs(p) {
         actions.append(stop, cancel);
         row.append(open, actions);
         return row;
-    }));
+    });
+    if (rows.length < 2) { p.el.jobs.replaceChildren(...rows); return; }
+    // several: one line that unfolds, or they take the chat's place on a phone (wish of the user, 2026-12-23)
+    const bots = new Set(jobs.map((j) => j.to.botId)).size;
+    const head = node('button', 'queue-head jobs-head', '⏳ ' + (bots > 1 ? t('jobs.waitingBots', { n: bots }) : t('jobs.waitingJobs', { n: jobs.length, bot: senderName(jobs[0].to.botId) })));
+    head.type = 'button';
+    head.setAttribute('aria-expanded', String(p.jobsOpen));
+    head.addEventListener('click', () => {
+        p.jobsOpen = !p.jobsOpen;
+        renderJobs(p);
+        /** @type {HTMLElement | null} */ (p.el.jobs.querySelector('.jobs-head'))?.focus();
+    });
+    const list = node('div', 'jobs-list');
+    list.hidden = !p.jobsOpen;
+    list.append(...rows);
+    p.el.jobs.replaceChildren(head, list);
 }
 
 /** Re-render the bar and append messages that no longer wait to the end of the history. @param {Pane} p */
@@ -127,7 +148,7 @@ export function renderQueue(p, settled = false) {
             k.title = t('queue.foldTitle');
             k.addEventListener('click', () => {
                 const b = bot(id);
-                if (b) send({ type: 'queue_fold', chatId: id, entryId: e.id }, responsibleMachine(b) || undefined);
+                if (b) send({ type: 'queue_fold', chatId: id, entryId: e.id }, machineOfChat(id) || undefined);
             });
             footer.appendChild(k);
         }
@@ -205,7 +226,7 @@ function deleteFromQueue(chatId, e) {
     e.deletedAt = 'pending';
     renderQueue(paneFor(chatId));
     const b = isGroup(chatId) ? null : bot(botIdOf(chatId));
-    send({ type: 'queue_delete', chatId, entryId: e.id }, (b && responsibleMachine(b)) || undefined);
+    send({ type: 'queue_delete', chatId, entryId: e.id }, (b && machineOfChat(chatId)) || undefined);
     // If the bot started on it meanwhile, the backend refuses: then show it again
     setTimeout(() => {
         if (e.deletedAt !== 'pending') return;
@@ -236,7 +257,7 @@ function moveToConversation(chatId, e) {
     if (!b) return;
     e.movedTo = 'pending';
     renderQueue(paneFor(chatId));
-    send({ type: 'queue_to_conversation', chatId, entryId: e.id }, responsibleMachine(b) || undefined);
+    send({ type: 'queue_to_conversation', chatId, entryId: e.id }, machineOfChat(chatId) || undefined);
     // If the bot started on it meanwhile, the backend refuses (error message): then back into the queue
     setTimeout(() => {
         if (e.movedTo !== 'pending') return;
@@ -296,7 +317,7 @@ export function speaker(botId) {
 /** entry: { chatId, entryId } for tools from the history; their output only comes from the machine when expanded. */
 export function toolRow(tool, finished = false, entry = null) {
     const running = tool.ok === undefined && !finished;
-    const d = node('details', 'tool' + (tool.ok === false ? ' failed' : running ? ' running' : ''));
+    const d = node('details', 'tool' + (tool.ok === false ? ' failed' : running ? ' running' : '') + (keepsChecklist(tool) ? ' checklist-tool' : ''));
     const s = node('summary');
     const name = tool.name.startsWith('mcp__') ? tool.name.split('__').slice(1).join(' › ') : tool.name;
     s.append(node('b', '', name), node('span', 'what', tool.summary));
@@ -475,7 +496,7 @@ export function showEvent(text, error = false, chatId = null) {
 
 export function getLive(chatId, botId) {
     const chat = (state.live[chatId] = state.live[chatId] || Object.create(null));
-    if (!chat[botId]) chat[botId] = { wrap: null, bubble: null, content: null, text: '', tools: new Map(), rows: new Map(), timer: null };
+    if (!chat[botId]) chat[botId] = { wrap: null, bubble: null, content: null, text: '', tools: new Map(), checklist: null, rows: new Map(), timer: null };
     return chat[botId];
 }
 
@@ -527,8 +548,8 @@ export function renderLiveText(chatId, botId, now = false) {
     }
     const render = () => {
         l.timer = null;
-        if (l.content) { l.content.innerHTML = md(l.text); codeBlocks(l.content); fileLinks(l.content, botId); }
-        l.botId = botId;
+        if (l.content) { l.content.innerHTML = md(l.text); codeBlocks(l.content); fileLinks(l.content, isGroup(chatId) ? botId : chatId); }
+        l.botId = isGroup(chatId) ? botId : chatId;
         scroll(paneFor(chatId));
     };
     if (now) render();
@@ -562,17 +583,12 @@ export function renderApprovals(p) {
     // A card already on screen stays as it is: every list of bots redraws this, and a new card would lose the options
     // picked and the text typed so far (and the focus of a field being typed into)
     for (const a of open) {
-        const k = shown.get(a.id);
+        // answered but not closed yet: the same card again, with its picks and its line (answers.js)
+        const k = shown.get(a.id) || answeredCard(a.id);
+        if (k && !messages.contains(k)) messages.appendChild(k);
         if (!k) messages.appendChild(approvalCard(a));
         else {
             if (a.late && !k.classList.contains('late')) markLate(k, a);
-            // answered, and the machine still lists it open: the answer went out while the connection was down, so
-            // it goes again (the machine takes only the first answer to a card)
-            const reply = replies.get(k);
-            if (reply && k.classList.contains('sent') && Date.now() - reply.at > 3000) {
-                reply.at = Date.now();
-                send(reply.frame, reply.machine);
-            }
         }
     }
     scroll(p);
@@ -594,7 +610,7 @@ export function expireApprovalCard(k, result, a = undefined) {
     const again = k.classList.contains('expired');
     k.classList.add('expired');
     k.classList.remove('sent');
-    k.querySelectorAll('.actions, .free-row, .free, .options, .approval-expired').forEach((x) => x.remove());
+    k.querySelectorAll('.actions, .free-row, .free, .options, .approval-expired, .approval-sending').forEach((x) => x.remove());
     k.appendChild(node('p', 'approval-expired', result));
     if (again || !a?.rememberable) return;
     const server = a.tool.split('__')[1] || '';
@@ -637,16 +653,6 @@ function speakable(field) {
     return row;
 }
 
-/** The answer given on a card, to send again if it got lost (see renderApprovals). */
-const replies = /** @type {WeakMap<HTMLElement, {frame: object, machine: string | undefined, at: number}>} */ (new WeakMap());
-
-/** Sends the answer to a card and dims the card until the machine closes it. */
-function reply(k, frame, machine) {
-    replies.set(k, { frame, machine, at: Date.now() });
-    send(frame, machine);
-    k.classList.add('sent');
-}
-
 /** A question past the time limit: marked, with the note right under the head (also on a card already shown). */
 function markLate(k, a) {
     k.classList.add('late');
@@ -660,7 +666,7 @@ function approvalCard(a) {
     const head = node('div', 'approval-head');
     const av = node('div', 'avatar mini');
     fillAvatar(av, bot(a.botId), a.botId);
-    head.append(av, node('strong', '', t(a.kind === 'question' ? 'approval.asks' : 'approval.wants', { name: senderName(a.botId) })));
+    head.append(av, node('strong', '', t(a.kind === 'question' || a.missionId ? 'approval.asks' : 'approval.wants', { name: senderName(a.botId) })));
     k.appendChild(head);
 
     if (a.kind === 'question') {
@@ -714,12 +720,12 @@ function approvalCard(a) {
                 const text = free && free.value.trim();
                 answers[q.question] = text || [...choice[q.question]].join(', ');
             }
-            reply(k, { type: 'approval_reply', id: a.id, allow: true, answers }, a.machine);
+            answerApproval({ type: 'approval_reply', id: a.id, allow: true, answers }, a.machine, k);
         };
         const actions = node('div', 'actions');
         const cancel = node('button', 'btn', t('common.cancel'));
         cancel.type = 'button';
-        cancel.addEventListener('click', () => send({ type: 'approval_reply', id: a.id, allow: false, message: t('approval.declineQuestion') }, a.machine));
+        cancel.addEventListener('click', () => answerApproval({ type: 'approval_reply', id: a.id, allow: false, message: t('approval.declineQuestion') }, a.machine, k));
         const ok = node('button', 'primary', t('approval.answer'));
         ok.type = 'button';
         ok.addEventListener('click', submit);
@@ -729,6 +735,10 @@ function approvalCard(a) {
     }
 
     k.appendChild(node('p', 'approval-what', a.summary));
+    // a routine that waits (routine-cards.ts): when it runs, in words
+    const routine = a.routineId && state.routines.find((r) => r.id === a.routineId);
+    if (routine?.cron && cronText(routine.cron) !== routine.cron) k.appendChild(node('p', 'approval-late', cronText(routine.cron)));
+    if (a.from) k.appendChild(node('p', 'approval-late', t('approval.askedBy', { name: senderName(a.from) })));
     // one warning line for the kind of risk (#58): cannot be undone, leaves this machine, changes sign-in or security
     if (a.risk === 'irreversible' || a.risk === 'leaves' || a.risk === 'security') {
         const warn = node('p', `approval-risk ${a.risk}`);
@@ -736,6 +746,8 @@ function approvalCard(a) {
         warn.append(node('span', '', t(`approval.risk.${a.risk}`)));
         k.appendChild(warn);
     }
+    // a message or a card to a person: prose to read to the end, not a command line
+    if (a.tool === 'openfolk_person_message') k.classList.add('prose');
     if (a.detail) k.appendChild(node('pre', '', a.detail));
     // the bot's browser tool waits: a look at the page before deciding, or the step done by hand (wish of the user, 2026-12-06)
     if (typeof a.tool === 'string' && a.tool.startsWith('mcp__playwright__') && browserAllowed()) {
@@ -746,17 +758,31 @@ function approvalCard(a) {
     }
     // A bot proposing new working instructions (#62) or settings it may not change alone: the text in full, "Not now"
     // or "Apply", nothing to remember
-    const proposal = a.tool === 'openfolk_profile_proposal' || a.tool === 'openfolk_settings_proposal';
-    if (proposal) k.classList.add('proposal');
+    const proposal = a.tool === 'openfolk_profile_proposal' || a.tool === 'openfolk_settings_proposal' || a.tool === 'openfolk_account_proposal';
+    // a mission's detail is prose too, but it is allowed or denied with a note for the team
+    if (proposal || a.missionId || a.routineId) k.classList.add('proposal');
     const reason = node('input', 'free');
-    reason.placeholder = t('approval.reason');
-    if (!proposal) k.appendChild(reason);
+    reason.placeholder = t(a.missionId ? 'missions.approvalNote' : 'approval.reason');
+    if (a.missionId) reason.maxLength = 1000;
+    if (!proposal && !a.routineId) k.appendChild(reason);
+    // an approval cannot carry the note into the step itself (#140): said once something is typed
+    if (!proposal && !a.missionId && !a.routineId) {
+        const after = node('p', 'approval-late', t('approval.noteAfter', { name: senderName(a.botId) }));
+        after.hidden = true;
+        reason.addEventListener('input', () => { after.hidden = !reason.value.trim(); });
+        k.appendChild(after);
+    }
     const actions = node('div', 'actions');
     const button = (text, cls, frame) => {
         const b = node('button', cls, text);
         b.type = 'button';
         b.addEventListener('click', () => {
-            reply(k, Object.assign({ type: 'approval_reply', id: a.id, message: reason.value.trim() || undefined }, frame), a.machine);
+            if (a.account && frame.allow) {
+                k.classList.add('sent');
+                applyAccountCard(a, (f) => answerApproval(f, a.machine, k));
+                return;
+            }
+            answerApproval(Object.assign({ ...(a.missionId ? { type: 'mission_approval_reply', missionId: a.missionId } : { type: 'approval_reply' }), id: a.id, message: reason.value.trim() || undefined }, frame), a.machine, k);
         });
         return b;
     };
@@ -773,8 +799,8 @@ function approvalCard(a) {
         ...(a.rememberable ? [
             button(t('approval.alwaysBot'), 'btn', { allow: true, remember: true }),
             button(t('approval.alwaysServer', { server }), 'btn', { allow: true, remember: true, server: true }),
-        // OpenFolk's own cards (hosting, a routine's check) ask every time: nothing to allow for good
-        ] : a.tool.startsWith('openfolk_') ? [] : [button(t('approval.alwaysAllow'), 'btn', { allow: true, always: true })]),
+        // OpenFolk's own cards (hosting, a routine's check) and a mission's ask every time: nothing to allow for good
+        ] : a.missionId || a.tool.startsWith('openfolk_') ? [] : [button(t('approval.alwaysAllow'), 'btn', { allow: true, always: true })]),
         button(t('approval.allow'), 'primary', { allow: true }),
     );
     k.appendChild(actions);
@@ -853,11 +879,11 @@ export function offerPauseHint(p) {
         if (action === 'clear') {
             // as "Clear context" in the menu of the context ring (menus.js chatMenuAction): a new session at once,
             // "Undo" stands at the event in the chat
-            if (b) send({ type: 'restart', botId: b.id, chatId }, responsibleMachine(b) || undefined);
+            if (b) send({ type: 'restart', botId: b.id, chatId }, machineOfChat(chatId) || undefined);
             state.context[chatId] = 0;
             return;
         }
-        sendTracked({ type: 'send', chatId, text: '/compact' }, b ? responsibleMachine(b) : undefined);
+        sendTracked({ type: 'send', chatId, text: '/compact' }, b ? machineOfChat(chatId) : undefined);
         compacting.set(chatId, Date.now());
     }, pauseHintTip(chatId));
     // at the end of the chat, scrolling with it (wish of the user, 2026-12-20); renderHistory puts it back after a redraw
@@ -896,6 +922,12 @@ export function sendMessage(p) {
     const text = p.el.text.value.trim();
     const chatId = p.chatId;
     if ((!text && p.uploads.length === 0 && !(p.replyTo && p.replyTo.forwarded)) || !chatId || !state.agentOnline || machineToWake(chatId)) return;
+    // To another relay: not while nothing may be written, and a contact request is one short text; what was typed stays
+    if (isRemotePerson(chatId)) {
+        if (composerState(chatId)) return;
+        const problem = requestProblem(chatId, text, p.uploads.length);
+        if (problem) { toast(problem, 5000); return; }
+    }
     // A store app asks for the terms before the first message to a person; accepted, it sends what is still there
     if (termsNeeded(chatId)) {
         void termsAccepted(chatId).then((yes) => { if (yes && p.chatId === chatId) sendAccepted(p); });
@@ -922,7 +954,7 @@ function sendAccepted(p) {
         later: p.later || stillCompacting(chatId) || undefined,
         // the browser extension, to a bot that may work in the user's Chrome: the tab the message was written next to
         tab: (b && b.userChrome && !isGroup(chatId) && currentTab()) || undefined,
-    }, b ? responsibleMachine(b) : undefined);
+    }, b ? machineOfChat(chatId) : undefined);
     p.later = false;
     dropExpected(chatId);
     setReply(p, null);
@@ -964,17 +996,21 @@ export function composerButtons(p) {
     const dictate = dictates(p) && !(recording && rec.talk);
     // a touch screen with text in the field: the send button alone, the microphone gives way (wish of the user,
     // 2026-11-30); a mouse keeps dictating into the text
-    e.btnMic.hidden = recording || !canRecord() || (!noText && TOUCH.matches);
+    // a contact request to another relay is text only: no voice message, dictating into the field still goes
+    const textOnly = requestNext(p.chatId) && !dictationOn() && noText;
+    e.btnMic.hidden = recording || textOnly || !canRecord() || (!noText && TOUCH.matches);
     // the voice conversation: a touch screen shows it only after a long press on the microphone, to save room in the
     // box (wish of the user, 2026-12-02); a mouse keeps it beside the microphone
     e.btnTalk.hidden = !empty || recording || !canRecord() || !p.chatId || isGroup(p.chatId) || isPerson(p.chatId) || (TOUCH.matches && !p.talkOffered);
     if (e.btnTalk.hidden) p.talkOffered = false;
-    e.btnSend.hidden = (empty && canRecord()) || recording;
+    e.btnSend.hidden = (empty && canRecord() && !textOnly) || recording;
     e.recording.hidden = !recording;
     e.recording.classList.toggle('dictate', dictate);
     e.text.hidden = recording && !dictate;
     e.btnAttach.hidden = recording && !dictate;
-    e.recPause.hidden = e.recSend.hidden = e.recAutoread.hidden = dictate;
+    e.recSend.hidden = e.recAutoread.hidden = dictate;
+    // a dictation pauses only when the system takes the microphone; then it needs the way on
+    e.recPause.hidden = dictate && !(recording && rec.pausedSince);
     e.recDone.hidden = !dictate;
     // A machine that cannot transcribe says so before anyone speaks; a tap leads to its voice setup (start.js)
     const blocked = voiceBlocked(p.chatId);

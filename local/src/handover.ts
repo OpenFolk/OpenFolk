@@ -17,7 +17,7 @@ import path from 'node:path';
 import { withoutBackendSecrets } from './engine-home.ts';
 import { t } from './i18n.ts';
 import { machineSettings } from './machine-settings.ts';
-import { HANDOVER_IDE_NAMES, type HandoverIde, type HandoverTarget, type RevealTarget } from '../../shared/protocol.ts';
+import { HANDOVER_IDE_NAMES, HANDOVER_TARGETS, type HandoverIde, type HandoverTarget, type RevealTarget } from '../../shared/protocol.ts';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const JOB_TIMEOUT_MS = 45_000;
@@ -54,11 +54,28 @@ const TERMINAL: Partial<Record<NodeJS.Platform, string>> = {
     linux: 'x-terminal-emulator -e "{claude}" --resume {session}',
 };
 
-const ENV: Record<HandoverTarget, string> = { ide: 'HANDOVER_IDE', terminal: 'HANDOVER_TERMINAL' };
+/**
+ * The Claude Desktop app continues the same session (not a copy) in its Code tab: `claude --desktop --resume` hands it
+ * over and ends. It refuses without a terminal, so one opens for a moment.
+ */
+const DESKTOP: Partial<Record<NodeJS.Platform, string>> = {
+    win32: 'start "Claude Desktop" /D "{folder}" "{claude}" --desktop --resume {session}',
+    darwin: `osascript -e 'tell application "Terminal" to do script "cd \\"{folder}\\" && \\"{claude}\\" --desktop --resume {session}"'`,
+    linux: 'x-terminal-emulator -e "{claude}" --desktop --resume {session}',
+};
+
+/** Whether the Claude Desktop app was ever started here: its data folder is there. */
+function claudeDesktopHere(): boolean {
+    const base = process.platform === 'win32' ? process.env.APPDATA
+        : process.platform === 'darwin' ? path.join(os.homedir(), 'Library', 'Application Support') : process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config');
+    return Boolean(base) && fs.existsSync(path.join(base!, 'Claude'));
+}
+
+const ENV: Partial<Record<HandoverTarget, string>> = { ide: 'HANDOVER_IDE', terminal: 'HANDOVER_TERMINAL' };
 
 /** An own command in the .env for a target ("off" was the old way to turn it off; now a setting, never a command). */
 function ownTemplate(target: HandoverTarget): string {
-    const own = process.env[ENV[target]]?.trim();
+    const own = process.env[ENV[target] ?? '']?.trim();
     return own && own.toLowerCase() !== 'off' ? own : '';
 }
 
@@ -87,17 +104,19 @@ const SIGN_IN: Partial<Record<NodeJS.Platform, string>> = {
 /** The command template for a target, whatever the settings say; null when this setup has no desktop at all. */
 export function availableTemplate(target: HandoverTarget): string | null {
     if (process.env.OPENFOLK_CONTAINER === '1') return null;
+    if (target === 'desktop') return (claudeDesktopHere() && DESKTOP[process.platform]) || null;
     return ownTemplate(target) || (target === 'ide' ? ideTemplate(machineSettings().handoverIdeApp) : TERMINAL[process.platform]) || null;
 }
 
 /** The command template for a target; null when the machine settings turned it off or there is none. */
 export function handoverTemplate(target: HandoverTarget): string | null {
     const s = machineSettings();
-    return (target === 'ide' ? s.handoverIde : s.handoverTerminal) ? availableTemplate(target) : null;
+    const on = { ide: s.handoverIde, terminal: s.handoverTerminal, desktop: s.handoverDesktop }[target];
+    return on ? availableTemplate(target) : null;
 }
 
 export function handoverTargets(): HandoverTarget[] {
-    return (['ide', 'terminal'] as const).filter((x) => handoverTemplate(x) !== null);
+    return HANDOVER_TARGETS.filter((x) => handoverTemplate(x) !== null);
 }
 
 /**
@@ -242,7 +261,8 @@ export async function launchOnDesktop(exe: string, args: string[]): Promise<bool
     if (parts.some((a) => /["%^&|<>!\r\n]/.test(a))) return false;
     const command = `start "" ${parts.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(' ')}`;
     try {
-        await handOverByJob(command, os.homedir(), 10_000);
+        // longer than the desktop app waits for the command (SETTLE_MS in desktop/handover.js, 10 s, plus its look for jobs)
+        await handOverByJob(command, os.homedir(), 15_000);
         return true;
     } catch {
         return false;
@@ -280,7 +300,7 @@ export async function handOver(target: HandoverTarget, folder: string, sessionId
     const cwd = path.resolve(folder);
     if (await hasDesktop()) await runHandover(command, cwd);
     else await handOverByJob(command, cwd);
-    const ide = target === 'ide' ? handoverIdeName() : null;
+    const ide = target === 'ide' ? handoverIdeName() : target === 'desktop' ? 'Claude Desktop' : null;
     return ide ? t('handover.openedIn', { ide }) : t(target === 'ide' ? 'handover.openedIde' : 'handover.openedTerminal');
 }
 

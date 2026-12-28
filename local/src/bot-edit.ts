@@ -2,10 +2,12 @@
 // of the bot editor, for itself and for the bots it may give jobs, harmless ones at once and the rest behind a card).
 // At once: profile fields, model, effort, thrifty mode, browser tools, voice, favorite and mute. Behind "Apply": the
 // approval level, the tools allowed for good, whom the bot may give jobs, the hand-over contact, working instructions
-// that replace others, the folder and switching "own folder only" off (switching it on is at once). Saved through the frames the app sends (agent.ts), so nothing has a way of its own.
+// that replace others, the folder, a further claude.ai connector (taking one away is at once) and switching "own folder
+// only" off (switching it on is at once). Saved through the frames the app sends (agent.ts), so nothing has a way of its own.
 // Checked here and not only by the tool's schema: the other engines hand the arguments over unparsed.
 
-import { APPROVALS, BOT_BROWSER_TOOLS, BOT_VOICES, EFFORT_LEVELS, type Bot, type BotInput, type EffortLevel } from '../../shared/protocol.ts';
+import { cleanConnectors } from './claude-connectors.ts';
+import { APPROVALS, BOT_BROWSER_TOOLS, BOT_VOICES, EFFORT_LEVELS, TONE_MAX, type Bot, type BotInput, type EffortLevel } from '../../shared/protocol.ts';
 
 /** Fields saved with bot_save, at once. */
 const DIRECT = ['name', 'area', 'role', 'website', 'model', 'browser_tools', 'voice', 'voices', 'talk_fast', 'branches', 'all_skills', 'skills_off'] as const;
@@ -15,7 +17,9 @@ const OWN_FRAME = ['effort', 'thrifty', 'favorite', 'muted'] as const;
 const CARD = ['approval', 'allowed_tools', 'can_message', 'contact', 'tone', 'folder'] as const;
 /** At once when switched on, behind the card when switched off. */
 const NARROWING = ['own_folder_only'] as const;
-export const BOT_EDIT_FIELDS: readonly string[] = ['bot', ...DIRECT, ...OWN_FRAME, ...CARD, ...NARROWING];
+/** At once when it only takes some away, behind the card when it adds one. */
+const WIDENING = ['connectors'] as const;
+export const BOT_EDIT_FIELDS: readonly string[] = ['bot', ...DIRECT, ...OWN_FRAME, ...CARD, ...NARROWING, ...WIDENING];
 
 const VOICE_PROVIDERS = ['openai', 'gemini', 'elevenlabs', 'inworld', 'local'] as const;
 
@@ -26,6 +30,8 @@ export interface BotEdit {
     thrifty?: boolean;
     favorite?: boolean;
     muted?: boolean;
+    /** The claude.ai connectors it has, the whole list (Bot.connectors), saved with a frame of its own. */
+    connectors?: string[];
     card: boolean;
     /** One line per change for the card and the chat. */
     lines: string[];
@@ -113,6 +119,18 @@ export function botEdit(args: Record<string, unknown>, target: Bot, findBot: (id
         }
     }
 
+    if (has('connectors')) {
+        const list = args.connectors;
+        if (!Array.isArray(list) || list.some((x) => typeof x !== 'string' || !x.trim() || x.length > 200)) return 'connectors must be a list of names of claude.ai connectors ([] = none).';
+        const next = cleanConnectors(list as string[]);
+        const now = target.connectors ?? [];
+        if (next.join('\n') !== now.join('\n')) {
+            e.connectors = next;
+            if (next.some((x) => !now.includes(x))) e.card = true;
+            e.lines.push(`claude.ai connectors: ${next.join(', ') || 'none'}`);
+        }
+    }
+
     // ------------------------------------------------------------ own frames
     if (has('effort')) {
         const v = args.effort;
@@ -160,8 +178,8 @@ export function botEdit(args: Record<string, unknown>, target: Bot, findBot: (id
         if (v.toLowerCase() !== (target.contact ?? '')) { e.input.contact = v; e.card = true; e.lines.push(`hands over to: ${v || 'nobody'}`); }
     }
     if (has('tone')) {
-        const v = text(args.tone, 4000);
-        if (v === undefined) return 'tone must be a text of at most 4000 characters.';
+        const v = text(args.tone, TONE_MAX);
+        if (v === undefined) return `tone must be a text of at most ${TONE_MAX} characters.`;
         if (v !== target.tone.trim()) {
             e.input.tone = v;
             // filling in empty instructions is harmless, replacing or clearing them is the user's
@@ -175,7 +193,7 @@ export function botEdit(args: Record<string, unknown>, target: Bot, findBot: (id
         if (v.replace(/\\/g, '/').replace(/\/+$/, '') !== target.folder.replace(/\/+$/, '')) { e.input.folder = v; e.card = true; e.lines.push(`folder: ${v} (its sessions start anew there)`); }
     }
 
-    if (!Object.keys(e.input).length && e.effort === undefined && e.thrifty === undefined && e.favorite === undefined && e.muted === undefined) {
+    if (!Object.keys(e.input).length && !e.connectors && e.effort === undefined && e.thrifty === undefined && e.favorite === undefined && e.muted === undefined) {
         return 'Nothing to change: every field was left out or is set like that already (get_settings with bot shows the bot\'s settings).';
     }
     return e;
@@ -186,7 +204,7 @@ export function botSettingsLine(b: Bot, nameOf: (id: string) => string): string 
     return JSON.stringify({
         bot: b.id, name: b.name, area: b.area ?? '', role: b.role, folder: b.folder, machine: b.machine, model: b.model,
         effort: b.effort ?? '', thrifty: b.thrifty === true, browser_tools: b.browserTools ?? '', voice: b.voice ?? '', voices: b.voices ?? {},
-        talk_fast: b.talkFast !== false, branches: b.branches === true, all_skills: b.allSkills === true, skills_off: b.skillsOff ?? [], own_folder_only: b.ownFolderOnly === true, favorite: b.favorite === true, muted: b.muted === true, website: b.website ?? '',
+        talk_fast: b.talkFast !== false, branches: b.branches === true, all_skills: b.allSkills === true, skills_off: b.skillsOff ?? [], connectors: b.connectors ?? [], own_folder_only: b.ownFolderOnly === true, favorite: b.favorite === true, muted: b.muted === true, website: b.website ?? '',
         approval: b.approval, allowed_tools: b.allowedTools ?? [], can_message: b.canMessage ? b.canMessage.map(nameOf) : null,
         contact: b.contact ?? '', tone: b.tone, ...(b.managed ? { managed: true } : {}),
     });

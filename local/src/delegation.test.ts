@@ -28,7 +28,9 @@ type TurnLike = { chatId: string; from: string; chain: string[]; chats?: string[
 type Inner = {
     sessions: Map<string, unknown>;
     runHere: (bot: { id: string }, turn: TurnLike, onDone?: (e: Result) => void) => void;
-    botMessage: (s: unknown, target: string, job: string, wait: boolean, conversation?: string) => Promise<{ content: { text: string }[]; isError: boolean }>;
+    createBotFor: (s: unknown, n: { name: string }) => { content: { text: string }[]; isError?: boolean };
+    startSetup: (bot: unknown) => void;
+    botMessage: (s: unknown, target: string, job: string, wait: boolean, conversation?: string, keep?: boolean, sameTopic?: boolean) => Promise<{ content: { text: string }[]; isError: boolean }>;
     peerInbound: (from: string, d: unknown) => void;
     handle: (frame: unknown, cid: string) => void;
     updateAgents: (online: string[]) => void;
@@ -111,10 +113,26 @@ const userConv = bots.createConversation('chief');
 bots.saveBots(bots.loadBots().map((b) => (b.id === 'chief' ? { ...b, conversations: b.conversations!.map((c) => (`chief~${c.id}` === userConv ? { ...c, job: 'x' } : c)) } : b)));
 check('a conversation the user made is not archived', !bots.findBot('chief')!.conversations!.find((c) => `chief~${c.id}` === userConv)!.archived);
 
+// A new conversation: closed after its job by default, open for good when the user asked for it (#128)
+r = await m.botMessage(s(), 'helper', 'Look something up', false, 'new');
+const side = runs.at(-2)!.chatId;
+check('new: the sender learns that it closes by itself', say(r).includes('closes by itself'), say(r));
+r = await m.botMessage(s(), 'helper', 'Project Alpha: everything so far', false, 'new', true);
+const lasting = runs.at(-2)!.chatId;
+check('new with keep: the sender learns that it stays', say(r).includes('stays open'), say(r));
+await new Promise((ok) => setTimeout(ok, 1200));
+check('… and it does, the other one is closed', !conv(lasting).archived && !!conv(side).archived, [conv(lasting).archived, conv(side).archived]);
+
 // ---- A conversation as the target, also one of the same bot
 const other = bots.createConversation('chief');
-r = await m.botMessage(s(), '', 'Brainstorm three names', false, other);
+// a conversation has its own topic: not a place for any job because it is free (2026-12-28)
+const ranBefore = runs.length;
+r = await m.botMessage(s(), '', 'Something else entirely', false, other);
+check('a conversation not worked with yet: refused, nothing runs, the ways out named', r.isError && runs.length === ranBefore && say(r).includes('"new"') && say(r).includes('same_topic'), say(r));
+r = await m.botMessage(s(), '', 'Brainstorm three names', false, other, false, true);
 check('another conversation of the same bot takes a job', runs.at(-2)!.chatId === other && say(r).startsWith('Job handed to Chief'), say(r));
+r = await m.botMessage(s(), '', 'And two more', false, other);
+check('a follow-up in a conversation that already answered this chat: taken', !r.isError && runs.at(-2)!.chatId === other, say(r));
 // From a conversation: the job names it, not only the bot
 bots.renameConversation(other, 'Brainstorming');
 await m.botMessage(s(sender, other), 'helper', 'Which colours fit?', false);
@@ -125,7 +143,7 @@ check('the same bot without a conversation: refused, points to a new one and lis
 // "new": a fresh conversation of its own, also when it has none yet
 const convsBefore = bots.findBot('chief')!.conversations?.length ?? 0;
 r = await m.botMessage(s(), '', 'Research the competitors on the side', false, 'new');
-const own = /\((?:in a new conversation, )?(chief~[0-9a-f]{8})\)/.exec(say(r))?.[1] ?? '';
+const own = /\((?:in a new conversation, )?(chief~[0-9a-f]{8})[,)]/.exec(say(r))?.[1] ?? '';
 check('conversation "new" without a bot: a new conversation of its own takes the job', !r.isError && runs.some((x) => x.chatId === own) && (bots.findBot('chief')!.conversations?.length ?? 0) === convsBefore + 1, [say(r), own]);
 check('… named after the job, without a sender in front', bots.findConversation(own)?.title.startsWith('Research the competitors') === true, bots.findConversation(own)?.title);
 r = await m.botMessage(s(), 'helper', 'Separate topic', false, 'new');
@@ -217,7 +235,7 @@ answer = { text: 'done', tools: [], attachments: [], durationMs: 5, costUsd: 0 }
 
 // ---- Who may reach whom: the sender's canMessage, set in its settings
 const { botTools } = await import('./bot-tools.ts');
-const host = { machineOf: () => 'here', online: () => ['here'], busy: () => false, reaches: (s: { bot: never }, b: never) => bots.mayMessage(s.bot, b) } as never;
+const host = { machineOf: () => 'here', chatMachine: () => ({ awake: 'here', lives: 'here' }), online: () => ['here'], busy: () => false, reaches: (s: { bot: never }, b: never) => bots.mayMessage(s.bot, b) } as never;
 const tool = (b: unknown, name: string) => botTools({ bot: b, key: (b as { id: string }).id, currentTurn: null } as never, host).find((x) => x.name === name)!;
 const listed = async (b: unknown, name = 'list_bots') => ((await tool(b, name).handler({} as never, undefined)).content[0] as { text: string }).text;
 bots.saveBot({ ...base, id: 'third', name: 'Third' });
@@ -237,6 +255,20 @@ check('list_conversations: own and reachable ones with ids, not the others', con
 
 const kept = bots.saveBot({ ...base, id: 'chief', name: 'Chief' });
 check('save without the field (older app): keeps the list', JSON.stringify(kept.canMessage) === '["third"]', kept.canMessage);
+check('list_conversations: closed ones at the end, marked', /helper~[0-9a-f]{8}: Helper · .*\(closed\)$/m.test(await listed(bots.findBot('helper'), 'list_conversations')), await listed(bots.findBot('helper'), 'list_conversations'));
+// create_bot (#126): a creator with a list of its own reaches the bot it made; one that reaches everyone keeps that
+m.startSetup = () => undefined;
+const madeBy = (id: string, name: string) => {
+    const x = m.createBotFor(s(bots.findBot(id)!, id), { name, folder } as never);
+    if (x.isError) throw new Error(say(x as never));
+    return bots.loadBots().find((b) => b.name === name)!;
+};
+const nora = madeBy('chief', 'Nora');
+check('create_bot: the new bot joins the creator\'s list', JSON.stringify(bots.findBot('chief')!.canMessage) === JSON.stringify(['third', nora.id]), bots.findBot('chief')!.canMessage);
+r = await m.botMessage(s(bots.findBot('chief')!), nora.id, 'Here is what I know', false);
+check('… and takes a job from it', say(r).startsWith('Job handed to Nora'), say(r));
+madeBy('helper', 'Otto');
+check('… a creator that reaches everyone still does', bots.findBot('helper')!.canMessage === undefined, bots.findBot('helper')!.canMessage);
 const none = bots.saveBot({ ...base, id: 'chief', name: 'Chief', canMessage: [] });
 check('none: list_bots says so', (await listed(none)).includes('not allowed you to give other bots jobs'));
 const all = bots.saveBot({ ...base, id: 'chief', name: 'Chief', canMessage: null });

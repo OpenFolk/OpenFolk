@@ -4,7 +4,11 @@ import { bot } from './harness.mjs';
 
 export default async function ({ start, check }) {
     const pdf = bot('pdf', 'PDF-Reader', { machine: 'desk' });
-    const h = await start({ bots: [pdf] });
+    const h = await start({
+        bots: [pdf],
+        // the machine's answer to a save; the check at the field waits for it
+        onSend: async (f, push, state) => { if (f.type === 'bot_save') await push({ type: 'bots', machine: 'desk', bots: state.bots, groups: [], categories: [], states: {}, activity: {}, activeChats: {}, approvals: [] }); },
+    });
     const p = h.page;
     const saves = () => h.sent.filter((f) => f.type === 'bot_save');
     await p.evaluate(() => openEditor(bot('pdf')));
