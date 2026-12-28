@@ -342,8 +342,8 @@ Wo die Bots arbeiten und wer mitliest, im Vergleich zu anderen Bot-Apps: [Schaub
   dem Feld, auf allen Geräten des Kontos.
   „Browser“ zeigt den eigenen Browser des Bots live von seinem Rechner, zum Klicken und
   Tippen: eine Anmeldung, die der Bot nicht kann (Passwort, Code aus einer App, Captcha), auch vom Handy, mit einem
-  Feld unter dem Bild für die Handy-Tastatur. Jeder Bot hat dort einen eigenen Browser (Chrome, Edge oder Chromium) mit
-  eigenem Profil, seine Anmeldungen bleiben also; das Playwright-Werkzeug eines Claude-Bots arbeitet im selben
+  Feld unter dem Bild für die Handy-Tastatur. Die Bots eines Rechners teilen sich dort einen Browser (Chrome, Edge oder
+  Chromium), jeder in eigenen Tabs, und seine Anmeldungen bleiben; ein Bot kann einen eigenen behalten; das Playwright-Werkzeug eines Claude-Bots arbeitet im selben
   Browser. Ein Schalter in den Einstellungen des Rechners schaltet es ab. Braucht ein Claude-Bot dich dort, schreibt er
   den Link „Browser öffnen“, und eine Freigabe-Karte seines Browser-Werkzeugs hat „Browser ansehen“: Beides öffnet den
   Reiter auf seinem Browser. Ein leerer Browser zeigt die Website des Bot-Ordners (einen daraus gestarteten

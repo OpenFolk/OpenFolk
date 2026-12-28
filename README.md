@@ -330,8 +330,8 @@ server, a relay of your own or several computers is optional and described furth
   carries over to the next command. Saved commands stand as chips above the field on every device of the account.
   "Browser" shows the bot's own browser live from its machine, to click and type in: a sign-in
   the bot cannot do (a password, a code from an app, a captcha), also from the phone, with a field below the picture
-  for the phone's keyboard. Each bot has a browser of its own there (Chrome, Edge or Chromium) with a profile of its
-  own, so its sign-ins stay; a Claude bot's Playwright tool works in the same browser. A switch in the machine's
+  for the phone's keyboard. The bots of a machine share one browser there (Chrome, Edge or Chromium), each in its own
+  tabs, and its sign-ins stay; a bot can keep a browser of its own; a Claude bot's Playwright tool works in the same browser. A switch in the machine's
   settings turns it off; `docs/running.md`, "The bots' browser". A Claude bot that needs you there writes the link
   "Open the browser", and an approval card of its browser tool has "Show the browser": both open the tab on its browser.
   An empty browser shows the website of the bot's folder (a dev server running from it, a built site, or the address

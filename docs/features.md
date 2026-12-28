@@ -61,6 +61,12 @@ session loaded, which share of the window that is, and lists what went in.
 "Duplicate bot" makes a copy under a new name with the same profile, model, folder and picture. Its routines come
 along paused; history, knowledge and further chats stay with the original.
 
+A bot without a picture of its own looks like the logo: a plain, flat person in the bot's color, with the hat and clothes
+of its role.
+
+What you change saves by itself, here and everywhere in the app: the field shows a green frame and a check once the
+machine has confirmed it, or red and "Not saved" if it did not get through.
+
 ## 4. Approvals in the chat
 
 An agent that may do anything is a risk, and an agent that asks about everything is useless. OpenFolk lets you choose
@@ -172,6 +178,9 @@ When a bot on Claude has answered you, the empty input field often shows a greye
 Claude Code in VS Code. Tab on a keyboard or the arrow in the field puts it into the field, where you can change it
 before sending; typing something else makes it disappear.
 
+A job cut off by a restart of OpenFolk goes on by itself afterwards. The bot first checks which of its last steps took
+effect, and a line in the chat says that it was interrupted.
+
 ## 8. Activity
 
 A bot's chat shows what the bot is doing, not just what it says. Every step, a file it reads, a command it runs, a
@@ -212,6 +221,10 @@ menu. A narrower window shows the active pane, a phone has no split, and the spl
 Text you typed and did not send stays with its chat. Look into another chat and come back, and the text is there
 again, also after a reload. The list shows "Draft: …" for such a chat, so you do not forget the half-written
 message.
+
+Closing a chat that still works or waits for your answer asks first. Chats that have been quiet for two weeks say so in the
+list of the bot's chats, "Longest inactive" puts them first, and one button closes them all after asking; flagged,
+unread and working ones stay.
 
 ## 10. Group chats
 
@@ -357,6 +370,10 @@ step of a flow: call the webhook, get the answer back. Your computer sends it di
 with the webhook's key; a call can name its own address with `?callback=…` (n8n's "Wait" node gives one), as long as
 it is on the same server as the routine's address.
 
+The tab "Routines" under "Agents" shows the routines of all bots in one plan: on a wide screen a timetable of the week with
+the bot's picture on every run and the color of its last result, on a phone an agenda of the next seven days. On the team
+map a small clock at a bot counts its routines.
+
 ## 15. Slash commands
 
 If you use Claude Code in the terminal, you have commands and skills you rely on. They are there in OpenFolk too: "/"
@@ -397,6 +414,9 @@ A large file shows how far it is: a panel at the top names it, with the share in
 for downloads, videos and images alike.
 
 Files travel end-to-end encrypted, up to 20 MB each. Secret files and keys are never handed out, whoever asks.
+
+Ask a bot for a picture and it makes one in the chat, square, landscape or portrait, with your own key for Gemini or
+OpenAI. "Reload" in the head of an open text file shows it as it is on the machine now.
 
 ## 17. Knowledge
 
@@ -480,6 +500,9 @@ If you would rather see the text before it goes out, switch the microphone to di
 field stays usable while you speak, the checkmark writes the text where the cursor was, and you send it as a normal
 message. For better hits on project terms, the transcription gets the bot's name, folder and repository as hints.
 
+Which microphone records is up to you, per device: "Microphone" under Setup › Voice. If it is not plugged in, the system's
+default takes over.
+
 ## 20. Reading answers aloud
 
 Every answer can be read aloud, from the message's menu or by itself when you asked with a voice message. That makes
@@ -555,16 +578,16 @@ device; each bot keeps its own chips, fitting its folder.
 
 "Browser" shows the bot's browser, live from its machine. When a bot gets stuck at a sign-in, a two-factor
 code or a captcha, you open the tab, tap into the page and type, also on the phone: a field below the picture takes
-the phone's keyboard, Enter sends it. Address bar, back and the open tabs are there too. Each bot has a browser and a
-profile of its own, so a sign-in stays, and a Claude bot's Playwright tool works in the very same browser: you sign
+the phone's keyboard, Enter sends it. Address bar, back and the open tabs are there too. The browser
+keeps its profile, so a sign-in stays, and a Claude bot's Playwright tool works in the very same browser: you sign
 in, the bot goes on. You need not look for the tab: a bot that needs you there writes "Open the browser" into its
 answer, and a tap lands you on its page; an approval card of its browser tool has "Show the browser" too. An empty
 browser shows what the bot's folder builds: a dev server running from it, else the Apache virtual host serving it, else a built site with an `index.html`, or
 the address you give in the bot's settings under "Website in the browser"; the button "Website" in the address bar
 brings it back. So you look at the very page the bot works on, and its tests run in that browser. With "Run the
 bots' browser without a window" in the machine settings it runs entirely in the background, also on Windows and
-macOS: no window pops up on the desktop, you see it only here in the tab. With "One browser for all bots, each in
-its own tabs" there is one window instead of one per bot: every bot sees and drives only its own tabs, the tab in
+macOS: no window pops up on the desktop, you see it only here in the tab. All bots of a machine share one
+browser, each in its own tabs, in one window instead of one per bot: every bot sees and drives only its own tabs, the tab in
 front changes only when you open a bot's browser, and the bots share the sign-ins; a bot with "Keeps a browser of
 its own" stays apart.
 
@@ -659,6 +682,8 @@ way runs its bots without anyone signing in on Windows and Linux.
 
 That way the nightly routine runs on the strong PC at home, which is off the rest of the time. Waking needs a relay
 on a server, because something has to be awake to do the waking.
+
+A routine can also shut the machine down in the evening, once the last bot is done.
 
 ## 32. Status and usage
 
@@ -762,6 +787,9 @@ tap "Start sign-in" in the first steps, open the link, sign in at Anthropic and 
 OpenFolk keeps no code or token and ticks the step off by itself. If you prefer the server's own terminal, type
 `openfolk-login` there.
 
+In the last week before a machine's Claude sign-in ends, Setup says so with "Sign in again" next to it, and a notification
+comes seven, three and one day before.
+
 ## 35. Chats with people
 
 OpenFolk is a messenger for people too. "+" → "Person" opens a chat with a team member or a customer on the same
@@ -800,6 +828,10 @@ their team and no other customer. You also decide whether it may create and mana
 chats with the bots that are there and cannot create, copy, change or delete any.
 
 A device can be signed in to several accounts at once and shows their bots in one list.
+
+For each machine you choose whether an account may use all allowed folders or only some; its bots then run only there.
+Every account has a user name to sign in with, which is also the front part of its address. A bot can prepare a new account
+for you; it is created once you tap "Apply".
 
 ## 37. A person on their own computer
 
@@ -880,6 +912,9 @@ machine, Playwright only, or none.
 Tools you set up yourself for a project keep working as before. Each call to an external service asks for approval
 first in the default level, and "always for this bot" remembers your answer.
 
+Servers for further tools (MCP) are managed in the app too: Setup › AI › Claude › "Change" lists those of the machine with
+their state, adds one by name and address, and signs in to it or out of it.
+
 ## 43. Reporting
 
 "Report" in the menu of a bot's answer or a person's message sends it with a reason to the admins of your relay.
@@ -907,6 +942,9 @@ After an update the desktop app shows what is new, once per version: the highlig
 folded below them. A list next to the title shows the notes of an earlier version.
 
 The interface is available in English and German.
+
+"Try what is new" below the notes hands them to the bot that leads the others. It goes through the news with you in its
+chat, one at a time, and sets up what you want.
 
 ## 45. Three ways to run it
 
@@ -953,6 +991,9 @@ Above the address field the page lists the catalog of checked agents: agents of 
 version that is installed. A tap shows the same preview, marked "Checked"; should the version in the repository have
 changed since, it is refused instead of installed. A package by an address of your own is marked "Not checked". The
 catalog can be switched off in Setup.
+
+Whoever builds agents gets a workshop under Agents › Marketplace: each agent in the making with its stage and steps, to test
+as a copy, approve for exactly the files you saw, or send back with a note.
 
 ## 48. Browser extension
 

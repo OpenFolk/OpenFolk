@@ -125,7 +125,7 @@ export async function handle(n: RpcRequest, tools: EngineTool[]): Promise<Record
             return result({
                 protocolVersion: VERSIONS.includes(wanted) ? wanted : VERSIONS[0],
                 capabilities: { tools: { listChanged: false } },
-                serverInfo: { name: 'openfolk', version: '1.6.0' },
+                serverInfo: { name: 'openfolk', version: '1.7.0' },
             });
         }
         case 'ping':

@@ -64,6 +64,12 @@ Kontext die Sitzung geladen hat, welcher Anteil am Fenster das ist, und listet, 
 „Bot duplizieren“ legt eine Kopie unter neuem Namen an, mit demselben Profil, Modell, Ordner und Bild. Seine Routinen
 kommen pausiert mit; Verlauf, Wissen und weitere Chats bleiben beim Original.
 
+Ein Bot ohne eigenes Bild sieht aus wie das Logo: eine schlichte, flache Person in der Farbe des Bots, mit Hut und
+Kleidung seiner Rolle.
+
+Was du änderst, speichert sich selbst, hier und überall in der App: Das Feld zeigt einen grünen Rahmen mit Häkchen, sobald
+der Rechner es bestätigt hat, oder Rot und „Nicht gespeichert“, wenn es nicht durchkam.
+
 ## 4. Freigaben im Chat
 
 Ein Agent, der alles darf, ist ein Risiko, und ein Agent, der bei allem fragt, ist nutzlos. In OpenFolk wählst du je
@@ -183,6 +189,9 @@ Hat ein Bot mit Claude dir geantwortet, steht im leeren Eingabefeld oft grau ein
 Nachricht, wie bei Claude Code in VS Code. Tab auf der Tastatur oder der Pfeil im Feld übernimmt ihn ins Feld, wo du
 ihn vor dem Senden noch ändern kannst; tippst du etwas anderes, verschwindet er.
 
+Ein Auftrag, den ein Neustart von OpenFolk abbricht, geht danach von selbst weiter. Der Bot prüft zuerst, welche seiner
+letzten Schritte angekommen sind, und eine Zeile im Chat sagt, dass er unterbrochen wurde.
+
 ## 8. Aktivität
 
 Der Chat eines Bots zeigt, was der Bot tut, nicht nur, was er sagt. Jeder Schritt, eine Datei, die er liest, ein
@@ -227,6 +236,10 @@ Neuladen ist die Teilung wieder da.
 Text, den du getippt und nicht abgeschickt hast, bleibt bei seinem Chat. Schau in einen anderen Chat und komm
 zurück, und der Text ist wieder da, auch nach einem Neuladen. Die Liste zeigt für so einen Chat „Entwurf: …“, damit
 du die halb geschriebene Nachricht nicht vergisst.
+
+Einen Chat zu schließen, der noch arbeitet oder auf deine Antwort wartet, fragt vorher nach. Chats, in denen seit zwei
+Wochen nichts passiert ist, sagen das in der Liste der Chats des Bots, „Am längsten still“ stellt sie nach vorn, und ein
+Knopf schließt sie nach Rückfrage alle; markierte, ungelesene und arbeitende bleiben.
 
 ## 10. Gruppenchats
 
@@ -390,6 +403,10 @@ direkt, nicht über das Relay, signiert mit dem Schlüssel des Webhooks; ein Auf
 Adresse nennen (der „Wait“-Knoten von n8n liefert eine), solange sie auf demselben Server liegt wie die Adresse der
 Routine.
 
+Der Reiter „Routinen“ unter „Agenten“ zeigt die Routinen aller Bots in einem Plan: am PC ein Stundenplan der Woche mit dem
+Bild des Bots an jedem Lauf und der Farbe seines letzten Ergebnisses, am Handy eine Agenda der nächsten sieben Tage. Auf
+der Team-Karte zählt eine kleine Uhr am Bot seine Routinen.
+
 ## 15. Slash-Commands
 
 Wer Claude Code im Terminal nutzt, hat Commands und Skills, auf die er sich verlässt. In OpenFolk sind sie auch da:
@@ -431,6 +448,9 @@ Megabytes, für Downloads, Videos und Bilder gleichermaßen.
 
 Dateien reisen Ende-zu-Ende-verschlüsselt, bis 20 MB je Datei. Geheime Dateien und Schlüssel werden nie
 herausgegeben, egal wer fragt.
+
+Bitte einen Bot um ein Bild, und er erzeugt es im Chat, quadratisch, quer oder hochkant, mit deinem eigenen Schlüssel für
+Gemini oder OpenAI. „Neu laden“ im Kopf einer offenen Textdatei zeigt sie, wie sie jetzt auf dem Rechner steht.
 
 ## 17. Wissen
 
@@ -519,6 +539,9 @@ Eingabefeld bleibt beim Sprechen nutzbar, der Haken schreibt den Text an die Cur
 normale Nachricht. Damit Projektbegriffe besser erkannt werden, bekommt die Umwandlung Name, Ordner und Repository
 des Bots als Hinweise.
 
+Welches Mikrofon aufnimmt, bestimmst du je Gerät: „Mikrofon“ unter Setup › Stimme. Ist es nicht angeschlossen, springt das
+Standardmikrofon des Systems ein.
+
 ## 20. Antworten vorlesen
 
 Jede Antwort lässt sich vorlesen, über das Menü der Nachricht oder von selbst, wenn du mit einer Sprachnachricht
@@ -601,7 +624,7 @@ dem Feld, auf jedem Gerät, und jeder Bot hat seine eigenen, passend zu seinem O
 „Browser“ zeigt den Browser des Bots, live von seinem Rechner. Hängt ein Bot an einer Anmeldung, einem
 Zwei-Faktor-Code oder einem Captcha, öffnest du den Reiter, tippst in die Seite und schreibst, auch am Handy: Ein Feld
 unter dem Bild nimmt die Handy-Tastatur, Enter schickt es ab. Adresszeile, Zurück und die offenen Tabs sind auch da.
-Jeder Bot hat einen eigenen Browser mit eigenem Profil, eine Anmeldung bleibt also, und das Playwright-Werkzeug eines
+Der Browser behält sein Profil, eine Anmeldung bleibt also, und das Playwright-Werkzeug eines
 Claude-Bots arbeitet im selben Browser: Du meldest dich an, der Bot macht weiter. Suchen musst du den Reiter nicht:
 Braucht dich ein Bot dort, schreibt er „Browser öffnen“ in seine Antwort, und ein Tipp bringt dich auf seine Seite;
 eine Freigabe-Karte seines Browser-Werkzeugs hat dazu „Browser ansehen“. Ein leerer Browser zeigt, was der Ordner
@@ -609,8 +632,8 @@ des Bots baut: einen daraus gestarteten Dev-Server, sonst den Apache-vHost dazu,
 du in den Einstellungen des Bots unter „Website im Browser“ einträgst; der Knopf „Website“ in der Adresszeile holt sie
 zurück. Du siehst also genau die Seite, an der der Bot arbeitet, und seine Tests laufen in diesem Browser. Mit
 „Browser der Bots ohne Fenster starten“ in den Rechner-Einstellungen läuft er ganz im Hintergrund, auch unter
-Windows und macOS: Kein Fenster springt auf dem Desktop auf, du siehst ihn nur hier im Reiter. Mit „Ein Browser für
-alle Bots, jeder in eigenen Tabs“ gibt es ein Fenster statt eines je Bot: Jeder Bot sieht und steuert nur seine
+Windows und macOS: Kein Fenster springt auf dem Desktop auf, du siehst ihn nur hier im Reiter. Alle Bots eines
+Rechners teilen sich einen Browser, jeder in eigenen Tabs, in einem Fenster statt eines je Bot: Jeder Bot sieht und steuert nur seine
 eigenen Tabs, der Tab vorn wechselt nur, wenn du den Browser eines Bots öffnest, und die Bots teilen sich die
 Anmeldungen; ein Bot mit „Behält einen eigenen Browser“ bleibt für sich.
 
@@ -713,6 +736,8 @@ anmeldet.
 
 So läuft die nächtliche Routine auf dem starken PC zu Hause, der den Rest der Zeit aus ist. Das Wecken braucht ein
 Relay auf einem Server, denn irgendetwas muss wach sein, um zu wecken.
+
+Eine Routine kann den Rechner auch abends herunterfahren, sobald der letzte Bot fertig ist.
 
 ## 32. Status und Kontingent
 
@@ -825,6 +850,9 @@ In den ersten Schritten „Anmeldung starten“ tippen, den Link öffnen, bei An
 darunter einfügen. OpenFolk speichert weder Code noch Token und hakt den Schritt selbst ab. Wer lieber das Terminal
 des Servers nimmt, tippt dort `openfolk-login`.
 
+In der letzten Woche, bevor die Claude-Anmeldung eines Rechners endet, sagt das Setup es, mit „Neu anmelden“ daneben, und
+sieben, drei und einen Tag vorher kommt eine Benachrichtigung.
+
 ## 35. Chats mit Personen
 
 OpenFolk ist auch ein Messenger für Menschen. „+“ → „Person“ öffnet einen Chat mit einem Teammitglied oder einem
@@ -866,6 +894,10 @@ erreicht dann sein Team und keinen anderen Kunden. Außerdem legst du fest, ob e
 dieses Recht chattet die Person mit den vorhandenen Bots und kann keine anlegen, duplizieren, ändern oder löschen.
 
 Ein Gerät kann in mehreren Konten gleichzeitig angemeldet sein und zeigt deren Bots in einer Liste.
+
+Je Rechner wählst du, ob ein Konto alle freigegebenen Ordner nutzen darf oder nur bestimmte; seine Bots laufen dann nur
+dort. Jedes Konto hat einen Benutzernamen zum Anmelden, der auch der vordere Teil seiner Adresse ist. Ein Bot kann ein
+neues Konto für dich vorbereiten; angelegt wird es, wenn du auf „Übernehmen“ tippst.
 
 ## 37. Eine Person auf ihrem eigenen Computer
 
@@ -948,6 +980,9 @@ Werkzeuge, die du selbst für ein Projekt eingerichtet hast, funktionieren wie b
 Dienstes fragt in der Standard-Stufe vorher nach einer Freigabe, und „Immer für diesen Bot“ merkt sich deine
 Antwort.
 
+Auch Server für weitere Werkzeuge (MCP) verwaltest du in der App: Setup › KI › Claude › „Ändern“ listet die des Rechners mit
+ihrem Stand, fügt einen mit Name und Adresse hinzu und meldet dich dort an oder ab.
+
 ## 43. Melden
 
 „Melden“ im Menü einer Bot-Antwort oder der Nachricht einer Person schickt sie mit einem Grund an die Admins deines
@@ -977,6 +1012,9 @@ Nach einem Update zeigt die Desktop-App, was neu ist, einmal je Version: die Hig
 vollständigen Notes darunter eingeklappt. Eine Auswahl neben dem Titel zeigt die Notes einer früheren Version.
 
 Die Oberfläche gibt es auf Deutsch und Englisch.
+
+„Neuerungen ausprobieren“ unter den Notes gibt sie an den Bot, der die anderen leitet. Er geht die Neuerungen in seinem Chat
+einzeln mit dir durch und richtet ein, was du haben möchtest.
 
 ## 45. Drei Wege, es zu betreiben
 
@@ -1027,6 +1065,9 @@ Eine neuere Version zeigt sich am Bot mit dem, was sie ändert; übernommen wird
 installiert wird. Ein Tipp zeigt dieselbe Vorschau, markiert „Geprüft“; hat sich die Version im Repository seitdem
 geändert, wird sie abgelehnt statt installiert. Ein Paket über eine eigene Adresse ist „Nicht geprüft“. Der Katalog
 lässt sich im Setup abschalten.
+
+Wer Agenten baut, bekommt unter Agenten › Marktplatz eine Werkstatt: jeden entstehenden Agenten mit Stand und Schritten, zum
+Testen als Kopie, zum Freigeben für genau die gesehenen Dateien oder zum Zurückgeben mit einer Notiz.
 
 ## 48. Browser-Extension
 

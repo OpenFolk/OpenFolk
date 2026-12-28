@@ -5,6 +5,8 @@ dieselben.
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-28
+
 ### Neu
 - Die Vorprüfung einer Routine bekommt nur die Zugangsdaten, die du auswählst: „Zugangsdaten für die Vorprüfung“ im
   Routine-Editor oder die Zeile `Vorprüfung-Tresor:` in der `routines.md`. Ohne Auswahl bekommt sie wie bisher alle des
@@ -306,6 +308,7 @@ dieselben.
   verlassen, öffnet er am Ende (#123).
 - Kein Ladebalken mehr, wenn ein Chat schon aus dem Speicher gezeigt wird; er wird still aufgefrischt (#127).
 - Ein Bot mit „Ausgewählte Bots“ erreicht den Bot, den er anlegt, und kann ihm Aufträge geben (#126).
+- Linux und macOS: Nach einem Rechtsklick in der Chatliste steht die Liste nicht mehr bis zu fünf Sekunden still.
 - `hono`, das mit dem Claude Agent SDK kommt, ist 4.13.28 (Sicherheitskorrekturen, #135).
 
 ## [1.6.0] - 2026-12-22
@@ -2871,7 +2874,8 @@ Node 22 oder Docker läuft.
 - Dateien im Datenordner des Backends werden mit Modus 0600 geschrieben (Linux und macOS). Rekursives Löschen läuft
   über `removeTree`, weil `fs.rmSync` unter Windows mit Node 24 Verzeichnis-Junctions folgt.
 
-[Unreleased]: https://github.com/OpenFolk/OpenFolk/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/OpenFolk/OpenFolk/compare/v1.7.0...HEAD
+[1.7.0]: https://github.com/OpenFolk/OpenFolk/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/OpenFolk/OpenFolk/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/OpenFolk/OpenFolk/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/OpenFolk/OpenFolk/compare/v1.3.0...v1.4.0

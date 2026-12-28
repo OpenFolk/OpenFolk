@@ -5,6 +5,8 @@ and the project uses [Semantic Versioning](https://semver.org/) once it leaves 0
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-28
+
 ### Added
 - A routine's check gets only the credentials you choose: "Credentials for the check" in the routine editor, or the line
   `Check vault:` in `routines.md`. Without a choice it gets all of the bot's, as before; more of them from the file wait
@@ -273,6 +275,7 @@ and the project uses [Semantic Versioning](https://semver.org/) once it leaves 0
 - Back in a chat you left scrolled up, you are at the same message again; left at the end, it opens at the end (#123).
 - No loading bar when a chat is shown from memory already; it is refreshed quietly (#127).
 - A bot limited to "Selected bots" reaches the bot it creates and can give it jobs (#126).
+- Linux and macOS: after a right click in the chat list the list no longer stands still for up to five seconds.
 - `hono`, which comes with the Claude Agent SDK, is 4.13.28 (security fixes, #135).
 
 ## [1.6.0] - 2026-12-22
@@ -2633,7 +2636,8 @@ Docker runs.
 - Files in the backend's data folder are written with mode 0600 (Linux and macOS). Recursive deletes go through
   `removeTree`, because `fs.rmSync` on Windows under Node 24 follows directory junctions.
 
-[Unreleased]: https://github.com/OpenFolk/OpenFolk/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/OpenFolk/OpenFolk/compare/v1.7.0...HEAD
+[1.7.0]: https://github.com/OpenFolk/OpenFolk/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/OpenFolk/OpenFolk/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/OpenFolk/OpenFolk/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/OpenFolk/OpenFolk/compare/v1.3.0...v1.4.0

@@ -352,7 +352,8 @@ without a prompt:
 
 ## The bots' browser
 
-Each bot gets a browser of its own on its machine: Chrome, Edge or Chromium, found in their usual places or given
+The bots of a machine share one browser, each in its own tabs. With "One browser for all bots" off in the machine's
+settings, or "Keeps a browser of its own" on for a bot, a bot gets its own instead: Chrome, Edge or Chromium, found in their usual places or given
 with `BROWSER_PATH`, with a profile under `local/data/browser/<account>/<bot>`. It starts when it is first needed (the
 tab "Browser" or the bot's Playwright tool) and ends after 15 minutes nobody used it; the profile with its sign-ins
 stays and goes when the bot is deleted. Claude sessions get `PLAYWRIGHT_MCP_CDP_ENDPOINT`, so the Playwright MCP of
