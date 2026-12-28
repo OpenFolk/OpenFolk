@@ -439,13 +439,19 @@ const releaseList = (ms) => {
         }
     }, ms);
 };
+let listPressed = false;
 el.chatList.addEventListener('pointerdown', () => {
     listTap.active = true;
+    listPressed = true;
     releaseList(5000); // if pointerup does not come, the list does not freeze
 });
 // only after the click that follows pointerup; anywhere on the page, since a right click on Linux and macOS opens the menu
-// on pressing and is lifted on the menu
-for (const kind of ['pointerup', 'pointercancel']) document.addEventListener(kind, () => { if (listTap.active) releaseList(350); }, true);
+// on pressing and is lifted on the menu. Only this press: the next one, on the menu, must not hold the list any longer
+for (const kind of ['pointerup', 'pointercancel']) document.addEventListener(kind, () => {
+    if (!listPressed) return;
+    listPressed = false;
+    releaseList(350);
+}, true);
 // Tabs: the list, the status (machines and the repos of all bots), the missions, the settings. Without stopPropagation the click catcher of the
 // menus would close the long-press menu's git list right away.
 el.tabBar.addEventListener('click', (ev) => {

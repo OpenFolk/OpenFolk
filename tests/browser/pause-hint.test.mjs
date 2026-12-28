@@ -55,7 +55,10 @@ export default async function ({ start, check }) {
     await p.evaluate(() => openChat('bea'));
     await h.wait(150);
     const leftTip = await ringTip();
-    check('… still active: the minutes left and until when', !!leftTip && /Prompt cache active for (50|51) more min\. \(until \d\d:\d\d/.test(leftTip), leftTip);
+    // an end after midnight is told with its date
+    const today = new Date(Date.now() + 50 * 60_000).toDateString() === new Date().toDateString();
+    const until = today ? /Prompt cache active for (50|51) more min\. \(until \d\d:\d\d/ : /Prompt cache active for (50|51) more min\. \(until \d+\/\d+ \d\d:\d\d/;
+    check('… still active: the minutes left and until when', !!leftTip && until.test(leftTip), leftTip);
     await p.evaluate(() => openChat('ada'));
     await h.wait(150);
 
