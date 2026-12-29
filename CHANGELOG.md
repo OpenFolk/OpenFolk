@@ -5,7 +5,7 @@ and the project uses [Semantic Versioning](https://semver.org/) once it leaves 0
 
 ## [Unreleased]
 
-## [1.7.0] - 2026-12-28
+## [1.7.0] - 2026-12-29
 
 ### Added
 - A routine's check gets only the credentials you choose: "Credentials for the check" in the routine editor, or the line
@@ -276,6 +276,8 @@ and the project uses [Semantic Versioning](https://semver.org/) once it leaves 0
 - No loading bar when a chat is shown from memory already; it is refreshed quietly (#127).
 - A bot limited to "Selected bots" reaches the bot it creates and can give it jobs (#126).
 - Linux and macOS: after a right click in the chat list the list no longer stands still for up to five seconds.
+- macOS: the desktop app no longer stands still for about 35 seconds after the start. The machine looked up the host name
+  of every open connection meanwhile, for a report it does not need there.
 - `hono`, which comes with the Claude Agent SDK, is 4.13.28 (security fixes, #135).
 
 ## [1.6.0] - 2026-12-22

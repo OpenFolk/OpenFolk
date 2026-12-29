@@ -23,11 +23,26 @@ const LOCKFILE = path.resolve(import.meta.dirname, '..', '..', 'package-lock.jso
 /** A work folder this old was left by a fetch that was cut off (the app closed, the setup step given up). */
 const STALE_MS = 60 * 60_000;
 
+/**
+ * Whether this is a Linux with musl (Alpine). The report is asked for on Linux only and without the network: with it,
+ * Node looks up the host name of every open connection and blocks the process for that (about 35 seconds on a Mac).
+ */
+function isMusl(): boolean {
+    if (process.platform !== 'linux') return false;
+    const report = process.report as typeof process.report & { excludeNetwork?: boolean };
+    const before = report.excludeNetwork;
+    report.excludeNetwork = true;
+    try {
+        return !(report.getReport() as unknown as { header: { glibcVersionRuntime?: string } }).header.glibcVersionRuntime;
+    } finally {
+        report.excludeNetwork = before;
+    }
+}
+
 /** The platform package that holds the engine's binary on this system. */
 export function enginePackage(engine: FetchedEngine): string {
     if (engine === 'codex') return `@openai/codex-${process.platform}-${process.arch}`;
-    const header = (process.report.getReport() as unknown as { header: { glibcVersionRuntime?: string } }).header;
-    const musl = process.platform === 'linux' && !header.glibcVersionRuntime;
+    const musl = isMusl();
     // the plain build, as the installer carried it before (not the baseline one for CPUs without AVX2)
     if (engine === 'opencode') return `opencode-${process.platform === 'win32' ? 'windows' : process.platform}-${process.arch}${musl ? '-musl' : ''}`;
     return `@github/copilot-${process.platform}${musl ? 'musl' : ''}-${process.arch}`;

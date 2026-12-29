@@ -299,6 +299,11 @@ check('allowed: the bot exists in the folder, in the team, in the list folder, w
 check('… reaches the team only, and the team reaches it', JSON.stringify([...(nina!.canMessage ?? [])].sort()) === JSON.stringify([sara.id, max.id, 'otto'].sort()) && bots.findBot(max.id)!.canMessage!.includes(nina!.id), nina!.canMessage);
 check('… and has the mission tools', m.toolHost.inMission(nina!.id));
 check('… logged', missions.readEvents(mission.id).some((e) => e.kind === 'plan' && e.text.includes('Nina')));
+{
+    const add = botTools({ bot: sara, key: sara.id, currentTurn: null } as never, m.toolHost as never).find((x) => x.name === 'mission_add_member')!;
+    const tone = (add.inputSchema as unknown as { tone: { safeParse: (v: unknown) => { success: boolean } } }).tone;
+    check('working instructions of a new member: 12,000 characters, not more (#142)', tone.safeParse('x'.repeat(12_000)).success && !tone.safeParse('x'.repeat(12_001)).success);
+}
 r = tool(sara.id, 'mission_add_member', { name: 'nina', role: 'x' });
 check('a taken name is refused', r.error === true);
 r = tool(max.id, 'mission_add_tool', { name: 'Bad Name', command: 'npx' });

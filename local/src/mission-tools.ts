@@ -6,6 +6,7 @@ import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import type { ToolHost } from './bot-tools.ts';
 import type { BotSession } from './session.ts';
+import { TONE_MAX } from '../../shared/protocol.ts';
 
 const mission = z.string().max(80).optional().describe('Id or name of the mission; only needed when you are in several');
 
@@ -98,7 +99,7 @@ export function missionTools(s: BotSession, host: ToolHost) {
             + 'role and working instructions given, reaches the team and has the mission tools; from the next cycle on it takes tasks. The team is at most eight.',
             {
                 mission, name: z.string().min(1).max(60).describe('A first name, like the others of the team'), area: z.string().max(60).optional().describe('Field of work, one word'),
-                role: z.string().max(200).describe('What it does in the mission, one line'), tone: z.string().max(4000).optional().describe('Working instructions: what it does, what it never does, how it reports'),
+                role: z.string().max(200).describe('What it does in the mission, one line'), tone: z.string().max(TONE_MAX).optional().describe('Working instructions: what it does, what it never does, how it reports'),
                 voice: z.enum(['female', 'male']).optional(),
             },
             call('mission_add_member'),

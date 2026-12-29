@@ -36,6 +36,20 @@ const server = http.createServer((req, res) => {
 await new Promise((r) => server.once('listening', r));
 const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/engine.tgz`;
 
+// With the network Node's report looks up the host name of every open connection and blocks the process meanwhile: the
+// backend of the Mac app stood still for 35 seconds after every start.
+const report = process.report as typeof process.report & { excludeNetwork?: boolean };
+const getReport = report.getReport;
+const excluded = report.excludeNetwork;
+const asked: (boolean | undefined)[] = [];
+report.getReport = ((...a: []) => { asked.push(report.excludeNetwork); return getReport.apply(report, a); }) as typeof getReport;
+enginePackage('copilot');
+enginePackage('opencode');
+report.getReport = getReport;
+check('the package name never asks for a report with the network, and off Linux for none',
+    process.platform === 'linux' ? asked.length === 2 && asked.every((x) => x === true) : asked.length === 0, asked);
+check('… and leaves the setting as it was', report.excludeNetwork === excluded, report.excludeNetwork);
+
 const dir = path.join(work, 'engines');
 const base = path.join(dir, '@test+engine');
 check('never fetched: nothing there', fetchedPackage('@test/engine', dir, '2.0.0') === null);

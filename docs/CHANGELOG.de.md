@@ -5,7 +5,7 @@ dieselben.
 
 ## [Unreleased]
 
-## [1.7.0] - 2026-12-28
+## [1.7.0] - 2026-12-29
 
 ### Neu
 - Die Vorprüfung einer Routine bekommt nur die Zugangsdaten, die du auswählst: „Zugangsdaten für die Vorprüfung“ im
@@ -309,6 +309,8 @@ dieselben.
 - Kein Ladebalken mehr, wenn ein Chat schon aus dem Speicher gezeigt wird; er wird still aufgefrischt (#127).
 - Ein Bot mit „Ausgewählte Bots“ erreicht den Bot, den er anlegt, und kann ihm Aufträge geben (#126).
 - Linux und macOS: Nach einem Rechtsklick in der Chatliste steht die Liste nicht mehr bis zu fünf Sekunden still.
+- macOS: Die Desktop-App steht nach dem Start nicht mehr rund 35 Sekunden still. Der Rechner schlug währenddessen zu
+  jeder offenen Verbindung den Hostnamen nach, für einen Bericht, den er dort nicht braucht.
 - `hono`, das mit dem Claude Agent SDK kommt, ist 4.13.28 (Sicherheitskorrekturen, #135).
 
 ## [1.6.0] - 2026-12-22
