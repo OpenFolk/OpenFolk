@@ -13,8 +13,10 @@ const check = (name: string, ok: boolean) => { console.log(`${ok ? 'ok    ' : 'F
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-migrate-'));
 const secret = 'test-secret-for-the-old-device';
 const hash = createHash('sha256').update(secret).digest('hex');
+// a key unused for 90 days expires, so no fixed date
+const lastSeen = new Date(Date.now() - 24 * 60 * 60_000).toISOString();
 fs.writeFileSync(path.join(dir, 'geraete.json'), JSON.stringify([
-    { id: 'a1b2c3d4e5f6', name: 'Phone', hash, erstellt: '2026-09-01T10:00:00.000Z', zuletzt: '2026-10-01T10:00:00.000Z', ip: '203.0.113.5', benutzt: true },
+    { id: 'a1b2c3d4e5f6', name: 'Phone', hash, erstellt: '2026-09-01T10:00:00.000Z', zuletzt: lastSeen, ip: '203.0.113.5', benutzt: true },
 ]));
 fs.writeFileSync(path.join(dir, 'rechner-gesehen.json'), JSON.stringify({ desktop: '2026-10-08T21:00:00.000Z' }));
 fs.writeFileSync(path.join(dir, 'weckplan.json'), JSON.stringify([
@@ -25,7 +27,7 @@ const first = migrateRelayData(dir);
 check('all three files migrated', first.length === 3);
 
 const devices = JSON.parse(fs.readFileSync(path.join(dir, 'devices.json'), 'utf8')) as Record<string, unknown>[];
-check('devices: created/lastSeen mapped', devices[0].created === '2026-09-01T10:00:00.000Z' && devices[0].lastSeen === '2026-10-01T10:00:00.000Z' && !('erstellt' in devices[0]));
+check('devices: created/lastSeen mapped', devices[0].created === '2026-09-01T10:00:00.000Z' && devices[0].lastSeen === lastSeen && !('erstellt' in devices[0]));
 check('devices: hash unchanged', devices[0].hash === hash && devices[0].used === true);
 check('devices: old key still signs in', new Devices(dir).verify(`a1b2c3d4e5f6.${secret}`, '203.0.113.9')?.name === 'Phone');
 
