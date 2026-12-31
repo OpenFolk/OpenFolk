@@ -4,7 +4,8 @@ name: Mobile apps
 # unsigned, to catch broken native projects early. A manual run signs them in the protected environment "store"
 # (secrets listed in .claude/plans/2026-11-22-mobile-store-release.md) and, with "upload", sends the iOS build to
 # TestFlight and the Android bundle to the internal test track, released to the testers at once. The build number is the run number of this
-# workflow, so it grows with every run; the version comes from mobile/package.json.
+# workflow, so it grows with every run; the version comes from mobile/package.json. TestFlight takes no more builds of a
+# version once the App Store has approved it: a test build after a release needs the input "version", a higher number.
 on:
   push:
     branches: [main]
@@ -22,6 +23,10 @@ on:
         description: Upload to TestFlight / Play internal test (Google needs the very first bundle uploaded by hand)
         type: boolean
         default: false
+      version:
+        description: iOS version for a test build between releases (e.g. 1.7.1), empty for the one in mobile/package.json
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -75,8 +80,12 @@ jobs:
       # ad-hoc one ("-") that carries them.
       - name: Archive
         working-directory: mobile/ios/App
+        env:
+          TEST_VERSION: ${{ inputs.version }}
         run: |
-          VERSION=$(node -p "require('../../package.json').version")
+          VERSION="${TEST_VERSION:-$(node -p "require('../../package.json').version")}"
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "::error::Not a version: $VERSION"; exit 1; fi
+          echo "Version $VERSION ($OPENFOLK_BUILD_NUMBER)"
           xcodebuild archive -project App.xcodeproj -scheme App -configuration Release -destination 'generic/platform=iOS' \
             -archivePath "$RUNNER_TEMP/App.xcarchive" MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$OPENFOLK_BUILD_NUMBER" \
             CODE_SIGNING_ALLOWED=NO
