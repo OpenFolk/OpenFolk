@@ -258,10 +258,16 @@ export async function scanQrCode(instructions) {
     try {
         // hint 0 = QR_CODE (Html5QrcodeSupportedFormats). Android scans with ZXing, not ML Kit, which the plugin links
         // too: ML Kit may send usage metrics to Google, which Play's data safety form would have to declare.
-        const r = await scanner.scanBarcode({ hint: 0, scanInstructions: instructions, scanButton: false, android: { scanningLibrary: 'zxing' } });
+        // cameraDirection 1 = back, scanOrientation 3 = adaptive: the plugin's own JS wrapper would fill them in, but the
+        // app calls the native side directly, and iOS refuses the call without them.
+        const r = await scanner.scanBarcode({ hint: 0, scanInstructions: instructions, scanButton: false, cameraDirection: 1, scanOrientation: 3, android: { scanningLibrary: 'zxing' } });
         return String((r && r.ScanResult) || '');
     } catch (e) {
         console.warn('QR scan:', e);
+        // The plugin's codes: 6 = cancelled by the user, 7 = no access to the camera
+        const code = String((e && e.code) || '');
+        if (code.endsWith('-0007')) void alertDialog(t('qr.cameraDeniedApp'));
+        else if (!code.endsWith('-0006')) void alertDialog(t('qr.scanFailed', { error: String((e && e.message) || e) }));
         return '';
     }
 }

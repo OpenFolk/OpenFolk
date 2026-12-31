@@ -2901,6 +2901,8 @@ registerDictionary('en', {
     'qr.scanPair': 'Scan QR code',
     'qr.scanPairHint': 'Scan the pairing code of a signed-in device',
     'qr.cameraDenied': 'No access to the camera. Allow it for this page in the browser\'s settings and try again.',
+    'qr.cameraDeniedApp': 'No access to the camera. Allow it for OpenFolk in the device\'s settings and try again.',
+    'qr.scanFailed': 'The QR scanner could not be opened: {error}',
     'qr.cameraFailed': 'The camera could not be opened. Is one connected and not in use by another app?',
     'qr.otherRelay': 'This sign-in code belongs to another relay. Scan it with a device signed in there.',
     'qr.approveOnSignIn': 'This is the sign-in code of a device that is not signed in yet. Scan it with a signed-in device (menu behind the logo → “Sign in one more device” → “Scan QR code”), or scan here the code a signed-in device shows under “Show QR code”.',

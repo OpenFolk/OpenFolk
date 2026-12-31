@@ -7,7 +7,10 @@ import { fileURLToPath } from 'node:url';
 
 const KEY = Buffer.alloc(32, 9).toString('base64url');
 
-/** A fake Capacitor bridge whose scanner returns window.__scanResult. */
+/**
+ * A fake Capacitor bridge whose scanner returns window.__scanResult or fails with window.__scanError. Like the plugin's
+ * iOS side it refuses a call without the values that side decodes as required (OSBARCScanParameters+Decodable.swift).
+ */
 function fakeCapacitor() {
     const secure = {};
     const plugins = {
@@ -17,7 +20,16 @@ function fakeCapacitor() {
             secureRemove: async ({ key }) => { delete secure[key]; },
             setBadge: async () => undefined,
         },
-        CapacitorBarcodeScanner: { scanBarcode: async (o) => { window.__scanOptions = o; return { ScanResult: window.__scanResult || '', format: 0 }; } },
+        CapacitorBarcodeScanner: {
+            scanBarcode: async (o) => {
+                window.__scanOptions = o;
+                const complete = typeof o.scanInstructions === 'string' && typeof o.scanButton === 'boolean'
+                    && ['cameraDirection', 'scanOrientation', 'hint'].every((k) => Number.isInteger(o[k]));
+                if (!complete) throw Object.assign(new Error('Scanning parameters are invalid.'), { code: 'OS-PLUG-BARC-0008' });
+                if (window.__scanError) throw Object.assign(new Error('scan error'), { code: window.__scanError });
+                return { ScanResult: window.__scanResult || '', format: 0 };
+            },
+        },
     };
     window.Capacitor = {
         isNativePlatform: () => true,
@@ -248,6 +260,20 @@ export default async function ({ start, check }) {
     const p = app.page;
     await p.selectOption('#login-method', 'scan');
     check('app: scanner button on the start page', await p.isVisible('#login-scan'));
+    // cancelled: no message; a refused camera or another failure says so instead of doing nothing
+    const failWith = async (code) => {
+        await p.evaluate((c) => { window.__scanError = c; window.__dialogs = []; }, code);
+        await p.click('#login-scan');
+        await app.wait(200);
+        return p.evaluate(() => window.__dialogs || []);
+    };
+    const cancelled = await failWith('OS-PLUG-BARC-0006');
+    check('app: a cancelled scan says nothing', cancelled.length === 0, cancelled);
+    const denied = await failWith('OS-PLUG-BARC-0007');
+    check('app: a refused camera is said', denied.length === 1 && /No access to the camera/.test(denied[0]), denied);
+    const failed = await failWith('OS-PLUG-BARC-0004');
+    check('app: another failure is said', failed.length === 1 && /could not be opened/.test(failed[0]), failed);
+    await p.evaluate(() => { window.__scanError = ''; });
     await p.evaluate((k) => { window.__scanResult = `https://relay.example.com/#pair=app-qr&e2e=${k}`; }, KEY);
     await p.click('#login-scan');
     await app.wait(400);

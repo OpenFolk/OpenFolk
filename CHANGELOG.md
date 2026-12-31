@@ -5,6 +5,10 @@ and the project uses [Semantic Versioning](https://semver.org/) once it leaves 0
 
 ## [Unreleased]
 
+### Fixed
+- iPhone and iPad: "Scan QR code" opens the camera; the button did nothing before. If the camera is not allowed or the
+  scanner fails, the app now says so.
+
 ## [1.7.0] - 2026-12-29
 
 ### Added

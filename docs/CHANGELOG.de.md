@@ -5,6 +5,10 @@ dieselben.
 
 ## [Unreleased]
 
+### Behoben
+- iPhone und iPad: „QR-Code scannen“ öffnet jetzt die Kamera; der Knopf tat bisher nichts. Ist die Kamera nicht erlaubt oder
+  scheitert der Scanner, sagt die App das jetzt.
+
 ## [1.7.0] - 2026-12-29
 
 ### Neu

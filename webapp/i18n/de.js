@@ -2901,6 +2901,8 @@ registerDictionary('de', {
     'qr.scanPair': 'QR-Code scannen',
     'qr.scanPairHint': 'Den Pairing-Code eines angemeldeten Geräts scannen',
     'qr.cameraDenied': 'Kein Zugriff auf die Kamera. Erlaube ihn in den Einstellungen des Browsers für diese Seite und versuche es erneut.',
+    'qr.cameraDeniedApp': 'Kein Zugriff auf die Kamera. Erlaube ihn in den Einstellungen des Geräts für OpenFolk und versuche es erneut.',
+    'qr.scanFailed': 'Der QR-Scanner ließ sich nicht öffnen: {error}',
     'qr.cameraFailed': 'Die Kamera ließ sich nicht öffnen. Ist eine angeschlossen und nicht von einer anderen App belegt?',
     'qr.otherRelay': 'Dieser Anmelde-Code gehört zu einem anderen Relay. Scanne ihn mit einem Gerät, das dort angemeldet ist.',
     'qr.approveOnSignIn': 'Das ist der Anmelde-Code eines Geräts, das noch nicht angemeldet ist. Scanne ihn mit einem angemeldeten Gerät (Menü hinter dem Logo → „Weiteres Gerät anmelden“ → „QR-Code scannen“), oder scanne hier den Code, den ein angemeldetes Gerät unter „QR-Code anzeigen“ zeigt.',
