@@ -57,7 +57,9 @@ Play Store icon and feature graphic land in `store/graphics/`. Run it after a ch
 when started by hand (environment `store`; with "upload" to TestFlight and Google Play's internal test track). The
 version is `version` in `package.json`, the build number the workflow's run number. Android release builds are
 shrunk with R8 and signed only when `ANDROID_KEYSTORE_FILE` and its passwords are set in the environment; signing keys
-never go into the repository (`secrets/` is ignored).
+never go into the repository (`secrets/` is ignored). The iOS archive gets only an ad-hoc signature: signing it with Xcode's
+automatic signing would create a new development certificate on every run, up to the limit of the Apple account. The export
+signs it for the store and the workflow checks that the push entitlement is in it before it uploads.
 
 ## Push
 

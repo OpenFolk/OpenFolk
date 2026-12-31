@@ -69,24 +69,23 @@ jobs:
         run: |
           printf '%s' "$ASC_KEY_P8" > "$RUNNER_TEMP/asc.p8"
           echo "ASC_KEY_PATH=$RUNNER_TEMP/asc.p8" >> "$GITHUB_ENV"
+      # No certificate here: signing the archive automatically made Xcode create a new development certificate on every
+      # run, until the account had reached Apple's limit. The export signs the app again anyway, with the distribution
+      # certificate Apple keeps. It takes the entitlements (push) from the archived app's signature, so the app gets an
+      # ad-hoc one ("-") that carries them.
       - name: Archive
         working-directory: mobile/ios/App
-        env:
-          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           VERSION=$(node -p "require('../../package.json').version")
-          COMMON=(-project App.xcodeproj -scheme App -configuration Release -destination 'generic/platform=iOS'
-            -archivePath "$RUNNER_TEMP/App.xcarchive" MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$OPENFOLK_BUILD_NUMBER")
-          if [ "$SIGNED" = true ]; then
-            # Xcode fetches or creates certificate and profile itself with the Admin key
-            xcodebuild archive "${COMMON[@]}" DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic \
-              -allowProvisioningUpdates -authenticationKeyPath "$ASC_KEY_PATH" \
-              -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"
-          else
-            xcodebuild archive "${COMMON[@]}" CODE_SIGNING_ALLOWED=NO
-          fi
+          xcodebuild archive -project App.xcodeproj -scheme App -configuration Release -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/App.xcarchive" MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$OPENFOLK_BUILD_NUMBER" \
+            CODE_SIGNING_ALLOWED=NO
+          APP="$RUNNER_TEMP/App.xcarchive/Products/Applications/App.app"
+          for framework in "$APP"/Frameworks/*.framework; do
+            if [ -d "$framework" ]; then codesign --force --sign - "$framework"; fi
+          done
+          codesign --force --sign - --entitlements App/App.entitlements --generate-entitlement-der "$APP"
+          codesign --verify --deep --strict "$APP"
       - name: Export and upload to TestFlight
         if: env.SIGNED == 'true'
         working-directory: mobile/ios/App
@@ -94,23 +93,34 @@ jobs:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          DESTINATION: ${{ inputs.upload && 'upload' || 'export' }}
+          UPLOAD: ${{ inputs.upload }}
         run: |
-          cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
+          export_archive() {
+            cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0"><dict>
             <key>method</key><string>app-store-connect</string>
-            <key>destination</key><string>$DESTINATION</string>
+            <key>destination</key><string>$1</string>
             <key>teamID</key><string>$APPLE_TEAM_ID</string>
             <key>signingStyle</key><string>automatic</string>
             <key>manageAppVersionAndBuildNumber</key><false/>
           </dict></plist>
           EOF
-          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/App.xcarchive" \
-            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" -exportPath "$RUNNER_TEMP/export" \
-            -allowProvisioningUpdates -authenticationKeyPath "$ASC_KEY_PATH" \
-            -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+            xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/App.xcarchive" \
+              -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" -exportPath "$RUNNER_TEMP/$1" \
+              -allowProvisioningUpdates -authenticationKeyPath "$ASC_KEY_PATH" \
+              -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+          }
+          # First to a file: an app without the push entitlement would upload fine and never receive a push
+          export_archive export
+          unzip -q "$RUNNER_TEMP"/export/*.ipa -d "$RUNNER_TEMP/ipa"
+          codesign --verify --deep --strict "$RUNNER_TEMP/ipa/Payload/App.app"
+          codesign -d --entitlements - --xml "$RUNNER_TEMP/ipa/Payload/App.app" > "$RUNNER_TEMP/entitlements.plist"
+          APS=$(plutil -extract aps-environment raw -o - "$RUNNER_TEMP/entitlements.plist" || true)
+          if [ "$APS" != production ]; then echo "::error::The signed app has no push entitlement (aps-environment: $APS)"; exit 1; fi
+          echo "Signed for the store, aps-environment: $APS"
+          if [ "$UPLOAD" = true ]; then export_archive upload; fi
       - uses: actions/upload-artifact@v4
         if: env.SIGNED == 'true' && !inputs.upload
         with:
