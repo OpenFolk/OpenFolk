@@ -131,7 +131,7 @@ export async function handle(n: RpcRequest, tools: EngineTool[], instructions?: 
             return result({
                 protocolVersion: VERSIONS.includes(wanted) ? wanted : VERSIONS[0],
                 capabilities: { tools: { listChanged: false } },
-                serverInfo: { name: 'openfolk', version: '1.7.0', ...about },
+                serverInfo: { name: 'openfolk', version: '1.8.0', ...about },
                 ...(instructions ? { instructions } : {}),
             });
         }

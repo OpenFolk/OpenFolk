@@ -138,7 +138,8 @@ after the other, the bots that wait first.
 
 Your phone tells you when a bot is done, when a routine has run, when a bot needs an approval or has a question, when
 a machine has woken up, when a usage limit is reached, and when a person writes to you. Every kind can be set to off,
-quiet, normal or high, for all your devices at once. Single bots and group chats can be muted.
+quiet or on, for all your devices at once, sorted by who reports: people, bots, machines and plan. Single chats can be
+muted; a list shows the muted ones and lets them notify again.
 
 While you are working at a computer, the phone stays quiet: answers and routine results do not buzz in your pocket
 when you are looking at them anyway. Approvals and questions only come through after three minutes, if nobody has
@@ -468,6 +469,10 @@ Files travel end-to-end encrypted, up to 20 MB each. Secret files and keys are n
 Ask a bot for a picture and it makes one in the chat, square, landscape or portrait, with your own key for Gemini or
 OpenAI. "Reload" in the head of an open text file shows it as it is on the machine now.
 
+A **documents folder** per machine (Setup › Machines) gives bots access to papers your own cloud service keeps in sync there.
+OpenFolk knows neither the service nor its password. Each bot has a right of its own in its settings: none, which is the
+start, read only, or read and write. Deleting there always asks.
+
 ## 17. Knowledge
 
 Bots remember. A bot keeps single facts, such as how you want commits written or which server is the staging system,
@@ -556,6 +561,9 @@ default takes over.
 In the desktop app on Windows, "Pause music while I speak" in the same place pauses what plays on the computer while you
 record and lets it go on afterwards.
 
+While a voice message records, Enter sends it and Escape discards it; with a dictation Enter puts the text into the field. The
+screen stays on while you record.
+
 ## 20. Reading answers aloud
 
 Every answer can be read aloud, from the message's menu or by itself when you asked with a voice message. That makes
@@ -581,6 +589,12 @@ and what was understood of a sentence, without sending anything to a bot.
 With an OpenAI key the conversation can run like the voice mode of ChatGPT instead: it notices the end of your
 sentence and lets you interrupt. Your voice then goes to OpenAI and costs a few cents a minute. Each bot can have one of
 OpenAI's voices for it.
+
+You can also talk to your bots from the voice mode of Claude or ChatGPT. Setup › App › "OpenFolk as an MCP server" makes an
+address to add there as a custom connector. The assistant gives the lead of your bots jobs, says what is new and who is
+working, and passes on your answers to questions and approvals; "Approvals by voice" switches approvals off per assistant.
+It is off until you switch it on, and it needs a relay on a server. Unlike your chats, these calls pass through your relay
+unencrypted, and the assistant sees what it reads to you.
 
 ## 22. Forwarding
 
@@ -611,6 +625,11 @@ praise. Under Setup › App › Appearance each device can switch the marks off,
 
 All of it, and what you have read, is the same on every device. Read an answer on the phone and it is read on the
 desktop; pin a message at your desk and it is pinned on the phone.
+
+A message of your own goes for good with "Delete message" in its menu, on all devices and machines, in a chat with a person on
+their side too. What a bot has read already stays in its session.
+
+A long chat opens with its last messages; the older ones come as you scroll up.
 
 ## 24. A column next to the chat
 
@@ -831,6 +850,9 @@ logins and does not sell tokens. To try it without any account, OpenCode's free 
 Local models with Ollama run on OpenCode too: the model on your own machine is then the bot itself, with its tools
 and your approvals, and nothing leaves the machine.
 
+Anthropic's Pro plan does not include Fable. There it is grey wherever a model is chosen, with the reason, and bots set to it
+run on Opus. After an upgrade it opens by itself.
+
 ## 34. Subscription and API key
 
 Claude can run on your subscription, on an API key, or on both by rules. With both, the bots use the subscription
@@ -881,6 +903,13 @@ other person accepts, declines or blocks. The chat is encrypted between your com
 message waits on your side until a computer over there is on. You decide whether everyone may ask, only your contacts
 may write, or nobody.
 
+You need no relay of your own for this. Where OpenFolk runs only on your computer, "Person" offers a free user name such as
+`@lisa`. The mailbox `chat.openfolk.app` passes the encrypted messages on; it sees who writes to whom and when, but cannot read
+anything and stores no message. Setup › App › "Chats with other relays" has the switch and the recovery code that takes the
+name along to a new computer.
+
+"@" in the composer offers people as well as bots. A bot then knows whom you mean and can write to them after your approval.
+
 ## 36. Accounts
 
 One installation can serve several people: you at work and at home, a colleague, one account per customer. Every
@@ -897,6 +926,9 @@ A device can be signed in to several accounts at once and shows their bots in on
 For each machine you choose whether an account may use all allowed folders or only some; its bots then run only there.
 Every account has a user name to sign in with, which is also the front part of its address. A bot can prepare a new account
 for you; it is created once you tap "Apply".
+
+A bot can also change the name and the picture of the account it works in when you ask it to: a card shows both first, and your
+device makes the change.
 
 ## 37. A person on their own computer
 
@@ -1025,6 +1057,13 @@ The interface is available in English and German.
 
 "Try what is new" below the notes hands them to the bot that leads the others. It goes through the news with you in its
 chat, one at a time, and sets up what you want.
+
+After the sign-in to the AI provider a new installation asks for what the bots need besides: Node.js, voice messages and the
+browser automation, each with what it is good for, "Set up" and "Later". If you are new to AI, tell the lead when it first
+asks: every bot then says in plain words what it changes and why.
+
+For screen recordings, "Presentation" under Setup › App hides chosen sections, single bots, group chats and people everywhere on
+this device. The menu behind the logo switches it on and off.
 
 ## 45. Three ways to run it
 

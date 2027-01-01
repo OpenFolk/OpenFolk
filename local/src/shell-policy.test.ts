@@ -180,6 +180,8 @@ if (process.platform === 'win32') {
     const wsl = (command: string) => needsApproval('risky', 'Bash', { command }, inWsl).ask;
     check('policy: a bot folder inside WSL is its own', !wsl('wsl rm -rf /home/x/app/dist') && !wsl('wsl rm -rf dist') && wsl('wsl rm -rf /home/x/app') && wsl('wsl rm -rf /home/x/other'));
 }
+// PowerShell takes the backslash on Linux and macOS too
+check('policy: PowerShell, a backslash path out of the folder asks', asks('Remove-Item ..\\..\\elsewhere\\x.txt', 'PowerShell'));
 // /tmp in Git Bash is the user's temp folder, on Windows too; PowerShell there takes it for C:\tmp
 for (const c of ["cat > /tmp/ed.py <<'E'\nimport sys\np='tools/a.py'; s=open(p,encoding='utf-8').read()\nE\npython /tmp/ed.py", 'echo x >> "/tmp/a b.txt"', 'cp build/app.js /tmp/', 'cd /tmp && echo x > a.txt', 'rm -f /tmp/ed.py', 'rm -rf /tmp/run1/*']) check(`policy: Bash, temp folder free: ${JSON.stringify(c)}`, !asks(c));
 for (const c of ['echo x > /tmpfoo/a', 'echo x > /tmp/../a', 'rm -rf /tmp/../a', 'rm -rf /tmp', 'rm -rf /tmp/', 'rm -rf /tmp/*', 'cd /tmp && rm -rf *', 'find /tmp -delete']) check(`policy: Bash still asks: ${c}`, asks(c));

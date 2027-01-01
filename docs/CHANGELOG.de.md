@@ -5,6 +5,8 @@ dieselben.
 
 ## [Unreleased]
 
+## [1.8.0] - 2027-01-02
+
 ### Neu
 - Eine eigene Nachricht endgültig löschen, auch eine, die der Bot schon gelesen hat: im Menü der Nachricht „Nachricht löschen“. Text,
   Anhänge, ihr Zitat in Antworten und ihre Anheftung verschwinden auf allen deinen Geräten und Rechnern, im Chat mit einer Person auch
@@ -51,12 +53,17 @@ dieselben.
 - Eine Karte für alles, was ein Bot von dir will: Seine Rückfragen, seine Punkte für dich (der Name „Für dich zu tun“
   entfällt) und die Karten von Personen sehen im Chat, unter „Tasks“ und auf dem Board gleich aus und lassen sich überall
   gleich beantworten; am Handy eine Frage nach der anderen.
+  - Ein Hauptknopf je Karte; alles andere steht hinter „Mehr“ daneben, überall in derselben Reihenfolge und je mit einem Satz,
+    was es tut. „Abbrechen“ und „Verwerfen“ sind jetzt ein Eintrag, „Senden“ auf einer Karte mit mehreren Punkten heißt „Antworten“.
   - „Mehr Infos“ klappt Hintergrund und Vorschauen auf, bei „Nachfragen“ erklärt der Bot, und die Karte bleibt offen.
-  - „Zurückstellen“ mit einem Tipp, ohne Erinnerung: eine Zeile im Chat, „Zurückgestellt“ unter „Tasks“; der Bot macht mit dem Rest weiter.
+  - „Später“ legt eine Rückfrage mit einem Tipp beiseite, ohne Erinnerung: eine Zeile im Chat, „Zurückgestellt“ unter „Tasks“; der Bot macht mit dem Rest weiter.
   - „Weitergeben“ holt Rat von der Leitung deiner Bots oder einer Person, er steht auf der Karte; entscheiden musst du.
   - Eine Antwort unter „Tasks“ schließt das Fenster der Karte und führt direkt in den Chat, in dem es weitergeht, auch in einen
     neuen; beim „Durchgehen“ kommt stattdessen die nächste Rückfrage.
   - Unter „Tasks“ steht auf jeder Karte und in jeder Zeile, an welchem Tag und um welche Uhrzeit gefragt wurde.
+  - „Zur Stelle im Chat“ an einer Karte unter „Tasks“ öffnet ihren Chat genau an der Karte; „In neuem Chat“ nimmt sie in einen
+    neuen Chat mit, in dem nichts anderes steht und der Bot loslegt, sobald du antwortest. Braucht ein Backend dieser Version.
+  - Unter „Tasks“ führt das Bild des Bots auf einer Karte, auch im geöffneten Fenster, in den Chat des Bots.
   - „Empfehlungen übernehmen“, „Immer so entscheiden“ (ein Fakt des Bots) und „Durchgehen“ unter „Tasks“.
   - Browser: Die Benachrichtigung einer einzelnen Rückfrage hat ihre Optionen als Knöpfe; ein Tipp öffnet die App und
     antwortet.
@@ -113,7 +120,6 @@ dieselben.
 - Im Pro-Plan von Anthropic, der Fable nicht enthält, ist Fable überall in der Modellauswahl grau, mit dem Grund dazu.
   Bots und Claude-Einstellungen, die auf Fable stehen, laufen dort auf Opus; Claudes eigene Einstellungen bleiben, wie sie
   sind. Nach einem Upgrade wird es von selbst frei (`ModelInfo.locked`).
-
 - Chats mit anderen Personen ohne eigenes Relay: „+“ → „Person“ bietet einen kostenlosen Benutzernamen (`@lisa`) an, wo
   OpenFolk nur auf diesem Computer läuft. Das neue Postfach `chat.openfolk.app` reicht die verschlüsselten Nachrichten
   weiter und speichert keine; unter Setup › App › „Chats mit anderen Relays“ stehen der Schalter und der
@@ -3091,7 +3097,8 @@ Node 22 oder Docker läuft.
 - Dateien im Datenordner des Backends werden mit Modus 0600 geschrieben (Linux und macOS). Rekursives Löschen läuft
   über `removeTree`, weil `fs.rmSync` unter Windows mit Node 24 Verzeichnis-Junctions folgt.
 
-[Unreleased]: https://github.com/OpenFolk/OpenFolk/compare/v1.7.0...HEAD
+[Unreleased]: https://github.com/OpenFolk/OpenFolk/compare/v1.8.0...HEAD
+[1.8.0]: https://github.com/OpenFolk/OpenFolk/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/OpenFolk/OpenFolk/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/OpenFolk/OpenFolk/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/OpenFolk/OpenFolk/compare/v1.4.0...v1.5.0

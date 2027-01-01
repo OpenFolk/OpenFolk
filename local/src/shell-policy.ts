@@ -163,6 +163,8 @@ function expand(target: string, bash: boolean): string | null {
         .replace(/^(\$HOME|\$env:USERPROFILE|%USERPROFILE%)(?=$|[\\/])/i, os.homedir())
         .replace(/^(\$TMPDIR|\$env:TEMP|\$env:TMP|%TEMP%|%TMP%)(?=$|[\\/])/i, os.tmpdir());
     if (/[$%]/.test(p)) return null;
+    // PowerShell takes a backslash for a separator on Linux and macOS too, where path does not
+    if (process.platform !== 'win32' && !bash) p = p.replace(/\\/g, '/');
     // Git Bash writes C:\ as /c/
     if (process.platform === 'win32') p = p.replace(/^\/([a-z])(?=\/|$)/i, '$1:');
     if (process.platform === 'win32' && bash) p = p.replace(/^\/tmp(?=\/|$)/, () => os.tmpdir());

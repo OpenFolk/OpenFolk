@@ -146,8 +146,9 @@ offene Rückfrage nach der anderen, wartende Bots zuerst.
 
 Dein Handy meldet sich, wenn ein Bot fertig ist, wenn eine Routine gelaufen ist, wenn ein Bot eine Freigabe braucht
 oder eine Rückfrage hat, wenn ein Rechner aufgewacht ist, wenn ein Abo-Limit erreicht ist und wenn dir eine Person
-schreibt. Jede Art lässt sich auf aus, leise, normal oder hoch stellen, für alle deine Geräte auf einmal. Einzelne
-Bots und Gruppenchats schaltest du stumm.
+schreibt. Jede Art lässt sich auf aus, leise oder an stellen, für alle deine Geräte auf einmal, geordnet danach,
+wer sich meldet: Personen, Bots, Rechner und Abo. Einzelne Chats schaltest du stumm; eine Liste zeigt die stummen und hebt es
+wieder auf.
 
 Solange du an einem Computer arbeitest, bleibt das Handy still: Antworten und Routine-Ergebnisse brummen nicht in der
 Tasche, während du ohnehin draufschaust. Freigaben und Rückfragen kommen erst nach drei Minuten durch, wenn bis dahin
@@ -503,6 +504,10 @@ herausgegeben, egal wer fragt.
 Bitte einen Bot um ein Bild, und er erzeugt es im Chat, quadratisch, quer oder hochkant, mit deinem eigenen Schlüssel für
 Gemini oder OpenAI. „Neu laden“ im Kopf einer offenen Textdatei zeigt sie, wie sie jetzt auf dem Rechner steht.
 
+Ein **Dokumentenordner** je Rechner (Setup › Rechner) gibt Bots Zugriff auf Unterlagen, die dein eigener Cloud-Dienst dort
+abgleicht. OpenFolk kennt weder Dienst noch Passwort. Jeder Bot hat sein eigenes Recht in seinen Einstellungen: keinen
+Zugriff, das ist der Anfang, nur lesen oder lesen und schreiben. Löschen fragt dort immer nach.
+
 ## 17. Wissen
 
 Bots merken sich Dinge. Ein Bot behält einzelne Fakten, etwa wie du Commits geschrieben haben willst oder welcher
@@ -596,6 +601,9 @@ Standardmikrofon des Systems ein.
 In der Desktop-App unter Windows hält „Musik pausieren, während ich spreche“ an derselben Stelle an, was auf dem Rechner
 läuft, solange du aufnimmst, und lässt es danach weiterlaufen.
 
+Während eine Sprachnachricht aufnimmt, schickt Enter sie ab und Escape verwirft sie; beim Diktat setzt Enter den Text ins Feld.
+Der Bildschirm bleibt an, solange du aufnimmst.
+
 ## 20. Antworten vorlesen
 
 Jede Antwort lässt sich vorlesen, über das Menü der Nachricht oder von selbst, wenn du mit einer Sprachnachricht
@@ -622,6 +630,12 @@ was von einem Satz verstanden wurde, ohne dass etwas an einen Bot geht.
 Mit einem OpenAI-Schlüssel kann der Dialog stattdessen wie der Sprachmodus von ChatGPT laufen: Er erkennt das Ende
 deines Satzes und lässt sich unterbrechen. Deine Stimme geht dann an OpenAI und kostet einige Cent pro Minute.
 Jeder Bot kann dafür eine der Stimmen von OpenAI haben.
+
+Du kannst auch im Sprachmodus von Claude oder ChatGPT mit deinen Bots reden. Setup › App › „OpenFolk als MCP-Server“ legt eine
+Adresse an, die du dort als eigenen Konnektor einträgst. Der Assistent gibt der Leitung deiner Bots Aufträge, sagt, was es
+Neues gibt und wer arbeitet, und gibt deine Antworten auf Rückfragen und Freigaben weiter; „Freigaben per Stimme“ schaltest
+du je Assistent ab. Das ist aus, bis du es einschaltest, und braucht ein Relay auf einem Server. Anders als deine Chats gehen
+diese Aufrufe unverschlüsselt durch dein Relay, und der Assistent sieht, was er dir vorliest.
 
 ## 22. Weiterleiten
 
@@ -656,6 +670,11 @@ jedes Gerät die Markierungen abschalten oder jede neue Antwort als offen starte
 
 All das, und was du gelesen hast, ist auf jedem Gerät gleich. Liest du eine Antwort auf dem Handy, ist sie am
 Desktop gelesen; fixierst du eine Nachricht am Schreibtisch, ist sie auf dem Handy fixiert.
+
+Eine eigene Nachricht löschst du über ihr Menü mit „Nachricht löschen“ endgültig, auf allen Geräten und Rechnern, im Chat mit
+einer Person auch auf deren Seite. Was ein Bot schon gelesen hat, bleibt in seiner Sitzung.
+
+Ein langer Chat öffnet mit seinen letzten Nachrichten; die älteren kommen dazu, wenn du nach oben scrollst.
 
 ## 24. Eine Spalte neben dem Chat
 
@@ -895,6 +914,9 @@ kostenlosen Modelle von OpenCode keine Anmeldung.
 Lokale Modelle mit Ollama laufen ebenfalls über OpenCode: Das Modell auf deinem eigenen Rechner ist dann selbst der
 Bot, mit seinen Werkzeugen und deinen Freigaben, und nichts verlässt den Rechner.
 
+Der Pro-Plan von Anthropic enthält Fable nicht. Dort ist Fable in der Modellauswahl grau, mit dem Grund dazu, und Bots, die
+darauf stehen, laufen auf Opus. Nach einem Upgrade wird es von selbst frei.
+
 ## 34. Abo und API-Schlüssel
 
 Claude kann über dein Abo laufen, über einen API-Schlüssel oder über beides nach Regeln. Mit beidem nutzen die Bots
@@ -949,6 +971,14 @@ Kontaktanfrage, die die andere Person annimmt, ablehnt oder blockiert. Der Chat 
 verschlüsselt, kein Relay liest ihn oder hebt ihn auf, und eine Nachricht wartet bei dir, bis drüben ein Rechner an
 ist. Du entscheidest, ob jeder anfragen darf, nur deine Kontakte schreiben dürfen oder niemand.
 
+Ein eigenes Relay brauchst du dafür nicht. Läuft OpenFolk nur auf deinem Computer, bietet „Person“ einen kostenlosen
+Benutzernamen wie `@lisa` an. Das Postfach `chat.openfolk.app` reicht die verschlüsselten Nachrichten weiter; es sieht, wer wem
+wann schreibt, kann aber nichts lesen und speichert keine Nachricht. Unter Setup › App › „Chats mit anderen Relays“ stehen der
+Schalter und der Wiederherstellungscode, mit dem du den Namen auf einen neuen Rechner mitnimmst.
+
+„@“ im Eingabefeld bietet neben Bots auch Personen an. Ein Bot weiß dann, wen du meinst, und kann der Person nach deiner
+Freigabe schreiben.
+
 ## 36. Konten
 
 Eine Installation kann mehrere Menschen bedienen: dich beruflich und privat, eine Kollegin, ein Konto je Kunde.
@@ -965,6 +995,9 @@ Ein Gerät kann in mehreren Konten gleichzeitig angemeldet sein und zeigt deren 
 Je Rechner wählst du, ob ein Konto alle freigegebenen Ordner nutzen darf oder nur bestimmte; seine Bots laufen dann nur
 dort. Jedes Konto hat einen Benutzernamen zum Anmelden, der auch der vordere Teil seiner Adresse ist. Ein Bot kann ein
 neues Konto für dich vorbereiten; angelegt wird es, wenn du auf „Übernehmen“ tippst.
+
+Ein Bot kann auch Name und Bild des Kontos ändern, in dem er arbeitet, wenn du ihn darum bittest: Eine Karte zeigt beides
+vorher, und dein Gerät führt die Änderung aus.
 
 ## 37. Eine Person auf ihrem eigenen Computer
 
@@ -1098,6 +1131,13 @@ Die Oberfläche gibt es auf Deutsch und Englisch.
 
 „Neuerungen ausprobieren“ unter den Notes gibt sie an den Bot, der die anderen leitet. Er geht die Neuerungen in seinem Chat
 einzeln mit dir durch und richtet ein, was du haben möchtest.
+
+Nach der Anmeldung beim KI-Anbieter fragt eine neue Installation nach dem, was die Bots noch brauchen: Node.js, Sprachnachrichten
+und die Browser-Automatisierung, je mit dem Nutzen, „Einrichten“ und „Später“. Bist du neu bei KI, sag es der Leitung auf ihre
+erste Frage: Dann erklärt jeder Bot in Alltagssprache, was er ändert und warum.
+
+Für Bildschirmaufnahmen blendet „Präsentation“ unter Setup › App ausgewählte Bereiche, einzelne Bots, Gruppenchats und Personen
+auf diesem Gerät überall aus. Das Menü hinter dem Logo schaltet sie ein und aus.
 
 ## 45. Drei Wege, es zu betreiben
 

@@ -5,6 +5,8 @@ and the project uses [Semantic Versioning](https://semver.org/) once it leaves 0
 
 ## [Unreleased]
 
+## [1.8.0] - 2027-01-02
+
 ### Added
 - Delete a message of your own for good, also one the bot has read: in the message's menu, "Delete message". Text, attachments, its
   quote in replies and its pin go on all your devices and machines, in a chat with a person on their side too (GitHub #137). What a
@@ -107,7 +109,6 @@ and the project uses [Semantic Versioning](https://semver.org/) once it leaves 0
 - On Anthropic's Pro plan, which does not include Fable, Fable is grey wherever a model is chosen and says why. Bots and
   Claude settings set to it run on Opus there; Claude's own settings stay as they are. After an upgrade it opens by itself
   (`ModelInfo.locked`).
-
 - Chats with other people without a relay of your own: "+" → "Person" offers a free user name (`@lisa`) where OpenFolk runs
   only on this computer. The new mailbox `chat.openfolk.app` passes the encrypted messages on and stores none; Setup › App ›
   "Chats with other relays" has the switch and the recovery code for a new computer. Relays from the subscription get the
@@ -2840,7 +2841,8 @@ Docker runs.
 - Files in the backend's data folder are written with mode 0600 (Linux and macOS). Recursive deletes go through
   `removeTree`, because `fs.rmSync` on Windows under Node 24 follows directory junctions.
 
-[Unreleased]: https://github.com/OpenFolk/OpenFolk/compare/v1.7.0...HEAD
+[Unreleased]: https://github.com/OpenFolk/OpenFolk/compare/v1.8.0...HEAD
+[1.8.0]: https://github.com/OpenFolk/OpenFolk/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/OpenFolk/OpenFolk/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/OpenFolk/OpenFolk/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/OpenFolk/OpenFolk/compare/v1.4.0...v1.5.0

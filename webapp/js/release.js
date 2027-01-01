@@ -2,4 +2,4 @@
 // editing it.
 
 /** The version of OpenFolk this web app belongs to. */
-export const VERSION = "1.7.0";
+export const VERSION = "1.8.0";
