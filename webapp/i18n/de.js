@@ -4,6 +4,13 @@ import { registerDictionary } from '../js/i18n.js';
 
 registerDictionary('de', {
     // Statische Texte von index.html
+    'age.title': 'OpenFolk ist für Erwachsene',
+    'age.text': 'Schön, dass du da bist! Dein Gerät meldet, dass du unter 18 bist. OpenFolk ist für Menschen ab 18 gemacht, deshalb kannst du die App hier noch nicht nutzen.',
+    'age.fixIos': 'Stimmt das nicht? Korrigiere dein Alter in den Einstellungen deines Apple Accounts und prüfe dann erneut.',
+    'age.fixAndroid': 'Stimmt das nicht? Korrigiere dein Alter im Play Store oder in deinem Google-Konto und prüfe dann erneut.',
+    'age.again': 'Erneut prüfen',
+    'age.privacy': 'Die App erfährt nur, ob du 18 oder älter bist. Die Antwort bleibt auf diesem Gerät.',
+    'age.verify': 'Google Play möchte dein Alter bestätigen. Das geht im Play Store; OpenFolk kannst du weiter nutzen.',
     'login.tagline': 'Deine KI-Kollegen im Chat: Sie schreiben, recherchieren und bauen für dich.',
     'login.password': 'Passwort',
     'login.account': 'Konto',

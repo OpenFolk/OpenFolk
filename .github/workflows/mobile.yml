@@ -172,6 +172,11 @@ jobs:
           echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/upload.jks" >> "$GITHUB_ENV"
           # Without google-services.json the app builds, but cannot register for push
           if [ -n "$GOOGLE_SERVICES_JSON" ]; then printf '%s' "$GOOGLE_SERVICES_JSON" > mobile/android/app/google-services.json; fi
+      # Not in a signed run: a store build does not wait for it
+      - name: Unit tests of the plugin
+        if: env.SIGNED != 'true'
+        working-directory: mobile/android
+        run: bash ./gradlew --no-daemon :openfolk-native:testReleaseUnitTest
       - name: Build the bundle
         working-directory: mobile/android
         env:

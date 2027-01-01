@@ -27,6 +27,7 @@ import { approvalsToBottom, attachmentBar, composerButtons, dropStaleLive, expir
 import { dictationDone, dictationRefused, imageRequested, playback, rec, removeVoicePending, startPlayback } from './voice.js';
 import { mediaArrived } from './media.js';
 import { fileDone, filePart } from './download-progress.js';
+import { ageBlocked } from './age-gate.js';
 import { bundled, connectionVia, desktopMachine, needsRelayAddress, relayAddress, saveFile, socketUrl } from './platform.js';
 import { answerFolderAsk, closeDialog, contextShare, gitAllResume, gitError, listContextLevel, modelRefused, receiveDuplicated, receiveGitBranch, receiveGitChanges, receiveGitCommit, receiveGitShow, receiveGitStatus, keepArchiving, renderGitTotal, renderInfoChat } from './menus.js';
 import { previewCame, receiveChatsSessions } from './chats.js';
@@ -235,6 +236,7 @@ export function reconnectNow() {
 export function connect() {
     clearTimeout(retryTimer);
     retryTimer = null;
+    if (ageBlocked()) return;
     const auth = credentials();
     if (!auth || needsRelayAddress()) {
         showLogin();

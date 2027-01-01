@@ -5,6 +5,11 @@ dieselben.
 
 ## [Unreleased]
 
+### Neu
+- Mobile-Apps, Alterssignal für Kalifornien (AB 1043): Wo iOS oder Google Play meldet, dass Apps nach dem Alter fragen müssen, fragt
+  OpenFolk, ob der Nutzer mindestens 18 ist; unter 18 erklärt eine Seite, dass die App für Erwachsene ist. Anderswo wird niemand
+  gefragt, und ohne klare Antwort öffnet sich die App wie gewohnt. Die Antwort bleibt auf dem Gerät.
+
 ### Behoben
 - iPhone und iPad: „QR-Code scannen“ öffnet jetzt die Kamera; der Knopf tat bisher nichts. Ist die Kamera nicht erlaubt oder
   scheitert der Scanner, sagt die App das jetzt.

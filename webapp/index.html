@@ -24,6 +24,18 @@
      there before any script runs. -->
 <div id="top-edge"></div>
 
+<!-- Under 18 where the law makes the app ask for the age (age-gate.js, mobile apps only): this page instead of the app -->
+<div id="age-page" class="start" role="dialog" aria-modal="true" aria-labelledby="age-title" hidden>
+    <div class="start-card">
+        <img src="icons/icon.svg" alt="" width="84" height="84">
+        <h1 id="age-title" data-i18n="age.title"></h1>
+        <p data-i18n="age.text"></p>
+        <p id="age-fix"></p>
+        <button type="button" class="primary" id="age-again" data-i18n="age.again"></button>
+        <p class="start-help" data-i18n="age.privacy"></p>
+    </div>
+</div>
+
 <!-- Start page: a page of its own, not a dialog over the app. The fields hide with their labels (CSS :has). -->
 <div id="login" class="start" hidden>
     <form class="start-card" id="login-form">

@@ -3,9 +3,12 @@ import Capacitor
 import Security
 import UIKit
 import UserNotifications
+#if canImport(DeclaredAgeRange)
+import DeclaredAgeRange
+#endif
 
 /// OpenFolk's own plugin (JavaScript name "OpenFolk", used by webapp/js/platform.js): the end-to-end key in the
-/// Keychain and the number on the app icon.
+/// Keychain, the number on the app icon and the age signal.
 @objc(OpenFolkPlugin)
 public class OpenFolkPlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "OpenFolkPlugin"
@@ -14,7 +17,8 @@ public class OpenFolkPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "secureGet", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "secureSet", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "secureRemove", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "setBadge", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "setBadge", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "ageSignal", returnType: CAPPluginReturnPromise)
     ]
 
     private var service: String { (Bundle.main.bundleIdentifier ?? "io.openfolk.app") + ".secure" }
@@ -58,6 +62,45 @@ public class OpenFolkPlugin: CAPPlugin, CAPBridgedPlugin {
         guard let key = call.getString("key"), !key.isEmpty else { return call.reject("key missing") }
         let status = SecItemDelete(query(key) as CFDictionary)
         if status == errSecSuccess || status == errSecItemNotFound { call.resolve() } else { call.reject("Keychain delete failed (\(status))") }
+    }
+
+    /// { required, bracket: "adult" | "minor" | "unknown" }. The age is asked for only where the system reports the duty
+    /// to (California, AB 1043): without it the law forbids asking. Only "18 or older" is asked, nothing finer, and the
+    /// bounds do not leave this method. Rejects when it is not known whether the duty applies. Needs the entitlement
+    /// com.apple.developer.declared-age-range; without it the system refuses, which reads as an error here.
+    @objc func ageSignal(_ call: CAPPluginCall) {
+        #if canImport(DeclaredAgeRange)
+        if #available(iOS 26.4, *) {
+            Task { @MainActor [weak self] in
+                let features: Set<AgeRangeService.RegulatoryFeature>
+                do {
+                    features = try await AgeRangeService.shared.requiredRegulatoryFeatures
+                } catch {
+                    return call.reject("age signal not available")
+                }
+                guard features.contains(.declaredAgeRangeRequired) else {
+                    return call.resolve(["required": false, "bracket": "unknown"])
+                }
+                var bracket = "unknown"
+                // Declined, no account, no network: unknown, the next start asks again
+                if let controller = self?.bridge?.viewController,
+                   let response = try? await AgeRangeService.shared.requestAgeRange(ageGates: 18, in: controller),
+                   case .sharing(let range) = response {
+                    bracket = Self.bracket(lower: range.lowerBound, upper: range.upperBound)
+                }
+                call.resolve(["required": true, "bracket": bracket])
+            }
+            return
+        }
+        #endif
+        call.resolve(["required": false, "bracket": "unknown"])
+    }
+
+    /// The range below the gate 18 may end at 17 or at 18; a range that reaches past 18 from below says nothing certain.
+    static func bracket(lower: Int?, upper: Int?) -> String {
+        if let lower = lower, lower >= 18 { return "adult" }
+        if let upper = upper, upper <= 18 { return "minor" }
+        return "unknown"
     }
 
     @objc func setBadge(_ call: CAPPluginCall) {
