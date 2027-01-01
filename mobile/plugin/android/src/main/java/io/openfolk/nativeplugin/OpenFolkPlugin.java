@@ -5,11 +5,13 @@ import android.content.SharedPreferences;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;
+import androidx.core.content.ContextCompat;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.google.android.play.agesignals.AgeSignalsManagerFactory;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
@@ -20,7 +22,8 @@ import javax.crypto.spec.GCMParameterSpec;
 
 /**
  * OpenFolk's own plugin (JavaScript name "OpenFolk", used by webapp/js/platform.js): the end-to-end key protected by
- * the Android Keystore, and the number on the app icon.
+ * the Android Keystore, the number on the app icon and the age signal
+ * (AgeSignal).
  *
  * Values are encrypted with an AES key that never leaves the Keystore and stored in private preferences as
  * Base64 of [IV length][IV][ciphertext with tag]. After a restore onto another device the Keystore key is missing; the
@@ -125,5 +128,30 @@ public class OpenFolkPlugin extends Plugin {
     @PluginMethod
     public void setBadge(PluginCall call) {
         call.resolve();
+    }
+
+    /** { required, bracket: "adult" | "minor" | "unknown", verify }; rejects when it is not known whether the duty applies. */
+    @PluginMethod
+    public void ageSignal(PluginCall call) {
+        AgeSignal.Answer answer = new AgeSignal.Answer() {
+            @Override
+            public void known(boolean required, String bracket, boolean verify) {
+                JSObject result = new JSObject();
+                result.put("required", required);
+                result.put("bracket", bracket);
+                result.put("verify", verify);
+                call.resolve(result);
+            }
+
+            @Override
+            public void failed() {
+                call.reject("age signal not available");
+            }
+        };
+        try {
+            AgeSignal.ask(AgeSignalsManagerFactory.create(getContext()), getActivity(), ContextCompat.getMainExecutor(getContext()), answer);
+        } catch (RuntimeException e) {
+            answer.failed();
+        }
     }
 }

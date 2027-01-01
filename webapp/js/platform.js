@@ -569,6 +569,26 @@ export const secureStore = (() => {
     };
 })();
 
+// ================================================================ Age signal
+
+/**
+ * Whether the user is an adult, as the system tells it: { required, bracket: 'adult' | 'minor' | 'unknown', verify }.
+ * The plugin asks for the age only where the system reports that the law demands it (California, AB 1043); asking
+ * anywhere else is forbidden, so there `required` is false and nobody was asked. `verify`: the age has to be confirmed
+ * in the Play Store first. Null when nothing was learned: no app, an app from before this method, no network, an error.
+ * The answer stays on this device: never into a frame, a log or a report.
+ * @returns {Promise<{ required: boolean, bracket: string, verify: boolean } | null>}
+ */
+export async function ageSignal() {
+    const own = ownPlugin();
+    if (!own) return null;
+    try {
+        // Capacitor's proxy has every name as a function; an app without the method refuses the call
+        const r = await own.ageSignal();
+        return { required: r.required === true, bracket: String(r.bracket || 'unknown'), verify: r.verify === true };
+    } catch { return null; }
+}
+
 // ================================================================ Files
 
 // ================================================================ Browser extension

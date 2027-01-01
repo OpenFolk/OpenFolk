@@ -22,7 +22,7 @@ open to OpenFolk's own pages, and the app starts without a connection. Backend (
   says which side needs an update.
 
 Everything that differs between browser, desktop and mobile goes through `webapp/js/platform.js`. OpenFolk's own
-native code is the small plugin in `plugin/` (Keychain/Keystore, icon badge); everything else uses official
+native code is the small plugin in `plugin/` (Keychain/Keystore, icon badge, age signal); everything else uses official
 Capacitor plugins (push notifications, filesystem, share, app).
 
 ## Build
@@ -133,9 +133,23 @@ together; `.env.sample`). Past that its chat says "Demo limit reached for today"
 Reviewers sign in with *URL and password*, the relay address, then *Sign in to another account than the main one?*,
 the account's name and the password.
 
+## Age signal
+
+California's AB 1043 makes apps ask the system for the user's age bracket and forbids asking where the law does not demand
+it. So the plugin's `ageSignal` first asks whether the duty applies (iOS 26.4: `requiredRegulatoryFeatures`, Android:
+`getApplicableAgeFeatures`) and only then for the age, and only for "18 or older". Under 18 the web app shows a page instead
+of the app (`webapp/js/age-gate.js`, decided by the user on 2027-01-01). Declined, no network, an old system, no account or an
+installation without the Play Store leave the app usable; the next start asks again. Only "under 18" is kept, with its
+day, in the Keychain or Keystore, so an offline start shows the page too. The answer never goes to the relay, a backend
+or a log; Google forbids using it for anything else.
+
+iOS needs the entitlement `com.apple.developer.declared-age-range`, and the App ID the capability *Declared Age Range*;
+without them the system refuses and nobody is asked.
+
 ## Tests
 
 The browser tests start the web app with a stand-in for the Capacitor bridge (`tests/browser/native-app.test.mjs`):
 relay address, push registration with an APNs token, opening a chat from a notification, the key in the Keychain
-and the icon badge. Delivery to APNs and FCM is tested in `local/src/push-native.test.ts` with real keys and
+and the icon badge; the page for people under 18 in `age-gate.test.mjs`. The Android side of the age signal has a unit
+test with Google's `FakeAgeSignalsManager` (`./gradlew :openfolk-native:testReleaseUnitTest` in `android/`). Delivery to APNs and FCM is tested in `local/src/push-native.test.ts` with real keys and
 intercepted requests. The native projects themselves are built in Android Studio and Xcode.

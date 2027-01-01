@@ -5,6 +5,11 @@ and the project uses [Semantic Versioning](https://semver.org/) once it leaves 0
 
 ## [Unreleased]
 
+### Added
+- Mobile apps, age signal for California (AB 1043): where iOS or Google Play reports that apps have to ask for the age, OpenFolk asks
+  whether the user is 18 or older, and under 18 a page explains that the app is for adults. Nobody is asked anywhere else, and
+  without a clear answer the app opens as usual. The answer stays on the device.
+
 ### Fixed
 - iPhone and iPad: "Scan QR code" opens the camera; the button did nothing before. If the camera is not allowed or the
   scanner fails, the app now says so.

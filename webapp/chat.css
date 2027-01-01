@@ -2788,6 +2788,9 @@ dl.facts.info-card { display: grid; }
     background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 28px 24px;
 }
 .start-card img { align-self: center; }
+/* above everything, also a dialog that opens late */
+#age-page { z-index: 150; }
+#age-page p { margin: 0; text-align: center; line-height: 1.5; }
 .start-card h1 { margin: 0; text-align: center; font-size: 26px; }
 .start-card .tagline { margin: -8px 0 0; text-align: center; color: var(--muted); }
 .start-card .start-intro { margin: 0; font-size: 13.5px; color: var(--muted); text-align: center; }

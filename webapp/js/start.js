@@ -9,6 +9,7 @@ import { applyI18n, t } from './i18n.js';
 import { $, AVATAR_EDGE, deviceAccounts, deviceRelays, loadedAccount, relayEntry, relayScope, SIDE_WIDTH_KEY, SIDEBAR_WIDTH_KEY, THEME_KEY, el, node, state, storage, closest, control, toast } from './core.js';
 import { adoptKey, adoptPairingLink, askForKey, bot, e2eStart, fillAvatar, forgetKey, group, isConversation, isGroup, isPerson, pageImage, responsibleMachine, send, botPlace } from './e2e.js';
 import { allChats, checkConnection, checkTotp, connect, credentials, renderAccount, setAgentStatus, showLogin } from './connection.js';
+import { startAgeGate } from './age-gate.js';
 import { bundled, desktopMachineNames, fitToKeyboard, platformKind, onNotificationOpen, parsePairingLink, relayAddress, requestPushPermission, setRelayAddress } from './platform.js';
 import { INFO_PX, SIDEBAR_PX, activePane, canSplit, closeSettings, createPane, layoutPanes, paneOf, panes, setActivePane, setSideWidth, setSidebarWidth, visibleChats } from './panes.js';
 import { watchJumpMarks } from './jump-marks.js';
@@ -1482,5 +1483,6 @@ renderChatList();
 // voice messages an earlier page could not finish
 void loadKept();
 // A setup link is for the desktop app: its page hands the link over instead of signing in
-if (!showSetupLanding()) e2eStart().finally(connect);
+const ageKnown = startAgeGate();
+if (!showSetupLanding()) ageKnown.then(e2eStart).finally(connect);
 

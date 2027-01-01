@@ -29,6 +29,8 @@ android {
         sourceCompatibility JavaVersion.VERSION_21
         targetCompatibility JavaVersion.VERSION_21
     }
+    // AgeSignalTest creates an Activity, which the stub android.jar would refuse
+    testOptions { unitTests.returnDefaultValues = true }
 }
 
 repositories {
@@ -39,4 +41,7 @@ repositories {
 dependencies {
     implementation project(':capacitor-android')
     implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    // The age signal (AgeSignal.java); getApplicableAgeFeatures() exists from 0.0.6 on
+    implementation 'com.google.android.play:age-signals:0.0.6'
+    testImplementation 'junit:junit:4.13.2'
 }
