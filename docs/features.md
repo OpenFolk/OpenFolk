@@ -14,8 +14,8 @@ The bots sit in a list like the chats of a messenger. You see at a glance who is
 answer you have not read yet. Those two groups move to the top of the list, so the bots that need you are always the
 first thing you see.
 
-What waits for you is marked with an hourglass: an approval, a question, and also a person's message you have not
-answered yet. A chip with the hourglass at the top of the list counts these chats, on the phone too, and a tap opens
+What waits for you is marked with an hourglass: an approval or a question of a bot. A person's message is only
+marked as unread. A chip with the hourglass at the top of the list counts these chats, on the phone too, and a tap opens
 the oldest of them. A bot that gave another bot a job and waits for its answer says "waiting for" and the name in a
 quiet line. The favorites at the top show each bot's field of work below its name.
 
@@ -98,7 +98,7 @@ For bots on Claude, "Plan" at the top of the model switch puts a chat in plan mo
 model chip says "Plan", and the plan comes as a card "Carry out this plan?". Confirming it ends plan mode and the bot
 sets to work; rejecting it with a reason keeps it planning.
 
-Two more levels cover the edges: one asks before every single change, the other never asks. Whatever the level, a bot
+Two more levels cover the edges: one asks before every single change, the other never asks. Just reading asks at none. Whatever the level, a bot
 never gets to read your secret files or keys.
 
 ## 5. Questions
@@ -108,7 +108,31 @@ points first. It asks with a card in the chat that shows the options as buttons.
 
 One tap answers. If none of the options fit, the card has a free text field, and the microphone next to it lets
 you speak the answer instead of typing it on the phone. The question arrives as a notification
-like an approval, so a bot never sits idle for hours because of a decision that takes you five seconds.
+like an approval, so a bot never sits idle for hours because of a decision that takes you five seconds. In a browser the
+notification of a single question carries its options as buttons: a tap opens OpenFolk and answers at once.
+
+The same card stands for everything a bot wants from you: a choice, a text to release or change before it goes out, or
+something only you can do, such as entering a token. It looks and works the same in the chat, on top of the tab "Tasks"
+and on the board, and what you picked in one place is picked in the others.
+
+Every card has one main button at most: "Answer", or "Done" for something you do yourself. **More info** under the question
+unfolds the background: why the bot asks, what follows from each option, what it would look like. Everything else is behind
+**More** beside the main button, each with a sentence on what it does:
+
+- **Ask back** sends your question to the bot. It explains in the chat, and the card stays open.
+- **Later** puts the question off with one tap, without a reminder. In the
+  chat it shrinks to a line, on "Tasks" it waits under "Put off", and the bot goes on with whatever does not depend on it.
+- **Pass on** asks the lead of your bots or a person for advice. You see the whole text before it goes. The advice comes
+  back on the card, with a reason; the decision stays yours.
+- **Always decide like this** makes your answer a rule for the bot. It stands with the bot's knowledge, where you can read
+  and delete it.
+- **To its place in the chat** and **In a new chat**, on "Tasks": to where the bot asked, or to a new chat with nothing but
+  this card.
+- **Drop** closes the card without an answer. If the bot still waits for it, the entry says that it stops the job.
+
+A bot marks what it recommends. "Take the recommendations" fills those in on a card with several questions; nothing goes
+out before you tap "Answer", and a text to release is never among them. "Go through" on "Tasks" brings up one open question
+after the other, the bots that wait first.
 
 ## 6. Notifications
 
@@ -122,7 +146,8 @@ opened the chat or answered by then. One switch on the phone turns this off if y
 
 You decide how much a notification of the mobile apps shows: the name of the bot, or nothing but "OpenFolk".
 
-Whatever waits for your decision stands on top of the tab "Tasks" in the block "Approvals": the approvals of your
+Whatever waits for your decision stands on top of the tab "Tasks": the open questions as cards, and in the block
+"Approvals" the approvals of your
 missions and of bots waiting in their chats, each with "Allow" and "Deny" right there, and repos a machine could not
 simply bring up to date. A tap leads to the mission or the chat. A mission's approvals also stand in its chat, as cards from
 its supervisor. The badge on "Tasks" counts them with your open tasks;
@@ -149,6 +174,11 @@ answer. While that chat exists, the button leads there.
 The tab "Tasks" shows the tasks of all your bots on one board: Open, In progress, Review and Done. You do not move the
 cards to keep it up to date; they move by themselves with the work. A card shows the task's number, its priority and
 its due date. Sort the board by priority or by due date, or a single column on its own, and filter it to one bot.
+Goals stand above the board: each with its target and actual value for the year and the quarter, a bar and the day the
+values are from. They come from a goals.md in a bot's folder, which your bots keep up to date. Assign a card to a goal and
+tap the goal to see only its cards; "Without a goal" shows open work that pays into none.
+The view "Matrix" sorts the open cards by the Eisenhower quadrants, important and urgent. Drag a card into one or choose it in
+the card; what has no quadrant yet stands apart.
 A card can be assigned to a person, yourself, a colleague or a customer you added as an account: their avatar shows
 on it, and the filter shows one person's cards across all bots. What waits in Review is yours unless it says otherwise.
 Not sure yet? "Evaluate" opens the task's chat, where the bot explains what it means, how it would go about it and what
@@ -224,7 +254,8 @@ message.
 
 Closing a chat that still works or waits for your answer asks first. Chats that have been quiet for two weeks say so in the
 list of the bot's chats, "Longest inactive" puts them first, and one button closes them all after asking; flagged,
-unread and working ones stay.
+unread and working ones stay. In Setup › Bots › More they can also close by themselves after 7, 14 or 30 days; that is off
+until you choose it.
 
 ## 10. Group chats
 
@@ -241,8 +272,12 @@ With ten or twenty bots the list needs order. "+" → "New section" adds a secti
 (not a folder on the disk; that is the bot's working folder); bots and group chats go in from their menu or by dragging
 them onto the section's heading. A tap on the heading folds the section, and sections can be renamed, moved and
 deleted. A section's name is shown as you typed it. A folded section shows next to its count, as one dot, what goes on
-inside: a chat waiting for you, a bot working or something unread. "No section" folds like the others. "New bot
+inside: a chat waiting for you, a bot working or something unread. "No section" folds like the others, and so do
+"Running now", "Done, unread" and "Flagged"; the button in the list's head folds or unfolds everything at once. "New bot
 here" in a heading's menu creates a bot that lands right in that section.
+
+Chats with people sort themselves: as long as you put one nowhere else, it stands under "People", in your own section of
+that name if you have one. Without any sections the list stays one list.
 
 Bots that are working or have an unread answer move to the top of the list, whatever section they are in. For a
 section where that is not wanted, "Keep its bots in the section" leaves them where they are.
@@ -276,6 +311,10 @@ The asking bot does not block. The result comes back into the chat that gave the
 it takes; the bot carries on with it there, and you get a notification. A bar above the input field shows whom the
 chat is waiting for and since when, with "Stop waiting" and "Cancel job"; several jobs share one line that unfolds; the list says "waiting for" and the
 other bot's name. Jobs and answers between bots take one colored line each, in both chats; a tap shows the text.
+
+While a bot works on a job, its approvals and questions are in its own chat and under "Tasks". With "Show approvals and
+questions from its jobs here" in the giver's settings they appear in the giver's chat as well: a project bot then has
+everything its project needs from you in one place. You always decide yourself.
 
 Open jobs survive a restart. A job for a sleeping machine goes out when it wakes. Loops are refused, and in every
 bot's settings you decide whom it may give jobs to: everyone, selected bots or nobody.
@@ -316,11 +355,13 @@ jumps to the answer.
 
 A routine can run on a model of its own, for example Sonnet or Haiku for a short daily report while the bot itself
 works on Opus. Only models of the bot's engine can be chosen, so the routine stays in the bot's session; the bot's next
-message runs on its own model again. On an API key this saves money, on a subscription it spares the plan's limits.
+message runs on its own model again, also in the chat a run leaves behind after a question; "Back to the bot's model after
+the run" in the editor switches that off. On an API key this saves money, on a subscription it spares the plan's limits.
 
 Every routine runs each time in an empty session of its own, without the main chat's history, so a daily check does
-not carry a long conversation along. Its messages still show in the main chat, or, with "Report in a chat of its own", in
-a chat named after the routine. Reply there and the bot goes on from the last run.
+not carry a long conversation along. Its messages still show in the main chat, or, with "Reports in", in
+a chat named after the routine or in an existing chat of the bot. Reply there and the bot goes on from the last run; an
+existing chat keeps its memory and gets the last report with your next message.
 
 A run that turns up nothing you need to know ends quietly: the bot says so itself, the chat gets one small line and your
 phone stays silent. A routine whose instruction asks for a report every time keeps reporting.
@@ -363,6 +404,8 @@ up the details itself, so nothing of the event passes the relay. With "pass the 
 for example which issue was opened; GitHub, Forgejo, Gitea and GitLab can sign their calls with the routine's key, and
 "only signed calls" refuses the rest. Ten events in a row start one run, not ten. The bot can set this up itself too:
 ask it to "answer new issues" and it creates the routine and, with access to the repository, enters the address at GitHub.
+"Put into the vault" takes address and key straight into a vault entry, for the bots you tick there.
+A bot can also ask you for it with a card: one tap saves, and it never sees the values.
 
 The way back: under "Send the result to", a routine gets an address, and every finished run goes there as JSON, with
 its status and the bot's answer or the command's output. So n8n, Make or a script of your own can use a bot as one
@@ -394,6 +437,13 @@ The card also names what its line weighs in tokens, as Claude counted it at the 
 Usage shows the skill list as a part of the base load with the biggest skills. Skills of Codex show
 there as well, and its play button asks Codex for the skill in a sentence.
 
+"Add skill" below the list puts in a checked skill with one button, for every bot of the machine on Claude or Codex. The
+first one is for PDFs: read them, take text and tables out, merge and split them, fill in forms, create new ones. It
+brings a Python environment of its own and leaves yours alone; what a further program would add stands on the card.
+OpenFolk checked every file in the version that is installed, and offers a newer one only once that is checked too. A
+skill of the same name that you already have, or one you changed, is never overwritten or deleted. The same cards stand
+in the catalog under "Install from a package…". For admins.
+
 The "/" list in the chat is for bots on Claude, and for Cursor and the other agents that announce their commands for a running session.
 
 ## 16. Files, pictures and videos
@@ -401,7 +451,7 @@ The "/" list in the chat is for bots on Claude, and for Cursor and the other age
 Attach, paste or drop files into a chat. Images and PDFs go straight to the model, so a screenshot of the error is
 often the fastest bug report. Bots send files back: the finished export, the generated image, the plan.
 
-Pictures show in the chat and open large with a tap, videos play in the app, and Markdown files such as a plan a bot
+Pictures show in the chat and open large with a tap, videos and audio files such as MP3 play in the app, and Markdown files such as a plan a bot
 wrote open formatted to read, with "Save" for the file.
 
 The folder icon in a bot's header opens its working folder as a tree: folders unfold, a file opens as a tab next to
@@ -503,6 +553,9 @@ message. For better hits on project terms, the transcription gets the bot's name
 Which microphone records is up to you, per device: "Microphone" under Setup › Voice. If it is not plugged in, the system's
 default takes over.
 
+In the desktop app on Windows, "Pause music while I speak" in the same place pauses what plays on the computer while you
+record and lets it go on afterwards.
+
 ## 20. Reading answers aloud
 
 Every answer can be read aloud, from the message's menu or by itself when you asked with a voice message. That makes
@@ -521,6 +574,9 @@ sentence by sentence while the bot is still writing it. Then the microphone open
 So that this feels like a conversation, the dialog runs on a fast model and the bot is asked to answer briefly, in
 spoken language. Heavy work, code, longer research, "think it through", goes to the bot's main chat on its own model,
 and what was said arrives there too.
+
+If a bot does not understand you, hold the microphone on the phone and open the microphone test: it shows how loud you are
+and what was understood of a sentence, without sending anything to a bot.
 
 With an OpenAI key the conversation can run like the voice mode of ChatGPT instead: it notices the end of your
 sentence and lets you interrupt. Your voice then goes to OpenAI and costs a few cents a minute. Each bot can have one of
@@ -570,7 +626,7 @@ the tasks as you type.
 A second tap on the icon in the chat's head folds the pinned column away when you want the room; a tap brings it back. The app
 remembers pin and choice on the device. On a tablet the three open as a panel over the chat, on the phone as a page.
 
-Its tab "Tools" holds the terminal and the browser, with a row below the tabs to switch; it opens on the one used last.
+Its tab "Tools" holds the terminal and the browser, and the dashboard of a bot that has one, with a row below the tabs to switch; it opens on the one used last.
 "Terminal" gives an admin a command line in the bot's folder on its machine, for a quick `git status` or
 `npm test` without asking the bot. The output streams in, a stop button ends a long command, and a `cd` carries over
 to the next one. Commands you need often are saved with one tap and come back as chips above the field, on every
@@ -590,6 +646,13 @@ macOS: no window pops up on the desktop, you see it only here in the tab. All bo
 browser, each in its own tabs, in one window instead of one per bot: every bot sees and drives only its own tabs, the tab in
 front changes only when you open a bot's browser, and the bots share the sign-ins; a bot with "Keeps a browser of
 its own" stays apart.
+
+"Dashboard" appears as a third part for a bot that has one: a page on the net, such as the cockpit a bot builds for a
+customer, right inside the app. It is the real page, not a picture, loaded straight from its server, so it scrolls and
+types as usual, also on the phone. You are signed in without a password: the bot's machine signs the address for one
+use with a secret from the folder's vault (`AUTH_SSO_SECRET`, the same line the dashboard reads). "Reload" loads it
+anew, "Open in the browser" opens it in your device's browser, signed in as well. The address goes into the bot's
+settings under "Dashboard" (https only), or the bot sets it itself once its dashboard is online. Admins only.
 
 ## 25. Command palette and shortcuts
 
@@ -623,6 +686,8 @@ files and a file for what changed in it. The question before the push names the 
 
 When several chats work in one folder, the list shows which chat changed which file, and "Commit & push all" leaves out
 the repositories a bot is still working in. A Claude bot about to touch a file another chat left open is told so first.
+If another machine pushed to the same repository meanwhile, its commits are merged first and the push goes again; only
+when both changed the same place does it stop, and tells you the files.
 
 Working on a project with someone else? Switch on "Enable Git branches" in the bot's settings. "Branch of my own" then
 starts a git branch from the current main branch, with your open changes along. The list shows how far the main
@@ -862,6 +927,11 @@ Every field is an environment variable a bot uses by its name without ever seein
 readable; a secret field (a password, a token) is never shown in the app again, only replaced or deleted, and it is blacked out of everything a bot says and does, so it cannot end up in an answer or in
 the history. On disk the vault is encrypted.
 
+"History" keeps values overwritten or deleted for 30 days and brings them back with a tap, also when a bot replaced
+them. "Key" hands the vault's key to Windows or the Mac's keychain: a copy of the data folder is then of no use on
+another computer. Keep the recovery key somewhere else first, for example in your password manager; it opens the vault
+again after a reinstall.
+
 Each bot folder has a vault of its own: its `.env`. Setup lists every folder; its page shows the variables of
 the file and writes every change straight into it, so the project's own scripts and the bots always see the same.
 If there is no `.env` yet, the first variable creates it and keeps it out of git.
@@ -880,6 +950,15 @@ Secrets Manager or KeePassXC. A field of the vault then holds a reference in pla
 `op://vault/item/field`), and the machine fetches the value only when a bot needs it. The password lives in the
 password manager alone, with its backup and history. The page shows the steps, or the lead of your bots sets it up with
 you in its chat.
+
+With 1Password, "Take over logins" on its page brings your logins into the vault: as a copy with password and one-time
+password, which works without 1Password from then on, or as a reference. No bot may use them at first, you choose who
+does. References can be turned into copies later the same way.
+
+When a website asks for a one-time code (2FA), OpenFolk types the current code itself. For that, "Add one-time password
+(2FA)" in the entry takes the secret the website shows during the setup, or the entry points to a login in 1Password or
+KeePassXC that has it. The bots do not get the secret. Both factors are then in one place: give the bots only the logins
+they need.
 
 ## 40. End-to-end encryption
 
@@ -913,7 +992,8 @@ Tools you set up yourself for a project keep working as before. Each call to an 
 first in the default level, and "always for this bot" remembers your answer.
 
 Servers for further tools (MCP) are managed in the app too: Setup › AI › Claude › "Change" lists those of the machine with
-their state, adds one by name and address, and signs in to it or out of it.
+their state, adds one by name and address, and signs in to it or out of it. A server from the `.mcp.json` of a bot's
+folder is signed in to on the bot's page: "Connectors", tap the server, "Sign in". That works from the phone too.
 
 ## 43. Reporting
 
@@ -1011,4 +1091,4 @@ that computer could drive this Chrome too; the bot's page says so.
 
 On a page that belongs to an entry of your vault, the side panel offers "Sign in with the vault": OpenFolk types user
 name and password into the form itself, only on that exact website, and the password never passes the extension, the
-app or the relay. Bots sign in the same way with `vault_login`, without ever seeing the password.
+app or the relay. The view of a bot's browser shows the same button above the sign-in page. Bots sign in the same way with `vault_login`, without ever seeing the password.

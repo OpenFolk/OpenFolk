@@ -90,18 +90,15 @@ await wait(3000);
 const blocked = frames.find((f) => f.type === 'git_pull');
 check('pull button with local changes on the incoming files: not ok, file kept', blocked?.type === 'git_pull' && !blocked.ok && blocked.message.includes('changed here too')
     && fs.readFileSync(path.join(here, 'readme.md'), 'utf8') === 'edited', blocked);
-// the change on another file, so the rebase below goes through
-git(here, 'checkout', '-q', '--', 'readme.md');
-fs.writeFileSync(path.join(here, 'notes.md'), 'edited');
 
 // ---- Commit and push from the app: the other machines hear about it
 sent.length = 0;
 m.handle({ type: 'git_commit', botId: 'dev', path: '', message: 'edited here' }, 'c1');
 await wait(4000);
 const commitAnswer = frames.find((f) => f.type === 'git_commit');
-// office 3 is newer on the remote: the push is rejected, and then nobody is told
-check('push rejected (remote ahead): no notice to the others', commitAnswer?.type === 'git_commit' && !commitAnswer.ok && !sent.some((g) => g.d.kind === 'git_pushed'), commitAnswer);
-git(here, 'pull', '-q', '--rebase');
+// office 3b changed the same file: the push is rejected, nothing can be merged, and then nobody is told
+check('push rejected (conflict with the remote): no notice to the others', commitAnswer?.type === 'git_commit' && !commitAnswer.ok && !sent.some((g) => g.d.kind === 'git_pushed'), commitAnswer);
+git(here, 'pull', '-q', '--no-rebase', '--no-edit', '-X', 'ours');
 frames.length = 0;
 m.handle({ type: 'git_commit', botId: 'dev', path: '', message: '' }, 'c1');
 await wait(4000);
@@ -115,10 +112,11 @@ git(office, 'pull', '-q');
 pushFromOffice('office 4');
 const arrived = { ...bots.findBot('mover')!, machine: 'workstation', updatedAt: new Date(Date.now() + 60_000).toISOString() };
 m.peerInbound('office', { kind: 'snapshot', snapshot: { bots: [arrived], groups: [], routines: [], deleted: {}, push: [] } });
-await wait(7000);
+// a slow machine (GitHub's Windows runners) takes longer than the usual few seconds
+for (const end = Date.now() + 45_000; Date.now() < end && head(mover) !== 'office 4';) await wait(500);
 check('bot moved here: its repo fast-forwarded', head(mover) === 'office 4', head(mover));
 
 m.close();
-removeTree(tmp);
+removeTree(tmp, 25); // git may still hold a file
 console.log(failures ? `\n${failures} failures` : '\nall ok');
 process.exit(failures ? 1 : 0);

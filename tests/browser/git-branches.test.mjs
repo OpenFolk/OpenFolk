@@ -56,6 +56,16 @@ export default async function ({ start, check }) {
     await p.click('#editor-own-folder');
     await h.wait(600);
     check('… off again: saved by itself', h.sent.findLast((f) => f.type === 'bot_save')?.bot.ownFolderOnly === false);
+    // its right in the machine's documents folder (Bot.documents, documents.ts)
+    check('documents folder: no access', (await p.inputValue('#editor-documents')) === '' && await p.isHidden('#editor-documents-missing'));
+    await p.evaluate(() => { const m = document.getElementById('editor-machine').value; state.machineSettings[m] = { ...state.machineSettings[m], documents: 'none' }; });
+    await p.selectOption('#editor-documents', 'read');
+    await h.wait(600);
+    check('… reading: saved by itself', h.sent.findLast((f) => f.type === 'bot_save')?.bot.documents === 'read');
+    check('… a machine without a folder: said', (await p.textContent('#editor-documents-missing')).includes('no documents folder yet'));
+    await p.selectOption('#editor-documents', '');
+    await h.wait(600);
+    check('… taken away: saved by itself, the note gone', h.sent.findLast((f) => f.type === 'bot_save')?.bot.documents === '' && await p.isHidden('#editor-documents-missing'));
     // what the backend's answer would bring: the bot with the switch on
     await p.evaluate(() => { bot('dev').branches = true; });
     await p.keyboard.press('Escape');

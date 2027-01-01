@@ -3,6 +3,7 @@
 
 import path from 'node:path';
 import { parseTrustProxy } from './auth.ts';
+import { mailboxOptions } from './mailbox-options.ts';
 import { repoRoot, startRelay } from './relay.ts';
 
 // relay/.env; the root .env is the backend's and only a fallback for setups from before the split.
@@ -34,6 +35,7 @@ try {
         demoPassword: env.DEMO_PASSWORD ?? '',
         heartbeatMs: Number(env.HEARTBEAT_MS ?? 30_000),
         federation: { host: (env.RELAY_PUBLIC_HOST ?? '').trim().toLowerCase() || undefined, off: (env.FEDERATION ?? '').trim().toLowerCase() === 'off' },
+        mailbox: mailboxOptions(env),
     });
 } catch (e) {
     console.error((e as Error).message);

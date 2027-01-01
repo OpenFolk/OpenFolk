@@ -31,8 +31,16 @@ export default async function ({ start, check }) {
     await h.wait(900);
     check('it records: the microphone is marked, the composer shows the recording as dictation',
         await p.$eval(mic, (k) => k.classList.contains('on')) && await p.evaluate(() => !document.querySelector('.pane:not([hidden]) [data-el=recording]').hidden));
+    const look = await p.evaluate(() => {
+        const part = (n) => document.querySelector(`.pane:not([hidden]) [data-el=${n}]`);
+        const seen = (n) => part(n).checkVisibility();
+        return { level: Math.round(part('rec-level').getBoundingClientRect().width), text: seen('text'), attach: seen('btn-attach'), pause: seen('rec-pause'), done: seen('rec-done'), send: seen('rec-send') };
+    });
+    check('it fills the composer like a voice message, with the checkmark instead of send', look.level > 100 && !look.text && !look.attach && look.pause && look.done && !look.send, look);
+    if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT });
     await p.click(mic);
     await h.wait(600);
+    check('afterwards the composer has its field back', await p.isVisible('.pane:not([hidden]) [data-el=text]'));
     const asked = h.sent.findLast((f) => f.type === 'transcribe');
     check('a second tap ends it: the machine is asked for the text, no voice message goes out',
         asked && !h.sent.some((f) => f.type === 'send') && !(await p.$eval(mic, (k) => k.classList.contains('on'))), asked);

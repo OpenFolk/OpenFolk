@@ -12,7 +12,7 @@ export default async function ({ start, check }) {
 
     // new answer at Anna: dot; another device read it afterwards: dot gone
     await h.push({ type: 'done', chatId: 'anna', botId: 'anna', entry: { id: 'n1', role: 'assistant', botId: 'anna', text: 'New', ts: time(0) }, durationMs: 1 });
-    await h.wait(150);
+    await h.waitList();
     check('new answer: dot at Anna', (await dots()) === 'anna', await dots());
     await h.push({ type: 'seen', machine: 'desk', state: { anna: { until: time(5), updatedAt: time(5) } } });
     await h.wait(150);

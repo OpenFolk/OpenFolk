@@ -123,6 +123,17 @@ export default async function ({ start, check }) {
     check('an address typed in goes to the backend', h.sent.some((f) => f.type === 'contact_add' && f.address === 'lisa@d.example'));
     check('… and the chat opens as a contact request', (await composer()).placeholder === 'Contact request to Lisa (text only)' && !(await composer()).closed, await composer());
 
+    // The same choice from the logo's menu
+    await p.click('[data-el=btn-back]');
+    await h.wait(300);
+    await p.click('#brand');
+    await p.click('#account-menu [data-new="person"]');
+    const [head, choice] = [await p.locator('#brand').boundingBox(), await p.locator('#new-menu').boundingBox()];
+    check('the logo\'s menu: "Add person" opens the choice below the logo', await p.isHidden('#account-menu') && await p.isVisible('#new-menu [data-el="contact-address"]') && !!choice && choice.y >= head.y + head.height, { head, choice });
+    await p.click('#new-menu [data-new="person_with"][data-person="lisa@d.example"]');
+    await h.wait(300);
+    check('… and a tap on a contact opens the chat', (await composer()).placeholder === 'Contact request to Lisa (text only)', await composer());
+
     // The request: one short text without files; what does not fit stays in the field
     const before = sends();
     await type('x'.repeat(1001));
@@ -248,7 +259,10 @@ export default async function ({ start, check }) {
     await h.push({ type: 'contacts', machine: 'desk', list: [], me: { ...me, address: null, link: null } });
     await h.wait(200);
     check('no public name yet: the block tells an admin why', (await block()).text.includes('is not known yet') && !(await block()).text.includes('marco@a.example'), await block());
-    check('… and "+" offers no "Person"', await p.evaluate(() => !state.myAddress && !state.people.length));
+    await p.keyboard.press('Escape');
+    await p.evaluate(() => document.getElementById('brand').click());
+    await p.click('#account-menu [data-new="person"]');
+    check('… and "Person" says that there is nobody and no address', (await p.textContent('#new-menu')).includes('no address for people on other relays') && await p.locator('#new-menu input').count() === 0, await p.textContent('#new-menu'));
     check('no page errors', h.errors.length === 0, h.errors);
     await h.close();
 }

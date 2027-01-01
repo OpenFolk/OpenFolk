@@ -1,6 +1,7 @@
 /* OpenFolk web app: what waits for the user and the points "for you to do". On top of the tab "Tasks" (board.js): the
-   block "Approvals" (the approvals of missions and bots, with allow and deny, and the repos a machine could not pull,
-   from local/src/notifications.ts), then the open points of every bot; all of it counts in the tab's badge. Until
+   open questions of every bot as cards (ask-card.js: what it asked in a chat and its points of ask_user), then the block
+   "Approvals" (the approvals of missions and bots as cards too, approval-card.js, and the repos a machine could not pull,
+   from local/src/notifications.ts); all of it counts in the tab's badge. Until
    2026-12-12 these were alerts on the status page (wish of the user: no badge on "Setup", no alerts page); what happens
    in a chat is its unread mark and the number on the tab "Bots" (list.js). The list icon in a chat header counts only the open points
    (ask_user, local/src/todos.ts) of that chat's bot (a group: of its members) and opens them in a panel (#todos): a page on the phone, a side panel over the chat on a tablet, a column of
@@ -14,22 +15,24 @@
 import { noteTasks } from './celebrate.js';
 import { el, md, node, state, storage } from './core.js';
 import { locale, t, tn } from './i18n.js';
-import { MISSION_OVER, bot, botIdOf, group, isGroup, isPerson, chatHomeOf, machineOfChat, responsibleMachine, send, senderName } from './e2e.js';
-import { answerApproval, isAnswering } from './answers.js';
+import { MISSION_OVER, askedAt, missionApproval, bot, person, botIdOf, group, isGroup, isPerson, chatHomeOf, machineOfChat, responsibleMachine, send, senderName } from './e2e.js';
 import { layoutPanes, panes, visibleChats } from './panes.js';
 import { openChat } from './chat.js';
+import { allChats } from './connection.js';
 import { closeSideExcept, renderSideButton, setPanelFoot } from './side.js';
 import { closeGitPage } from './menus.js';
-import { openCardsOf, openNewTask, openTaskCard, openTasksPage, refreshBoard, renderTasksBadge } from './board.js';
+import { closeDetail, openCardsOf, openNewTask, openTaskCard, openTasksPage, refreshBoard, renderTasksBadge } from './board.js';
 import { renderStatusBadge } from './machines.js';
 import { openFileOf } from './files.js';
-import { applyAccountCard } from './accounts.js';
 import { openMissionApproval } from './missions.js';
 import { closeTopNotice, topNotice } from './top-notice.js';
-import { confirmDialog } from './dialogs.js';
-import { decidedText, itemsChanged, openItems } from './todo-items.js';
+import { itemsChanged } from './todo-items.js';
+import { approvalCard, approvalLooks } from './approval-card.js';
+import { goalBadges } from './goals.js';
+import { headOf, questionCard, questionLooks, refreshPlaces, todoCard, todoLooks } from './ask-card.js';
+import { askCard, entryOf, personAsks, takePersonAsks } from './person-ask.js';
 
-/** @typedef {{ id: string, botId: string, chatId: string, title: string, steps: string, link?: string, blocks?: boolean, state: string, answer?: string, createdAt: string, items?: import('../../shared/protocol.ts').TodoItem[], answers?: import('../../shared/protocol.ts').TodoItemAnswer[], itemCount?: number, replaced?: string[] }} Todo */
+/** @typedef {{ id: string, botId: string, chatId: string, title: string, steps: string, link?: string, blocks?: boolean, state: string, answer?: string, createdAt: string, items?: import('../../shared/protocol.ts').TodoItem[], answers?: import('../../shared/protocol.ts').TodoItemAnswer[], itemCount?: number, replaced?: string[], info?: string, deferred?: { at: string }, advice?: import('../../shared/protocol.ts').AskAdvice[], extrasFrom?: string, askedIn?: string }} Todo */
 /** @typedef {{ id: string, kind: string, title: string, body: string, url: string, chatId?: string, botId?: string, entryId?: string, repo?: string, digest?: import('../../shared/protocol.ts').RoutineDigest, ts: string, readAt?: string, updatedAt: string }} Notice */
 
 /** @returns {Todo[]} */
@@ -72,14 +75,18 @@ export function receiveTodos(list, machine) {
 function unite() {
     /** @type {Map<string, Todo & { updatedAt?: string }>} */
     const all = new Map();
-    for (const list of Object.values(state.todosBy)) {
+    // what was noted on a point (put off, advice, background) is only on the machine that keeps it (local/src/asks.ts)
+    /** @type {Map<string, any>} */
+    const extras = new Map();
+    for (const [machine, list] of Object.entries(state.todosBy)) {
         for (const x of list) {
+            if (x.info || x.deferred || x.advice) extras.set(x.id, { info: x.info, deferred: x.deferred, advice: x.advice, extrasFrom: machine });
             const had = all.get(x.id);
             const a = had?.updatedAt || '', b = /** @type {any} */ (x).updatedAt || '';
             if (!had || b > a || (b === a && had.state === 'open' && x.state !== 'open')) all.set(x.id, x);
         }
     }
-    state.todos = [...all.values()].sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || '') || a.id.localeCompare(b.id));
+    state.todos = [...all.values()].map((x) => (extras.has(x.id) ? { ...x, ...extras.get(x.id) } : x)).sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || '') || a.id.localeCompare(b.id));
 }
 
 // ---------------------------------------------------------------- Notifications
@@ -193,6 +200,7 @@ export function readChatNotices(chatId) {
 
 /** Everything that shows points: the badges, the icons, the pages and the panel if open. */
 export function renderTodos() {
+    refreshPlaces();
     markButtons();
     for (const p of panes) renderTodoBar(p);
     if (!el.todos.hidden) renderTodoPage();
@@ -217,13 +225,20 @@ export function pendingApprovals() {
     return [...missions, ...chats].sort((x, y) => x.ts.localeCompare(y.ts));
 }
 
+/** An approval of a list, told apart by `g`. @param {{ mission: any, a: any, ts: string }} x @returns {Ask} */
+function askOfGrant({ mission, a, ts }) {
+    const g = mission ? { ...missionApproval(mission, a), mission: a.requestedBy === 'system' ? `${mission.name} · ${t('approvals.system')}` : mission.name } : a;
+    return { id: a.id, botId: g.botId, chatId: g.chatId, ts, title: g.summary || '', blocks: false, g };
+}
+
 /**
- * The block "Approvals" on top of the tab "Tasks" (wish of the user, 2026-12-12): a row per approval with allow and deny
- * (a bot's question is answered in its chat, a tap leads there), and the repos a machine could not pull with the way to
- * let the bot bring them up to date. Nothing waiting, no block.
+ * The block "Approvals" on top of the tab "Tasks" (wish of the user, 2026-12-12): the approvals as cards, the same as in
+ * the chat (wish of the user, 2026-12-30; the bots' questions are cards of their own above it, renderNoticeTodos), and the
+ * repos a machine could not pull with the way to let the bot bring them up to date. Nothing waiting, no block. Only what
+ * changed is drawn anew: a note being typed on a card keeps its focus.
  */
 export function renderApprovalBlock() {
-    const list = pendingApprovals();
+    const list = pendingApprovals().filter((x) => x.mission || x.a.kind !== 'question').map(askOfGrant);
     const repos = stuckRepos();
     const box = el.approvalBlock;
     box.hidden = !list.length && !repos.length;
@@ -231,7 +246,8 @@ export function renderApprovalBlock() {
         box.replaceChildren();
         return;
     }
-    const block = node('div', 'task-block');
+    let block = /** @type {HTMLElement | null} */ (box.querySelector(':scope > .task-block'));
+    if (!block) box.replaceChildren(block = node('div', 'task-block'));
     const folded = todosFolded.has('approvals');
     const head = button('', 'task-block-head', () => {
         if (folded) todosFolded.delete('approvals');
@@ -240,46 +256,19 @@ export function renderApprovalBlock() {
     });
     head.setAttribute('aria-expanded', String(!folded));
     head.append(node('span', 'task-block-name', t('approvals.title')), node('span', 'task-block-count', String(list.length + repos.length)));
-    block.appendChild(head);
-    if (!folded) {
-        const items = node('ul', 'task-items');
-        for (const x of list) items.appendChild(approvalRow(x));
-        for (const x of repos) items.appendChild(repoRow(x));
-        block.appendChild(items);
+    block.querySelector(':scope > .task-block-head')?.remove();
+    block.prepend(head);
+    let cards = /** @type {HTMLElement | null} */ (block.querySelector(':scope > .ask-list'));
+    if (folded || !list.length) cards?.remove();
+    else {
+        if (!cards) head.after(cards = node('ul', 'task-items ask-list'));
+        fillAsks(cards, list, renderApprovalBlock);
     }
-    box.replaceChildren(block);
-}
-
-/** One approval: who asks (a mission and its bot, or a bot), what, and the buttons. */
-function approvalRow({ mission, a }) {
-    const li = node('li', 'task-item approval-item');
-    li.dataset.approval = a.id;
-    const open = button('', 'task-row', () => {
-        if (mission) openMissionApproval(mission.id, a.id);
-        else {
-            leaveTodos();
-            openChat(a.chatId);
-        }
-    });
-    open.appendChild(node('span', 'task-tag', mission ? `${mission.name} · ${a.requestedBy === 'system' ? t('approvals.system') : senderName(a.requestedBy)}` : senderName(a.botId)));
-    open.appendChild(node('span', 'task-title', mission ? a.title : a.kind === 'question' ? t('approvals.question') : a.tool.startsWith('openfolk_') ? a.summary || '' : `${a.tool}: ${a.summary || ''}`.trim()));
-    const line = node('div', 'task-line');
-    line.appendChild(open);
-    // a question has answers to pick: in the chat; a mission's approval or a bot's tool gets allow and deny here
-    if (mission || a.kind !== 'question') {
-        const reply = (allow) => {
-            li.classList.add('sent');
-            if (mission) answerApproval({ type: 'mission_approval_reply', missionId: mission.id, id: a.id, allow }, mission.machine);
-            else if (a.account && allow) applyAccountCard(a, (f) => answerApproval(f, a.machine));
-            else answerApproval({ type: 'approval_reply', id: a.id, allow, ...(allow ? {} : { message: t('approvals.deniedMessage') }) }, a.machine);
-        };
-        if (isAnswering(a.id)) li.classList.add('sent');
-        line.append(button(t('approvals.allow'), 'btn small primary', () => reply(true)), button(t('approvals.deny'), 'btn small', () => reply(false)));
-    }
-    li.appendChild(line);
-    const detail = mission ? a.detail : a.kind === 'question' ? '' : a.detail;
-    if (detail) li.appendChild(node('div', 'approval-detail', detail.length > 300 ? detail.slice(0, 299) + '…' : detail));
-    return li;
+    block.querySelector(':scope > .repo-list')?.remove();
+    if (folded || !repos.length) return;
+    const rows = node('ul', 'task-items repo-list');
+    for (const x of repos) rows.appendChild(repoRow(x));
+    block.appendChild(rows);
 }
 
 /** A repo the machine could not simply pull: the bot brings it up to date from a job the user sees before sending. */
@@ -306,16 +295,38 @@ function repoRow(x) {
     return li;
 }
 
-/** Which lists of tasks are folded ('notices', 'panel') and which tasks are unfolded (for this page load). */
+/** Which lists of tasks are folded ('notices', 'panel') and which questions below the first ones are unfolded (for this page load). */
 const todosFolded = new Set();
-const noticeTodoOpen = new Set();
+const questionsOpen = new Set();
 
-/**
- * The open tasks as a list like a block of the tasks.md (wish of the user, 2026-12-02): a head with their number that
- * folds it, a row per task with a checkbox (done), the bot and the title; a tap on the row shows the steps, the link and
- * the answer with "Done" and "Drop". @param {Todo[]} list @param {string} key @param {() => void} redraw
- */
-function todoBlock(list, key, redraw) {
+/** So many questions of a list stand there as cards, the others as rows that unfold: a long list keeps the board in reach. */
+const CARDS_SHOWN = 3;
+
+/** One of `a` (asked in a chat), `x` (a point), `p` (the card of a person) and `g` (an approval). @typedef {{ id: string, botId: string, chatId: string, ts: string, title: string, blocks: boolean, deferred?: { at: string }, a?: any, x?: Todo, p?: ReturnType<typeof personAsks>[number], g?: any }} Ask */
+
+/** @param {any} a a question (Approval) @returns {Ask} */
+const askOfApproval = (a) => ({ id: a.id, botId: a.botId, chatId: a.chatId, ts: a.ts || '', title: a.questions?.[0]?.question || '', blocks: !a.late, deferred: a.deferred, a });
+
+/** @param {Todo} x @returns {Ask} */
+const askOfTodo = (x) => ({ id: x.id, botId: x.botId, chatId: x.chatId, ts: x.createdAt || '', title: x.title, blocks: !!x.blocks, deferred: x.deferred, x });
+
+/** @param {ReturnType<typeof personAsks>[number]} p @returns {Ask} */
+const askOfPerson = (p) => ({ id: p.entryId, botId: '', chatId: p.chatId, ts: p.ts || '', title: p.ask.title, blocks: false, deferred: p.deferred, p });
+
+/** The one a bot waits for first, then the oldest. @param {Ask[]} list */
+const inTurn = (list) => list.sort((p, q) => Number(q.blocks) - Number(p.blocks) || p.ts.localeCompare(q.ts));
+
+/** Every open question: the ones the bots asked in their chats, their points of ask_user and the cards of people. @returns {Ask[]} */
+export const openAsks = () => inTurn([...Object.values(state.approvals).filter((a) => a.kind === 'question').map(askOfApproval), ...open().map(askOfTodo), ...personAsks().map(askOfPerson)]);
+
+/** @param {{ machine?: string, list: any[] }} f */
+export function receivePersonAsks(f) {
+    takePersonAsks(f);
+    renderTodos();
+}
+
+/** The questions of a list as cards, the same as in the chat (wish of the user, 2026-12-30). @param {Ask[]} list @param {string} key @param {() => void} redraw */
+function askBlock(list, key, redraw) {
     const box = node('div', 'task-block');
     const folded = todosFolded.has(key);
     const head = button('', 'task-block-head', () => {
@@ -324,86 +335,154 @@ function todoBlock(list, key, redraw) {
         redraw();
     });
     head.setAttribute('aria-expanded', String(!folded));
-    head.append(node('span', 'task-block-name', t('notify.todo')), node('span', 'task-block-count', String(list.length)));
+    head.append(node('span', 'task-block-name', t('question.title')), node('span', 'task-block-count', String(list.length)));
     box.appendChild(head);
     if (folded) return box;
-    const items = node('ul', 'task-items');
-    for (const x of list) items.appendChild(noticeTodoItem(x, redraw));
+    const items = node('ul', 'task-items ask-list');
+    fillAsks(items, list, redraw);
     box.appendChild(items);
     return box;
 }
 
 /**
- * The open points of every bot on top of the tab "Tasks" (wish of the user, 2026-11-29; on the alerts' page until
- * 2026-12-04), as a list like the tasks.md's: a head with their number that folds it, a row per task with a checkbox
- * (done), the bot and the title; a tap on the row shows the steps, the link and the answer with "Done" and "Drop".
- * None, no heading.
+ * The cards of a list, kept where nothing on them changed: a card being answered keeps its focus and what is typed.
+ * @param {HTMLElement} box @param {Ask[]} list @param {() => void} redraw @param {number} [cards] so many stand there unfolded
  */
-export function renderNoticeTodos() {
-    // a task being answered keeps what is typed in it while other things change
-    const active = document.activeElement;
-    if (active && active.tagName === 'TEXTAREA' && el.noticeTodoList.contains(active)) return;
-    const list = open().filter((x) => !inFile(x));
-    el.noticeTodoHead.hidden = list.length === 0;
-    el.noticeTodoList.hidden = list.length === 0;
-    el.noticeTodoHead.replaceChildren();
-    if (!list.length) {
-        el.noticeTodoList.replaceChildren();
-        return;
-    }
-    const block = todoBlock(list, 'notices', renderNoticeTodos);
-    el.noticeTodoHead.appendChild(/** @type {Node} */ (block.firstChild));
-    el.noticeTodoList.replaceChildren(...block.childNodes);
+function fillAsks(box, list, redraw, cards = CARDS_SHOWN) {
+    const had = new Map(/** @type {HTMLElement[]} */ ([...box.children]).map((li) => [li.dataset.ask, li]));
+    const rows = list.map((x, i) => {
+        const shown = i < cards || questionsOpen.has(x.id);
+        const looks = JSON.stringify([shown, x.title, x.blocks, x.deferred, x.g ? approvalLooks(x.g) : x.a ? questionLooks(x.a) : x.x ? todoLooks(x.x) : x.p?.ask]);
+        const old = had.get(x.id);
+        if (old && old.dataset.looks === looks) return old;
+        const li = askRow(x, shown, redraw);
+        li.dataset.ask = x.id;
+        if (x.x) li.dataset.todo = x.id;
+        li.dataset.looks = looks;
+        return li;
+    });
+    for (const li of box.querySelectorAll(':scope > li')) if (!rows.includes(/** @type {HTMLElement} */ (li))) li.remove();
+    rows.forEach((li, i) => { if (box.children[i] !== li) box.insertBefore(li, box.children[i] || null); });
 }
 
-/** One task of a list: checkbox, bot, title; unfolded its steps and the answer. @param {Todo} x @param {() => void} redraw */
-function noticeTodoItem(x, redraw) {
-    const li = node('li', 'task-item' + (x.blocks ? ' blocks' : ''));
-    li.dataset.todo = x.id;
-    const unfolded = noticeTodoOpen.has(x.id);
-    const hint = node('p', 'error', '');
-    hint.hidden = true;
-    const tick = /** @type {HTMLInputElement} */ (document.createElement('input'));
-    tick.type = 'checkbox';
-    tick.className = 'task-check';
-    tick.setAttribute('aria-label', t('todo.done'));
-    tick.addEventListener('change', () => {
-        tick.blur();
-        // ticking off releases nothing: a card with items opens instead
-        if (x.items?.length) {
-            tick.checked = false;
-            openItems(x.id);
-            return;
-        }
-        if (!state.online.length) {
-            tick.checked = false;
-            hint.textContent = t('todo.asleep');
-            hint.hidden = false;
-            return;
-        }
-        resolve(x, 'done', '', hint);
-    });
-    const row = button('', 'task-row', () => {
-        if (unfolded) noticeTodoOpen.delete(x.id);
-        else noticeTodoOpen.add(x.id);
-        redraw();
-    });
-    row.setAttribute('aria-expanded', String(unfolded));
-    row.appendChild(node('span', 'task-tag', senderName(x.botId)));
-    row.appendChild(node('span', 'task-title', x.title));
-    if (x.blocks) row.appendChild(node('span', 'task-state', t('todo.blocks')));
-    const chat = button('', 'task-work', () => { leaveTodos(); openChat(x.chatId); });
-    chat.title = t('todo.openChat');
-    chat.setAttribute('aria-label', chat.title);
-    chat.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>';
-    const line = node('div', 'task-line');
-    line.append(tick, row, chat);
-    li.append(line, hint);
-    if (!unfolded) return li;
-    const body = node('div', 'task-text');
-    body.append(...todoBody(x));
-    li.appendChild(body);
+/** @param {Ask} x @param {boolean} shown @param {() => void} redraw */
+function askRow(x, shown, redraw) {
+    const li = node('li', `task-item ask-item${shown ? ' shown' : ''}`);
+    const toChat = () => { leaveTodos(); openChat(x.chatId); };
+    // the place of the card in its chat, not just its end
+    const toCard = () => { leaveTodos(); openChat(x.chatId, x.id); };
+    // the picture leads to the bot itself, the button to the chat that asked (wish of the user, 2027-01-01)
+    const toBot = (/** @type {string} */ id) => { leaveTodos(); openChat(id); };
+    // an answer leads to the chat that goes on with it (wish of the user, 2027-01-01); "Go through" stays for the next one
+    const answered = () => { if (!walking()) toChat(); };
+    if (shown && x.p) {
+        // the card as in the chat with the person, with who sent it and the way there
+        const k = node('div', 'approval person-card');
+        k.append(headOf(x.chatId, undefined, { toBot, ts: x.ts }), askCard(x.chatId, (state.history[x.chatId] || []).find((e) => e.id === x.id) || entryOf(x.p), toCard));
+        li.appendChild(k);
+        return li;
+    }
+    if (shown && x.g) {
+        const { missionId } = x.g;
+        li.appendChild(approvalCard(x.g, { toChat: missionId ? () => openMissionApproval(missionId, x.id) : toCard, toBot }));
+        return li;
+    }
+    if (shown) {
+        li.appendChild(x.a ? questionCard(x.a, { toChat, answered, toBot, toCard }) : todoCard(/** @type {Todo} */ (x.x), { toChat, answered, toBot, toCard }));
+        return li;
+    }
+    const row = button('', 'task-row', () => { questionsOpen.add(x.id); redraw(); });
+    row.setAttribute('aria-expanded', 'false');
+    row.append(node('span', 'task-tag', x.p ? person(x.chatId).name : senderName(x.botId)), node('span', 'task-title', x.title));
+    if (x.ts) row.appendChild(askedAt(x.ts));
+    if (x.deferred) row.appendChild(node('span', 'task-state', t('question.off')));
+    else if (x.blocks) row.appendChild(node('span', 'task-state', t('todo.blocks')));
+    li.appendChild(row);
     return li;
+}
+
+/** "In a new chat": the machine made it, with nothing but the card. @param {{ chatId: string }} f */
+export function receiveAskMoved(f) {
+    if (document.querySelector('.board-detail')) closeDetail();
+    leaveTodos();
+    // the list with the new chat comes first; to be safe only open it once it is known
+    if (allChats().includes(f.chatId)) openChat(f.chatId);
+    else state.openAfterBots = f.chatId;
+}
+
+/** "Go through": one question after the other, the bots that wait first; what was skipped, by id. @type {Set<string> | null} */
+let walk = null;
+
+/** Whether "Go through" is on: an answer then brings up the next question instead of its chat. */
+export const walking = () => !!walk;
+
+/** @param {Ask[]} active */
+function walkFoot(active) {
+    const left = active.filter((x) => !walk?.has(x.id));
+    const row = node('div', 'ask-walk');
+    row.append(node('span', 'ask-walk-left', tn('question.left', left.length)),
+        button(t('question.skip'), 'btn small', () => { walk?.add(left[0].id); if (left.length < 2) walk = null; renderNoticeTodos(); }),
+        button(t('question.stop'), 'btn small', () => { walk = null; renderNoticeTodos(); }));
+    return row;
+}
+
+/**
+ * The open questions on top of the tab "Tasks" (wishes of the user, 2026-11-29 and 2026-12-30), to be answered right
+ * there: those of the bots and of other people. A point a loaded tasks.md shows is on the board below, with the same
+ * card, and only "Go through" brings it up here. The ones put off stand in a list of their own, folded. None, no heading.
+ */
+export function renderNoticeTodos() {
+    const all = openAsks();
+    const active = all.filter((x) => !x.deferred);
+    const later = all.filter((x) => x.deferred);
+    if (walk && !active.some((x) => !walk?.has(x.id))) walk = null;
+    const list = walk ? active.filter((x) => !walk?.has(x.id)).slice(0, 1) : active.filter((x) => !x.x || !inFile(x.x));
+    const canWalk = active.length > 1;
+    const folded = todosFolded.has('notices') && !walk;
+    el.noticeTodoHead.hidden = !list.length && !canWalk;
+    el.noticeTodoList.hidden = (!list.length || folded) && !later.length;
+    // the head alone from the block, so the cards on screen stay where they are
+    el.noticeTodoHead.replaceChildren();
+    if (!el.noticeTodoHead.hidden) {
+        const head = /** @type {HTMLElement} */ (askBlock([], 'notices', renderNoticeTodos).firstChild);
+        /** @type {HTMLElement} */ (head.querySelector('.task-block-count')).textContent = String(active.length);
+        el.noticeTodoHead.append(head, ...(canWalk && !walk ? [button(t('question.walk'), 'btn small ask-walk-start', () => { walk = new Set(); renderNoticeTodos(); })] : []));
+    }
+    let items = /** @type {HTMLElement | null} */ (el.noticeTodoList.querySelector(':scope > .ask-list'));
+    if (folded || !list.length) items?.remove();
+    else {
+        if (!items) el.noticeTodoList.prepend(items = node('ul', 'task-items ask-list'));
+        fillAsks(items, list, renderNoticeTodos);
+    }
+    el.noticeTodoList.querySelector(':scope > .ask-walk')?.remove();
+    if (walk) items?.after(walkFoot(active));
+    renderLater(later);
+}
+
+/** The questions put off, below the open ones; folded until asked for. @param {Ask[]} list */
+function renderLater(list) {
+    let box = /** @type {HTMLElement | null} */ (el.noticeTodoList.querySelector(':scope > .ask-later'));
+    if (!list.length) {
+        box?.remove();
+        return;
+    }
+    if (!box) el.noticeTodoList.append(box = node('div', 'task-block ask-later'));
+    const shown = questionsOpen.has('later');
+    const head = button('', 'task-block-head', () => {
+        if (shown) questionsOpen.delete('later');
+        else questionsOpen.add('later');
+        renderNoticeTodos();
+    });
+    head.setAttribute('aria-expanded', String(shown));
+    head.append(node('span', 'task-block-name', t('question.offTitle')), node('span', 'task-block-count', String(list.length)));
+    box.querySelector('.task-block-head')?.remove();
+    box.prepend(head);
+    let items = /** @type {HTMLElement | null} */ (box.querySelector('.ask-list'));
+    if (!shown) items?.remove();
+    else {
+        if (!items) box.append(items = node('ul', 'task-items ask-list'));
+        fillAsks(items, list, renderNoticeTodos, 0);
+    }
 }
 
 /** The badges of the tab bar: the repos on "Status", what waits for the user on "Tasks". */
@@ -422,7 +501,7 @@ export function renderTodoButton(button) {
     const p = panes.find((x) => x.el.chatTodos === button);
     const chatId = (p && p.chatId) || '';
     button.hidden = !chatId || isPerson(chatId);
-    const n = chatId ? openOf(chatId).length : 0;
+    const n = chatId ? openOf(chatId).filter((x) => !x.deferred).length : 0;
     const badge = /** @type {HTMLElement} */ (button.querySelector('.badge'));
     badge.textContent = String(n);
     badge.hidden = n === 0;
@@ -503,11 +582,11 @@ function renderTodoPage() {
     el.todosTitle.textContent = t('todo.forBot', { bot: name });
     // a card being answered or a task being written keeps what is typed in it while other things change
     const active = document.activeElement;
-    if (active && /^(TEXTAREA|INPUT|SELECT)$/.test(active.tagName) && el.todoList.contains(active)) return;
+    if (active && /^(TEXTAREA|INPUT|SELECT)$/.test(active.tagName) && el.todoList.contains(active) && active.checkVisibility()) return;
     // the points for the user as a list to tick off, like the tasks.md below it (wish of the user, 2026-12-02)
     const file = isGroup(scope) || isPerson(scope) ? null : tasksSection(botIdOf(scope), true);
-    const mine = openOf(scope).filter((x) => (!file || !inFile(x)) && panelMatch(`${x.title} ${x.steps}`));
-    el.todoList.replaceChildren(...(mine.length ? [todoBlock(mine, 'panel', renderTodoPage)] : []));
+    const mine = openOf(scope).filter((x) => (!file || !inFile(x)) && panelMatch(`${x.title} ${x.steps}`)).map(askOfTodo);
+    el.todoList.replaceChildren(...(mine.length ? [askBlock(mine, 'panel', renderTodoPage)] : []));
     if (!mine.length && !file) el.todoList.appendChild(node('p', 'empty-small', t(panelQuery ? 'todo.noHits' : 'todo.none')));
     // the tasks belong to the bot, also in a chat moved on its own
     if (file && chatHomeOf(scope)) el.todoList.prepend(node('p', 'empty-small', t('todo.staysWithBot', { name })));
@@ -518,10 +597,10 @@ function renderTodoPage() {
 // ---------------------------------------------------------------- tasks.md
 
 /**
- * @typedef {{ key: string, line: number, checked: boolean, num?: number, tag?: string, marks?: string[], title: string, prio?: number, due?: string, you?: boolean, todo?: string, who?: string[], doneAt?: string }} TaskItem
+ * @typedef {{ key: string, line: number, checked: boolean, num?: number, tag?: string, marks?: string[], title: string, prio?: number, due?: string, you?: boolean, todo?: string, who?: string[], goals?: string[], quadrant?: string, doneAt?: string }} TaskItem
  * @typedef {{ name: string, done: boolean, prio?: number, tasks: TaskItem[] }} TaskBlock
- * @typedef {{ id: string, action: string, key?: string, title?: string, block?: string, text?: string, due?: string, newTitle?: string, who?: string[] }} TaskChange
- * @typedef {{ botId: string, file?: string, blocks: TaskBlock[], pending: TaskChange[], chatId?: string, work: Record<string, string>, evaluating?: string[], plans?: { file: string, title: string, date?: string, done: boolean }[] }} TasksFile
+ * @typedef {{ id: string, action: string, key?: string, title?: string, block?: string, text?: string, due?: string, newTitle?: string, who?: string[], goal?: string, quadrant?: string }} TaskChange
+ * @typedef {{ botId: string, file?: string, blocks: TaskBlock[], pending: TaskChange[], chatId?: string, work: Record<string, string>, evaluating?: string[], plans?: { file: string, title: string, date?: string, done: boolean }[], goals?: import('./goals.js').Goal[], goalsFile?: string }} TasksFile
  */
 
 /** @type {Map<string, TasksFile>} the last answer per bot (also the board's, board.js) */
@@ -540,7 +619,7 @@ export function loadTasks(botId) {
 
 export function receiveTasks(f) {
     if (!f || typeof f.botId !== 'string') return;
-    taskFiles.set(f.botId, { botId: f.botId, file: f.file, blocks: Array.isArray(f.blocks) ? f.blocks : [], pending: Array.isArray(f.pending) ? f.pending : [], chatId: f.chatId, work: f.work && typeof f.work === 'object' ? f.work : {}, evaluating: Array.isArray(f.evaluating) ? f.evaluating : [], plans: Array.isArray(f.plans) ? f.plans : [] });
+    taskFiles.set(f.botId, { botId: f.botId, file: f.file, blocks: Array.isArray(f.blocks) ? f.blocks : [], pending: Array.isArray(f.pending) ? f.pending : [], chatId: f.chatId, work: f.work && typeof f.work === 'object' ? f.work : {}, evaluating: Array.isArray(f.evaluating) ? f.evaluating : [], plans: Array.isArray(f.plans) ? f.plans : [], ...(Array.isArray(f.goals) ? { goals: f.goals, goalsFile: f.goalsFile } : {}) });
     noteTasks(f.botId, Array.isArray(f.blocks) ? f.blocks : []);
     for (const k of taskTexts.keys()) if (k.startsWith(f.botId + '|')) taskTexts.delete(k);
     if (!el.todos.hidden && !isGroup(scope) && botIdOf(scope) === f.botId) renderTodoPage();
@@ -706,7 +785,7 @@ function panelTasks(f, box) {
         const cards = openCardsOf(f.botId).filter((c) => !q || taskMatch(c.item, c.block));
         const adds = q ? [] : f.pending.filter((c) => c.action === 'add');
         for (const col of ['review', 'work', 'open']) {
-            const list = cards.filter((c) => c.col === col).sort((a, b) => (a.item.prio || 9) - (b.item.prio || 9) || a.index - b.index);
+            const list = cards.filter((c) => c.col === col).sort((a, b) => rankOf(a.item) - rankOf(b.item) || (a.item.prio || 9) - (b.item.prio || 9) || a.index - b.index);
             const pending = col === 'open' ? adds : [];
             if (!list.length && !pending.length) continue;
             shown++;
@@ -878,15 +957,23 @@ export function itemOf(f, b, x, flat = false) {
     return li;
 }
 
+/** The Eisenhower quadrants, most pressing first. */
+export const QUADRANTS = ['A', 'B', 'C', 'D'];
+/** How pressing a task is, 1 to 4, 9 without either: its quadrant, else its priority. @param {{ quadrant?: string, prio?: number }} x */
+export const rankOf = (x) => (x.quadrant ? QUADRANTS.indexOf(x.quadrant) + 1 : x.prio || 9);
+
 /**
- * The badges of a task: its priority (or, without one, its block's name) where no block names it, and its due date,
+ * The badges of a task: its quadrant or else its priority (or, without one, its block's name) where no block names it, and its due date,
  * red when it is over, orange within three days.
  * @param {TaskItem} x @param {TaskBlock | undefined} b @param {boolean} [prio]
  */
 export function taskBadges(x, b, prio = true) {
     const out = [];
-    if (prio && x.prio) out.push(node('span', `task-badge prio p${x.prio}`, t(`board.prio${x.prio}`)));
+    // the quadrant instead of the priority, never both: two answers could contradict each other
+    if (x.quadrant) out.push(node('span', `task-badge quadrant p${rankOf(x)}`, t(`matrix.${x.quadrant}`)));
+    else if (prio && x.prio) out.push(node('span', `task-badge prio p${x.prio}`, t(`board.prio${x.prio}`)));
     else if (prio && b && b.name && !b.done) out.push(node('span', 'task-badge block', b.name));
+    out.push(...goalBadges(x));
     if (x.due && !x.checked) {
         const today = new Date();
         today.setHours(0, 0, 0, 0);
@@ -922,62 +1009,6 @@ function goTo(x) {
     if (!x.chatId) return;
     leaveTodos();
     openChat(x.chatId, x.entryId);
-}
-
-/** What a task says and the way to answer it: its steps, its link, a short answer with "Done" and "Drop". @param {Todo} x */
-export function todoBody(x) {
-    const out = [];
-    if (x.steps) {
-        const steps = node('div', 'todo-steps content');
-        steps.innerHTML = md(x.steps);
-        out.push(steps);
-    }
-    if (x.link) {
-        try {
-            const u = new URL(x.link);
-            if (u.protocol === 'https:' || u.protocol === 'http:') {
-                const a = /** @type {HTMLAnchorElement} */ (node('a', 'todo-link', u.host + u.pathname.replace(/\/$/, '')));
-                a.href = u.href;
-                a.target = '_blank';
-                a.rel = 'noopener noreferrer';
-                out.push(a);
-            }
-        } catch { /* not shown */ }
-    }
-    if (x.items?.length) {
-        const row = node('div', 'todo-actions');
-        row.append(button(t('todoItems.open'), 'primary small', () => openItems(x.id)), button(t('todo.drop'), 'btn small', async () => {
-            if (await confirmDialog(t('todoItems.dropAll', { n: x.items?.length || 0 }), { ok: t('todo.drop') })) resolve(x, 'dropped', '', hintOf(row));
-        }));
-        out.push(node('p', 'todo-items-count', decidedText(x)), row);
-        return out;
-    }
-    if (x.itemCount) out.push(node('p', 'error', t('todoItems.missing', { n: x.itemCount })));
-    const answer = /** @type {HTMLTextAreaElement} */ (document.createElement('textarea'));
-    answer.className = 'todo-answer';
-    answer.rows = 1;
-    answer.maxLength = 500;
-    answer.placeholder = t('todo.answerPlaceholder');
-    const hint = node('p', 'error', '');
-    hint.hidden = true;
-    const done = node('button', 'primary small', t('todo.done'));
-    done.type = 'button';
-    done.addEventListener('click', () => resolve(x, 'done', answer.value, hint));
-    const drop = node('button', 'btn small', t('todo.drop'));
-    drop.type = 'button';
-    drop.addEventListener('click', () => resolve(x, 'dropped', answer.value, hint));
-    const actions = node('div', 'todo-actions');
-    actions.append(done, drop);
-    out.push(answer, hint, actions);
-    return out;
-}
-
-/** A line for an error below a row of buttons, made when it is needed. @param {HTMLElement} row */
-function hintOf(row) {
-    const hint = node('p', 'error', '');
-    hint.hidden = true;
-    row.after(hint);
-    return hint;
 }
 
 /** To the bot's machine, which wakes it; shown as answered at once, the backend's list follows. */

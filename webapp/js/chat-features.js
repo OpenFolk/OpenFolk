@@ -1,7 +1,7 @@
 /* OpenFolk web app: @ mentions, / commands, history rendering, unread, pinned messages, replies (quote). */
 import { openBaseLoad, pctText, tokensText } from './usage.js';
 import { i18n, locale, readSetting, t, tn, writeSetting } from './i18n.js';
-import { SEEN_KEY, SUPPORT_MAIL, el, mdCached, node, state, storage, closest, toast } from './core.js';
+import { SEEN_KEY, SUPPORT_MAIL, el, linkedText, mdCached, node, state, storage, closest, toast } from './core.js';
 import { codeBlocks } from './code-blocks.js';
 import { baseTokens } from './base-tokens.js';
 import { fileLinks } from './file-links.js';
@@ -11,6 +11,7 @@ import { bot, botIdOf, colorOf, timeStamp, conversationTitle, duration, fillAvat
 import { jumpToEntry, jumpToMessage, listTap, renderChatList } from './list.js';
 import { openChat } from './chat.js';
 import { allChats, isBlocked } from './connection.js';
+import { contactsToWrite, relayLabel } from './contacts.js';
 import { foldJob } from './job-fold.js';
 import { checklistNode, keepsChecklist, showLiveChecklist } from './checklist.js';
 import { attachmentBar, composerButtons, displayTime, getLive, isQueued, liveWrap, renderApprovals, renderLiveText, renderQueue, renderTools, speaker, textHeight, titleFrom, toolRow } from './queue.js';
@@ -23,6 +24,7 @@ import { renderOutbox } from './outbox.js';
 import { isNative } from './platform.js';
 import { readChatNotices } from './todos.js';
 import { openItems } from './todo-items.js';
+import { todoPlace } from './ask-card.js';
 import { askCard } from './person-ask.js';
 import { explainChanged, explainLine, openExplain } from './explain.js';
 import { noteSide, renderSideButton } from './side.js';
@@ -32,24 +34,37 @@ import { chatSignInButton } from './welcome.js';
 
 // ---------------------------------------------------------- @ mentions
 // Typing "@" suggests bots: in groups the members, in a single chat all other bots
-// (which the backend names to the bot as helpers for message_bot).
+// (which the backend names to the bot as helpers for message_bot) and the people one can write to, in a person chat
+// those first (wish of the user, 2026-12-31).
+
+/** People as candidates, by their chat id: an account may be called like a bot. */
+function peopleCandidates() {
+    return [...state.people.map((x) => ({ ...x, id: 'p:' + x.id, role: t('people.badge') })),
+        ...contactsToWrite().map((c) => ({ id: 'p:' + c.address, name: c.name, avatar: c.avatar, role: relayLabel(c.address) }))]
+        .filter((x) => !isBlocked(x.id));
+}
 
 function mentionCandidates(chatId) {
     const g = group(chatId);
     if (g) return [...g.members.map(bot).filter(Boolean), { id: 'all', name: t('mention.everyone'), role: '' }];
-    return state.bots.filter((b) => b.id !== botIdOf(chatId));
+    if (isPerson(chatId)) return [...peopleCandidates(), ...state.bots];
+    return [...state.bots.filter((b) => b.id !== botIdOf(chatId)), ...peopleCandidates()];
 }
 
-const startsWith = (b, query) => b.id.toLowerCase().startsWith(query) || (b.name || '').toLowerCase().startsWith(query);
+/** The id as typed after the at sign. */
+const mentionId = (b) => (isPerson(b.id) ? b.id.slice(2) : b.id);
+
+const startsWith = (b, query) => mentionId(b).toLowerCase().startsWith(query) || (b.name || '').toLowerCase().startsWith(query);
 
 /** What a chosen bot is inserted as: its first name when that is one word no other candidate shares (the backend
- *  matches name and id alike, mentioned() in agent.ts), else its id. @param {{ id: string, name?: string }} b */
+ *  matches name and id alike, mentioned() in agent.ts), else its id. A person's name goes in without its spaces: their
+ *  id says nothing to a reader ("main"). @param {{ id: string, name?: string }} b */
 function mentionWord(b, candidates) {
-    const name = b.name || '';
+    const name = isPerson(b.id) ? (b.name || '').replace(/[^\p{L}\p{N}_-]/gu, '') : b.name || '';
     const norm = (x) => x.toLowerCase().replace(/[^a-z0-9äöüß]/g, '');
-    if (!/^[\p{L}\p{N}_-]+$/u.test(name) || b.id === 'all') return b.id;
+    if (!/^[\p{L}\p{N}_-]+$/u.test(name) || b.id === 'all') return mentionId(b);
     const n = norm(name);
-    return candidates.some((c) => c.id !== b.id && (norm(c.name || '') === n || norm(c.id) === n)) ? b.id : name;
+    return candidates.some((c) => c.id !== b.id && (norm(c.name || '') === n || norm(mentionId(c)) === n)) ? mentionId(b) : name;
 }
 
 /** @param {Pane} p */
@@ -63,7 +78,7 @@ export function checkMention(p) {
     if (!m || !p.chatId) return closeMention(p);
     const query = m[1].toLowerCase();
     const hits = mentionCandidates(p.chatId)
-        .filter((b) => !query || b.id.toLowerCase().includes(query) || (b.name || '').toLowerCase().includes(query))
+        .filter((b) => !query || mentionId(b).toLowerCase().includes(query) || (b.name || '').toLowerCase().includes(query))
         .sort((a, b) => Number(!startsWith(a, query)) - Number(!startsWith(b, query)));
     if (hits.length === 0) return closeMention(p);
     p.mention.kind = 'bot';
@@ -97,7 +112,7 @@ function renderMention(p) {
         const av = node('div', 'avatar');
         fillAvatar(av, b, b.id);
         const who = node('div', 'who');
-        who.appendChild(node('span', '', `${b.name} · @${b.id}`));
+        who.appendChild(node('span', '', isPerson(b.id) ? b.name : `${b.name} · @${b.id}`));
         if (b.area || b.role) who.appendChild(node('span', 'role', b.area || b.role));
         row.append(av, who);
     });
@@ -365,6 +380,14 @@ export function renderEntry(p, e) {
             go.addEventListener('click', () => openChat('p:' + e.person, undefined, undefined, p));
             ev.appendChild(go);
         }
+        // a question taken to a chat of its own: from either chat to the other
+        const other = e.askMoved && (e.askMoved.to || e.askMoved.from);
+        if (other && allChats().includes(other)) {
+            const go = node('button', 'handover-link', t('chat.openOther'));
+            go.type = 'button';
+            go.addEventListener('click', () => openChat(other, e.askMoved.entryId, undefined, p));
+            ev.appendChild(go);
+        }
         // the context was cleared (menu "Clear context"): undo right here in the chat (wish of the user, 2026-12-05)
         const b = e.undo === 'restart' && chatId ? bot(chatId) : null;
         if (b) {
@@ -390,7 +413,8 @@ export function renderEntry(p, e) {
         // the Claude sign-in on the machine expired: sign in again right here (wish of the user, 2026-12-17)
         const again = e.signIn ? chatSignInButton(e.signIn) : null;
         if (again) ev.appendChild(again);
-        messages.appendChild(ev);
+        // a point of ask_user: its card stands here while it is open (wish of the user, 2026-12-30)
+        messages.appendChild(e.todo && !e.todoDropped ? todoPlace(ev, e.todo, chatId) : ev);
         return;
     }
     if (e.role === 'user' && e.movedTo) {
@@ -423,6 +447,8 @@ export function renderEntry(p, e) {
             if (!routine) head.style.color = colorOf(e.from);
             b.appendChild(head);
         }
+        // said to a voice assistant outside OpenFolk, which wrote it down in its own words
+        if (fromMe && e.via) b.appendChild(node('div', 'sender', t('chat.via', { name: e.via })));
         // The job's entry is in the answering chat, not in this one
         if (e.replyTo) b.appendChild(quoteNode(p, e.replyTo, Boolean(answered)));
         let attachments = e.attachments || [];
@@ -434,7 +460,7 @@ export function renderEntry(p, e) {
             b.classList.add('voice');
             for (const a of attachments.filter((x) => x.type.startsWith('audio/'))) b.appendChild(voicePlayer(a));
             attachments = attachments.filter((x) => !x.type.startsWith('audio/'));
-            b.appendChild(node('div', 'transcript', e.text || t('voice.notTranscribed')));
+            b.appendChild(linkedText('transcript', e.text || t('voice.notTranscribed')));
         } else if (e.text && ((!fromMe && !routine) || isPerson(chatId))) {
             // a job or an answer of another bot: written as Markdown like every answer of a bot, so shown as one; in a
             // person chat both sides too, as texts there often come from a bot (wish of the user, 2026-12-21)
@@ -443,7 +469,7 @@ export function renderEntry(p, e) {
             codeBlocks(content);
             b.appendChild(content);
         } else if (e.text) {
-            b.appendChild(node('div', 'text', e.text));
+            b.appendChild(linkedText('text', e.text));
         }
         if (attachments.length) b.appendChild(attachmentBar(attachments));
         if (there) b.appendChild(otherChatButton(t('chat.openReply'), () => openChat(e.fromChat, e.replyTo && e.replyTo.id, undefined, p)));
@@ -569,7 +595,7 @@ function resultCard(r, attachments) {
         more.appendChild(content);
         card.appendChild(more);
     }
-    const rest = attachments.filter((a) => a !== shot && !(a.type || '').startsWith('audio/'));
+    const rest = attachments.filter((a) => a !== shot);
     if (rest.length) card.appendChild(attachmentBar(rest));
     return card;
 }
@@ -978,6 +1004,14 @@ function toggleLike(chatId, e) {
 // a thumb up (wish of the user, 2026-12-05; a heart until then), Lucide's shape
 const LIKE_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10v12"/><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z"/></svg>';
 
+/** Deletes the user's own message for good, after asking; the "deleted" of the backend takes it off the page. */
+async function deleteMessage(chatId, entryId) {
+    const person = isPerson(chatId);
+    if (!(await confirmDialog(t(person ? 'message.deletePerson' : 'message.deleteBot')))) return;
+    const machine = person || isGroup(chatId) ? null : machineOfChat(chatId);
+    send({ type: 'message_delete', chatId, entryId }, machine || undefined);
+}
+
 /** Copies a message's text and says so. */
 function copyText(text) {
     if (navigator.clipboard) navigator.clipboard.writeText(text).then(() => toast(t('message.linkCopied')), () => undefined);
@@ -1171,6 +1205,7 @@ function quoteNode(p, q, elsewhere) {
     const k = node('div', 'quote' + (q.forwarded ? ' forwarded' : '') + (elsewhere ? ' elsewhere' : ''));
     const body = node('span');
     quoteBody(body, q);
+    if (q.id && !q.originChat) k.dataset.quotes = q.id;
     k.append(node('strong', '', quoteHead(q)), body);
     if (q.forwarded && q.origin) {
         // The line naming the origin leads to that chat at the message, while the chat is still there
@@ -1433,7 +1468,7 @@ function openMessageMenu(p, bubble, x, y, link = '') {
     if (e.text) item(isReading(e.id) ? 'stop' : 'speaker', isReading(e.id) ? t('message.stopReading') : t('message.readAloud'), () => readAloud(e, chatId));
     if (e.text) item('copy', t('message.copy'), () => copyText(e.text));
     // The links of the message: the system's long press on a link is off (chat.css), copying them goes from here
-    const links = [...new Set([...bubble.querySelectorAll('.content a[href]')].map((x) => /** @type {HTMLAnchorElement} */ (x).href).filter((h) => /^https?:/.test(h)))];
+    const links = [...new Set([...bubble.querySelectorAll(MESSAGE_LINKS)].map((x) => /** @type {HTMLAnchorElement} */ (x).href).filter((h) => /^https?:/.test(h)))];
     const copyLinks = (list) => { if (navigator.clipboard) navigator.clipboard.writeText(list.join('\n')).then(() => toast(t('message.linkCopied')), () => undefined); };
     // a right click on a link: that one first (#119), all of them below when there are more
     if (link) item('link', t('message.copyLink'), () => copyLinks([link]));
@@ -1458,6 +1493,7 @@ function openMessageMenu(p, bubble, x, y, link = '') {
     if (e.id && e.role === 'user' && from === 'me' && !isGroup(chatId) && !isPerson(chatId) && engineOfModel(modelOf(chatId)) === 'claude') {
         item('rewind', t('rewind.menu'), () => askRewind(chatId, e.id, false));
     }
+    if (e.id && e.role === 'user' && from === 'me' && !e.ask) item('delete', t('message.delete'), () => void deleteMessage(chatId, e.id));
     m.hidden = false;
     fx.openSince = Date.now();
     // at the finger or mouse pointer, but inside the window
@@ -1468,6 +1504,9 @@ function openMessageMenu(p, bubble, x, y, link = '') {
     void bubble.offsetWidth;
     bubble.classList.add('highlighted');
 }
+
+/** The links in what a message says, a bot's answer or the user's own text. */
+const MESSAGE_LINKS = ':is(.content, .text, .transcript) a[href]';
 
 /** Message menu for all panes, delegated on their container (panes come and go). */
 export function setupMessageMenu() {
@@ -1481,7 +1520,7 @@ export function setupMessageMenu() {
         const p = paneOf(ev);
         if (!b || !p || pointer === 'touch' || window.getSelection().toString()) return;
         ev.preventDefault();
-        const a = /** @type {HTMLAnchorElement | null} */ (/** @type {HTMLElement} */ (ev.target).closest('.content a[href]'));
+        const a = /** @type {HTMLAnchorElement | null} */ (/** @type {HTMLElement} */ (ev.target).closest(MESSAGE_LINKS));
         openMessageMenu(p, b, ev.clientX, ev.clientY, a && /^https?:/.test(a.href) ? a.href : '');
     });
     el.panes.addEventListener('click', (ev) => {

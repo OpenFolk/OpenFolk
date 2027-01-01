@@ -1,5 +1,5 @@
-// A bot adds an allowed folder (set_settings allowed_folders) and proposes an account (create_account), each behind a
-// card:  node local/src/account-folder-tool.test.ts
+// A bot adds an allowed folder (set_settings allowed_folders) and proposes an account (create_account) or a new name and
+// picture of its own (set_account), each behind a card:  node local/src/account-folder-tool.test.ts
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -23,13 +23,15 @@ const { BotManager } = await import('./agent.ts');
 const { botTools } = await import('./bot-tools.ts');
 const { checkClientFrame } = await import('./frames.ts');
 const { readHistory } = await import('./history.ts');
+const { setPeople } = await import('./people.ts');
+const { accountPath } = await import('./store.ts');
 
 let failures = 0;
 const check = (name: string, ok: boolean, info?: unknown) => { console.log(`${ok ? 'ok    ' : 'FAILED'} ${name}${ok || info === undefined ? '' : ` (is ${JSON.stringify(info)})`}`); if (!ok) failures++; };
 const slash = (p: string) => p.replace(/\\/g, '/');
 
 const me = bots.saveBot({ id: 'ada', name: 'Ada', role: '', folder: work, model: 'default', tone: '', avatar: '', approval: 'never', machine: 'workstation' });
-type Card = { id: string; tool: string; detail: string; account?: { name: string; reach?: string; machines?: string[] } };
+type Card = { id: string; tool: string; detail: string; account?: { name: string; reach?: string; machines?: string[] }; accountChange?: { id: string; name?: string; avatar?: string } };
 const cards: Card[] = [];
 /** What the user's device answers to the next card. */
 let answer: Record<string, unknown> = { allow: false };
@@ -105,6 +107,44 @@ check('refused by the relay: its reason reaches the bot', r.error && r.text.incl
 cards.length = 0;
 check('chat with a person: refused without a card', (await run('create_account', { name: 'Third' }, 'p:someone')).error && cards.length === 0);
 check('no name: refused without a card', (await run('create_account', { name: '  ' })).error && cards.length === 0);
+
+// ---- the account's own name and picture
+setPeople([{ id: 'main', name: 'Main', admin: true }, { id: 'kim', name: 'Kim', admin: false }] as never);
+const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(100)]);
+// a picture the user sent in the chat; the bot's folder lies in the temp folder here, whose files are not handed out (avatar-tool.test.ts)
+const uploads = accountPath('uploads', 'ada');
+fs.mkdirSync(uploads, { recursive: true });
+const pic = (n: string) => path.join(uploads, n);
+fs.writeFileSync(pic('me.png'), png);
+fs.writeFileSync(pic('big.png'), Buffer.concat([png, Buffer.alloc(120_000)]));
+fs.writeFileSync(pic('me.gif'), 'GIF89a.......');
+const url = `data:image/png;base64,${png.toString('base64')}`;
+cards.length = 0;
+answer = { allow: true, answers: { account: 'main' } };
+r = await run('set_account', { name: ' Rudolf ', picture: pic('me.png') });
+check('set_account: the card carries name and picture of the own account', cards[0]?.tool === 'openfolk_account_change' && !cards[0].account
+    && JSON.stringify(cards[0].accountChange) === JSON.stringify({ id: 'main', name: 'Rudolf', avatar: url }) && cards[0].detail.includes('Main → Rudolf'), cards[0]);
+check('… the bot hears it is changed, the chat gets a line', !r.error && readHistory('ada').some((e) => e.role === 'event' && e.text.includes('Main → Rudolf') && e.text.includes('Setup')), r);
+answer = { allow: true };
+r = await run('set_account', { name: 'Rudolf' });
+check('allowed by an older app, which changed nothing: said so', r.error && /older/.test(r.text), r);
+answer = { allow: false, message: 'taken' };
+r = await run('set_account', { name: 'Rudolf' });
+check('refused: the reason reaches the bot', r.error && r.text.includes('taken'), r);
+cards.length = 0;
+for (const [what, args, says, chat] of [
+    ['a chat with a person', { name: 'Rudolf' }, /chat with the user/, 'p:someone'],
+    ['nothing given', {}, /Nothing to change/, 'ada'],
+    ['the name it has', { name: 'Main' }, /Nothing to change/, 'ada'],
+    ['no picture to remove', { picture: '' }, /Nothing to change/, 'ada'],
+    ['the name of another account', { name: 'kim' }, /another account/, 'ada'],
+    ['a GIF', { picture: pic('me.gif') }, /PNG, JPEG or WebP/, 'ada'],
+    ['a picture that is too large', { picture: pic('big.png') }, /at most 112 KB/, 'ada'],
+    ['a secret file', { picture: path.join(work, '.env') }, /not handed out/, 'ada'],
+] as const) {
+    r = await run('set_account', args, chat);
+    check(`set_account refused without a card: ${what}`, r.error && says.test(r.text) && cards.length === 0, r);
+}
 
 if (failures) process.exit(1);
 console.log('all tests passed');

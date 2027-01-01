@@ -15,10 +15,14 @@ export default async function ({ start, check }) {
                     { name: 'demo.mp4', type: 'video/mp4', size: 4000, path: 'C:/www/anna/demo.mp4', machine: 'desk' },
                     { name: 'notes.pdf', type: 'application/pdf', size: 900, path: 'C:/www/anna/notes.pdf', machine: 'desk' },
                 ] },
+                { id: 'a2', role: 'assistant', botId: 'anna', text: '', ts: now, result: { title: 'Song done' }, attachments: [
+                    { name: 'song.mp3', type: 'audio/mpeg', size: 5000, path: 'C:/www/anna/song.mp3', machine: 'desk' },
+                ] },
             ],
         },
         onSend: async (f, push) => {
             if (f.type !== 'file_get') return;
+            if (f.path.endsWith('.mp3')) { await push({ type: 'file', machine: 'desk', path: f.path, name: 'song.mp3', mime: 'audio/mpeg', data: 'SUQzBAAAAAAA' }); return; }
             const video = f.path.endsWith('.mp4');
             await push({ type: 'file', machine: 'desk', path: f.path, name: video ? 'demo.mp4' : 'shot.png', mime: video ? 'video/mp4' : 'image/png', data: video ? 'AAAAIGZ0eXBpc29t' : PNG });
         },
@@ -54,6 +58,19 @@ export default async function ({ start, check }) {
     check('… a row above it: its name, open in files, download and close, no copy', JSON.stringify(acts) === '["files","download","close"]' && (await p.textContent('#video-view .view-name')) === 'demo.mp4', acts);
     await p.click('#video-view .view-bar [data-act="close"]');
     check('… its x closes the player', await p.isHidden('#video-view'));
+
+    const card = '.bubble[data-eid="a2"] .attachment.audio';
+    check('an MP3 is a card with a play button, on a result card too', await p.isVisible(`${card} .play`) && gets('.mp3') === 0);
+    await p.click(card);
+    await h.wait(300);
+    const sound = await p.evaluate(() => { const a = document.querySelector('#video-view audio'); return { src: a.src, width: a.getBoundingClientRect().width, video: document.querySelector('#video-view video').checkVisibility() }; });
+    check('… a tap plays it in the app, without a video beside it', sound.src.startsWith('blob:') && sound.width > 200 && !sound.video && gets('.mp3') === 1, sound);
+    await p.keyboard.press('Escape');
+    check('… Escape closes the player', await p.isHidden('#video-view'));
+    await p.click('.bubble[data-eid="a1"] .attachment.video');
+    await h.wait(200);
+    check('… a video afterwards shows without the audio player', await p.isVisible('#video-view video') && await p.isHidden('#video-view audio'));
+    await p.keyboard.press('Escape');
 
     check('other files stay a download card', await p.isVisible('.bubble[data-eid="a1"] .attachment:not(.image):not(.video) .name') && gets('.pdf') === 0);
     check('no page errors', h.errors.length === 0, h.errors);

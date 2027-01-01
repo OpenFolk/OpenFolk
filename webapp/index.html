@@ -11,6 +11,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>OpenFolk</title>
 <link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png" type="image/png" sizes="192x192">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <script src="theme.js"></script>
@@ -197,9 +198,11 @@
                 <div class="tasks-tools" id="tasks-tools"></div>
                 <!-- What waits for the user's decision (todos.js renderApprovalBlock, wish of the user 2026-12-12): the approvals
                      of missions and bots, the repos a machine could not pull; until then alerts on the status page -->
-                <div class="approval-block" id="approval-block" hidden></div>
                 <div class="task-block notice-tasks" id="notice-todo-head" hidden></div>
                 <div class="notice-tasks-list" id="notice-todo-list" hidden></div>
+                <div class="approval-block" id="approval-block" hidden></div>
+                <!-- The goals of the folders' goals.md (goals.js), a filter for the board below -->
+                <section class="goals-block" id="goals-block" hidden></section>
                 <div class="tasks-body" id="tasks-body"></div>
             </div>
             <!-- The tab "Missions": the overview, one mission and the builder, drawn by missions.js -->
@@ -437,8 +440,11 @@
                     <button type="button" class="round" data-el="btn-talk" data-i18n-title="composer.talk" data-i18n-aria-label="composer.talk" hidden>
                         <svg viewBox="0 0 24 24"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/></svg>
                     </button>
+                    <button type="button" class="round" data-el="btn-mictest" data-i18n-title="mictest.title" data-i18n-aria-label="mictest.title" hidden>
+                        <svg viewBox="0 0 24 24"><path d="M4 16a8 8 0 1 1 16 0M12 16l4-5M12 16h.01"/></svg>
+                    </button>
                     <div class="recording" data-el="recording" hidden>
-                        <button type="button" class="round" data-el="rec-discard" data-i18n-title="composer.discard" data-i18n-aria-label="composer.discardLabel">
+                        <button type="button" class="round" data-el="rec-discard" data-i18n-title="composer.discardKey" data-i18n-aria-label="composer.discardLabel">
                             <svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>
                         </button>
                         <span class="rec-dot" data-el="rec-dot"></span>
@@ -449,7 +455,7 @@
                         </button>
                         <!-- Read the answer aloud by itself: the setting of this device, switchable right here -->
                         <button type="button" class="round auto-read" data-el="rec-autoread" data-autoread><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path class="wave" d="M16.5 8.5a5 5 0 0 1 0 7"/><path class="slash" d="M3 3l18 18"/></svg></button>
-                        <button type="button" class="round send" data-el="rec-send" data-i18n-title="composer.sendVoice" data-i18n-aria-label="composer.sendVoice">
+                        <button type="button" class="round send" data-el="rec-send" data-i18n-title="composer.sendVoiceKey" data-i18n-aria-label="composer.sendVoice">
                             <svg viewBox="0 0 24 24"><path d="M4 12l16-8-6 16-2-7z"/></svg>
                         </button>
                         <!-- Dictation (a setting): the text goes into the field, which stays usable -->
@@ -462,8 +468,6 @@
             </div>
         </template>
     </main>
-    <!-- The desktop apps: the left edge of the docked column, dragged, changes its width (start.js) -->
-    <div class="side-resize" id="side-resize" role="separator" aria-orientation="vertical" tabindex="0" data-i18n-title="side.resize" data-i18n-aria-label="side.resize"></div>
     <!-- The tabs of the column next to the chat on wide screens: side.js moves them to the top of the panel it shows -->
     <nav class="side-tabs" id="side-tabs" data-i18n-aria-label="side.label" hidden>
         <!-- The head of every panel of the column: the pin, the panel's label and a line below (side.js renderSideTabs) -->
@@ -492,10 +496,12 @@
             <button type="button" class="tab" data-side="setup"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span data-i18n="side.setup"></span></button>
         </div>
     </nav>
-    <!-- The two parts of the tab "Tools": side.js moves the row below the tabs of the panel that shows -->
+    <!-- The parts of the tab "Tools": side.js moves the row below the tabs of the panel that shows -->
     <nav class="conv-tabs block-tabs side-tools" id="side-tools" data-i18n-aria-label="side.tools" hidden>
         <button type="button" class="conv-tab" data-tool="terminal" data-i18n="side.terminal"></button>
         <button type="button" class="conv-tab" data-tool="browser" data-i18n="side.browser"></button>
+        <!-- Only for a bot that names a dashboard (Bot.dashboard) -->
+        <button type="button" class="conv-tab" data-tool="dashboard" data-i18n="side.dashboard" hidden></button>
     </nav>
     <!-- Bot info: an overlay, on wide screens a column of its own (.app.info-docked) -->
     <div id="info" class="overlay side page" hidden>
@@ -594,6 +600,8 @@
                     <p class="skills" id="info-skills"></p>
                     <!-- one row per skill with where it comes from, like the routines (backends since 2026-12-10) -->
                     <ul class="routines skill-list" id="info-skill-list" hidden></ul>
+                    <!-- the checked skills of the catalog (skill-offers.js), once the machine sent them; admins only -->
+                    <div class="routine-new"><button type="button" class="btn" id="skill-add" data-i18n="skillOffers.addButton" hidden></button></div>
                 </div>
             </section>
             <!-- The bot's instructions and the user's RULES.md files in its prompt (local/src/rules.ts), drawn by editors.js
@@ -695,6 +703,27 @@
             </div>
         </section>
     </div>
+    <!-- A bot's dashboard (dashboard.js): a page on the net in a frame of its own, straight from its server; the bot's
+         machine hands out the address, signed for one sign-in. No top navigation: the page cannot replace the app -->
+    <div id="dashboard" class="overlay side page" hidden>
+        <section class="dialog panel" id="dashboard-panel">
+            <div class="panel-top">
+            <button type="button" class="round page-back" data-page-back data-i18n-aria-label="common.back" data-i18n-title="common.back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+            <header class="panel-head">
+                <div>
+                    <h2 data-i18n="dashboard.title"></h2>
+                </div>
+            </header>
+            </div>
+            <div class="browser-bar" id="dashboard-bar">
+                <button type="button" class="round" id="dashboard-reload" data-i18n-title="dashboard.reload" data-i18n-aria-label="dashboard.reload"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"/></svg></button>
+                <span class="dashboard-host" id="dashboard-host"></span>
+                <button type="button" class="round" id="dashboard-external" data-i18n-title="dashboard.external" data-i18n-aria-label="dashboard.external"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></button>
+            </div>
+            <p class="browser-hint" id="dashboard-hint" role="status" hidden></p>
+            <iframe class="dashboard-frame" id="dashboard-frame" title="" sandbox="allow-scripts allow-same-origin allow-forms allow-downloads allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" hidden></iframe>
+        </section>
+    </div>
     <!-- A bot's browser (browser-view.js): the page the bot works on, live from its machine, to click and type in; an
          overlay like the terminal, on wide screens a part of the column next to the chat (.app.browser-docked) -->
     <div id="browser" class="overlay side page" hidden>
@@ -718,6 +747,8 @@
             <div class="browser-tabs" id="browser-tabs" hidden></div>
             <!-- A check whether a human is there (Cloudflare and the like) shows: often failing for a driven browser -->
             <p class="browser-hint" id="browser-hint" role="status" hidden></p>
+            <!-- A sign-in page of a vault entry shows: its machine types user name and password, or the one-time code, into the page -->
+            <div class="browser-hint browser-ask" id="browser-login" hidden></div>
             <!-- The page asks for a file: picked on this device (a file dialog on the bot's machine nobody would see) -->
             <div class="browser-hint browser-ask" id="browser-ask" role="status" hidden><span data-i18n="browser.fileAsk"></span>
                 <button type="button" class="btn primary" id="browser-pick" data-i18n="browser.filePick"></button>
@@ -965,10 +996,15 @@
                         <div class="field-row"><span class="field-row-label" data-i18n="settings.row.voice"></span><div class="field-row-body">
                             <label class="check"><input type="checkbox" id="settings-dictation"> <span data-i18n="settings.dictation"></span></label>
                             <label class="check"><input type="checkbox" id="settings-auto-read"> <span data-i18n="settings.autoRead"></span></label>
+                            <!-- Only in the desktop app on Windows -->
+                            <label class="check" id="settings-pause-music-row" hidden><input type="checkbox" id="settings-pause-music"> <span data-i18n="settings.pauseMusic" data-i18n-tip="settings.pauseMusicTip"></span></label>
                         </div></div>
                         <label id="settings-microphone-row"><span data-i18n="settings.microphone" data-i18n-tip="settings.microphoneTip"></span>
                             <select id="settings-microphone"></select>
                         </label>
+                        <div class="field-row" id="settings-mictest-row"><span class="field-row-label" data-i18n="mictest.title" data-i18n-tip="mictest.tip"></span><div class="field-row-body">
+                            <button type="button" class="secondary" id="settings-mictest" data-i18n="mictest.open"></button>
+                        </div></div>
                         <label><span data-i18n="settings.talkMode" data-i18n-tip="settings.talkModeTip"></span>
                             <select id="settings-talk-mode">
                                 <option value="app" data-i18n="settings.talkModeApp"></option>
@@ -1042,6 +1078,9 @@
                                 <label class="check"><input type="checkbox" id="settings-job-queue"> <span data-i18n="settings.jobQueue"></span></label>
                                 <p class="hint explain" data-i18n="settings.jobQueueHint"></p>
                             </div></div>
+                            <!-- Further chats without a message for so long close by themselves (SharedSettings.closeQuietDays) -->
+                            <label><span data-i18n="settings.closeQuiet" data-i18n-tip="settings.closeQuietTip"></span>
+                                <select id="settings-close-quiet"></select></label>
                             <!-- From how many tokens a Claude chat offers to compact after a pause (SharedSettings.pauseHintTokens) -->
                             <label><span data-i18n="settings.pauseHint" data-i18n-tip="settings.pauseHintTip"></span>
                                 <select id="settings-pause-hint"></select></label>
@@ -1162,9 +1201,42 @@
                     <h3 data-i18n="vault.title" data-i18n-tip="settings.blockTip.vault.title"></h3>
                     <div class="info-card">
                         <p class="hint" id="settings-vault-asleep" data-i18n="settings.botsAsleep" hidden></p>
+                        <!-- A machine whose vault does not open (vault-care.js): nothing is written until it does -->
+                        <div id="settings-vault-locked" class="vault-locked" hidden>
+                            <p class="error" id="settings-vault-locked-text"></p>
+                            <button type="button" class="btn small" id="settings-vault-locked-open" data-i18n="vaultKey.openPage"></button>
+                        </div>
                         <ul class="device-list" id="settings-vault-list"></ul>
                         <div class="actions left">
                             <button type="button" class="btn" id="settings-vault-add" data-i18n="vault.add"></button>
+                            <button type="button" class="btn" id="settings-vault-history" data-i18n="vaultHistory.title"></button>
+                            <button type="button" class="btn" id="settings-vault-key" data-i18n="vaultKey.button"></button>
+                        </div>
+                        <!-- Old values and the vault's key, a page each (vault-care.js) -->
+                        <div class="settings-form" id="vault-history-page" hidden>
+                            <label><span data-i18n="pm.machine"></span><select id="vault-history-machine"></select></label>
+                            <p class="hint explain" data-i18n="vaultHistory.hint"></p>
+                            <p class="error" id="vault-history-error" hidden></p>
+                            <ul class="device-list" id="vault-history-list"></ul>
+                            <div class="actions left"><button type="button" class="btn small" id="vault-history-clear" data-i18n="vaultHistory.clear" hidden></button></div>
+                        </div>
+                        <div class="settings-form" id="vault-key-page" hidden>
+                            <label><span data-i18n="pm.machine"></span><select id="vault-key-machine"></select></label>
+                            <p id="vault-key-state"></p>
+                            <p class="error" id="vault-key-error" hidden></p>
+                            <div id="vault-key-recovery" class="vault-key-part" hidden>
+                                <p class="hint explain" data-i18n="vaultKey.recoveryHint"></p>
+                                <label id="vault-key-shown-row" hidden><span data-i18n="vaultKey.recovery"></span><input type="text" id="vault-key-shown" readonly autocomplete="off" spellcheck="false"><button type="button" class="btn small" id="vault-key-copy" data-i18n="vaultKey.copy"></button></label>
+                                <div class="actions left"><button type="button" class="btn" id="vault-key-show" data-i18n="vaultKey.show"></button></div>
+                            </div>
+                            <div class="actions left"><button type="button" class="btn" id="vault-key-protect" hidden></button></div>
+                            <div id="vault-key-locked" class="vault-key-part" hidden>
+                                <label><span data-i18n="vaultKey.recovery"></span><input type="password" id="vault-key-typed" autocomplete="off" spellcheck="false" maxlength="200"></label>
+                                <div class="actions left">
+                                    <button type="button" class="primary" id="vault-key-open" data-i18n="vaultKey.open"></button>
+                                    <button type="button" class="btn" id="vault-key-reset" data-i18n="vaultKey.reset"></button>
+                                </div>
+                            </div>
                         </div>
                         <div class="settings-form" id="settings-vault-form" hidden>
                             <label><span data-i18n="vault.entryTitle"></span><input type="text" id="settings-vault-title" autocomplete="off" maxlength="80" data-i18n-placeholder="vault.entryTitlePlaceholder"></label>
@@ -1173,6 +1245,7 @@
                             <div class="vault-fields" id="settings-vault-fields"></div>
                             <div class="actions left">
                                 <button type="button" class="btn small" id="settings-vault-field-add" data-i18n="vault.fieldAdd"></button>
+                                <button type="button" class="btn small" id="settings-vault-otp-add" data-i18n="vault.otpAdd"></button>
                             </div>
                             <p class="hint explain" data-i18n="pm.formHint"></p>
                             <label><span data-i18n="vault.note"></span><input type="text" id="settings-vault-note" autocomplete="off" maxlength="200"></label>
@@ -1273,6 +1346,20 @@
                                 <button type="button" class="btn" id="settings-pm-check" data-i18n="pm.check"></button>
                                 <button type="button" class="btn" id="settings-pm-remove" data-i18n="pm.remove" hidden></button>
                                 <button type="button" class="btn" id="settings-pm-lead" hidden></button>
+                                <button type="button" class="btn" id="settings-pm-items-open" data-i18n="pm.items.open" hidden></button>
+                            </div>
+                            <!-- 1Password: its logins, to take over into the vault as references -->
+                            <div class="pm-items" id="settings-pm-items" hidden>
+                                <p class="hint" id="settings-pm-items-note" role="status"></p>
+                                <input type="search" id="settings-pm-items-search" autocomplete="off" data-i18n-placeholder="pm.items.search" data-i18n-aria-label="pm.items.search">
+                                <label class="check" id="settings-pm-items-all-row"><input type="checkbox" id="settings-pm-items-all"> <span data-i18n="pm.items.all"></span></label>
+                                <div class="pm-item-list" id="settings-pm-item-list"></div>
+                                <label id="settings-pm-items-how-row"><span data-i18n="pm.items.how"></span><select id="settings-pm-items-how">
+                                    <option value="copy" data-i18n="pm.items.copy"></option>
+                                    <option value="ref" data-i18n="pm.items.ref"></option>
+                                </select></label>
+                                <label id="settings-pm-items-bots-row"><span data-i18n="pm.items.bots"></span><select id="settings-pm-items-bots"></select></label>
+                                <div class="actions left"><button type="button" class="primary" id="settings-pm-items-take"></button></div>
                             </div>
                         </div>
                     </div>
@@ -1403,6 +1490,11 @@
                     <h3 data-i18n="contacts.setup.title" data-i18n-tip="contacts.setup.tip"></h3>
                     <div class="info-card" id="relay-chats-card"></div>
                 </div>
+                <!-- Voice assistants outside OpenFolk that talk to the lead of all bots (assistants.js) -->
+                <div id="settings-assistants" class="settings-block info-block">
+                    <h3 data-i18n="assistants.title" data-i18n-tip="assistants.tip"></h3>
+                    <div class="info-card" id="assistants-card"></div>
+                </div>
                 <!-- Appearance: colors, language, the plan bars of this device -->
                 <div id="settings-appearance" class="settings-block info-block">
                     <h3 data-i18n="settings.appearance" data-i18n-tip="settings.blockTip.settings.appearance"></h3>
@@ -1453,6 +1545,18 @@
                             <p class="hint" id="settings-plan-meter-none" data-i18n="settings.planMeterNone"></p>
                             <div id="settings-plan-meter"></div>
                         </fieldset>
+                        <!-- Sections and bots hidden for screen recordings, per device (presentation.js) -->
+                        <div class="field-row"><span class="field-row-label" data-i18n="presentation.title"></span><div class="field-row-body">
+                            <label class="check"><input type="checkbox" id="presentation-on"> <span data-i18n="presentation.on" data-i18n-tip="presentation.tip"></span></label>
+                            <details id="presentation-choice">
+                                <summary data-i18n="presentation.choose"></summary>
+                                <div id="presentation-list"></div>
+                                <details>
+                                    <summary data-i18n="presentation.single"></summary>
+                                    <div id="presentation-chats"></div>
+                                </details>
+                            </details>
+                        </div></div>
                     </div>
                 </div>
                 <!-- The keys of the commands, on this device (shortcuts.js): one entry like Mission Control (wish of the user,
@@ -1491,6 +1595,9 @@
                         </div></div>
                         <h4 data-i18n="push.whenTitle" data-i18n-tip="push.whenTitleTip"></h4>
                         <div class="push-kinds" id="push-kinds"></div>
+                        <div id="push-muted-row" class="field-row" hidden><span class="field-row-label" data-i18n="push.muted"></span><div class="field-row-body">
+                            <ul id="push-muted" class="push-muted"></ul>
+                        </div></div>
                         <!-- Routines of the quiet hours in one message (local/src/routine-digest.ts) -->
                         <div class="field-row"><span class="field-row-label" data-i18n="settings.row.routines"></span><div class="field-row-body">
                             <label class="check"><input type="checkbox" id="settings-digest"> <span data-i18n="settings.digest" data-i18n-tip="settings.digestTip"></span></label>
@@ -1536,6 +1643,9 @@
             </div>
         </section>
     </div>
+    <!-- The left edge of the column next to the chat, pinned or over the chat: dragged, it changes the width (start.js).
+         After the panels, so that it lies on them, and before the dialogs, which cover it -->
+    <div class="side-resize" id="side-resize" role="separator" aria-orientation="vertical" tabindex="0" data-i18n-title="side.resize" data-i18n-aria-label="side.resize"></div>
     <!-- While a message is read aloud: below everything, like a music player; a tap on the text goes to the message -->
     <div class="speech-bar" id="speech-bar" hidden>
         <div class="speech-bar-row">
@@ -1652,9 +1762,24 @@
         <!-- Reads and writes only inside its folder (Bot.ownFolderOnly, folder-only.ts) -->
         <label class="check" id="editor-own-folder-field"><input type="checkbox" id="editor-own-folder"> <span data-i18n="editor.ownFolderOnly"></span></label>
         <p class="hint about" id="editor-own-folder-hint" data-i18n="editor.ownFolderOnlyHint"></p>
+        <!-- Its right in the machine's documents folder (Bot.documents, documents.ts) -->
+        <label id="editor-documents-field"><span data-i18n="editor.documents"></span>
+            <select id="editor-documents">
+                <option value="" data-i18n="editor.documentsNone"></option>
+                <option value="read" data-i18n="editor.documentsRead"></option>
+                <option value="write" data-i18n="editor.documentsWrite"></option>
+            </select>
+        </label>
+        <p class="hint about" id="editor-documents-hint" data-i18n="editor.documentsHint"></p>
+        <!-- A right given, but the bot's machine has no documents folder or cannot reach it -->
+        <p class="hint warn" id="editor-documents-missing" hidden></p>
         <!-- The website the bot's browser shows when empty; empty = found by itself (bot-website.ts) -->
         <label id="editor-website-field"><span data-i18n="editor.website"></span>
             <input id="editor-website" maxlength="2000" data-i18n-placeholder="editor.websitePlaceholder" spellcheck="false" autocapitalize="off">
+        </label>
+        <!-- The bot's dashboard on the net, shown as a part of the tab "Tools"; empty = none (bot-dashboard.ts) -->
+        <label id="editor-dashboard-field"><span data-i18n="editor.dashboard"></span>
+            <input id="editor-dashboard" type="url" maxlength="2000" data-i18n-placeholder="editor.dashboardPlaceholder" spellcheck="false" autocapitalize="off">
         </label>
         <!-- Which browser tools the bot gets (Bot.browserTools): their tool descriptions weigh on every turn -->
         <label id="editor-browser-tools-field"><span data-i18n="editor.browserTools"></span>
@@ -1749,6 +1874,9 @@
         </label>
         <fieldset class="choice" id="editor-can-message-bots" hidden><legend data-i18n="editor.canMessageBots"></legend></fieldset>
         <p class="hint about explain" data-i18n="editor.canMessageHint"></p>
+        <!-- Cards of the bots working on its jobs in its chat too (Bot.gatherAsks) -->
+        <label class="check" id="editor-gather-asks-field"><input type="checkbox" id="editor-gather-asks"> <span data-i18n="editor.gatherAsks"></span></label>
+        <p class="hint about" id="editor-gather-asks-hint" data-i18n="editor.gatherAsksHint"></p>
         <div id="editor-contact-block" hidden>
             <label><span data-i18n="editor.contact"></span>
                 <select id="editor-contact"></select>
@@ -1785,8 +1913,14 @@
                 <h3 data-i18n="catalog.title"></h3>
                 <p class="hint explain" data-i18n="catalog.hint"></p>
                 <div class="pkg-catalog" id="package-catalog-list"></div>
-                <h3 class="pkg-or" data-i18n="catalog.byAddress"></h3>
             </section>
+            <!-- The checked skills that ship with OpenFolk (skill-offers.js), for every bot of the machine -->
+            <section class="pkg-section" id="package-skills" hidden>
+                <h3 data-i18n="skillOffers.title"></h3>
+                <p class="hint explain" data-i18n="skillOffers.hint"></p>
+                <div id="package-skill-list"></div>
+            </section>
+            <h3 class="pkg-or" id="package-or" data-i18n="catalog.byAddress" hidden></h3>
             <p class="hint" data-i18n="package.intro"></p>
             <label class="required"><span data-i18n="package.url"></span><input type="url" id="package-url" autocomplete="off" spellcheck="false" maxlength="1000" placeholder="https://github.com/…/…"></label>
             <label><span data-i18n="package.ref"></span><input type="text" id="package-ref" autocomplete="off" spellcheck="false" maxlength="100" data-i18n-placeholder="package.refPlaceholder"></label>
@@ -2029,6 +2163,11 @@
         <label id="routine-cron-field" hidden><span data-i18n="routine.cron"></span><input id="routine-cron" placeholder="30 7 * * 1-5" spellcheck="false"></label>
         <label><span data-i18n="routine.prompt"></span><textarea id="routine-prompt" rows="5" required data-i18n-placeholder="routine.promptPlaceholder"></textarea></label>
         <label id="routine-model-field"><span data-i18n="routine.model"></span><select id="routine-model"></select></label>
+        <!-- Only with a model of its own: off = the chat a run leaves behind stays on it (Routine.keepModel) -->
+        <label class="check" id="routine-model-back-field" hidden><input type="checkbox" id="routine-model-back" checked> <span data-i18n="routine.modelBack" data-i18n-tip="routine.modelBackHint"></span></label>
+        <!-- Where its runs report: the main chat, a chat of its own (Routine.ownChat) or an existing one (Routine.chat) -->
+        <label><span data-i18n="routine.chat" data-i18n-tip="routine.chatHint"></span><select id="routine-chat"></select></label>
+        <button type="button" class="link" id="routine-chat-open" hidden></button>
         <!-- A command that runs before each run without a model; exit 1 = nothing to do (local/src/routine-check.ts) -->
         <label><span data-i18n="routine.check"></span><input id="routine-check" spellcheck="false" autocomplete="off" data-i18n-placeholder="routine.checkPlaceholder">
             <small class="hint explain" data-i18n="routine.checkHint"></small></label>
@@ -2049,8 +2188,6 @@
         <!-- Missed runs and failed ones (Routine.catchUp, Routine.retry) -->
         <label class="check"><input type="checkbox" id="routine-catch-up"> <span data-i18n="routine.catchUp" data-i18n-tip="routine.catchUpHint"></span></label>
         <label class="check"><input type="checkbox" id="routine-retry"> <span data-i18n="routine.retry" data-i18n-tip="routine.retryHint"></span></label>
-        <!-- Its runs report in a chat of the routine's own (Routine.ownChat) -->
-        <label class="check"><input type="checkbox" id="routine-own-chat"> <span data-i18n="routine.ownChat" data-i18n-tip="routine.ownChatHint"></span></label>
         <!-- Also started when the subscription's limit is reached or reset (local/src/limits.ts) -->
         <label><span data-i18n="routine.trigger"></span>
             <select id="routine-trigger">
@@ -2076,6 +2213,20 @@
             <button type="button" class="btn danger" id="routine-delete" data-i18n="common.delete" data-i18n-title="routine.deleteTip" hidden></button>
             <button type="button" class="btn" data-close data-i18n="common.cancel"></button>
             <button type="submit" class="primary" data-i18n="editor.create"></button>
+        </div>
+    </form>
+</div>
+
+<!-- A routine's webhook into the vault (hook-vault.js); above the routine's page and its editor -->
+<div id="hook-vault" class="overlay page" hidden>
+    <form class="dialog" id="hook-vault-form">
+        <button type="button" class="round page-back" data-page-back data-i18n-aria-label="common.back" data-i18n-title="common.back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+        <h2 data-i18n="routine.hookVaultTitle"></h2>
+        <div id="hook-vault-body" class="hook-vault-body"></div>
+        <p class="error" id="hook-vault-error" role="alert" hidden></p>
+        <div class="actions">
+            <button type="button" class="btn" data-close data-i18n="common.close"></button>
+            <button type="submit" class="primary" id="hook-vault-save" data-i18n="routine.hookVaultSave"></button>
         </div>
     </form>
 </div>
@@ -2228,6 +2379,22 @@
                 <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
             </button>
         </div>
+    </section>
+</div>
+
+<!-- The microphone test (mic-test.js): how loud this device records and what the speech recognition understands -->
+<div id="mictest" class="overlay page" hidden data-phase="off">
+    <section class="dialog talk-dialog">
+        <button type="button" class="round page-back" data-page-back data-i18n-aria-label="common.back" data-i18n-title="common.back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+        <div class="talk-body">
+            <h2 data-i18n="mictest.title"></h2>
+            <p class="talk-heard" id="mictest-mic"></p>
+            <div class="mictest-meter"><div class="mictest-level" id="mictest-level"></div><span id="mictest-percent"></span></div>
+            <p class="talk-phase" id="mictest-text" aria-live="polite"></p>
+            <p class="mictest-heard" id="mictest-heard" aria-live="polite"></p>
+            <div id="mictest-play"></div>
+        </div>
+        <div class="talk-actions"><button type="button" class="primary" id="mictest-button"></button></div>
     </section>
 </div>
 

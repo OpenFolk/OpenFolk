@@ -18,10 +18,9 @@ export default async function ({ start, check }) {
     /** The badge's number, or null while it is hidden. */
     const badge = (sel) => p.evaluate((sel) => { const b = document.querySelector(`${sel} .badge, ${sel} .tab-badge`); return b.hidden ? null : b.textContent; }, sel);
     const pressed = async (sel) => (await p.getAttribute(sel, 'aria-pressed')) === 'true';
-    const titles = () => p.evaluate(() => [...document.querySelectorAll('#todo-list .task-item')].map((c) => c.querySelector('.task-title').textContent));
+    const titles = () => p.evaluate(() => [...document.querySelectorAll('#todo-list .task-item')].map((c) => c.querySelector('.question-text').textContent));
     // the points in the panel are a list to tick off (2026-12-02): a row unfolds a task's steps and answer
     const item = (id) => `#todo-list .task-item[data-todo="${id}"]`;
-    const unfold = async (id) => { if (!(await p.$(`${item(id)} .task-text`))) { await p.click(`${item(id)} .task-row`); await h.wait(100); } };
 
     // ---- Phone: the icon in the list's head and in every header; the panel is a page
     check('phone: the tab "Tasks" in the tab bar, no badge without points, no strip', await p.isVisible(head) && (await badge(head)) === null && !(await p.$('#todo-strip')));
@@ -40,33 +39,39 @@ export default async function ({ start, check }) {
     await h.wait(300);
     check('phone: the panel opens as a page, the icon shows it pressed, the tab not', !(await hidden('todos')) && (await p.locator('#todos-panel').boundingBox()).width >= 399 && await pressed(icon) && !(await pressed(head)));
     check('the panel lists the members\' open ones', JSON.stringify(await titles()) === '["Load the hub extension","Enter the token","Carlo\'s"]', await titles());
-    await p.click(`${item('todo-a')} .task-work`);
+    await p.click(`${item('todo-a')} .ask-menu`);
+    await p.click(`${item('todo-a')} [data-tool=card]`);
     await h.wait(300);
     check('phone: a tap on the chat icon closes the panel and opens the bot\'s chat', (await hidden('todos')) && ((await p.textContent('.pane:not([hidden]) [data-el="chat-name"]')) || '').startsWith('Hugo') && !(await pressed(icon)));
     check('no cards above the chat: the points are in the panel', await p.isHidden(bar) && !(await p.$(`${bar} .todo-card`)));
     await p.$eval(icon, (b) => b.click());
     await h.wait(300);
     const list = '#todo-list';
-    check('a list with a checkbox per task', (await p.$$(`${list} .task-item input.task-check`)).length === 2);
-    await unfold('todo-a');
+    check('a card per point', (await p.$$(`${list} .task-item .approval`)).length === 2);
     const card = await p.evaluate((sel) => {
         const c = document.querySelector(sel);
-        return c && { blocks: c.querySelector('.task-state')?.textContent, steps: c.querySelector('.todo-steps strong')?.textContent, link: c.querySelector('.todo-link')?.getAttribute('href') };
+        return c && { blocks: c.querySelector('.approval-late')?.textContent, steps: c.querySelector('.todo-steps strong')?.textContent, link: c.querySelector('.todo-link')?.getAttribute('href') };
     }, item('todo-a'));
-    check('a task unfolded in the panel: steps as Markdown, the link, "the job waits for it"', !!card && card.blocks === 'the job waits for it' && card.steps === 'chrome://extensions' && card.link === 'https://hub.example.com/ext', card);
+    check('a task unfolded in the panel: steps as Markdown, the link, "the job waits for it"', !!card && card.blocks === 'Hugo waits for this.' && card.steps === 'chrome://extensions' && card.link === 'https://hub.example.com/ext', card);
     await h.push({ type: 'todos', machine: 'desk', list: [todo('todo-a', 'Load the hub extension', { blocks: true, link: 'https://hub.example.com/ext' }), todo('todo-b', 'Enter the token'), todo('todo-d', 'Not needed'), todo('todo-x', 'Carlo\'s', { botId: 'cloud', chatId: 'cloud' })] });
     await h.wait(100);
-    await unfold('todo-d');
-    await p.click(`${item('todo-d')} .task-text button.btn`);
+    await p.click(`${item('todo-d')} .ask-menu`);
+    await p.click(`${item('todo-d')} [data-tool=drop]`);
     await h.wait(100);
     const dropped = h.sent.find((f) => f.type === 'todo_resolve');
     check('drop without a reason: sent at once, the card goes', dropped && dropped.id === 'todo-d' && dropped.state === 'dropped' && dropped.answer === undefined && !(await p.$(item('todo-d'))), dropped);
+    const main = () => p.$$eval(`${item('todo-a')} .todo-actions .primary`, (l) => l.map((x) => x.textContent).join());
+    const before = await main();
     await p.fill(`${item('todo-a')} textarea`, 'Loaded, old one removed');
-    await p.click(`${item('todo-a')} .task-text button.primary`);
+    check('one main button: "Done", with words in the field "Answer"', before === 'Done' && (await main()) === 'Answer', [before, await main()]);
+    await p.click(`${item('todo-a')} .todo-actions button.primary`);
     await h.wait(100);
     const sent = h.sent.find((f) => f.type === 'todo_resolve' && f.state === 'done');
     check('done: the answer to the bot\'s machine', sent && sent.id === 'todo-a' && sent.state === 'done' && sent.answer === 'Loaded, old one removed', sent);
     check('the card goes, Hugo\'s icon counts one', !(await p.$(item('todo-a'))) && (await badge(icon)) === '1');
+    check('phone: the answer leads to the chat', await hidden('todos'));
+    await p.$eval(icon, (b) => b.click());
+    await h.wait(300);
     await p.click('#todos [data-page-back]');
     await h.wait(300);
     check('phone: back closes the page', await hidden('todos'));

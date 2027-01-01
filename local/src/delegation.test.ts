@@ -123,6 +123,28 @@ check('new with keep: the sender learns that it stays', say(r).includes('stays o
 await new Promise((ok) => setTimeout(ok, 1200));
 check('… and it does, the other one is closed', !conv(lasting).archived && !!conv(side).archived, [conv(lasting).archived, conv(side).archived]);
 
+// Follow-up jobs in it: the last one closes it, not the first; one the user opened again stays (2026-12-29)
+{
+    const was = answer;
+    answer = null;
+    await m.botMessage(s(), 'helper', 'Catalogue, please', false, 'new');
+    const both = runs.at(-1)!.chatId;
+    await m.botMessage(s(), 'helper', 'One more thing for it', false, both);
+    const [first, second] = pending.splice(0);
+    first();
+    await new Promise((ok) => setTimeout(ok, 1200));
+    check('two jobs in one conversation: open while the second runs', !conv(both).archived, conv(both));
+    second();
+    await new Promise((ok) => setTimeout(ok, 1200));
+    check('… closed once the last one is done', !!conv(both).archived, conv(both));
+    bots.archiveConversation(both, false);
+    await m.botMessage(s(), 'helper', 'And again', false, both);
+    pending.splice(0).forEach((done) => done());
+    await new Promise((ok) => setTimeout(ok, 1200));
+    check('… opened again by the user: a further job does not close it', !conv(both).archived && !!conv(both).reopened, conv(both));
+    answer = was;
+}
+
 // ---- A conversation as the target, also one of the same bot
 const other = bots.createConversation('chief');
 // a conversation has its own topic: not a place for any job because it is free (2026-12-28)

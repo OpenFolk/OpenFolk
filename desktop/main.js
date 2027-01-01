@@ -7,7 +7,7 @@
 // ~/Library/Application Support/OpenFolk).
 'use strict';
 
-const { app, BrowserWindow, Tray, Menu, shell, ipcMain, nativeImage, dialog, protocol, screen, session } = require('electron');
+const { app, BrowserWindow, Tray, Menu, shell, ipcMain, nativeImage, dialog, powerMonitor, protocol, screen, session } = require('electron');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const http = require('node:http');
@@ -17,6 +17,7 @@ const path = require('node:path');
 const { Backend, aiSetup, findRepos, dataDir, freePort, guardQuit, joinServer, machineNames, otherBackendHere, profileRoots, remoteUrl, root, setProfileEnv } = require('./backend.js');
 const task = require('./task.js');
 const { watchHandovers } = require('./handover.js');
+const { pauseMusic } = require('./media.js');
 const { startQrJoin, stopQrJoin } = require('./qr-join.js');
 const { startUpdates, updateMenuItems, updateState, checkFromApp, setAutoFromApp, setCountingFromApp, restartToUpdate, restarting, abortRestart } = require('./updater.js');
 const { visibleBounds } = require('./window-bounds.js');
@@ -41,7 +42,8 @@ const DEFAULT_ROOT = () => {
 const APP = 'openfolk://app/';
 /** The password typed on the setup page, until the web app takes it (take-password). */
 let pendingPassword = null;
-protocol.registerSchemesAsPrivileged([{ scheme: 'openfolk', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }]);
+// codeCache: V8 keeps the compiled modules of the web app between starts, as for https; it needs `standard`
+protocol.registerSchemesAsPrivileged([{ scheme: 'openfolk', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, codeCache: true } }]);
 
 const WEBAPP = () => path.join(root(), 'webapp');
 /** The libraries the web app loads from the relay's /vendor/ (relay/src/relay.ts): here from the bundled node_modules. */
@@ -76,7 +78,7 @@ function serveWebApp(request) {
     return new Response(body, {
         headers: {
             'content-type': TYPES[path.extname(file)] || 'application/octet-stream',
-            'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; frame-src 'self' blob:; "
+            'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; frame-src 'self' blob: https:; "
                 + "connect-src https: wss: http: ws:; manifest-src 'self'; worker-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'",
             'x-content-type-options': 'nosniff',
         },
@@ -1669,7 +1671,7 @@ if (!app.requestSingleInstanceLock() || quitRequest) {
         protocol.handle('openfolk', serveWebApp);
         // Allow microphone (voice messages) and notifications without a browser prompt
         session.defaultSession.setPermissionRequestHandler((wc, permission, callback) => {
-            callback(['media', 'notifications', 'clipboard-read', 'clipboard-sanitized-write', 'fullscreen'].includes(permission));
+            callback(['media', 'notifications', 'clipboard-read', 'clipboard-sanitized-write', 'fullscreen', 'screen-wake-lock'].includes(permission));
         });
         // Before the menus: they show its entries in the user's language
         startUpdates({
@@ -1693,7 +1695,7 @@ if (!app.requestSingleInstanceLock() || quitRequest) {
         createWindow();
         watchDisplays();
         // In every mode: a backend of this machine without a desktop hands its IDE and terminal windows to the app
-        watchHandovers();
+        watchHandovers(() => powerMonitor.getSystemIdleTime());
         if (pendingSetupLink) void openSetupLink(pendingSetupLink);
         pendingSetupLink = '';
     });
@@ -1729,6 +1731,8 @@ if (!app.requestSingleInstanceLock() || quitRequest) {
     ipcMain.handle('update-count', (e, on) => (fromApp(e) ? setCountingFromApp(on === true) : null));
     ipcMain.handle('update-restart', (e) => { if (fromApp(e)) restartToUpdate(); });
     ipcMain.handle('new-window', (e) => { if (fromApp(e)) newWindow(); });
+    // "Pause music while I speak": the web app says when a recording starts and ends
+    ipcMain.handle('pause-music', (e, on) => { if (fromApp(e)) pauseMusic(e.sender, on === true); });
     // "Allow this folder" below a bot's folder the backend refused (webapp/js/editors.js): only the app's own page, only
     // for the backend here, and only once the user said yes in a dialog of the app itself, so no page widens the
     // folders on its own. The backend reads the list by a restart, which waits for the bots.

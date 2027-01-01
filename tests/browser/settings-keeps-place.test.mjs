@@ -39,5 +39,28 @@ export default async function ({ start, check }) {
         check(`${anchor}: at the top it stays at the top`, r.top === 0, r);
         check('no errors', h.errors.length === 0, h.errors);
         await h.close();
+
+        // More than four machines: their list folds to three rows, by an observer that runs after the drawing. Measured
+        // before that, every drawing moved the page by the folded rows.
+        const many = await start({ online: ['desk', 'laptop', 'm3', 'm4', 'm5', 'm6'] });
+        const q = many.page;
+        await q.setViewportSize({ width: 390, height: 700 });
+        await q.click('[data-tab=settings]');
+        await many.wait(300);
+        await q.evaluate((a) => { /** @type {HTMLElement} */ (document.querySelector('#settings .dialog')).style.overflowAnchor = a; }, anchor);
+        const m = await q.evaluate(async () => {
+            const box = document.querySelector('#settings .dialog');
+            const { renderSettings } = await import('/js/settings.js');
+            const frame = () => new Promise((f) => requestAnimationFrame(() => requestAnimationFrame(f)));
+            const heading = [...document.querySelectorAll('#settings .dialog h2')].find((x) => x.textContent === 'App');
+            heading.scrollIntoView({ block: 'start' });
+            await frame();
+            const folded = document.querySelectorAll('#settings-machines > .clamp-out').length;
+            const before = box.scrollTop;
+            for (let i = 0; i < 3; i++) { renderSettings(); await frame(); }
+            return { folded, before, after: box.scrollTop };
+        });
+        check(`${anchor}: a folded list of machines, drawn anew, moves nothing`, m.folded > 0 && m.before > 0 && Math.abs(m.after - m.before) <= 1, m);
+        await many.close();
     }
 }

@@ -63,6 +63,23 @@ on their own; reading the rest is a person's job, before every entry and every n
 - Third-party files (skills especially) only with a license that allows passing them on, its text kept beside them.
 - `secrets` and `mcp` match what the instructions need; `permissions` says honestly what the agent does.
 
+### Skills: a list that ships with OpenFolk
+
+The section "Skills" (`local/src/skill-catalog.ts`, `skill-offers.ts`) is no part of `catalog.json`: the entries are code,
+so a new skill or a new state of one goes through review, tests and a release. Each names repository, commit and the
+SHA-256 of every file; the files come from raw.githubusercontent.com at that commit and anything else is refused.
+
+- A new state: read every file, note commit and checksums, then `SKILL_SOURCE_CHECK=1 node local/src/skill-offers.test.ts`
+  fetches the real files and fails when a text our changes replace is gone. Only our changes are new: raise `revision`.
+- `pdf` is under Apache 2.0 only since commit `2c5958e` (2026-11-06); no older state may be offered. `LICENSE.txt` goes along,
+  changed files say so in themselves, and the name of the source's owner is no selling point.
+- Codex reads `~/.agents/skills` whatever `CODEX_HOME` says, and `$CODEX_HOME/skills` besides (asked of 0.180.0 with
+  `skills/list`, 2026-12-30). On Windows it takes the home folder from the system, not from `USERPROFILE`.
+- Claude Code 2.1.358 lists a skill synced from claude.ai as `anthropic-skills:pdf`; `pdf` is the one in the user folder.
+  Bots do not get the synced ones at all unless "Load all of Claude's skills" is on.
+- The skills' Python (`skill-python.ts`, `local/tools/requirements-skills.txt`) is named in the skill by its full path. On the
+  PATH it would take the place of the user's own `python` in every command of every bot.
+
 
 ## The workshop: the approval is the user's
 
@@ -78,3 +95,18 @@ is all the two accounts share.
   `package_preview` frame still takes https addresses only; `workshop_test` names an agent, never a path.
 - A test bot runs in the owner's account, with the knowledge shared by all bots there. It shows how the agent works, not
   how it starts at a buyer's: that is tested in an account of its own.
+
+## The marketplace: access can end
+
+An agent of the marketplace (`local/src/market.ts`) is a package whose files come as an archive instead of a repository.
+The archive is checked against the catalog's checksum and read in memory before anything is written: plain files with
+paths inside the folder, nothing else. A version becomes a commit on top of the installed one, so an update goes the way of
+every package: a question first, fast-forward only, blocked while the folder has changes of the user's own.
+
+The account is known to the service by a random key, made at the first code or booking and kept in the machine's
+`market.json`. It is not synchronized: each machine of an account would have its own, so the app uses the one that has a
+key already, and only the machine that installed a bot (`Bot.package.market.machine`) judges its access.
+
+When access ends the bot pauses: `runHere` and `runRoutine` refuse, folder, chats, knowledge and the routines' switches
+stay as they are, and with access again it goes on. Only an answer of the service with the catalog counts. An error, a
+closed connection or an unknown key leaves the last answer in force for 14 days, so an outage of the service stops nobody.

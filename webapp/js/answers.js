@@ -77,11 +77,22 @@ function watch(x) {
     ];
 }
 
-/** The line on the card: "Sending …", or that it did not arrive. @param {Answer} x */
+/** The line on every copy of the card: "Sending …", or that it did not arrive. @param {Answer} x */
 function show(x) {
-    if (!x.card) return;
-    x.card.classList.add('sent');
-    x.card.querySelector('.approval-sending')?.remove();
+    const cards = new Set([...(x.card ? [x.card] : []), .../** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll(`.approval[data-approval="${CSS.escape(x.frame.id)}"]`))]);
+    for (const k of cards) mark(x, k);
+}
+
+/** A copy of an answered card drawn later gets its line too. @param {string} id @param {HTMLElement} k */
+export function showAnswer(id, k) {
+    const x = waiting.get(id);
+    if (x) mark(x, k);
+}
+
+/** @param {Answer} x @param {HTMLElement} k */
+function mark(x, k) {
+    k.classList.add('sent');
+    k.querySelector('.approval-sending')?.remove();
     const line = node('div', `approval-sending${x.failed ? ' failed' : ''}`, t(x.failed ? 'outbox.failed' : 'outbox.sending'));
     line.setAttribute('role', 'status');
     if (x.failed) {
@@ -91,5 +102,5 @@ function show(x) {
         again.addEventListener('click', () => { watch(x); reconnectNow(); });
         line.append(again);
     }
-    x.card.appendChild(line);
+    k.appendChild(line);
 }

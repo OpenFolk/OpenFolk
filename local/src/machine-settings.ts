@@ -10,8 +10,8 @@ import { cleanEndpointUrl } from './endpoint-url.ts';
 import { gitPushCredentials } from './git.ts';
 import { dataPath, PRIVATE, readMachineJson, secureDataDir, writeMachineJson } from './store.ts';
 import {
-    AFTER_WAKE, CLAUDE_AUTH_MODES, CLAUDE_FALLBACK, ENGINE_AUTH_MODES, HANDOVER_IDES, KEY_ENGINES, MACHINE_SETTINGS_DEFAULT, MACHINE_SETTINGS_MAX, OTHER_ENGINES, VOICE_DEVICES, VOICE_MODELS,
-    gitHostOf, type Engine, type KeyEngine, type MachineSettings,
+    AFTER_WAKE, CLAUDE_AUTH_MODES, CLAUDE_FALLBACK, ENGINE_AUTH_MODES, HANDOVER_IDES, KEY_ENGINES, MACHINE_SETTINGS_DEFAULT, MACHINE_SETTINGS_MAX, OTHER_ENGINES, SETUP_QUESTIONS, VOICE_DEVICES, VOICE_MODELS,
+    gitHostOf, type Engine, type KeyEngine, type MachineSettings, type SetupQuestion,
 } from '../../shared/protocol.ts';
 
 const FILE = 'machine-settings.json';
@@ -73,8 +73,10 @@ export function cleanMachineSettings(s: Partial<Record<keyof MachineSettings, un
         botBrowserHidden: bool('botBrowserHidden'),
         botBrowserShared: bool('botBrowserShared'),
         knowledgeFolder: typeof s.knowledgeFolder === 'string' ? s.knowledgeFolder.trim().replace(/\\/g, '/') : d.knowledgeFolder,
+        documentsFolder: typeof s.documentsFolder === 'string' ? s.documentsFolder.trim().replace(/\\/g, '/') : d.documentsFolder,
         endpointUrl: typeof s.endpointUrl === 'string' ? cleanEndpointUrl(s.endpointUrl) : d.endpointUrl,
         endpointModels: typeof s.endpointModels === 'string' ? s.endpointModels.trim() : d.endpointModels,
+        setupQuestions: Array.isArray(s.setupQuestions) ? SETUP_QUESTIONS.filter((q) => (s.setupQuestions as unknown[]).includes(q)) : d.setupQuestions,
     };
 }
 
@@ -140,13 +142,19 @@ export const noEngine = (): boolean => machineSettings().disabledEngines.length 
  * A new data folder starts with every engine off, so the user switches on only their own. The default stays "all on":
  * machines from before the choice have no machine-settings.json and must not lose their engines. Claude Code already
  * signed in on this computer is a choice made: then Claude alone is on and the first steps skip the question.
- * Returns whether that happened.
+ * Either way the first steps ask for what the bots need besides (setupQuestions). Returns whether Claude was on.
  */
 export async function startWithoutEngines(claudeSignedIn: () => Promise<boolean> = async () => false): Promise<boolean> {
     if (fs.existsSync(dataPath(FILE))) return false;
     const claude = await claudeSignedIn().catch(() => false);
-    saveMachineSettings({ disabledEngines: ENGINES.filter((e) => !claude || e !== 'claude') });
+    saveMachineSettings({ disabledEngines: ENGINES.filter((e) => !claude || e !== 'claude'), setupQuestions: [...SETUP_QUESTIONS] });
     return claude;
+}
+
+/** Ends the first steps' questions once everything they still ask for is there (`done`), so none comes back later. */
+export function closeSetupQuestions(done: Record<SetupQuestion, boolean>): void {
+    const open = machineSettings().setupQuestions;
+    if (open.length && open.every((q) => done[q])) saveMachineSettings({ setupQuestions: [] });
 }
 
 /** The token for pushing to gitPushHost ('' = none). */

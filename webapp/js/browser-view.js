@@ -12,6 +12,7 @@ import { layoutPanes, panes } from './panes.js';
 import { closeSideExcept, setPanelFoot } from './side.js';
 import { hereMachine } from './chat.js';
 import { terminalAllowed } from './terminal.js';
+import { entriesFor, loginText } from './extension.js';
 
 /**
  * @typedef {{ id: string, title: string, url: string }} BrowserTab
@@ -44,6 +45,10 @@ let byTouch = false;
 let copyWait = null;
 /** Where the page has fields to type into, [x, y, w, h] as shares of the picture (browser_view_fields). @type {number[][]} */
 let fieldRects = [];
+/** The page shows the fields of a sign-in (browser_view_fields). */
+let signInPage = false;
+/** The vault entry being typed into the page (vault_login), until the machine answers or for a while. */
+let signingIn = '';
 /** The last press, to count double and triple clicks. */
 let lastPress = { t: 0, x: 0, y: 0, n: 0 };
 /** As MAX_FILE in local/src/files.ts. */
@@ -236,6 +241,9 @@ function connect() {
     const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
     view = { botId: b.id, id, machine, tabs: [], active: '', live: false, ws: state.ws, tab };
     fieldRects = [];
+    signInPage = false;
+    signingIn = '';
+    renderLogin();
     el.browserAsk.hidden = true;
     el.browserDownloads.replaceChildren();
     el.browserDownloads.hidden = true;
@@ -257,6 +265,7 @@ function disconnect() {
     if (!view) return;
     send({ type: 'browser_view_close', botId: view.botId, id: view.id }, view.machine);
     view = null;
+    renderLogin();
 }
 
 /** Ends the view for now; the last picture stays under the note, a tap on it or coming back goes on. */
@@ -333,6 +342,7 @@ export function browserState(f) {
         }
     }
     renderTabs();
+    renderLogin();
     // a check whether a human is there: say at once that it may fail here, and the way out
     el.browserHint.textContent = f.challenge ? t(view.botId === SIGN_IN_VIEW ? 'browser.challengeSignIn' : 'browser.challenge') : '';
     el.browserHint.hidden = !f.challenge;
@@ -355,9 +365,48 @@ export function browserFocus(f) {
     if (f.field && byTouch) el.browserText.focus({ preventScroll: true });
 }
 
-/** connection.js: where the page has fields to type into. @param {{ id: string, rects: number[][] }} f */
+/** connection.js: where the page has fields to type into. @param {{ id: string, rects: number[][], signIn?: boolean }} f */
 export function browserFields(f) {
-    if (view && f.id === view.id) fieldRects = f.rects;
+    if (!view || f.id !== view.id) return;
+    fieldRects = f.rects;
+    if (signInPage === Boolean(f.signIn)) return;
+    signInPage = Boolean(f.signIn);
+    renderLogin();
+}
+
+/**
+ * "Sign in with the vault" over a sign-in page that belongs to a vault entry: the bot's machine types user name and
+ * password, or the current one-time code, into the page; no value comes here.
+ */
+function renderLogin() {
+    const v = view;
+    const url = v?.tabs.find((x) => x.id === v.active)?.url || '';
+    const entries = v && v.live && signInPage && v.botId !== SIGN_IN_VIEW ? entriesFor(url).slice(0, 3) : [];
+    el.browserLogin.hidden = !entries.length;
+    el.browserLogin.replaceChildren(...entries.map((e) => {
+        const b = node('button', 'btn', signingIn === e.id ? t('extension.signingIn') : t('extension.signIn', { name: e.title || e.name }));
+        b.type = 'button';
+        b.disabled = Boolean(signingIn);
+        b.addEventListener('click', () => {
+            if (!view || signingIn) return;
+            signingIn = e.id;
+            send({ type: 'vault_login', id: e.id, url, botId: view.botId }, view.machine);
+            renderLogin();
+            // the password manager may take its time; without any answer the button comes back
+            setTimeout(() => { if (signingIn === e.id) { signingIn = ''; renderLogin(); } }, 40_000);
+        });
+        return b;
+    }));
+}
+
+/** connection.js: how "Sign in with the vault" went; false when it was not asked for here. @param {{ id: string, result: string, code?: boolean }} f */
+export function browserLoginDone(f) {
+    if (!signingIn || signingIn !== f.id) return false;
+    signingIn = '';
+    renderLogin();
+    // "off" speaks of the user's own Chrome
+    toast(loginText(f.result === 'off' ? 'failed' : f.result, f.code), f.result === 'filled' ? 4000 : 6000);
+    return true;
 }
 
 /** connection.js: the pointer's shape over the page. @param {{ id: string, cursor: string }} f */
@@ -496,6 +545,7 @@ export function browserClosed(f) {
     const signIn = view.botId === SIGN_IN_VIEW;
     if (f.reason === 'idle') { pause(); return; }
     view = null;
+    renderLogin();
     // the sign-in's browser ends with the sign-in: nothing to connect to again
     if (signIn && f.reason === 'browser') note(t('browser.signInEnded'));
     else note(t(f.reason === 'browser' ? 'browser.ended' : 'browser.disconnected'), { again: true });

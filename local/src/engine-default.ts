@@ -1,6 +1,6 @@
 // What a chat set to an engine's default really runs on, and setting that default. OpenFolk starts such a session
 // without a model, and the engine takes the model of its own settings before its built-in default. Claude:
-// ANTHROPIC_MODEL, then `model` in the folder's .claude/settings.local.json and .claude/settings.json, then in the
+// ANTHROPIC_MODEL (also from the `env` of its settings), then `model` in the folder's .claude/settings.local.json and .claude/settings.json, then in the
 // user's settings.json (which `/model` in a terminal writes). Codex: `model` at the top of its config.toml. The model
 // lists of both do not say so: their default entry always points at the built-in default, so the app named one model
 // while another one ran (report of a user, 2026-12-10). Here the same order is read, the lists' default is pointed at
@@ -10,33 +10,46 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { claudeConfigDir } from './engine-home.ts';
 import { readJson, writeJson } from './store.ts';
-import { EFFORT_LEVELS, type EffortLevel, type ModelInfo } from '../../shared/protocol.ts';
+import { EFFORT_LEVELS, PLAN_MODEL, type EffortLevel, type ModelInfo } from '../../shared/protocol.ts';
 
-/** `model` of a settings file; undefined without the file, the key or valid JSON. */
-function settingsModel(file: string): string | undefined {
-    try {
-        const m = (JSON.parse(fs.readFileSync(file, 'utf8')) as { model?: unknown }).model;
-        return typeof m === 'string' && m.trim() ? m.trim() : undefined;
-    } catch {
-        return undefined;
-    }
+/** The non-empty text, trimmed; undefined for anything else. */
+const text = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
+
+/** What a settings file says about the model: its `model` and `env.ANTHROPIC_MODEL` ('' = emptied there, null = not named). */
+function settingsModel(file: string): { model?: string; env: string | null } {
+    const s = settingsJson(file);
+    const env = (s?.env && typeof s.env === 'object' ? s.env : {}) as Record<string, unknown>;
+    return { model: text(s?.model), env: typeof env.ANTHROPIC_MODEL === 'string' ? env.ANTHROPIC_MODEL.trim() : null };
+}
+
+/**
+ * The model of settings files (the strongest first) as Claude Code takes it (tried out, 2026-12-30): the `env` of
+ * any of them goes over the process's environment, an emptied one too, and ANTHROPIC_MODEL over every `model`.
+ */
+function modelOf(files: string[], env: NodeJS.ProcessEnv): string | undefined {
+    const said = files.map(settingsModel);
+    const inSettings = said.find((s) => s.env !== null)?.env;
+    return text(inSettings ?? env.ANTHROPIC_MODEL) ?? said.find((s) => s.model)?.model;
 }
 
 /** The model the machine's Claude settings name for every folder: the environment, then the user's settings. */
 export function machineDefaultModel(env: NodeJS.ProcessEnv = process.env, claudeDir = claudeConfigDir()): string | undefined {
-    return env.ANTHROPIC_MODEL?.trim() || settingsModel(path.join(claudeDir, 'settings.json'));
+    return modelOf([path.join(claudeDir, 'settings.json')], env);
 }
 
 /** The model a session in `folder` set to 'default' starts on; undefined = the CLI's built-in default. */
 export function claudeDefaultModel(folder: string, env: NodeJS.ProcessEnv = process.env, claudeDir = claudeConfigDir()): string | undefined {
-    if (env.ANTHROPIC_MODEL?.trim()) return env.ANTHROPIC_MODEL.trim();
-    const own = folder ? settingsModel(path.join(folder, '.claude', 'settings.local.json')) ?? settingsModel(path.join(folder, '.claude', 'settings.json')) : undefined;
-    return own ?? settingsModel(path.join(claudeDir, 'settings.json'));
+    const own = folder ? ['settings.local.json', 'settings.json'].map((f) => path.join(folder, '.claude', f)) : [];
+    return modelOf([...own, path.join(claudeDir, 'settings.json')], env);
 }
+
+/** A model name without the mark of the large context window: a session on 'fable[1m]' reports plain Fable. */
+export const withoutWindow = (model: string): string => model.replace(/\[1m\]$/i, '');
 
 /** What a model named in the settings resolves to: the list's entry of that name (an alias like 'fable'), else itself. */
 export function resolveSettingsModel(models: ModelInfo[], model: string): string {
-    return models.find((m) => m.value === model)?.resolvedModel ?? model;
+    const plain = withoutWindow(model);
+    return (models.find((m) => m.value === model) ?? models.find((m) => m.value === plain))?.resolvedModel ?? plain;
 }
 
 /** The list with 'default' pointing at `model` (a settings model); unchanged without one or without a 'default' entry. */
@@ -46,13 +59,29 @@ export function withDefaultModel(models: ModelInfo[], model: string | undefined)
     return models.map((m) => (m.value === 'default' ? { ...m, resolvedModel } : m));
 }
 
+/** Whether a subscription as Claude Code names it ("pro", "Claude Pro") is the plan without Fable. A Team seat's kind is not told. */
+export const planWithoutFable = (subscription: string | null | undefined): boolean => /\bpro\b/i.test(subscription ?? '');
+
+/**
+ * The list on that plan: every Fable locked, and a 'default' the settings point at Fable on Opus, as the sessions
+ * start it (session.ts). Claude's own settings stay as they are.
+ */
+export function withPlan(models: ModelInfo[], subscription: string | null | undefined): ModelInfo[] {
+    if (!planWithoutFable(subscription)) return models;
+    const instead = models.find((m) => m.value === PLAN_MODEL)?.resolvedModel ?? PLAN_MODEL;
+    return models.map((m) => (!/fable/i.test(m.resolvedModel) ? m : m.value === 'default' ? { ...m, resolvedModel: instead } : { ...m, locked: 'pro' as const }));
+}
+
 // ---- Setting it (Setup › AI providers, decided by the user on 2026-12-10): written into the engine's own settings,
 // so a terminal session of the same engine on this machine starts on it too.
 
 /** Model names an engine's settings may hold: letters, digits and . _ : / - only (no quotes, no line breaks). */
 const MODEL_NAME = /^[\w.:/[\]-]{1,100}$/;
 
-/** Sets `model` in Claude's user settings ('' removes it); the file's other keys stay. A broken file is not overwritten. */
+/**
+ * Sets `model` in Claude's user settings ('' removes it); the file's other keys stay. A broken file is not overwritten.
+ * An ANTHROPIC_MODEL in the file's `env` goes: it would win over the model just chosen, which then did nothing.
+ */
 export function setClaudeSettingsModel(model: string, claudeDir = claudeConfigDir()): void {
     if (model && !MODEL_NAME.test(model)) throw new Error(`Not a model name: ${model}`);
     const file = path.join(claudeDir, 'settings.json');
@@ -64,13 +93,15 @@ export function setClaudeSettingsModel(model: string, claudeDir = claudeConfigDi
     }
     if (model) settings.model = model;
     else delete settings.model;
+    if (settings.env && typeof settings.env === 'object') delete (settings.env as Record<string, unknown>).ANTHROPIC_MODEL;
     fs.mkdirSync(claudeDir, { recursive: true });
     fs.writeFileSync(file, `${JSON.stringify(settings, null, 2)}\n`);
 }
 
 /** The model in the user settings of Claude only (not the environment), for the choice in the setup. */
 export function claudeSettingsModel(claudeDir = claudeConfigDir()): string | undefined {
-    return settingsModel(path.join(claudeDir, 'settings.json'));
+    const s = settingsModel(path.join(claudeDir, 'settings.json'));
+    return s.env || s.model;
 }
 
 /** The lines of a config.toml up to its first table: there `model = "…"` is a top-level key. */

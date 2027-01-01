@@ -36,17 +36,19 @@ import { t } from './i18n.ts';
 import { knowledgeIndex } from './knowledge.ts';
 import { ownSkillNames, skillTokens } from './files.ts';
 import { promptChange, readRecord, recordOf, saveRecord, type PromptChange, type PromptState } from './prompt-record.ts';
-import { machineDefaultModel, withClaudeEfforts, withDefaultModel } from './engine-default.ts';
+import { claudeDefaultModel, machineDefaultModel, withClaudeEfforts, withDefaultModel, withPlan } from './engine-default.ts';
 import { fetchable, fetchEngine, fetchingNow } from './engine-install.ts';
 import { ensureClaudeBridge } from './claude-md.ts';
 import { packagePromptLines } from './package-source.ts';
 import { personName } from './people.ts';
 import { keyTurnCost } from './key-fallback.ts';
-import { readMachineJson, writeMachineJson } from './store.ts';
+import { claudeEngineOf, type RanModel } from './model-status.ts';
+import { readJson, readMachineJson, writeMachineJson } from './store.ts';
 import { engineEnabled } from './machine-settings.ts';
 import { branchAsk, foreignMcp, guardrailWrite, needsApproval, rulesWrite, secretRead } from './policy.ts';
 import { transcriptStoreError, transcriptPath } from './vscode.ts';
 import { accountFolders } from './account-folders.ts';
+import { documentsCheck, documentsEnv, documentsPrompt } from './documents.ts';
 import { folderFence } from './folder-only.ts';
 import { isCommand } from './commands.ts';
 import { explainMode, openfolkRules } from './settings.ts';
@@ -65,7 +67,7 @@ import { hardRuleCheck } from './rules-hard.ts';
 import { findTasksFile } from './tasks-file.ts';
 import { bundledClaude } from './handover.ts';
 import {
-    ENGINE_NAMES, OTHER_ENGINES, engineModelId, engineOf, isGroup, langdockOnClaude, runtimeOf, type Attachment, type Bot, type BotState, type Engine, type EngineStatus, type EngineStatuses, type LiveTurn, type ModelInfo, type ModelWindow, type Usage, type UsageWindow,
+    ENGINE_NAMES, OTHER_ENGINES, PLAN_MODEL, engineModelId, engineOf, isGroup, langdockOnClaude, modelInPlan, runtimeOf, type Attachment, type Bot, type BotState, type Engine, type EngineStatus, type EngineStatuses, type LiveTurn, type ModelInfo, type ModelWindow, type Usage, type UsageWindow,
     type Conversation, type EffortLevel, type JobOrigin, type ChecklistItem, type ToolCall, type TurnUsage, type ContextDetail, type RewindResult, type BaseMemoryFile,
 } from '../../shared/protocol.ts';
 
@@ -264,6 +266,8 @@ export interface SessionHooks {
     suggestion?(s: BotSession, chatId: string, text: string): void;
     /** The effort a Claude turn without one of the chat's ran at (from its hooks), for the model the process started on. */
     effortSeen?(s: BotSession, model: string, level: string): void;
+    /** A Claude session started without a model of its own: the one it says it runs on. */
+    defaultModelSeen?(s: BotSession, model: string): void;
 }
 
 /**
@@ -304,11 +308,12 @@ export async function claudeModels(): Promise<EngineModels> {
         const signedIn = claudeSignedIn(accountAuth(), account);
         // 'default' as the sessions really start: the model of the machine's Claude settings, if they name one (engine-default.ts)
         const models = withDefaultModel(list.map((m) => ({ value: m.value, resolvedModel: m.resolvedModel ?? m.value, displayName: m.displayName })), machineDefaultModel());
+        const inPlan = accountAuth() === 'subscription' ? withPlan(models, account?.subscriptionType) : models;
         // the efforts each model takes, and the one a chat without its own really runs at
         const supported = Object.fromEntries(list.map((m) => [m.value, m.supportsEffort ? m.supportedEffortLevels : undefined]));
         // the e-mail of the subscription login: the settings show it, and a change from outside restarts the sessions
         const email = signedIn && accountAuth() !== 'apikey' && account?.email ? account.email : undefined;
-        return { engine: 'claude', models: withClaudeEfforts(models, supported), status: signedIn ? 'ready' : 'sign_in', ...(email ? { email } : {}) };
+        return { engine: 'claude', models: withClaudeEfforts(inPlan, supported), status: signedIn ? 'ready' : 'sign_in', ...(email ? { email } : {}) };
     } finally {
         q.close();
     }
@@ -517,6 +522,8 @@ export class BotSession {
     private effortModel: string | undefined;
     /** The running CLI process continued a saved session (turnCost). */
     private resumed = false;
+    /** The model the engine last said this chat runs on (model-status.ts); null = not said since the start or a switch. */
+    ran: RanModel | null = null;
     /** The next context report is the first of a fresh session: the base load (SessionHooks.baseLoad). */
     private baseOpen = false;
     private retried = false;
@@ -851,6 +858,7 @@ export class BotSession {
         this.discardQueue();
         this.active = null;
         this.sessionId = undefined;
+        this.ran = null;
         this.mcpOff.clear();
         this.setContext(0, 0);
         this.setState('idle', t('session.newSession'));
@@ -1072,6 +1080,12 @@ ${turn.content}` : [{ type: 'text', text: carried }, ...turn.content];
     get model(): string | undefined {
         const m = this.modelChoice;
         if (langdockOnClaude(m)) return engineModelId(m);
+        // a model the plan does not include (Fable on Pro), chosen before or named by Claude's settings: Opus instead
+        if (engineOf(m) === 'claude' && accountAuth() === 'subscription') {
+            const wanted = m === 'default' ? claudeDefaultModel(this.bot.folder) : m;
+            const list = readJson<ModelInfo[]>('models.json', []);
+            if (wanted && modelInPlan(wanted, list) !== wanted) return PLAN_MODEL;
+        }
         return m === 'default' ? undefined : m;
     }
 
@@ -1113,6 +1127,7 @@ ${turn.content}` : [{ type: 'text', text: carried }, ...turn.content];
      * Returns true if the engine changed.
      */
     async switchModel(): Promise<boolean> {
+        this.ran = null;
         const before: Engine | null = this.running ? 'claude' : this.other?.running ? this.otherEngine : this.sessionId ? engineOfSession(this.sessionId) : null;
         if (before && before !== this.runtime) {
             this.reload();
@@ -1298,6 +1313,9 @@ ${t('persona.thrifty')}` : t('prompt.thriftyOff');
                         // a bot fenced into its folder, or its account into some folders (folder-only.ts)
                         const fence = folderFence(this.bot, input.tool_name, (input.tool_input ?? {}) as Record<string, unknown>);
                         if (fence) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: fence } };
+                        // the documents folder (documents.ts): the bot's right, and a card for every delete there
+                        const docs = documentsCheck(this.bot, input.tool_name, (input.tool_input ?? {}) as Record<string, unknown>);
+                        if (docs) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: docs.deny ? 'deny' : 'ask', permissionDecisionReason: docs.reason ?? '' } };
                         const hard = hardRuleCheck(input.tool_name, (input.tool_input ?? {}) as Record<string, unknown>, this.bot.folder);
                         if (hard?.deny) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: hard.deny } };
                         return hard?.ask ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: hard.ask } } : {};
@@ -1349,7 +1367,7 @@ ${t('persona.thrifty')}` : t('prompt.thriftyOff');
             // the newer models get the checklist's tools (checklist.ts) only with this variable; some 30 tokens a request
             // (measured 2026-12-26), as they are loaded on demand
             // the browser before the vault: an own PLAYWRIGHT_MCP_CDP_ENDPOINT there wins
-            env: { ...(auth === 'langdock' ? langdockClaudeEnv(model ?? '') : claudeEnv(auth, this.signIn)), CLAUDE_CODE_ENABLE_TODO_TOOLS: '1', ...(isFreshKey(this.key) ? {} : { CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: 'true' }), ...this.hooks.browserEnv?.(this), ...vaultEnv(this.bot.id, this.bot.folder), ...this.hooks.hostingEnv?.(this), ...missionTempEnv(this.bot.id, this.bot.folder) },
+            env: { ...(auth === 'langdock' ? langdockClaudeEnv(model ?? '') : claudeEnv(auth, this.signIn)), CLAUDE_CODE_ENABLE_TODO_TOOLS: '1', ...(isFreshKey(this.key) ? {} : { CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: 'true' }), ...this.hooks.browserEnv?.(this), ...vaultEnv(this.bot.id, this.bot.folder), ...documentsEnv(this.bot), ...this.hooks.hostingEnv?.(this), ...missionTempEnv(this.bot.id, this.bot.folder) },
             // Langdock: no apiKeyHelper (its key would go as x-api-key besides the bearer token) and no claude.ai connectors
             settings: auth === 'langdock' ? { disableClaudeAiConnectors: true } : claudeSettings(auth, this.bot.connectors),
             stderr: (line) => {
@@ -1369,7 +1387,7 @@ ${t('persona.thrifty')}` : t('prompt.thriftyOff');
             instructions: [persona(this.bot, knowledgeIndex(this.bot), engine, vaultNames(this.bot.id, this.bot.folder), this.chatLines(engine), mcp.length > 0), instructions].filter(Boolean).join('\n\n'),
             tools: this.hooks.engineTools(this),
             mcp,
-            env: { ...vaultEnv(this.bot.id, this.bot.folder), ...this.hooks.hostingEnv?.(this), ...missionTempEnv(this.bot.id, this.bot.folder) },
+            env: { ...vaultEnv(this.bot.id, this.bot.folder), ...documentsEnv(this.bot), ...this.hooks.hostingEnv?.(this), ...missionTempEnv(this.bot.id, this.bot.folder) },
         };
     }
 
@@ -1379,6 +1397,7 @@ ${t('persona.thrifty')}` : t('prompt.thriftyOff');
                 if (this.sessionId !== `${engine}:${id}`) this.sessionId = `${engine}:${id}`;
             },
             account: (k) => this.hooks.account(this, { subscription: k.plan, model: k.model, version: k.version, apiKeySource: 'none', engine }),
+            model: (id, insteadOf) => { this.ran = id ? { engine, id, ...(insteadOf ? { insteadOf } : {}) } : null; },
             limits: (l, signIn) => this.hooks.codexLimits(l, signIn),
             notice: (text) => this.hooks.state(this, this.state, text),
             textStarts: () => {
@@ -1658,6 +1677,8 @@ ${t('persona.thrifty')}` : t('prompt.thriftyOff');
                 } else if (m.subtype === 'init' && !this.initReceived) {
                     this.initReceived = true;
                     this.effortModel = m.model;
+                    this.ran = { engine: claudeEngineOf(this.modelChoice), id: m.model };
+                    if (!this.model && this.auth !== 'langdock') this.hooks.defaultModelSeen?.(this, m.model);
                     if (m.session_id !== this.sessionId) this.sessionId = m.session_id;
                     for (const server of this.mcpOff) void q.toggleMcpServer(server, false).catch((e: Error) => console.log(`${this.key}: MCP server ${server} not switched off: ${e.message}`));
                     let subscription: string | null = null;
@@ -1678,6 +1699,9 @@ ${t('persona.thrifty')}` : t('prompt.thriftyOff');
                         this.close();
                         this.finishTurn({ error: this.auth === 'subscription' ? t('session.noSubscriptionLogin') : t('session.apiKeyInactive'), signIn: this.auth === 'subscription' });
                     }
+                } else if (m.subtype === 'model_refusal_fallback') {
+                    // 'local': only a subagent's answer came from the other model
+                    if (m.scope !== 'local') this.ran = { engine: claudeEngineOf(this.modelChoice), id: m.fallback_model, insteadOf: m.original_model };
                 } else if (m.subtype === 'api_retry') {
                     const rejected = this.auth === 'langdock' ? keyRejected('apikey', m.error_status, m.error) && t('langdock.keyRefused') : keyRejected(this.auth, m.error_status, m.error);
                     if (rejected) {
@@ -1712,6 +1736,8 @@ ${t('persona.thrifty')}` : t('prompt.thriftyOff');
                 break;
 
             case 'assistant':
+                // the CLI's own texts carry '<synthetic>'
+                if (!m.parent_tool_use_id && m.message.model && !m.message.model.startsWith('<') && m.message.model !== this.ran?.id) this.ran = { engine: claudeEngineOf(this.modelChoice), id: m.message.model };
                 if (!turn || m.parent_tool_use_id) break;
                 // The CLI's text of a refused sign-in ("Failed to authenticate …") is no answer of the bot: the turn
                 // ends with one message that says what to do
@@ -1999,6 +2025,9 @@ export function persona(bot: Bot, knowledge: string, engine: Engine = 'claude', 
     const limits = bot.ownFolderOnly ? null : accountFolders();
     if (bot.ownFolderOnly) lines.push('', t('persona.ownFolderOnly'));
     else if (limits) lines.push('', t('persona.accountFolders', { folders: limits.join(', ') }));
+    // the user's documents, for a bot with a right to them (documents.ts)
+    const documents = documentsPrompt(bot);
+    if (documents) lines.push('', documents);
     if (bot.cloudAgent) {
         // the skills the prompt names are put back where they are missing (a moved folder, another machine; 2026-12-10)
         if (bot.folder && fs.existsSync(bot.folder)) ensureHostingSkills(bot.folder);

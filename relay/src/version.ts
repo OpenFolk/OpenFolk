@@ -13,8 +13,9 @@ export function versionFrom(dir: string): string {
         try {
             const v = (JSON.parse(fs.readFileSync(path.join(d, 'package.json'), 'utf8')) as { version?: unknown }).version;
             return typeof v === 'string' ? v : '';
-        } catch {
-            // no package.json here (or unreadable): look one folder up
+        } catch (e) {
+            // only a missing file sends the search up; a broken one must not be answered by another package's version
+            if ((e as NodeJS.ErrnoException).code !== 'ENOENT') return '';
         }
         if (path.dirname(d) === d) return '';
     }

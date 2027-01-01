@@ -18,6 +18,8 @@ try {
     // the image: package.json in relay/, the code in relay/dist/relay/src
     const deep = path.join(tmp, 'relay', 'dist', 'relay', 'src');
     fs.mkdirSync(deep, { recursive: true });
+    // a version further up must not stand in for a broken package.json, whatever lies above the temp folder
+    fs.writeFileSync(path.join(tmp, 'package.json'), JSON.stringify({ version: '9.9.9' }));
     fs.writeFileSync(path.join(tmp, 'relay', 'package.json'), JSON.stringify({ version: '1.2.3' }));
     check('from the container layout the version is found a few folders up', versionFrom(deep) === '1.2.3', versionFrom(deep));
     fs.writeFileSync(path.join(tmp, 'relay', 'package.json'), JSON.stringify({ name: 'x' }));

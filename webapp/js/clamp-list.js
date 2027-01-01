@@ -134,6 +134,15 @@ export function resetClampLists(root = /** @type {HTMLElement} */ (document.getE
     for (const list of lists) apply(list);
 }
 
+/**
+ * Folds every list of a page right now. The observer below folds a list drawn anew only after the code that drew it;
+ * who measures the page in between (Setup keeps its place while drawing) sees the list whole otherwise.
+ * @param {HTMLElement} root
+ */
+export function foldListsNow(root) {
+    for (const list of root.querySelectorAll(LISTS)) apply(/** @type {HTMLElement} */ (list));
+}
+
 /** Watches a page (Setup, bot page): every list drawn or redrawn there is folded before it shows. @param {HTMLElement} root */
 export function setupClampLists(root) {
     const all = () => { for (const list of root.querySelectorAll(LISTS)) apply(/** @type {HTMLElement} */ (list)); };

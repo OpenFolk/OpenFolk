@@ -2,13 +2,14 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { allowedRoots, rootsText } from './account-folders.ts';
+import { cleanDashboard } from './bot-dashboard.ts';
 import { cleanConnectors } from './claude-connectors.ts';
 import { config } from './config.ts';
 import { t } from './i18n.ts';
 import { personChat } from './people.ts';
 import { rememberable } from './policy.ts';
 import { readJson, readJsonCached, setTombstone, slug, writeJson } from './store.ts';
-import { APPROVALS, BOT_BROWSER_TOOLS, BOT_VOICES, TALK_MODEL, USER_CHROME_SITES_MAX, VOICE_CATALOG, VOICE_PROVIDERS, botIdOf, type ApprovalPolicy, type Bot, type BotBrowserTools, type BotInput, type BotPlace, type BotVoice, type EffortLevel, type Category, type CategoryInput, type Group, type GroupInput } from '../../shared/protocol.ts';
+import { APPROVALS, BOT_BROWSER_TOOLS, BOT_VOICES, DOCUMENTS_ACCESS, TALK_MODEL, USER_CHROME_SITES_MAX, VOICE_CATALOG, VOICE_PROVIDERS, botIdOf, type ApprovalPolicy, type Bot, type BotBrowserTools, type BotInput, type BotPlace, type BotVoice, type EffortLevel, type Category, type CategoryInput, type DocumentsAccess, type Group, type GroupInput } from '../../shared/protocol.ts';
 
 const POLICIES: readonly ApprovalPolicy[] = APPROVALS;
 
@@ -188,7 +189,10 @@ export function saveBot(input: BotInput, managed?: string): Bot {
         talkFast: input.talkFast === undefined ? existing?.talkFast : input.talkFast ? undefined : false,
         // stored only when on; an app without the field leaves it as it is
         branches: input.branches === undefined ? existing?.branches : input.branches || undefined,
+        gatherAsks: input.gatherAsks === undefined ? existing?.gatherAsks : input.gatherAsks || undefined,
         ownFolderOnly: input.ownFolderOnly === undefined ? existing?.ownFolderOnly : input.ownFolderOnly || undefined,
+        // '' = nothing; an app without the field leaves it as it is
+        documents: input.documents === undefined ? existing?.documents : (DOCUMENTS_ACCESS as readonly string[]).includes(input.documents) ? input.documents as DocumentsAccess : undefined,
         allSkills: input.allSkills === undefined ? existing?.allSkills : input.allSkills || undefined,
         // an app without the field leaves it as it is; an empty list goes
         skillsOff: input.skillsOff === undefined ? existing?.skillsOff : input.skillsOff.length ? [...new Set(input.skillsOff)].sort() : undefined,
@@ -198,6 +202,8 @@ export function saveBot(input: BotInput, managed?: string): Bot {
         cloudAgent: input.cloudAgent === undefined ? existing?.cloudAgent : input.cloudAgent || undefined,
         // '' = found by itself; an app without the field leaves it as it is
         website: input.website === undefined ? existing?.website : input.website.trim() || undefined,
+        // '' = none; anything but an https address counts as none; an app without the field leaves it as it is
+        dashboard: input.dashboard === undefined ? existing?.dashboard : cleanDashboard(input.dashboard) || undefined,
         // '' = what the machine has; an app without the field leaves it as it is
         browserTools: input.browserTools === undefined ? existing?.browserTools : (BOT_BROWSER_TOOLS as readonly string[]).includes(input.browserTools) ? input.browserTools as BotBrowserTools : undefined,
         // the user's own Chrome (user-chrome.ts), stored only when on; an app without the fields leaves them as they are
@@ -344,6 +350,24 @@ export function talkConversation(botId: string, title: string): string {
     return `${botId}~${id}`;
 }
 
+/** The bot's conversation with the user's voice assistants (remote-mcp.ts), made on first use on the bot's model. */
+export function assistantConversation(botId: string, title: string): string {
+    const found = openAssistantChat(botOrThrow(loadBots(), botId));
+    if (found) return found;
+    const chatId = createConversation(botId);
+    const bots = loadBots();
+    const c = botOrThrow(bots, botId).conversations?.find((x) => `${botId}~${x.id}` === chatId);
+    if (c) Object.assign(c, { title, assistant: true });
+    saveBots(bots);
+    return chatId;
+}
+
+/** The bot's open conversation with the voice assistants, if there is one. */
+export function openAssistantChat(bot: Bot): string | undefined {
+    const c = bot.conversations?.find((x) => x.assistant && !x.archived);
+    return c && `${bot.id}~${c.id}`;
+}
+
 /** The bot's conversation for the changes of its tasks.md (task_change), made on first use on the bot's model. */
 export function tasksConversation(botId: string, title: string): string {
     const bots = loadBots();
@@ -386,6 +410,21 @@ export function taskWorkConversation(botId: string, key: string, title: string, 
     return { chatId: `${botId}~${id}`, made: true, evaluated: false };
 }
 
+/** The task a chat works on goes on in another chat of the bot, so it is not ticked off when the first one ends. */
+export function passTask(from: string, to: string): void {
+    const bots = loadBots();
+    const b = bots.find((x) => from.startsWith(`${x.id}~`));
+    const old = b?.conversations?.find((c) => `${b.id}~${c.id}` === from);
+    const next = b?.conversations?.find((c) => `${b.id}~${c.id}` === to);
+    if (!b || !old?.task || !next) return;
+    next.task = old.task;
+    if (old.taskEval) next.taskEval = true;
+    delete old.task;
+    delete old.taskEval;
+    b.updatedAt = new Date().toISOString();
+    saveBots(bots);
+}
+
 /** The chat of a routine with `ownChat`, made on its first run; a closed one is found again. `made`: it is new. */
 export function routineConversation(botId: string, routineId: string, title: string): { chatId: string; made: boolean } {
     const found = botOrThrow(loadBots(), botId).conversations?.find((c) => c.routine === routineId);
@@ -397,6 +436,31 @@ export function routineConversation(botId: string, routineId: string, title: str
     if (c) Object.assign(c, { title: title.slice(0, 60), routine: routineId });
     saveBots(bots);
     return { chatId, made: true };
+}
+
+/**
+ * The model of a routine's own chat before a run on `model`: kept on it, or the bot's again where it stood on the
+ * routine's. A model the user chose there stays.
+ */
+export function setRoutineChatModel(chatId: string, model: string, keep: boolean): void {
+    if (keep) {
+        setModel(chatId, model);
+        return;
+    }
+    const [botId, id] = chatId.split('~');
+    const bots = loadBots();
+    const b = botOrThrow(bots, botId);
+    const c = b.conversations?.find((x) => x.id === id);
+    if (!c || c.model !== model) return;
+    delete c.model;
+    b.updatedAt = new Date().toISOString();
+    saveBots(bots);
+}
+
+/** Whether a routine may report in this chat (Routine.chat): one of the bot's own that is not there for something else. */
+export function takesRoutine(bot: Bot, chatId: string): boolean {
+    const c = bot.conversations?.find((x) => `${bot.id}~${x.id}` === chatId);
+    return !!c && !(c.talk || c.assistant || c.tasks || c.task || c.review || c.job || c.routine);
 }
 
 /** The routine whose own chat this is (ownChat), if it is one. */
@@ -628,7 +692,10 @@ export function archiveConversation(chatId: string, on: boolean): void {
     const c = b?.conversations?.find((x) => x.id === id);
     if (!b || !c) throw new Error(t('bots.conversationNotFound'));
     if (on) c.archived = new Date().toISOString();
-    else delete c.archived;
+    else if (c.archived) {
+        delete c.archived;
+        c.reopened = new Date().toISOString();
+    }
     b.updatedAt = new Date().toISOString();
     saveBots(bots);
 }
@@ -758,6 +825,12 @@ export function deleteGroup(id: string): void {
 
 export function loadCategories(): Category[] {
     return readJson<Partial<Category>[]>('categories.json', []).map((c) => ({ updatedAt: c.createdAt ?? '', ...c }) as Category);
+}
+
+/** The user's own section for people, where a person chat put nowhere else belongs; found as in the web app (connection.js). */
+export function peopleCategory(all: Category[]): Category | undefined {
+    const named = (x: string): boolean => ['personen', 'people'].includes(x.trim().toLowerCase());
+    return all.find((c) => named(c.name)) ?? all.find((c) => named(c.id));
 }
 
 export function saveCategories(categories: Category[]): void {

@@ -33,10 +33,12 @@ export default async function ({ start, check }) {
     const count = () => p.textContent('.todo-items-foot .todo-items-count');
     const sends = () => h.sent.filter((f) => f.type === 'todo_resolve');
     const send = '.todo-items-foot .primary';
+    // the card in the chat while it is open, afterwards its line
+    const line = '.pane:not([hidden]) :is(.todo-place .todo-open, .event .handover-link)';
 
     await h.push({ type: 'todos', machine: 'desk', list: [card()] });
     await h.openChat('Hugo');
-    await p.click('.pane:not([hidden]) .event .handover-link');
+    await p.click(line);
     await h.wait(300);
     const box = await p.locator('.dialog.todo-items').boundingBox();
     check('phone: the line in the chat opens the card as a page', box && box.width >= 399 && (await p.$$('.todo-items .todo-item')).length === 25, box);
@@ -100,7 +102,7 @@ export default async function ({ start, check }) {
     await p.click('.todo-items .board-detail-close');
     await h.wait(100);
     check('back closes the page', !(await p.$('.dialog.todo-items')));
-    await p.click('.pane:not([hidden]) .event .handover-link');
+    await p.click(line);
     check('opened again: decided as before', (await count()) === '4 von 25 entschieden' && (await p.textContent(`${it('c-2')} .todo-item-text`)) === 'Hallo und willkommen!');
 
     // send
@@ -118,14 +120,14 @@ export default async function ({ start, check }) {
     await h.push({ type: 'todos', machine: 'desk', list: [] });
     await h.wait(100);
     check('confirmed: the page closes and says so', !(await p.$('.dialog.todo-items')) && (await p.textContent('#toast')).includes('beim Bot'));
-    await p.click('.pane:not([hidden]) .event .handover-link');
+    await p.click(line);
     await h.wait(100);
     check('an answered card does not open again', !(await p.$('.dialog.todo-items')) && (await p.textContent('#toast')).includes('nicht mehr offen'));
 
     // the bot takes items back or replaces the card while it is on screen
     const on = (id) => p.$$eval('.todo-items .todo-item', (l) => l.map((x) => x.dataset.item)).then((l) => l.includes(id));
     await h.push({ type: 'todos', machine: 'desk', list: [card([{ id: 'dm-1', decision: 'approved' }])] });
-    await p.click('.pane:not([hidden]) .event .handover-link');
+    await p.click(line);
     await act('dm-4', 'edit');
     await p.fill(`${it('dm-4')} textarea`, 'Übermorgen');
     await act('x-5', 'edit');
@@ -149,7 +151,7 @@ export default async function ({ start, check }) {
     await h.wait(200);
     check('withdrawn while it was being sent: not called sent', !(await p.$('.dialog.todo-items')) && (await p.textContent('#toast')).includes('nicht mehr offen'));
     await h.push({ type: 'todos', machine: 'desk', list: [{ ...card(), id: 'todo-u', replaced: ['todo-r', 'todo-t'] }] });
-    await p.click('.pane:not([hidden]) .event .handover-link');
+    await p.click(line);
     await h.wait(100);
     check('the old card\'s line in the chat opens the one in its place', (await p.$$('.todo-items .todo-item')).length === 25);
     await p.click('.todo-items .board-detail-close');
@@ -159,19 +161,17 @@ export default async function ({ start, check }) {
     await h.push({ type: 'todos', machine: 'desk', list: [card([{ id: 'dm-1', decision: 'approved' }])] });
     await p.$eval('.pane:not([hidden]) [data-el="chat-todos"]', (b) => b.click());
     await h.wait(300);
-    await p.click(`${row} .task-check`);
+    await p.click(`${row} .todo-open`);
     await h.wait(100);
-    check('the checkbox in the panel opens the card instead of ticking it off', !!(await p.$('.dialog.todo-items')) && sends().length === 2 && !h.sent.some((x) => x.type === 'task_tick'));
+    check('the card in the panel opens the page of its many items', !!(await p.$('.dialog.todo-items')) && sends().length === 2 && !h.sent.some((x) => x.type === 'task_tick'));
     await p.click('.todo-items .board-detail-close');
-    await p.click(`${row} .task-row`);
-    await h.wait(100);
-    check('unfolded: how many are decided, no short answer', (await p.textContent(`${row} .todo-items-count`)) === '1 von 25 entschieden' && !(await p.$(`${row} textarea`)));
-    await p.click(`${row} .todo-actions .btn`);
+    check('the card in the panel: how many are decided, no short answer', (await p.textContent(`${row} .todo-items-count`)) === '1 von 25 entschieden' && !(await p.$(`${row} textarea`)));
+    await p.click(`${row} .ask-menu`);
+    await p.click(`${row} [data-tool=drop]`);
     await h.wait(200);
     check('dropping the whole card asks and carries no decision', asked.at(-1).includes('auch die schon entschiedenen nicht') && sends().at(-1).state === 'dropped' && sends().at(-1).items === undefined, sends().at(-1));
     await h.push({ type: 'todos', machine: 'desk', list: [{ ...card(), id: 'todo-l', items: undefined }] });
     await h.wait(100);
-    await p.click('#todo-list .task-item[data-todo="todo-l"] .task-row');
     check('items not on the machine: said so', (await p.textContent('#todo-list .task-item[data-todo="todo-l"]')).includes('gibt keinen davon frei'));
     check('no errors', h.errors.length === 0, h.errors);
     await h.close();

@@ -74,6 +74,28 @@ export default async function ({ start, check }) {
     await p.click('.board-detail .todo-actions button.primary');
     await h.wait(150);
     const answered = h.sent.find((f) => f.type === 'todo_resolve');
+    check('answered: the window is gone, the chat that asked is open', !(await p.$('.board-detail')) && !(await p.isVisible('#tasks-page')));
+    await p.click('#tab-tasks');
+    await h.wait(200);
+    // the bot's picture leads to the bot's main chat, on the card and in its window (wish of the user, 2027-01-01)
+    const atBot = () => p.evaluate(() => [activePane().chatId, !!document.querySelector('.board-detail'), document.getElementById('git-page').hidden].join());
+    const av = await p.locator('.board-card[data-task="#26"] .board-card-agent .avatar').boundingBox();
+    await p.mouse.click(av.x + av.width / 2, av.y + av.height / 2);
+    await h.wait(200);
+    check('a click on the picture at the foot of a card: the bot\'s chat, no window', (await atBot()) === 'hub,false,true', await atBot());
+    await p.click('#tab-tasks');
+    await h.wait(200);
+    await p.click('.board-card[data-task="#1"] .board-card-agent .agent-name');
+    await h.wait(100);
+    check('the name beside it still opens the task', await p.isVisible('.board-detail'));
+    if (process.env.SHOT_DIR) await p.screenshot({ path: `${process.env.SHOT_DIR}/board-detail.png` });
+    await p.click('.board-detail .board-card-bot .avatar-link');
+    await h.wait(200);
+    check('the picture in the window leads there too', (await atBot()) === 'cloud,false,true', await atBot());
+    await p.click('#tab-tasks');
+    await h.wait(200);
+    await p.click('.board-card[data-task="#65"] .board-card-head');
+    await h.wait(100);
     await p.keyboard.press('Escape');
     await h.wait(100);
     check('Escape closes the window', !(await p.$('.board-detail')));

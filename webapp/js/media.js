@@ -1,4 +1,4 @@
-/* OpenFolk web app: images, videos, Markdown, PDF and HTML files of attachments shown in the app, fetched from the machine that holds them. */
+/* OpenFolk web app: images, videos, recordings, Markdown, PDF and HTML files of attachments shown in the app, fetched from the machine that holds them. */
 import { t } from './i18n.js';
 import { el, md, node, toast } from './core.js';
 import { canShareFiles, canShowPdf, shareFileData } from './platform.js';
@@ -17,7 +17,10 @@ const TIMEOUT_MS = 90_000;
 /** An image without a preview (a bot's send_file) up to this size is fetched for the bubble itself. */
 export const INLINE_IMAGE_MAX = 8 * 1024 * 1024;
 
-export const isVideo = (a) => /^video\/(mp4|webm|quicktime)$/.test(a.type || '') || /\.(mp4|webm|mov|m4v)$/i.test(a.name || '');
+/** An MP3 or another recording a bot sent: played in the app, as iOS makes no player of a download. */
+export const isAudio = (a) => (a.type || '').startsWith('audio/') || /\.(mp3|m4a|aac|wav|ogg|oga|opus|flac)$/i.test(a.name || '');
+
+export const isVideo = (a) => !isAudio(a) && (/^video\/(mp4|webm|quicktime)$/.test(a.type || '') || /\.(mp4|webm|mov|m4v)$/i.test(a.name || ''));
 
 /**
  * The file of an attachment as an object URL, from the machine it lives on (file_get); one request per path.
@@ -177,8 +180,8 @@ export function loadWhenVisible(img, a) {
     io.observe(img);
 }
 
-/** The large player over the page; a tap beside the video or Escape closes it and stops it. */
-export function showVideo(url, name, path = '') {
+/** The large player over the page, for a video or a recording (`audio`); a tap beside it or Escape closes it and stops it. */
+export function showVideo(url, name, path = '', audio = false) {
     let o = document.getElementById('video-view');
     if (!o) {
         o = node('div', 'overlay image-view video-view');
@@ -186,26 +189,32 @@ export function showVideo(url, name, path = '') {
         const video = /** @type {HTMLVideoElement} */ (document.createElement('video'));
         video.controls = true;
         video.playsInline = true;
-        o.appendChild(video);
+        const sound = document.createElement('audio');
+        sound.controls = true;
+        o.append(video, sound);
         o.addEventListener('click', (ev) => { if (ev.target === o) closeVideo(); });
         // the row of buttons above it as over a picture (wish of the user, 2026-12-16): share, download, close
         viewBar(o, () => { closeVideo(); });
         document.body.appendChild(o);
     }
     const video = /** @type {HTMLVideoElement} */ (o.querySelector('video'));
-    video.src = url;
-    video.title = name || '';
-    setViewSource(o, { name: name || '', url, kind: 'video', path });
+    const sound = /** @type {HTMLAudioElement} */ (o.querySelector('audio'));
+    video.hidden = audio;
+    sound.hidden = !audio;
+    const player = audio ? sound : video;
+    player.src = url;
+    player.title = name || '';
+    setViewSource(o, { name: name || '', url, kind: audio ? 'audio' : 'video', path });
     o.hidden = false;
-    void video.play().catch(() => undefined);
+    // iOS may refuse to start by itself after the fetch: the controls are there for a tap
+    void player.play().catch(() => undefined);
 }
 
 /** Closes the player; returns whether it was open. */
 export function closeVideo() {
     const o = document.getElementById('video-view');
     if (!o || o.hidden) return false;
-    const video = /** @type {HTMLVideoElement} */ (o.querySelector('video'));
-    video.pause();
+    for (const m of o.querySelectorAll('video, audio')) /** @type {HTMLMediaElement} */ (m).pause();
     o.hidden = true;
     return true;
 }

@@ -10,6 +10,7 @@ import { preview } from './connection.js';
 import { renderChatList } from './list.js';
 import { forgetAccount } from './accounts.js';
 import { relaysPossible } from './relays.js';
+import { presenting } from './presentation.js';
 
 /** '0': the list shows the active account only (settings). */
 export const ALL_ACCOUNTS_KEY = 'openfolk-all-accounts';
@@ -20,7 +21,7 @@ const RETRY_MS = 15_000;
  * @typedef {{ account: { id: string, name: string, device: string }, relay: { url: string, name: string, scope: string } | null, key: CryptoKey | null,
  *   ws: WebSocket | null, channel: ReturnType<typeof newChannel>,
  *   bots: any[], groups: any[], people: { id: string, name: string }[], peopleByMachine: Record<string, any[]>, personChats: { id: string, favorite?: boolean, muted?: boolean }[], contacts: import('./contacts.js').RemoteContact[], perMachine: Record<string, { states: Record<string, string>, activity: Record<string, string>, activeChats: Record<string, string> }>,
- *   approvals: Record<string, { chatId: string, machine?: string }>, last: Record<string, string>, lastTs: Record<string, string>, incoming: Record<string, string>,
+ *   approvals: Record<string, { chatId: string, machine?: string, deferred?: unknown }>, last: Record<string, string>, lastTs: Record<string, string>, incoming: Record<string, string>,
  *   seen: Record<string, any>, online: string[], retry: any }} Other
  */
 
@@ -281,7 +282,8 @@ function unread(o, chatId) {
  *   state: string, activity: string, last: string, unread: boolean, approvals: number, sleeping: boolean, machine: string }[]}
  */
 export function otherRows() {
-    if (!showAllAccounts()) return [];
+    // the presentation mode knows the sections of this account only
+    if (!showAllAccounts() || presenting()) return [];
     const rows = [];
     for (const o of others.values()) {
         const items = [...o.bots.map((b) => ({ id: b.id, item: b, group: false })), ...o.groups.map((g) => ({ id: 'g:' + g.id, item: g, group: true }))];
@@ -299,7 +301,7 @@ export function otherRows() {
                 section: busy ? 1 : !item.muted && chats.some((c) => unread(o, c)) ? 0 : item.favorite ? 2 : 3,
                 state: shown.state, activity: shown.activity,
                 last: o.last[id] || '', unread: chats.some((c) => unread(o, c)),
-                approvals: Object.values(o.approvals).filter((a) => chats.includes(a.chatId)).length,
+                approvals: Object.values(o.approvals).filter((a) => chats.includes(a.chatId) && !a.deferred).length,
                 sleeping, machine: item.machine || '',
             });
         }

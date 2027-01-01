@@ -25,14 +25,15 @@ const group = bots.saveGroup({ id: '', name: 'Team', avatar: '', members: ['dev'
 
 type Inner = {
     startTurn: (bot: { id: string }, spec: { chatId: string; content: unknown }) => void;
-    runHere: (bot: { id: string }, spec: { chatId: string; content: unknown }) => void;
+    runHere: (bot: { id: string }, spec: { chatId: string; content: unknown }, done: (e: object) => void) => void;
     handle: (frame: ClientFrame, cid: string) => void;
 };
 const frames: AgentFrame[] = [];
 const m = new BotManager((f) => { frames.push(f); }) as unknown as Inner;
 const started: { chatId: string; content: string }[] = [];
 m.startTurn = (_bot, spec) => { started.push({ chatId: spec.chatId, content: String(spec.content) }); };
-m.runHere = m.startTurn;
+const finish: ((e: object) => void)[] = [];
+m.runHere = (bot, spec, done) => { m.startTurn(bot, spec); finish.push(done); };
 const errors = () => frames.filter((f) => f.type === 'error').length;
 
 appendEntry('dev', { role: 'user', from: 'me', text: 'Add a cache to the loader', ts: '2026-11-29T10:00:00Z' });
@@ -65,6 +66,18 @@ check('not in a team chat', errors() === before + 2);
 const r1 = appendEntry(chatId, { role: 'assistant', botId: 'dev', text: 'The cache never expires on errors.', ts: '2026-11-29T10:04:00Z' });
 m.handle({ type: 'second_opinion', chatId, entryId: r1.id!, model: 'sonnet' }, 'c1');
 check('not on a second opinion itself', errors() === before + 3);
+
+// Its result is back: the conversation closes by itself, unless the user wrote in it
+const archived = (id: string) => bots.findBot('dev')!.conversations!.find((c) => `dev~${c.id}` === id)!.archived;
+m.handle({ type: 'second_opinion', chatId: 'dev', entryId: answer.id!, model: 'sonnet' }, 'c1');
+const used = `dev~${bots.findBot('dev')!.conversations!.at(-1)!.id}`;
+appendEntry(used, { role: 'user', from: 'me', text: 'Look at the errors too', ts: new Date().toISOString() });
+check('open while it is reviewed', !archived(chatId) && finish.length === 2, finish.length);
+for (const done of finish) done({ text: 'It never expires on errors.', tools: [], attachments: [], durationMs: 1, costUsd: 0 });
+check('the result comes into the chat', readVisible('dev').some((e) => e.text.includes('It never expires on errors.')));
+await new Promise((ok) => setTimeout(ok, 1200));
+check('done: the conversation is archived by itself', !!archived(chatId));
+check('… not one the user wrote in', !archived(used), archived(used));
 
 fs.rmSync(dir, { recursive: true, force: true });
 console.log(failures ? `\n${failures} failures` : '\nall ok');

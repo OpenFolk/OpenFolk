@@ -17,7 +17,7 @@ import { objectUrl, revokeObjectUrl, setViewSource, viewBar } from './view-bar.j
  * in IndexedDB; the apps keep it in the Keychain/Keystore (platform.js). The relay then only sees routing information.
  */
 export const e2e = { key: null, seenActive: false };
-const RELAY_TYPES = new Set(['wake_status', 'wake', 'devices', 'device_logout', 'accounts', 'account_create', 'account_update', 'account_delete', 'account_invite', 'pair_request', 'pair_approve', 'totp_status', 'totp_begin', 'totp_confirm', 'totp_off', 'machine_tokens', 'machine_token_remove', 'machine_own', 'federation', 'federation_set']);
+const RELAY_TYPES = new Set(['wake_status', 'wake', 'devices', 'device_logout', 'accounts', 'account_create', 'account_update', 'account_delete', 'account_invite', 'pair_request', 'pair_approve', 'totp_status', 'totp_begin', 'totp_confirm', 'totp_off', 'machine_tokens', 'machine_token_remove', 'machine_own', 'federation', 'federation_set', 'mailbox_set']);
 const textEnc = new TextEncoder();
 /**
  * Additional authenticated data that binds a frame to its direction (client to backend, backend to client). Browsers
@@ -233,6 +233,7 @@ const OTHER_ENGINES = ['codex', 'cursor', 'copilot', 'antigravity', 'opencode', 
 /**
  * Model of a chat: the conversation's, otherwise the bot's ('default' = default of the CLI). With Claude switched off
  * on the bot's machine a chat set to Claude runs on the first engine that is on (BotSession.modelChoice): that one.
+ * One the plan does not include runs on Opus (modelInPlan).
  */
 export function modelOf(chatId) {
     const b = bot(chatId);
@@ -240,7 +241,13 @@ export function modelOf(chatId) {
     if (OTHER_ENGINES.some((e) => model === e || model.startsWith(e + ':'))) return model;
     const machine = b && machineOfChat(chatId);
     const off = (machine && state.machineSettings[machine]?.settings?.disabledEngines) || [];
-    return (off.includes('claude') && OTHER_ENGINES.find((e) => !off.includes(e))) || model;
+    return (off.includes('claude') && OTHER_ENGINES.find((e) => !off.includes(e))) || modelInPlan(model, modelsOf(machine));
+}
+
+/** The Claude model a setting runs on under the plan, as modelInPlan() in shared/protocol.ts: on Pro Opus instead of Fable. */
+function modelInPlan(model, list) {
+    if (!list.some((m) => m.locked)) return model;
+    return /fable/i.test((list.find((m) => m.value === model) || {}).resolvedModel || model) ? 'opus' : model;
 }
 export const group = (chatId) => state.groups.find((g) => 'g:' + g.id === chatId);
 /** The pictures each machine sent, by bot: once per connection (presence.pictures), then only named as kept. */
@@ -305,6 +312,22 @@ export function timeStamp(ts) {
     return s;
 }
 
+/**
+ * When a question or an approval was asked, with the day also today: its card stays as drawn past midnight.
+ * @param {string} ts
+ */
+export function askedAt(ts) {
+    const s = document.createElement('time');
+    s.className = 'asked-at';
+    const d = new Date(ts);
+    if (isNaN(d.getTime())) return s;
+    const year = d.getFullYear() !== new Date().getFullYear();
+    s.dateTime = d.toISOString();
+    s.textContent = dateFormat({ day: '2-digit', month: '2-digit', ...(year ? { year: 'numeric' } : {}), hour: '2-digit', minute: '2-digit' }).format(d);
+    s.title = fullTime(ts);
+    return s;
+}
+
 export function duration(ms) {
     if (!ms && ms !== 0) return '';
     return ms < 1000 ? `${ms} ms` : ms < 60000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms / 60000)} min`;
@@ -364,6 +387,19 @@ export function wearLevels() {
 
 /** Counts the pictures fillAvatar puts in, so a late load knows whether its circle still wants it. */
 let pictureToken = 0;
+// Which fill a circle waits for and which fill a picture belongs to. Not in the DOM: a number that differs on every
+// fill made every row with a picture look changed to the chat list, which then replaced them all on every drawing.
+// A circle still waiting for its picture says so in the DOM instead (data-picture-loading, the same for the same
+// picture): the list must not take it for the row on screen that shows the initials for good.
+/** @type {WeakMap<Element, number>} */
+const pictureFor = new WeakMap();
+
+/** A short mark of a picture's address (mostly a long data URL). @param {string} src */
+function pictureMark(src) {
+    let h = 5381;
+    for (let i = 0; i < src.length; i++) h = ((h << 5) + h + src.charCodeAt(i)) | 0;
+    return `${src.length}-${h >>> 0}`;
+}
 
 // zoom: a click shows the picture large (only where the avatar has no other job)
 export function fillAvatar(container, obj, id, zoom = false) {
@@ -377,7 +413,8 @@ export function fillAvatar(container, obj, id, zoom = false) {
     container.onclick = null;
     wearLevel(container, obj);
     // a picture of an earlier fill that loads only now must not cover this one
-    delete container.dataset.pictureFor;
+    pictureFor.delete(container);
+    delete container.dataset.pictureLoading;
     if (src) {
         const img = document.createElement('img');
         img.alt = '';
@@ -385,17 +422,19 @@ export function fillAvatar(container, obj, id, zoom = false) {
         // until the picture is decoded the circle shows the initials in the color, not an empty spot (wish of the user,
         // 2026-12-19); a picture that does not load leaves them
         const show = () => {
-            if (img.dataset.for !== container.dataset.pictureFor) return;
+            if (pictureFor.get(img) !== pictureFor.get(container)) return;
             container.style.background = 'transparent';
+            delete container.dataset.pictureLoading;
             container.replaceChildren(img);
         };
-        const token = String(++pictureToken);
-        img.dataset.for = token;
-        container.dataset.pictureFor = token;
+        const token = ++pictureToken;
+        pictureFor.set(img, token);
+        pictureFor.set(container, token);
         if (img.complete && img.naturalWidth) show();
         else {
             container.style.background = color;
             container.textContent = initials(obj ? obj.name : '');
+            container.dataset.pictureLoading = pictureMark(src);
             img.addEventListener('load', show, { once: true });
         }
         if (zoom) container.onclick = (ev) => { ev.stopPropagation(); showImageLarge(src, obj.name); };
@@ -717,7 +756,40 @@ export function senderName(from) {
  */
 export function askHistory(chatId, limit) {
     const b = isGroup(chatId) || isPerson(chatId) ? null : bot(botIdOf(chatId));
-    send(limit ? { type: 'history', chatId, limit } : { type: 'history', chatId }, (b && machineOfChat(chatId)) || undefined);
+    const depth = Math.max(limit || 0, historyDepth.get(chatId) || HISTORY_STEPS[0]);
+    historyDepth.set(chatId, depth);
+    send({ type: 'history', chatId, limit: depth }, (b && machineOfChat(chatId)) || undefined);
+}
+
+/**
+ * How many of a chat's last messages the app asks for: few when the chat opens, more once the user scrolls to the top
+ * of them (askOlderHistory), in these steps. Until 2027-01-01 a chat opened with its last 200, and drawing them all held
+ * up a phone for seconds at every opening; what was older than those was not reached by scrolling at all. What a chat
+ * reached stays for it (this session), so drawing it anew does not cut off what is on screen.
+ */
+export const HISTORY_STEPS = [60, 200, 1000, 5000];
+/** @type {Map<string, number>} */
+const historyDepth = new Map();
+/** The chats whose older messages are asked for and not here yet. @type {Set<string>} */
+const olderAsked = new Set();
+
+/**
+ * The user is at the top of the messages the app has: asks for the next step, unless the chat has no more, the last
+ * step is reached or the answer is still on its way. Whether it asked.
+ * @param {string} chatId
+ */
+export function askOlderHistory(chatId) {
+    const depth = historyDepth.get(chatId) || HISTORY_STEPS[0];
+    const next = HISTORY_STEPS.find((n) => n > depth);
+    if (!next || olderAsked.has(chatId) || (state.history[chatId] || []).length < depth) return false;
+    olderAsked.add(chatId);
+    askHistory(chatId, next);
+    return true;
+}
+
+/** A chat's history arrived: the next step may be asked for. @param {string} chatId */
+export function historyArrived(chatId) {
+    olderAsked.delete(chatId);
 }
 
 /** Frames to the backends go out encrypted when there is a key (in order); relay requests in plain text. */
@@ -755,8 +827,9 @@ export function modelsOfChat(chatId) {
     const b = bot(chatId);
     const machine = machineOfChat(chatId);
     const list = modelsOf(machine);
-    // the bot's folder names a Claude model of its own (settings.json there): 'default' is that one for this bot
-    const own = b && machine && (state.defaultModelsPerMachine[machine] || {})[b.id];
+    // 'default' is another one here: the chat's session reported it, or the bot's folder names it (settings.json there)
+    const others = (machine && state.defaultModelsPerMachine[machine]) || {};
+    const own = b && (others[chatId] || others[b.id]);
     return own ? list.map((m) => (m.value === 'default' ? { ...m, resolvedModel: own } : m)) : list;
 }
 
@@ -839,20 +912,34 @@ export function mergeStates() {
 /** The states of a mission that is over: its approvals no longer wait. */
 export const MISSION_OVER = ['completed', 'failed', 'cancelled'];
 
+/** An approval of a mission as a card of its supervisor. @param {any} m @param {any} a */
+export const missionApproval = (m, a) => ({
+    id: a.id, machine: m.machine, missionId: m.id, chatId: m.chatId, botId: m.supervisor, kind: 'mission', tool: '',
+    // a team member asked, the supervisor brings it to the user
+    from: a.requestedBy !== 'system' && a.requestedBy !== m.supervisor ? a.requestedBy : '',
+    summary: a.title, detail: a.detail, ts: a.createdAt,
+});
+
 /**
  * The open approvals of the missions as cards of the supervisor in the mission's chat (wish of the user, 2026-12-26).
  * Like a bot's own approvals they are there only while the machine that takes the answer is.
  */
 export function missionApprovals() {
     return (state.missions || []).filter((m) => m.chatId && !MISSION_OVER.includes(m.status) && state.online.includes(m.machine))
-        .flatMap((m) => (m.approvals || []).map((a) => ({
-            id: a.id, machine: m.machine, missionId: m.id, chatId: m.chatId, botId: m.supervisor, kind: 'mission', tool: '',
-            // a team member asked, the supervisor brings it to the user
-            from: a.requestedBy !== 'system' && a.requestedBy !== m.supervisor ? a.requestedBy : '',
-            summary: a.title, detail: a.detail, ts: a.createdAt,
-        })));
+        .flatMap((m) => (m.approvals || []).map((a) => missionApproval(m, a)));
 }
 
-export function openApprovals(chatId) {
-    return [...Object.values(state.approvals), ...missionApprovals()].filter((a) => a.chatId === chatId);
+/** The chat that shows an approval asked during a job besides the bot's own: the nearest giver that gathers (Bot.gatherAsks); '' = none. */
+export function gathererOf(a) {
+    return (a.jobChats || []).findLast((/** @type {string} */ c) => c !== a.chatId && !isGroup(c) && !isPerson(c) && bot(botIdOf(c))?.gatherAsks) || '';
+}
+
+/** What the bots working on this chat's jobs ask, shown here too. @param {string} chatId @param {boolean} [putOff] */
+export function gatheredApprovals(chatId, putOff = false) {
+    return Object.values(state.approvals).filter((a) => (putOff || !a.deferred) && gathererOf(a) === chatId);
+}
+
+/** What a chat waits for; a question put off does not count, unless asked for. @param {string} chatId @param {boolean} [putOff] */
+export function openApprovals(chatId, putOff = false) {
+    return [...Object.values(state.approvals), ...missionApprovals()].filter((a) => a.chatId === chatId && (putOff || !a.deferred));
 }

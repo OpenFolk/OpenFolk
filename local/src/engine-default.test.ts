@@ -32,6 +32,16 @@ check('ANTHROPIC_MODEL wins over all', d.claudeDefaultModel(folder, { ANTHROPIC_
 fs.writeFileSync(local, JSON.stringify({ model: 7 }));
 check('a model that is no text does not count', d.claudeDefaultModel(folder, {}, home) === 'sonnet');
 
+// the `env` of a settings file (report, 2026-12-30: the app showed Opus, Fable ran)
+fs.writeFileSync(user, JSON.stringify({ model: 'opus', env: { ANTHROPIC_MODEL: 'fable' } }));
+check('ANTHROPIC_MODEL in the settings\' env wins over every model', d.machineDefaultModel({}, home) === 'fable' && d.claudeDefaultModel(folder, {}, home) === 'fable' && d.claudeSettingsModel(home) === 'fable');
+check('… and over the process\'s environment', d.machineDefaultModel({ ANTHROPIC_MODEL: 'sonnet' }, home) === 'fable');
+fs.writeFileSync(local, JSON.stringify({ env: { ANTHROPIC_MODEL: 'haiku' } }));
+check('the folder\'s env wins over the user\'s', d.claudeDefaultModel(folder, {}, home) === 'haiku');
+fs.writeFileSync(local, '{}');
+fs.writeFileSync(user, JSON.stringify({ model: 'fable', env: { ANTHROPIC_MODEL: '' } }));
+check('an emptied one lets the model count again', d.machineDefaultModel({ ANTHROPIC_MODEL: 'sonnet' }, home) === 'fable');
+
 const list = [
     { value: 'default', resolvedModel: 'claude-opus-5-5', displayName: 'Default (recommended)' },
     { value: 'opus', resolvedModel: 'claude-opus-5-5', displayName: 'Opus 5.5' },
@@ -40,7 +50,17 @@ const list = [
 const patched = d.withDefaultModel(list, 'fable');
 check('the list’s default points at the settings’ model', patched[0].resolvedModel === 'claude-fable-5-2' && patched[1].resolvedModel === 'claude-opus-5-5' && list[0].resolvedModel === 'claude-opus-5-5', patched[0]);
 check('a full model id stays as it is', d.withDefaultModel(list, 'claude-sonnet-5-5')[0].resolvedModel === 'claude-sonnet-5-5');
+check('a name with the large window is that model', d.withDefaultModel(list, 'fable[1m]')[0].resolvedModel === 'claude-fable-5-2');
 check('no settings model: the list as it came', d.withDefaultModel(list, undefined) === list);
+
+// ---- Anthropic's Pro plan has no Fable (decided by the user, 2026-12-30: locked there)
+const { modelInPlan } = await import('../../shared/protocol.ts');
+const pro = d.withPlan(patched, 'Claude Pro');
+check('Pro: Fable locked, a default pointing at it on Opus, the rest as it was', pro[2].locked === 'pro' && pro[0].resolvedModel === 'claude-opus-5-5' && !pro[0].locked && pro[1] === patched[1], pro);
+check('the older name of the plan counts too', d.withPlan(patched, 'pro')[2].locked === 'pro');
+check('other plans and an unknown one: nothing locked', ['Claude Max', 'Claude Ultra', 'Claude Team', '', null, undefined].every((s) => d.withPlan(patched, s) === patched));
+check('what a setting runs on there', ['fable', 'claude-fable-5-1', 'opus', 'default', 'cursor:claude-fable-5'].map((m) => modelInPlan(m, pro)).join() === 'opus,opus,opus,default,cursor:claude-fable-5');
+check('… and without the lock', modelInPlan('fable', patched) === 'fable');
 
 // ---- setting it (Setup › AI providers): into the engine's own settings
 const home2 = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-cdefault-set-'));
@@ -50,6 +70,10 @@ fs.writeFileSync(path.join(home2, 'settings.json'), JSON.stringify({ model: 'opu
 d.setClaudeSettingsModel('sonnet', home2);
 const kept = JSON.parse(fs.readFileSync(path.join(home2, 'settings.json'), 'utf8'));
 check('Claude: the other keys stay', kept.model === 'sonnet' && kept.permissions.allow[0] === 'Read', kept);
+fs.writeFileSync(path.join(home2, 'settings.json'), JSON.stringify({ env: { ANTHROPIC_MODEL: 'fable', KEEP: '1' } }));
+d.setClaudeSettingsModel('sonnet', home2);
+const freed = JSON.parse(fs.readFileSync(path.join(home2, 'settings.json'), 'utf8'));
+check('Claude: the chosen model counts, an ANTHROPIC_MODEL in the file goes', d.machineDefaultModel({}, home2) === 'sonnet' && !('ANTHROPIC_MODEL' in freed.env) && freed.env.KEEP === '1', freed);
 d.setClaudeSettingsModel('', home2);
 check('Claude: empty removes the model only', !('model' in JSON.parse(fs.readFileSync(path.join(home2, 'settings.json'), 'utf8'))) && d.claudeSettingsModel(home2) === undefined);
 fs.writeFileSync(path.join(home2, 'settings.json'), '{ broken');

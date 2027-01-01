@@ -1,0 +1,22 @@
+# The Python packages of the skills in the catalog (local/src/skill-catalog.ts, today only "pdf"), in an environment of
+# their own in the data folder (local/src/skill-python.ts), apart from the user's Python and from the voice messages'.
+# Every package with its version, those the others bring along too: what was tried is what gets installed. Needs
+# Python 3.11. A changed file brings an existing environment up to date with the next install, update or repair.
+#
+# What the skill's scripts import
+pypdf==7.4.2
+pdfplumber==0.11.11
+pillow==13.0.0
+# Renders pages without a further program; pdf2image needs Poppler for it
+pypdfium2==5.16.1
+# What its guide uses besides: new PDFs, encrypted PDFs, OCR (which needs the program Tesseract)
+reportlab==5.2.0
+cryptography==51.0.1
+pdf2image==1.17.1
+pytesseract==0.3.13
+# Brought along by those
+pdfminer.six==20260107
+charset-normalizer==3.5.3
+cffi==2.1.1
+pycparser==3.12
+packaging==26.4

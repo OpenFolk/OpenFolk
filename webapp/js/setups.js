@@ -472,7 +472,7 @@ function handleParts(account) {
     });
     field.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') field.blur(); });
     // a customer is not reachable from other relays (relay/src/accounts.ts federationUser)
-    const reachable = state.myAddress && (account.id === 'main' || account.admin || account.reach === 'all');
+    const reachable = addressWith(account.handle) && (account.id === 'main' || account.admin || account.reach === 'all');
     return [labelled(t('accounts.handle'), field), ...(reachable ? [node('p', 'hint explain', t('accounts.addressLine', { address: addressWith(account.handle) }))] : [])];
 }
 

@@ -7,9 +7,10 @@ import { locale, t, tn } from './i18n.js';
 import { noteField } from './field-saved.js';
 import { renderTodos } from './todos.js';
 import { el, loadedAccount, node, relayScope, state, storage, toast } from './core.js';
-import { MISSION_OVER as OVER, bot, clockTime, fillAvatar, missionApprovals, send, upper } from './e2e.js';
+import { MISSION_OVER as OVER, bot, clockTime, fillAvatar, missionApproval, missionApprovals, send, upper } from './e2e.js';
 import { openChat, renderChatHeader } from './chat.js';
 import { checkAnswers } from './answers.js';
+import { approvalCard } from './approval-card.js';
 import { panes } from './panes.js';
 import { renderApprovals } from './queue.js';
 import { renderChatList } from './list.js';
@@ -540,7 +541,7 @@ function renderDetail(m) {
     if (dates.length) head.append(node('p', 'hint', dates.join(' · ')));
     out.push(head, controls(m));
 
-    if (m.approvals.length) out.push(section(t('missions.approvals'), ...m.approvals.map((a) => approvalCard(m, a))));
+    if (m.approvals.length) out.push(section(t('missions.approvals'), ...m.approvals.map((a) => approvalOf(m, a))));
     const metrics = metricsBlock(detail);
     if (metrics) out.push(section(t('missions.metrics'), ...metrics));
     out.push(section(t('missions.resources'), ...budgetBars(m, false, detail?.metrics), node('p', 'hint', t('missions.budgetHint'))));
@@ -598,23 +599,10 @@ function controls(m) {
     return row;
 }
 
-function approvalCard(m, a) {
-    const card = node('div', 'mission-approval');
-    card.dataset.approval = a.id;
-    card.append(node('strong', '', a.title));
-    if (a.detail) card.append(node('p', '', a.detail));
-    card.append(node('span', 'hint', `${who(a.requestedBy)} · ${clockTime(a.createdAt)} · ${a.kind}`));
-    const note = /** @type {HTMLInputElement} */ (node('input', ''));
-    note.placeholder = t('missions.approvalNote');
-    note.maxLength = 1000;
-    const answer = (allow) => {
-        send({ type: 'mission_approval_reply', missionId: m.id, id: a.id, allow, ...(note.value.trim() ? { message: note.value.trim() } : {}) }, m.machine);
-        card.classList.add('sent');
-    };
-    const row = node('div', 'mission-actions');
-    row.append(button(t('missions.deny'), 'btn', () => answer(false)), button(t('missions.allow'), 'primary', () => answer(true)));
-    card.append(note, row);
-    return card;
+/** The same card as in the mission's chat and on "Tasks" (wish of the user, 2026-12-30). */
+function approvalOf(m, a) {
+    const about = [clockTime(a.createdAt), a.requestedBy === 'system' && t('approvals.system')].filter(Boolean).join(' · ');
+    return approvalCard({ ...missionApproval(m, a), mission: about }, { inChat: false, toChat: m.chatId ? () => openChat(m.chatId) : undefined, label: t('missions.openChat') });
 }
 
 /**

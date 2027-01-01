@@ -22,7 +22,7 @@ open to OpenFolk's own pages, and the app starts without a connection. Backend (
   says which side needs an update.
 
 Everything that differs between browser, desktop and mobile goes through `webapp/js/platform.js`. OpenFolk's own
-native code is the small plugin in `plugin/` (Keychain/Keystore, icon badge); everything else uses official
+native code is the small plugin in `plugin/` (Keychain/Keystore, icon badge, screen on while recording); everything else uses official
 Capacitor plugins (push notifications, filesystem, share, app).
 
 ## Build

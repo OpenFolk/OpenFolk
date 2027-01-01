@@ -13,9 +13,9 @@ export default async function ({ start, check }) {
         ownHistory: true,
         onSend: async (f, push) => {
             if (f.type === 'history') {
-                const entries = f.limit ? history.slice(-f.limit) : nextHistory;
+                const entries = f.limit === 1 ? history.slice(-1) : nextHistory;
                 const answer = () => push({ type: 'history', machine: 'desk', chatId: f.chatId, entries, live: [] });
-                if (delayAnswer && !f.limit) setTimeout(answer, delayAnswer);
+                if (delayAnswer && f.limit !== 1) setTimeout(answer, delayAnswer);
                 else await answer();
             }
             if (f.type === 'tool_output') setTimeout(() => push({ ...f, machine: 'desk', result: f.toolId === 't1' ? 'lots of output' : undefined }), 200);

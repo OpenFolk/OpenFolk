@@ -1,16 +1,19 @@
 /* OpenFolk web app: the page of a card with items (ask_user, local/src/todo-items.ts): things to decide one by one, a
-   wording to release, change or drop, or a choice between options. A page on the phone, a window elsewhere; opened from
-   the point in the panel or on the board (todos.js todoBody) and from its line in the chat (chat-features.js).
+   wording to release, change or drop, or a choice between options. A few of them stand on the card itself (ask-card.js,
+   in the chat, on "Tasks" and on the board), many on a page of their own: a page on the phone, a window elsewhere. The
+   same card can be on screen more than once, so every list and foot of it is found by the card's id and drawn.
    Every decision goes to the bot's machine at once and is kept there, so half a card can wait and be finished on another
    device; the bot hears of it only with "Send". That frame carries the decisions exactly as this page shows them: a
    decision lost on a dead connection must not leave an older one standing, for texts go out in the user's name.
    What is released is always the wording on screen. An open change that was not taken over holds up sending. */
-import { md, node, state, toast } from './core.js';
+import { el, md, node, state, toast } from './core.js';
 import { t, tn } from './i18n.js';
 import { bot, machineOfChat, responsibleMachine, send, senderName } from './e2e.js';
 import { confirmDialog } from './dialogs.js';
 import { swipeBack } from './chat.js';
 import { checkConnection } from './connection.js';
+import { optionButton } from './ask-card.js';
+import { adviceBlocks, infoBlock } from './ask-tools.js';
 
 /** @typedef {import('../../shared/protocol.ts').TodoItem} Item */
 /** @typedef {import('../../shared/protocol.ts').TodoItemAnswer} Answer */
@@ -34,8 +37,20 @@ const notes = new Map();
 /** Cards the machine says are closed without what was sent from here. @type {Set<string>} */
 const gone = new Set();
 
-/** `items`: as the page shows them, to go on with on the card that takes its place. @type {{ id: string, items: Item[], overlay: HTMLElement, before: Element | null, sending: boolean, timer: any } | null} */
+/** `items`: as the page shows them, to go on with on the card that takes its place. @type {{ id: string, items: Item[], overlay: HTMLElement, before: Element | null, answered?: () => void } | null} */
 let page = null;
+
+/** Cards on their way to the machine, with the timer that offers "Send" again and where their answer leads (ask-card.js). @type {Map<string, { timer: any, answered?: () => void }>} */
+const sending = new Map();
+
+/** @param {string} id */
+function stopSending(id) {
+    clearTimeout(sending.get(id)?.timer);
+    return sending.delete(id);
+}
+
+/** Every list of this card's items on screen. @param {string} id */
+const hosts = (id) => /** @type {HTMLElement[]} */ ([...document.querySelectorAll(`.todo-item-list[data-card="${CSS.escape(id)}"]`)]);
 
 /** @param {string} id @returns {Todo | undefined} */
 const cardOf = (id) => (state.todos || []).find((x) => x.id === id && x.state === 'open' && x.items?.length);
@@ -69,6 +84,15 @@ const same = (/** @type {Answer | null | undefined} */ a, /** @type {Answer | nu
 
 const machineOf = (/** @type {Todo} */ x) => { const b = bot(x.botId); return machineOfChat(x.chatId) || (b && responsibleMachine(b)) || undefined; };
 
+/** The choices with a recommendation and no decision yet; a wording is never among them. @param {Todo} x */
+export function takeable(x) {
+    const had = answersOf(x);
+    return (x.items || []).filter((i) => i.options && i.recommended && !had.has(i.id));
+}
+
+/** Takes every recommendation still open; a wording to release never is one. @param {Todo} x */
+export const takeAll = (x) => { for (const i of takeable(x)) decide(x, i, { id: i.id, decision: 'chosen', option: i.recommended }); };
+
 /** One decision, or with null none any more: shown at once, sent to the machine. @param {Todo} x @param {Item} item @param {Answer | null} a */
 function decide(x, item, a) {
     const mine = unsent.get(x.id) || new Map();
@@ -88,12 +112,13 @@ function sendDecision(x, item, a) {
 /** The machine confirmed a decision (of this device or another). @param {{ id: string, answers: Answer[] }} f */
 export function receiveTodoAnswers(f) {
     if (!f || typeof f.id !== 'string' || !Array.isArray(f.answers)) return;
-    for (const list of Object.values(state.todosBy)) for (const x of list) if (x.id === f.id) x.answers = f.answers;
+    // the united list has a copy of its own of a point with notes on it (todos.js unite)
+    for (const list of [...Object.values(state.todosBy), state.todos || []]) for (const x of list) if (x.id === f.id) x.answers = f.answers;
     const x = cardOf(f.id);
     if (!x) return;
     const mine = unsent.get(f.id);
     for (const [id, { a }] of mine || []) if (same(a, f.answers.find((y) => y.id === id))) mine?.delete(id);
-    if (page?.id === f.id) drawAll(x);
+    drawAll(x);
 }
 
 /** A card is closed and nothing sent from here counted; the list that follows closes its page. @param {{ id: string }} f */
@@ -123,6 +148,9 @@ function takeAlong(from, items, to) {
     if (note) notes.set(to.id, note);
 }
 
+/** Whether the tab "Tasks" or the panel is still on screen: an answer confirmed after the user went elsewhere leads nowhere. */
+const onTasks = () => !el.todos.hidden || (!el.gitPage.hidden && el.gitPage.dataset.page === 'tasks');
+
 /** The lists of points changed (todos.js): a card answered elsewhere closes, decisions lost with their connection go again. */
 export function itemsChanged() {
     const next = page && !cardOf(page.id) ? nextOf(page.id) : undefined;
@@ -135,29 +163,45 @@ export function itemsChanged() {
             else if (ws !== state.ws) sendDecision(x, item, a);
         }
     }
-    if (!page) return;
-    const x = cardOf(page.id);
-    if (x) {
+    for (const id of new Set([...document.querySelectorAll('.todo-item-list[data-card]')].map((l) => /** @type {HTMLElement} */ (l).dataset.card || ''))) {
+        const x = cardOf(id);
+        if (!x) continue;
         // items withdrawn meanwhile leave the page
-        for (const li of page.overlay.querySelectorAll('.todo-item')) if (!x.items?.some((i) => i.id === /** @type {HTMLElement} */ (li).dataset.item)) li.remove();
-        for (const i of page.items) if (!x.items?.some((y) => y.id === i.id)) typing.delete(`${x.id}|${i.id}`);
-        page.items = x.items || [];
+        for (const list of hosts(id)) for (const li of /** @type {NodeListOf<HTMLElement>} */ (list.querySelectorAll('.todo-item'))) {
+            if (x.items?.some((i) => i.id === li.dataset.item)) continue;
+            typing.delete(`${id}|${li.dataset.item}`);
+            li.remove();
+        }
         drawAll(x);
+    }
+    // a card sent from here and closed by the machine says so, wherever it was sent from
+    /** @type {(() => void) | undefined} */
+    let lead;
+    for (const [id, { answered }] of sending) {
+        if (cardOf(id)) continue;
+        stopSending(id);
+        if (!gone.has(id) && !nextOf(id) && onTasks()) lead = answered;
+        if (page?.id !== id) toast(t(gone.has(id) ? 'todoItems.gone' : 'todoItems.sent'));
+        else if (!gone.has(id) && !next) toast(t('todoItems.sent'));
+    }
+    const x = page && cardOf(page.id);
+    if (!page || x) {
+        if (page && x) page.items = x.items || [];
+        lead?.();
         return;
     }
-    const closed = gone.has(page.id);
     if (next) toast(t('todoItems.replaced'), 5000);
-    else if (closed) toast(t('todoItems.gone'), 5000);
-    else if (page.sending) toast(t('todoItems.sent'));
+    else if (gone.has(page.id)) toast(t('todoItems.gone'), 5000);
     for (const m of [edits, typing]) for (const k of m.keys()) if (k.startsWith(`${page.id}|`)) m.delete(k);
     notes.delete(page.id);
+    const { answered } = page;
     closeItems();
-    if (next) openItems(next.id);
+    if (next) openItems(next.id, answered);
+    else lead?.();
 }
 
 export function closeItems() {
     if (!page) return;
-    clearTimeout(page.timer);
     document.removeEventListener('keydown', onKey, true);
     page.overlay.remove();
     const before = page.before;
@@ -173,8 +217,8 @@ function onKey(ev) {
     closeItems();
 }
 
-/** Opens the page of a card; one answered already only says so. @param {string} id */
-export function openItems(id) {
+/** Opens the page of a card; one answered already only says so. @param {string} id @param {() => void} [answered] where its answer leads */
+export function openItems(id, answered) {
     const x = cardOf(id) || nextOf(id);
     if (!x) {
         toast(t(state.online.length ? 'todoItems.gone' : 'todo.asleep'));
@@ -205,12 +249,39 @@ export function openItems(id) {
         steps.innerHTML = md(x.steps);
         box.appendChild(steps);
     }
+    // the bar sticks to the bottom of the page only as its direct child
+    const foot = itemsFoot(x, answered);
+    // here as a link; a card has it behind "More"
+    if (takeable(x).length > 1) {
+        const take = button(t('question.take'), 'ask-tool question-take', () => takeAll(x));
+        take.dataset.take = x.id;
+        foot.prepend(take);
+    }
+    box.append(itemList(x), ...foot.childNodes);
+    overlay.appendChild(box);
+    page = { id: x.id, items: x.items || [], overlay, before: document.activeElement, answered };
+    document.body.appendChild(overlay);
+    document.addEventListener('keydown', onKey, true);
+    drawAll(x);
+    close.focus({ preventScroll: true });
+}
+
+/** The items of a card to decide one by one. @param {Todo} x */
+export function itemList(x) {
     const list = node('ol', 'todo-item-list');
+    list.dataset.card = x.id;
     for (const item of x.items || []) {
         const li = node('li', 'todo-item');
         li.dataset.item = item.id;
         list.appendChild(li);
+        fillItem(li, x, item);
     }
+    return list;
+}
+
+/** The note and the bar with "Answer". @param {Todo} x @param {(() => void) | undefined} answered */
+export function itemsFoot(x, answered) {
+    const box = node('div', 'todo-items-end');
     const note = /** @type {HTMLTextAreaElement} */ (document.createElement('textarea'));
     note.className = 'todo-answer todo-items-note';
     note.rows = 2;
@@ -220,14 +291,11 @@ export function openItems(id) {
     note.setAttribute('aria-label', note.placeholder);
     note.addEventListener('input', () => notes.set(x.id, note.value));
     const foot = node('div', 'actions todo-items-foot');
-    foot.append(node('span', 'todo-items-count'), button(t('todoItems.send'), 'primary', () => void submit()));
-    box.append(list, note, foot);
-    overlay.appendChild(box);
-    page = { id: x.id, items: x.items || [], overlay, before: document.activeElement, sending: false, timer: 0 };
-    document.body.appendChild(overlay);
-    document.addEventListener('keydown', onKey, true);
-    drawAll(x);
-    close.focus({ preventScroll: true });
+    foot.dataset.card = x.id;
+    foot.append(node('span', 'todo-items-count'), button(t('approval.answer'), 'primary', () => void submit(x.id, foot, answered)));
+    box.append(note, foot);
+    fillFoot(foot, x);
+    return box;
 }
 
 /** Every item that shows something else than now, and the foot; the list itself stays, so nothing jumps. @param {Todo} x */
@@ -238,15 +306,27 @@ function drawAll(x) {
 
 /** @param {Todo} x */
 function drawFoot(x) {
-    if (page?.id !== x.id) return;
-    /** @type {HTMLElement} */ (page.overlay.querySelector('.todo-items-count')).textContent = page.sending ? t('outbox.sending') : decidedText(x);
-    /** @type {HTMLButtonElement} */ (page.overlay.querySelector('.todo-items-foot .primary')).disabled = page.sending || answersOf(x).size === 0;
+    for (const foot of document.querySelectorAll(`.todo-items-foot[data-card="${CSS.escape(x.id)}"]`)) fillFoot(/** @type {HTMLElement} */ (foot), x);
+    for (const take of document.querySelectorAll(`[data-take="${CSS.escape(x.id)}"]`)) /** @type {HTMLElement} */ (take).hidden = !takeable(x).length;
+    for (const count of document.querySelectorAll(`.todo-items-count[data-count="${CSS.escape(x.id)}"]`)) count.textContent = decidedText(x);
+}
+
+/** @param {HTMLElement} foot @param {Todo} x */
+function fillFoot(foot, x) {
+    /** @type {HTMLElement} */ (foot.querySelector('.todo-items-count')).textContent = sending.has(x.id) ? t('outbox.sending') : decidedText(x);
+    /** @type {HTMLButtonElement} */ (foot.querySelector('.primary')).disabled = sending.has(x.id) || answersOf(x).size === 0;
 }
 
 /** @param {Todo} x @param {Item} item */
 function drawItem(x, item) {
-    const li = /** @type {HTMLElement | null} */ (page?.id === x.id ? page.overlay.querySelector(`.todo-item[data-item="${CSS.escape(item.id)}"]`) : null);
-    if (!li) return;
+    for (const list of hosts(x.id)) {
+        const li = /** @type {HTMLElement | null} */ (list.querySelector(`.todo-item[data-item="${CSS.escape(item.id)}"]`));
+        if (li) fillItem(li, x, item);
+    }
+}
+
+/** @param {HTMLElement} li @param {Todo} x @param {Item} item */
+function fillItem(li, x, item) {
     const key = `${x.id}|${item.id}`;
     const a = answersOf(x).get(item.id);
     if (a?.decision === 'changed' && a.text) edits.set(key, a.text);
@@ -254,7 +334,8 @@ function drawItem(x, item) {
     else if (a?.decision === 'approved') edits.delete(key);
     const text = edits.get(key) ?? item.text ?? '';
     const editing = typing.has(key);
-    const shown = JSON.stringify([a || null, text, editing]);
+    const advice = (x.advice || []).filter((y) => y.question === item.id);
+    const shown = JSON.stringify([a || null, text, editing, advice]);
     if (li.dataset.shown === shown) return;
     const focused = li.contains(document.activeElement) ? /** @type {HTMLElement} */ (document.activeElement).dataset.act : undefined;
     li.dataset.shown = shown;
@@ -270,6 +351,10 @@ function drawItem(x, item) {
         context.innerHTML = md(item.context);
         li.appendChild(context);
     }
+    const info = infoBlock(`${x.id}|${item.id}`, item.info);
+    if (info) li.appendChild(info);
+    // a person asked about a wording says yes (A) or no (B)
+    li.append(...adviceBlocks(advice, item.id, item.options || [{ id: 'A', label: t('question.wordingYes') }, { id: 'B', label: t('question.wordingNo') }]));
     if (item.options) li.appendChild(optionsOf(x, item, a));
     else if (editing) li.appendChild(editorOf(x, item, key, text));
     else {
@@ -303,14 +388,10 @@ function optionsOf(x, item, a) {
     const box = node('div', 'todo-item-options');
     for (const o of item.options || []) {
         const on = a?.option === o.id;
-        const b = button('', 'todo-item-option', () => decide(x, item, on ? null : { id: item.id, decision: 'chosen', option: o.id }));
+        const b = optionButton({ ...o, recommended: item.recommended === o.id }, 'todo-item-option', () => decide(x, item, on ? null : { id: item.id, decision: 'chosen', option: o.id }));
+        b.classList.toggle('selected', on);
         b.dataset.act = `option-${o.id}`;
         b.setAttribute('aria-pressed', String(on));
-        const words = node('span', 'todo-item-option-words');
-        words.appendChild(node('span', 'todo-item-option-label', o.label));
-        if (o.hint) words.appendChild(node('span', 'todo-item-option-hint', o.hint));
-        b.append(node('span', 'todo-item-option-letter', o.id), words);
-        if (item.recommended === o.id) b.appendChild(node('span', 'todo-item-recommended', t('todoItems.recommended')));
         box.appendChild(b);
     }
     return box;
@@ -342,13 +423,13 @@ function editorOf(x, item, key, text) {
     return box;
 }
 
-/** "Send": the decisions as shown, after a question when some are open. */
-async function submit() {
-    const x = page && cardOf(page.id);
-    if (!page || !x || page.sending) return;
+/** "Send": the decisions as shown, after a question when some are open. @param {string} id @param {HTMLElement} foot the one it was sent from @param {() => void} [answered] */
+async function submit(id, foot, answered) {
+    const x = cardOf(id);
+    if (!x || sending.has(id)) return;
     const open = (x.items || []).find((i) => typing.has(`${x.id}|${i.id}`));
     if (open) {
-        const li = page.overlay.querySelector(`.todo-item[data-item="${CSS.escape(open.id)}"]`);
+        const li = foot.closest('.approval, .dialog')?.querySelector(`.todo-item[data-item="${CSS.escape(open.id)}"]`);
         li?.scrollIntoView({ block: 'center' });
         /** @type {HTMLElement | null | undefined} */ (li?.querySelector('textarea'))?.focus({ preventScroll: true });
         toast(t('todoItems.stillEditing', { n: open.n }), 4000);
@@ -359,22 +440,19 @@ async function submit() {
         return;
     }
     const left = (x.items?.length || 0) - answersOf(x).size;
-    if (left && !(await confirmDialog(tn('todoItems.confirm', left, { bot: senderName(x.botId) }), { ok: t('todoItems.send') }))) return;
+    if (left && !(await confirmDialog(tn('todoItems.confirm', left, { bot: senderName(x.botId) }), { ok: t('approval.answer') }))) return;
     // the question took a while: the page may show another card or other decisions by now
-    const now = page && cardOf(x.id);
-    if (!page || page.id !== x.id || !now) return;
-    const note = (notes.get(x.id) || '').trim();
-    page.sending = true;
-    drawFoot(now);
-    send({ type: 'todo_resolve', id: x.id, state: 'done', ...(note ? { answer: note } : {}), items: [...answersOf(now).values()] }, machineOf(now));
-    // the page closes when the machine's list no longer has the card (itemsChanged)
-    const mine = page;
-    page.timer = setTimeout(() => {
-        if (page !== mine) return;
-        mine.sending = false;
+    const now = cardOf(id);
+    if (!now || !foot.isConnected || sending.has(id)) return;
+    const note = (notes.get(id) || '').trim();
+    // the card goes when the machine's list no longer has it (itemsChanged)
+    sending.set(id, { answered, timer: setTimeout(() => {
+        if (!stopSending(id)) return;
         checkConnection();
         toast(t('todoItems.notConfirmed'), 5000);
-        const still = cardOf(mine.id);
+        const still = cardOf(id);
         if (still) drawFoot(still);
-    }, SENT_MS);
+    }, SENT_MS) });
+    drawFoot(now);
+    send({ type: 'todo_resolve', id, state: 'done', ...(note ? { answer: note } : {}), items: [...answersOf(now).values()] }, machineOf(now));
 }

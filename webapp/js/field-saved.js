@@ -32,7 +32,7 @@ const SAVES = {
     vault_save: 'vault', vault_folder_save: 'vault_folder', password_manager_save: 'password_managers', env_sync_save: 'env_sync', hosting_save: 'hosting',
     engine_default_model: 'machine_settings', engine_default_effort: 'machine_settings', claude_signins_save: 'claude_signins', codex_signins_save: 'codex_signins',
     account_update: 'accounts', account_folders_save: 'account_folders', setup_save: 'setups',
-    contact_policy: 'contacts', federation_set: 'federation', push_settings: 'push_settings', mcp_toggle: 'context_detail',
+    contact_policy: 'contacts', federation_set: 'federation', mailbox_set: 'federation', push_settings: 'push_settings', mcp_toggle: 'context_detail',
 };
 
 /** @typedef {HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement} Field */
@@ -61,7 +61,8 @@ export function noteField(f) {
     if (!f || !isField(f)) return;
     // searches and the composer are no settings
     if (f instanceof HTMLInputElement && (f.type === 'search' || f.type === 'file')) return;
-    if (f.closest('.composer, .chat-search, .side-search, .palette')) return;
+    // nor is the name asked for at the mailbox: its own form says whether it was given (relay-chats.js)
+    if (f.closest('.composer, .chat-search, .side-search, .palette, .mailbox-form')) return;
     last = { field: f, at: Date.now() };
 }
 

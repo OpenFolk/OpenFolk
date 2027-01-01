@@ -34,7 +34,8 @@ const MIME: Record<string, string> = {
     '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-    '.mp3': 'audio/mpeg', '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm',
+    '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.aac': 'audio/aac', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.oga': 'audio/ogg', '.opus': 'audio/ogg', '.flac': 'audio/flac',
+    '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm',
 };
 
 export function mimeOf(file: string): string {
@@ -310,6 +311,10 @@ function pluginSkills(folder: string): SkillEntry[] {
  * The bot's skills one by one with where they come from (wish of the user, 2026-12-10): its folder, the folders above
  * it that Claude Code reads, and those of the engine it runs on: Claude's user folder and plugins, Codex's user folder.
  */
+/** SkillEntry.from of a skill in ~/.agents/skills, which Codex reads besides its own folder, whatever CODEX_HOME says. */
+const AGENTS = '~/.agents/skills';
+const agentsSkills = (): string => path.join(os.homedir(), '.agents', 'skills');
+
 /** The skills folder a skill of the list lies in, or null for one the bot does not see (or a plugin's). */
 function skillsDirOf(folder: string, engine: Engine, source: SkillEntry['source'], from?: string): string | null {
     if (source === 'folder') return path.join(folder, '.claude', 'skills');
@@ -318,6 +323,7 @@ function skillsDirOf(folder: string, engine: Engine, source: SkillEntry['source'
         return dir ? path.join(dir, '.claude', 'skills') : null;
     }
     if (source === 'user' && engine === 'claude') return path.join(claudeConfigDir(), 'skills');
+    if (source === 'user' && engine === 'codex' && from === AGENTS) return engineHome('codex') ? null : agentsSkills();
     if (source === 'user' && engine === 'codex') return path.join(engineHome('codex') ?? (process.env.CODEX_HOME || path.join(os.homedir(), '.codex')), 'skills');
     return null;
 }
@@ -362,6 +368,9 @@ export function skillsOf(folder: string, engine: Engine): SkillEntry[] {
     if (engine === 'codex') {
         const codex = engineHome('codex') ?? (process.env.CODEX_HOME || path.join(os.homedir(), '.codex'));
         list.push(...skillEntries(path.join(codex, 'skills'), { source: 'user', engine: 'codex' }));
+        // the machine owner's folder: another account's bots see its skills too, but do not delete them
+        const shared = skillEntries(agentsSkills(), { source: 'user', engine: 'codex', from: AGENTS });
+        list.push(...(engineHome('codex') ? shared.map((s) => ({ ...s, key: undefined })) : shared));
     }
     return list.map((s) => ({ ...s, run: runText(s, engine), ...(engine === 'claude' ? { option: skillOption(s) } : {}) }));
 }

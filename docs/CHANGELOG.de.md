@@ -5,9 +5,220 @@ dieselben.
 
 ## [Unreleased]
 
+### Neu
+- Eine eigene Nachricht endgültig löschen, auch eine, die der Bot schon gelesen hat: im Menü der Nachricht „Nachricht löschen“. Text,
+  Anhänge, ihr Zitat in Antworten und ihre Anheftung verschwinden auf allen deinen Geräten und Rechnern, im Chat mit einer Person auch
+  auf deren Seite (GitHub #137). Was ein Bot gelesen hat, bleibt in seiner Sitzung. Braucht ein Backend dieser Version, auch bei der anderen Person.
+- Präsentationsmodus für Bildschirmaufnahmen (GitHub #121), je Gerät: Setup › App › „Präsentation“ blendet ausgewählte Bereiche, einzelne
+  Bots und Gruppenchats sowie die Personen überall in der App aus. Ist etwas ausgewählt, schaltet ihn das Menü hinter dem Logo ein und aus.
+- Ein Bot kann Name und Profilbild des Kontos ändern, in dem er arbeitet (`set_account`), auch als Anweisung einer Karte von einer
+  anderen Person (`ask_person`). Vorher zeigt eine Karte beides, und dein Gerät führt die Änderung aus; nie an einem anderen
+  Konto und nie am Benutzernamen. Braucht App und Backend dieser Version.
+- „@“ im Eingabefeld bietet neben Bots auch Personen an, in Chats mit Personen und mit Bots; ein Bot erfährt, dass eine Person
+  gemeint ist, und kann ihr mit `message_person` schreiben, wie bisher erst nach deiner Freigabe.
+- Verlauf des Tresors (Setup › Tresor › „Verlauf“): Überschriebene und gelöschte Werte, ob von dir, einem Bot oder einem anderen
+  Rechner, bleiben 30 Tage verschlüsselt und kommen mit einem Tipp zurück; angezeigt wird kein Wert. Einzeln oder ganz löschbar.
+- Der Schlüssel des Tresors im Schlüsselspeicher des Betriebssystems (Setup › Tresor › „Schlüssel“; Windows und macOS, aus, bis du ihn
+  einschaltest): Eine Kopie des Datenordners öffnet sich auf keinem anderen Computer mehr. Der dort gezeigte
+  Wiederherstellungsschlüssel öffnet den Tresor nach einer Neuinstallation.
+- Ein Tresor, der sich nicht öffnen lässt, ist gesperrt und sagt es; bisher galt er als leer, und die nächste Änderung überschrieb ihn.
+- „Musik pausieren, während ich spreche“ (Setup › Stimme, Standard aus, je Gerät; Desktop-App unter Windows): Was auf dem
+  Rechner läuft, pausiert während einer Sprachnachricht, eines Diktats oder des Sprachdialogs und läuft danach weiter.
+- „Freigaben und Rückfragen aus seinen Aufträgen hier zeigen“ in den Einstellungen eines Bots (Standard aus): Die Karten der
+  Bots, die an seinen Aufträgen arbeiten, erscheinen zusätzlich in seinem Chat und lassen sich dort beantworten, auch weiter
+  unten in einer Kette von Aufträgen; die Benachrichtigung führt dorthin. Braucht ein Backend dieser Version (`Bot.gatherAsks`).
+- Mikrofontest: Langes Drücken auf das Mikrofon bietet ihn am Handy neben dem Sprachdialog an, mit der Maus steht er unter
+  Setup › Stimme. Er zeigt den Pegel live, sagt, ob du zu leise oder zu laut bist, und was die Spracherkennung verstanden hat;
+  an einen Bot geht nichts.
+- Skills im Katalog: „Skill hinzufügen“ auf der Bot-Seite (Block „Skills & Commands“) und die Rubrik „Skills“ unter „Aus Paket
+  installieren“ richten einen geprüften Skill für alle Bots des Rechners mit Claude oder Codex ein; der erste ist für PDFs
+  (github.com/anthropics/skills, Apache 2.0, angepasst). Er kommt in einem festen Stand mit Prüfsummen und mit einer eigenen
+  Python-Umgebung im Datenordner; Updates nur auf geprüfte Versionen; ein gleichnamiger oder geänderter Skill bleibt, wie er ist.
+- Ein Dokumentenordner je Rechner (Setup › Rechner): ein lokaler Ordner, den dein eigener Cloud-Dienst abgleicht; OpenFolk kennt
+  weder Dienst noch Passwort. Jeder Bot bekommt in seinen Einstellungen ein eigenes Recht: kein Zugriff (Standard), lesen oder lesen und schreiben.
+  - Ohne Recht wird jeder Zugriff auf den Ordner abgelehnt, auch eine Suche von weiter oben. Mit „schreiben“ gilt er wie der
+    eigene Ordner des Bots; Löschen und Hinausverschieben fragen in jeder Freigabestufe, auch bei „nie“.
+  - Ein Bot mit Recht findet den Ordner in seinem Prompt und als `$OPENFOLK_DOCUMENTS` in seinen Befehlen. Ist der Ordner nicht
+    erreichbar, steht das im Setup, in den Einstellungen des Bots, und der Bot erfährt es.
+- Die Bot-Seite zeigt bei Codex-Bots auch die Skills aus `~/.agents/skills`, die Codex ebenfalls liest.
+- Das Dashboard eines Bots in der App: Ein Bot mit einem Dashboard im Netz (https-Adresse in seinen Einstellungen, oder vom Bot
+  selbst mit `set_profile` gesetzt) bekommt im Reiter „Werkzeuge“ einen dritten Teil „Dashboard“. Die Seite lädt in einem Rahmen
+  direkt von ihrem Server, nicht als Bild und nicht über das Relay.
+  - Angemeldet ohne Passwort: Mit `AUTH_SSO_SECRET` im Tresor des Bot-Ordners signiert der Rechner des Bots einen Link, der einmal
+    und eine Minute lang gilt (`docs/internals/dashboard.md`; die Route gehört zu `dashboard/core` 2.4).
+  - „Im Browser öffnen“ öffnet es im Browser des Geräts, ebenso angemeldet. Nur für Admins.
+  - Die App darf dafür Seiten über https einrahmen (`frame-src`); der Rahmen kann die App nicht wegnavigieren.
+- Eine Karte für alles, was ein Bot von dir will: Seine Rückfragen, seine Punkte für dich (der Name „Für dich zu tun“
+  entfällt) und die Karten von Personen sehen im Chat, unter „Tasks“ und auf dem Board gleich aus und lassen sich überall
+  gleich beantworten; am Handy eine Frage nach der anderen.
+  - „Mehr Infos“ klappt Hintergrund und Vorschauen auf, bei „Nachfragen“ erklärt der Bot, und die Karte bleibt offen.
+  - „Zurückstellen“ mit einem Tipp, ohne Erinnerung: eine Zeile im Chat, „Zurückgestellt“ unter „Tasks“; der Bot macht mit dem Rest weiter.
+  - „Weitergeben“ holt Rat von der Leitung deiner Bots oder einer Person, er steht auf der Karte; entscheiden musst du.
+  - Eine Antwort unter „Tasks“ schließt das Fenster der Karte und führt direkt in den Chat, in dem es weitergeht, auch in einen
+    neuen; beim „Durchgehen“ kommt stattdessen die nächste Rückfrage.
+  - Unter „Tasks“ steht auf jeder Karte und in jeder Zeile, an welchem Tag und um welche Uhrzeit gefragt wurde.
+  - „Empfehlungen übernehmen“, „Immer so entscheiden“ (ein Fakt des Bots) und „Durchgehen“ unter „Tasks“.
+  - Browser: Die Benachrichtigung einer einzelnen Rückfrage hat ihre Optionen als Knöpfe; ein Tipp öffnet die App und
+    antwortet.
+  - `ask_user` kann auf die Antwort warten (`wait`), auch in Gruppenchats, und liefert Hintergrund (`info`) und
+    Mehrfachauswahl (`multi`); `ask_person` hat `info`. Braucht ein Backend dieser Version; ein älteres zeigt die Karten
+    ohne diese Werkzeuge.
+- Freigaben sind aufgebaut wie die Rückfragekarten: Die Antworten stehen als Liste da, je mit ihrer Folge, der Hinweis lässt
+  sich im Chat einsprechen, und unter „Tasks“ steht die ganze Karte mit dem vollen Befehl statt einer gekürzten Zeile, auf der Seite einer Mission dieselbe.
+  Schritt und Warnung bleiben immer sichtbar, zurückstellen oder weitergeben lässt sich eine Freigabe nicht
+  (`webapp/js/approval-card.js`).
+- Das Panel über dem Chat (Chat-Menü, nicht angepinnt) lässt sich an der linken Kante breiter und schmaler ziehen wie die
+  angepinnte Spalte. Es merkt sich auf dem Gerät eine eigene Breite; ein Doppelklick stellt sie zurück.
+- Ziele über dem Board unter „Tasks“: Eine `goals.md` im Ordner eines Bots nennt Soll und Ist je Jahr und Quartal; Aufgaben
+  zahlen mit `🎯 Kürzel` auf ein Ziel ein, ein Tipp filtert das Board, „Ohne Ziel“ zeigt den Rest. Braucht ein Backend
+  dieser Version.
+- Die Eisenhower-Matrix als Ansicht neben Board und Liste unter „Tasks“: `🧭 A` bis `🧭 D` in einer Aufgabe, durch Ziehen oder in
+  ihrem Fenster; Karten ohne stehen unter „Nicht eingeordnet“. Ein Quadrant geht der Priorität vor. Braucht ein Backend
+  dieser Version.
+- 1Password in den Browsern der Bots: `vault_login` und „Mit Tresor anmelden“ tippen auch den aktuellen Einmalcode (2FA),
+  wenn die Seite danach fragt und der Eintrag auf ein Login in 1Password oder KeePassXC verweist, das ihn hat. Die Ansicht
+  des Bot-Browsers bietet „Mit Tresor anmelden“ über der Anmeldeseite eines Tresor-Eintrags an. Setup › Tresor › Tools ›
+  1Password, „Logins übernehmen“, macht aus den Logins in 1Password Tresor-Einträge: Website, Benutzername und Verweis auf
+  das Passwort; kein Bot darf sie nutzen, bis du einen wählst. Verweise in Einträgen, die kein Bot nutzen darf, werden
+  nicht mehr vorab geholt (1Password begrenzt die Abrufe pro Tag).
+- Der Tresor hält Einmalpasswörter (2FA) selbst: „Einmalpasswort (2FA) hinzufügen“ in einem Eintrag nimmt den
+  Einrichtungsschlüssel oder die `otpauth://`-Adresse, das Backend berechnet die Codes für `vault_login` und „Mit Tresor
+  anmelden“ (`local/src/otp.ts`); die Bots bekommen den Schlüssel nicht. „Logins übernehmen“ kopiert Passwort und
+  Einmalpasswort aus 1Password in den Tresor oder verweist wie bisher darauf, macht aus Verweisen Kopien und hat „Alle
+  auswählen“.
+- Vorbereitung für den Marktplatz.
+- Nach der Anmeldung beim KI-Anbieter fragt eine neue Installation nach dem, was die Bots noch brauchen: Node.js mit npm,
+  Sprachnachrichten und die Browser-Automatisierung (Playwright), je mit dem Nutzen, „Einrichten“ und „Später“. Fehlen
+  Node.js oder Python, kommen sie unter Windows mit winget und auf dem Mac mit Homebrew (`local/src/system-packages.ts`).
+  Auch die Einstellungen des Rechners haben eine Zeile für Node.js, und die Browser-Automatisierung bringt es mit.
+- Wer auf die erste Frage der Leitung nach der Erfahrung mit KI „neu“ antwortet, bekommt den Erklärmodus eingeschaltet:
+  Jeder Bot sagt in Alltagssprache, was er ändert und warum. Abschalten lässt er sich unter Setup › Bots.
+- Sprich im Sprachmodus von Claude oder ChatGPT mit deinen Bots: Setup › App › „OpenFolk als MCP-Server“ legt eine
+  Adresse an, die du dort als eigenen Konnektor einträgst. Der Assistent gibt der Leitung deiner Bots Aufträge, holt
+  Neues ab und sagt, wer arbeitet; er stoppt auch einen Bot und gibt deine Antworten auf Freigaben (nur für diesen einen
+  Schritt), Rückfragen und Punkte für dich weiter. „Freigaben per Stimme“ schaltet Freigaben je Assistent ab. Das
+  Gespräch steht in einem eigenen Chat der Leitung. Von Anfang an aus; die Aufrufe gehen unverschlüsselt durch dein
+  Relay, darum braucht es ein Relay auf einem Server in dieser Version (`docs/internals/remote-mcp.md`). Der Server
+  nennt sich mit Titel und Logo von OpenFolk und jedes Werkzeug mit einem Titel, für Assistenten, die das anzeigen.
+  Er sagt auch, auf welchen KI-Anbieter und welches Modell jeder Bot eingestellt ist und je Chat, welches zuletzt wirklich
+  geantwortet hat, auch ein Ausweichmodell; was keine Sitzung gemeldet hat, heißt „unbekannt“. Ein Bot sieht dasselbe mit `get_settings`.
+- Stille Chats können sich von selbst schließen: Setup › Bots › Mehr, „Stille Chats von selbst schließen“, nach 7, 14
+  oder 30 Tagen ohne Nachricht; von Anfang an aus. Der Hauptchat bleibt offen, ebenso Chats, die markiert oder ungelesen
+  sind, arbeiten oder auf dich warten. Geschlossene stehen unter „Geschlossene Chats“ (`SharedSettings.closeQuietDays`,
+  `local/src/quiet-chats.ts`).
+- Das Menü hinter dem Logo bietet alles, was „+ Neu“ bietet: Chat, Bot, Gruppenchat, Bereich, Sessions am Rechner und
+  „Person hinzufügen“ mit dem Feld für eine Adresse oder einen Kontaktlink und dem eigenen Kontaktlink zum Kopieren.
+- Während eine Sprachnachricht aufnimmt, schickt Enter sie ab und Escape verwirft sie; beim Diktat setzt Enter den Text ins
+  Feld.
+- Im Pro-Plan von Anthropic, der Fable nicht enthält, ist Fable überall in der Modellauswahl grau, mit dem Grund dazu.
+  Bots und Claude-Einstellungen, die auf Fable stehen, laufen dort auf Opus; Claudes eigene Einstellungen bleiben, wie sie
+  sind. Nach einem Upgrade wird es von selbst frei (`ModelInfo.locked`).
+
+- Chats mit anderen Personen ohne eigenes Relay: „+“ → „Person“ bietet einen kostenlosen Benutzernamen (`@lisa`) an, wo
+  OpenFolk nur auf diesem Computer läuft. Das neue Postfach `chat.openfolk.app` reicht die verschlüsselten Nachrichten
+  weiter und speichert keine; unter Setup › App › „Chats mit anderen Relays“ stehen der Schalter und der
+  Wiederherstellungscode für einen neuen Rechner. Relays aus dem Abo bekommen die kurze Adresse auch. „Person“ steht jetzt
+  immer im Menü und sagt, was fehlt (`relay/src/mailbox.ts`, `MAILBOX_HOST`).
+- Anmelden bei einem MCP-Server aus der `.mcp.json` im Ordner eines Bots, ohne Terminal: auf der Seite des Bots unter
+  „Konnektoren“ den Server antippen. Dort steht, ob du angemeldet bist, mit „Anmelden“ und „Abmelden“, auch vom Handy
+  (`mcp_servers` mit `botId`).
+- Die Überschriften „Läuft gerade“, „Fertig, ungelesen“, „Markiert“ und „Alle“ der Chatliste klappen zu wie die Bereiche, und
+  der Knopf im Kopf der Liste klappt alle Überschriften zu und auf, nicht nur die weiteren Chats der Bots.
+- Eine Routine kann in einem bestehenden Chat ihres Bots berichten: „Berichtet in“ im Routine-Editor bietet den Hauptchat,
+  einen eigenen Chat und die weiteren Chats des Bots an, ein Link öffnet den gewählten; auch die Seite der Routine nennt ihn.
+  Der Chat behält sein Gedächtnis, und deine nächste Nachricht dort bringt den letzten Bericht mit. Auch in der
+  `routines.md` („Eigener Chat: <Chat-ID>“) und mit `set_routine` (`chat`). Braucht ein Backend dieser Version.
+- „In den Tresor legen“ am Webhook einer Routine: Der Rechner kopiert Adresse und Signaturschlüssel selbst in einen
+  Tresoreintrag, vorbei an Chat und Zwischenablage. Felder, die ein Bot dort vorbereitet hat, werden gefüllt, du siehst und
+  wählst die Bots, die ihn nutzen dürfen, und die Seite sagt, ob gespeichert wurde (`routine_hook_vault`). Braucht ein
+  Backend dieser Version.
+- Ein Bot kann dasselbe per Karte anfragen (`webhook_to_vault`, für seine eigenen Routinen): Sie zeigt Eintrag, Variablen und die Bots,
+  die sie nutzen dürfen, und ein Tipp speichert. Sie fragt unabhängig von der Freigabestufe des Bots, und er sieht die Werte nie.
+
+### Geändert
+- Eine Routine mit kleinerem Modell gibt ihren Chat an das Modell des Bots zurück: Hatte ein Lauf dich etwas gefragt, blieb der Chat, in
+  dem es weiterging, dauerhaft beim Modell der Routine. Jetzt nutzt es nur noch der Lauf selbst. „Nach dem Lauf zurück zum Modell des
+  Bots“ im Routinen-Editor (standardmäßig an) schaltet das ab; auch in der `routines.md` („Modell behalten“) und mit `set_routine` (`keep_model`).
+- Setup › App › „Benachrichtigungen“ ist kürzer und danach geordnet, wer sich meldet: Personen, Bots, Rechner und Abo. Drei Stufen (Aus,
+  Leise, An) statt vier, eine Zeile für alles, wofür ein Bot dich braucht, und eine Liste der stummen Chats, auch mit Personen, zum Aufheben.
+- Ein Chat mit einer Person trägt keine Sanduhr mehr, bis du antwortest, und zählt nicht mehr im Chip „Chats warten auf dich“:
+  Ungelesenes hat seinen Punkt, die Sanduhr steht für Freigaben und Rückfragen der Bots.
+- Chats mit Personen stehen in der Chatliste unter „Personen“, solange du sie in keinen anderen Bereich legst: in deinem eigenen
+  Bereich dieses Namens oder, wenn du andere Bereiche hast, unter einer eingebauten Überschrift.
+- Freigaben fragen seltener, wo nichts passieren kann: Befehle, die nur lesen (`git log`, `ls`, `docker ps`, auch über `wsl`),
+  fragen auf „bei jeder Änderung“ nicht mehr, und „deploy“ und Ähnliches zählen auf „riskant“ nur, wo etwas läuft, nicht in
+  einer Commit-Nachricht, einem Pfad oder hinter `bash -n`. Ein Pfeil in einer Commit-Nachricht (`-> /pfad`) und Schreiben
+  innerhalb von WSL oder einem Container gelten nicht mehr als Schreiben außerhalb des Ordners.
+- Der Chat einer Zweitmeinung schließt sich von selbst, sobald das Ergebnis in deinem Chat ist, außer du hast darin geschrieben;
+  er bleibt unter „Geschlossene Chats“ lesbar.
+- Das Relay komprimiert die Web-App selbst (brotli oder gzip, einmal je Datei): Rund 4 MB Text schrumpfen auf etwa ein Viertel, wo
+  kein Proxy davor es tat, also beim Relay im Backend und bei einem schlicht gehosteten.
+- Das Relay schreibt seine Geräteliste seltener: Ein Neuverbinden schreibt die Datei nicht mehr jedes Mal neu, nur bei geänderter
+  Adresse oder wenn das gespeicherte „zuletzt gesehen“ fünf Minuten zurückliegt. Ein Frame für mehrere Geräte oder Rechner wird einmal verpackt.
+- Desktop-App: Die Skripte der Web-App bleiben zwischen den Starts kompiliert (V8-Code-Cache für `openfolk://`).
+- Die Chatliste behält eine Zeile mit Profilbild, wenn sie neu gezeichnet wird; bisher wurde jede solche Zeile bei jedem Zeichnen
+  ersetzt. Die Vorschauen aller Chats nach dem Verbinden werden als eine Liste gezeichnet, nicht einmal je Chat.
+- Die App startet mit rund 580 KB weniger: Die Notizen aller Releases werden geladen, wenn jemand sie öffnet, nicht bei jedem Start.
+- Ein Chat öffnet mit seinen letzten 60 Nachrichten statt 200 und lädt die älteren nach, wenn du an ihren Anfang scrollst, in Stufen
+  bis 5000: Ein langer Chat öffnet auf dem Handy deutlich schneller, und Nachrichten vor den letzten 200 erreichst du jetzt überhaupt
+  durch Scrollen. Die Stelle auf dem Bildschirm bleibt beim Nachladen stehen.
+- Eine laufende Antwort wird in Stücken gezeichnet: Mit jedem Textstück wird nur der Teil nach dem letzten fertigen Block neu
+  gezeichnet, nicht die ganze Antwort. Lange Antworten halten mit ihrem Strom mit, und eine Markierung im fertigen Teil bleibt.
+- Tippen in einem langen Chat rechnet nicht mehr bei jeder Taste den ganzen Chat durch: Das Eingabefeld wächst per CSS
+  (`field-sizing`), und Nachrichten außerhalb des Bildes werden übersprungen, bis sie in die Nähe kommen.
+- Ein Entwurf wird nach einer kurzen Tipp-Pause aufs Gerät geschrieben (sofort, wenn die Seite verborgen wird), nicht zweimal je Taste.
+- Backend: Eine Markierung an einer neueren Nachricht (gelesen, Like, gelöscht) und die Ausgabe eines Werkzeugs einer neueren Antwort
+  lesen und schreiben nicht mehr die ganze Verlaufsdatei des Chats, nur ihr Ende. Sind zwei Rechner wach, wird ein Eintrag des anderen
+  angehängt, statt den Chat zu sortieren und neu zu schreiben, und löst nicht mehr den ganzen Abgleich des Kontos aus.
+- Backend: Solange keine App verbunden ist, werden Frames für alle Apps (jedes Stück einer Antwort, die Bot-Liste mit ihren Bildern)
+  gar nicht erst gebaut, verschlüsselt und ans Relay geschickt.
+
 ### Behoben
+- Webadressen in deinen eigenen Nachrichten an einen Bot sind Links, auch in Sprachnachrichten; bisher standen sie dort als reiner Text.
+- „Tasks“ scrollt auf Tablet und Computer wieder, wenn Rückfragekarten, Freigaben oder Ziele über dem Board den Bildschirm füllen;
+  bisher war das Board darunter nicht zu erreichen.
+- Eine Antwort zwischen Bots mit breiter Tabelle läuft nicht mehr aus ihrer Blase und über den Bildschirmrand; die Tabelle scrollt in sich.
+- Das Setup scrollt nicht mehr von allein: Bei mehr als vier Rechnern rutschte die Seite mit jeder Meldung eines Rechners ein Stück
+  nach unten, vor allem auf iPhone und iPad.
+- Ohne offenen Chat steht der Hinweis neben der Chatliste wieder in der Mitte; er war nach links verschoben.
+- Ändert ein Kontakt auf einem anderen Relay Namen oder Bild, siehst du es, sobald du die App öffnest oder er dir schreibt; bisher erst
+  nach einer Nachricht von dir und höchstens einmal pro Stunde.
+- Die Rechnerauswahl des zuvor geöffneten Bots bleibt nicht mehr im Eingabefeld eines Chats mit einer Person stehen.
+- Der Bereich eines Chats mit einer Person kommt auch auf deinen anderen Rechnern an; der Abgleich ließ ihn aus.
+- Auf „riskant“ liefen diese Befehle ohne Karte und fragen jetzt: Löschen in WSL oder einem Container (`wsl rm -rf …`,
+  `docker exec … rm`; frei im Bot-Ordner und in `/tmp`), `docker compose down -v`, `docker volume prune`, `dropdb`,
+  `wsl --unregister`, `sed -i` an einer Datei außerhalb des Bot-Ordners und alles Riskante in `bash -c "…"`. Eine geheime Datei
+  über `wsl`, `docker exec` oder `bash -c` zu lesen, wird auf jeder Stufe abgelehnt.
 - iPhone und iPad: „QR-Code scannen“ öffnet jetzt die Kamera; der Knopf tat bisher nichts. Ist die Kamera nicht erlaubt oder
   scheitert der Scanner, sagt die App das jetzt.
+- Eine MP3 oder andere Audiodatei, die ein Bot schickt, spielt in der App mit einem Tipp ab, wie ein Video; bisher gab es sie nur
+  als Download, der auf iPhone und iPad zu keinem Player führte. Auf einer Ergebniskarte fehlte so eine Datei ganz.
+- Wer die eigene Antwort auf eine Rückfrage spricht, sieht die Aufnahme über das ganze Eingabefeld, so groß wie eine
+  Sprachnachricht, und kann sie anhalten.
+- Der Sprachdialog hört auch leise Mikrofone: Was als Sprache zählt, richtet sich nach dem Grundrauschen statt nach einem festen
+  Pegel, unter dem er endlos weiter zuhörte. Kommt nichts an, sagt die Seite das, und ein Tipp auf das Bild sendet trotzdem.
+- „Committen & pushen“ scheitert nicht mehr, wenn inzwischen ein anderer Rechner in dasselbe Repository gepusht hat, wie es bei
+  „Alle committen & pushen“ mit einem Repository auf zwei Rechnern geschah: Die neuen Commits werden zusammengeführt, dann
+  wird erneut gepusht. Haben beide dieselbe Stelle geändert, bleibt alles, wie es ist, und die Meldung nennt die Dateien.
+- Der Modell-Knopf nennt das Modell, das wirklich läuft, auch wenn Claudes Einstellungen es als `ANTHROPIC_MODEL` unter
+  `env` festlegen: Er zeigte Opus, während Fable lief. Was eine laufende Sitzung selbst meldet, geht jetzt vor, und ein im
+  Setup gewähltes Standardmodell wirkt auch in diesem Fall.
+- Der Bildschirm bleibt an, während du eine Sprachnachricht aufnimmst oder diktierst; vorher schaltete das Handy ihn nach
+  der üblichen Zeit ab und die Aufnahme brach ab. Die Mobile-Apps machen das jetzt selbst, auch beim Sprachgespräch, und die
+  Desktop-App lässt es zu; im Browser braucht es die Screen Wake Lock API (auf dem iPhone als App auf dem Home-Bildschirm ab
+  iOS 18.4). Ist die Aufnahme angehalten, darf er ausgehen.
+- Ein Chat, der für den Auftrag eines anderen Bots entstanden ist, schließt sich, sobald der letzte Auftrag darin fertig
+  ist. Kam ein weiterer dazu, bevor der erste fertig war, blieb er für immer offen. Einer, den du wieder geöffnet hast,
+  bleibt offen.
+- Die Reihe der Chat-Tabs zeigt immer den offenen Tab, egal wie du dorthin kommst: Aus der Liste, über eine Mitteilung
+  oder zurück aus einem anderen Chat stand sie oft ganz links und der offene Tab war außer Sicht. Schiebst du sie selbst,
+  bleibt sie dort.
+- Die Desktop- und Mobile-Builds nutzen `tar` 8.2.3 (#144, #145).
+- Die Bauwerkzeuge der Desktop- und Mobile-Apps ziehen keine Pakete mit bekannten Lücken mehr mit (`minimatch`,
+  `domutils`, `css-what`, `uuid`).
+- Relay und Backend nutzen `ws` 8.23.4, das mehrere Wege schließt, einen WebSocket-Server von außen zu überlasten oder
+  abstürzen zu lassen (#148).
+- Die Desktop-App nutzt `js-yaml` 4.3.3 (#149), der Mobile-Build `glob` 15 und `rimraf` 6.1.7 (#147).
 
 ## [1.7.0] - 2026-12-29
 

@@ -2,7 +2,8 @@
 // session 0, a Linux service) cannot open a window and leaves the command line as a job in ~/.openfolk/handover. The
 // app runs in the user's session, so the IDE or terminal it starts appears on their screen. The answer goes back as
 // <id>.done or <id>.failed. Only the user's own processes can write to that folder. While it watches, the app touches
-// desktop-app.alive there: such a backend then has the app start the bots' browsers as windows on this desktop.
+// desktop-app.alive there: such a backend then has the app start the bots' browsers as windows on this desktop. The
+// file also says how long nobody has touched mouse or keyboard, which only the user's session knows (test-slots.mjs).
 'use strict';
 
 const { spawn } = require('node:child_process');
@@ -54,12 +55,14 @@ const ALIVE = path.join(JOBS, 'desktop-app.alive');
 const ALIVE_EVERY_MS = 10_000;
 let touched = 0;
 
-function alive() {
+function alive(idleSeconds) {
     if (Date.now() - touched < ALIVE_EVERY_MS) return;
     touched = Date.now();
     try {
         fs.mkdirSync(JOBS, { recursive: true });
-        fs.writeFileSync(ALIVE, String(process.pid));
+        // Renamed into place, so that nobody reads a half-written file
+        fs.writeFileSync(`${ALIVE}.tmp`, `${process.pid} ${Math.floor(idleSeconds())}`);
+        fs.renameSync(`${ALIVE}.tmp`, ALIVE);
     } catch {
         // the next round tries again
     }
@@ -67,8 +70,8 @@ function alive() {
 
 let busy = false;
 
-async function check() {
-    alive();
+async function check(idleSeconds) {
+    alive(idleSeconds);
     if (busy || !fs.existsSync(JOBS)) return;
     busy = true;
     try {
@@ -105,10 +108,10 @@ async function check() {
     }
 }
 
-/** Starts watching for jobs; returns the function that stops it. */
-function watchHandovers() {
-    const timer = setInterval(() => void check(), POLL_MS);
-    void check();
+/** Starts watching for jobs; `idleSeconds` tells the time since the last input. Returns the function that stops it. */
+function watchHandovers(idleSeconds) {
+    const timer = setInterval(() => void check(idleSeconds), POLL_MS);
+    void check(idleSeconds);
     return () => {
         clearInterval(timer);
         fs.rmSync(ALIVE, { force: true });

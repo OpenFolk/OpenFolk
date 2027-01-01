@@ -19,13 +19,22 @@ self.addEventListener('push', (e) => {
         silent: quiet,
         icon: 'icons/icon-192.png',
         badge: 'icons/badge-96.png',
-        data: { url: d.url || '/' },
+        data: { url: d.url || '/', answer: d.answers && d.answers.id },
+        // the choices of a question as buttons, as many as the system shows; the rest is one tap away in the app
+        ...(d.answers && Array.isArray(d.answers.labels) ? { actions: d.answers.labels.slice(0, self.Notification.maxActions || 0).map((title, i) => ({ action: `option-${i}`, title })) } : {}),
     }));
 });
 
 self.addEventListener('notificationclick', (e) => {
     e.notification.close();
-    const target = new URL(e.notification.data && e.notification.data.url ? e.notification.data.url : '/', self.location.origin).href;
+    const data = e.notification.data || {};
+    const to = new URL(data.url || '/', self.location.origin);
+    // a tapped choice: the app opens and answers at once (push-answer.js)
+    if (data.answer && /^option-\d+$/.test(e.action || '')) {
+        to.searchParams.set('answer', data.answer);
+        to.searchParams.set('option', e.action.slice(7));
+    }
+    const target = to.href;
     e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windows) => {
         for (const w of windows) {
             if (new URL(w.url).origin === self.location.origin && 'focus' in w) {

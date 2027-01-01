@@ -88,7 +88,7 @@ export function mergeContacts(others: RemoteContact[] | undefined): boolean {
         const taken: RemoteContact = {
             address: key(o.address), name: o.name.slice(0, 60), ...(isAccountAvatar(o.avatar) ? { avatar: o.avatar } : {}), identity: { v: 1, sign: o.identity.sign, agree: o.identity.agree },
             state: o.state, ...(o.verified === true ? { verified: true } : {}), ...(isPublicIdentity(o.changed) ? { changed: o.changed } : {}),
-            ...(o.requestSent === true ? { requestSent: true } : {}), ...(typeof o.until === 'string' ? { until: o.until } : {}), updatedAt: o.updatedAt,
+            ...(o.requestSent === true ? { requestSent: true } : {}), ...(typeof o.until === 'string' ? { until: o.until } : {}), ...(typeof o.me === 'string' && parseAddress(o.me, true) ? { me: o.me } : {}), updatedAt: o.updatedAt,
         };
         s.list = [...s.list.filter((x) => x !== own), taken];
         changed = true;

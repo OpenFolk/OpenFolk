@@ -9,11 +9,13 @@
 import path from 'node:path';
 import { accountFolders, allowedRoots } from './account-folders.ts';
 import { isUnder } from './bots.ts';
+import { documentsRoots } from './documents.ts';
 import { engineHome } from './engine-home.ts';
 import { t } from './i18n.ts';
 import { FILE_TOOLS, pathWords, SEARCH_TOOLS } from './rules-hard.ts';
 import { accountPath } from './store.ts';
 import { projectDir } from './vscode.ts';
+import type { Bot } from '../../shared/protocol.ts';
 
 const WINDOWS = process.platform === 'win32';
 /** The home folder and the usual variables for places outside: the check cannot resolve them, so they count as outside. */
@@ -66,10 +68,11 @@ export function folderOnlyCheck(tool: string, input: Record<string, unknown>, fo
 /**
  * Why a call of this bot is refused, or null: outside its own folder when it is fenced into it, otherwise outside the
  * folders its account is limited to on this machine (account-folders.ts). What belongs to the account itself stays
- * free: its uploads, its engine folders and Claude Code's project folder of the bot (its memory).
+ * free: its uploads, its engine folders and Claude Code's project folder of the bot (its memory). The documents folder
+ * belongs to a bot with a right to it (documents.ts, which checks what it does there).
  */
-export function folderFence(bot: { folder: string; ownFolderOnly?: boolean }, tool: string, input: Record<string, unknown>): string | null {
-    if (bot.ownFolderOnly) return folderOnlyCheck(tool, input, bot.folder, [projectDir(bot.folder)]);
+export function folderFence(bot: Pick<Bot, 'folder' | 'ownFolderOnly' | 'documents'>, tool: string, input: Record<string, unknown>): string | null {
+    if (bot.ownFolderOnly) return folderOnlyCheck(tool, input, bot.folder, [projectDir(bot.folder), ...documentsRoots(bot)]);
     if (!accountFolders()) return null;
     const own = [engineHome('claude'), engineHome('codex')].filter((d): d is string => Boolean(d));
     return folderOnlyCheck(tool, input, bot.folder, [...allowedRoots(), projectDir(bot.folder), accountPath('uploads'), ...own], 'policy.accountFolders');

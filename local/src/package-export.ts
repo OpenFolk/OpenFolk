@@ -12,7 +12,8 @@ import { git } from './git.ts';
 import { readFacts } from './knowledge.ts';
 import { loadRoutines } from './routines.ts';
 import { slug } from './store.ts';
-import { fieldsOf, usableFields, vaultEntries } from './vault.ts';
+import { isOtp } from './otp.ts';
+import { fieldsOf, oldSecrets, usableFields, vaultEntries } from './vault.ts';
 import { engineOf, type Bot, type KnowledgeFact } from '../../shared/protocol.ts';
 
 const MAX_SCAN_BYTES = 1_000_000;
@@ -47,7 +48,7 @@ export interface ExportPlan {
 
 /** The vault entries made for this bot (not those for every bot): their fields become the package's secrets. */
 function secretsOf(bot: Bot): Manifest['secrets'] {
-    return vaultEntries().filter((e) => !e.gate && e.bots !== null && e.bots.includes(bot.id)).flatMap((e) => fieldsOf(e).map((f) => ({
+    return vaultEntries().filter((e) => !e.gate && e.bots !== null && e.bots.includes(bot.id)).flatMap((e) => fieldsOf(e).filter((f) => !isOtp(f.value)).map((f) => ({
         name: f.name, ...(e.title ? { title: e.title } : {}), ...(f.label ? { label: f.label } : {}), ...(e.url?.startsWith('https://') ? { url: e.url } : {}),
         required: true, secret: f.secret,
     })));
@@ -146,7 +147,8 @@ export function planExport(bot: Bot, facts?: string[]): ExportPlan {
 
 /** Findings of the secret search, one line each (`file: what`); never the value itself. */
 export async function scanPackage(folder: string, files: Record<string, string | Buffer>): Promise<string[]> {
-    const values = vaultEntries().flatMap((e) => usableFields(e).filter((f) => f.secret && f.value.length >= 8).map((f) => [f.name, f.value] as const));
+    const values = vaultEntries().flatMap((e) => usableFields(e).filter((f) => f.secret && f.value.length >= 8).map((f) => [f.name, f.value] as const))
+        .concat(oldSecrets().filter((f) => f.value.length >= 8).map((f) => [f.name, f.value] as const));
     const tracked = (await git(folder, ['ls-files', '-z', '--cached', '--others', '--exclude-standard']).catch(() => '')).split('\0').filter(Boolean).slice(0, MAX_SCAN_FILES);
     const texts = new Map<string, string>();
     for (const rel of tracked) {

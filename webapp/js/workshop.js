@@ -9,8 +9,8 @@ import { i18n, t } from './i18n.js';
 import { send } from './e2e.js';
 import { alertDialog } from './dialogs.js';
 import { openChat } from './chat.js';
-import { renderMarketPage } from './market.js';
-import { showWorkshopPreview } from './packages.js';
+import { redrawMarket, renderMarketPage } from './market.js';
+import { showStagedPreview } from './packages.js';
 
 /** @typedef {import('../../shared/protocol.ts').WorkshopAgent} WorkshopAgent */
 /** @typedef {WorkshopAgent & { machine: string, folder: string }} Built */
@@ -41,10 +41,7 @@ export function closeWorkshopAgent() {
     note = '';
 }
 
-function redraw() {
-    const page = $('git-page');
-    if (!page.hidden && page.dataset.page === 'market') renderMarketPage();
-}
+const redraw = () => redrawMarket();
 
 export function receiveWorkshop(f) {
     const before = lists.get(f.machine);
@@ -58,7 +55,7 @@ export function receiveWorkshopStaged(f) {
     if (preparing !== f.agent) return;
     preparing = '';
     redraw();
-    if (f.ok) showWorkshopPreview(f.preview, f.machine);
+    if (f.ok) showStagedPreview(f.preview, f.machine);
     else void alertDialog([f.message, ...(f.errors || [])].join('\n'));
 }
 

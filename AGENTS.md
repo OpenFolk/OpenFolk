@@ -18,9 +18,13 @@ read, before any code. `README.md` is for people who run OpenFolk.
    publisher from inside the app) and keeps them, but only what the user chose to send. The third: a routine's
    webhook with "pass the content on" (decided by the user on 2026-12-04, `docs/internals/webhooks.md`) lets the
    call from outside through the relay in the clear, in memory only; without it the relay passes on only that the
-   hook was called. Do not add a further exception without a reason this strong.
+   hook was called. The fourth: the connector for voice assistants such as Claude and ChatGPT (decided by the user on
+   2026-12-29, `docs/internals/remote-mcp.md`), off by default: their calls and the answers pass through the relay in the
+   clear, in memory only. Do not add a further exception without a reason this strong.
    Relays also pass sealed envelopes to each other (chats across relays, `docs/internals/federation.md`) and keep none;
    they see the two addresses, size and time. That is routing, not a fourth exception: no licence to store anything.
+   The mailbox (`MAILBOX=on`, `relay/src/mailbox.ts`) does the same for relays nobody can reach, and keeps only its
+   directory of user names.
 2. **Everything else happens on the user's machine.** Sessions, history, knowledge, uploads, git and approvals
    belong to the backend. A client never substitutes its own view of files or state for the backend's.
 3. **One web app, every surface.** Browser (PWA), Windows, Linux and macOS (Electron) and iOS and Android (Capacitor) run
@@ -57,7 +61,7 @@ read, before any code. `README.md` is for people who run OpenFolk.
   vault's values (`local/src/vault.ts`) reach a bot only as environment variables and are blacked out of everything
   that goes to the history or the app; never log them, never put them into a frame to a browser. The one exception is
   "Sign in with the vault" (`local/src/user-chrome.ts fillLogin`, the bots' `vault_login`): the backend itself types an
-  entry's user name and password into the sign-in form of a page with exactly the entry's origin, over the local
+  entry's user name and password (or its one-time code) into the sign-in form of a page with exactly the entry's origin, over the local
   debugging connection; the values still never reach a frame, the extension, the relay or a bot. The `.env` of a bot's
   folder is that folder's vault (`local/src/vault-folder.ts`): the same rules hold for its secret values.
 - **The relay is deployed from `main`.** A push to `main` can reach the production relay. Do not push broken
@@ -128,9 +132,10 @@ change done, walk this list and say which entries applied:
 - The smallest proof that the change works: the test file you touched, the type check of the part you changed.
   `npm run typecheck` covers backend, relay and web app; `npm run lint` is oxlint.
 - Backend tests are plain scripts, each prints `ok` or `FAILED` per check. Run one with `node scripts/test.mjs
-  local/src <name>`: like the browser tests it waits for a free slot (`scripts/test-slots.mjs`, a quarter of the cores),
-  so several bots testing at once do not stall the machine. `node local/src/<name>.test.ts` skips that;
-  `npm test -w local` runs them all (`scripts/test.mjs`, no registration of new files needed).
+  local/src <name>`: like the browser tests it waits for a free slot (`scripts/test-slots.mjs`, a quarter of the cores,
+  two while somebody works at the computer), so several bots testing at once do not stall the machine.
+  `node local/src/<name>.test.ts` skips that; `npm test -w local` runs them all (`scripts/test.mjs`, no registration
+  of new files needed).
   Browser tests: `node tests/browser/run.mjs <name>`. The full `npm test` takes about four minutes.
 - Test observable behavior: what a frame contains, what the page shows, what ends up in a file. Do not mirror the
   implementation.

@@ -103,6 +103,23 @@ m.effortSeen(null, 'claude-opus-5-5', 'low');
 check('with a level in the settings: not noted as the model\'s own', ed.seenEffort('claude-opus-5-5') === 'high' && sent.length === 1);
 fs.rmSync(path.join(claudeDir, 'settings.json'));
 
+// ---- a session on 'default' says which model it runs on: that one counts for its chat until the settings change
+type Seen = { defaultModelSeen: (s: unknown, model: string) => void; folderDefaultModels: () => Record<string, string>; sendBots: () => void };
+const sm = m as unknown as Seen;
+let botsSent = 0;
+sm.sendBots = () => { botsSent++; };
+const session = { key: `ada~${conv.id}`, bot: bots.findBot('ada') };
+sm.defaultModelSeen(session, 'claude-opus-5-5');
+check('the model the settings let expect: nothing to say', botsSent === 0 && !Object.keys(sm.folderDefaultModels()).length, sm.folderDefaultModels());
+sm.defaultModelSeen(session, 'claude-fable-5-2');
+sm.defaultModelSeen(session, 'claude-fable-5-2');
+check('another one: named for this chat, sent once', botsSent === 1 && JSON.stringify(sm.folderDefaultModels()) === JSON.stringify({ [session.key]: 'claude-fable-5-2' }), sm.folderDefaultModels());
+settings({ model: 'haiku' });
+check('the settings changed since: no longer', !Object.keys(sm.folderDefaultModels()).length, sm.folderDefaultModels());
+fs.rmSync(path.join(claudeDir, 'settings.json'));
+sm.defaultModelSeen(session, 'claude-opus-5-5');
+check('back on the expected one: gone', botsSent === 2 && !Object.keys(sm.folderDefaultModels()).length, sm.folderDefaultModels());
+
 // The default effort of the setup (2026-12-10): written into the engines' own settings, the other keys stay
 fs.writeFileSync(path.join(claudeDir, 'settings.json'), JSON.stringify({ model: 'opus', theme: 'dark' }));
 ed.setClaudeSettingsEffort('high', claudeDir);

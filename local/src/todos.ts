@@ -14,7 +14,8 @@
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { TODO_ITEM_LIMITS, type Bot, type HistoryEntry, type Todo, type TodoItem, type TodoItemAnswer } from '../../shared/protocol.ts';
+import { TODO_ITEM_LIMITS, type Bot, type HistoryEntry, type Routine, type Todo, type TodoItem, type TodoItemAnswer } from '../../shared/protocol.ts';
+import { askExtras, forgetAsk } from './asks.ts';
 import { findBot, loadBots } from './bots.ts';
 import { botOfChat, chatHomeOf, guestBots } from './chat-homes.ts';
 import { isCommand } from './commands.ts';
@@ -36,6 +37,7 @@ interface Meta {
     at?: string;
     waits: boolean;
     from?: string;
+    asked?: string;
     items?: number;
 }
 
@@ -48,7 +50,7 @@ function readMeta(line: string): Meta | null {
         const val = v.join(':');
         if (k === 'waits') out.waits = true;
         else if (k === 'items') out.items = Number(val) || undefined;
-        else if (k === 'bot' || k === 'chat' || k === 'at' || k === 'from') out[k] = val;
+        else if (k === 'bot' || k === 'chat' || k === 'at' || k === 'from' || k === 'asked') out[k] = val;
     }
     return out;
 }
@@ -91,10 +93,10 @@ function todoOf(bot: Bot, r: TasksRead, key: string, checked: boolean): Todo | n
     const kept = meta.items ? storedItems(meta.id) : null;
     return {
         id: meta.id, botId: bot.id, chatId: meta.chat || bot.id, title, steps: steps.join('\n').trim(),
-        ...(link ? { link } : {}), ...(meta.waits ? { blocks: true } : {}),
+        ...(link ? { link } : {}), ...(meta.waits ? { blocks: true } : {}), ...(meta.asked ? { askedIn: meta.asked } : {}),
         ...(meta.from && obot && ochat.length ? { origin: { botId: obot, chatId: ochat.join('@') } } : {}),
         ...(meta.items ? { itemCount: meta.items } : {}), ...(kept ? { items: kept.items, answers: kept.answers, ...(kept.replaced ? { replaced: kept.replaced } : {}) } : {}),
-        state: checked ? 'done' : 'open', ...(answer ? { answer } : {}), createdAt: at, updatedAt: at,
+        ...(checked ? {} : askExtras(meta.id)), state: checked ? 'done' : 'open', ...(answer ? { answer } : {}), createdAt: at, updatedAt: at,
     };
 }
 
@@ -261,6 +263,7 @@ export function addTodo(input: Omit<Todo, 'id' | 'state' | 'createdAt' | 'update
 function removeOpen(found: { bot: Bot; key: string; todo: Todo }): void {
     removeTaskFile(found.bot, found.key);
     if (found.todo.itemCount) dropItems(found.todo.id);
+    forgetAsk(found.todo.id);
 }
 
 /**
@@ -286,6 +289,22 @@ export function withdrawTodo(id: string, botId: string, ids?: string[]): { todo:
     withdrawItems(id, ids);
     recount(found.bot, id, todo.items.length, left);
     return { todo, items, left };
+}
+
+/** The open point goes on in the chat `to`; the one that asked stays noted. */
+export function moveTodo(id: string, to: string): void {
+    const found = findOpen(id);
+    if (!found) return;
+    const abs = path.join(found.bot.folder, findTasksFile(found.bot.folder)!);
+    const text = fs.readFileSync(abs, 'utf8');
+    const lines = text.split(/\r?\n/);
+    const at = lines.findIndex((l) => l.match(TODO_META)?.[1] === id);
+    if (at < 0) return;
+    const words = (c: string) => c.replace(/\s(?:chat|asked):\S+/g, '').replace(/\s*-->$/, ` chat:${to} asked:${found.todo.askedIn ?? found.todo.chatId} -->`);
+    lines[at] = lines[at].replace(TODO_META, words);
+    const tmp = `${abs}.${randomBytes(3).toString('hex')}.tmp`;
+    fs.writeFileSync(tmp, lines.join(text.includes('\r\n') ? '\r\n' : '\n'));
+    fs.renameSync(tmp, abs);
 }
 
 /** The number of items in the card's task: in the comment and in the line that says so. */
@@ -368,6 +387,7 @@ export function resolveTodo(id: string, state: 'done' | 'dropped', answer: strin
         if (!tickTaskFile(found.bot, found.key, true)) return null;
     }
     if (itemCount) dropItems(id);
+    forgetAsk(id);
     return { ...found.todo, state, updatedAt: now, resolvedAt: now, ...(said ? { answer: said } : {}), ...(results ? { results } : {}) };
 }
 
@@ -383,6 +403,36 @@ export function droppedNote(entries: HistoryEntry[], current: string): string {
     const before = entries.filter((e) => e !== now && e.ts <= now.ts && carriesNote(e)).reduce((ts, e) => (e.ts > ts ? e.ts : ts), '');
     const dropped = entries.filter((e) => e.todoDropped && e.ts > before && e.ts <= now.ts);
     return dropped.length ? `${t('prompt.todoDropped')}\n${dropped.map((e) => `- ${e.text}`).join('\n')}` : '';
+}
+
+/**
+ * In a chat made for a question (ask_move) the bot knows nothing of it: the first message there, whether the answer, a
+ * question back or anything else, comes with what was asked and where. Taken from the history like droppedNote.
+ */
+export function movedNote(entries: HistoryEntry[], current: string): string {
+    const at = entries.findIndex((e) => e.askMoved && 'from' in e.askMoved);
+    const now = entries.findIndex((e) => e.id === current);
+    const moved = entries[at]?.askMoved;
+    if (!moved || !('from' in moved) || now < at || !carriesNote(entries[now]) || entries.slice(at, now).some(carriesNote)) return '';
+    return `${t('prompt.askMoved', { chat: moved.from, entry: moved.entryId ?? '–' })}\n\n${moved.about}`;
+}
+
+/** How much of a routine's report goes along with the user's message. */
+const REPORT_MAX = 4000;
+
+/**
+ * What routines reported in this chat since the message before `current` (the last run of each): in a chat chosen for a
+ * routine (Routine.chat) the run works beside the chat's own session, which so knows nothing of it. Taken from the history.
+ */
+export function routineNote(entries: HistoryEntry[], current: string, routines: Pick<Routine, 'name' | 'runs'>[]): string {
+    const now = entries.find((e) => e.id === current);
+    if (!now || !carriesNote(now)) return '';
+    const before = entries.filter((e) => e !== now && e.ts <= now.ts && carriesNote(e)).reduce((ts, e) => (e.ts > ts ? e.ts : ts), '');
+    return routines.flatMap((r) => {
+        const ids = new Set((r.runs ?? []).map((x) => x.entryId));
+        const said = entries.findLast((e) => e.role === 'assistant' && !!e.id && ids.has(e.id) && e.ts > before && e.ts <= now.ts);
+        return said?.text ? [`${t('prompt.routineReport', { name: r.name })}\n\n${said.text.length > REPORT_MAX ? `${said.text.slice(0, REPORT_MAX)} …` : said.text}`] : [];
+    }).join('\n\n');
 }
 
 const carriesNote = (e: HistoryEntry): boolean => e.role === 'user' && !e.deletedAt && !e.discardedAt && !e.movedTo && !e.from?.startsWith('routine:') && !isCommand(e.text);

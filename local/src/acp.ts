@@ -857,6 +857,7 @@ export class AcpRun {
     private reportAccount(): void {
         const current = this.models ? choices(this.models).find((x) => x.value === this.models?.currentValue)?.name ?? String(this.models.currentValue) : '';
         this.z.account({ plan: null, version: this.v?.version ?? '', model: current });
+        this.z.model?.(this.models ? String(this.models.currentValue) : '');
     }
 
     /**
@@ -1081,7 +1082,7 @@ export function acpTool(x: AcpToolCall, own: string[] = [], shell?: 'Bash' | 'Po
         case 'delete':
         case 'move': {
             const diffs = (x.content ?? []).flatMap((c) => (c.type === 'diff' ? [`${c.path}\n${c.oldText ? `- ${c.oldText.slice(0, 600)}\n` : ''}+ ${c.newText.slice(0, 600)}`] : []));
-            const r = make('Write', { file_path: paths.join(', ') || title, files: paths, content: diffs.join('\n\n') || title });
+            const r = make('Write', { file_path: paths.join(', ') || title, files: paths, ...(x.kind === 'edit' ? {} : { deleted: paths }), content: diffs.join('\n\n') || title });
             return { ...r, call: { ...r.call, name: 'Edit', summary: toolSummary('Edit', { file_path: paths.join(', ') || title }) } };
         }
         case 'read':

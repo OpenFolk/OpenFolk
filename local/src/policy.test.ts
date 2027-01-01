@@ -65,7 +65,12 @@ check('risky: rm -rf outside the folder asks', needsApproval('risky', 'Bash', { 
 check('risky: rm -rf inside the folder is free', !needsApproval('risky', 'Bash', { command: 'rm -rf build' }, folder).ask);
 check('risky: git status free', !needsApproval('risky', 'Bash', { command: 'git status' }, folder).ask);
 check('risky: write outside the folder asks', needsApproval('risky', 'Write', { file_path: path.join(folder, '..', 'other', 'a.ts') }, folder).ask);
-check('write: every Bash asks', needsApproval('write', 'Bash', { command: 'ls' }, folder).ask);
+for (const c of ['ls', 'git log --oneline', 'git diff', 'cat src/a.ts | head', 'grep -rn deploy src', 'wsl -d Debian -- ls -la', 'docker ps', 'docker compose logs app'])
+    check(`write: only looks, free: ${c}`, !needsApproval('write', 'Bash', { command: c }, folder).ask);
+for (const c of ['git add .', 'git commit -m "x"', 'npm test', 'ls > a.txt', 'ls && rm a', 'wsl rm a', 'wsl ls "; rm a"', 'docker inspect app', 'docker exec app ls', 'printenv', 'echo "$(rm a)"'])
+    check(`write: asks: ${c}`, needsApproval('write', 'Bash', { command: c }, folder).ask);
+check('a secret behind wsl, docker exec or bash -c refused in every level', ['wsl cat .env', 'wsl -d Debian -- bash -c "cat /home/x/.env"', 'docker exec app cat .env', 'bash -c "cat .env"']
+    .every((c) => needsApproval('never', 'Bash', { command: c }, folder).deny === true));
 check('never: nothing asks', !needsApproval('never', 'Bash', { command: 'rm -rf /' }, folder).ask);
 check('risky: reading MCP tool asks too, the name says nothing about the content', needsApproval('risky', 'mcp__github__list_issues', {}, folder).ask
     && needsApproval('risky', 'mcp__claude_ai_Gmail__search_threads', {}, folder).ask && needsApproval('risky', 'mcp__coolify__get_env_values', {}, folder).ask);

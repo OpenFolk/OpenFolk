@@ -31,13 +31,25 @@ export default async function ({ start, check }) {
     check('"Tasks" counts both approvals', (await badge('tab-tasks-badge')) === '2', await badge('tab-tasks-badge'));
     await p.click('#tab-tasks');
     await h.wait(300);
-    const rows = await p.evaluate(() => [...document.querySelectorAll('#approval-block .approval-item')].map((li) => li.dataset.approval + ':' + li.querySelector('.task-tag').textContent + ':' + li.querySelector('.task-title').textContent));
+    const rows = await p.evaluate(() => [...document.querySelectorAll('#approval-block .approval')].map((k) => k.dataset.approval + ':' + k.querySelector('.approval-head strong').textContent + ':' + (k.querySelector('.approval-late:not([hidden])')?.textContent ?? '') + ':' + k.querySelector('.approval-what').textContent));
     check('the block "Approvals" lists the mission\'s and the bot\'s approval', (await p.textContent('#approval-block .task-block-name')) === 'Approvals'
-        && JSON.stringify(rows) === JSON.stringify(['a1:Shop launch · Sara:Send the newsletter', 'ap1:Sara:Bash: npm publish']), rows);
+        && JSON.stringify(rows) === JSON.stringify(['a1:Sara asks:Shop launch:Send the newsletter', 'ap1:Sara wants to::npm publish']), rows);
+    // the same card as in the chat (wish of the user, 2026-12-30): the whole step, the answers as a list, each explained
+    const own = p.locator('#approval-block [data-approval="ap1"]');
+    check('the whole step and every answer with what it leads to', (await own.locator('pre').textContent()) === 'npm publish --access public'
+        && (await own.locator('.option strong').allTextContents()).join('|') === 'Allow|Always allow|Deny' && (await own.locator('.option .option-hint').count()) === 3, await own.textContent());
+    check('the step in the color of text, not of the muted list around it', await own.locator('pre').evaluate((e) => getComputedStyle(e).color === getComputedStyle(document.body).color));
+    check('a security prompt: nothing recommended, no "Later", no "Pass on"', (await own.locator('.option-recommended, .ask-tool').count()) === 0);
+    await own.locator('input.free').fill('not today');
+    await h.push({ type: 'approval', machine: 'desk', approval: { id: 'ap9', chatId: 'max', botId: 'max', kind: 'tool', tool: 'Bash', summary: 'npm test', detail: '', ts: new Date().toISOString() } });
+    await h.wait(150);
+    check('another approval arrives: the note stays, with its focus', await own.locator('input.free').evaluate((f) => f.value === 'not today' && f === document.activeElement) && (await p.locator('#approval-block .approval').count()) === 3);
+    await h.push({ type: 'approval_done', machine: 'desk', id: 'ap9', chatId: 'max', result: 'approved' });
+    await h.wait(150);
     await p.click('#approval-block [data-approval="ap1"] button:has-text("Deny")');
     await h.wait(150);
-    check('"Deny" answers the bot\'s approval on its machine', h.sent.some((f) => f.type === 'approval_reply' && f.id === 'ap1' && f.allow === false && f.machine === 'desk'));
-    await p.click('#approval-block [data-approval="a1"] .task-row');
+    check('"Deny" answers the bot\'s approval on its machine', h.sent.some((f) => f.type === 'approval_reply' && f.id === 'ap1' && f.allow === false && f.message === 'not today' && f.machine === 'desk'));
+    await p.click('#approval-block [data-approval="a1"] .task-work');
     await h.wait(600);
     const at = await p.evaluate(() => {
         const g = document.getElementById('git-page');
@@ -65,13 +77,13 @@ export default async function ({ start, check }) {
     const text = await card('a2').textContent();
     check('the mission\'s chat shows the change as a card of the supervisor', text.includes('Sara') && text.includes('The team proposes a change') && text.includes('Goal: 10 → 3'), text);
     check('it waits for the user, but no turn runs: no "Stop"', (await p.locator('[data-el=working]:visible').textContent()).includes('Waiting for you') && (await p.locator('[data-el=btn-stop]:visible').count()) === 0);
-    check('allow and deny, nothing to allow for good', (await card('a2').locator('.actions button').count()) === 2);
+    check('allow and deny, nothing to allow for good', (await card('a2').locator('.option').count()) === 2);
     check('a member\'s request comes from the supervisor and names the member', (await card('a3').locator('.approval-head').textContent()).includes('Sara') && (await card('a3').textContent()).includes('Asked for by Max'));
     await card('a2').locator('input.free').fill('Three is fine');
     await h.push({ type: 'missions', machine: 'desk', missions: [mission] });
     await h.wait(100);
     check('another list of missions keeps the typed note', (await card('a2').locator('input.free').inputValue()) === 'Three is fine');
-    await card('a2').locator('.actions button.primary').click();
+    await card('a2').locator('.option').first().click();
     await h.wait(100);
     const reply = h.sent.findLast((f) => f.type === 'mission_approval_reply');
     check('"Allow" on the card answers the mission with the note', reply.id === 'a2' && reply.missionId === 'm1' && reply.allow === true && reply.message === 'Three is fine' && reply.machine === 'desk', reply);

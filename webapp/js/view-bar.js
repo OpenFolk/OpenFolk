@@ -20,7 +20,7 @@ const LABELS = { files: 'view.openInFiles', copy: 'view.copy', share: 'files.sha
  * @typedef {object} ViewSource
  * @property {string} name
  * @property {string} url the object or data URL the view shows
- * @property {'image' | 'video'} kind
+ * @property {'image' | 'video' | 'audio'} kind
  * @property {string} [path] where the file lies on its machine, for "Open in files"
  */
 
@@ -87,7 +87,7 @@ export function viewBar(o, close) {
     return bar;
 }
 
-/** Sets what the bar of `o` acts on and shows its name; a video has no copy, sharing only where the device can. @param {HTMLElement} o @param {ViewSource} src */
+/** Sets what the bar of `o` acts on and shows its name; a video or a recording has no copy, sharing only where the device can. @param {HTMLElement} o @param {ViewSource} src */
 export function setViewSource(o, src) {
     /** @type {any} */ (o).viewSource = src;
     const bar = o.querySelector(':scope > .view-bar');

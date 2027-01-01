@@ -4,9 +4,8 @@ import { el, md, node, state, closest, toast } from './core.js';
 import { codeBlocks } from './code-blocks.js';
 import { keepsChecklist } from './checklist.js';
 import { fileLinks } from './file-links.js';
-import { browserAllowed, showBrowserOf } from './browser-view.js';
 import { activePane, paneFor, paneOf, panes } from './panes.js';
-import { bot, botIdOf, clockTime, colorOf, timeStamp, conversationTitle, duration, fileSize, fillAvatar, isGroup, isPerson, isRemotePerson, openApprovals, pictureUrl, send, senderName, showImageLarge, upper, machineOfChat } from './e2e.js';
+import { bot, botIdOf, clockTime, colorOf, timeStamp, conversationTitle, duration, fileSize, fillAvatar, isGroup, isPerson, isRemotePerson, gatheredApprovals, openApprovals, pictureUrl, send, senderName, showImageLarge, upper, machineOfChat } from './e2e.js';
 import { setLast } from './connection.js';
 import { chatStatus, renderChatList } from './list.js';
 import { machineToWake, openChat } from './chat.js';
@@ -14,16 +13,16 @@ import { isRead, renderEntry, scroll, setReply, termsAccepted, termsNeeded } fro
 
 /** @typedef {import('./panes.js').Pane} Pane */
 import { composerState, requestNext, requestProblem } from './contacts.js';
-import { canRecord, dictates, dictationOn, finishDictation, imageRequested, rec, renderUploads, startRecording, voiceBlocked } from './voice.js';
+import { canRecord, dictates, dictationOn, imageRequested, rec, renderUploads, voiceBlocked } from './voice.js';
 import { dropExpected } from './read-aloud.js';
 import { sendTracked } from './outbox.js';
-import { answerApproval, answeredCard } from './answers.js';
+import { answeredCard } from './answers.js';
+import { freshQuestion, markLate, questionCard } from './ask-card.js';
+import { approvalCard } from './approval-card.js';
 import { notePauseHint, pauseHintNeeded, pauseHintShown, pauseHintTip, showPauseHint } from './pause-hint.js';
 import { markAccent } from './bot-accent.js';
-import { INLINE_IMAGE_MAX, cachedUrl, fileUrl, isHtml, isMarkdown, isPdf, isVideo, loadWhenVisible, showDocument, showVideo } from './media.js';
+import { INLINE_IMAGE_MAX, cachedUrl, fileUrl, isAudio, isHtml, isMarkdown, isPdf, isVideo, loadWhenVisible, showDocument, showVideo } from './media.js';
 import { currentTab } from './extension.js';
-import { applyAccountCard } from './accounts.js';
-import { cronText } from './editors.js';
 
 // ---------------------------------------------------------- Queue
 // Own messages that arrive while the bot is still working are not in the history, but collapsed above the
@@ -240,6 +239,12 @@ export function setDeleted(f) {
     if (!list) return;
     const i = list.findIndex((x) => x.id === f.entryId);
     if (i >= 0) list.splice(i, 1);
+    // one the bot had read already stands in the chat, and replies to it quote it
+    for (const e of list) if (e.replyTo && e.replyTo.id === f.entryId && !e.replyTo.originChat) e.replyTo.text = '';
+    const messages = paneFor(f.chatId)?.el.messages;
+    const sel = CSS.escape(f.entryId);
+    for (const x of messages?.querySelectorAll(`[data-id="${sel}"], [data-eid="${sel}"]`) || []) x.remove();
+    for (const x of messages?.querySelectorAll(`[data-quotes="${sel}"] span`) || []) x.textContent = '';
     const last = list[list.length - 1];
     setLast(f.chatId, last);
     renderQueue(paneFor(f.chatId));
@@ -428,9 +433,10 @@ export function attachmentBar(list) {
         const k = node('button', 'attachment');
         k.type = 'button';
         const isImage = (a.type || '').startsWith('image/') || Boolean(a.thumb);
+        const audio = !isImage && isAudio(a);
         const video = !isImage && isVideo(a);
         const reachable = !a.machine || state.online.includes(a.machine);
-        k.title = t(isImage ? 'attachment.view' : video ? 'attachment.play' : 'attachment.download', { name: a.name });
+        k.title = t(isImage ? 'attachment.view' : video || audio ? 'attachment.play' : 'attachment.download', { name: a.name });
         // An image without a preview (a bot's send_file) loads from its machine into the bubble, if not too large;
         // SVG stays a file: as a picture from a blob it would be shown, but it is a document of its own
         const fetchInline = isImage && !a.thumb && reachable && a.type !== 'image/svg+xml' && (!a.size || a.size <= INLINE_IMAGE_MAX);
@@ -442,8 +448,8 @@ export function attachmentBar(list) {
             else loadWhenVisible(img, a);
             k.classList.add('image');
             k.appendChild(img);
-        } else if (video) {
-            k.classList.add('video');
+        } else if (video || audio) {
+            k.classList.add(audio ? 'audio' : 'video');
             const play = node('span', 'symbol play');
             play.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z"/></svg>';
             k.append(play, node('span', 'name', a.name), node('span', 'size', fileSize(a.size)));
@@ -451,7 +457,7 @@ export function attachmentBar(list) {
             k.append(node('span', 'symbol', '📄'), node('span', 'name', a.name), node('span', 'size', fileSize(a.size)));
         }
         // an HTML page (a bot's send_file in place of Claude's artifacts) shows as a page in the same view (2026-12-21)
-        const doc = !isImage && !video && (isMarkdown(a) || isPdf(a) || isHtml(a));
+        const doc = !isImage && !video && !audio && (isMarkdown(a) || isPdf(a) || isHtml(a));
         if (doc) k.title = t('attachment.read', { name: a.name });
         k.addEventListener('click', () => {
             // A Markdown file opens to read in the app, formatted, a PDF or an HTML page in the same view; saving it is a button there
@@ -461,11 +467,11 @@ export function attachmentBar(list) {
                 showDocument(a).catch((e) => showEvent(e.message, true)).finally(() => k.classList.remove('loading'));
                 return;
             }
-            // A video plays in the app: fetched from the machine once, then from memory
-            if (video) {
+            // A video or a recording plays in the app: fetched from the machine once, then from memory
+            if (video || audio) {
                 if (!reachable) { showEvent(t('attachment.machineOff', { name: a.name, machine: upper(a.machine) }), true); return; }
                 k.classList.add('loading');
-                fileUrl(a).then((url) => showVideo(url, a.name, a.path), (e) => showEvent(e.message, true)).finally(() => k.classList.remove('loading'));
+                fileUrl(a).then((url) => showVideo(url, a.name, a.path, audio), (e) => showEvent(e.message, true)).finally(() => k.classList.remove('loading'));
                 return;
             }
             // Show images large instead of downloading (iOS ignores downloads in the home screen app): the bubble's
@@ -534,9 +540,90 @@ export function liveWrap(chatId, botId) {
 }
 
 /**
- * Render the text of the running answer; throttled so Markdown does not render again on every character. Every
- * render parses the whole text, so the pause grows with it (10 000 characters: about 0.2 s, at most 1 s): otherwise a
- * long answer costs more with every chunk.
+ * Where the text of a running answer can be cut so that what stands before never renders differently again, however
+ * the answer goes on: the start of the last line that begins a block at the left edge after an empty line, outside a
+ * fenced code block. A line that may go on with a list stays with what is before it. `from` is an earlier cut (0 = the
+ * start): only the text after it is looked at. Not exact for rare Markdown (a reference defined later, an HTML block
+ * over empty lines): the finished answer is rendered whole once more.
+ * @param {string} text @param {number} [from]
+ */
+export function stableCut(text, from = 0) {
+    let cut = from;
+    let fence = '';
+    let blank = false;
+    for (let at = from; at < text.length;) {
+        const end = text.indexOf('\n', at);
+        // the last line is still being written: it decides nothing
+        if (end < 0) break;
+        const line = text.slice(at, end);
+        const mark = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+        if (fence) {
+            if (mark && mark[1][0] === fence[0] && mark[1].length >= fence.length && !line.slice(line.indexOf(mark[1]) + mark[1].length).trim()) fence = '';
+        } else {
+            if (blank && at > from && /^\S/.test(line) && !/^(?:[-*+]|\d{1,9}[.)])(?:\s|$)/.test(line) && line[0] !== '<') cut = at;
+            if (mark) fence = mark[1];
+        }
+        blank = !fence && !line.trim();
+        at = end + 1;
+    }
+    return cut;
+}
+
+/**
+ * What of a running answer's text is rendered for good, per content element: the text up to `cut` as the first
+ * `nodes` child nodes. A new bubble starts anew by itself.
+ * @type {WeakMap<Element, { cut: number, nodes: number, text: string }>}
+ */
+const liveDone = new WeakMap();
+
+/** The nodes of a piece of Markdown as the chat shows it. @param {string} text @param {string} chatId */
+function liveNodes(text, chatId) {
+    const box = document.createElement('div');
+    box.innerHTML = md(text);
+    codeBlocks(box);
+    fileLinks(box, chatId);
+    return [...box.childNodes];
+}
+
+/**
+ * The text of the running answer into its bubble. Only what comes after the last cut (stableCut) is rendered anew:
+ * every render parsed the whole text and replaced the whole bubble, so a long answer cost more with every chunk, fell
+ * behind its own stream and lost a selection in it (2027-01-01).
+ * @param {{ content: HTMLElement | null, text: string }} l @param {string} chatId
+ */
+function drawLiveText(l, chatId) {
+    const content = l.content;
+    if (!content) return;
+    let done = liveDone.get(content);
+    // not the text this bubble began with (a frame brought another one): from the start
+    if (!done || !l.text.startsWith(done.text)) {
+        done = { cut: 0, nodes: 0, text: '' };
+        liveDone.set(content, done);
+        content.replaceChildren();
+    }
+    while (content.childNodes.length > done.nodes) content.lastChild?.remove();
+    const cut = stableCut(l.text, done.cut);
+    if (cut > done.cut) {
+        content.append(...liveNodes(l.text.slice(done.cut, cut), chatId));
+        done.cut = cut;
+        done.nodes = content.childNodes.length;
+        done.text = l.text.slice(0, cut);
+    }
+    content.append(...liveNodes(l.text.slice(cut), chatId));
+}
+
+/** The whole text rendered in one piece, as the finished answer will be. */
+function drawWholeText(l, chatId) {
+    if (!l.content) return;
+    liveDone.delete(l.content);
+    l.content.innerHTML = md(l.text);
+    codeBlocks(l.content);
+    fileLinks(l.content, chatId);
+}
+
+/**
+ * Render the text of the running answer; throttled so Markdown does not render again on every character. The pause
+ * grows with the part that is rendered anew (10 000 characters: about 0.2 s, at most 1 s), not with the whole answer.
  */
 export function renderLiveText(chatId, botId, now = false) {
     const l = getLive(chatId, botId);
@@ -548,20 +635,20 @@ export function renderLiveText(chatId, botId, now = false) {
     }
     const render = () => {
         l.timer = null;
-        if (l.content) { l.content.innerHTML = md(l.text); codeBlocks(l.content); fileLinks(l.content, isGroup(chatId) ? botId : chatId); }
         l.botId = isGroup(chatId) ? botId : chatId;
+        drawLiveText(l, l.botId);
         scroll(paneFor(chatId));
     };
     if (now) render();
-    else if (!l.timer) l.timer = setTimeout(render, Math.min(1000, 90 + l.text.length / 100));
+    else if (!l.timer) l.timer = setTimeout(render, Math.min(1000, 90 + (l.text.length - (l.content && liveDone.get(l.content)?.cut || 0)) / 100));
 }
 
 export function finishLiveText(l) {
-    if (l.timer) {
-        clearTimeout(l.timer);
-        l.timer = null;
-        if (l.content) { l.content.innerHTML = md(l.text); codeBlocks(l.content); fileLinks(l.content, l.botId); }
-    }
+    const pending = Boolean(l.timer);
+    if (l.timer) clearTimeout(l.timer);
+    l.timer = null;
+    // drawn in pieces, or with text still waiting: once more in one piece, exactly as the finished answer
+    if (l.content && (pending || liveDone.get(l.content)?.cut)) drawWholeText(l, l.botId);
     if (l.bubble) l.bubble.classList.remove('streaming');
 }
 
@@ -571,11 +658,12 @@ export function finishLiveText(l) {
 export function renderApprovals(p) {
     if (!p) return;
     const messages = p.el.messages;
-    const open = openApprovals(p.chatId);
+    const gathered = gatheredApprovals(p.chatId, true);
+    const open = [...openApprovals(p.chatId, true), ...gathered];
     const ids = new Set(open.map((a) => a.id));
     /** @type {Map<string, HTMLElement>} */
     const shown = new Map();
-    messages.querySelectorAll('.approval:not(.expired)').forEach((k) => {
+    messages.querySelectorAll('.approval[data-approval]:not(.expired)').forEach((k) => {
         const el = /** @type {HTMLElement} */ (k);
         if (ids.has(el.dataset.approval || '')) shown.set(el.dataset.approval || '', el);
         else el.remove();
@@ -584,11 +672,14 @@ export function renderApprovals(p) {
     // picked and the text typed so far (and the focus of a field being typed into)
     for (const a of open) {
         // answered but not closed yet: the same card again, with its picks and its line (answers.js)
-        const k = shown.get(a.id) || answeredCard(a.id);
+        // the card of a bot working for this one leads to its chat and is drawn anew: the answered one belongs there
+        const way = gathered.includes(a) ? { toChat: () => openChat(a.chatId), toCard: () => openChat(a.chatId, a.id) } : {};
+        const k = shown.get(a.id) || (way.toChat ? null : answeredCard(a.id));
         if (k && !messages.contains(k)) messages.appendChild(k);
-        if (!k) messages.appendChild(approvalCard(a));
+        if (!k) messages.appendChild(a.kind === 'question' ? questionCard(a, way) : approvalCard(a, way));
         else {
-            if (a.late && !k.classList.contains('late')) markLate(k, a);
+            if (a.kind === 'question') freshQuestion(k, a);
+            else if (a.late && !k.classList.contains('late')) markLate(k, a);
         }
     }
     scroll(p);
@@ -598,7 +689,7 @@ export function renderApprovals(p) {
 export function approvalsToBottom(p) {
     if (!p) return;
     const messages = p.el.messages;
-    messages.querySelectorAll('.approval').forEach((k) => messages.appendChild(k));
+    messages.querySelectorAll('.approval[data-approval]').forEach((k) => messages.appendChild(k));
 }
 
 /**
@@ -610,7 +701,7 @@ export function expireApprovalCard(k, result, a = undefined) {
     const again = k.classList.contains('expired');
     k.classList.add('expired');
     k.classList.remove('sent');
-    k.querySelectorAll('.actions, .free-row, .free, .options, .approval-expired, .approval-sending').forEach((x) => x.remove());
+    k.querySelectorAll('.actions, .free-row, .free, .options, .approval-expired, .approval-sending, .approval-note, .ask-menu, .ask-tools').forEach((x) => x.remove());
     k.appendChild(node('p', 'approval-expired', result));
     if (again || !a?.rememberable) return;
     const server = a.tool.split('__')[1] || '';
@@ -628,185 +719,6 @@ export function expireApprovalCard(k, result, a = undefined) {
     k.appendChild(actions);
 }
 
-/**
- * The own answer to a question can be spoken (wish of the user, 2026-11-30): the microphone next to the field records
- * like the composer's and the machine's transcript goes into the field; a second tap ends the recording.
- * @param {HTMLInputElement} field
- */
-function speakable(field) {
-    const row = node('div', 'free-row');
-    const mic = node('button', 'round free-mic');
-    mic.type = 'button';
-    mic.title = mic.ariaLabel = t('approval.speakAnswer');
-    mic.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
-    mic.addEventListener('click', async () => {
-        if (rec.recorder) {
-            if (rec.target === field) await finishDictation();
-            return;
-        }
-        const p = panes.find((x) => x.el.messages.contains(field));
-        if (!p) return;
-        await startRecording(p, false, field);
-        mic.classList.toggle('on', rec.target === field);
-    });
-    row.append(field, mic);
-    return row;
-}
-
-/** A question past the time limit: marked, with the note right under the head (also on a card already shown). */
-function markLate(k, a) {
-    k.classList.add('late');
-    k.querySelector('.approval-head')?.after(node('p', 'approval-late', t('approval.lateNote', { name: senderName(a.botId) })));
-}
-
-function approvalCard(a) {
-    const k = node('div', 'approval');
-    k.dataset.approval = a.id;
-    markAccent(k, a.botId);
-    const head = node('div', 'approval-head');
-    const av = node('div', 'avatar mini');
-    fillAvatar(av, bot(a.botId), a.botId);
-    head.append(av, node('strong', '', t(a.kind === 'question' || a.missionId ? 'approval.asks' : 'approval.wants', { name: senderName(a.botId) })));
-    k.appendChild(head);
-
-    if (a.kind === 'question') {
-        // past the time limit: still answerable, the answer goes to the bot as a new message (wish of the user, 2026-12-14)
-        if (a.late) markLate(k, a);
-        const choice = {};
-        for (const q of a.questions || []) {
-            const block = node('div', 'question');
-            block.appendChild(node('p', 'question-text', q.question));
-            const options = node('div', 'options');
-            choice[q.question] = new Set();
-            for (const o of q.options) {
-                const b = node('button', 'option');
-                b.type = 'button';
-                b.append(node('strong', '', o.label));
-                if (o.description) b.append(node('span', '', o.description));
-                b.addEventListener('click', () => {
-                    const set = choice[q.question];
-                    if (q.multiSelect) {
-                        if (set.has(o.label)) set.delete(o.label); else set.add(o.label);
-                    } else {
-                        set.clear();
-                        set.add(o.label);
-                        options.querySelectorAll('.option').forEach((x) => x.classList.remove('selected'));
-                    }
-                    b.classList.toggle('selected', set.has(o.label));
-                    // single question with single choice: send right away
-                    if (!q.multiSelect && (a.questions || []).length === 1) submit();
-                });
-                options.appendChild(b);
-            }
-            block.appendChild(options);
-            const free = /** @type {HTMLInputElement} */ (node('input', 'free'));
-            free.placeholder = t('approval.ownAnswer');
-            free.dataset.question = q.question;
-            // Enter goes on like a tap on "next" (wish of the user, 2026-12-17): to the next question, after the last one it answers
-            free.addEventListener('keydown', (e) => {
-                if (e.key !== 'Enter' || e.isComposing || e.shiftKey) return;
-                e.preventDefault();
-                const fields = [...k.querySelectorAll('input.free[data-question]')];
-                const next = fields[fields.indexOf(free) + 1];
-                if (next) next.focus(); else submit();
-            });
-            block.appendChild(canRecord() ? speakable(free) : free);
-            k.appendChild(block);
-        }
-        const submit = () => {
-            const answers = {};
-            for (const q of a.questions || []) {
-                const free = k.querySelector(`input[data-question="${CSS.escape(q.question)}"]`);
-                const text = free && free.value.trim();
-                answers[q.question] = text || [...choice[q.question]].join(', ');
-            }
-            answerApproval({ type: 'approval_reply', id: a.id, allow: true, answers }, a.machine, k);
-        };
-        const actions = node('div', 'actions');
-        const cancel = node('button', 'btn', t('common.cancel'));
-        cancel.type = 'button';
-        cancel.addEventListener('click', () => answerApproval({ type: 'approval_reply', id: a.id, allow: false, message: t('approval.declineQuestion') }, a.machine, k));
-        const ok = node('button', 'primary', t('approval.answer'));
-        ok.type = 'button';
-        ok.addEventListener('click', submit);
-        actions.append(cancel, ok);
-        k.appendChild(actions);
-        return k;
-    }
-
-    k.appendChild(node('p', 'approval-what', a.summary));
-    // a routine that waits (routine-cards.ts): when it runs, in words
-    const routine = a.routineId && state.routines.find((r) => r.id === a.routineId);
-    if (routine?.cron && cronText(routine.cron) !== routine.cron) k.appendChild(node('p', 'approval-late', cronText(routine.cron)));
-    if (a.from) k.appendChild(node('p', 'approval-late', t('approval.askedBy', { name: senderName(a.from) })));
-    // one warning line for the kind of risk (#58): cannot be undone, leaves this machine, changes sign-in or security
-    if (a.risk === 'irreversible' || a.risk === 'leaves' || a.risk === 'security') {
-        const warn = node('p', `approval-risk ${a.risk}`);
-        warn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.5"/></svg>';
-        warn.append(node('span', '', t(`approval.risk.${a.risk}`)));
-        k.appendChild(warn);
-    }
-    // a message or a card to a person: prose to read to the end, not a command line
-    if (a.tool === 'openfolk_person_message') k.classList.add('prose');
-    if (a.detail) k.appendChild(node('pre', '', a.detail));
-    // the bot's browser tool waits: a look at the page before deciding, or the step done by hand (wish of the user, 2026-12-06)
-    if (typeof a.tool === 'string' && a.tool.startsWith('mcp__playwright__') && browserAllowed()) {
-        const look = node('button', 'btn approval-browser', t('browser.look'));
-        look.type = 'button';
-        look.addEventListener('click', () => showBrowserOf(isGroup(a.chatId) ? a.botId : a.chatId || a.botId));
-        k.appendChild(look);
-    }
-    // A bot proposing new working instructions (#62) or settings it may not change alone: the text in full, "Not now"
-    // or "Apply", nothing to remember
-    const proposal = a.tool === 'openfolk_profile_proposal' || a.tool === 'openfolk_settings_proposal' || a.tool === 'openfolk_account_proposal';
-    // a mission's detail is prose too, but it is allowed or denied with a note for the team
-    if (proposal || a.missionId || a.routineId) k.classList.add('proposal');
-    const reason = node('input', 'free');
-    reason.placeholder = t(a.missionId ? 'missions.approvalNote' : 'approval.reason');
-    if (a.missionId) reason.maxLength = 1000;
-    if (!proposal && !a.routineId) k.appendChild(reason);
-    // an approval cannot carry the note into the step itself (#140): said once something is typed
-    if (!proposal && !a.missionId && !a.routineId) {
-        const after = node('p', 'approval-late', t('approval.noteAfter', { name: senderName(a.botId) }));
-        after.hidden = true;
-        reason.addEventListener('input', () => { after.hidden = !reason.value.trim(); });
-        k.appendChild(after);
-    }
-    const actions = node('div', 'actions');
-    const button = (text, cls, frame) => {
-        const b = node('button', cls, text);
-        b.type = 'button';
-        b.addEventListener('click', () => {
-            if (a.account && frame.allow) {
-                k.classList.add('sent');
-                applyAccountCard(a, (f) => answerApproval(f, a.machine, k));
-                return;
-            }
-            answerApproval(Object.assign({ ...(a.missionId ? { type: 'mission_approval_reply', missionId: a.missionId } : { type: 'approval_reply' }), id: a.id, message: reason.value.trim() || undefined }, frame), a.machine, k);
-        });
-        return b;
-    };
-    // A foreign MCP tool asks through the backend's policy, which only Bot.allowedTools satisfies: a rule of Claude Code
-    // ("Always allow") would not stop the next card, so the choices are the tool or its whole server for this bot
-    const server = a.rememberable ? (a.tool.split('__')[1] || '') : '';
-    if (proposal) {
-        actions.append(button(t('approval.notNow'), 'btn', { allow: false }), button(t('approval.apply'), 'primary', { allow: true }));
-        k.appendChild(actions);
-        return k;
-    }
-    actions.append(
-        button(t('approval.deny'), 'btn danger', { allow: false }),
-        ...(a.rememberable ? [
-            button(t('approval.alwaysBot'), 'btn', { allow: true, remember: true }),
-            button(t('approval.alwaysServer', { server }), 'btn', { allow: true, remember: true, server: true }),
-        // OpenFolk's own cards (hosting, a routine's check) and a mission's ask every time: nothing to allow for good
-        ] : a.missionId || a.tool.startsWith('openfolk_') ? [] : [button(t('approval.alwaysAllow'), 'btn', { allow: true, always: true })]),
-        button(t('approval.allow'), 'primary', { allow: true }),
-    );
-    k.appendChild(actions);
-    return k;
-}
-
 // ---------------------------------------------------------------- Drafts
 // What was typed into a chat and not sent stays with that chat when the pane shows another one, also across a reload
 // of the page (this device only); the list shows it as "Draft: …", also for the open chat, and moves the chat up from
@@ -822,10 +734,18 @@ const drafts = readMap(DRAFTS_KEY);
 /** When each draft began (ISO); drafts from before have none and keep the chat's place. */
 const draftsSince = readMap(DRAFT_SINCE_KEY);
 
-const keepDrafts = () => {
+let draftsTimer = 0;
+
+/** Writes the drafts to the device now; start.js calls it when the page is hidden or left, so nothing typed is lost. */
+export function keepDrafts() {
+    clearTimeout(draftsTimer);
+    draftsTimer = 0;
     writeSetting(DRAFTS_KEY, Object.keys(drafts).length ? JSON.stringify(drafts) : '');
     writeSetting(DRAFT_SINCE_KEY, Object.keys(draftsSince).length ? JSON.stringify(draftsSince) : '');
-};
+}
+
+// Typing: all drafts were written to the device twice per key; once after a short pause is enough
+const DRAFTS_WRITE_MS = 300;
 
 /** The draft of a chat ('' if none). */
 export const draftOf = (chatId) => (chatId && drafts[chatId]) || '';
@@ -845,7 +765,9 @@ export function saveDraft(p) {
     else delete drafts[p.chatId];
     if (!had) draftsSince[p.chatId] = new Date().toISOString();
     else if (!text.trim()) delete draftsSince[p.chatId];
-    keepDrafts();
+    // begun or gone at once (sending empties the input: a reload right after must not bring the text back)
+    if (had !== Boolean(text.trim())) keepDrafts();
+    else if (!draftsTimer) draftsTimer = window.setTimeout(keepDrafts, DRAFTS_WRITE_MS);
     // begun or gone: the chat moves at once; further typing only changes the line of its row, drawn after a pause
     clearTimeout(listTimer);
     if (had !== Boolean(text.trim())) renderChatList();
@@ -967,15 +889,22 @@ function sendAccepted(p) {
     textHeight(p);
 }
 
+/** The browser sizes the field to its text itself (chat.css); without it (Safari before 26) textHeight measures. */
+const GROWS = CSS.supports('field-sizing', 'content');
+
 /** @param {Pane} p */
 export function textHeight(p) {
-    const text = p.el.text;
+    if (!GROWS) measureText(p.el.text);
+    composerButtons(p);
+}
+
+/** Each call lays the page out twice, so never where the browser can do it. @param {HTMLTextAreaElement} text */
+function measureText(text) {
     text.style.height = 'auto';
     // Empty, or measured while hidden (recording, a parked pane: scrollHeight 0): the height of one line from the CSS.
     // A height taken then stayed and squeezed the empty field to a sliver with the placeholder cut off.
     if (text.value && text.scrollHeight) text.style.height = Math.min(text.scrollHeight, window.innerHeight * 0.4) + 'px';
     else text.style.height = '';
-    composerButtons(p);
 }
 
 /** As in a messenger: an empty input shows the microphone, text the send button; with an attachment and no text
@@ -994,6 +923,9 @@ export function composerButtons(p) {
     // Dictation (a setting of this device, #59, or text already in the field): the field stays usable and the
     // microphone dictates more into it, at the cursor or at the end
     const dictate = dictates(p) && !(recording && rec.talk);
+    // dictated into a field of a card (rec.target) the composer's own field is not needed: the recording takes the whole
+    // box like a voice message (wish of the user, 2026-12-31)
+    const beside = dictate && !(recording && rec.target);
     // a touch screen with text in the field: the send button alone, the microphone gives way (wish of the user,
     // 2026-11-30); a mouse keeps dictating into the text
     // a contact request to another relay is text only: no voice message, dictating into the field still goes
@@ -1002,15 +934,17 @@ export function composerButtons(p) {
     // the voice conversation: a touch screen shows it only after a long press on the microphone, to save room in the
     // box (wish of the user, 2026-12-02); a mouse keeps it beside the microphone
     e.btnTalk.hidden = !empty || recording || !canRecord() || !p.chatId || isGroup(p.chatId) || isPerson(p.chatId) || (TOUCH.matches && !p.talkOffered);
-    if (e.btnTalk.hidden) p.talkOffered = false;
+    // the microphone test comes with the same long press, in every kind of chat; with a mouse it is in the settings
+    e.btnMictest.hidden = !empty || recording || !canRecord() || !p.chatId || !TOUCH.matches || !p.talkOffered;
+    if (e.btnTalk.hidden && e.btnMictest.hidden) p.talkOffered = false;
     e.btnSend.hidden = (empty && canRecord() && !textOnly) || recording;
     e.recording.hidden = !recording;
-    e.recording.classList.toggle('dictate', dictate);
-    e.text.hidden = recording && !dictate;
-    e.btnAttach.hidden = recording && !dictate;
+    e.recording.classList.toggle('dictate', beside);
+    e.text.hidden = recording && !beside;
+    e.btnAttach.hidden = recording && !beside;
     e.recSend.hidden = e.recAutoread.hidden = dictate;
-    // a dictation pauses only when the system takes the microphone; then it needs the way on
-    e.recPause.hidden = dictate && !(recording && rec.pausedSince);
+    // a dictation into the composer pauses only when the system takes the microphone; then it needs the way on
+    e.recPause.hidden = beside && !(recording && rec.pausedSince);
     e.recDone.hidden = !dictate;
     // A machine that cannot transcribe says so before anyone speaks; a tap leads to its voice setup (start.js)
     const blocked = voiceBlocked(p.chatId);
@@ -1022,7 +956,7 @@ export function composerButtons(p) {
     e.recDiscard.setAttribute('aria-label', t(dictate ? 'composer.discardDictation' : 'composer.discardLabel'));
     e.btnMic.disabled = e.btnSend.disabled || (!!rec.recorder && !recording) || !!p.dictating;
     e.btnMic.classList.toggle('busy', !!p.dictating);
-    e.btnTalk.disabled = e.btnMic.disabled;
+    e.btnTalk.disabled = e.btnMictest.disabled = e.btnMic.disabled;
     // While the bot works a message goes into its running job (session.ts fold); "Afterwards" queues it behind
     const working = !!p.chatId && !isGroup(p.chatId) && !isPerson(p.chatId) && chatStatus(p.chatId).state === 'thinking';
     if (!working) p.later = false;

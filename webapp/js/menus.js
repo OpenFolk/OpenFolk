@@ -7,7 +7,7 @@ import { locale, t, tn } from './i18n.js';
 import { $, MIN_BACKEND_PROTOCOL, PROTOCOL_VERSION, el, node, sortMachines, state, toast } from './core.js';
 import { activePane, layoutPanes, paneFor, panes } from './panes.js';
 import { bot, clockTime, conversation, conversationTitle, group, isConversation, isGroup, isPerson, modelOf, modelsOfChat, person, planOf, effortOf, effortInfo, thriftyOf, responsibleMachine, send, upper, machineOfChat, botAt, placeOfFrame, chatAt, guestPlaces, chatHomeOf } from './e2e.js';
-import { archivedOf, isBlocked, isFavorite, isMuted, toggleFavorite, toggleMuted, categoryOf, categoryPath, parentCategory, setCategory, sortedCategories } from './connection.js';
+import { archivedOf, isBlocked, isFavorite, isMuted, toggleFavorite, toggleMuted, categoryOf, categoryPath, parentCategory, peopleCategory, setCategory, sortedCategories } from './connection.js';
 import { chatStatus, chatTitle, isBusy, listTap, renderChatList, rowMenu } from './list.js';
 import { isFlagged, isUnread, toggleFlag, toggleUnread } from './chat-features.js';
 import { closeChat, closeSplit, endSplit, openChat, sideAlternative, startConversation, paneActivated, renderChatHeader, renderHeaders } from './chat.js';
@@ -21,10 +21,12 @@ import { closeTerminal } from './terminal.js';
 import { closeKnowledge } from './knowledge.js';
 import { closeDetail } from './detail.js';
 import { closeBrowser } from './browser-view.js';
+import { closeDashboard } from './dashboard.js';
 import { closeVaultSide } from './vault.js';
 import { alertDialog, confirmDialog, dangerDialog } from './dialogs.js';
 import { commitLines, commitRows, foldCommits, takeCommit } from './git-commits.js';
 import { closePalette } from './palette.js';
+import { closeMicTest } from './mic-test.js';
 import { autosave, autosaved, flushAutosave } from './autosave.js';
 import { closeFiles, leaveFilePage, openFileOf } from './files.js';
 import { closeTodos } from './todos.js';
@@ -453,7 +455,8 @@ export function engineOfModel(value) {
  * list without older Codex versions and without an engine's own entry ("OpenCode") once it lists models of its own: that
  * entry only follows the engine's default, which is one of them (decision of the user, 2026-11-29). Plus `current` if
  * the list lacks it.
- * @returns {Map<string, { value: string, text: string, fullName: string }[]>}
+ * `locked`: the plan does not include it, shown but not to be chosen.
+ * @returns {Map<string, { value: string, text: string, fullName: string, locked?: boolean }[]>}
  */
 function modelGroups(models, current) {
     const latest = latestCodexModels(models);
@@ -495,7 +498,7 @@ function modelGroups(models, current) {
             if ((entry || (engine === 'claude' && !MODEL_SHORT.includes(value))) && ['claude', 'codex', 'opencode'].includes(engine) && value !== 'codex' && value !== 'opencode') text = modelDisplay(value, models, true);
             if (engine === 'opencode' && value !== 'opencode') fullName = opencodeFull(fullName);
             if (engine === 'claude' && !MODEL_SHORT.includes(value) && entries.some((v) => MODEL_SHORT.includes(v) && modelDisplay(v, models, true) === text)) text = t('model.pinned', { name: text });
-            return { value, text, fullName };
+            return { value, text, fullName, ...(entry?.locked ? { locked: true } : {}) };
         }));
     }
     return groups;
@@ -538,7 +541,7 @@ export function secondOpinionModels(chatId) {
     const current = actualModel(modelOf(chatId), models);
     const own = engineOfModel(current);
     const groups = [...modelGroups(models, '')]
-        .map(([engine, list]) => ({ engine, title: engine === 'claude' ? 'Claude' : ENGINES[engine], models: list.filter((m) => m.value !== current && !(m.value === own)) }))
+        .map(([engine, list]) => ({ engine, title: engine === 'claude' ? 'Claude' : ENGINES[engine], models: list.filter((m) => m.value !== current && !(m.value === own) && !m.locked) }))
         .filter((g) => g.models.length);
     return [...groups.filter((g) => g.engine !== own), ...groups.filter((g) => g.engine === own)];
 }
@@ -591,12 +594,16 @@ function modelSwitch(chatId, picked) {
         const group = node('div', 'model-group');
         group.appendChild(node('div', 'model-group-title', engine === 'claude' ? 'Claude' : ENGINES[engine]));
         const buttons = node('div', 'model-group-buttons');
-        for (const { value, text, fullName } of entries) {
+        for (const { value, text, fullName, locked } of entries) {
             const k = node('button', 'chip' + (value === current ? ' on' : ''), text);
             k.type = 'button';
             if (text !== fullName && (engine === 'codex' || engine === 'opencode')) k.title = fullName;
             k.setAttribute('role', 'radio');
             k.setAttribute('aria-checked', String(value === current));
+            if (locked) {
+                k.disabled = true;
+                k.title = t('model.lockedHint');
+            }
             k.addEventListener('click', (ev) => {
                 ev.stopPropagation();
                 chooseModel(chatId, value);
@@ -605,6 +612,8 @@ function modelSwitch(chatId, picked) {
             buttons.appendChild(k);
         }
         group.appendChild(buttons);
+        // in words below: a phone shows no tooltip
+        if (entries.some((m) => m.locked)) group.appendChild(node('p', 'hint model-locked', t('model.lockedHint')));
         row.appendChild(group);
     }
     return row;
@@ -900,7 +909,7 @@ export function renderInfoChat(force = false) {
     const conv = isConversation(id) ? conversation(id) : null;
     const archived = conv ? [] : archivedOf(b);
     const key = JSON.stringify([id, locale(), conv && conv.title, modelOf(id), b.machine, machineOfChat(id), state.online, state.machineStatus && Object.keys(state.machineStatus.hosts || {}),
-        modelsOfChat(id).map((m) => m.value), state.context[id], isFavorite(id), isMuted(id), categoryOf(id), archived]);
+        modelsOfChat(id).map((m) => m.value + (m.locked ? '!' : '')), state.context[id], isFavorite(id), isMuted(id), categoryOf(id), archived]);
     if (!force && key === infoShown) return;
     infoShown = key;
     // no head with the chat's title and "Further chat; the facts below belong to the bot": the tab names the chat
@@ -940,7 +949,10 @@ export async function infoAction(action) {
 
 // ---------------------------------------------------------------- Folders of the chat list
 
-/** The folders to choose from for a bot or group: a check on the current one, none, and a new one. */
+/**
+ * The folders to choose from for a chat: a check on the current one, none, and a new one. A person in none is in the
+ * section for people: the user's own is among the folders, otherwise the built-in one takes the place of "none".
+ */
 export function categoryButtons(chatId, done) {
     const current = categoryOf(chatId);
     const entry = (icon, text, pick) => {
@@ -948,8 +960,9 @@ export function categoryButtons(chatId, done) {
         k.addEventListener('click', (ev) => { ev.stopPropagation(); pick(); done(); });
         return k;
     };
+    const none = !isPerson(chatId) || !state.categories.length ? t('category.none') : peopleCategory() ? '' : t('list.people');
     return [
-        entry(current ? 'folder' : 'check', t('category.none'), () => setCategory(chatId, '')),
+        ...(none ? [entry(current ? 'folder' : 'check', none, () => setCategory(chatId, ''))] : []),
         ...sortedCategories().map((c) => entry(c.id === current ? 'check' : 'folder', categoryPath(c), () => setCategory(chatId, c.id))),
         entry('add', t('category.createNew'), () => newCategory(chatId)),
     ];
@@ -1984,6 +1997,7 @@ export function closeSettingsDialog(content) {
 export function closeDialog(o) {
     if (o === el.settingsDialog) { closeSettingsDialog(); return true; }
     if (o === el.palette) { closePalette(); return true; }
+    if (o === el.mictest) { closeMicTest(); return true; }
     if (o === el.files) { closeFiles(); return true; }
     if (o === el.todos) { closeTodos(); return true; }
     if (o === el.changes) { closeChanges(); return true; }
@@ -1992,6 +2006,7 @@ export function closeDialog(o) {
     if (o === el.chats) { closeChats(); return true; }
     if (o === el.terminal) { closeTerminal(); return true; }
     if (o === el.browser) { closeBrowser(); return true; }
+    if (o === el.dashboard) { closeDashboard(); return true; }
     if (o === el.vaultSide) { closeVaultSide(); return true; }
     if (o === el.knowledge) { closeKnowledge(); return true; }
     if (o === el.detail) { closeDetail(); return true; }

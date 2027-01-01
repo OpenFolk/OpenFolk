@@ -6,7 +6,7 @@ export default async function ({ start, check }) {
     const now = new Date().toISOString();
     const routines = [{ id: 'r1', botId: 'anna', name: 'Report', cron: '0 8 * * *', prompt: 'Go.', enabled: true, updatedAt: now, lastRun: now, lastStatus: 'ok',
         runs: [{ start: now, end: now, status: 'ok', quiet: true, note: '12 mails, all newsletters' }] }];
-    const h = await start({ bots: [bot('anna', 'Anna'), bot('bert', 'Bert')],
+    const h = await start({ bots: [bot('anna', 'Anna', { conversations: [{ id: '0a0a0a0a', title: 'Applications', createdAt: now }, { id: '0b0b0b0b', title: 'Voice', talk: true, createdAt: now }, { id: '0c0c0c0c', title: 'Report', routine: 'r1', createdAt: now }] }), bot('bert', 'Bert')],
         onSend: async (f, push) => {
             if (f.type === 'bot_info') await push({ type: 'bot_info', machine: 'desk', botId: f.botId, info: { skills: [], claudeMd: '', knowledge: [], routines } });
             if (f.type === 'routines') await push({ type: 'routines', machine: 'desk', routines });
@@ -62,8 +62,25 @@ export default async function ({ start, check }) {
     check('the run says "nothing new" with the bot\'s note', page.includes('nothing new') && page.includes('12 mails, all newsletters'), page);
     await p.locator('[data-action=edit]').click();
     await h.wait(200);
-    check('own chat: off by default', !(await p.isChecked('#routine-own-chat')));
-    await p.check('#routine-own-chat');
+    const lastSave = () => h.sent.findLast((f) => f.type === 'routine_save')?.routine;
+    check('reports in the main chat by default, no link', await p.inputValue('#routine-chat') === 'main' && await p.isHidden('#routine-chat-open'));
+    const offered = await p.$$eval('#routine-chat option', (o) => o.map((x) => x.textContent));
+    check('offered: main chat, its own by name, the existing ones that are free', offered.length === 3 && offered[1].includes('Report') && offered[2] === 'Applications', offered);
+    await p.selectOption('#routine-chat', 'own');
     await h.wait(1000);
-    check('… saved with the routine', h.sent.findLast((f) => f.type === 'routine_save')?.routine.ownChat === true);
+    check('its own chat: saved, and the link leads there', lastSave()?.ownChat === true && lastSave()?.chat === '' && (await p.textContent('#routine-chat-open')).includes('Report'), lastSave());
+    await p.selectOption('#routine-chat', 'anna~0a0a0a0a');
+    await h.wait(1000);
+    check('an existing chat is saved with the routine', lastSave()?.ownChat === true && lastSave()?.chat === 'anna~0a0a0a0a', lastSave());
+    if (process.env.SHOT) { await p.locator('#routine-chat-open').scrollIntoViewIfNeeded(); await p.screenshot({ path: process.env.SHOT }); }
+    Object.assign(routines[0], { ownChat: true, chat: 'anna~0a0a0a0a' });
+    await h.push({ type: 'routines', machine: 'desk', routines });
+    await p.click('#routine-chat-open');
+    await h.wait(300);
+    check('the link opens it', await p.evaluate(() => document.getElementById('routine-editor').hidden) && (await p.locator('[data-el=messages]').count()) > 0);
+    await p.evaluate(() => openInfo('anna'));
+    await h.wait(300);
+    await p.locator('#info-routines li.routine .r-text').first().click();
+    await p.waitForSelector('#detail-dialog:not([hidden])');
+    check('the routine\'s page names the chat', (await p.textContent('[data-action=routine-chat]')) === 'Applications');
 }

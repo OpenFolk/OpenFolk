@@ -162,6 +162,7 @@ export async function installPackage(p: StagedPackage, input: PackageInstallInpu
         package: {
             id: m.id, source: p.url.replace(/\/\/[^@/]*@/, '//'), ref: p.ref, commit: p.commit, installedAt: new Date().toISOString(),
             publisher: m.publisher, ...(m.homepage ? { homepage: m.homepage } : {}), license: m.license,
+            ...(p.url.startsWith('market:') ? { market: { machine: config.machine } } : {}),
         },
     });
     if (p.token) await keepToken(p.stagingId, bot.id, target, p.user);

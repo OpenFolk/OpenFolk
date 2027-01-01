@@ -49,9 +49,11 @@ Tailscale restricts the backend connection further (`docs/tailscale.md`).
 | System | Download | Note |
 | --- | --- | --- |
 | Windows 10 and 11 | [Installer (.exe)](https://openfolk.app/download.php?os=windows) | Signed ("Flowdesk GmbH") |
-| macOS, Apple Silicon | [Disk image (.dmg)](https://openfolk.app/download.php?os=mac) | Signed and notarized by Apple |
-| macOS, Intel | [Disk image (.dmg)](https://openfolk.app/download.php?os=mac-intel) | Signed and notarized by Apple |
+| macOS 13 or later, Apple chip (M1 or newer) | [Disk image (.dmg)](https://openfolk.app/download.php?os=mac) | Signed and notarized by Apple |
+| macOS 13 or later, Intel | [Disk image (.dmg)](https://openfolk.app/download.php?os=mac-intel) | Signed and notarized by Apple |
 | Linux | [AppImage](https://openfolk.app/download.php?os=linux) · [.deb](https://openfolk.app/download.php?os=linux-deb) | AppImage: `chmod +x` |
+
+Which Mac it is, the Apple menu › "About This Mac" says; with the wrong image macOS crosses out the app's icon and does not open it.
 
 The links always lead to the latest [release](https://github.com/OpenFolk/OpenFolk/releases), whose `SHA256SUMS`
 lists the checksum of every package (`sha256sum -c SHA256SUMS --ignore-missing`). Installed apps update themselves.
@@ -121,9 +123,11 @@ server, a relay of your own or several computers is optional and described furth
   restarts, writing outside the folder or into secrets, reading secrets through the shell, installing packages,
   running code from the internet (`curl … | sh`), elevated rights and every call of an external MCP service, reading
   ones included; it checks every part of a shell command (`a && b | c`) on its own. It is a careful filter, not a
-  fence: a script the bot writes and then runs is not looked into. Whoever wants every command confirmed uses
-  *write*, which asks before every change; *never* never asks. Reading tools never get `.env` files or keys,
-  whatever the level. The card offers allow, always allow (for the session), always for this bot (external MCP tools;
+  fence: a script the bot writes and then runs is not looked into. Whoever wants to confirm every command that may change something uses
+  *write*; *never* never asks. Reading tools never get `.env` files or keys,
+  whatever the level. A command that only looks (`git log`, `ls`, `docker ps`, also through `wsl`) asks at no level;
+  a word like "deploy" counts where something runs, not in a commit message or a path. Deleting inside WSL or a container
+  asks unless it is the bot's folder or `/tmp`. The card offers allow, always allow (for the session), always for this bot (external MCP tools;
   the settings on the bot's page list them and take them off again) and deny with a reason. Unanswered requests are denied after 30 minutes; the card stays in
   the chat, marked as expired. A new message in the chat instead of an answer closes the bot's open cards: nothing it
   asked about happens, and the message is its next instruction (not in group chats). A bot's question with answers to pick
@@ -135,17 +139,23 @@ server, a relay of your own or several computers is optional and described furth
   configure yourself (`.mcp.json`, `claude mcp add`) are not affected. Remote ones can be added, signed in to and removed
   in the app too: Setup › AI › Claude › Change › MCP servers (admins only). For a further
   account the machine's owner does it in that account's dialog.
-- **Questions.** Multiple-choice questions of a bot (AskUserQuestion) appear as a card with buttons and free text; the
-  microphone next to the field speaks the own answer (the machine's transcript goes into the field).
-- **Push notifications.** Per kind (bot done, routine done, approval/question, machine awake, usage limit, message from a person, hand-over) off,
-  quiet, normal or high, for all devices. Single bots and group chats are muted on their page or in the list's menu.
+- **Questions.** Whatever a bot wants from you comes on one card, in the chat, on "Tasks" and on the board alike, and is
+  answered in any of them: a choice with buttons and free text (AskUserQuestion, or `ask_user` with `wait`), a wording to
+  release, something only you can do. The microphone next to the field speaks the own answer (the machine's transcript goes
+  into the field). "More" unfolds the background, "Ask back" lets the bot explain in the chat while the card stays open,
+  "Later" puts it off with one tap, without a reminder (it then waits on "Tasks" under "Put off", and the bot goes on with the rest), "Pass on" asks the lead of your bots or a person for advice, which
+  comes back on the card; only you decide. "Take the recommendations" fills in the bot's advice without sending it or
+  releasing a wording, "Always decide like this" keeps the answer as a fact of the bot, and "Go through" on "Tasks" shows one
+  open question after the other. In browsers a question with one choice can be answered from its notification.
+- **Push notifications.** Off, quiet or on, for all devices: messages from people; a bot needs you (approval, question, hand-over), is done, a
+  routine is done; machine awake and usage limit. Single chats, with people too, are muted in their menu; the settings list the muted ones.
   While you use a computer (the desktop app or a browser on a wide screen, visible, with input in the last two
   minutes), your phone stays quiet: no answers, routine results or messages, and approvals, questions and hand-overs
   only after three minutes, if nobody opened the chat or answered by then. Machine awake and usage limits arrive as
   always. "Always notify on this device" in the phone's notification settings turns this off for that phone. A
   waiting notification lives in the backend's memory; a restart in those three minutes drops it. What waits for your
-  decision stands in the block "Approvals" on top of the tab "Tasks", counted in its badge: the approvals of missions
-  and of bots waiting in their chats, with allow and deny, and the repos a machine could not simply pull. There is no
+  decision stands on top of the tab "Tasks", counted in its badge: the open questions as cards, and in the block "Approvals" the approvals of missions
+  and of bots waiting in their chats, the same cards as there, and the repos a machine could not simply pull. There is no
   separate list of alerts; a machine awake and a usage limit come only as a push.
   What a bot needs from you (ask_user) is a task marked `@you` (`@du` in German) in the `tasks.md` of its folder,
   made by the backend with a hidden `<!-- todo:… -->` comment; ticking it or answering it on its card wakes the bot
@@ -157,7 +167,15 @@ server, a relay of your own or several computers is optional and described furth
   off …"). The tab "Tasks" shows the `tasks.md` of every bot as a board (Open, In progress, Review, Done) or as a
   list, with each task's number, priority and due date (`📅 2026-12-20`), sorted by priority, due date or as in the
   file; what waits for you stands in Review. A task begun and not finished is written `- [/]` (also read: `- [~]`)
-  and stands in In progress without a chat of its own; dragging a card there marks it so. Opening a chat reads its notifications; a kind set
+  and stands in In progress without a chat of its own; dragging a card there marks it so. Goals stand above the board
+  once a bot's folder has a `goals.md`: a section per goal, `## Name` with `- Key: SaaS` (one word), `- Unit: €`,
+  `- Target: 100,000` and `- Target Q1: 20,000` to Q4, `- Actual Q1: 5,000`, `- As of: 2027-01-31`, and where needed
+  `- Counting: latest` (a level: the year is the latest quarter, not the sum), `- Direction: at most` and `- Note: …`;
+  the year comes from the title (`# Goals 2027`). A task pays into a goal with `🎯 SaaS` after its title (several with
+  commas), set in the task's window or in the file; a tap on a goal filters the board, "Without a goal" shows the rest. The view "Matrix" shows
+  the open cards by the Eisenhower quadrant written after the title: `🧭 A` important and urgent, `🧭 B` important, `🧭 C`
+  urgent, `🧭 D` neither; set it by dragging, in the task's window or in the file. Cards without one stand under "Not
+  sorted in". A quadrant outranks the priority, which then only orders the cards within it. Opening a chat reads its notifications; a kind set
   to off makes none. Sent directly from your machine:
   Web Push/VAPID to browsers (on iPhone only from the installed PWA), APNs and FCM to the mobile apps
   (`mobile/README.md`).
@@ -181,7 +199,8 @@ server, a relay of your own or several computers is optional and described furth
   show a card with "Apply" and "Not now" first. A key never passes the model: the bot names a value of its vault or a
   `.env` or key file in its folder. On a card too: adding or removing an allowed folder of its machine
   (`allowed_folders`, written to `ALLOWED_ROOTS` and in force at once) and a new account (`create_account`, made by your
-  device when you apply it, never an admin). People, devices and existing accounts stay with you.
+  device when you apply it, never an admin), and the name and picture of the account the bot works in (`set_account`; the
+  card shows both, your device changes them). The user name, people, devices and other accounts stay with you.
 - **Webhooks.** A routine can also start from outside: switched on in its editor, it gets an address
   `<relay>/hook/<token>` to copy, and a POST there (GitHub, Forgejo, n8n, a script) starts it, with a schedule or
   without one. By default the bot only learns that the hook was called and fetches details itself; with "pass the
@@ -189,6 +208,13 @@ server, a relay of your own or several computers is optional and described furth
   be signed (GitHub, Forgejo, Gitea, GitLab) with the routine's key; calls during a run, or within a minute of the
   last, start one run together. The relay answers 202 when the run starts or its machine is being woken, 503 when the
   machine is off. The address only works from outside with a relay on a server (`docs/internals/webhooks.md`).
+- **OpenFolk as an MCP server, for voice assistants.** Claude and ChatGPT can talk to the lead of your bots from their
+  own voice mode: Setup › App › "OpenFolk as an MCP server" gives you an address to add there as a custom connector; the
+  sign-in asks in OpenFolk whether the assistant may in. It can give the lead jobs, fetch what is new, say who is
+  working, stop a bot and pass on your answers to approvals, questions and points for you to do. By voice an approval
+  counts only for that one step, and "Approvals by voice" switches them off per assistant; changes to settings and
+  accounts stay in the app. The conversation, with every decision made this way, is kept in a chat of the lead's own.
+  Off by default, needs a relay on a server; the calls pass through it unencrypted (`docs/internals/remote-mcp.md`).
 - **Slash commands.** In a bot's chat on Claude, "/" at the start of a message lists Claude Code's commands for the
   bot's folder: your own (`~/.claude/commands`, skills), the project's (`.claude/commands`), plugins' and a few
   built-in ones such as `/compact` and `/context`. Claude Code runs them as in the terminal. A message that starts
@@ -269,7 +295,7 @@ server, a relay of your own or several computers is optional and described furth
   About) is the second way.
 - **Files.** Attach, paste or drop files; images and PDFs go straight to the model. Bots send files with
   `send_file` and make pictures with `make_image` (the image model of the shared settings, your own key). Pictures show in the chat (also those a bot sends, fetched from its machine) and open large with a tap;
-  videos (MP4, WebM, MOV) play in the app. Files go through the relay end-to-end encrypted, up to 20 MB each.
+  videos (MP4, WebM, MOV) and audio files such as MP3 play in the app. Files go through the relay end-to-end encrypted, up to 20 MB each.
   Secrets (`.env`, keys) and the backend's data are never handed out. The folder icon in a bot's header shows its
   working folder as a tree (a page on the phone, a panel on a tablet, a column next to the chat on a wide screen); a
   file opens in the main area, text and Markdown are edited there and save by themselves, and the row menu creates,
@@ -291,16 +317,24 @@ server, a relay of your own or several computers is optional and described furth
   With `search_history` and `read_history` bots also search the earlier messages of all chats on their machine
   (never the tools' output), so "what did we decide about the deploy?" gets answered from the chat where
   it was decided. Other knowledge (wiki, Notion, Confluence) comes in through the MCP servers you connect.
+- **Documents.** A machine can have a documents folder (Setup › Machines): a local folder your cloud service keeps in sync, so
+  every service works and OpenFolk needs no credentials. A bot reaches it only with a right of its own in its settings, "read" or
+  "read and write"; deleting there always asks. Its commands find it as `$OPENFOLK_DOCUMENTS`. What a bot reads goes to its AI
+  provider. Best effort, not a sandbox: a program the bot writes itself runs with your rights.
 - **Voice messages.** Recorded in the browser, transcribed locally with faster-whisper on the machine that runs
   the bot (`local/tools/transcribe.py`; model and language in the settings). Set per device, the microphone dictates
   instead: the text field stays usable while recording, the checkmark writes the text where the cursor was, and the
-  message goes out as text with the send button. Which microphone records is set per device under Setup › Voice. For a dictation Whisper gets the bot's name, folder and repository as hints. This is the only part in Python and optional:
-  with Python 3.9 or newer on the machine, "Set up voice messages" in its settings installs the rest
+  message goes out as text with the send button. Which microphone records is set per device under Setup › Voice, and in the desktop app on Windows whether music on the computer pauses meanwhile. For a dictation Whisper gets the bot's name, folder and repository as hints. This is the only part in Python and optional:
+  "Set up voice messages" in the machine's settings installs it, on Windows and macOS with Python where that is missing
   (`local/tools/requirements-voice.txt`, also by hand), with the CUDA libraries where there is an NVIDIA card, and
   loads the model: about 1.6 GB for the default `large-v3-turbo` (without a graphics card `small`, about 0.5 GB). A
   Python that has faster-whisper already is used as it is. The same environment reads answers aloud with Piper
   (`local/tools/speak.py`): free and offline, a male and a female voice per language (German: Thorsten and Kerstin),
   loaded by the setup or with the first use; a little flatter than the cloud voices.
+- **Microphone test.** On a phone, holding the microphone shows two buttons: the voice conversation and the microphone test
+  (with a mouse: Setup › Voice). The test shows the level live with the mark from which you count as speaking, says whether
+  you are too quiet or too loud, and shows what the speech recognition of the bot's machine understood, with the recording
+  to listen to. Nothing goes to a bot or into a chat.
 - **Voice conversation.** The button next to the microphone opens a page where you talk with a bot hands-free: the
   recording goes out by itself after a pause, the transcript and what the bot is doing are shown, the answer is read
   aloud sentence by sentence while the bot still writes it (a code block once it is closed) and the microphone opens again. A tap on the picture sends
@@ -325,7 +359,9 @@ server, a relay of your own or several computers is optional and described furth
   and its open changes open as a panel over the chat; a click beside it closes it. The pin on its top pins it as a column
   next to the chat that stays, follows the chat you open and is switched by its tabs or the icons in the chat's head;
   a second tap on that icon folds it away. Narrower, the three open as a panel over the chat (tablet) or as a page (phone).
-  Its tab "Tools" (admins only) holds the terminal and the browser. "Terminal" runs shell commands in the bot's folder on its machine: PowerShell on Windows, the
+  Its tab "Tools" (admins only) holds the terminal and the browser, and for a bot with a dashboard on the net
+  (an https address in its settings) that page in a frame, signed in by a one-time link from the bot's machine
+  (`docs/internals/dashboard.md`). "Terminal" runs shell commands in the bot's folder on its machine: PowerShell on Windows, the
   shell elsewhere, one command at a time without input to it, the output streamed and vault values blacked out; a `cd`
   carries over to the next command. Saved commands stand as chips above the field on every device of the account.
   "Browser" shows the bot's own browser live from its machine, to click and type in: a sign-in
@@ -342,7 +378,7 @@ server, a relay of your own or several computers is optional and described furth
   files by name; a hit opens the chat at the message. Further keys: Ctrl+N new bot, Ctrl+Shift+N new group chat, Ctrl+F
   search in the chat, Ctrl+1 to 9 the n-th chat of the list, Alt+Up/Down the previous or next one, Ctrl+[ and Ctrl+]
   back and forward through the chats opened, Ctrl+I the input field, Ctrl+Enter send from anywhere, Ctrl+B hide the
-  list, Ctrl+, the settings, Ctrl+/ the overview of all keys; Settings › Keyboard shortcuts gives any command a key of your own, also the microphone, reading aloud, stopping the bot and the tabs of the chat menu. A browser tab keeps Ctrl+N, Ctrl+Shift+N and Ctrl+1 to 9
+  list, Ctrl+, the settings, Ctrl+/ the overview of all keys; while a voice message records Enter sends and Esc discards it; Settings › Keyboard shortcuts gives any command a key of your own, also the microphone, reading aloud, stopping the bot and the tabs of the chat menu. A browser tab keeps Ctrl+N, Ctrl+Shift+N and Ctrl+1 to 9
   for itself; the desktop app has them all and lists them in its menu "Go". The search above the list does the
   same on every screen: one field finds agents, messages, files and routines at once, grouped by kind with the agents
   first; messages there too from the last four weeks first, newest first.
@@ -391,6 +427,11 @@ server, a relay of your own or several computers is optional and described furth
   A further chat can also move alone ("Only this chat" at the machine chip of the composer): the bot then works on two
   machines at once, the main chat, routines and tasks stay where they are. It needs a repository with an origin, and
   uncommitted changes stay behind.
+- **Deleting a message.** "Delete message" in the menu of a message of your own removes its text and attachments for good, on all your
+  devices and machines and, in a chat with a person, on their side. What a bot has read stays in its session, so change a
+  password or token that was in it.
+- **Presentation mode.** For screen recordings: Setup → App → "Presentation" hides chosen sections, single bots and group chats, and the
+  people, everywhere in the app on this device; the menu behind the logo switches it. Other bots may still name them in their chats, and notifications still arrive.
 - **Settings.** Language, theme, notifications, devices and security; per device whether the microphone sends voice
   messages (the default) or dictates into the input field, and whether the answer to a voice message is read aloud
   by itself once it is done (on by default). Shared by all machines: the AI services (the API
@@ -588,7 +629,9 @@ check incoming frames with Zod (`local/src/frames.ts`) and answer malformed ones
   for your phone from anywhere and for several machines. Without one the relay runs inside the backend. The relay
   alone fits on the smallest VPS; with a backend in a container next to it take at least 2 GB of memory and 10 GB
   of disk (`docs/running.md`, "Server size").
-- Optional for transcribing voice messages: Python 3.9 or newer; the app's settings set up the rest.
+- Optional: Node.js with npm for the bots and their browser automation, Python 3.9 or newer for transcribing voice
+  messages. On a new installation the first steps ask for both, and the machine's settings install them with winget
+  (Windows) or Homebrew (macOS); on Linux install them with your package manager.
 - Optional for the mobile apps: Android Studio and/or Xcode, see `mobile/README.md`.
 
 ## Getting started
@@ -737,7 +780,7 @@ main account; nothing changes until a second one exists.
   side keeps its own copy: deleting the chat deletes one's own. A customer's support bot hands over to you when your
   account is set under "Hand over to" in its settings.
 - **Chats with people on other relays:** every account that reaches everyone has an address, `name@relay`, from its user name
-  (Setup → App → Accounts → "Edit") and the relay's public name. Under "+" → "Person" you enter someone's address or paste
+  (Setup → App → Accounts → "Edit") and the relay's public name. Under "+" → "Person" (or "Add person" in the menu behind the logo) you enter someone's address or paste
   their contact link; yours is under Setup → App → "Chats with other relays". A stranger's first message is a contact
   request, one short text, which the other person accepts, declines or blocks. The messages are encrypted between your
   machines, neither relay can read or keeps them; while no computer of the other person is on, yours waits for up to a week
@@ -748,7 +791,10 @@ main account; nothing changes until a second one exists.
   relay, blocked relays and a domain of your own for the addresses, which needs a file `{"relay":"<your relay>"}` at
   `https://<domain>/.well-known/openfolk`. The relay learns its public name when an admin signs in over https;
   `RELAY_PUBLIC_HOST` sets it, `FEDERATION=off` switches everything off. The relay inside the desktop app has no public
-  address and takes no part.
+  address: there "Person" offers a free user name at `chat.openfolk.app`, such as `@lisa`, which others can write to like
+  any address. It cannot be changed later; keep the recovery code from Setup, it brings the name back on a new computer.
+  `chat.openfolk.app` sees who writes to whom and when, but cannot read messages and stores none; files may have 6 MB per
+  message. Nothing connects there before you choose a name, and `MAILBOX_HOST=off` takes the offer away.
 
 ### Setting a person up on their own computer
 
@@ -835,7 +881,13 @@ What the host of the relay can and cannot do, with end-to-end encryption on (the
   value. A bot that lacks a credential prepares the entry itself, without a value (`vault_add`): the vault shows it
   with "Value missing", you type only the value in, and the bot has the variable from then on. A secret value is write-only in the app (replace or delete, never shown) and is blacked out as `[vault:NAME]` from
   everything a bot says, its tool calls and results, approval cards and the history. On disk the vault is encrypted
-  with a key of the machine (`local/data/vault-key`); it travels to the other machines only in the encrypted sync,
+  with a key of the machine (`local/data/vault-key`). Setup › Vault › "Key" shows the recovery key and can hand the key
+  to the operating system (Windows DPAPI bound to the machine, the Mac's keychain; Linux and containers keep the file):
+  a copy of the data folder then opens on no other computer. That does not protect from a program running on this
+  machine as your user. After Windows was installed anew or the folder moved, the vault is locked: nothing is written
+  over, and the recovery key or another machine brings it back. "History" keeps values overwritten or deleted, by you, a
+  bot or the sync, for 30 days (`vault-history.json`, encrypted, per machine) and brings them back without showing them;
+  they stay blacked out that long. The vault travels to the other machines only in the encrypted sync,
   like the API keys. Names the engines sign in with (`ANTHROPIC_*`, `OPENAI_API_KEY`, `GH_TOKEN`, …) are refused, so an
   entry can never change whose subscription a bot runs on. In the approval level "risky" a command that prints the
   whole environment (`printenv`, `env`, `Get-ChildItem Env:`) asks first. Limits: the engines' own transcript files
@@ -871,8 +923,9 @@ What the host of the relay can and cannot do, with end-to-end encryption on (the
   any other relay the push service of openfolk.app delivers (`PUSH_SERVICE_URL`, `off` switches it off): it sees the
   device token and the same preview, stores nothing and limits each device. Those are the only cases in which a relay
   sees any content (`docs/internals/push.md`), apart from a report you send yourself (on a relay without another
-  admin, "Report" sends the message to the OpenFolk team through the same service) and the calls of a routine's
-  webhook you set to pass the content on (`docs/internals/webhooks.md`).
+  admin, "Report" sends the message to the OpenFolk team through the same service), the calls of a routine's
+  webhook you set to pass the content on (`docs/internals/webhooks.md`) and, if you switch it on, what voice assistants
+  such as Claude and ChatGPT ask your bots and get back (`docs/internals/remote-mcp.md`).
 - Report vulnerabilities privately, not in public issues.
 
 ## Development

@@ -102,6 +102,15 @@ export default async function ({ start, check }) {
     check('an unknown model of the settings stays visible and chosen', f?.value === 'claude-opus-4-1' && f.options.includes('claude-opus-4-1=claude-opus-4-1'), f);
     await close();
 
+    // the Pro plan: Fable named, not to be chosen
+    await h.push({ type: 'models', machine: 'desk', models: MODELS.map((m) => (m.value === 'fable' ? { ...m, locked: 'pro' } : m)) });
+    await machineSettings({ engineDefaults: { claude: 'opus', codex: '' } });
+    await h.wait(100);
+    await open('claude');
+    const off = await p.evaluate(() => [...document.querySelectorAll('#settings-dialog .settings-default-model option')].map((o) => o.textContent + (/** @type {HTMLOptionElement} */ (o).disabled ? ' off' : '')));
+    check('Pro: Fable cannot be the default model', off.join() === 'Opus 5.5,Fable 5.2 (not in the Pro plan) off', off);
+    await close();
+
     await open('copilot');
     check('other engines: no choice', (await field()) === null);
 }

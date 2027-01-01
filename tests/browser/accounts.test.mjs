@@ -47,7 +47,7 @@ export default async function ({ start, check }) {
     const p = h.page;
     check('switch shows the current account', await p.isVisible('#brand-account') && (await p.textContent('#brand-account')).trim() === 'Alex');
     await p.click('#brand');
-    const entries = await p.locator('#account-menu button').allTextContents();
+    const entries = await p.locator('#account-menu button:not([data-new])').allTextContents();
     check('menu: both accounts, new account (admin), one more device and the settings, no signing out', entries.length === 5 && entries[0].includes('Alex') && entries[1].includes('Work') && entries[2].includes('New account') && entries[3] === 'Sign in one more device' && entries[4].includes('Accounts') && !entries.some((e) => e.includes('Sign out')), entries);
     check('current account marked', (await p.getAttribute('#account-menu button[data-account="main"]', 'class') || '').includes('current'));
     await p.click('#account-menu button[data-account="work"]');

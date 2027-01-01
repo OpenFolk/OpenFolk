@@ -10,7 +10,7 @@ process.env.ALLOWED_ROOTS = dir;
 const { inAccount } = await import('./store.ts');
 const { RemoteChat } = await import('./remote-chat.ts');
 const { loadIdentity, newIdentity, publicIdentity, seal, fingerprint } = await import('./identity.ts');
-const { findContact, putContact, setContactPolicy } = await import('./remote-contacts.ts');
+const { findContact, listContacts, putContact, setContactPolicy } = await import('./remote-contacts.ts');
 import type { Envelope, HistoryEntry, PeerData, RemoteUser } from '../../shared/protocol.ts';
 
 let failed = 0;
@@ -20,7 +20,7 @@ const check = (name: string, ok: boolean, info?: unknown) => {
 };
 const tick = () => new Promise((r) => setTimeout(r, 20));
 
-interface Side { account: string; address: string; name: string; chat: InstanceType<typeof RemoteChat>; got: HistoryEntry[]; frames: { type: string }[]; pushes: string[]; acks: string[][]; seenIds: Set<string>; likes: string[]; reads: string[]; files: Record<string, string>[]; retried: string[]; ackedTo: string[] }
+interface Side { account: string; address: string; name: string; chat: InstanceType<typeof RemoteChat>; got: HistoryEntry[]; frames: { type: string }[]; pushes: string[]; acks: string[][]; seenIds: Set<string>; likes: string[]; reads: string[]; files: Record<string, string>[]; retried: string[]; ackedTo: string[]; /** its second address, at the mailbox */ mailbox?: string }
 const sides = new Map<string, Side>();
 const answered: [string, string, string | null][] = [];
 /** What the relays would answer for an address; a test swaps keys here to play a relay that lies. */
@@ -31,15 +31,18 @@ function side(account: string, address: string, name: string): Side {
     inAccount(account, () => directory.set(address, { address, name, identity: publicIdentity(loadIdentity()) }));
     // the outbox, the relays and the other side's relay client in one function
     const carry = (to: string, data: PeerData) => {
-        const other = [...sides.values()].find((x) => x.address === to);
+        const other = [...sides.values()].find((x) => x.address === to || x.mailbox === to);
         const c = findContact(to);
         if (!other || !c) return;
         const id = `id-${Math.random().toString(36).slice(2)}`;
-        const e = seal(data, { from: address, to, id }, c.identity);
-        void inAccount(other.account, () => other.chat.inbound(address, id, e));
+        const from = c.me ?? address;
+        const e = seal(data, { from, to, id }, c.identity);
+        void inAccount(other.account, () => other.chat.inbound(from, id, e));
     };
     s.chat = new RemoteChat({
-        address: () => address,
+        address: () => s.mailbox ?? address,
+        mine: (a) => a.split('@')[0] === address.split('@')[0] || a === s.mailbox,
+        atMailbox: (a) => a === s.mailbox,
         link: () => `https://${address.split('@')[1]}/u/${address.split('@')[0]}`,
         send: (f) => s.frames.push(f as { type: string }),
         lookup: async (a) => directory.get(a) ?? 'unknown',
@@ -60,6 +63,7 @@ function side(account: string, address: string, name: string): Side {
         retry: (to) => s.retried.push(to),
         known: (_address, entryId) => s.got.some((x) => x.id === entryId),
         likeFromPerson: (_from, entryId) => s.likes.push(entryId),
+        deleteFromPerson: () => undefined,
         readByPerson: (_from, until) => s.reads.push(until),
         askAnswered: (_from, entryId, option) => answered.push([s.account, entryId, option]),
         clearChat: () => undefined,
@@ -217,6 +221,49 @@ const requestsBefore = felix.got.length;
 const mine = inAccount('tom', () => ['one', 'two'].map((x) => seal(message(x), { from: 'tom@e.example', to: 'felix@b.example', id: `t-${x}` }, inAccount('felix', () => publicIdentity(loadIdentity())))));
 await inAccount('felix', () => Promise.all(mine.map((e) => felix.chat.inbound('tom@e.example', e.id, e))));
 check('two first messages at once: one request', felix.got.length === requestsBefore + 1 && state(felix, 'tom@e.example') === 'request');
+
+// a second address, at the mailbox (a booked relay): each contact hears from the one it wrote to
+const zoe = side('zoe', 'zoe@k3x.example', 'Zoe');
+const uwe = side('uwe', 'uwe@f.example', 'Uwe');
+const vera = side('vera', 'vera@g.example', 'Vera');
+await inAccount('uwe', () => uwe.chat.add('zoe@k3x.example'));
+inAccount('uwe', () => uwe.chat.wrote('zoe@k3x.example', message('to the relay')));
+await tick();
+inAccount('zoe', () => zoe.chat.reply('uwe@f.example', 'accept'));
+await tick();
+zoe.mailbox = 'zoe-m@chat.example';
+directory.set(zoe.mailbox, { ...directory.get('zoe@k3x.example')!, address: zoe.mailbox });
+await inAccount('vera', () => vera.chat.add('zoe-m@chat.example'));
+inAccount('vera', () => vera.chat.wrote('zoe-m@chat.example', message('to the mailbox')));
+await tick();
+inAccount('zoe', () => zoe.chat.reply('vera@g.example', 'accept'));
+await tick();
+inAccount('zoe', () => zoe.chat.wrote('uwe@f.example', message('to Uwe')));
+inAccount('zoe', () => zoe.chat.wrote('vera@g.example', message('to Vera')));
+await tick();
+check('who knows the relay\'s address hears from it after the mailbox came', uwe.got.at(-1)?.text === 'to Uwe' && inAccount('uwe', () => listContacts().map((c) => c.address)).join() === 'zoe@k3x.example', uwe.got);
+check('… who added the mailbox\'s from that one', vera.got.at(-1)?.text === 'to Vera' && inAccount('vera', () => listContacts().map((c) => c.address)).join() === 'zoe-m@chat.example', vera.got);
+check('the own second address is no contact', await inAccount('zoe', () => zoe.chat.add('zoe-m@chat.example')) === 'self');
+
+// a new name or picture at the contact's relay: there once an app opens, without writing to them
+const face = `data:image/png;base64,${'A'.repeat(40)}`;
+const felixNow = () => inAccount('marco', () => findContact('felix@b.example'));
+const realNow = Date.now;
+directory.set('felix@b.example', { ...directory.get('felix@b.example')!, name: 'Felix Neu', avatar: face });
+Date.now = () => realNow() + 11 * 60_000;
+const listsBefore = marco.frames.filter((f) => f.type === 'contacts').length;
+inAccount('marco', () => marco.chat.sendContacts('phone'));
+await tick();
+check('an app opened: the contact\'s new name and picture, sent to the browsers too', felixNow()?.name === 'Felix Neu' && felixNow()?.avatar === face && marco.frames.filter((f) => f.type === 'contacts').length === listsBefore + 2, felixNow()?.name);
+directory.set('felix@b.example', { ...directory.get('felix@b.example')!, name: 'Felix Neuer' });
+inAccount('marco', () => marco.chat.sendContacts('phone'));
+await tick();
+check('… not asked again right away', felixNow()?.name === 'Felix Neu', felixNow()?.name);
+Date.now = () => realNow() + 22 * 60_000;
+inAccount('felix', () => felix.chat.wrote('marco@a.example', message('Heisse jetzt anders')));
+await tick();
+check('… but with a message from them later', felixNow()?.name === 'Felix Neuer', felixNow()?.name);
+Date.now = realNow;
 
 // verifying, removing, the view
 inAccount('marco', () => marco.chat.reply('felix@b.example', 'verify'));

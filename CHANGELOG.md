@@ -5,9 +5,207 @@ and the project uses [Semantic Versioning](https://semver.org/) once it leaves 0
 
 ## [Unreleased]
 
+### Added
+- Delete a message of your own for good, also one the bot has read: in the message's menu, "Delete message". Text, attachments, its
+  quote in replies and its pin go on all your devices and machines, in a chat with a person on their side too (GitHub #137). What a
+  bot has read stays in its session. Needs a backend of this version, on the other person's side as well.
+- Presentation mode for screen recordings (GitHub #121), per device: Setup › App › "Presentation" hides chosen sections, single bots and
+  group chats, and the people, everywhere in the app. Once something is chosen, the menu behind the logo switches it on and off.
+- A bot can change the name and the profile picture of the account it works in (`set_account`), also as the instruction of a card
+  from another person (`ask_person`). A card shows both first and your device makes the change; never another account's, nor the
+  user name. Needs an app and a backend of this version.
+- "@" in the composer offers people as well as bots, in chats with people and with bots; a bot learns that a person is meant
+  and can write to them with `message_person`, after your approval as before.
+- History of the vault (Setup › Vault › "History"): values overwritten or deleted, by you, a bot or another machine, stay for 30
+  days, encrypted, and come back with a tap; no value is shown. One or all can be deleted for good.
+- The vault's key in the key store of the operating system (Setup › Vault › "Key"; Windows and macOS, off until you switch it on): a
+  copy of the data folder no longer opens on another computer. The recovery key shown there opens the vault after a reinstall.
+- A vault that does not open is locked and says so; until now it counted as empty and the next change wrote over it.
+- "Pause music while I speak" (Setup › Voice, off by default, per device; desktop app on Windows): what plays on the computer
+  pauses during a voice message, a dictation or the voice conversation and goes on afterwards.
+- "Show approvals and questions from its jobs here" in a bot's settings (off by default): the cards of the bots working on its
+  jobs appear in its chat as well and are answered there, also further down a chain of jobs; the notification leads there.
+  Needs a backend of this version (`Bot.gatherAsks`).
+- Microphone test: holding the microphone on a phone offers it beside the voice conversation, with a mouse it is in Setup › Voice.
+  It shows the level live, says whether you are too quiet or too loud, and what the speech recognition understood; nothing goes
+  to a bot.
+- Skills in the catalog: "Add skill" on the bot's page (block "Skills & commands") and the section "Skills" under "Install from
+  a package" put in a checked skill for every bot of the machine on Claude or Codex; the first is for PDFs
+  (github.com/anthropics/skills, Apache 2.0, adapted). It comes at a fixed commit with checksums, with a Python environment
+  of its own in the data folder; updates only to checked versions; a skill of the same name or one you changed stays as it is.
+- A documents folder per machine (Setup › Machines): a local folder your own cloud service keeps in sync; OpenFolk knows no service
+  and no password. Each bot gets a right of its own in its settings: none (default), read, or read and write.
+  - Without the right every call into the folder is refused, searches from above too. With "write" it counts like the bot's own
+    folder; deleting there or moving something out asks at every approval level, "never" too.
+  - A bot with the right finds the folder in its prompt and as `$OPENFOLK_DOCUMENTS` in its commands. A folder that cannot be
+    reached is said in Setup, in the bot's settings and to the bot.
+- The bot's page lists the skills of `~/.agents/skills` for Codex bots, which Codex reads too.
+- A bot's dashboard in the app: a bot with a dashboard on the net (an https address in its settings, or set by the bot with
+  `set_profile`) gets a third part "Dashboard" in the tab "Tools". The page loads in a frame straight from its server, not as
+  a picture and not through the relay.
+  - Signed in without a password: with `AUTH_SSO_SECRET` in the vault of the bot's folder, the bot's machine signs a link
+    that works once and for a minute (`docs/internals/dashboard.md`; the route is part of `dashboard/core` 2.4).
+  - "Open in the browser" opens it in the device's own browser, signed in the same way. Admins only.
+  - The app may frame pages over https for this (`frame-src`); the frame cannot navigate the app away.
+- One card for everything a bot wants from you: its questions, its points for you ("For you to do" is gone as a name) and the
+  cards of people look and are answered the same in the chat, on "Tasks" and on the board; on a phone one question at a time.
+  - One main button per card; everything else is behind "More" beside it, in the same order everywhere and each with a sentence on
+    what it does. "Cancel" and "Drop" are one entry now, "Send" on a card with items reads "Answer".
+  - "More info" unfolds background and previews, "Ask back" has the bot explain while the card stays open.
+  - "Later" puts a question off with one tap, without a reminder: a line in the chat, "Put off" on "Tasks"; the bot goes on with the rest.
+  - "Pass on" asks the lead of your bots or a person for advice, shown on the card; only you decide.
+  - An answer given on "Tasks" closes the card's window and leads straight to the chat that goes on with it, also a new one;
+    "Go through" brings up the next question instead.
+  - On "Tasks" every card and row says the day and the time it was asked.
+  - "To its place in the chat" on a card on "Tasks" opens its chat right at the card; "In a new chat" takes the card to a new
+    chat with nothing else in it, where the bot starts once you answer. Needs a backend of this version.
+  - On "Tasks" the bot's picture on a card, also in its opened window, leads to the bot's chat.
+  - "Take the recommendations", "Always decide like this" (a fact of the bot) and "Go through" on "Tasks".
+  - Browsers: the notification of a single question has its options as buttons; a tap opens the app and answers.
+  - `ask_user` can wait for the answer (`wait`), in group chats too, and gives background (`info`) and several choices
+    (`multi`); `ask_person` has `info`. Needs a backend of this version; an older one shows the cards without these tools.
+- Approvals are built like the question cards: the answers are a list, each with what it leads to, the note can be spoken in
+  the chat, and "Tasks" shows the whole card with the full command instead of a shortened row, a mission's page the same one. The step and its warning stay
+  in sight, and an approval cannot be put off or passed on (`webapp/js/approval-card.js`).
+- The panel over the chat (the chat menu, not pinned) can be dragged wider or narrower at its left edge like the pinned
+  column. It keeps a width of its own on the device; a double click restores it.
+- 1Password in the bots' browsers: `vault_login` and "Sign in with the vault" also type the current one-time code (2FA) when
+  the page asks for one and the entry points into an item of 1Password or KeePassXC that has it. The view of a bot's
+  browser offers "Sign in with the vault" above a sign-in page of a vault entry. Setup › Vault › Tools › 1Password,
+  "Take over logins", makes vault entries of 1Password's logins: website, user name and a reference to the password; no bot
+  may use them until you choose one. References of entries no bot may use are not fetched ahead any more (1Password
+  limits the calls per day).
+- The vault keeps one-time passwords (2FA) itself: "Add one-time password (2FA)" in an entry takes the setup secret or the
+  `otpauth://` address, the backend works out the codes for `vault_login` and "Sign in with the vault"
+  (`local/src/otp.ts`); the bots do not get the secret. "Take over logins" copies password and one-time password out of
+  1Password into the vault, or refers to them as before, turns references into copies and has "Select all".
+- Goals above the board on "Tasks": a `goals.md` in a bot's folder gives target and actual values per year and quarter; tasks
+  pay into a goal with `🎯 key`, a tap filters the board, "Without a goal" shows the rest. Needs a backend of this version.
+- The Eisenhower matrix as a view beside board and list on "Tasks": `🧭 A` to `🧭 D` in a task, by dragging or in its window;
+  cards without one stand under "Not sorted in". A quadrant outranks the priority. Needs a backend of this version.
+- Groundwork for the marketplace.
+- After the sign-in to an AI provider a new installation asks for what the bots need besides: Node.js with npm, voice
+  messages and the browser automation (Playwright), each with what it is good for, "Set up" and "Later". Node.js and
+  Python, where they are missing, come with winget on Windows and Homebrew on the Mac (`local/src/system-packages.ts`).
+  The machine's settings have a row for Node.js too, and the browser automation brings it along.
+- Whoever answers "new" to the lead's first question, how much experience with AI they have, gets the explain mode switched
+  on: every bot says in plain words what it changes and why. Setup › Bots switches it off.
+- Talk to your bots from the voice mode of Claude or ChatGPT: Setup › App › "OpenFolk as an MCP server" makes an address
+  to add there as a custom connector. The assistant gives the lead of your bots jobs, fetches what is new and says who
+  is working; it also stops a bot and passes on your answers to approvals (only for that one step), questions and points
+  for you to do. "Approvals by voice" switches approvals off per assistant. The conversation stands in a chat of the
+  lead's own. Off by default; the calls pass through your relay unencrypted, so it needs a relay on a server, updated to
+  this version (`docs/internals/remote-mcp.md`). The server names itself with OpenFolk's title and logo, and each tool
+  with a title, for assistants that show them. It also says which AI provider and model each bot is set to and, per chat, which
+  one really answered last, a fallback included; what no session has reported is "unknown". A bot sees the same with `get_settings`.
+- Quiet chats can close by themselves: Setup › Bots › More, "Close quiet chats by themselves", after 7, 14 or 30 days
+  without a message; off by default. The main chat stays, and so do chats that are flagged, unread, working or waiting for
+  you. Closed ones stay under "Closed chats" (`SharedSettings.closeQuietDays`, `local/src/quiet-chats.ts`).
+- The menu behind the logo starts everything "+ New" starts: chat, bot, group chat, section, the sessions on the machine,
+  and "Add person" with the field for an address or a contact link and your own contact link to copy.
+- While a voice message records, Enter sends it and Escape discards it; with a dictation Enter puts the text into the field.
+- On Anthropic's Pro plan, which does not include Fable, Fable is grey wherever a model is chosen and says why. Bots and
+  Claude settings set to it run on Opus there; Claude's own settings stay as they are. After an upgrade it opens by itself
+  (`ModelInfo.locked`).
+
+- Chats with other people without a relay of your own: "+" → "Person" offers a free user name (`@lisa`) where OpenFolk runs
+  only on this computer. The new mailbox `chat.openfolk.app` passes the encrypted messages on and stores none; Setup › App ›
+  "Chats with other relays" has the switch and the recovery code for a new computer. Relays from the subscription get the
+  short address too. "Person" is always in the menu now and says what is missing (`relay/src/mailbox.ts`, `MAILBOX_HOST`).
+- Sign in to an MCP server from the `.mcp.json` of a bot's folder without a terminal: the bot's page, "Connectors", tap the
+  server. It shows whether you are signed in and signs in and out, from the phone too (`mcp_servers` with `botId`).
+- The headings "Running now", "Done, unread", "Flagged" and "All" of the chat list fold like the sections, and the button in
+  the list's head folds and unfolds every heading, not only the further chats of the bots.
+- A routine can report in an existing chat of its bot: "Reports in" in the routine editor offers the main chat, a chat of its
+  own and the bot's other chats, and a link opens the chosen one; the routine's page names it too. The chat keeps its memory,
+  and your next message there brings the last report along. Also in `routines.md` ("Own chat: <chat id>") and `set_routine`
+  (`chat`). Needs a backend of this version.
+- "Put into the vault" beside a routine's webhook: the computer copies the address and the signing key into a vault entry
+  itself, past the chat and the clipboard. Fields a bot prepared there are filled, you see and tick the bots that may use it,
+  and the page says whether it was saved (`routine_hook_vault`). Needs a backend of this version.
+- A bot can ask for the same with a card (`webhook_to_vault`, for its own routines): it shows the entry, the variables and the bots that
+  may use them, and one tap saves. It asks whatever the bot's approval level, and the bot never sees the values.
+
+### Changed
+- A routine on a smaller model hands its chat back to the bot's model: when a run asked you something, the chat it went on in
+  stayed on the routine's model for good. Now only the run itself uses it. "Back to the bot's model after the run" in the routine
+  editor (on by default) switches that off; also in `routines.md` ("Keep model") and `set_routine` (`keep_model`).
+- Setup › App › "Notifications" is shorter and sorted by who reports: people, bots, machines and plan. Three levels (off, quiet, on)
+  instead of four, one row for everything a bot needs you for, and a list of the muted chats, with people too, to notify again.
+- A chat with a person no longer carries the hourglass until you answer, nor counts in the chip "chats wait for you": an unread
+  message has its dot, the hourglass is for approvals and questions of the bots.
+- Chats with people stand under "People" in the chat list as long as you put them in no other section: in your own section
+  of that name, or under a built-in heading while you have other sections.
+- Approvals ask less where nothing is at stake. A command that only looks (`git log`, `ls`, `docker ps`, also through `wsl`)
+  no longer asks at "every change", and "deploy" and the like count at "risky" only where something runs, not in a commit
+  message, a path or behind `bash -n`. An arrow in a commit message (`-> /path`) and writing inside WSL or a container no
+  longer count as writing outside the folder.
+- The chat of a second opinion closes by itself once its result is back in your chat, unless you wrote in it; it stays readable
+  under "Closed chats".
+- The relay compresses the web app itself (brotli or gzip, once per file): about 4 MB of text shrink to roughly a quarter where no
+  proxy in front did it, with the relay inside the backend and a plainly hosted one.
+- The relay writes its list of devices less often: a reconnect no longer rewrites the file each time, only when the address
+  changed or the stored "last seen" is five minutes behind. A frame for several devices or machines is serialized once.
+- Desktop app: the web app's scripts are kept compiled between starts (V8 code cache for `openfolk://`).
+- The chat list keeps a row with a profile picture when it is drawn again; until now every such row was replaced on every
+  drawing. The previews of all chats after connecting are drawn as one list, not once per chat.
+- The app starts with about 580 KB less: the notes of all releases are loaded when someone opens them, not with every start.
+- A chat opens with its last 60 messages instead of 200 and loads the older ones when you scroll to the top of them, in steps
+  up to 5000: opening a long chat is markedly quicker on a phone, and messages older than the last 200 are now reached by
+  scrolling at all. The place on screen stays while they load.
+- A running answer is rendered in pieces: only the part after the last finished block is rendered anew with each chunk, not
+  the whole answer. Long answers keep up with their stream, and a selection in what is finished stays.
+- Typing in a long chat no longer lays the chat out with every key: the input grows by CSS (`field-sizing`), and messages out of view are
+  skipped until they come near.
+- A draft is written to the device after a short pause in the typing (at once when the page is hidden), not twice per key.
+- Backend: a mark on a recent message (read, liked, deleted) and a tool's output of a recent answer no longer read and rewrite
+  the whole history file of the chat, only its end. With two machines awake, an entry the other one records is appended
+  instead of sorting and rewriting the chat, and no longer runs the whole merge of the account.
+- Backend: while no app is connected, frames for all apps (every piece of an answer, the bot list with its pictures) are not
+  built, encrypted and sent to the relay at all.
+
 ### Fixed
+- Web addresses in your own messages to a bot are links, in voice messages too; until now they stood there as plain text.
+- "Tasks" scrolls again on tablet and computer when question cards, approvals or goals above the board take up the screen; until now
+  the board below was out of reach.
+- An answer between bots with a wide table no longer runs out of its bubble and off the screen; the table scrolls within itself.
+- Setup no longer scrolls by itself: with more than four machines the page moved down a bit each time a machine reported, mostly
+  on iPhone and iPad.
+- Without an open chat, the hint beside the chat list stands in the middle again; it was shifted to the left.
+- A contact on another relay who changes their name or picture shows it once you open the app or they write; before, only after a
+  message of yours, at most once an hour.
+- The machine switch of the bot opened before no longer stays in the composer of a chat with a person.
+- The section of a chat with a person reaches your other machines; the sync left it out.
+- At "risky" these ran without a card and now ask: deleting inside WSL or a container (`wsl rm -rf …`, `docker exec … rm`;
+  free in the bot's folder and `/tmp`), `docker compose down -v`, `docker volume prune`, `dropdb`, `wsl --unregister`,
+  `sed -i` on a file outside the bot's folder, and anything risky inside `bash -c "…"`. Reading a secret file through
+  `wsl`, `docker exec` or `bash -c` is refused at every level.
 - iPhone and iPad: "Scan QR code" opens the camera; the button did nothing before. If the camera is not allowed or the
   scanner fails, the app now says so.
+- An MP3 or another audio file a bot sends plays in the app with a tap, as a video does; it was only offered as a download, which
+  on an iPhone or iPad led to no player. On a result card such a file was missing altogether.
+- Speaking the own answer to a bot's question shows the recording across the whole composer, as large as a voice message, and it
+  can be paused.
+- The voice conversation hears quiet microphones: what counts as speech follows the room's noise instead of a fixed level, below
+  which it went on listening forever. When nothing comes in, the page says so, and a tap on the picture sends anyway.
+- "Commit & push" no longer fails when another machine pushed to the same repository meanwhile, as "Commit & push all"
+  did with one repository on two machines: it merges the new commits and pushes again. When both changed the same place,
+  nothing is merged and the message names the files.
+- The model button names the model that really runs when Claude's settings set it as `ANTHROPIC_MODEL` under `env`: it
+  showed Opus while Fable ran. A running session's own report now wins over what the settings let expect, and a default
+  model chosen in Setup takes effect in that case too.
+- The screen stays on while you record a voice message or dictate; before, a phone switched it off after its usual time and
+  the recording stopped. The mobile apps now do it natively, for the voice conversation too, and the desktop app allows it; in the browser it takes
+  the Screen Wake Lock API (on an iPhone as a home screen app from iOS 18.4). It may go off while the recording is paused.
+- A chat made for a job of another bot closes once the last job in it is done. With a follow-up job sent before the first
+  was finished it stayed open for good. One you opened again stays open.
+- The row of a chat's tabs shows the open tab however you got there: from the list, a notification or back from another
+  chat it could stand at its left end with the open tab out of sight. Where you scroll it yourself it stays.
+- The desktop and mobile builds use `tar` 8.2.3 (#144, #145).
+- The build tools of the desktop and mobile apps no longer pull in packages with known vulnerabilities (`minimatch`,
+  `domutils`, `css-what`, `uuid`).
+- Relay and backend use `ws` 8.23.4, which closes several ways to overload or crash a WebSocket server from outside (#148).
+- The desktop app uses `js-yaml` 4.3.3 (#149), the mobile build `glob` 15 and `rimraf` 6.1.7 (#147).
 
 ## [1.7.0] - 2026-12-29
 

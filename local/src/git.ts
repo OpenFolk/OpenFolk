@@ -696,7 +696,8 @@ export function committing(): boolean {
 
 /**
  * Commit everything in the repo (`git add -A`) and push; without open files only push. Only repos that
- * findRepos() knows in the bot's folder. New files that look like credentials prevent the commit.
+ * findRepos() knows in the bot's folder. New files that look like credentials prevent the commit. When the remote is
+ * ahead, its commits are merged and the push goes again (mergeUpstream).
  * The app asks again when a lost connection may have cost it the answer: while the first request is still at work,
  * the second gets its result.
  */
@@ -716,6 +717,44 @@ export async function commitAndPush(folder: string, repoPath: string, message: s
     }
 }
 
+/** The files a merge of the upstream would leave in conflict, worked out without touching the working tree. */
+function conflictsWithUpstream(root: string): Promise<string[]> {
+    return new Promise((resolve) => {
+        execFile('git', ['merge-tree', '--write-tree', '--name-only', '--no-messages', '-z', 'HEAD', '@{u}'], { cwd: root, timeout: 60000, windowsHide: true }, (e, out) => {
+            // 1 means conflicts: the tree, then the files. Anything else (git before 2.38) leaves it to the merge itself
+            resolve(e?.code === 1 ? out.split('\0').slice(1).filter(Boolean) : []);
+        });
+    });
+}
+
+/**
+ * After a rejected push: take in what another machine pushed meanwhile (decision of the user, 2026-12-30). Two machines
+ * with work in the same repo otherwise always end in a rejection for the second one of "Commit & push all". A merge and
+ * no rebase, so the hashes the bots named in their chats stay. Returns the commits merged, 0 when the remote has nothing
+ * new and the push failed for another reason; throws with the files when both sides changed the same place, and then
+ * leaves the repo as it was. Only for a branch that tracks its own counterpart, never to bring main into another one.
+ */
+async function mergeUpstream(root: string): Promise<number> {
+    const branch = await git(root, ['symbolic-ref', '--short', 'HEAD']).then((o) => o.trim(), () => '');
+    const tracked = branch && await git(root, ['config', `branch.${branch}.merge`]).then((o) => o.trim(), () => '');
+    if (!branch || tracked !== `refs/heads/${branch}`) return 0;
+    const env = { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' };
+    // offline or without access: the error of the push says it already
+    if (!(await git(root, ['fetch', '--quiet', '--no-tags'], 120000, env).then(() => true, () => false))) return 0;
+    const behind = Number((await git(root, ['rev-list', '--count', 'HEAD..@{u}'])).trim());
+    if (!behind) return 0;
+    const files = await conflictsWithUpstream(root);
+    if (files.length) throw new Error(t('git.mergeConflict', { n: behind, files: files.slice(0, 5).join(', ') + (files.length > 5 ? ', …' : '') }));
+    try {
+        await git(root, ['merge', '--no-edit', '--quiet', '@{u}'], 60000, env);
+    } catch (e) {
+        // only a merge that began; one git refused to start left nothing to undo
+        if (await refExists(root, 'MERGE_HEAD')) await git(root, ['merge', '--abort']);
+        throw new Error(t('git.mergeFailed', { n: behind, reason: (e as Error).message.split('\n')[0] }), { cause: e });
+    }
+    return behind;
+}
+
 async function commitRepo(repo: { root: string; name: string }, message: string): Promise<string> {
     const w = repo.root;
     const raw = await git(w, ['-c', 'core.quotepath=false', 'status', '--porcelain=v1', '--branch', '-z', '--untracked-files=all']);
@@ -731,8 +770,14 @@ async function commitRepo(repo: { root: string; name: string }, message: string)
         parts.push(t('git.commit', { hash: (await git(w, ['rev-parse', '--short', 'HEAD'])).trim() }));
     }
     const hasUpstream = await git(w, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}']).then(() => true, () => false);
+    const push = () => git(w, hasUpstream ? ['push', '-q'] : ['push', '-q', '-u', 'origin', 'HEAD'], 120000);
     try {
-        await git(w, hasUpstream ? ['push', '-q'] : ['push', '-q', '-u', 'origin', 'HEAD'], 120000);
+        await push().catch(async (e: Error) => {
+            const merged = hasUpstream ? await mergeUpstream(w) : 0;
+            if (!merged) throw e;
+            parts.push(t('git.mergedFirst', { n: merged }));
+            await push();
+        });
     } catch (e) {
         const reason = (e as Error).message.split('\n').slice(0, 3).join(' ');
         throw new Error(t(parts.length ? 'git.pushFailedAfterCommit' : 'git.pushFailed', { repo: repo.name, commit: parts[0] ?? '', reason }), { cause: e });

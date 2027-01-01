@@ -31,9 +31,11 @@ export interface TodoItemInput {
     id?: string;
     title: string;
     context?: string;
+    info?: string;
     text?: string;
     options?: { label: string; hint?: string }[];
     recommended?: string;
+    multi?: boolean;
 }
 
 export class TodoItemError extends Error {}
@@ -56,10 +58,11 @@ export function itemsOf(input: TodoItemInput[], redact: (s: string) => string = 
         seen.add(id);
         const title = redact(x.title).replace(/\s+/g, ' ').trim();
         const context = redact(x.context ?? '').trim();
+        const info = redact(x.info ?? '').trim();
         const text = redact(x.text ?? '').trim();
         if (!title) fail('the title is empty.');
         if (!!text === !!x.options?.length) fail('give either text (a wording to release) or options (a choice), not both and not neither.');
-        for (const [name, value, max] of [['title', title, L.title], ['context', context, L.context], ['text', text, L.text]] as const) {
+        for (const [name, value, max] of [['title', title, L.title], ['context', context, L.context], ['info', info, L.info], ['text', text, L.text]] as const) {
             if (value.length > max) fail(`${name} has ${value.length} characters, at most ${max}.`);
         }
         const options = x.options?.map((o, k) => {
@@ -71,8 +74,8 @@ export function itemsOf(input: TodoItemInput[], redact: (s: string) => string = 
         if (options && (options.length < 2 || options.length > L.options)) fail(`2 to ${L.options} options.`);
         const recommended = x.recommended?.trim().toUpperCase();
         if (recommended && !options?.some((o) => o.id === recommended)) fail('recommended is the letter of one of the options (A for the first).');
-        total += title.length + context.length + text.length + (options ?? []).reduce((s, o) => s + o.label.length + (o.hint?.length ?? 0), 0);
-        return { id, n, title, ...(context ? { context } : {}), ...(text ? { text } : {}), ...(options ? { options } : {}), ...(recommended ? { recommended } : {}) };
+        total += title.length + context.length + info.length + text.length + (options ?? []).reduce((s, o) => s + o.label.length + (o.hint?.length ?? 0), 0);
+        return { id, n, title, ...(context ? { context } : {}), ...(info ? { info } : {}), ...(text ? { text } : {}), ...(options ? { options } : {}), ...(recommended ? { recommended } : {}) };
     });
     if (total > L.total) throw new TodoItemError(`The items have ${total} characters together, at most ${L.total}. Shorten the contexts or put some on a later card.`);
     return out;

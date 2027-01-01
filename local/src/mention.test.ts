@@ -7,7 +7,7 @@ import type { Bot } from '../../shared/protocol.ts';
 // Own data folder: the prompt language and the known bots would otherwise come from the machine's local/data.
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-mention-'));
 process.env.ROUTINES_FILE ??= 'off';
-const { delegationContext, mentioned, quoteContext } = await import('./agent.ts');
+const { delegationContext, mentioned, peopleContext, quoteContext } = await import('./agent.ts');
 
 let failures = 0;
 const check = (name: string, actual: unknown, expected: unknown) => {
@@ -36,6 +36,13 @@ check('a first name followed by punctuation', ids(mentioned('Frag @Hugo.', team)
 check('no note without a mention', delegationContext([]), '');
 check('note names id, name and role', delegationContext(bots.slice(0, 1)).includes('@cloud (Cloud, Infrastructure)'), true);
 check('note names the tool', delegationContext(bots).includes('message_bot'), true);
+
+// People: by id or by name without its spaces; @all means bots, never every person
+const folk = [{ id: 'main', name: 'Marco' }, { id: 'kunde', name: 'Kunde Müller' }];
+check('people by name, spaces left out, and by id', [mentioned('@KundeMüller', folk, false), mentioned('@kunde', folk, false)].map((x) => x.map((p) => p.id).join()).join('|'), 'kunde|kunde');
+check('@all mentions no person', mentioned('@all', folk, false).length, 0);
+check('the note names them as people and the tool', ['Kunde Müller (kunde)', 'message_person'].every((x) => peopleContext(folk).includes(x)) && !peopleContext(folk).includes('message_bot'), true);
+check('no note without one', peopleContext([]), '');
 
 // Reply to an earlier message (quote)
 check('no note without a quote', quoteContext(undefined), '');

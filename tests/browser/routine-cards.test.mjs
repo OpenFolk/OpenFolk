@@ -21,11 +21,11 @@ export default async function ({ start, check }) {
     const card = p.locator(`.approval[data-approval="${id}"]`);
     check('the card is in the chat, with the schedule in words', await card.isVisible() && (await card.textContent()).includes('6:15'), await card.textContent());
     check('the whole text, down to the last line', (await card.locator('pre').textContent()).includes('node check.mjs') && (await card.locator('pre').textContent()).endsWith('The last line.'));
-    check('"Deny" and "Allow" only, no field', (await card.locator('.actions button').allTextContents()).join('|') === 'Deny|Allow' && (await card.locator('input').count()) === 0);
-    const boxes = await card.locator('.actions button').evaluateAll((l) => l.map((b) => { const r = b.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom }; }));
+    check('"Allow" and "Deny" only, no field', (await card.locator('.option strong').allTextContents()).join('|') === 'Allow|Deny' && (await card.locator('input').count()) === 0);
+    const boxes = await card.locator('.option').evaluateAll((l) => l.map((b) => { const r = b.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom }; }));
     check('… both on the screen of a phone', boxes.every((b) => b.l >= 0 && b.r <= 390 && b.t >= 0 && b.b <= 844), boxes);
     check('no turn waits for it: nothing to stop', !(await p.locator('button:visible', { hasText: 'Stop' }).count()));
-    await card.locator('.actions .primary').tap();
+    await card.locator('.option').first().tap();
     await h.wait(100);
     const reply = h.sent.findLast((f) => f.type === 'approval_reply');
     check('a tap on "Allow" goes out for this card', reply?.id === id && reply.allow === true, reply);

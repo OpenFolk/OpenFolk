@@ -1,4 +1,4 @@
-// The bots' own tools (list_bots, list_conversations, message_bot, send_file, make_image, set_avatar, make_avatar, set_profile, get_settings, set_settings, set_bot_settings, routines, folders, knowledge, history, hand_over, missions), the same for every engine: Claude gets
+// The bots' own tools (list_bots, list_conversations, message_bot, send_file, make_image, set_avatar, make_avatar, set_profile, set_account, get_settings, set_settings, set_bot_settings, routines, folders, knowledge, history, hand_over, missions), the same for every engine: Claude gets
 // them as an MCP server, the other engines as plain functions (EngineTool). What a tool needs of the bot manager
 // comes through ToolHost; this module imports only types from agent.ts.
 
@@ -9,7 +9,7 @@ import { createSdkMcpServer, tool, type McpServerConfig } from '@anthropic-ai/cl
 import { z } from 'zod';
 import type { Sender } from './agent.ts';
 import { countActivity } from './activity.ts';
-import { categoryPath, isFreshKey, loadBots, loadCategories, loadGroups, roleLine, routineOfChat, sortCategories } from './bots.ts';
+import { categoryPath, isFreshKey, loadBots, loadCategories, loadGroups, peopleCategory, roleLine, routineOfChat, sortCategories } from './bots.ts';
 import { loadPersonChats, personName } from './people.ts';
 import type { EngineTool } from './codex.ts';
 import { config } from './config.ts';
@@ -27,14 +27,14 @@ import { appUrl } from './pairing.ts';
 import { explainMode } from './settings.ts';
 import { IMAGE_SHAPES, type ImageShape } from './suggestions.ts';
 import type { BotSession } from './session.ts';
-import { APPROVALS, BOT_BROWSER_TOOLS, BOT_VOICES, EFFORT_LEVELS, KNOWLEDGE_TYPES, PERSON_ASK_LIMITS, REGISTRATION_FIELDS, TODO_ITEM_LIMITS, TONE_MAX, type Bot, type KnowledgeLocation, type KnowledgeScope, type RoutineHook } from '../../shared/protocol.ts';
+import { ACCOUNT_AVATAR_MAX, APPROVALS, BOT_BROWSER_TOOLS, BOT_VOICES, DOCUMENTS_ACCESS, EFFORT_LEVELS, isAccountAvatar, KNOWLEDGE_TYPES, PERSON_ASK_LIMITS, REGISTRATION_FIELDS, TODO_ITEM_LIMITS, TONE_MAX, type Bot, type KnowledgeLocation, type KnowledgeScope, type RoutineHook } from '../../shared/protocol.ts';
 import type { AskInput } from './person-ask.ts';
 
 const SCOPES = ['bot', 'folder', 'group', 'all'] as const;
 
 export type ToolText = { content: { type: 'text'; text: string }[]; isError: boolean };
 /** What a bot may set of its own profile with set_profile. The approval level stays with the user. */
-export type BotProfile = Partial<Pick<Bot, 'name' | 'area' | 'role' | 'tone' | 'website'>>;
+export type BotProfile = Partial<Pick<Bot, 'name' | 'area' | 'role' | 'tone' | 'website' | 'dashboard'>>;
 /**
  * A new bot made with create_bot. A bot may name one of the asking levels only; without one the new bot gets the level the
  * user set for new bots, "never" too (wish of the user, 2026-12-10).
@@ -76,6 +76,10 @@ export interface RoutineChange {
     retry?: boolean;
     /** true: the runs report in a chat of the routine's own instead of the main chat */
     own_chat?: boolean;
+    /** An existing chat of the bot the runs report in */
+    chat?: string;
+    /** true: the chat a run leaves behind stays on the routine's model */
+    keep_model?: boolean;
     /** Where every finished run is posted as JSON ('' = nowhere) */
     result_url?: string;
 }
@@ -93,6 +97,16 @@ export function screenshotHint(platform: string = process.platform, env: NodeJS.
 }
 
 /** vault_add: the value from one of from_env, from_file or value; none of them prepares the entry for the user to fill in. */
+/** webhook_to_vault: a routine's webhook address and signing key into a vault entry, by names alone. */
+export interface HookToVault {
+    routine: string;
+    entry: string;
+    url_name: string;
+    key_name?: string;
+    bots?: string[];
+    replace?: boolean;
+}
+
 export interface VaultAdd {
     name: string;
     note?: string;
@@ -107,6 +121,18 @@ export interface VaultAdd {
     from_env?: { file: string; key: string };
     from_file?: string;
     value?: string;
+}
+
+/** ask_user as a bot calls it. */
+export interface AskUserArgs {
+    title: string;
+    steps: string;
+    info?: string;
+    link?: string;
+    wait?: boolean;
+    blocks?: boolean;
+    items?: TodoItemInput[];
+    replaces?: string;
 }
 
 export interface ToolHost {
@@ -148,6 +174,8 @@ export interface ToolHost {
     createBot(s: BotSession, bot: NewBot): ToolText;
     /** create_account: a new account of the relay, made by the user's device after a card. */
     createAccount(s: BotSession, a: { name: string; admins_only?: boolean; machines?: string[] }): Promise<ToolText>;
+    /** set_account: name and picture ('' = none) of the bot's own account, changed by the user's device after a card. */
+    setAccount(s: BotSession, a: { name?: string; avatar?: string }): Promise<ToolText>;
     /** Lists the sections of the chat list with what is in them. */
     listFolders(): ToolText;
     /** Puts bots and groups into a section of the chat list (created if missing; '' takes them out) and says so in the chat. */
@@ -165,7 +193,8 @@ export interface ToolHost {
     missionsExist(): boolean;
     missionTool(s: BotSession, name: string, args: Record<string, unknown>): ToolText;
     vaultAdd(s: BotSession, args: VaultAdd): ToolText;
-    /** vault_login: types an entry's user name and password into a sign-in form (user-chrome.ts fillLogin). */
+    hookToVault(s: BotSession, args: HookToVault): Promise<ToolText>;
+    /** vault_login: types an entry's user name and password, or its one-time code, into a sign-in form (user-chrome.ts fillLogin). */
     vaultLogin(s: BotSession, args: { entry: string; browser?: 'own' | 'user'; page?: string }): Promise<ToolText>;
     /** hosting_targets / hosting_target_add (hosting.ts). */
     hostingExists(): boolean;
@@ -174,10 +203,11 @@ export interface ToolHost {
     setCloudAgent(s: BotSession, args: { bot?: string; create?: boolean }): ToolText;
     hostingTargets(s: BotSession): ToolText;
     hostingTargetAdd(s: BotSession, args: { label: string; provider: string; api_url?: string; token_from_file: string; parent?: string; domain?: string }): ToolText;
-    /** ask_user: a point "for you to do" for the person. */
     /** nothing_new: the running routine has nothing for the user; its run ends quietly. */
     nothingNew(s: BotSession, note: string): ToolText;
-    askUser(s: BotSession, args: { title: string; steps: string; link?: string; blocks?: boolean; items?: TodoItemInput[]; replaces?: string }): ToolText;
+    /** ask_user: the question card, waiting for the answer or as a point "for you to do". */
+    /** `signal`: the engine waits no longer (wait=true). */
+    askUser(s: BotSession, args: AskUserArgs, signal?: AbortSignal): ToolText | Promise<ToolText>;
     /** ask_user_withdraw: takes back an open card of the bot, or items of it. */
     withdrawAsk(s: BotSession, args: { card: string; items?: string[]; reason?: string }): ToolText;
     /** send_result: the card for the answer of the running turn. */
@@ -193,8 +223,8 @@ export interface ToolHost {
  * else, a new tool too, is there at once. Where the tool search is off, Claude loads all of them as before.
  */
 export const DEFERRED_TOOLS: ReadonlySet<string> = new Set([
-    'set_bot_settings', 'set_settings', 'get_settings', 'set_routine', 'list_routines', 'set_profile', 'create_bot', 'create_account',
-    'vault_add', 'vault_login', 'vault_store', 'package_export', 'get_usage', 'set_folder', 'list_folders',
+    'set_bot_settings', 'set_settings', 'get_settings', 'set_routine', 'list_routines', 'set_profile', 'create_bot', 'create_account', 'set_account',
+    'vault_add', 'webhook_to_vault', 'vault_login', 'vault_store', 'package_export', 'get_usage', 'set_folder', 'list_folders',
     'set_cloud_agent', 'make_avatar', 'make_image', 'set_avatar', 'hosting_targets', 'hosting_target_add', 'list_missions',
 ]);
 
@@ -215,8 +245,8 @@ export function engineToolsFor(s: BotSession, host: ToolHost): EngineTool[] {
         name: w.name,
         description: w.description,
         schema: z.toJSONSchema(z.object(w.inputSchema)) as Record<string, unknown>,
-        run: async (args) => {
-            const r = await w.handler(args as never, undefined);
+        run: async (args, signal) => {
+            const r = await w.handler(args as never, { signal });
             return { text: r.content.map((c) => (c.type === 'text' ? c.text : '')).join('\n'), error: r.isError };
         },
     }));
@@ -441,8 +471,8 @@ export function botTools(s: BotSession, host: ToolHost) {
         ),
         tool(
             'set_profile',
-            'Sets your own profile: name, field of work, role and working instructions, and the website your browser shows '
-            + 'when empty. Only when the user asks for it or agrees, e.g. when you set yourself up on your first start; the '
+            'Sets your own profile: name, field of work, role and working instructions, the website your browser shows '
+            + 'when empty and your dashboard on the net. Only when the user asks for it or agrees, e.g. when you set yourself up on your first start; the '
             + 'website also when you build or serve one for your folder. A field left out stays as it is. The chat shows '
             + 'that you changed it, the user can change everything in your settings; the new profile applies from the next message on. '
             + 'Replacing working instructions you already have shows the user a proposal card first (Apply / Not now) and waits for it.',
@@ -454,6 +484,8 @@ export function botTools(s: BotSession, host: ToolHost) {
                 website: z.string().max(2000).optional().describe('The website of your folder, shown in your browser when it is empty: an http(s) address '
                     + '(e.g. "http://shop.localhost/") or a folder or HTML file relative to your folder (e.g. "dist"); "" = found by itself '
                     + '(a dev server started from your folder, else dist/, build/, public/ … with an index.html)'),
+                dashboard: z.string().max(2000).optional().describe('Your dashboard on the net, an https address (e.g. "https://cockpit.example.org/"): the app shows it '
+                    + 'to the user as the part "Dashboard" of your tab "Tools"; "" = none. Set it when you built or were given one that is online'),
             },
             async (args) => host.setProfile(s, args),
         ),
@@ -473,15 +505,15 @@ export function botTools(s: BotSession, host: ToolHost) {
         tool(
             'get_settings',
             'Shows the settings as they are now: the account\'s (every machine), the machine you run on, which keys are stored (never their values) '
-            + 'and the relay, and your own bot settings. With bot: the settings of that bot (id or name). Look here before set_settings and set_bot_settings.',
+            + 'and the relay, and your own bot settings. With bot: the settings of that bot (id or name). Both name the AI provider and model the bot is set to and the one its chats really ran on. Look here before set_settings and set_bot_settings.',
             { bot: z.string().max(100).optional().describe('Id or name of a bot whose settings to show; missing = the account, this machine and your own') },
             async (args) => host.getSettings(s, args.bot),
         ),
         tool(
             'set_bot_settings',
             'Changes a bot\'s settings as its settings page in the app does: your own, or those of a bot you may give jobs (on this machine). Only when '
-            + 'the user asks for it or agrees. A field left out stays. Saved at once: name, area, role, website, model, effort, thrifty, browser_tools, '
-            + 'voice, voices, talk_fast, branches, all_skills, skills_off, favorite, muted, own_folder_only switched on. approval, allowed_tools, can_message, contact, folder, a further connector, '
+            + 'the user asks for it or agrees. A field left out stays. Saved at once: name, area, role, website, dashboard, model, effort, thrifty, browser_tools, '
+            + 'voice, voices, talk_fast, branches, gather_asks, all_skills, skills_off, favorite, muted, own_folder_only switched on. approval, allowed_tools, can_message, contact, folder, a further connector, more rights in documents, '
             + 'own_folder_only switched off and working instructions that replace others show the user a card (Apply / Not now) and wait for it. Values as get_settings with bot shows them. Your own picture: set_avatar; '
             + 'the section of the chat list: set_folder; a move to another machine stays with the user.',
             {
@@ -490,6 +522,7 @@ export function botTools(s: BotSession, host: ToolHost) {
                 area: z.string().max(60).optional().describe('Field of work shown with the name'),
                 role: z.string().max(200).optional(),
                 website: z.string().max(2000).optional().describe('Website its browser shows when empty: an http(s) address or a folder relative to its folder; "" = found by itself'),
+                dashboard: z.string().max(2000).optional().describe('Its dashboard on the net, shown in the app as the part "Dashboard" of the tab "Tools": an https address; "" = none'),
                 model: z.string().max(100).optional().describe('"default", "opus", "sonnet", "haiku", an engine ("codex", "cursor", "copilot", "antigravity", "opencode", "hermes", "qwen", "goose", "langdock", "endpoint") or engine:model'),
                 effort: z.enum(['', ...EFFORT_LEVELS]).optional().describe('Thinking effort of its main chat (Claude and Codex); "" = the engine\'s own'),
                 thrifty: z.boolean().optional().describe('Thrifty mode of its main chat: rules that spare tokens, low effort unless one is chosen'),
@@ -498,9 +531,11 @@ export function botTools(s: BotSession, host: ToolHost) {
                 voices: z.record(z.string(), z.string().max(60)).optional().describe('A voice of its own per provider (openai, gemini, elevenlabs, inworld, local), "" takes one off'),
                 talk_fast: z.boolean().optional().describe('true: the voice conversation runs in a fast conversation of its own; false: in the chat on its model'),
                 branches: z.boolean().optional().describe('true: works with git branches (branch buttons in "Open changes"; its own branch switches and merges ask the user)'),
+                gather_asks: z.boolean().optional().describe('true: approvals and questions of the bots working on its jobs show to the user in its chat as well; false: only in their own chats'),
                 skills_off: z.array(z.string()).optional().describe('Claude only. The skills and commands switched off for this bot, the whole list (replaces it; [] = none): names as its page shows them, a plugin\'s as "plugin:name". They stay on disk and for other bots'),
                 all_skills: z.boolean().optional().describe('Claude only. true: every skill Claude Code finds (built-in and synced from claude.ai too); false: only its own (folder, user, plugins), a smaller base load'),
                 connectors: z.array(z.string()).optional().describe('Claude only. The connectors of the claude.ai account this bot has, the whole list (replaces it; [] = none), by name as its page shows them, e.g. ["Google Drive"]. They work only while the machine setting claudeAiConnectors is on'),
+                documents: z.enum(['', ...DOCUMENTS_ACCESS]).optional().describe('Its right in the machine\'s documents folder: "read", "write" or "" (none)'),
                 own_folder_only: z.boolean().optional().describe('true: reads, searches and writes only inside its own folder; anything outside is refused'),
                 favorite: z.boolean().optional().describe('Pinned to the top of the chat list'),
                 muted: z.boolean().optional().describe('No push for its answers and routines'),
@@ -519,7 +554,7 @@ export function botTools(s: BotSession, host: ToolHost) {
             + '(for every machine), the machine you run on, keys and the relay. Only when the user asks for it or agrees. Harmless values are saved at once; '
             + 'approval levels, push preview, git pulls, sign-ins, engines, shutdown, folders, allowed folders, keys and the relay show the user a card (Apply / Not now) '
             + 'and wait for it. Names and values as get_settings shows them. Keys never as a value: name a variable of your vault or a .env or key file '
-            + 'in your folder. Settings of another machine: give a bot running there the job. People and devices stay with the user; a new account: create_account.',
+            + 'in your folder. Settings of another machine: give a bot running there the job. People and devices stay with the user; a new account: create_account; the name and picture of this account: set_account.',
             {
                 registration_profile: z.object(Object.fromEntries(REGISTRATION_FIELDS.map((k) => [k, z.string().max(500).optional()])) as Record<(typeof REGISTRATION_FIELDS)[number], z.ZodOptional<z.ZodString>>)
                     .optional().describe('Fields: company, contact, email, phone, street, postcode, city, state (federal state or region), country, vat_id, website; left out stays, "" clears one'),
@@ -603,6 +638,10 @@ export function botTools(s: BotSession, host: ToolHost) {
                     .describe('true: a failed run is tried once more after 5 minutes, told what went wrong. Only where doing part of the work twice does no harm. false (the default)'),
                 own_chat: z.boolean().optional()
                     .describe('true: the runs report in a chat of the routine\'s own, where the user can reply to the last one; false (the default): in your main chat'),
+                chat: z.string().max(200).optional()
+                    .describe('Instead of own_chat: the id of an existing conversation of yours (list_conversations) the runs report in. Each run still works in an empty session; that conversation keeps its own and gets the last report with the user\'s next message. own_chat alone sets it back'),
+                keep_model: z.boolean().optional()
+                    .describe('Only with a model of its own: true: the chat a run leaves behind (after a question to the user, or with own_chat) stays on the routine\'s model; false (the default): it goes on with your own model after the run'),
                 result_url: z.string().max(2000).optional()
                     .describe('An https address every finished run is posted to as JSON (routine, status ok/error/skipped, start, end, text = your answer or the command\'s output), signed with the webhook\'s key if it has one; for n8n or a script that uses the routine as a step. A webhook call may name its own address of the same origin with ?callback=…. "" removes it'),
             },
@@ -638,6 +677,35 @@ export function botTools(s: BotSession, host: ToolHost) {
                 machines: z.array(z.string().max(32)).max(50).optional().describe('Machines its bots run on; missing = all, new ones too'),
             },
             async (args) => host.createAccount(s, args),
+        ),
+        tool(
+            'set_account',
+            'Changes the name or the profile picture of the OpenFolk account you work in: how other people see the user in their chats, on this relay and on others. '
+            + 'Not your own (set_profile, set_avatar), never another account\'s, and not the user name, which is part of the address. Only when the user asks for it '
+            + 'or approved a card asking for it. Shows the user a card with the new name and picture (Apply / Not now) and waits; their device changes it when they apply it.',
+            {
+                name: z.string().max(60).optional().describe('The new name, e.g. "Rudolf Meyer"; missing = stays'),
+                picture: z.string().max(4000).optional().describe('Path of the image, relative to your folder or absolute: PNG, JPEG or WebP, at most '
+                    + `${Math.floor(ACCOUNT_PICTURE_MAX / 1000)} KB, square, best 256 × 256 pixels; "" removes the picture; missing = stays`),
+            },
+            async (args) => {
+                let avatar: string | undefined;
+                if (args.picture !== undefined) {
+                    avatar = '';
+                    if (args.picture.trim()) {
+                        try {
+                            const a = botFile(s.bot.folder, args.picture.trim());
+                            if (a.size > ACCOUNT_PICTURE_MAX) return toolText(`The image has ${Math.round(a.size / 1000)} KB, at most ${Math.floor(ACCOUNT_PICTURE_MAX / 1000)} KB fit. Shrink it to 256 × 256 pixels first.`, true);
+                            const data = fs.readFileSync(a.path);
+                            avatar = `data:${imageType(data)};base64,${data.toString('base64')}`;
+                            if (!isAccountAvatar(avatar)) return toolText('That is no PNG, JPEG or WebP image; convert it first.', true);
+                        } catch (e) {
+                            return toolText((e as Error).message, true);
+                        }
+                    }
+                }
+                return host.setAccount(s, { name: args.name, avatar });
+            },
         ),
         tool(
             'list_folders',
@@ -709,6 +777,7 @@ export function botTools(s: BotSession, host: ToolHost) {
                 person: z.string().max(200).describe('Name or id of the person, see message_person without a person'),
                 title: z.string().describe(`The question, one line, up to ${PERSON_ASK_LIMITS.title} characters`),
                 text: z.string().optional().describe('What it is about, for that person (Markdown)'),
+                info: z.string().optional().describe('Background and what each option leads to, folded away, for that person (Markdown)'),
                 options: z.array(z.object({
                     label: z.string().describe('The choice, a few words'),
                     hint: z.string().optional().describe('What it means, one sentence'),
@@ -716,7 +785,7 @@ export function botTools(s: BotSession, host: ToolHost) {
                     bot: z.string().optional().describe('Which of their bots you suggest for it, by name or field; they choose'),
                 })).describe('2 to 6 options; "decline" is always there and needs none'),
             },
-            async (args) => host.askPerson(s, args.person, { title: args.title, text: args.text, options: args.options }),
+            async (args) => host.askPerson(s, args.person, { title: args.title, text: args.text, info: args.info, options: args.options }),
         )] : []),
         // Only for bots in a mission's team (their sessions reload when they join one)
         ...(host.inMission?.(s.bot.id) ? missionTools(s, host) : []),
@@ -771,31 +840,36 @@ export function botTools(s: BotSession, host: ToolHost) {
         )] : []),
         tool(
             'ask_user',
-            'Puts a point on the user\'s list "For you to do" when you need something only the person can do (load a browser extension, enter a token, '
-            + 'click in a web page, decide outside the chat). It shows as a card in this chat and in the list, with a push; when the user ticks it off or drops it, '
-            + 'you get the answer as a new message here. With blocks=true the job waits for it: end your answer now, say what you wait for, and go on when the '
-            + 'answer comes. Not for questions you can ask in the chat right away. The point is written as a task marked "@you"/"@du" into the tasks.md of '
-            + 'your folder (the app does it; do not write it yourself, do not tick it). Several things to decide go on one card as items: a wording the user releases, '
+            'The question card: everything you need from the user, a decision, a wording to release or something only they can do (enter a token, click in a web page). It shows in this chat and '
+            + 'on their list, with a push. Two ways. wait=true: for a decision you need now; give items with options (at most 4 where you can), the call returns the answers. If the user puts it '
+            + 'off or asks back, the result says so; then the answer comes later as a new message. Without wait: it stays on their list, you go on, and the answer comes as a new message here; '
+            + 'with blocks=true the job waits for it: end your answer now and say what you wait for. Fill in info for every decision: the background and what each option leads to, in plain words, '
+            + 'for whoever is unsure; it is folded away. Mark your advice with recommended. The point is written as a task marked "@you"/"@du" into the tasks.md of '
+            + 'your folder (the app does it; do not write it yourself, do not tick it). An item is a wording the user releases, '
             + 'changes or drops (text), or a choice (options). The answer then lists every item with its decision and, for what was released, the exact text to use. '
             + 'Only "approved" and "changed" release a text; "unanswered" never does, even when the whole card is ticked off.',
             {
                 title: z.string().min(1).max(160).describe('What to do, short, e.g. "Load the hub extension in Chrome"'),
                 steps: z.string().max(4000).describe('The steps, as a short Markdown list'),
+                info: z.string().max(TODO_ITEM_LIMITS.info).optional().describe('Background for whoever is unsure, folded away, Markdown'),
                 link: z.string().max(500).optional().describe('A page that helps, http or https'),
+                wait: z.boolean().optional().describe('Wait for the answer; needs items with options'),
                 blocks: z.boolean().optional().describe('This job cannot go on without it'),
                 items: z.array(z.object({
                     id: z.string().max(TODO_ITEM_LIMITS.id).optional().describe('Your own id for it, unique on the card (letters, digits, _ . : -); default its number'),
                     title: z.string().min(1).max(TODO_ITEM_LIMITS.title).describe('What it is, in one line'),
                     context: z.string().max(TODO_ITEM_LIMITS.context).optional().describe('What it is about and what you recommend, Markdown'),
+                    info: z.string().max(TODO_ITEM_LIMITS.info).optional().describe('Background and what each option leads to, folded away, Markdown'),
                     text: z.string().max(TODO_ITEM_LIMITS.text).optional().describe('The exact wording to release, plain text; either this or options'),
                     options: z.array(z.object({ label: z.string().min(1).max(TODO_ITEM_LIMITS.option), hint: z.string().max(TODO_ITEM_LIMITS.hint).optional() }))
                         .max(TODO_ITEM_LIMITS.options).optional().describe('The choices, lettered A, B, C … in this order; no letters in the labels'),
                     recommended: z.string().max(1).optional().describe('The letter of the option you recommend'),
+                    multi: z.boolean().optional().describe('Several options may be chosen; with wait only'),
                 })).max(TODO_ITEM_LIMITS.items).optional()
                     .describe(`Things to decide one by one, at most ${TODO_ITEM_LIMITS.items} and ${TODO_ITEM_LIMITS.total} characters together; steps then only introduces them`),
                 replaces: z.string().max(40).optional().describe('Id of an open card of yours (todo-…) that this one takes the place of. What the user already decided stays for items with the same id and exactly the same content; a changed one is undecided again'),
             },
-            async (args) => host.askUser(s, args),
+            async (args, extra) => host.askUser(s, args, (extra as { signal?: AbortSignal } | undefined)?.signal),
         ),
         tool(
             'ask_user_withdraw',
@@ -851,7 +925,8 @@ export function botTools(s: BotSession, host: ToolHost) {
             + 'environment variable of that name; the user decides in the app which other bots may use it. Take the value from a .env file or a file in your folder '
             + '(from_env, from_file) instead of reading it yourself: then it never appears in the chat. Give value only if you have it anyway. When you need a credential '
             + 'only the user has, call this without from_env, from_file and value: the entry is prepared with its name, title, label and website, and the user only types '
-            + 'the value into the vault (never ask for a value in the chat, never put a placeholder in). Values of one login '
+            + 'the value into the vault (never ask for a value in the chat, never put a placeholder in). A value that is an otpauth:// address (the QR code of a 2FA setup) '
+            + 'becomes the login\'s one-time password: vault_login then types its codes, you never get it as a variable. Values of one login '
             + '(user name and password of a service) get the same title, the website and a label each, so they make one entry. You replace only '
             + 'entries you added yourself. Names of the engines (ANTHROPIC_, OPENAI_, GH_TOKEN ...) are refused. With place "folder" the value goes '
             + 'into the .env of your folder instead, which is that folder\'s vault: for what the project\'s own scripts read from there.',
@@ -871,11 +946,27 @@ export function botTools(s: BotSession, host: ToolHost) {
             async (args) => host.vaultAdd(s, args),
         ),
         tool(
+            'webhook_to_vault',
+            'Puts the webhook address and signing key of one of your own routines into a vault entry, for you and the bots you name. The app copies '
+            + 'the values itself, you never see them. The user approves it with one tap on a card that names the entry, the variables and the bots, '
+            + 'whatever your approval level; this waits for the answer (30 minutes at most). An entry of that title you may use is filled, otherwise a new one is made.',
+            {
+                routine: z.string().min(1).max(60).describe('Name of your routine (see list_routines)'),
+                entry: z.string().min(1).max(80).describe('Title of the vault entry'),
+                url_name: z.string().min(2).max(64).describe('Environment variable for the address, e.g. TRIP_WEBHOOK_URL'),
+                key_name: z.string().min(2).max(64).optional().describe('Environment variable for the signing key; leave out when the webhook passes no content'),
+                bots: z.array(z.string().max(100)).max(50).optional().describe('Ids or names of the other bots that may use the whole entry; you always may, everyone not named may not'),
+                replace: z.boolean().optional().describe('true: overwrite other values these variables hold; only when the user wants it'),
+            },
+            async (args) => host.hookToVault(s, args),
+        ),
+        tool(
             'vault_login',
             'Signs you in on a web page with a vault entry, without you ever seeing the password: the user name and password of the entry are typed into '
             + 'the sign-in form of the open page whose address belongs to the entry\'s website (same scheme, host and port; https). Open the sign-in page first, '
             + 'then call this, then submit the form with your browser tool. browser "own" is your browser in the app, "user" the user\'s own Chrome (only if '
-            + 'you have the user-chrome tools). Use only entries you have; answer the user what happened, never the values.',
+            + 'you have the user-chrome tools). When the page then asks for a one-time code (2FA), call it again: the current code of the entry\'s one-time password or password manager '
+            + 'item is typed in, so do not ask the user for it. Use only entries you have; answer the user what happened, never the values.',
             {
                 entry: z.string().min(1).max(80).describe('The entry: one of its variable names (e.g. SHOP_PASSWORD) or its title'),
                 browser: z.enum(['own', 'user']).optional().describe('Where the page is open; default "own"'),
@@ -891,6 +982,9 @@ export function botTools(s: BotSession, host: ToolHost) {
 /** A profile picture travels in bots.json to every machine and device: kept small. */
 export const AVATAR_MAX = 300_000;
 
+/** The bytes of a picture whose data URL still fits an account (ACCOUNT_AVATAR_MAX counts characters). */
+const ACCOUNT_PICTURE_MAX = Math.floor((ACCOUNT_AVATAR_MAX - 'data:image/jpeg;base64,'.length) / 4) * 3;
+
 /** The image type by the file's first bytes, not its name; null for anything else (SVG included: it can carry script). */
 export function imageType(data: Buffer): string | null {
     if (data.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
@@ -903,13 +997,14 @@ export function imageType(data: Buffer): string | null {
 /** list_routines: the bot's own routines with what set_routine changes and how the last runs went. */
 /** The sections of the chat list with their bots and groups, then those in none (list_folders). */
 export function foldersText(): string {
+    const folders = sortCategories(loadCategories());
+    const ids = new Set(folders.map((f) => f.id));
+    const forPeople = peopleCategory(folders)?.id;
     const chats = [
         ...loadBots().map((b) => ({ name: `${b.name} (${b.id})`, category: b.category })),
         ...loadGroups().map((g) => ({ name: `${g.name} (group g:${g.id})`, category: g.category })),
-        ...loadPersonChats().filter((c) => !c.cleared || c.category).map((c) => ({ name: `${personName(c.id)} (person p:${c.id})`, category: c.category })),
+        ...loadPersonChats().filter((c) => !c.cleared || c.category).map((c) => ({ name: `${personName(c.id)} (person p:${c.id})`, category: c.category && ids.has(c.category) ? c.category : forPeople })),
     ];
-    const folders = sortCategories(loadCategories());
-    const ids = new Set(folders.map((f) => f.id));
     const leads = new Map(loadBots().map((b) => [b.id, b.name]));
     const lines = folders.map((f) => `- ${categoryPath(f, folders)}${f.lead && leads.has(f.lead) ? ` (lead: ${leads.get(f.lead)})` : ''}: ${chats.filter((c) => c.category === f.id).map((c) => c.name).join(', ') || 'empty'}`);
     const loose = chats.filter((c) => !c.category || !ids.has(c.category)).map((c) => c.name);
@@ -928,7 +1023,7 @@ function routinesText(botId: string): string {
         const runs = (r.runs ?? []).slice(0, 3).map((x) => `${x.start.slice(0, 16)} ${x.status}${x.missed ? ` (${x.missed} in a row)` : ''}${x.dueAt ? ` (made up for ${x.dueAt.slice(0, 16)})` : ''}${x.retry ? ' (second try)' : ''}${x.usage?.costUsd ? ` US$ ${x.usage.costUsd.toFixed(2)}` : ''}${x.error ? ` (${x.error})` : ''}`);
         return [
             `# ${r.name}`,
-            `cron: ${r.cron || (r.trigger ? 'none' : 'none, only the webhook')}${r.cron ? ' (local time of the machine)' : ''}${r.trigger ? ` · trigger: ${r.trigger.engine}-${r.trigger.event}` : ''}${isDeclined(r) ? ' · declined by the user, does not run' : r.pending ? ' · waits for the approval of the user (card in your chat)' : ''} · ${r.enabled ? 'active' : 'paused'}${r.wake ? ' · wakes the machine' : ''}${r.catchUp ? ' · catches up missed runs' : ''}${r.retry ? ' · tries again after an error' : ''}${r.ownChat ? ' · reports in a chat of its own' : ''}${r.check && r.checkVault ? ` · its check gets only these credentials: ${r.checkVault.join(', ') || 'none'}` : ''} · model: ${r.model ?? 'yours'}`,
+            `cron: ${r.cron || (r.trigger ? 'none' : 'none, only the webhook')}${r.cron ? ' (local time of the machine)' : ''}${r.trigger ? ` · trigger: ${r.trigger.engine}-${r.trigger.event}` : ''}${isDeclined(r) ? ' · declined by the user, does not run' : r.pending ? ' · waits for the approval of the user (card in your chat)' : ''} · ${r.enabled ? 'active' : 'paused'}${r.wake ? ' · wakes the machine' : ''}${r.catchUp ? ' · catches up missed runs' : ''}${r.retry ? ' · tries again after an error' : ''}${r.ownChat ? (r.chat ? ` · reports in your chat ${r.chat}` : ' · reports in a chat of its own') : ''}${r.check && r.checkVault ? ` · its check gets only these credentials: ${r.checkVault.join(', ') || 'none'}` : ''} · model: ${r.model ?? 'yours'}${r.model && r.keepModel ? ' (its chat stays on it after the run)' : ''}`,
             r.hook ? hookText(r.hook) : '',
             r.nextRun ? `next run: ${r.nextRun}` : '',
             runs.length ? `last runs: ${runs.join('; ')}` : '',

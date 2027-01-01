@@ -41,6 +41,10 @@ accepted('create a folder below another', { type: 'folder_create', name: 'notes'
 accepted('clone a repository', { type: 'folder_clone', url: 'https://git.example.com/team/website.git' });
 accepted('ask where a moving bot would go', { type: 'bot_move', botId: 'skool', dryRun: true, machine: 'workstation' });
 rejected('move without a bot', { type: 'bot_move', botId: '' }, 'botId');
+accepted('a bot\'s dashboard for the frame', { type: 'dashboard_open', botId: 'nick' });
+accepted('… and for the device\'s own browser', { type: 'dashboard_open', botId: 'nick', external: true });
+rejected('a dashboard of no bot', { type: 'dashboard_open', botId: '' }, 'botId');
+accepted('the documents folder', { type: 'machine_settings_save', settings: { documentsFolder: 'D:/Cloud/Documents' } });
 accepted('folder for bots', { type: 'machine_settings_save', settings: { botFolder: 'D:/OpenFolk' } });
 accepted('denial with a reason', { type: 'approval_reply', id: 'a1', message: 'not now', allow: false });
 accepted('read state', { type: 'seen', state: { cloud: { until: '2026-10-13T08:00:00Z', updatedAt: '2026-10-13T08:00:00Z' }, pdf: { until: undefined, unread: true, updatedAt: '2026-10-13T08:00:00Z' } } });

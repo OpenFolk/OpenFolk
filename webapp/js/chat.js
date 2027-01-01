@@ -42,6 +42,7 @@ export function openChat(id, jumpTo, searchWord, target) {
     const open = paneFor(id);
     if (open && !jumpTo) {
         setActivePane(open);
+        followOpenTab(open);
         // a file shown in the other side of a split stays there
         if (fileShownIn(open)) leaveFilePage();
         el.gitPage.hidden = true;
@@ -839,6 +840,43 @@ function releaseTabs() {
 
 const FILE_ICON = '<path d="M14 3H7a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5"/>';
 
+/**
+ * The rows that keep the open tab in sight, until the user scrolls it away; opening a chat follows again. The row is often
+ * filled before it is shown (on the phone the list covers it, layoutPanes comes last), and one that was hidden starts at
+ * its left end again: so it is brought there when it gets its width, not only when it is drawn.
+ * @type {WeakMap<HTMLElement, { follow: boolean, width: number }>}
+ */
+const tabRows = new WeakMap();
+
+/** How far the row has to scroll until the open tab is in sight; 0 = it is. @param {HTMLElement} row */
+function tabOutBy(row) {
+    const on = row.querySelector('.on');
+    if (!on || !row.clientWidth) return 0;
+    const r = row.getBoundingClientRect(), k = on.getBoundingClientRect();
+    return k.left < r.left ? k.left - r.left : k.right > r.right ? Math.min(k.right - r.right, k.left - r.left) : 0;
+}
+
+/** @param {HTMLElement} row */
+function tabRow(row) {
+    const known = tabRows.get(row);
+    if (known) return known;
+    const at = { follow: true, width: 0 };
+    tabRows.set(row, at);
+    row.addEventListener('scroll', () => { if (row.clientWidth) at.follow = Math.abs(tabOutBy(row)) < 2; }, { passive: true });
+    new ResizeObserver(() => {
+        if (!at.width) at.follow = true;
+        at.width = row.clientWidth;
+        if (at.follow) row.scrollLeft += tabOutBy(row);
+    }).observe(row);
+    return at;
+}
+
+/** Brings the open tab into sight and keeps it there. @param {Pane} p */
+function followOpenTab(p) {
+    tabRow(p.el.convTabs).follow = true;
+    p.el.convTabs.scrollLeft += tabOutBy(p.el.convTabs);
+}
+
 export function renderConversationTabs(p) {
     chatsChanged();
     // a tab's name being edited in place (desktop, start.js) keeps its field until Enter, Escape or leaving it
@@ -852,6 +890,7 @@ export function renderConversationTabs(p) {
     p.el.convTabs.hidden = !b;
     if (!b) {
         p.el.convTabs.replaceChildren();
+        delete p.el.convTabs.dataset.open;
         return;
     }
     // a file shown in this pane (files.js) has the open tab; its chat's tab leads back to the messages
@@ -935,16 +974,15 @@ export function renderConversationTabs(p) {
     // Unchanged (most status frames of working bots change nothing here): the row stays as it is. Replacing it anyway
     // and reading its scroll position forced a layout of the whole window right after the list was drawn.
     if (p.el.convTabs.innerHTML === [...tabs, add].map((x) => x.outerHTML).join('')) return;
-    // Drawn anew (a status frame, often): the row keeps where the user scrolled it; it only brings the open tab into
-    // sight when another one opened (wish of the user, 2026-12-04: on the phone it kept jumping back to the first)
+    // Drawn anew (a status frame, often): the row keeps where the user scrolled it; otherwise the open tab
+    // stays in sight, also when tabs arrive before it (wish of the user, 2026-12-04: on the phone it kept jumping back to the first)
     const left = p.el.convTabs.scrollLeft;
     const shownBefore = p.el.convTabs.dataset.open;
     p.el.convTabs.replaceChildren(...tabs, add);
     p.el.convTabs.scrollLeft = left;
     const openNow = shownFile ? `file:${shownFile}` : id || '';
     p.el.convTabs.dataset.open = openNow;
-    const on = /** @type {HTMLElement | null} */ (p.el.convTabs.querySelector('.on'));
-    if (on && shownBefore !== openNow) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    if (shownBefore !== openNow || tabRow(p.el.convTabs).follow) followOpenTab(p);
 }
 
 /** What a bot did last in a chat, kept for the line under its name once it is done (wish of the user, 2026-12-01). */
@@ -1047,6 +1085,7 @@ function renderPersonHeader(p) {
     p.el.chatSub.textContent = who.gone ? t('people.unreachableShort') : isBlocked(p.chatId) ? t('people.blocked')
         : who.remote ? who.id : t('people.badge');
     p.el.chatModel.hidden = true;
+    p.el.chatMachine.hidden = true;
     p.el.contextRing.hidden = true;
     p.el.chatGit.hidden = true;
     // a person has no settings page: their menu sits behind the name

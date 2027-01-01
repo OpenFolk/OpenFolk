@@ -8,9 +8,10 @@ import { paneFor, panes } from './panes.js';
 import { bot, fillAvatar, responsibleMachine, send } from './e2e.js';
 import { chatStatus } from './list.js';
 import { machineToWake, openChat } from './chat.js';
-import { rec, startRecording, stopRecording } from './voice.js';
+import { quietMusic, rec, startRecording, stopRecording } from './voice.js';
 import { isReading, onReadingEnd, readAloud, stopReadAloud, unlockVoices } from './read-aloud.js';
 import { connectRealtime, realtimeOn } from './talk-realtime.js';
+import { keepScreenOn } from './platform.js';
 
 /** @typedef {import('./panes.js').Pane} Pane */
 
@@ -23,13 +24,17 @@ import { connectRealtime, realtimeOn } from './talk-realtime.js';
 const talk = {
     chatId: /** @type {string | null} */ (null), pane: /** @type {Pane | null} */ (null), phase: /** @type {string} */ ('off'), since: 0, timer: 0,
     heard: false, quietSince: 0, sent: false, awaiting: false, micOff: false, starting: false, queue: [], readPrefix: '', segmentRead: 0,
-    heardText: '', answerText: '', error: '', level: -1, lock: /** @type {any} */ (null), shown: '',
+    heardText: '', answerText: '', error: '', level: -1, shown: '',
     rt: /** @type {any} */ (null), call: '', said: '',
     main: /** @type {string | null} */ (null), prepareTimer: 0,
 };
 
-/** Level of the recorder's meter (0..1, voice.js) that counts as speech, in two of the last three samples (300 ms). */
-const SPEECH_LEVEL = 0.15;
+/** Level of the recorder's meter (0..1, voice.js) that counts as speech, in two of the last three samples (300 ms):
+ *  three times the room's noise, within these bounds. A fixed 0.15 never heard a quiet microphone. */
+const SPEECH_LEVEL_MIN = 0.05;
+const SPEECH_LEVEL_MAX = 0.15;
+/** Listening this long without speech: the page says that nothing comes in. */
+const NOT_HEARD_MS = 8000;
 /** Silence after speech that ends the turn. */
 const SILENCE_MS = 1500;
 /** Listening without a word: the recording starts afresh, so a long wait does not become a long file for Whisper. */
@@ -60,7 +65,8 @@ export function startTalk(p) {
     unlockVoices();
     // Whisper unloads after half an hour; loading it takes up to a minute, so start now and not at the first sentence
     if (!realtimeOn()) send({ type: 'voice_warmup' }, responsibleMachine(b) || undefined);
-    holdScreen(true);
+    keepScreenOn('talk', true);
+    quietMusic('talk', true);
     talk.timer = setInterval(tick, 250);
     talk.main = p.chatId;
     if (!state.agentOnline || machineToWake(p.chatId)) fail(t('talk.machineOff'));
@@ -108,7 +114,8 @@ export function endTalk(back = true) {
     onReadingEnd(null);
     if (rec.pane === talk.pane) stopRecording(false);
     stopReadAloud();
-    holdScreen(false);
+    keepScreenOn('talk', false);
+    quietMusic('talk', false);
     el.talk.hidden = true;
     el.talk.dataset.phase = 'off';
     talk.chatId = null;
@@ -172,6 +179,12 @@ async function restartListening() {
     if (talk.phase === 'listening' && talk.pane === p) listen();
 }
 
+/** What counts as speech right now; the noise is the level a fifth of the kept samples stay below (pauses between words). */
+export function speechLevel(levels) {
+    const noise = [...levels].sort((a, b) => a - b)[Math.floor(levels.length / 5)] || 0;
+    return Math.min(SPEECH_LEVEL_MAX, Math.max(SPEECH_LEVEL_MIN, noise * 3));
+}
+
 /** Every 250 ms while the page is open: the meter decides the end of a turn, and the page follows the chat. */
 function tick() {
     const p = talk.pane;
@@ -187,7 +200,8 @@ function tick() {
     const now = Date.now();
     if (talk.phase === 'listening' && rec.pane === p) {
         const recent = rec.levels.slice(-3);
-        const loud = recent.filter((v) => v > SPEECH_LEVEL).length >= 2;
+        const threshold = speechLevel(rec.levels);
+        const loud = recent.filter((v) => v > threshold).length >= 2;
         if (loud) {
             talk.heard = true;
             talk.quietSince = 0;
@@ -439,7 +453,7 @@ function answerCall(text) {
 
 // ---------------------------------------------------------- Both ways
 
-/** A tap on the picture: while listening it sends at once, while the bot speaks it stops the voice and listens. */
+/** A tap on the picture: while listening it sends at once (also what the meter did not take for speech), while the bot speaks it stops the voice and listens. */
 export function tapTalk() {
     if (talk.rt) {
         if (talk.phase === 'speaking') {
@@ -448,7 +462,7 @@ export function tapTalk() {
         }
         return;
     }
-    if (talk.phase === 'listening' && talk.heard) submit();
+    if (talk.phase === 'listening') submit();
     else if (talk.phase === 'speaking') interrupt();
 }
 
@@ -483,7 +497,6 @@ export function toggleTalkMic() {
 /** The app hides or comes back (start.js): the microphone closes meanwhile, a waiting answer is read on return. */
 export function talkVisibility(hidden) {
     if (talk.phase === 'off') return;
-    if (!hidden) holdScreen(true);
     if (talk.rt) {
         // what OpenAI says meanwhile still plays where the system allows it; the microphone stays closed
         talk.rt.mute(hidden || talk.micOff);
@@ -522,23 +535,6 @@ export function talkError(chatId, message) {
     if (talk.phase === 'sending' || talk.phase === 'thinking') fail(message);
 }
 
-/** Keeps the screen on while the page is open, where the browser allows it. The lock goes when the app hides, so it
- *  is asked for again on return. */
-function holdScreen(on) {
-    if (!on) {
-        if (talk.lock) talk.lock.release().catch(() => undefined);
-        talk.lock = null;
-        return;
-    }
-    const wakeLock = /** @type {any} */ (navigator).wakeLock;
-    if (!wakeLock || talk.lock) return;
-    wakeLock.request('screen').then((lock) => {
-        if (talk.phase === 'off') { lock.release().catch(() => undefined); return; }
-        talk.lock = lock;
-        lock.addEventListener('release', () => { if (talk.lock === lock) talk.lock = null; });
-    }).catch(() => undefined);
-}
-
 function machineName() {
     const b = bot(talk.chatId);
     return String((b && responsibleMachine(b)) || '').toUpperCase();
@@ -555,7 +551,7 @@ function phaseText() {
     switch (talk.phase) {
         case 'connecting': return t('talk.connecting');
         case 'preparing': return t('talk.preparing');
-        case 'listening': return t('talk.listening');
+        case 'listening': return !talk.rt && !talk.heard && Date.now() - talk.since > NOT_HEARD_MS ? t('talk.notHeard') : t('talk.listening');
         // a long wait is the speech model starting on the machine (cold start up to a minute)
         case 'sending': return Date.now() - talk.since > SLOW_SENDING_MS ? t('talk.sendingSlow', { machine: machineName() }) : t('talk.sending');
         case 'thinking': return (!talk.rt && b && state.activity[b.id]) || t('talk.thinking', { name });

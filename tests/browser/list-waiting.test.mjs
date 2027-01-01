@@ -1,5 +1,5 @@
-// What waits in the chat list (#58): a person's last word unanswered and an open approval wait for you (hourglass in
-// the colour of "waits for you", counted in a chip of the list head that opens the first of them); a chat whose bot
+// What waits in the chat list (#58): an open approval waits for you (counted in a chip of the list head that opens the
+// first of them), a person's last word does not (decision of the user, 2027-01-01); a chat whose bot
 // gave another bot a job and waits for its answer says "waiting for …" in a quiet colour, not "waits for you".
 import { bot } from './harness.mjs';
 
@@ -24,15 +24,14 @@ export default async function ({ start, check }) {
     const row = (chat) => p.locator(`.chat-list li[data-chat="${chat}"] .last`);
     await h.openChat('Kunde Müller');
     await h.wait(300);
-    check('a person\'s last word unanswered: the hourglass, marked as waiting', (await row('p:kunde').textContent()) === '⏳ Kunde Müller: Not yet, next week'
-        && await row('p:kunde').evaluate((x) => x.classList.contains('waiting')), await row('p:kunde').textContent());
-    check('the chip in the list head counts it', await p.isVisible('#list-waiting') && (await p.textContent('#list-waiting')) === '1'
-        && (await p.getAttribute('#list-waiting', 'title')) === 'One chat waits for you');
+    check('a person\'s last word unanswered: no hourglass, not marked as waiting', (await row('p:kunde').textContent()) === 'Kunde Müller: Not yet, next week'
+        && !(await row('p:kunde').evaluate((x) => x.classList.contains('waiting'))), await row('p:kunde').textContent());
+    check('… and the chip in the list head stays away', await p.isHidden('#list-waiting'));
 
-    // an approval in Anna's chat: two chats wait
+    // an approval in Anna's chat: that one waits
     await h.push({ type: 'approval', machine: 'desk', approval: { id: 'ap1', chatId: 'anna', botId: 'anna', kind: 'tool', tool: 'Bash', summary: 'Run', detail: 'ls', ts: '2026-12-08T09:03:00Z' } });
     await h.wait(200);
-    check('an approval counts too', (await p.textContent('#list-waiting')) === '2' && (await p.getAttribute('#list-waiting', 'title')) === '2 chats wait for you');
+    check('an approval counts', (await p.textContent('#list-waiting')) === '1' && (await p.getAttribute('#list-waiting', 'title')) === 'One chat waits for you');
     // waiting for you: the picture framed, on the team map too with the number of open questions (wish of the user, 2026-12-14)
     check('the row\'s picture gets the frame of waiting', await p.locator('.chat-list li[data-chat="anna"] .avatar').evaluate((x) => x.classList.contains('waiting'))
         && !(await p.locator('.chat-list li[data-chat="ben"] .avatar').evaluate((x) => x.classList.contains('waiting'))));
@@ -45,17 +44,7 @@ export default async function ({ start, check }) {
     await h.wait(200);
     await h.push({ type: 'approval_done', id: 'ap1', chatId: 'anna', result: 'approved' });
     await h.wait(200);
-    check('answered: the frame goes', !(await p.locator('.chat-list li[data-chat="anna"] .avatar').evaluate((x) => x.classList.contains('waiting'))));
-
-    // answered: the person chat no longer waits, the chip goes
-    await p.evaluate(async () => {
-        const { setLast } = await import('./js/connection.js');
-        const { renderChatList } = await import('./js/list.js');
-        setLast('p:kunde', { id: 'm2', role: 'user', from: 'me', text: 'Fine, thanks', ts: '2026-12-08T09:05:00Z' });
-        renderChatList();
-    });
-    await h.wait(100);
-    check('answered: no hourglass, the chip is gone', !(await row('p:kunde').textContent()).startsWith('⏳') && await p.isHidden('#list-waiting'));
+    check('answered: the frame and the chip go', !(await p.locator('.chat-list li[data-chat="anna"] .avatar').evaluate((x) => x.classList.contains('waiting'))) && await p.isHidden('#list-waiting'));
 
     // Anna gave Ben a job and waits for its answer: a quiet line, not "waits for you", not counted
     await h.push({ type: 'jobs', machine: 'desk', jobs: [{ id: 'j1', from: { botId: 'anna', chatId: 'anna' }, to: { machine: 'desk', botId: 'ben', chatId: 'ben' }, text: 'Check the build', ts: '2026-12-08T09:06:00Z', state: 'running' }] });

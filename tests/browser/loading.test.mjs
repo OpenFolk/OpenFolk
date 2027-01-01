@@ -3,13 +3,13 @@ import { bot } from './harness.mjs';
 
 export default async function ({ start, check }) {
     const history = [{ id: 'a', role: 'user', from: 'me', text: 'Hello', ts: '2026-10-08T05:00:00Z', readAt: '2026-10-08T05:00:00Z' }];
-    // history only after 1.2 s (the preview with limit right away)
+    // history only after 1.2 s (the preview, limit 1, right away)
     const h = await start({
         bots: [bot('pdf', 'PDF-Reader'), bot('max', 'Max')],
         ownHistory: true,
         onSend: async (f, push) => {
             if (f.type !== 'history') return;
-            if (f.limit) await push({ type: 'history', chatId: f.chatId, entries: history.slice(-f.limit), live: [] });
+            if (f.limit === 1) await push({ type: 'history', chatId: f.chatId, entries: history.slice(-1), live: [] });
             else setTimeout(() => push({ type: 'history', chatId: f.chatId, entries: history, live: [] }), 1200);
         },
     });
@@ -22,7 +22,7 @@ export default async function ({ start, check }) {
     check('gone as soon as the history is there', !(await bar()) && (await p.locator('[data-el=messages] .bubble').count()) === 1);
 
     // to another chat and back (#127): shown from memory, refreshed without the bar
-    const asked = () => h.sent.filter((f) => f.type === 'history' && !f.limit && f.chatId === first).length;
+    const asked = () => h.sent.filter((f) => f.type === 'history' && f.limit !== 1 && f.chatId === first).length;
     const first = await p.evaluate(() => activePane().chatId);
     await p.evaluate((id) => openChat(allChats().find((c) => c !== id)), first);
     await h.wait(100);

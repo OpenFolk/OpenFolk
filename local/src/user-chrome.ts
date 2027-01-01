@@ -120,19 +120,47 @@ export function loginAllowed(entryUrl: string, pageUrl: string): boolean {
 export type FillResult = 'filled' | 'off' | 'no_page' | 'no_form' | 'failed';
 
 /**
- * Put into the page (as source text, the values JSON-encoded): finds the visible password field and the user name field
- * before it in the same form, sets them as typing would (the native setter, then input and change, so React and the
- * like see it) and answers only which fields it filled, never their content.
+ * The fields of a sign-in on the page (source text, runs there, reads only): the visible password field, the user name
+ * field before it in the same form, and those for a one-time code, one field or a box per digit. A page that asks for
+ * the code alone has no user name field: it would get the user name typed into the code.
  */
-const FILL_FN = `(u, p) => {
+const FIND_FN = `() => {
     const visible = (e) => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length);
     const inputs = [...document.querySelectorAll('input')].filter((e) => visible(e) && !e.disabled && !e.readOnly);
-    const pass = inputs.find((e) => e.type === 'password');
+    const typed = new Set(['text', 'email', 'tel', 'number', 'password', '']);
+    const words = (e) => [e.name, e.id, e.autocomplete, e.placeholder, e.getAttribute('aria-label')].join(' ');
+    const isCode = (e) => typed.has(e.type) && e.type !== 'email' && (e.autocomplete === 'one-time-code'
+        || /\\b[tm]?otp|otp\\b|\\b[2m]fa\\b|2fa|two.?factor|one.?time|verification.?code|security.?code|auth(entication|enticator)?.?code|einmal.?(code|passwor)|best(ä|ae)tigungs.?code|sicherheits.?code/i.test(words(e)));
+    const boxes = inputs.filter((e) => typed.has(e.type) && e.maxLength === 1);
+    const codes = boxes.length >= 5 && boxes.length <= 10 ? boxes : inputs.filter(isCode).slice(0, 1);
+    const pass = inputs.find((e) => e.type === 'password' && !codes.includes(e));
     const userTypes = new Set(['text', 'email', 'tel', '']);
     const scope = pass && pass.form ? [...pass.form.querySelectorAll('input')] : inputs;
     const before = pass ? scope.slice(0, scope.indexOf(pass)) : scope;
-    const name = [...before].reverse().find((e) => userTypes.has(e.type) && visible(e))
-        || inputs.find((e) => /user|mail|login|name/i.test(e.name + ' ' + e.id + ' ' + e.autocomplete) && userTypes.has(e.type));
+    const isUser = (e) => userTypes.has(e.type) && visible(e) && !codes.includes(e);
+    const named = inputs.find((e) => /user|mail|login|name/i.test(e.name + ' ' + e.id + ' ' + e.autocomplete) && isUser(e));
+    const name = codes.length && !pass ? undefined : [...before].reverse().find(isUser) || named;
+    return { name, named, pass, codes };
+}`;
+
+/**
+ * Whether the page shows a sign-in, for the offer in the browser view (browser-view.ts): a password or a code asked for,
+ * or a user name on a page whose address speaks of signing in (many ask for the password on the next page).
+ */
+export const SIGN_IN_SCRIPT = `(() => {
+    const f = (${FIND_FN})();
+    return !!(f.pass || f.codes.length || (f.named && /log-?in|sign-?in|anmeld|auth|sso|session|account/i.test(location.host + location.pathname)));
+})()`;
+
+/**
+ * Put into the page (as source text, the values JSON-encoded): sets the fields as typing would (the native setter, then
+ * input and change, so React and the like see it) and answers only which it filled, never their content. Nothing when
+ * the page is of another origin by now.
+ */
+const FILL_FN = `(o, u, p, c) => {
+    const did = { user: false, password: false, code: false };
+    if (location.origin !== o) return did;
+    const { name, pass, codes } = (${FIND_FN})();
     const set = (e, v) => {
         e.focus();
         const d = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
@@ -140,42 +168,50 @@ const FILL_FN = `(u, p) => {
         e.dispatchEvent(new Event('input', { bubbles: true }));
         e.dispatchEvent(new Event('change', { bubbles: true }));
     };
-    const did = { user: false, password: false };
     if (u && name) { set(name, u); did.user = true; }
     if (p && pass) { set(pass, p); did.password = true; }
+    if (c && codes.length) { codes.forEach((e, i) => set(e, codes.length > 1 ? c[i] || '' : c)); did.code = true; }
     return did;
 }`;
 
-function fillScript(user: string, password: string): string {
-    return `(${FILL_FN})(${JSON.stringify(user)}, ${JSON.stringify(password)})`;
-}
+/** The values for a page: `code` fetches the current one-time code, only asked when the page wants one ('' = none). */
+export interface LoginValues { user: string; password: string; code?: () => Promise<string> }
+/** `code`: the page asked for a one-time code; typed in with `filled`, missing with `no_form`. */
+export interface Filled { result: FillResult; code?: boolean }
 
 /**
- * Types an entry's user name and password into the sign-in form of the tab whose address belongs to the entry
+ * Types an entry's user name and password, or the one-time code, into the sign-in form of the tab whose address belongs to the entry
  * (`pageUrl`, when given, picks among several such tabs). Only into a page of the entry's own origin. `wsUrl`: the
  * browser, the user's Chrome by default (a bot's own browser for its vault_login).
  */
-export async function fillLogin(entryUrl: string, values: { user: string; password: string }, pageUrl = '', wsUrl = userChromeWs()): Promise<FillResult> {
-    if (!wsUrl) return 'off';
+export async function fillLogin(entryUrl: string, values: LoginValues, pageUrl = '', wsUrl = userChromeWs()): Promise<Filled> {
+    if (!wsUrl) return { result: 'off' };
     let cdp: Cdp | null = null;
     try {
         cdp = await connect(wsUrl);
         const { targetInfos } = await cdp.call<{ targetInfos: { targetId: string; type: string; url: string }[] }>('Target.getTargets');
         const pages = targetInfos.filter((t) => t.type === 'page' && loginAllowed(entryUrl, t.url));
         const page = pages.find((t) => pageUrl && t.url === pageUrl) ?? pages[0];
-        if (!page) return 'no_page';
+        if (!page) return { result: 'no_page' };
         const { sessionId } = await cdp.call<{ sessionId: string }>('Target.attachToTarget', { targetId: page.targetId, flatten: true });
         // the page may have navigated meanwhile: checked again inside it
         const here = await cdp.call<{ result?: { value?: string } }>('Runtime.evaluate', { expression: 'location.href', returnByValue: true }, sessionId);
-        if (!loginAllowed(entryUrl, String(here.result?.value ?? ''))) return 'no_page';
-        const r = await cdp.call<{ result?: { value?: { user?: boolean; password?: boolean } } }>('Runtime.evaluate', {
-            expression: fillScript(values.user, values.password), returnByValue: true, userGesture: true,
+        if (!loginAllowed(entryUrl, String(here.result?.value ?? ''))) return { result: 'no_page' };
+        const asks = await cdp.call<{ result?: { value?: unknown } }>('Runtime.evaluate', { expression: `(${FIND_FN})().codes.length > 0`, returnByValue: true }, sessionId);
+        const wantsCode = asks.result?.value === true;
+        const code = wantsCode ? await values.code?.() ?? '' : '';
+        const args = [originOf(entryUrl), values.user, values.password, code].map((x) => JSON.stringify(x)).join(', ');
+        const r = await cdp.call<{ result?: { value?: { user?: boolean; password?: boolean; code?: boolean } } }>('Runtime.evaluate', {
+            expression: `(${FILL_FN})(${args})`, returnByValue: true, userGesture: true,
         }, sessionId);
         await cdp.call('Target.detachFromTarget', { sessionId }).catch(() => undefined);
-        return r.result?.value?.password || r.result?.value?.user ? 'filled' : 'no_form';
+        const did = r.result?.value;
+        if (did?.code) return { result: 'filled', code: true };
+        if (did?.password || did?.user) return { result: 'filled' };
+        return { result: 'no_form', ...(wantsCode ? { code: true } : {}) };
     } catch (e) {
         console.log(`user chrome: sign-in with the vault failed (${(e as Error).message})`);
-        return 'failed';
+        return { result: 'failed' };
     } finally {
         cdp?.close();
     }

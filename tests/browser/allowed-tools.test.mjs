@@ -16,7 +16,7 @@ export default async function ({ start, check }) {
         },
     });
     const p = h.page;
-    const buttons = () => p.locator('.approval:not(.sent) .actions button').allTextContents();
+    const buttons = () => p.locator('.approval:not(.sent) .option strong').allTextContents();
 
     await h.openChat('Dev');
     await h.push({ type: 'approval', machine: 'desk', approval: { id: 'ap1', chatId: 'dev', botId: 'dev', kind: 'tool', tool: 'Bash', summary: 'Run rm -rf build', detail: '', ts: new Date().toISOString() } });
@@ -25,10 +25,10 @@ export default async function ({ start, check }) {
 
     await h.push({ type: 'approval', machine: 'desk', approval: { id: 'ap2', chatId: 'dev', botId: 'dev', kind: 'tool', tool: 'mcp__github__list_issues', summary: 'github › list_issues', detail: '', ts: new Date().toISOString(), rememberable: true } });
     await h.wait(200);
-    const mcpButtons = await p.locator('.approval', { hasText: 'list_issues' }).locator('button').allTextContents();
+    const mcpButtons = await p.locator('.approval', { hasText: 'list_issues' }).locator('.option strong').allTextContents();
     check('a foreign MCP tool: "Always for this bot" and the whole server offered, no "Always allow" (which the policy would ignore)',
         mcpButtons.includes('Always for this bot') && mcpButtons.includes('Always for this bot: all of github') && !mcpButtons.includes('Always allow'), mcpButtons);
-    await p.locator('.approval', { hasText: 'list_issues' }).getByRole('button', { name: 'Always for this bot', exact: true }).click();
+    await p.locator('.approval', { hasText: 'list_issues' }).getByText('Always for this bot', { exact: true }).click();
     await h.wait(100);
     const reply = h.sent.findLast((f) => f.type === 'approval_reply');
     check('the answer allows and remembers for the bot', reply?.id === 'ap2' && reply.allow === true && reply.remember === true && !reply.always && !reply.server, reply);

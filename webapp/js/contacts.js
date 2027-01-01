@@ -52,6 +52,24 @@ export const contactsToWrite = () => state.contacts.filter((c) => c.state === 'a
 /** The relay (or domain) behind an address, as the badge of a remote chat. @param {string} address */
 export const hostOf = (address) => String(address).split('@')[1] || '';
 
+/** The mailbox's domain, whose names go without it: @lisa. '' with a relay that knows none. */
+const mailboxHost = () => state.federation?.mailbox?.host || '';
+
+/** @param {string} address */
+export const atMailbox = (address) => !!mailboxHost() && hostOf(address) === mailboxHost();
+
+/** An address as people read it: @lisa for a name at the mailbox, any other one in full. @param {string} address */
+export const shortAddress = (address) => (atMailbox(address) ? '@' + String(address).split('@')[0] : address);
+
+/** What stands beside a contact's name: its short address, or the relay it lives on. @param {string} address */
+export const relayLabel = (address) => (atMailbox(address) ? shortAddress(address) : hostOf(address));
+
+/** What was typed, with the mailbox's domain where only a name was: lisa, @lisa. @param {string} text */
+function fullAddress(text) {
+    const name = /^@?([a-z0-9][a-z0-9._-]{0,31})$/i.exec(text);
+    return name && mailboxHost() ? `${name[1].toLowerCase()}@${mailboxHost()}` : text;
+}
+
 /**
  * Why the composer of a remote chat is closed, as an i18n key, or '' if it is open: the same rules the backend
  * enforces (RemoteChat.mayWrite), so the user sees the reason before typing. @param {string} chatId
@@ -86,7 +104,7 @@ export function requestProblem(chatId, text, files) {
 
 /** Adds someone by address or contact link; the backend asks the other relay and answers with "contact_added". @param {string} text */
 export function addContact(text) {
-    send({ type: 'contact_add', address: text.trim() });
+    send({ type: 'contact_add', address: fullAddress(text.trim()) });
 }
 
 /** @param {string} address @param {'accept' | 'decline' | 'block' | 'unblock' | 'remove' | 'verify' | 'unverify' | 'trust_key'} action */

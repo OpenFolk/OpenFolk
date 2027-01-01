@@ -14,6 +14,7 @@ import { closeTodos, openTodos } from './todos.js';
 import { closeExplain, explainOpenFor, hasExplain, openExplain } from './explain.js';
 import { closeTerminal, openTerminal, terminalAllowed, terminalOpenFor } from './terminal.js';
 import { browserAllowed, browserOpenFor, closeBrowser, openBrowser } from './browser-view.js';
+import { closeDashboard, dashboardAllowed, dashboardOpenFor, openDashboard } from './dashboard.js';
 import { chatsOpenFor, closeChats, openChatsPanel } from './chats.js';
 import { closeDialog } from './menus.js';
 import { closeVaultSide, mayManageVault, openVaultSide, vaultSideOpenFor } from './vault.js';
@@ -24,7 +25,7 @@ import { showPanelFind } from './side-search.js';
 import { watchBlockTabs } from './block-tabs.js';
 import { closePersonSide, openPersonSide, personSideOpenFor } from './person-side.js';
 
-/** @typedef {'chats' | 'info' | 'files' | 'vault' | 'todos' | 'changes' | 'terminal' | 'browser' | 'explain' | 'setup' | 'person'} SideView */
+/** @typedef {'chats' | 'info' | 'files' | 'vault' | 'todos' | 'changes' | 'terminal' | 'browser' | 'dashboard' | 'explain' | 'setup' | 'person'} SideView */
 
 /** @type {SideView[]} */
 /** In the order of the icons in the chat's head; the bot's page last (wish of the user, 2026-11-29), the terminal after
@@ -34,12 +35,13 @@ import { closePersonSide, openPersonSide, personSideOpenFor } from './person-sid
     browser after the terminal (wish of the user, 2026-12-05), a tab only, for the same people. The bot's knowledge is a
     block of the bot's page again (wish of the user, 2026-12-10; 2026-12-08 to then a tab of its own). */
 // The bot's chats have their tab again (wish of the user, 2026-12-28; from 2026-12-17 a block of the bot's page). The
-// terminal and the browser stay two parts but share the tab "Tools" (same day), with a row below it to switch
-const VIEWS = ['chats', 'files', 'vault', 'todos', 'changes', 'terminal', 'browser', 'explain', 'info', 'setup'];
+// terminal and the browser stay two parts but share the tab "Tools" (same day), with a row below it to switch; a
+// bot's dashboard is the third part there (wish of the user, 2026-12-30), only for a bot that names one
+const VIEWS = ['chats', 'files', 'vault', 'todos', 'changes', 'terminal', 'browser', 'dashboard', 'explain', 'info', 'setup'];
 // Setup right of the bot's settings (wish of the user, 2026-12-10): the whole of Setup as a panel of the column
 
 /** The parts behind the tab "Tools". @type {SideView[]} */
-const TOOLS = ['terminal', 'browser'];
+const TOOLS = ['terminal', 'browser', 'dashboard'];
 
 /** `tool`: the part of "Tools" shown last. @returns {{ view: SideView, pinned: boolean, folded: boolean, tool: SideView }} */
 function load() {
@@ -80,7 +82,7 @@ function viewsOf(chatId) {
     const phone = window.innerWidth <= NARROW_PX;
     const own = /** @type {SideView[]} */ (isGroup(chatId) ? ['todos', 'explain', 'setup'] : bot(chatId) ? VIEWS : isPerson(chatId) ? ['person'] : ['explain']);
     return own.filter((v) => (v !== 'explain' || (hasExplain(chatId) && !phone))
-        && (v !== 'terminal' || terminalAllowed()) && (v !== 'browser' || browserAllowed()) && (v !== 'vault' || mayManageVault()));
+        && (v !== 'terminal' || terminalAllowed()) && (v !== 'browser' || browserAllowed()) && (v !== 'dashboard' || dashboardAllowed(chatId)) && (v !== 'vault' || mayManageVault()));
 }
 
 /** Which of the three shows this chat's part right now, or null. @returns {SideView | null} */
@@ -95,6 +97,7 @@ function shownFor(chatId) {
     if (b && !el.changes.hidden && state.changesBot === botPlace(chatId)) return 'changes';
     if (terminalOpenFor(chatId)) return 'terminal';
     if (browserOpenFor(chatId)) return 'browser';
+    if (dashboardOpenFor(chatId)) return 'dashboard';
     if (explainOpenFor(chatId)) return 'explain';
     if (personSideOpenFor(chatId)) return 'person';
     return null;
@@ -109,6 +112,7 @@ function show(view, chatId) {
     else if (view === 'changes') openBotChanges(chatId);
     else if (view === 'terminal') openTerminal(chatId);
     else if (view === 'browser') openBrowser(chatId);
+    else if (view === 'dashboard') openDashboard(chatId);
     else if (view === 'explain') openExplain(chatId);
     else if (view === 'person') openPersonSide(chatId);
     else if (view === 'setup') { closeSideExcept('setup'); openSettingsInSide(); }
@@ -125,6 +129,7 @@ const PANELS = {
     changes: { node: () => el.changes, close: () => closeChanges() },
     terminal: { node: () => el.terminal, close: () => closeTerminal() },
     browser: { node: () => el.browser, close: () => closeBrowser() },
+    dashboard: { node: () => el.dashboard, close: () => closeDashboard() },
     explain: { node: () => el.explain, close: () => closeExplain() },
     person: { node: () => el.personSide, close: () => closePersonSide() },
     // Setup's own page (from the tab bar) is no panel: only the one opened from the chat menu closes with them
@@ -320,6 +325,8 @@ function renderSideTabs() {
     // the panel's tabs to its blocks right below, joined to them (block-tabs.js; Setup's by the style sheet)
     if (tool && el.sideTools.parentElement !== top) el.sideTabs.after(el.sideTools);
     for (const b of /** @type {NodeListOf<HTMLElement>} */ (el.sideTools.querySelectorAll('[data-tool]'))) {
+        // a part this chat does not have (a dashboard) leaves the row
+        b.hidden = !views.includes(/** @type {SideView} */ (b.dataset.tool));
         b.classList.toggle('on', b.dataset.tool === tool);
         b.setAttribute('aria-pressed', String(b.dataset.tool === tool));
     }
@@ -381,7 +388,10 @@ export function setupSide() {
         const tab = /** @type {HTMLElement | null} */ (closest(ev, '[data-side]'));
         if (!tab || !chatId) return;
         if (tab.dataset.side === 'info' && isGroup(chatId)) { openGroupEditor(group(chatId)); return; }
-        switchTo(tab.dataset.side === 'tools' ? side.tool : /** @type {SideView} */ (tab.dataset.side), chatId);
+        // the part of "Tools" shown last, or the first this chat has (the last may have been another bot's dashboard)
+        const views = viewsOf(chatId);
+        const tool = views.includes(side.tool) ? side.tool : TOOLS.find((v) => views.includes(v)) || side.tool;
+        switchTo(tab.dataset.side === 'tools' ? tool : /** @type {SideView} */ (tab.dataset.side), chatId);
     });
     el.sideTools.addEventListener('click', (ev) => {
         const chatId = activePane()?.chatId;

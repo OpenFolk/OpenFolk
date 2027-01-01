@@ -296,16 +296,41 @@ export function setupPalette() {
 function dialogOpen() {
     // the column next to the chat (Chat menu) is no dialog while it is docked
     const docked = new Map([[el.files, 'files-docked'], [el.todos, 'todos-docked'], [el.changes, 'changes-docked'], [el.explain, 'explain-docked'],
-        [el.terminal, 'terminal-docked'], [el.browser, 'browser-docked'], [el.chats, 'chats-docked'], [el.vaultSide, 'vault-docked'], [el.knowledge, 'knowledge-docked']]);
+        [el.terminal, 'terminal-docked'], [el.browser, 'browser-docked'], [el.dashboard, 'dashboard-docked'], [el.chats, 'chats-docked'], [el.vaultSide, 'vault-docked'], [el.knowledge, 'knowledge-docked']]);
     return [...document.querySelectorAll('.overlay')].some((o) => !(/** @type {HTMLElement} */ (o).hidden) && o !== el.settings && o !== el.info && o !== el.palette && o !== el.shortcuts
         && !(docked.has(/** @type {HTMLElement} */ (o)) && el.app.classList.contains(docked.get(/** @type {HTMLElement} */ (o))))
         // the bot's settings on its page are part of the page, not a dialog
         && !(o === el.editor && o.classList.contains('inline')));
 }
 
+/**
+ * While a voice message or a dictation records: Escape discards it, Enter sends it or puts the text into the field (wish
+ * of the user, 2026-12-30). Not where the key belongs to something else: a field one types in (the composer's own while
+ * dictating has its keys in start.js), a focused button (of the recording's own only the bin: after a click on pause Enter
+ * still sends), a dialog or page above the chat. A held key does not count: the Enter that started the recording would
+ * send it.
+ */
+function recordingKey(/** @type {KeyboardEvent} */ ev) {
+    if ((ev.key !== 'Escape' && ev.key !== 'Enter') || ev.ctrlKey || ev.metaKey || ev.altKey || ev.shiftKey) return false;
+    if (!rec.recorder || rec.talk || rec.target || !rec.pane?.el.recording.checkVisibility()) return false;
+    const at = ev.target instanceof Element ? ev.target : document.body;
+    if (at.closest('input, textarea, select, [contenteditable]')) return false;
+    const button = at.closest('button, a, summary, [role="button"], [tabindex]');
+    if (ev.key === 'Enter' && button && (!rec.pane.el.recording.contains(button) || button.matches('[data-el="rec-discard"]'))) return false;
+    const picture = document.getElementById('image-view');
+    if (!el.palette.hidden || !el.shortcuts.hidden || !el.settings.hidden || (picture && !picture.hidden) || dialogOpen()) return false;
+    if (!el.info.hidden && !el.app.classList.contains('info-docked')) return false;
+    if (ev.repeat) return true;
+    if (ev.key === 'Escape') void stopRecording(false);
+    else toggleMic(rec.pane);
+    return true;
+}
+
 /** The keydown on the document: a shortcut runs its command and the browser does not see the key. */
 export function onShortcutKey(/** @type {KeyboardEvent} */ ev) {
     if (ev.defaultPrevented || ev.isComposing || !state.signedIn || recordingKeys()) return;
+    // before the Escape of the pages and panels (start.js), which would close one as well
+    if (recordingKey(ev)) { ev.preventDefault(); ev.stopImmediatePropagation(); return; }
     const command = commandOfEvent(ev);
     if (!command) return;
     const anywhere = command === 'palette' || command === 'shortcuts';

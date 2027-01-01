@@ -149,6 +149,8 @@ export async function start(browser, o = {}) {
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
     const sent = [];
+    /** The connection each frame of `sent` came from, by its place there. */
+    const sentOn = [];
     const state = {
         bots: o.bots ?? [bot('pdf', 'PDF-Reader')], groups: o.groups ?? [], categories: o.categories ?? [], history: o.history ?? {},
         online: o.online ?? ['desk'], states: o.states ?? {}, activity: o.activity ?? {}, activeChats: o.activeChats ?? {},
@@ -159,6 +161,7 @@ export async function start(browser, o = {}) {
     const sendBots = () => push({ type: 'bots', machine: 'desk', bots: state.bots, groups: state.groups, categories: state.categories, states: state.states, activity: state.activity, activeChats: state.activeChats, approvals: [] });
     await page.exposeFunction('__sent', async (f, id) => {
         sent.push(f);
+        sentOn.push(id);
         const reply = (frame) => (id === undefined ? push(frame) : pushTo(id, frame));
         if (f.type === 'auth') {
             // `auth`: the test plays the relay's answer (refusal, new device key); default: signed in
@@ -216,7 +219,7 @@ export async function start(browser, o = {}) {
     const cdp = await ctx.newCDPSession(page);
 
     return {
-        page, ctx, cdp, push, sent, state, errors, sendBots,
+        page, ctx, cdp, push, sent, sentOn, state, errors, sendBots,
         wait: (ms) => page.waitForTimeout(ms),
         /** Until a frame of a working bot is in the chat list: it draws at most every LIST_COALESCE_MS (500, list.js). */
         waitList: () => page.waitForTimeout(650),

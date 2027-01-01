@@ -3,10 +3,10 @@ import { showSaved } from './field-saved.js';
 import { dateFormat, locale, t, tn } from './i18n.js';
 import { LIST_SORT_KEY, LIST_UNREAD_KEY, el, node, state, closest, storage, toast } from './core.js';
 import { cachedSubscription } from './list-cache.js';
-import { contactRequests, hostOf, requestActions } from './contacts.js';
+import { contactRequests, relayLabel, requestActions } from './contacts.js';
 import { CHAT_DRAG, activePane, paneFor, panes } from './panes.js';
-import { askHistory, bot, clockTime, conversationTitle, figureKey, fillAvatar, group, isConversation, isGroup, isPerson, modelOf, modelsOfChat, openApprovals, person, send, senderName, shortFolder, upper, machineOfChat, chatHomeOf } from './e2e.js';
-import { allChats, baseChats, categoriesAbove, categoriesIn, categoryOf, parentCategory, setCategoryParent, connectionStuck, reconnectNow, collapsed, conversationsOf, isFavorite, isMuted, moveCategory, setCategory, sortedCategories, toggleAllConversations, toggleCollapsed, toggleConversations, toggleFavorite } from './connection.js';
+import { askHistory, bot, clockTime, conversationTitle, figureKey, fillAvatar, gatheredApprovals, gathererOf, group, isConversation, isGroup, isPerson, modelOf, modelsOfChat, openApprovals, person, send, senderName, shortFolder, upper, machineOfChat, chatHomeOf } from './e2e.js';
+import { allChats, baseChats, categoriesAbove, categoriesIn, categoryOf, parentCategory, peopleCategory, setCategoryParent, connectionStuck, reconnectNow, collapsed, conversationsOf, isFavorite, isMuted, moveCategory, setCategory, sortedCategories, foldAll, toggleCollapsed, toggleConversations, toggleFavorite } from './connection.js';
 import { loadingBar, openChat, renderConversationTabs, swipeBack } from './chat.js';
 import { isFlagged, isUnread, markAllRead, openMarks, renderReadDots, toggleFlag, toggleUnread } from './chat-features.js';
 import { draftOf, draftSince } from './queue.js';
@@ -16,7 +16,7 @@ import { ICONS, closeConversations, gitCountLabel, gitCountOf, openGitPage, chat
 import { desktopMachine, relayAddress, setBadge } from './platform.js';
 import { openBotChanges, openEditor, openInfo, openNewBotIn, openRoutineEditor } from './editors.js';
 import { RECENT_DAYS, renderPaletteResult } from './palette.js';
-import { renderStartSetup, setupCard, setupLoading } from './welcome.js';
+import { renderStartSetup, setupCard, setupLoading, startCard } from './welcome.js';
 import { openOtherChat, otherLabel, otherRows, otherUnreadCount } from './others.js';
 import { refreshBoard } from './board.js';
 import { unfoldJob } from './job-fold.js';
@@ -104,9 +104,13 @@ export function jobsOutOf(chatId) {
     return Object.values(state.jobs).flat().filter((j) => j.from && j.from.chatId === chatId && !j.waited && j.to.botId !== j.from.botId);
 }
 
-/** Whether a chat waits for the user: an open approval or question, or the last word of a person unanswered (#58). */
+/**
+ * Whether a chat waits for the user: an open approval or question. A person's message does not, it is only unread: the
+ * hourglass is for the bots (decision of the user, 2027-01-01).
+ */
 export function waitsForYou(chatId) {
-    return openApprovals(chatId).length > 0 || (isPerson(chatId) && Boolean(state.theirTurn[chatId]) && !draftOf(chatId) && !isMuted(chatId));
+    // a card gathered in the chat of the job's giver counts there, not twice
+    return gatheredApprovals(chatId).length > 0 || openApprovals(chatId).some((a) => !gathererOf(a));
 }
 
 /** The chip in the list head: how many chats wait for the user; a tap opens the first, oldest first. */
@@ -183,18 +187,21 @@ function timeBadge(meta, ts) {
 // the tapped row is replaced and the click is lost; so postpone it meanwhile.
 export const listTap = { active: false, pending: false, timer: null };
 
-// Bots with further conversations in the list just rendered: what the button "fold all" folds
+// What the button "fold all" folds in the list just rendered, as keys of `collapsed`: its headings and the bots with
+// further conversations, those inside a folded section too
 const foldable = [];
+// Whether any of it stands unfolded on screen; what is open inside a folded section does not count
+let anyUnfolded = false;
 
-/** The button in the list's head: folds all conversations, or unfolds them when all are folded. */
+/** The button in the list's head: folds every section and all conversations, or unfolds them when all are folded. */
 function renderFoldButton() {
     el.btnFold.hidden = foldable.length === 0;
-    const fold = foldable.some((id) => !collapsed.has(id));
+    const fold = anyUnfolded;
     el.btnFold.title = t(fold ? 'list.collapseAll' : 'list.expandAll');
     el.btnFold.setAttribute('aria-label', el.btnFold.title);
     el.btnFold.firstElementChild?.firstElementChild?.setAttribute('d', fold ? 'M7 11l5-5 5 5M7 18l5-5 5 5' : 'M7 6l5 5 5-5M7 13l5 5 5-5');
 }
-el.btnFold.addEventListener('click', () => toggleAllConversations([...foldable]));
+el.btnFold.addEventListener('click', () => foldAll(anyUnfolded ? [...foldable] : null));
 
 /**
  * The switch beside the search's filters (wish of the user, 2026-12-01): the list by section (running, unread, the
@@ -434,12 +441,13 @@ function rowAvatar(cls, obj, id, chatId) {
 
 function drawChatList() {
     foldable.length = 0;
+    anyUnfolded = false;
     stepOrderBefore = stepOrder;
     stepOrder = [];
     el.btnFold.hidden = true;
     // The sign-in to an AI provider: on a phone at the top of the list, otherwise in the start view (CSS picks); the
     // start view's copy comes second, so a key field that had the focus gets it back there
-    const card = setupCard();
+    const card = startCard();
     if (card) {
         const item = node('li', 'start-setup in-list');
         item.append(card);
@@ -463,7 +471,7 @@ function drawChatList() {
             : state.account && state.account.id !== 'main' && !state.online.length ? noMachineStart()
                 : state.people.length && state.account && state.account.id !== 'main' ? peopleStart()
                     // The owner with a machine ready (no sign-in step left) and no bot yet: the way to the first one
-                    : state.online.length && !card && (!state.account || state.account.id === 'main') ? firstBotStart() : null;
+                    : state.online.length && !setupCard() && (!state.account || state.account.id === 'main') ? firstBotStart() : null;
         if (note) el.chatList.appendChild(note);
         for (const r of foreign.sort((x, y) => x.section - y.section || y.ts.localeCompare(x.ts))) el.chatList.appendChild(foreignRow(r));
         el.chatList.appendChild(el.listNew);
@@ -476,23 +484,27 @@ function drawChatList() {
     // running, unread or flagged if one of its conversations is, and takes them all along. A folder is listed even
     // while nothing is in it.
     const cats = sortedCategories();
-    const REST = 3 + cats.length;
+    // People in no section stand under a built-in heading "People" while there are sections and none of them is for people
+    const PEOPLE = 3 + cats.length;
+    const REST = PEOPLE + 1;
+    const ownPeople = cats.findIndex((c) => c.id === peopleCategory());
+    const loose = (id) => (!isPerson(id) || !cats.length ? REST : ownPeople >= 0 ? 3 + ownPeople : PEOPLE);
     const section = (id) => {
         const b = isGroup(id) ? null : bot(id);
         const chats = [id, ...(b ? conversationsOf(b) : [])];
         const k = cats.findIndex((c) => c.id === categoryOf(id));
         // A folder set to keep its bots: they stay in it, whatever they do; "No section" too, by its own setting (#113)
         if (k >= 0 && cats[k].stay) return 3 + k;
-        if (k < 0 && cats.length && state.settings?.restStay) return REST;
+        if (k < 0 && cats.length && state.settings?.restStay) return loose(id);
         if (chats.some(isBusy)) return 0;
         if (!isMuted(id) && chats.some(showsUnread)) return 1;
         if (chats.some(isFlagged)) return 2;
-        return k >= 0 ? 3 + k : REST;
+        return k >= 0 ? 3 + k : loose(id);
     };
     const sorted = [
         ...ids.map((id, i) => ({ id, i, s: section(id), ts: activeAt(id), foreign: null })),
         // others.js counts unread 0 and running 1, the list the other way round
-        ...foreign.map((r, i) => ({ id: r.id, i: ids.length + i, s: r.section >= 2 ? REST : 1 - r.section, ts: r.ts, foreign: r })),
+        ...foreign.map((r, i) => ({ id: r.id, i: ids.length + i, s: r.section >= 2 ? loose(r.id) : 1 - r.section, ts: r.ts, foreign: r })),
     ].sort((x, y) => x.s - y.s || y.ts.localeCompare(x.ts) || x.i - y.i);
     // Favorites stand as large tiles at the very top as well; in the list they have no section of their own but stay
     // where they belong (running, unread, their folder). The tiles move like the list: running or waiting ones first,
@@ -518,7 +530,9 @@ function drawChatList() {
         finishList();
         return;
     }
-    const titles = [t('list.running'), t('list.unreadDone'), t('list.flagged'), ...cats.map((c) => c.name), cats.length ? t('list.unfiled') : t('list.all')];
+    const titles = [t('list.running'), t('list.unreadDone'), t('list.flagged'), ...cats.map((c) => c.name), t('list.people'), cats.length ? t('list.unfiled') : t('list.all')];
+    // the keys the built-in headings fold by; "No section" folds as the section without an id
+    const builtIn = { 0: 's:running', 1: 's:unread', 2: 's:flagged', [PEOPLE]: 's:people', [REST]: cats.length ? 'c:' : 's:all' };
     const several = cats.length > 0 || new Set(sorted.map((x) => x.s)).size > 1;
     const rows = {};
     for (const x of sorted) (rows[x.s] = rows[x.s] || []).push(x);
@@ -532,6 +546,14 @@ function drawChatList() {
         // filtered: a section without anything unread leaves no empty heading behind
         if (filtering() && !inTree.length) continue;
         const hidden = above.some((c) => collapsed.has('c:' + c.id));
+        const key = cat ? 'c:' + cat.id : builtIn[s];
+        // the only section of a list without headings cannot be folded
+        const heading = Boolean(cat) || (s === REST && cats.length > 0) || (several && inSection.length > 0);
+        const folded = hidden || (heading && collapsed.has(key));
+        if (heading) {
+            foldable.push(key);
+            if (!folded) anyUnfolded = true;
+        }
         if (cat) {
             // folded away with a section above it
             if (!hidden) el.chatList.appendChild(categoryHeading(cat, inTree, above.length));
@@ -539,11 +561,19 @@ function drawChatList() {
             // "No section": also the place to drop a chat that is to leave its section, so it stands while sections
             // exist; it folds like the others (#91), but cannot be dragged or renamed
             el.chatList.appendChild(categoryHeading({ id: '', name: titles[s] }, inSection));
-        } else if (several && inSection.length) el.chatList.appendChild(node('li', 'section', titles[s]));
+        } else if (heading) el.chatList.appendChild(categoryHeading({ id: '', key, name: titles[s] }, inSection));
         // a folded section hides all its chats, the open one too (wish of the user, 2026-11-29)
-        // … except a flagged one (wish of the user, 2026-12-12)
-        const folded = hidden || (Boolean(cat) || (s === REST && cats.length > 0)) && collapsed.has('c:' + (cat ? cat.id : ''));
-        for (const { id, foreign: other } of inSection) if (!folded || (!other && flaggedRow(id))) appendRow(id, other, s < 3);
+        // … except a flagged one (wish of the user, 2026-12-12); "Flagged" itself hides them, unless the filter asks for them
+        const keepFlagged = s !== 2 || listFilters.has('flagged');
+        for (const { id, foreign: other } of inSection) {
+            const b = other || isGroup(id) || isPerson(id) ? null : bot(id);
+            const shown = !folded || (!other && keepFlagged && flaggedRow(id));
+            if (b && conversationsOf(b).length) {
+                foldable.push(id);
+                if (shown && !collapsed.has(id)) anyUnfolded = true;
+            }
+            if (shown) appendRow(id, other, s < 3);
+        }
     }
     finishList();
 }
@@ -608,7 +638,6 @@ function appendRow(id, other, away = false) {
         return;
     }
     const { li, subs, closed } = chatRow(id, false, away);
-    if (subs.length) foldable.push(id);
     el.chatList.appendChild(li);
     // collapsed: only conversations that are open in a pane right now or flagged stay visible
     for (const cid of subs) {
@@ -642,9 +671,6 @@ function readAllButton(count) {
 function finishList() {
     el.chatList.appendChild(el.listNew);
     commitList();
-    // "Person" in the bar below only while there is someone on the relay to write to
-    const person = /** @type {HTMLElement | null} */ (el.newBar.querySelector('[data-new="person"]'));
-    if (person) person.hidden = !state.people.length && !state.myAddress;
     renderFoldButton();
     const unread = allChats().filter(showsUnread);
     readAllButton(unread.length);
@@ -680,14 +706,16 @@ function chatRow(id, flat = false, away = false) {
     const tag = [sub ? conversationTitle(id) : b && (b.area || b.role), section].filter(Boolean).join(' · ');
     if (tag) name.appendChild(node('small', '', ' · ' + tag));
     const { state: st, activity } = chatStatus(id);
-    const open = openApprovals(id).length;
+    // what the bots on its jobs ask, shown in this chat too (Bot.gatherAsks)
+    const gathered = gatheredApprovals(id).length;
+    const open = openApprovals(id).length + gathered;
     const where = b ? machineOfChat(id) : null;
     const sleeping = b && !where && st === 'idle';
     const behind = st === 'idle' ? backgroundOf(id) : [];
     // done here, but a job to another bot still open: its answer comes back into this chat (#58)
     const out = st === 'idle' && !behind.length ? jobsOutOf(id) : [];
     const last = node('div', 'last',
-        st === 'waiting' ? '⏳ ' + t('status.waitingForYou') : st === 'thinking' ? activity
+        st === 'waiting' || (gathered && st === 'idle') ? '⏳ ' + t('status.waitingForYou') : st === 'thinking' ? activity
             : behind.length ? backgroundText(behind)
             : out.length ? '⏳ ' + t('list.waitingForBots', { names: [...new Set(out.map((j) => senderName(j.to.botId)))].join(', ') })
             : sleeping ? '💤 ' + (chatHomeOf(id) || b.machine ? t('list.sleepingMachineOff', { machine: upper(chatHomeOf(id) || b.machine) }) : t('list.sleepingNoMachine'))
@@ -924,11 +952,8 @@ function personRow(id) {
     fillAvatar(av, who, id);
     const info = node('div', 'info');
     const name = node('div', 'name', who.name);
-    name.appendChild(node('small', '', ' · ' + (who.remote ? hostOf(who.id) : t('people.badge'))));
-    // their word unanswered: the hourglass before it, marked like a chat that waits for you (#58)
-    const theirs = waitsForYou(id);
-    const last = node('div', 'last', (theirs ? '⏳ ' : '') + (state.last[id] || t('people.noMessages')));
-    if (theirs) last.classList.add('waiting');
+    name.appendChild(node('small', '', ' · ' + (who.remote ? relayLabel(who.id) : t('people.badge'))));
+    const last = node('div', 'last', state.last[id] || t('people.noMessages'));
     showDraft(last, id);
     info.append(name, last);
     const meta = node('div', 'meta');
@@ -1259,12 +1284,17 @@ function sectionMark(items) {
     return mark;
 }
 
-/** `items`: the chats of the section and of those inside it; `depth`: how many sections it is inside of. */
+/**
+ * `items`: the chats of the section and of those inside it; `depth`: how many sections it is inside of. A heading with
+ * a `key` of its own ("Running now", "Flagged" …) only folds: no menu, and no chat can be dropped on it.
+ */
 function categoryHeading(c, items, depth = 0) {
     const count = items.length;
-    const closed = collapsed.has('c:' + c.id);
+    const key = c.key || 'c:' + c.id;
+    const closed = collapsed.has(key);
     const li = node('li', 'section category' + (c.id ? '' : ' built-in') + (closed ? ' closed' : ''));
-    li.dataset.category = c.id;
+    if (c.key) li.dataset.fold = c.key;
+    else li.dataset.category = c.id;
     if (depth) li.style.setProperty('--depth', String(Math.min(depth, 5)));
     li.setAttribute('role', 'button');
     li.setAttribute('aria-expanded', String(!closed));
@@ -1272,7 +1302,7 @@ function categoryHeading(c, items, depth = 0) {
     li.innerHTML = '<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
     li.appendChild(node('span', 'name', c.name));
     // the folder keeps its bots in place (its menu): a pin after the name
-    if (c.id ? c.stay : state.settings?.restStay) {
+    if (c.id ? c.stay : !c.key && state.settings?.restStay) {
         const pin = node('span', 'stay-pin');
         pin.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS.pin}</svg>`;
         pin.title = t('category.stayInFolder');
@@ -1286,7 +1316,7 @@ function categoryHeading(c, items, depth = 0) {
         d.title = t(mark === 'waiting' ? 'status.waitingForYou' : mark === 'thinking' ? 'list.sectionWorking' : 'list.sectionUnread');
         li.appendChild(d);
     }
-    li.addEventListener('click', () => toggleCollapsed('c:' + c.id));
+    li.addEventListener('click', () => toggleCollapsed(key));
     // With a mouse a section moves up or down by dragging its heading; "No section" keeps its place at the end
     if (canDrag.matches && c.id) {
         li.draggable = true;
@@ -1805,7 +1835,9 @@ export function jumpToEntry(p, block = 'center') {
     const id = p.jumpTo;
     p.jumpTo = null;
     if (!id) return;
-    const target = /** @type {HTMLElement | null} */ (p.el.messages.querySelector(`[data-eid="${CSS.escape(id)}"], [data-id="${CSS.escape(id)}"]`));
+    // a message, or an open card by the id of its question
+    const at = CSS.escape(id);
+    const target = /** @type {HTMLElement | null} */ (p.el.messages.querySelector(`[data-eid="${at}"], [data-id="${at}"], .approval[data-approval="${at}"], .approval[data-todo="${at}"]`));
     if (!target) return;
     p.follow = false;
     unfoldJob(target);
@@ -1832,9 +1864,10 @@ function conversationRow(chatId) {
     const info = node('div', 'info');
     info.appendChild(node('div', 'name', conversationTitle(chatId)));
     const { state: st, activity } = chatStatus(chatId);
+    const gathered = gatheredApprovals(chatId).length;
     const behind = st === 'idle' ? backgroundOf(chatId) : [];
     const last = node('div', 'last',
-        st === 'waiting' ? '⏳ ' + t('status.waitingForYou') : st === 'thinking' ? activity
+        st === 'waiting' || (gathered && st === 'idle') ? '⏳ ' + t('status.waitingForYou') : st === 'thinking' ? activity
             : behind.length ? backgroundText(behind) : (state.last[chatId] || t('list.noMessageYet')));
     if (st !== 'waiting' && st !== 'thinking' && behind.length) last.title = backgroundTitle(behind);
     showDraft(last, chatId);
@@ -1846,7 +1879,7 @@ function conversationRow(chatId) {
     const tags = node('div', 'tags');
     tags.appendChild(modelBadge(chatId));
     meta.appendChild(tags);
-    const open = openApprovals(chatId).length;
+    const open = openApprovals(chatId).length + gathered;
     const icons = node('div', 'meta-icons');
     if (isFlagged(chatId)) icons.appendChild(flagBadge(chatId));
     if (open) icons.appendChild(node('span', 'badge', String(open)));
@@ -2015,7 +2048,7 @@ export function planWindows() {
 function defaultPlanWindows(all) {
     const ids = all.map((x) => x.id);
     const sub = String(state.accounts?.claude?.subscription || cachedSubscription || '').toLowerCase();
-    const small = !sub || sub === 'pro' || sub === 'free';
+    const small = !sub || /\b(pro|free)\b/.test(sub); // "pro" or "Claude Pro", by the version of Claude Code
     const wanted = small ? ['claude:5h', 'claude:week'] : ['claude:week', ...ids.filter((id) => id.startsWith('claude:model:')), 'claude:5h'];
     const picked = wanted.filter((id) => ids.includes(id));
     for (const id of ['codex:5h', 'codex:week']) if (ids.includes(id)) picked.push(id);

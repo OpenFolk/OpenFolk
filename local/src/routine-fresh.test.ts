@@ -158,7 +158,7 @@ const asked = (m as unknown as { approval: (...a: unknown[]) => Promise<{ behavi
     { questions: [{ question: 'Send it?', header: 'Send', multiSelect: false, options: [{ label: 'Yes', description: '' }, { label: 'No', description: '' }] }] }, abort.signal);
 const conv = bots.findBot('ada')!.conversations?.at(-1);
 const to = `ada~${conv?.id}`;
-check('asking: a conversation named after the routine, on the run\'s model', !!conv?.title.startsWith('Report · ') && conv.model === 'sonnet', conv);
+check('asking: a conversation named after the routine, on the bot\'s model', !!conv?.title.startsWith('Report · ') && conv.model === undefined, conv);
 check('… the turn and the card are there', turn.chatId === to && (all.find((f) => f.type === 'approval')?.approval as { chatId: string } | undefined)?.chatId === to, turn);
 check('… the session goes along with its id', asker.key === to && m.sessions.get(to) === (asker as never) && !m.sessions.has(freshId) && bots.readSessionId(to) === 'run-session' && bots.readSessionId(freshId) === undefined);
 check('… the routine\'s message too, the main chat leads there', readVisible(to).some((e) => e.from === 'routine:Report') && readVisible('ada').find((e) => e.id === message.id)?.movedTo === to);

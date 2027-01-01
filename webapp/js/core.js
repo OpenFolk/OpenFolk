@@ -21,7 +21,7 @@ export const el = {
     accountsSignOut: /** @type {HTMLButtonElement} */ ($('accounts-sign-out')),
     settingsSignOut: /** @type {HTMLElement} */ ($('settings-sign-out')),
     settingsSignedIn: /** @type {HTMLElement} */ ($('settings-signed-in')),
-    settingsRelayChats: $('settings-relay-chats'), relayChatsCard: $('relay-chats-card'),
+    settingsRelayChats: $('settings-relay-chats'), relayChatsCard: $('relay-chats-card'), assistantsCard: $('assistants-card'),
     accountsOwnHandle: /** @type {HTMLInputElement} */ ($('accounts-own-handle')), accountsHandleField: $('accounts-handle-field'), accountsHandleHint: $('accounts-handle-hint'),
     settingsAccounts: $('settings-accounts'), accountsOwnName: /** @type {HTMLInputElement} */ ($('accounts-own-name')), accountsOwnAvatar: $('accounts-own-avatar'), accountsPassword: /** @type {HTMLInputElement} */ ($('accounts-password')),
     accountsList: $('accounts-list'), accountsNewName: /** @type {HTMLInputElement} */ ($('accounts-new-name')),
@@ -38,8 +38,10 @@ export const el = {
     loginFirstCode: /** @type {HTMLInputElement} */ ($('login-first-code')), loginFirstSend: /** @type {HTMLButtonElement} */ ($('login-first-send')), loginScan: /** @type {HTMLButtonElement} */ ($('login-scan')),
     devicesScan: /** @type {HTMLButtonElement} */ ($('devices-scan')),
     settingsPush: $('settings-push'), pushStatus: $('push-status'), pushEnable: /** @type {HTMLButtonElement} */ ($('push-enable')),
-    pushKinds: $('push-kinds'), pushAlwaysRow: $('push-always-row'), pushAlways: /** @type {HTMLInputElement} */ ($('push-always')),
-    settings: $('settings'), settingsTabs: $('settings-tabs'), settingsAgents: $('settings-agents'), settingsPlanMeter: $('settings-plan-meter'), settingsPlanMeterNone: $('settings-plan-meter-none'),settingsTheme: /** @type {HTMLSelectElement} */ ($('settings-theme')), settingsBubble: $('settings-bubble'), settingsAutoRead: /** @type {HTMLInputElement} */ ($('settings-auto-read')), settingsDictation: /** @type {HTMLInputElement} */ ($('settings-dictation')), settingsLanguage: /** @type {HTMLSelectElement} */ ($('settings-language')),
+    presentationOn: /** @type {HTMLInputElement} */ ($('presentation-on')), presentationChoice: $('presentation-choice'),
+    presentationList: $('presentation-list'), presentationChats: $('presentation-chats'),
+    pushKinds: $('push-kinds'), pushMutedRow: $('push-muted-row'), pushMuted: $('push-muted'), pushAlwaysRow: $('push-always-row'), pushAlways: /** @type {HTMLInputElement} */ ($('push-always')),
+    settings: $('settings'), settingsTabs: $('settings-tabs'), settingsAgents: $('settings-agents'), settingsPlanMeter: $('settings-plan-meter'), settingsPlanMeterNone: $('settings-plan-meter-none'),settingsTheme: /** @type {HTMLSelectElement} */ ($('settings-theme')), settingsBubble: $('settings-bubble'), settingsAutoRead: /** @type {HTMLInputElement} */ ($('settings-auto-read')), settingsDictation: /** @type {HTMLInputElement} */ ($('settings-dictation')), settingsPauseMusic: /** @type {HTMLInputElement} */ ($('settings-pause-music')), settingsLanguage: /** @type {HTMLSelectElement} */ ($('settings-language')),
     settingsMachines: $('settings-machines'), machineAddRow: $('machine-add-row'), machineAdd: /** @type {HTMLButtonElement} */ ($('machine-add')),
     machineJoin: $('machine-join'), settingsBots: $('settings-bots'), settingsBotsAsleep: $('settings-bots-asleep'),
     engineForm: $('settings-engine-form'), machineForm: $('settings-machine-form'), totpSetup: $('totp-setup'), relayClaimForm: $('relay-claim-form'), relayClaimOpen: $('relay-claim-open'),
@@ -47,10 +49,10 @@ export const el = {
     aiForm: $('settings-ai-form'), aiProvider: /** @type {HTMLSelectElement} */ ($('settings-ai-provider')), aiKey: /** @type {HTMLInputElement} */ ($('settings-ai-key')),
     aiSave: /** @type {HTMLButtonElement} */ ($('settings-ai-save')), aiCancel: /** @type {HTMLButtonElement} */ ($('settings-ai-cancel')),
     tabBots: $('tab-bots'), tabBotsBadge: $('tab-bots-badge'), tabTasks: $('tab-tasks'), tabTasksBadge: $('tab-tasks-badge'),
-    todos: $('todos'), todosTitle: $('todos-title'), todoList: $('todo-list'), tasksPage: $('tasks-page'), tasksTools: $('tasks-tools'), tasksBody: $('tasks-body'), approvalBlock: $('approval-block'),
+    todos: $('todos'), todosTitle: $('todos-title'), todoList: $('todo-list'), tasksPage: $('tasks-page'), tasksTools: $('tasks-tools'), tasksBody: $('tasks-body'), goalsBlock: $('goals-block'), approvalBlock: $('approval-block'),
     noticeTodoHead: $('notice-todo-head'), noticeTodoList: $('notice-todo-list'), usageBlock: $('settings-usage'), usageList: $('settings-usage-list'), vaultBlock: $('settings-vault'), vaultAsleep: $('settings-vault-asleep'), vaultList: $('settings-vault-list'), vaultAdd: /** @type {HTMLButtonElement} */ ($('settings-vault-add')),
     vaultForm: $('settings-vault-form'), vaultTitle: /** @type {HTMLInputElement} */ ($('settings-vault-title')), vaultUrl: /** @type {HTMLInputElement} */ ($('settings-vault-url')),
-    vaultFields: $('settings-vault-fields'), vaultFieldAdd: /** @type {HTMLButtonElement} */ ($('settings-vault-field-add')), vaultNote: /** @type {HTMLInputElement} */ ($('settings-vault-note')),
+    vaultFields: $('settings-vault-fields'), vaultFieldAdd: /** @type {HTMLButtonElement} */ ($('settings-vault-field-add')), vaultOtpAdd: /** @type {HTMLButtonElement} */ ($('settings-vault-otp-add')), vaultNote: /** @type {HTMLInputElement} */ ($('settings-vault-note')),
     vaultBots: /** @type {HTMLSelectElement} */ ($('settings-vault-bots')), vaultBotList: $('settings-vault-bot-list'), vaultMissionList: $('settings-vault-mission-list'),
     vaultError: $('settings-vault-error'), vaultSave: /** @type {HTMLButtonElement} */ ($('settings-vault-save')), vaultCancel: /** @type {HTMLButtonElement} */ ($('settings-vault-cancel')),
     vaultFolders: $('settings-vault-folders'), vaultSide: $('vault-side'), vaultFolderPage: $('vault-folder-page'), vaultFolderPath: $('vault-folder-path'), vaultFolderHead: $('vault-folder-head'),
@@ -81,7 +83,7 @@ export const el = {
     editorAvatarAi: /** @type {HTMLButtonElement} */ ($('editor-avatar-ai')), avatarPicker: $('avatar-picker'), avatarGrid: $('avatar-grid'), avatarError: $('avatar-error'), editorNameSuggest: /** @type {HTMLButtonElement} */ ($('editor-name-suggest')), editorNameSuggestions: $('editor-name-suggestions'),
     editorRoleSuggest: /** @type {HTMLButtonElement} */ ($('editor-role-suggest')),
     editorName: /** @type {HTMLInputElement} */ ($('editor-name')), editorArea: /** @type {HTMLInputElement} */ ($('editor-area')), editorRole: /** @type {HTMLInputElement} */ ($('editor-role')), editorFolder: /** @type {HTMLInputElement} */ ($('editor-folder')), editorRepo: /** @type {HTMLInputElement} */ ($('editor-repo')), editorRepoHint: $('editor-repo-hint'),editorModel: /** @type {HTMLSelectElement} */ ($('editor-model')),
-    editorModelCustom: /** @type {HTMLInputElement} */ ($('editor-model-custom')), editorApproval: /** @type {HTMLSelectElement} */ ($('editor-approval')), editorTone: /** @type {HTMLTextAreaElement} */ ($('editor-tone')), editorVoice: /** @type {HTMLSelectElement} */ ($('editor-voice')), editorTalkFast: /** @type {HTMLInputElement} */ ($('editor-talk-fast')), editorWebsite: /** @type {HTMLInputElement} */ ($('editor-website')), editorBrowserTools: /** @type {HTMLSelectElement} */ ($('editor-browser-tools')), editorVoiceChoice: $('editor-voice-choice'), editorVoiceWhere: $('editor-voice-where'),
+    editorModelCustom: /** @type {HTMLInputElement} */ ($('editor-model-custom')), editorApproval: /** @type {HTMLSelectElement} */ ($('editor-approval')), editorTone: /** @type {HTMLTextAreaElement} */ ($('editor-tone')), editorVoice: /** @type {HTMLSelectElement} */ ($('editor-voice')), editorTalkFast: /** @type {HTMLInputElement} */ ($('editor-talk-fast')), editorWebsite: /** @type {HTMLInputElement} */ ($('editor-website')), editorDashboard: /** @type {HTMLInputElement} */ ($('editor-dashboard')), editorBrowserTools: /** @type {HTMLSelectElement} */ ($('editor-browser-tools')), editorVoiceChoice: $('editor-voice-choice'), editorVoiceWhere: $('editor-voice-where'),
     editorVoiceName: /** @type {HTMLSelectElement} */ ($('editor-voice-name')), editorVoiceListen: /** @type {HTMLButtonElement} */ ($('editor-voice-listen')), editorVoiceHint: $('editor-voice-hint'), editorVoiceTalkRow: $('editor-voice-talk-row'), editorVoiceTalk: /** @type {HTMLSelectElement} */ ($('editor-voice-talk')), editorCategory: /** @type {HTMLSelectElement} */ ($('editor-category')),
     editorContact: /** @type {HTMLSelectElement} */ ($('editor-contact')), editorContactBlock: $('editor-contact-block'),
     editorCanMessage: /** @type {HTMLSelectElement} */ ($('editor-can-message')), editorCanMessageBots: $('editor-can-message-bots'), editorAllowedTools: $('editor-allowed-tools'), editorError: $('editor-error'),
@@ -107,12 +109,13 @@ export const el = {
     terminalForm: /** @type {HTMLFormElement} */ ($('terminal-form')), terminalInput: /** @type {HTMLInputElement} */ ($('terminal-input')),
     terminalRun: /** @type {HTMLButtonElement} */ ($('terminal-run')), terminalStop: /** @type {HTMLButtonElement} */ ($('terminal-stop')),
     terminalSave: /** @type {HTMLButtonElement} */ ($('terminal-save')), terminalClear: /** @type {HTMLButtonElement} */ ($('terminal-clear')),
+    dashboard: $('dashboard'), dashboardFrame: /** @type {HTMLIFrameElement} */ ($('dashboard-frame')), dashboardHint: $('dashboard-hint'), dashboardHost: $('dashboard-host'), dashboardReload: $('dashboard-reload'), dashboardExternal: $('dashboard-external'),
     browser: $('browser'), browserBar: /** @type {HTMLFormElement} */ ($('browser-bar')), browserUrl: /** @type {HTMLInputElement} */ ($('browser-url')),
     browserBack: /** @type {HTMLButtonElement} */ ($('browser-back')), browserForward: /** @type {HTMLButtonElement} */ ($('browser-forward')),
     browserReload: /** @type {HTMLButtonElement} */ ($('browser-reload')), browserHome: /** @type {HTMLButtonElement} */ ($('browser-home')), browserTabs: $('browser-tabs'), browserStage: $('browser-stage'),
     browserNote: $('browser-note'), browserReconnect: /** @type {HTMLButtonElement} */ ($('browser-reconnect')), browserPic: /** @type {HTMLImageElement} */ ($('browser-pic')),
     browserType: /** @type {HTMLFormElement} */ ($('browser-type')), browserText: /** @type {HTMLInputElement} */ ($('browser-text')),
-    browserFit: /** @type {HTMLButtonElement} */ ($('browser-fit')), browserDone: /** @type {HTMLButtonElement} */ ($('browser-done')), browserHint: $('browser-hint'), browserAsk: $('browser-ask'), browserPick: /** @type {HTMLButtonElement} */ ($('browser-pick')), browserFile: /** @type {HTMLInputElement} */ ($('browser-file')), browserDownloads: $('browser-downloads'), browserPaste: /** @type {HTMLButtonElement} */ ($('browser-paste')), browserCopy: /** @type {HTMLButtonElement} */ ($('browser-copy')), browserDisconnect: /** @type {HTMLButtonElement} */ ($('browser-disconnect')),
+    browserFit: /** @type {HTMLButtonElement} */ ($('browser-fit')), browserDone: /** @type {HTMLButtonElement} */ ($('browser-done')), browserHint: $('browser-hint'), browserLogin: $('browser-login'), browserAsk: $('browser-ask'), browserPick: /** @type {HTMLButtonElement} */ ($('browser-pick')), browserFile: /** @type {HTMLInputElement} */ ($('browser-file')), browserDownloads: $('browser-downloads'), browserPaste: /** @type {HTMLButtonElement} */ ($('browser-paste')), browserCopy: /** @type {HTMLButtonElement} */ ($('browser-copy')), browserDisconnect: /** @type {HTMLButtonElement} */ ($('browser-disconnect')),
     explain: $('explain'), explainList: $('explain-list'), explainPanel: $('explain-panel'),
     personSide: $('person-side'), personAvatar: $('person-avatar'), personName: $('person-name'), personRole: $('person-role'), personFacts: $('person-facts'),
     personActions: $('person-actions'), personAccountBlock: $('person-account-block'), personAccount: $('person-account'), personDanger: $('person-danger'),
@@ -128,12 +131,12 @@ export const el = {
     fileRendered: $('file-rendered'), fileRenderedWrap: $('file-rendered-wrap'), fileImage: /** @type {HTMLImageElement} */ ($('file-image')),
     fileFrame: /** @type {HTMLIFrameElement} */ ($('file-frame')), fileVideo: /** @type {HTMLVideoElement} */ ($('file-video')), fileAudio: /** @type {HTMLAudioElement} */ ($('file-audio')),
 fileNotice: $('file-notice'), fileStatus: $('file-status'),
-    rEditor: $('routine-editor'), rForm: /** @type {HTMLFormElement} */ ($('routine-form')), rTitle: $('routine-title'), rName: /** @type {HTMLInputElement} */ ($('routine-name')), rKind: /** @type {HTMLSelectElement} */ ($('routine-kind')),
+    hookVault: $('hook-vault'), rEditor: $('routine-editor'), rForm: /** @type {HTMLFormElement} */ ($('routine-form')), rTitle: $('routine-title'), rName: /** @type {HTMLInputElement} */ ($('routine-name')), rKind: /** @type {HTMLSelectElement} */ ($('routine-kind')),
     rTimeField: $('routine-time-field'), rTime: /** @type {HTMLInputElement} */ ($('routine-time')), rDayField: $('routine-day-field'), rDay: /** @type {HTMLSelectElement} */ ($('routine-day')),
     rCronField: $('routine-cron-field'), rCron: /** @type {HTMLInputElement} */ ($('routine-cron')), rPrompt: /** @type {HTMLTextAreaElement} */ ($('routine-prompt')), rEnabled: /** @type {HTMLInputElement} */ ($('routine-enabled')), rWake: /** @type {HTMLInputElement} */ ($('routine-wake')),
     rHook: /** @type {HTMLInputElement} */ ($('routine-hook')), rHookBox: $('routine-hook-box'), rHookAddress: $('routine-hook-address'),
     rHookPayload: /** @type {HTMLInputElement} */ ($('routine-hook-payload')), rHookSigned: /** @type {HTMLInputElement} */ ($('routine-hook-signed')), rHookSignedField: $('routine-hook-signed-field'),
-    rModelField: $('routine-model-field'), rModel: /** @type {HTMLSelectElement} */ ($('routine-model')), rCheck: /** @type {HTMLInputElement} */ ($('routine-check')), rVaultField: $('routine-vault-field'), rVault: /** @type {HTMLSelectElement} */ ($('routine-vault')), rVaultList: $('routine-vault-list'), rNotify: /** @type {HTMLInputElement} */ ($('routine-notify')), rNotifyField: $('routine-notify-field'), rCatchUp: /** @type {HTMLInputElement} */ ($('routine-catch-up')), rRetry: /** @type {HTMLInputElement} */ ($('routine-retry')), rOwnChat: /** @type {HTMLInputElement} */ ($('routine-own-chat')), rCommandOnly: /** @type {HTMLInputElement} */ ($('routine-command-only')), rCommandField: $('routine-command-field'), rResultUrl: /** @type {HTMLInputElement} */ ($('routine-result-url')), rTrigger: /** @type {HTMLSelectElement} */ ($('routine-trigger')),
+    rModelField: $('routine-model-field'), rModel: /** @type {HTMLSelectElement} */ ($('routine-model')), rModelBackField: $('routine-model-back-field'), rModelBack: /** @type {HTMLInputElement} */ ($('routine-model-back')), rCheck: /** @type {HTMLInputElement} */ ($('routine-check')), rVaultField: $('routine-vault-field'), rVault: /** @type {HTMLSelectElement} */ ($('routine-vault')), rVaultList: $('routine-vault-list'), rNotify: /** @type {HTMLInputElement} */ ($('routine-notify')), rNotifyField: $('routine-notify-field'), rCatchUp: /** @type {HTMLInputElement} */ ($('routine-catch-up')), rRetry: /** @type {HTMLInputElement} */ ($('routine-retry')), rChat: /** @type {HTMLSelectElement} */ ($('routine-chat')), rChatOpen: /** @type {HTMLButtonElement} */ ($('routine-chat-open')), rCommandOnly: /** @type {HTMLInputElement} */ ($('routine-command-only')), rCommandField: $('routine-command-field'), rResultUrl: /** @type {HTMLInputElement} */ ($('routine-result-url')), rTrigger: /** @type {HTMLSelectElement} */ ($('routine-trigger')),
     rError: $('routine-error'), rDelete: /** @type {HTMLButtonElement} */ ($('routine-delete')),
     detail: $('detail-dialog'), detailTitle: $('detail-title'), detailSub: $('detail-sub'), detailBody: $('detail-body'), detailDelete: /** @type {HTMLButtonElement} */ ($('detail-delete')),
     kEditor: $('knowledge-editor'), kForm: /** @type {HTMLFormElement} */ ($('knowledge-form')), kTitle: $('knowledge-title'), kLocation: $('knowledge-location'), kName: /** @type {HTMLInputElement} */ ($('knowledge-name')),
@@ -151,6 +154,8 @@ fileNotice: $('file-notice'), fileStatus: $('file-status'),
     forward: $('forward'), forwardSub: $('forward-sub'), forwardSearch: /** @type {HTMLInputElement} */ ($('forward-search')), forwardList: $('forward-list'),
     secondOpinion: $('second-opinion'), secondOpinionSub: $('second-opinion-sub'), secondOpinionList: $('second-opinion-list'),
     vscode: $('vscode'), vsBack: /** @type {HTMLButtonElement} */ ($('vs-back')), vsTitle: $('vs-title'), vsSub: $('vs-sub'), vsList: $('vs-list'), vsShow: $('vs-show'), vsTerminal: $('vs-terminal'), vsDesktop: $('vs-desktop'),
+    mictest: $('mictest'), mictestMic: $('mictest-mic'), mictestLevel: $('mictest-level'), mictestPercent: $('mictest-percent'), mictestText: $('mictest-text'),
+    mictestHeard: $('mictest-heard'), mictestPlay: $('mictest-play'), mictestButton: /** @type {HTMLButtonElement} */ ($('mictest-button')), settingsMictest: $('settings-mictest'), settingsMictestRow: $('settings-mictest-row'),
     talk: $('talk'), talkAvatar: $('talk-avatar'), talkAvatarButton: /** @type {HTMLButtonElement} */ ($('talk-avatar-button')), talkName: $('talk-name'), talkPhase: $('talk-phase'),
     talkHeard: $('talk-heard'), talkAnswer: $('talk-answer'), talkError: $('talk-error'), talkMic: /** @type {HTMLButtonElement} */ ($('talk-mic')), talkEnd: /** @type {HTMLButtonElement} */ ($('talk-end')),
     vsHistory: $('vs-history'), vsError: $('vs-error'), vsFooter: $('vs-footer'), vsHint: $('vs-hint'), vsAdopt: /** @type {HTMLButtonElement} */ ($('vs-adopt')),
@@ -232,14 +237,13 @@ export const state = {
     missions: [],            // the account's missions (Mission in shared/protocol.ts), from the backends
     missionDetail: {},       // mission id -> { events, metrics, metricsError } from its machine (mission_open)
     jobs: {},                // host -> the open jobs its bots gave other bots (Job in shared/protocol.ts)
-    theirTurn: {},           // person chat -> true while its last message came from the other side (#58: waits for you)
     people: [],              // whom this account can chat with [{ id, name, admin, reach }], from the backends
     peopleByMachine: {},     // machine → its last 'people' list; a picture counts if any backend knows it
     manageBots: true,        // whether this account may create, change and delete bots ("people" of its backend)
     personChats: [],         // favorite, mute and deletion of the person chats [{ id, favorite, muted, cleared, updatedAt }]
     contacts: [],            // people on other relays (RemoteContactView in shared/protocol.ts), see contacts.js
     myAddress: null,         // this account's { address, link, fingerprint, policy } for chats across relays; null = it has none
-    federation: null,        // the relay's settings for chats across relays { enabled, host, domain, blocked }; null = not known
+    federation: null,        // the relay's settings for chats across relays { enabled, host, domain, blocked, mailbox }; null = not known
     usage: null, pushKey: '',
     models: [],              // models of the CLI [{ value, resolvedModel, displayName }], 'default' points to the real one; the last machine's
     modelsPerMachine: {},    // machine -> its models (engines differ per machine, #63); modelsOf() in e2e.js picks
@@ -253,7 +257,7 @@ export const state = {
     context: {},             // session key (bot id or conversation chatId) -> tokens in context
     chatHomes: {}, // chat id -> { machine, updatedAt }: where a further chat was moved to ('' = back with its bot)
     guestFolders: {}, // machine -> bot id -> the folder its moved chats work in there
-    defaultModelsPerMachine: {}, // machine -> bot id -> what 'default' resolves to in that bot's folder, where its Claude settings name a model
+    defaultModelsPerMachine: {}, // machine -> bot id or chat id -> what 'default' resolves to there, where the folder's Claude settings or the running session name another model
     contextMax: {},          // session key -> the model's context window, where the engine reported it
     suggestions: {},         // chatId -> Claude's guess at the user's next message (greyed in the empty box)
     /** "Keep its bots in the folder" just set, until the machine answered: { id, stay, until } (connection.js) */
@@ -269,7 +273,7 @@ export const state = {
     editorBot: null, editorAvatar: '', editorRemote: '', // origin of the edited bot's folder, offered for cloning
     openNewBot: null,        // { known: bot ids before the save, until } of a bot just created: its chat opens once it is listed
     groupEditorGroup: null, groupAvatarData: '',
-    infoBot: null, infoChat: null, changesBot: null, terminalBot: null, browserBot: null, knowledgeBot: null, explainChat: null, chatsBot: null, routineEdit: null,
+    infoBot: null, infoChat: null, changesBot: null, terminalBot: null, browserBot: null, dashboardBot: null, knowledgeBot: null, explainChat: null, chatsBot: null, routineEdit: null,
     retryDelay: 1000,
     lastReceived: 0,         // time of the last frame from the relay (sign of life of the connection)
     catchUp: false,          // after signing in: fetch history and previews again as soon as machines are there
@@ -392,6 +396,8 @@ export const TEAM_JOBS_KEY = 'openfolk-team-jobs';
 export const SIDEBAR_WIDTH_KEY = 'openfolk-sidebar-width';
 /** The width of the docked column next to the chat, dragged in the desktop apps. */
 export const SIDE_WIDTH_KEY = 'openfolk-side-width';
+/** The width of the same panels unpinned, over the chat. */
+export const PANEL_WIDTH_KEY = 'openfolk-panel-width';
 /** Kind and order chosen in the tab "Knowledge" of the chat menu (knowledge.js). */
 export const KNOWLEDGE_KEY = 'openfolk-knowledge';
 /** The order of the routines on a bot's page, kept on this device. */
@@ -529,6 +535,37 @@ export function node(tag, cls, text) {
     const n = document.createElement(tag);
     if (cls) n.className = cls;
     if (text !== undefined) n.textContent = text;
+    return n;
+}
+
+const WEB_ADDRESS = /(?<![\w@/.-])(?:https?:\/\/|www\.(?=[^\s.]+\.))[^\s<>"„“”]+/gi;
+
+/**
+ * Text as it was typed, no Markdown, with its web addresses as links (the user's own messages to a bot).
+ * @param {string} cls @param {string} text
+ */
+export function linkedText(cls, text) {
+    const n = node('div', cls);
+    let pos = 0;
+    for (const m of text.matchAll(WEB_ADDRESS)) {
+        // the end of the sentence and a bracket opened before the address are not part of it
+        let url = m[0];
+        for (;;) {
+            const last = url.at(-1) || '';
+            const pair = { ')': '(', ']': '[', '}': '{' }[last];
+            if (pair ? url.split(last).length > url.split(pair).length : /[.,;:!?'’‘*_~`|…«»]/.test(last)) url = url.slice(0, -1);
+            else break;
+        }
+        const href = /^www\./i.test(url) ? `https://${url}` : url;
+        if (!URL.canParse(href)) continue;
+        const a = /** @type {HTMLAnchorElement} */ (node('a', '', url));
+        a.href = a.title = href;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        n.append(text.slice(pos, m.index), a);
+        pos = m.index + url.length;
+    }
+    n.append(text.slice(pos));
     return n;
 }
 

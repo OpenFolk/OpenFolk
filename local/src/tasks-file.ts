@@ -11,7 +11,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Bot, PlanItem, TaskBlock, TaskItem } from '../../shared/protocol.ts';
+import type { Bot, PlanItem, Quadrant, TaskBlock, TaskItem } from '../../shared/protocol.ts';
 import { readJson, writeJson } from './store.ts';
 
 const MAX_BYTES = 2 * 1024 * 1024;
@@ -71,6 +71,25 @@ const DONE_AT = /\s*✅\s*(\d{4}-\d{2}-\d{2})/u;
 /** "👤 Name[, Name]" up to a due date, a comment or the end of the line. */
 const WHO = /👤\s*([^📅✅<\n]+?)\s*(?=📅|✅|<!--|$)/u;
 
+/**
+ * "🎯 key[, key]" after the title, up to another marker, a dash or the end of the line: the goals of a goals.md the task
+ * pays into. A 🎯 in front of a title, or with other words behind it, stays what it is.
+ */
+const AFTER = String.raw`(?=\s*(?:$|<!--|📅|✅|👤|🎯|🧭|fällig\b|due\b|(?:—|--)\s))`;
+const GOALS = new RegExp(String.raw`(?<=\S)\s+🎯\s*([\p{L}\p{N}][\p{L}\p{N}_-]{0,23}(?:\s*,\s*[\p{L}\p{N}][\p{L}\p{N}_-]{0,23}){0,4})` + AFTER, 'iu');
+
+/**
+ * "🧭 A" after the title like a goal: the quadrant of the Eisenhower matrix (wish of the user, 2026-12-30). A letter, not
+ * "Q1", which the goals use for quarters.
+ */
+const QUADRANT = new RegExp(String.raw`(?<=\S)\s+🧭\s*([A-D])` + AFTER, 'iu');
+
+/** The goals or quadrant marker of a task's first line; none where only a number stands before it: that sign belongs to the title. */
+function markerIn(first: string, marker: RegExp): RegExpMatchArray | null {
+    const m = first.match(marker);
+    return m && /\p{L}/u.test(first.slice(0, m.index)) ? m : null;
+}
+
 /** A task's due date as `YYYY-MM-DD` from its first line; undefined without one or for a date that does not exist. */
 export function dueOf(first: string): string | undefined {
     const m = first.match(DUE);
@@ -85,9 +104,9 @@ export function dueOf(first: string): string | undefined {
 }
 
 /** Number, tag, markers, priority marker, due date and title from a task's first line. */
-function describe(first: string): Pick<TaskItem, 'num' | 'tag' | 'marks' | 'title' | 'prio' | 'due' | 'you' | 'todo' | 'who' | 'doneAt'> {
+function describe(first: string): Pick<TaskItem, 'num' | 'tag' | 'marks' | 'title' | 'prio' | 'due' | 'you' | 'todo' | 'who' | 'goals' | 'quadrant' | 'doneAt'> {
     let s = first.replace(ANCHOR, '').trim();
-    const out: Pick<TaskItem, 'num' | 'tag' | 'marks' | 'title' | 'prio' | 'due' | 'you' | 'todo' | 'who' | 'doneAt'> = { title: '' };
+    const out: Pick<TaskItem, 'num' | 'tag' | 'marks' | 'title' | 'prio' | 'due' | 'you' | 'todo' | 'who' | 'goals' | 'quadrant' | 'doneAt'> = { title: '' };
     // a point of ask_user (todos.ts): the id in a hidden comment; any other comment goes too
     const todo = s.match(/<!--\s*todo:(\S+)/);
     if (todo) out.todo = todo[1];
@@ -96,6 +115,16 @@ function describe(first: string): Pick<TaskItem, 'num' | 'tag' | 'marks' | 'titl
     if (/(^|\s)@(?:du|you)(?=\s|$)/i.test(s)) {
         out.you = true;
         s = s.replace(/(^|\s)@(?:du|you)(?=\s|$)/gi, ' ').replace(/\s{2,}/g, ' ').trim();
+    }
+    const goals = markerIn(s, GOALS);
+    if (goals) {
+        out.goals = [...new Set(goals[1].split(/\s*,\s*/))];
+        s = s.replace(GOALS, ' ').replace(/\s{2,}/g, ' ').trim();
+    }
+    const quadrant = markerIn(s, QUADRANT);
+    if (quadrant) {
+        out.quadrant = quadrant[1].toUpperCase() as Quadrant;
+        s = s.replace(QUADRANT, ' ').replace(/\s{2,}/g, ' ').trim();
     }
     const doneAt = s.match(DONE_AT);
     if (doneAt) {
@@ -296,6 +325,37 @@ export function markDoing(text: string, key: string, doing: boolean): string | n
 }
 
 /**
+ * Sets the goals of the task `key` ("🎯 key, key") where it stands, before its other markers; [] takes them away. Written
+ * here like the box, not by the bot: it is one marker, and the rest of the line stays. Null if there is no such task.
+ */
+export function setGoals(text: string, key: string, goals: string[]): string | null {
+    return setMarker(text, key, GOALS, goals.length ? `🎯 ${goals.join(', ')}` : '');
+}
+
+/** Sets the quadrant of the task `key` ("🧭 A"), '' takes it away; as setGoals. */
+export function setQuadrant(text: string, key: string, quadrant: Quadrant | ''): string | null {
+    return setMarker(text, key, QUADRANT, quadrant && `🧭 ${quadrant}`);
+}
+
+function setMarker(text: string, key: string, marker: RegExp, value: string): string | null {
+    const nl = text.includes('\r\n') ? '\r\n' : '\n';
+    const lines = text.split(/\r?\n/);
+    const item = parseTasks(text).blocks.flatMap((b) => b.tasks).find((x) => x.key === key);
+    if (!item) return null;
+    const line = lines[item.line - 1];
+    const box = line.match(/^ ?[-*+]\s+\[[^\]]\]\s*/)?.[0] ?? '';
+    const rest = line.slice(box.length);
+    const first = (markerIn(rest, marker) ? rest.replace(marker, '') : rest).trimEnd();
+    if (!value) lines[item.line - 1] = box + first;
+    else {
+        // before the markers at the end of the line; one in front of the title or in its text is not such a place
+        const at = first.match(/(?:\s*(?:📅\s*[\d.-]+|✅\s*[\d-]+|🧭\s*[A-D]|👤[^📅✅👤<]*|<!--(?:(?!-->)[\s\S])*-->))+$/iu)?.index ?? first.length;
+        lines[item.line - 1] = `${box}${first.slice(0, at)} ${value}${first.slice(at)}`;
+    }
+    return lines.join(nl);
+}
+
+/**
  * Takes the task `key` out of the file with its indented lines (wish of the user, 2026-12-04: deleting needs no bot,
  * like ticking). An overview elsewhere in the file stays as it is. Null if there is no such task.
  */
@@ -460,6 +520,26 @@ export function markDoingFile(bot: Bot, key: string, doing: boolean): boolean {
     if (!name) return false;
     const abs = path.join(bot.folder, name);
     const r = markDoing(fs.readFileSync(abs, 'utf8'), key, doing);
+    if (r === null) return false;
+    writeWhole(abs, r);
+    return true;
+}
+
+/** Sets the goals of a task of the bot's tasks.md (setGoals); false if there is no such task. */
+export function setGoalsFile(bot: Bot, key: string, goals: string[]): boolean {
+    return changeFile(bot, (text) => setGoals(text, key, goals));
+}
+
+/** Sets the quadrant of a task of the bot's tasks.md (setQuadrant); false if there is no such task. */
+export function setQuadrantFile(bot: Bot, key: string, quadrant: Quadrant | ''): boolean {
+    return changeFile(bot, (text) => setQuadrant(text, key, quadrant));
+}
+
+function changeFile(bot: Bot, change: (text: string) => string | null): boolean {
+    const name = findTasksFile(bot.folder);
+    if (!name) return false;
+    const abs = path.join(bot.folder, name);
+    const r = change(fs.readFileSync(abs, 'utf8'));
     if (r === null) return false;
     writeWhole(abs, r);
     return true;

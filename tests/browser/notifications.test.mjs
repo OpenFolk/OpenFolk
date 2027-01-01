@@ -57,32 +57,32 @@ export default async function ({ start, check }) {
     await h.wait(300);
     check('the tab "Tasks" opens a page like the status and is the current tab', (await page()) === 'tasks' && (await hidden('todos')) && (await p.getAttribute(tasksTab, 'aria-current')) === 'page');
     const tasks = () => p.evaluate(() => [...document.querySelectorAll('#notice-todo-list .task-item')].map((li) => ({
-        id: li.dataset.todo, bot: li.querySelector('.task-tag')?.textContent, title: li.querySelector('.task-title')?.textContent,
-        box: li.querySelector('input.task-check')?.type, open: !!li.querySelector('.task-text'),
+        id: li.dataset.todo, asks: li.querySelector('.approval-head strong')?.textContent, title: li.querySelector('.question-text')?.textContent,
     })));
     const listed = await tasks();
-    check('the page is called "Tasks", the open points on top as a list "Tasks" with their number', ((await p.textContent('#git-title')) || '') === 'Tasks'
-        && (await p.textContent('#notice-todo-head .task-block-name')) === 'Tasks' && (await p.textContent('#notice-todo-head .task-block-count')) === '2', await p.textContent('#notice-todo-head'));
-    check('… a row per task with a checkbox, the bot and the title, folded', JSON.stringify(listed) === JSON.stringify([
-        { id: 'todo-a', bot: 'Hugo', title: 'Load the extension', box: 'checkbox', open: false },
-        { id: 'todo-b', bot: 'Carlo', title: 'Enter the token', box: 'checkbox', open: false },
+    check('the page is called "Tasks", the open questions on top with their number', ((await p.textContent('#git-title')) || '') === 'Tasks'
+        && (await p.textContent('#notice-todo-head .task-block-name')) === 'Questions for you' && (await p.textContent('#notice-todo-head .task-block-count')) === '2', await p.textContent('#notice-todo-head'));
+    check('… each as its card, with who asks and what', JSON.stringify(listed) === JSON.stringify([
+        { id: 'todo-a', asks: 'Hugo asks', title: 'Load the extension' },
+        { id: 'todo-b', asks: 'Carlo asks', title: 'Enter the token' },
     ]), listed);
-    await p.click('#notice-todo-list [data-todo="todo-b"] .task-row');
-    await h.wait(150);
     const body = await p.evaluate(() => {
         const li = document.querySelector('#notice-todo-list [data-todo="todo-b"]');
         return { steps: li.querySelector('.todo-steps strong')?.textContent, link: li.querySelector('.todo-link')?.getAttribute('href'), answer: !!li.querySelector('textarea.todo-answer'), done: !!li.querySelector('button.primary') };
     });
-    check('a tap on the row unfolds the steps, the link and the answer', body.steps === 'Settings' && body.link === 'https://example.com/token' && body.answer && body.done, body);
+    check('the card has the steps, the link and the answer', body.steps === 'Settings' && body.link === 'https://example.com/token' && body.answer && body.done, body);
     await p.click('#notice-todo-head .task-block-head');
     await h.wait(100);
     check('the head folds the whole list', (await tasks()).length === 0 && (await p.getAttribute('#notice-todo-head .task-block-head', 'aria-expanded')) === 'false');
     await p.click('#notice-todo-head .task-block-head');
     await h.wait(100);
-    await p.click('#notice-todo-list [data-todo="todo-b"] input.task-check');
+    await p.click('#notice-todo-list [data-todo="todo-b"] .todo-actions .primary');
     await h.wait(150);
     const ticked = h.sent.find((f) => f.type === 'todo_resolve');
-    check('ticking a task off resolves it as done, on its machine, and it leaves the list', ticked && ticked.id === 'todo-b' && ticked.state === 'done' && !ticked.answer
+    check('… and leads to its chat', !(await p.isVisible('#tasks-page')));
+    await p.evaluate(() => document.getElementById('tab-tasks').click());
+    await h.wait(200);
+    check('"Done" on the card resolves it as done, on its machine, and it leaves the list', ticked && ticked.id === 'todo-b' && ticked.state === 'done' && !ticked.answer
         && ticked.machine === 'lap' && JSON.stringify((await tasks()).map((x) => x.id)) === '["todo-a"]' && (await p.textContent('#notice-todo-head .task-block-count')) === '1', ticked);
     await p.click(head);
     await h.wait(300);
@@ -105,7 +105,7 @@ export default async function ({ start, check }) {
     await h.wait(300);
     await p.click('.pane:not([hidden]) [data-el="btn-back"]');
     await h.wait(300);
-    check('Hugo\'s chat read: the tab "Bots" counts one', (await badgeOf('tab-bots-badge')) === '1', await badgeOf('tab-bots-badge'));
+    check('Hugo\'s chat read, Carlo\'s with the answer: the tab "Bots" counts none', (await badgeOf('tab-bots-badge')) === null, await badgeOf('tab-bots-badge'));
 
     // iPad and desktop: a page over the chat like the status, no side panel
     for (const width of [1100, 1900]) {

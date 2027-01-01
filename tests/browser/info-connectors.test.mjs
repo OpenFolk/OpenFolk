@@ -78,5 +78,33 @@ export default async function ({ start, check }) {
     await h.push({ type: 'bot_info', machine: 'desk', botId: 'mona', info: mona() });
     await h.wait(200);
     check('the machine switch off: a chosen one says it waits', (await connectorRows()).join('|').includes('Spotifyclaude.ai account · waits for the switch in the setup') && !(await connectorRows()).join('|').includes('Gmailclaude.ai account · waits'), await connectorRows());
+
+    // ---- a server of the bot's folder is signed in to on its card (2026-12-30)
+    const asked = () => h.sent.filter((f) => f.type === 'mcp_servers');
+    const answer = async (state) => { await h.push({ type: 'mcp_servers', machine: 'desk', botId: 'hugo', state }); await h.wait(80); };
+    const card = '#detail-dialog .mcp-servers';
+    const shop = { name: 'skool', status: 'needs-auth', url: 'https://mcp.example.com/mcp' };
+    await p.evaluate(() => openInfo('hugo'));
+    await h.wait(400);
+    check('the page alone asks no machine', asked().length === 0, asked());
+    await p.click('#info-connector-list li:nth-child(2) .r-text');
+    await h.wait(100);
+    check('the card of a folder\'s server asks for its state, hidden until the answer', asked().length === 1 && asked()[0].botId === 'hugo' && asked()[0].action === 'list' && await p.isHidden(card), asked());
+    await answer({ servers: [shop, { name: 'other', status: 'connected' }] });
+    check('this server alone, not signed in, nothing to add or remove', (await p.locator(`${card} [data-server]`).count()) === 1 && (await p.textContent(`${card} .mcp-status`)) === 'Not signed in'
+        && (await p.locator(`${card} .mcp-remove, ${card} .mcp-add-open`).count()) === 0);
+    await p.click(`${card} .mcp-sign-in`);
+    check('signing in names bot and server', asked().at(-1).action === 'sign_in' && asked().at(-1).name === 'skool' && asked().at(-1).botId === 'hugo', asked().at(-1));
+    await answer({ servers: [shop], signIn: { name: 'skool', url: 'https://example.com/authorize?state=s' } });
+    check('the page of the service as a link', (await p.getAttribute(`${card} .mcp-signin-link`, 'href')) === 'https://example.com/authorize?state=s');
+    await p.fill(`${card} .mcp-callback`, 'http://localhost:4321/callback?code=c&state=s');
+    await p.setViewportSize({ width: 390, height: 844 });
+    await h.wait(150);
+    check('on a phone nothing runs over the edge', (await p.$$eval(`${card} button, ${card} input, ${card} a`, (n) => n.filter((x) => x.getBoundingClientRect().right > window.innerWidth).length)) === 0);
+    if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT });
+    await p.click(`${card} .mcp-signin-finish`);
+    check('the pasted address goes to the machine', asked().at(-1).action === 'callback' && asked().at(-1).callback === 'http://localhost:4321/callback?code=c&state=s' && asked().at(-1).botId === 'hugo', asked().at(-1));
+    await answer({ servers: [{ ...shop, status: 'connected', tools: 9 }] });
+    check('signed in: connected, with "Sign out"', (await p.textContent(`${card} .mcp-status`)) === 'Connected · 9 tools' && await p.isVisible(`${card} .mcp-sign-out`) && !(await p.$(`${card} .mcp-signin`)));
     check('no errors', h.errors.length === 0, h.errors);
 }

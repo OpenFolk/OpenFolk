@@ -1,7 +1,9 @@
 /* OpenFolk web app: push notifications. */
 import { t } from './i18n.js';
 import { el, node, state, storage } from './core.js';
+import { isMuted, personChatIds, toggleMuted } from './connection.js';
 import { send } from './e2e.js';
+import { chatTitle } from './list.js';
 import { deviceForm, pushChannel, pushPermission, pushSubscription } from './platform.js';
 
 // ================================================================ Push
@@ -51,13 +53,22 @@ export function checkPush() {
     }, (e) => console.warn('Push:', e));
 }
 
-const PUSH_KINDS = [
-    ['done', 'push.kind.done'], ['routine', 'push.kind.routine'], ['approval', 'push.kind.approval'],
-    ['awake', 'push.kind.awake'], ['limit', 'push.kind.limit'], ['message', 'push.kind.message'], ['handover', 'push.kind.handover'],
+/**
+ * The rows of the settings: who or what reports, and the kinds of the backend behind each row. A row with several kinds
+ * sets them all; a kind no backend reports (older ones know neither persons nor hand-overs) is left out.
+ * @type {[string, [string, string[]][]][]}
+ */
+const PUSH_GROUPS = [
+    ['push.group.people', [['message', ['message']]]],
+    ['push.group.bots', [['approval', ['approval', 'handover']], ['done', ['done']], ['routine', ['routine']]]],
+    ['push.group.machines', [['awake', ['awake']], ['limit', ['limit']]]],
 ];
-/** Kinds a backend from before person chats does not know: shown only once a backend reports them. */
 const NEWER_KINDS = new Set(['message', 'handover']);
-const PUSH_PRIORITIES = [['off', 'push.priority.off'], ['quiet', 'push.priority.quiet'], ['normal', 'push.priority.normal'], ['high', 'push.priority.high']];
+/** What "On" means for a kind: the backend's own default (local/src/push.ts), so requests stay urgent. */
+const ON = { approval: 'high', handover: 'high' };
+const PUSH_LEVELS = [['off', 'push.level.off'], ['quiet', 'push.level.quiet'], ['on', 'push.level.on']];
+/** @param {string | undefined} priority 'normal' and 'high' are both "On" */
+const levelOf = (priority) => (priority === 'off' || priority === 'quiet' ? priority : 'on');
 const PUSH_STATUS = {
     granted: 'push.status.granted',
     denied: 'push.status.denied',
@@ -77,27 +88,50 @@ export function renderPushSettings() {
     el.pushAlways.disabled = !state.agentOnline;
 
     const kinds = (state.pushSettings && state.pushSettings.kinds) || {};
-    el.pushKinds.innerHTML = '';
-    for (const [kind, label] of PUSH_KINDS) {
-        if (NEWER_KINDS.has(kind) && !(kind in kinds)) continue;
-        const l = node('label', '', t(label));
-        const select = document.createElement('select');
-        select.id = 'push-kind-' + kind;
-        l.htmlFor = select.id;
-        for (const [value, name] of PUSH_PRIORITIES) {
-            const o = document.createElement('option');
-            o.value = value;
-            o.textContent = t(name);
-            select.appendChild(o);
-        }
-        select.value = kinds[kind] || 'normal';
-        select.disabled = !state.pushSettings || !state.agentOnline;
-        select.addEventListener('change', () => {
-            if (state.pushSettings) state.pushSettings.kinds[kind] = select.value;
-            send({ type: 'push_settings', kinds: { [kind]: select.value } });
-        });
-        el.pushKinds.append(l, select);
+    const rows = [];
+    for (const [title, entries] of PUSH_GROUPS) {
+        const shown = entries.map(([id, all]) => [id, all.filter((k) => !NEWER_KINDS.has(k) || k in kinds)]).filter(([, all]) => all.length);
+        if (!shown.length) continue;
+        rows.push(node('div', 'push-group', t(title)));
+        for (const [id, all] of shown) rows.push(...kindRow(id, all, kinds));
     }
+    el.pushKinds.replaceChildren(...rows);
+    renderMutedChats();
+}
+
+/** One row: its label and the choice, which goes to every kind behind it. */
+function kindRow(id, all, kinds) {
+    const label = node('label', '', t(`push.kind.${id}`));
+    const select = document.createElement('select');
+    select.id = 'push-kind-' + id;
+    label.htmlFor = select.id;
+    for (const [value, name] of PUSH_LEVELS) select.appendChild(new Option(t(name), value));
+    // Kinds set apart by an earlier version: the row shows the louder one
+    const levels = all.map((k) => levelOf(kinds[k]));
+    select.value = levels.includes('on') ? 'on' : levels.includes('quiet') ? 'quiet' : 'off';
+    select.disabled = !state.pushSettings || !state.agentOnline;
+    select.addEventListener('change', () => {
+        const next = Object.fromEntries(all.map((k) => [k, select.value === 'on' ? ON[k] || 'normal' : select.value]));
+        if (state.pushSettings) Object.assign(state.pushSettings.kinds, next);
+        send({ type: 'push_settings', kinds: next });
+    });
+    return [label, select];
+}
+
+/** The muted chats with people, bots and groups, each with the way back. */
+function renderMutedChats() {
+    const ids = [...personChatIds(), ...state.groups.map((g) => 'g:' + g.id), ...state.bots.map((b) => b.id)].filter(isMuted);
+    el.pushMutedRow.hidden = !ids.length;
+    el.pushMuted.replaceChildren(...ids.map((id) => {
+        const li = node('li', '');
+        const button = node('button', 'btn', t('menu.unmute'));
+        button.type = 'button';
+        button.dataset.chat = id;
+        button.disabled = !state.agentOnline;
+        button.addEventListener('click', () => { toggleMuted(id); renderMutedChats(); });
+        li.append(node('span', '', chatTitle(id)), button);
+        return li;
+    }));
 }
 
 export function loadPushSettings() {

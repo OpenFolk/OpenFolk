@@ -11,6 +11,28 @@ export default async function ({ start, check }) {
     await p.evaluate(() => document.getElementById('brand').click());
     await h.wait(150);
     check('a second tap closes them', await p.isHidden('#account-menu'));
+    // The menu starts everything "+ New" starts
+    const kinds = (menu) => p.$$eval(`${menu} [data-new]`, (l) => l.map((b) => b.dataset.new).join());
+    await p.click('#brand');
+    const starts = await kinds('#account-menu');
+    await p.click('#brand');
+    await p.click('#new-bar [data-new="menu"]');
+    check('the logo\'s menu offers what "+ New" offers', starts.startsWith('conversation,bot,group,category,vscode') && starts === await kinds('#new-menu'), starts);
+    await p.evaluate(() => closeAllMenus());
+    await p.click('#brand');
+    await p.click('#account-menu [data-new="conversation"]');
+    const [head, choice] = [await p.locator('#brand').boundingBox(), await p.locator('#new-menu').boundingBox()];
+    check('… "New chat" asks for the bot below the logo', await p.isHidden('#account-menu') && await p.locator('#new-menu [data-new="conversation_with"]').count() > 0 && !!choice && choice.y >= head.y + head.height, { head, choice });
+    await p.click('#brand');
+    check('… and a tap on the logo goes back to its menu', await p.isHidden('#new-menu') && await p.isVisible('#account-menu'));
+    await p.setViewportSize({ width: 390, height: 420 });
+    const small = await p.evaluate(() => { const r = document.getElementById('account-menu').getBoundingClientRect(); return { bottom: r.bottom, height: innerHeight }; });
+    check('… which stays on a low screen and scrolls', small.bottom <= small.height, small);
+    await p.setViewportSize({ width: 1280, height: 900 });
+    await p.click('#account-menu [data-new="bot"]');
+    check('… "New bot" opens the editor', await p.evaluate(() => !document.getElementById('editor').hidden));
+    await p.reload();
+    await p.waitForSelector('#brand-version');
     await p.click('#brand-version');
     await h.wait(200);
     check('the version keeps its own tap: no account menu', await p.isHidden('#account-menu'));

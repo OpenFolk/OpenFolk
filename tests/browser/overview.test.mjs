@@ -13,7 +13,7 @@ export default async function ({ start, check }) {
     const unread = () => p.evaluate(() => [...document.querySelectorAll('#chat-list li.unread')].map((l) => l.querySelector('.name').firstChild.textContent + (l.querySelector('.dot.new') ? '•' : '')));
     check('old answers count as seen', (await unread()).length === 0);
     await h.push({ type: 'done', chatId: 'bert', botId: 'bert', entry: { id: 'n1', role: 'assistant', botId: 'bert', text: 'New answer', ts: new Date().toISOString() }, durationMs: 1 });
-    await h.wait(150);
+    await h.waitList();
     check('new answer: dot at Bert', (await unread()).join() === 'Bert•', await unread());
     await h.openChat('Bert');
     await h.push({ type: 'done', chatId: 'bert', botId: 'bert', entry: { id: 'n2', role: 'assistant', botId: 'bert', text: 'Another one', ts: new Date().toISOString() }, durationMs: 1 });

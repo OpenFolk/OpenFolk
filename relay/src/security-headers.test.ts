@@ -21,7 +21,7 @@ const base = `http://127.0.0.1:${relay.port}`;
 
 const app = await fetch(`${base}/`);
 const appCsp = app.headers.get('content-security-policy') ?? '';
-check('the app frames only its own files and blob:', appCsp.includes("frame-src 'self' blob:") && appCsp.includes("script-src 'self';"), appCsp);
+check('the app frames its own files, blob: and pages over https (a bot\'s dashboard), no plain http', appCsp.includes("frame-src 'self' blob: https:;") && appCsp.includes("script-src 'self';"), appCsp);
 check('the app itself may not be framed', appCsp.includes("frame-ancestors 'none'") && app.headers.get('x-frame-options') === 'DENY');
 
 const frame = await fetch(`${base}/html-frame.html`);

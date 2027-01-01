@@ -2,6 +2,7 @@
 // with a title, a website (the backend fetches its logo) and fields, each an environment variable of the bots; a secret
 // field's value is write-only, as the API keys are: typed in, sent to a backend that is awake, never shown again. A
 // user name stays readable. A backend answers every change with the list again; the form closes when it arrives.
+import { hiddenTicks } from './presentation.js';
 import { showSaved } from './field-saved.js';
 import { el, node, state, toast } from './core.js';
 import { focusFirst } from './platform.js';
@@ -15,6 +16,7 @@ import { autosave, autosaved } from './autosave.js';
 import { renderRoutineVault } from './editors.js';
 import { refManagerName, renderPasswordManagers } from './password-managers.js';
 import { renderEnvSync } from './env-sync.js';
+import { renderVaultCare } from './vault-care.js';
 import { resetClampLists } from './clamp-list.js';
 
 /** The name as the backend takes it: an environment variable. */
@@ -111,6 +113,7 @@ export function renderVault() {
     renderSideGlobal();
     renderPasswordManagers();
     renderEnvSync();
+    renderVaultCare();
 }
 
 const sortedEntries = () => [...(state.vault || [])].sort((a, b) => (a.title || a.name).localeCompare(b.title || b.name, locale()));
@@ -183,7 +186,7 @@ function renderSideGlobal() {
     for (const e of hits) {
         const row = entryRow(e, asleep, false);
         // into the .env of this bot's folder: the entry's fields become its variables, the entry leaves the vault
-        const fromPm = [e.ref, ...fieldsOf(e).map((x) => x.ref)].some(Boolean);
+        const fromPm = [e.ref, ...fieldsOf(e).map((x) => x.ref || x.otp)].some(Boolean);
         if (b.folder && !e.gate && !fromPm) {
             const move = moveButton(t('vaultMove.toFolderTitle'));
             move.disabled = asleep;
@@ -529,6 +532,7 @@ function botChoices(chosen) {
         l.append(cb, document.createTextNode(` ${b.name}${b.area || b.role ? ' – ' + (b.area || b.role) : ''}`));
         el.vaultBotList.appendChild(l);
     }
+    el.vaultBotList.append(...hiddenTicks(chosen));
 }
 
 /** Missions that are not over, the entry's ticked; their whole team may use it. Hidden without missions. */
@@ -558,7 +562,7 @@ export function vaultBotsChanged() {
 }
 
 /** The variable a field gets from the entry's title and its label, until one is typed: "All-Inkl" + "Passwort" → ALL_INKL_PASSWORD. */
-const LABEL_WORDS = { benutzername: 'USER', username: 'USER', 'user name': 'USER', benutzer: 'USER', user: 'USER', login: 'LOGIN', passwort: 'PASSWORD', password: 'PASSWORD', kennwort: 'PASSWORD', 'api-key': 'API_KEY', 'api-token': 'API_TOKEN', token: 'TOKEN', 'e-mail': 'EMAIL', email: 'EMAIL' };
+const LABEL_WORDS = { benutzername: 'USER', username: 'USER', 'user name': 'USER', benutzer: 'USER', user: 'USER', login: 'LOGIN', passwort: 'PASSWORD', password: 'PASSWORD', einmalpasswort: 'OTP', 'one-time password': 'OTP', kennwort: 'PASSWORD', 'api-key': 'API_KEY', 'api-token': 'API_TOKEN', token: 'TOKEN', 'e-mail': 'EMAIL', email: 'EMAIL' };
 const toName = (text) => text.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '');
 function suggestedName(label) {
     const base = toName(el.vaultTitle.value);
@@ -569,6 +573,14 @@ function suggestedName(label) {
 
 /** Per field row of the form: fills its variable from title and label until one is typed. */
 const followers = new WeakMap();
+
+/** The field for the one-time password (2FA) of the entry, once; the codes are the backend's work (local/src/otp.ts). */
+export function addVaultOtp() {
+    addVaultField({ id: '', label: t('vault.fieldOtp'), name: suggestedName(t('vault.fieldOtp')), secret: true, otp: true, missing: true }).querySelector('input.vf-value')?.focus();
+}
+
+/** Offered while the form has none. */
+const renderOtpAdd = () => { el.vaultOtpAdd.hidden = Boolean(el.vaultFields.querySelector('.vault-field.otp')); };
 
 /** One field of the form: label, value (a password field for a secret), the variable and the switch "secret". */
 export function addVaultField(field = null, focus = true) {
@@ -596,7 +608,7 @@ export function addVaultField(field = null, focus = true) {
     const name = input('vf-name', 'text', { maxLength: 64, spellcheck: false, value: field ? field.name : '' });
     name.autocapitalize = 'characters';
     // the variable follows title and label until one is typed in
-    let typed = Boolean(field);
+    let typed = Boolean(field && field.name && field.id);
     const follow = () => { if (!typed) name.value = suggestedName(label.value); };
     label.addEventListener('input', follow);
     name.addEventListener('input', () => { typed = true; });
@@ -606,13 +618,23 @@ export function addVaultField(field = null, focus = true) {
     const remove = trashButton('');
     remove.title = t('vault.fieldRemove');
     remove.setAttribute('aria-label', remove.title);
-    remove.addEventListener('click', () => row.remove());
+    remove.addEventListener('click', () => { row.remove(); renderOtpAdd(); });
     const check = node('label', 'check');
     check.append(secret, document.createTextNode(` ${t('vault.fieldSecret')}`));
     row.append(labelled('vault.fieldLabel', label), labelled('vault.fieldValue', value, 'vault-field-value'), remove, labelled('vault.fieldName', name, 'vault-field-name'), check);
     el.vaultFields.appendChild(row);
     if (focus && !field) label.focus();
     if (field && field.missing) row.classList.add('missing');
+    if (field && field.otp) {
+        // no variable for the bots and always a secret: only what the website shows is asked for
+        row.classList.add('otp');
+        check.hidden = true;
+        const nameRow = /** @type {HTMLElement | null} */ (row.querySelector('.vault-field-name'));
+        if (nameRow) nameRow.hidden = true;
+        value.placeholder = t(field.missing ? 'vault.otpEnter' : 'vault.valueKeep');
+        row.append(node('p', 'hint vault-otp-hint', t('vault.otpHint')));
+    }
+    renderOtpAdd();
     return row;
 }
 
@@ -674,12 +696,13 @@ export function saveVaultEntry(auto = false) {
         const had = stored.find((f) => f.id === id);
         // a row left empty is dropped; a stored secret left empty keeps its value, a prepared field stays prepared
         if (!value && !(had && (had.missing || (had.secret && secret)))) {
-            if (!name && !label) continue;
+            // a one-time password not pasted yet does not hold up the rest
+            if ((!name && !label) || (!had && row.classList.contains('otp'))) continue;
             if (!had) return fail('vault.fieldsMissing', get('.vf-value'));
         }
         if (!NAME.test(name)) return fail('vault.nameInvalid', get('.vf-name'));
         if (secret && value && value.length < VALUE_MIN) return fail('vault.valueShort', get('.vf-value'), { min: String(VALUE_MIN) });
-        fields.push({ id, label, name, secret, ...(value ? { value } : {}) });
+        fields.push({ id, label, name, secret, ...(value ? { value, ...(row.classList.contains('otp') ? { otp: true } : {}) } : {}) });
     }
     if (!fields.length) return fail('vault.fieldsMissing');
     if (new Set(fields.map((f) => f.name)).size !== fields.length) return fail('vault.nameDouble');

@@ -3,7 +3,7 @@
 import path from 'node:path';
 import { isUnder } from './bots.ts';
 import { hardRuleCheck } from './rules-hard.ts';
-import { printsVaultValue, plainLook, readOnlyShell, readsSecret, shellRisk } from './shell-policy.ts';
+import { acting, printsVaultValue, plainLook, readOnlyShell, readsSecret, shellRisk } from './shell-policy.ts';
 import { t } from './i18n.ts';
 import type { ApprovalPolicy, ApprovalRisk } from '../../shared/protocol.ts';
 
@@ -113,23 +113,30 @@ const WRITING = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Bash', '
 /** Formatting a drive (`format C:`, Format-Volume); PowerShell's Format-Table and its like only lay out what is shown. */
 const FORMATS = /\bformat\b(?!-(table|list|wide|custom|hex)\b)/i;
 
-/** Commands that ask even in "risky" mode. */
+/** Data that is gone afterwards: Docker's volumes and containers, databases, a whole WSL distribution. */
+const DESTROYS = [
+    /\bdocker\s+(rm|rmi)\b/i, /\bdocker\s+(system|volume|image|container)\s+(prune|rm)\b/i,
+    /\bdocker(-compose|\s+compose)\b[^|;&\n]*\sdown\b[^|;&\n]*\s(-v|--volumes)\b/i,
+    /\b(drop|truncate)\s+(table|database|schema)\b/i, /\bdelete\s+from\b/i, /\bdropdb\b/i, /\bmysqladmin\b.*\sdrop\b/i, /\bflush(all|db)\b/i,
+    /\bwsl(\.exe)?\s+--unregister\b/i,
+];
+
+/** Commands that ask even in "risky" mode; deploying is judged by what runs, not by the word (shell-policy.ts acting). */
 const RISKY = [
-    FORMATS,
+    FORMATS, ...DESTROYS,
     /\bgit\s+(push|reset\s+--hard|clean|checkout\s+--|rebase|branch\s+-D|stash\s+drop|filter-branch)/i,
-    /\b(drop|truncate)\s+(table|database|schema)\b/i, /\bdelete\s+from\b/i,
     /\b(shutdown|Restart-Computer|Stop-Computer)\b/i,
     /\b(Stop-Service|Restart-Service|sc(\.exe)?\s+(stop|delete|config))\b/i,
-    /\b(npm|pnpm|yarn)\s+publish\b/i, /\bdocker\s+(rm|rmi|system\s+prune|volume\s+rm)\b/i,
+    /\b(npm|pnpm|yarn)\s+publish\b/i,
     /\bcurl\b.*\s-X\s*(POST|PUT|PATCH|DELETE)\b/i, /\bInvoke-(RestMethod|WebRequest)\b.*-Method\s+(Post|Put|Patch|Delete)/i,
     /\bssh\s/i, /\bscp\s/i, /\brsync\s/i,
-    /\bdeploy/i, /\bSet-ItemProperty\b.*HKLM/i, /\breg\s+(add|delete)\b/i,
+    /\bSet-ItemProperty\b.*HKLM/i, /\breg\s+(add|delete)\b/i,
     /\bchmod\s+-R\b/i, /\bicacls\b/i, /\bmklink\b/i,
     /\bschtasks\s+\/(create|delete|change)/i, /\b(Register|Unregister)-ScheduledTask\b/i,
 ];
 
 /** Sensitive file names ('zugangsdaten' is German for credentials, a common name in existing setups). */
-const SENSITIVE = /\.env(\.|$)|\.(pem|key|pfx|p12|ppk)$|zugangsdaten|credentials|secrets\.|(^|[\\/])vault(\.json|-key)$|(^|[\\/])password-manager-(1password|bitwarden|keepassxc)$/i;
+const SENSITIVE = /\.env(\.|$)|\.(pem|key|pfx|p12|ppk)$|zugangsdaten|credentials|secrets\.|(^|[\\/])vault(-history)?(-locked-\d+)?\.json$|(^|[\\/])vault-key(\.tmp|-locked-\d+)?$|(^|[\\/])password-manager-(1password|bitwarden|keepassxc)$/i;
 /** Templates of .env files, without values (AGENTS.md: .env.sample may be read). */
 const TEMPLATE = /\.env\.(sample|example|tpl|template|dist)$/i;
 
@@ -244,8 +251,11 @@ export function reviewApproval(tool: string, input: Record<string, unknown>, fol
     return needsApproval('read', tool, input, folder, [], vault);
 }
 
-/** `chromeSites`: the bot's websites for the user's own Chrome (Bot.userChromeSites, userChromeCheck). */
-export function needsApproval(policy: ApprovalPolicy, tool: string, input: Record<string, unknown>, folder: string, allowed: readonly string[] = [], vault: readonly string[] = [], chromeSites: readonly string[] = []): Decision {
+/**
+ * `chromeSites`: the bot's websites for the user's own Chrome (Bot.userChromeSites, userChromeCheck). `also`: folders
+ * besides its own it may write into without a card in "risky" (the documents folder, documents.ts).
+ */
+export function needsApproval(policy: ApprovalPolicy, tool: string, input: Record<string, unknown>, folder: string, allowed: readonly string[] = [], vault: readonly string[] = [], chromeSites: readonly string[] = [], also: readonly string[] = []): Decision {
     if (tool === 'AskUserQuestion') return { ask: true, reason: t('policy.question') };
     const secret = secretRead(tool, input, vault);
     if (secret) return { ask: false, deny: true, reason: secret };
@@ -273,24 +283,31 @@ export function needsApproval(policy: ApprovalPolicy, tool: string, input: Recor
     if (rememberable(tool) && allowedFor(allowed, tool)) return { ask: false };
     if (policy === 'never' || READ_ONLY.has(tool)) return { ask: false };
 
-    if (policy === 'write') return { ask: writing, reason: t('policy.writing') };
+    if (policy === 'write') {
+        // a command that only looks changes nothing: free like the reading tools
+        const command = tool === 'Bash' || tool === 'PowerShell' ? String(input.command ?? '') : '';
+        if (command && plainLook(command) && !shellRisk(command, folder, tool === 'Bash', also)) return { ask: false };
+        return { ask: writing, reason: t('policy.writing') };
+    }
 
     // risky: writing or deleting outside the bot folder, risky commands, foreign MCP tools with external effect
     if (tool === 'Write' || tool === 'Edit' || tool === 'MultiEdit' || tool === 'NotebookEdit') {
         // Codex changes several files at once with a patch (input.files)
         const files = Array.isArray(input.files) ? input.files.map(String) : [String(input.file_path ?? input.notebook_path ?? '')];
         for (const file of files.filter(Boolean)) {
-            if (!isUnder(path.resolve(folder, file), folder)) return { ask: true, reason: t('policy.outsideFolder') };
+            const abs = path.resolve(folder, file);
+            if (!isUnder(abs, folder) && !also.some((a) => isUnder(abs, a))) return { ask: true, reason: t('policy.outsideFolder') };
             if (SENSITIVE.test(file)) return { ask: true, reason: t('policy.sensitiveFile') };
         }
         return { ask: false };
     }
     if (tool === 'Bash' || tool === 'PowerShell') {
         const command = String(input.command ?? '');
-        // a word of the list in a command that only looks (`git log --format`, `ls deploy`) is a name, not an act
-        if (RISKY.some((r) => r.test(command)) && !plainLook(command)) return { ask: true, reason: t('policy.riskyCommand') };
+        // a word of the list in a command that only looks (`git log --format`, `ls deploy`) or in a commit message is no act
+        const act = acting(command);
+        if (act.deploys || RISKY.some((r) => r.test(act.text))) return { ask: true, reason: t('policy.riskyCommand') };
         // Each command of the line by its effect: writing outside the folder, secrets, code from the internet, installs
-        const risk = shellRisk(command, folder, tool === 'Bash');
+        const risk = shellRisk(command, folder, tool === 'Bash', also);
         return risk ? { ask: true, reason: t(`policy.${risk}`) } : { ask: false };
     }
     // A name like get_ or search_ says nothing about what comes back: mail, documents, the variables of a server.
@@ -302,13 +319,12 @@ export function needsApproval(policy: ApprovalPolicy, tool: string, input: Recor
 /** Commands whose effect cannot be undone: deleting, resetting, overwriting history. */
 const IRREVERSIBLE = [
     /\bgit\s+(reset\s+--hard|clean|checkout\s+--|branch\s+-D|stash\s+(drop|clear)|filter-branch|push\s+.*(--force|-f)\b)/i,
-    /\b(drop|truncate)\s+(table|database|schema)\b/i, /\bdelete\s+from\b/i,
-    /\bdocker\s+(rm|rmi|system\s+prune|volume\s+rm)\b/i, FORMATS,
+    ...DESTROYS, FORMATS,
     /(^|[\s;|&(])(rm|rmdir|del|erase|rd|Remove-Item)\b/i,
 ];
 /** Commands that reach beyond this machine: pushing, publishing, deploying, sending, remote shells. */
 const LEAVES = [
-    /\bgit\s+push\b/i, /\b(npm|pnpm|yarn)\s+publish\b/i, /\bdeploy/i, /\bgh\s+(pr|issue|release|repo)\s+(create|comment|merge|edit|delete)\b/i,
+    /\bgit\s+push\b/i, /\b(npm|pnpm|yarn)\s+publish\b/i, /\bgh\s+(pr|issue|release|repo)\s+(create|comment|merge|edit|delete)\b/i,
     /\bcurl\b.*\s(-X\s*(POST|PUT|PATCH|DELETE)|-d\b|--data\b|-F\b|--form\b)/i, /\bInvoke-(RestMethod|WebRequest)\b.*-Method\s+(Post|Put|Patch|Delete)/i,
     /\bssh\s/i, /\bscp\s/i, /\brsync\s/i, /\bSend-MailMessage\b/i,
 ];
@@ -331,10 +347,11 @@ export function approvalRisk(tool: string, input: Record<string, unknown>, folde
     }
     if (tool !== 'Bash' && tool !== 'PowerShell') return undefined;
     const command = String(input.command ?? '');
+    const act = acting(command);
     const shell = shellRisk(command, folder, tool === 'Bash');
-    if (shell === 'sensitiveFile' || shell === 'elevation' || shell === 'envDump' || SECURITY.some((r) => r.test(command))) return 'security';
-    if (shell === 'deleteOutside' || IRREVERSIBLE.some((r) => r.test(command))) return 'irreversible';
-    if (shell === 'remoteCode' || LEAVES.some((r) => r.test(command))) return 'leaves';
+    if (shell === 'sensitiveFile' || shell === 'elevation' || shell === 'envDump' || SECURITY.some((r) => r.test(act.text))) return 'security';
+    if (shell === 'deleteOutside' || IRREVERSIBLE.some((r) => r.test(act.text))) return 'irreversible';
+    if (shell === 'remoteCode' || act.deploys || LEAVES.some((r) => r.test(act.text))) return 'leaves';
     return undefined;
 }
 

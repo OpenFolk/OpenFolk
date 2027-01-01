@@ -1,6 +1,6 @@
 // Setting up voice messages from the app: a Python environment of its own with faster-whisper, in the data folder
-// (writable also where the backend runs from the desktop app's installation folder). Needs Python 3.9 or newer on
-// the machine; pip downloads the packages, on a machine with an NVIDIA graphics card also the CUDA libraries, and the
+// (writable also where the backend runs from the desktop app's installation folder). Needs Python 3.9 or newer; a
+// machine without one gets it from its package manager first (system-packages.ts). pip downloads the packages, on a machine with an NVIDIA graphics card also the CUDA libraries, and the
 // setup loads the speech model too, so the first voice message does not wait for a download of up to 1.6 GB.
 // WHISPER_PYTHON (an environment of one's own, also the "-voice" image's), the older local/tools/.venv and a Python
 // of the system that has faster-whisper already are used as they are.
@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { config, projectRoot } from './config.ts';
 import { machineSettings } from './machine-settings.ts';
+import { installPackage, wingetPython } from './system-packages.ts';
 import type { BotVoice, Language, VoiceSetup } from '../../shared/protocol.ts';
 
 const REQUIREMENTS = path.join(projectRoot, 'local', 'tools', 'requirements-voice.txt');
@@ -33,7 +34,7 @@ export const LOCAL_VOICES: Record<Language, Record<BotVoice, string>> = {
 /** Where those voices live: per machine, next to the environment. */
 export const piperDataDir = (): string => path.join(config.dataDir, 'voice', 'piper');
 
-const venvPython = (dir: string): string => path.join(dir, process.platform === 'win32' ? path.join('Scripts', 'python.exe') : path.join('bin', 'python3'));
+export const venvPython = (dir: string): string => path.join(dir, process.platform === 'win32' ? path.join('Scripts', 'python.exe') : path.join('bin', 'python3'));
 /** The environment this module sets up. */
 export const voiceVenv = (): string => path.join(config.dataDir, 'voice', '.venv');
 const OLD_VENV = path.join(projectRoot, 'local', 'tools', '.venv');
@@ -83,7 +84,7 @@ export function voiceWorked(): void {
     changed(before);
 }
 
-const run = (file: string, args: string[], timeout = 60_000): Promise<{ ok: boolean; out: string }> => new Promise((resolve) => {
+export const run = (file: string, args: string[], timeout = 60_000): Promise<{ ok: boolean; out: string }> => new Promise((resolve) => {
     try {
         execFile(file, args, { timeout, windowsHide: true, encoding: 'utf8' }, (e, stdout, stderr) => resolve({ ok: !e, out: `${stdout}${stderr}`.trim() }));
     } catch (e) {
@@ -134,21 +135,23 @@ async function installedPython(): Promise<string | null> {
     return null;
 }
 
-const candidates = (): string[][] => (process.platform === 'win32' ? [['py', '-3'], ['python'], ['python3']] : [['python3'], ['python']]);
+const candidates = (): string[][] => (process.platform === 'win32' ? [['py', '-3'], ['python'], ['python3'], [wingetPython()]]
+    // Homebrew's python@3.12 is no `python3`, and an app from the Dock has no PATH to it
+    : [['python3'], ['python'], ['/opt/homebrew/bin/python3.12'], ['/usr/local/bin/python3.12']]);
 
 const lastLine = (text: string): string => text.split('\n').map((l) => l.trim()).findLast(Boolean)?.slice(0, 300) ?? '';
 
-/** A Python 3.9+ to create the environment with (on Windows the py launcher first; the Store's python alias fails). */
-async function basePython(): Promise<string[] | null> {
+/** A Python 3.9+ (`minor`) to create an environment with (on Windows the py launcher first; the Store's python alias fails). */
+export async function basePython(minor = 9): Promise<string[] | null> {
     for (const [file, ...pre] of candidates()) {
-        const r = await run(file, [...pre, '-c', 'import sys; print(sys.version_info >= (3, 9))'], 20_000);
+        const r = await run(file, [...pre, '-c', `import sys; print(sys.version_info >= (3, ${minor}))`], 20_000);
         if (r.ok && r.out.endsWith('True')) return [file, ...pre];
     }
     return null;
 }
 
 /** One step with its output kept short; rejects with the last line of output. */
-function step(file: string, args: string[]): Promise<void> {
+export function step(file: string, args: string[]): Promise<void> {
     return new Promise((resolve, reject) => {
         const child = spawn(file, args, { windowsHide: true });
         let out = '';
@@ -174,9 +177,14 @@ export async function setupVoice(report: (s: VoiceSetup) => void, language: Lang
     const set = (s: VoiceSetup) => { state = s; report(s); };
     const log = (text: string) => console.log(`${new Date().toTimeString().slice(0, 8)} voice setup: ${text}`);
     set({ state: 'installing', detail: 'python' });
-    const base = await basePython();
+    let base = await basePython();
     if (!base) {
-        log('no Python 3.9 or newer found');
+        log('no Python 3.9 or newer found, installing it');
+        await installPackage('python').catch((e: Error) => log(e.message));
+        base = await basePython();
+    }
+    if (!base) {
+        log('still no Python');
         set({ state: 'failed', detail: 'no_python' });
         return;
     }

@@ -50,7 +50,9 @@ export default async function ({ start, check }) {
     check('released', answers().at(-1).type === 'person_ask_result' && answers().at(-1).send === true && answers().at(-1).entryId === 'c1');
     await ask('c1', { answer, run: { botId: 'mail', chatId: 'mail', job: 'j', state: 'sent', result: 'All three written.' } });
 
-    await p.click(at('c2', '.actions .btn'));
+    check('one main button, declining is behind "More"', await p.locator(at('c2', '.actions .primary')).count() === 1 && await p.locator(at('c2', '.actions button')).count() === 2);
+    await p.click(at('c2', '.ask-menu'));
+    await p.click(at('c2', '[data-tool=drop]'));
     await h.wait(100);
     check('declined without a choice', answers().at(-1).option === null && answers().at(-1).entryId === 'c2' && !('botId' in answers().at(-1)));
     await ask('c2', { answer: { option: null, at: answer.at } });

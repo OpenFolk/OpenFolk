@@ -1,17 +1,21 @@
 // @ts-check
 /**
  * The marketplace (a tab of "Agents" next to the team map): agents one can hire, each shown as a CV of someone looking for a job.
- * A preview for now: the agents are fixed examples below, nothing can be hired yet ("coming soon").
+ * While the marketplace is open the agents come from its service (market-live.js); closed or out of reach, the page
+ * shows the fixed examples below as a preview, and nothing can be hired ("coming soon").
  */
 import { $, node } from './core.js';
 import { i18n, t } from './i18n.js';
+import { accessLine, agentActions, askMarket, codeForm, marketAgents } from './market-live.js';
 import { showPage } from './menus.js';
+import { ENGINE_NAMES } from './packages.js';
 import { askWorkshop, closeWorkshopAgent, openWorkshopAgent, renderWorkshopAgent, workshopSection } from './workshop.js';
 
 /**
  * @typedef {{ role: string, category: string, headline: string, letter: string[], tasks: string[],
  *   needs: [string, string][], strengths: [string, number][], tools: string[] }} AgentText
  * @typedef {{ id: string, name: string, photo: string, de: AgentText, en: AgentText }} Agent
+ * @typedef {import('../../shared/protocol.ts').MarketAgent} MarketAgent
  */
 
 /** @type {Agent[]} */
@@ -194,11 +198,27 @@ let open = '';
 
 const text = (a) => (i18n.language === 'de' ? a.de : a.en);
 
+/** What the page shows: the marketplace's agents, or the examples; `live` holds what the service says about one. */
+const agents = () => marketAgents()?.map((a) => ({ id: a.slug, name: a.name, photo: a.avatar, de: { ...a.de, strengths: [] }, en: { ...a.en, strengths: [] }, live: /** @type {MarketAgent | null} */ (a) }))
+    ?? AGENTS.map((a) => ({ ...a, live: null }));
+
+/** Draws the page again where it stands, if it is open (an answer of the service or the workshop). */
+export function redrawMarket() {
+    const page = $('git-page');
+    if (page.hidden || page.dataset.page !== 'market') return;
+    const at = $('market-page').scrollTop;
+    const typing = document.activeElement?.id === 'market-code';
+    renderMarketPage();
+    $('market-page').scrollTop = at;
+    if (typing) document.getElementById('market-code')?.focus();
+}
+
 /** The tab "Marketplace": the overview of the marketplace. */
 export function openMarketPage() {
     open = '';
     closeWorkshopAgent();
     askWorkshop();
+    askMarket();
     showPage('market', false);
 }
 
@@ -222,7 +242,7 @@ export function renderMarketPage() {
         $('market-page').replaceChildren(...renderWorkshopAgent(built));
         return;
     }
-    const agent = AGENTS.find((a) => a.id === open);
+    const agent = agents().find((a) => a.id === open);
     $('git-page').dataset.view = agent ? 'detail' : 'list';
     $('git-title').textContent = agent ? agent.name : t('tabs.agents');
     $('git-sub').textContent = agent ? text(agent).role : '';
@@ -236,6 +256,7 @@ function soonBadge() {
 }
 
 function photo(a, cls) {
+    if (!a.photo) return node('span', `${cls} workshop-face`, (a.name[0] || '?').toUpperCase());
     const img = /** @type {HTMLImageElement} */ (node('img', cls));
     img.src = a.photo;
     img.alt = a.name;
@@ -246,10 +267,11 @@ function photo(a, cls) {
 function renderList() {
     const head = node('div', 'market-intro');
     const line = node('div', 'market-intro-line');
-    line.append(node('strong', '', t('market.title')), soonBadge());
-    head.append(line, node('p', 'hint', t('market.hint')));
+    const isOpen = !!marketAgents();
+    line.append(node('strong', '', t('market.title')), ...(isOpen ? [] : [soonBadge()]));
+    head.append(line, node('p', 'hint', t(isOpen ? 'market.openHint' : 'market.hint')), ...codeForm());
     const grid = node('div', 'market-grid');
-    for (const a of AGENTS) {
+    for (const a of agents()) {
         const x = text(a);
         const card = /** @type {HTMLButtonElement} */ (node('button', 'market-card'));
         card.type = 'button';
@@ -257,6 +279,7 @@ function renderList() {
         const body = node('div', 'market-card-body');
         body.append(node('span', 'market-kicker', x.category), node('strong', 'market-name', a.name), node('span', 'market-role', x.role),
             node('span', 'market-headline', x.headline));
+        if (a.live) body.append(node('span', `market-badge${a.live.access.granted ? ' granted' : ''}`, accessLine(a.live)));
         card.append(photo(a, 'market-photo'), body);
         card.addEventListener('click', () => {
             open = a.id;
@@ -281,8 +304,12 @@ function renderAgent(a) {
     const avail = node('span', 'market-avail', t('market.available'));
     side.append(photo(a, 'market-cv-photo'), node('div', 'market-cv-name', a.name), node('div', 'market-cv-role', x.role), avail);
     const facts = node('dl', 'market-facts');
-    for (const k of ['hours', 'place', 'languages', 'engine', 'salary', 'probation']) facts.append(node('dt', '', t(`market.fact.${k}`)), node('dd', '', t(`market.fact.${k}Value`)));
-    side.append(node('h4', '', t('market.personal')), facts, node('h4', '', t('market.strengths')));
+    for (const k of ['hours', 'place', 'languages', 'engine', 'salary', 'probation']) {
+        const own = k === 'engine' && a.live ? a.live.engines.map((e) => ENGINE_NAMES[e] || e).join(', ') : '';
+        facts.append(node('dt', '', t(`market.fact.${k}`)), node('dd', '', own || t(`market.fact.${k}Value`)));
+    }
+    side.append(node('h4', '', t('market.personal')), facts);
+    if (x.strengths.length) side.append(node('h4', '', t('market.strengths')));
     for (const [label, pct] of x.strengths) {
         const bar = node('div', 'market-bar', label);
         const track = node('i');
@@ -301,14 +328,17 @@ function renderAgent(a) {
     const title = node('div');
     title.append(node('span', 'market-kicker', t('market.seeking')), node('h2', '', x.headline));
     const actions = node('div', 'market-actions');
-    const hire = /** @type {HTMLButtonElement} */ (node('button', 'primary',t('market.hire', { name: a.name })));
-    const talk = /** @type {HTMLButtonElement} */ (node('button', 'btn', t('market.interview')));
-    for (const b of [hire, talk]) {
-        b.type = 'button';
-        b.disabled = true;
-        b.title = t('market.soonHint');
+    if (a.live) actions.append(...agentActions(a.live));
+    else {
+        const hire = /** @type {HTMLButtonElement} */ (node('button', 'primary', t('market.hire', { name: a.name })));
+        const talk = /** @type {HTMLButtonElement} */ (node('button', 'btn', t('market.interview')));
+        for (const b of [hire, talk]) {
+            b.type = 'button';
+            b.disabled = true;
+            b.title = t('market.soonHint');
+        }
+        actions.append(hire, talk, soonBadge());
     }
-    actions.append(hire, talk, soonBadge());
     head.append(title, actions);
 
     const letter = node('div', 'market-letter');

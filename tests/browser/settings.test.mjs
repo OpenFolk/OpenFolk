@@ -320,6 +320,29 @@ export default async function ({ start, check }) {
     const kSaved = h.sent.findLast((f) => f.type === 'machine_settings_save' && f.settings && 'knowledgeFolder' in f.settings);
     check('knowledge folder goes to that machine', kSaved?.machine === 'desk' && kSaved.settings.knowledgeFolder === 'D:/work', kSaved);
 
+    // The documents folder: none from that older backend; its texts in the open, a change goes to that machine, a folder gone is said
+    check('older backend: no documents folder', (await p.locator('#settings-machine-form .settings-documents-folder').count()) === 0);
+    const withDocuments = (documentsFolder, documents) => h.push({ type: 'machine_settings', machine: 'desk', anthropicKey: false, gitPushToken: true, shutdownMethod: 'script', roots: ['D:/work'], documents,
+        offers: { shutdown: true, ide: true, terminal: false, voice: true },
+        settings: { claudeAuth: 'subscription', shutdown: false, shutdownDelaySeconds: 60, afterWake: 'ifIdle', afterWakeSeconds: 300, afterWakeWaitMinutes: 60, idleMinutes: 15,
+            handoverIde: true, handoverTerminal: true, voiceModel: '', voiceDevice: 'auto', voicePreload: true, gitPushUser: '', gitPushHost: '', botFolder: '', documentsFolder } });
+    await withDocuments('', 'none');
+    await h.wait(100);
+    const dForm = await p.textContent('#settings-machine-form');
+    check('documents folder: what a safe cloud drive has, and where read documents go', dForm.includes('two-factor sign-in') && dForm.includes('data processing agreement') && dForm.includes('go to its AI provider'));
+    const dInput = p.locator('#settings-machine-form .settings-documents-folder input');
+    await dInput.fill('D:/Cloud');
+    await dInput.dispatchEvent('change');
+    await h.wait(50);
+    const dSaved = h.sent.findLast((f) => f.type === 'machine_settings_save' && f.settings && 'documentsFolder' in f.settings);
+    check('documents folder goes to that machine', dSaved?.machine === 'desk' && dSaved.settings.documentsFolder === 'D:/Cloud', dSaved);
+    await withDocuments('D:/Cloud', 'ready');
+    await h.wait(100);
+    check('documents folder there: no warning', (await p.locator('.settings-documents-gone').count()) === 0);
+    await withDocuments('D:/Cloud', 'missing');
+    await h.wait(100);
+    check('documents folder gone: said, with what to look at', (await p.textContent('.settings-documents-gone')).includes('D:/Cloud cannot be reached'));
+
     // The setup loads the speech model as a step of its own, with its size
     await h.push({ type: 'machine_settings', machine: 'desk', anthropicKey: false, gitPushToken: true, shutdownMethod: 'script', voice: { state: 'installing', detail: 'model:large-v3-turbo' },
         offers: { shutdown: true, ide: true, terminal: false, voice: true },

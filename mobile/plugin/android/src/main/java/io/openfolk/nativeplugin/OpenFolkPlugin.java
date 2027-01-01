@@ -5,6 +5,7 @@ import android.content.SharedPreferences;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;
+import android.view.WindowManager;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -20,7 +21,7 @@ import javax.crypto.spec.GCMParameterSpec;
 
 /**
  * OpenFolk's own plugin (JavaScript name "OpenFolk", used by webapp/js/platform.js): the end-to-end key protected by
- * the Android Keystore, and the number on the app icon.
+ * the Android Keystore, the number on the app icon and the screen that stays on while recording.
  *
  * Values are encrypted with an AES key that never leaves the Keystore and stored in private preferences as
  * Base64 of [IV length][IV][ciphertext with tag]. After a restore onto another device the Keystore key is missing; the
@@ -125,5 +126,16 @@ public class OpenFolkPlugin extends Plugin {
     @PluginMethod
     public void setBadge(PluginCall call) {
         call.resolve();
+    }
+
+    /** Applies only while the app is in front; window flags may be changed on the UI thread only. */
+    @PluginMethod
+    public void keepScreenOn(PluginCall call) {
+        boolean on = Boolean.TRUE.equals(call.getBoolean("on", false));
+        getActivity().runOnUiThread(() -> {
+            if (on) getActivity().getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            else getActivity().getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            call.resolve();
+        });
     }
 }

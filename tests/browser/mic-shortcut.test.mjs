@@ -65,8 +65,46 @@ export default async function ({ start, check }) {
     const sent = h.sent.find((f) => f.type === 'send');
     check('the second press sends the voice message', !!sent && sent.attachments.some((a) => a.type.startsWith('audio/')), sent && sent.attachments.map((a) => a.name));
     check('… and the microphone is off again', !(await recording()));
+
+    // Enter sends, Escape discards while recording (wish of the user, 2026-12-30)
+    const audio = () => h.sent.filter((f) => f.type === 'send' && f.attachments?.some((a) => a.type.startsWith('audio/'))).length;
+    const start_ = async () => { await p.click('.pane:not([hidden]) [data-el=btn-mic]'); await h.wait(1200); };
+    let before = audio();
+    await start_();
+    check('the button starts it', await recording());
+    await p.keyboard.press('Enter');
+    await h.wait(800);
+    check('Enter sends the voice message', !(await recording()) && audio() === before + 1, audio() - before);
+    before = audio();
+    await start_();
+    await p.click('.pane:not([hidden]) [data-el=rec-pause]');
+    await p.keyboard.press('Enter');
+    await h.wait(800);
+    check('… also after a click on pause', !(await recording()) && audio() === before + 1, audio() - before);
+    before = audio();
+    await start_();
+    await p.keyboard.press('Escape');
+    await h.wait(500);
+    check('Escape discards it, the chat stays open', !(await recording()) && audio() === before && await p.isVisible('.pane:not([hidden]) [data-el=text]'));
+    await start_();
+    await p.keyboard.press('Control+/');
+    await h.wait(200);
+    await p.keyboard.press('Escape');
+    await h.wait(200);
+    check('with a dialog open Escape closes that one only', await recording() && !(await p.isVisible('#shortcuts')));
+    await p.keyboard.press('Control+f');
+    await h.wait(200);
+    check('the search of the chat has the focus', await p.evaluate(() => document.activeElement?.matches('[data-el=cs-text]')));
+    await p.keyboard.press('Enter');
+    await h.wait(200);
+    check('Enter in another field sends nothing', await recording() && audio() === before);
+    await p.focus('.pane:not([hidden]) [data-el=rec-discard]');
+    await p.keyboard.press('Enter');
+    await h.wait(500);
+    check('Enter on the bin reached by keyboard discards', !(await recording()) && audio() === before);
+
     await p.keyboard.press('Control+/');
     await h.wait(200);
     const listed = await p.evaluate(() => document.getElementById('shortcuts-list')?.textContent || '');
-    check('the overview lists it with the defaults', /Alt\s*\+\s*M\s*Microphone on/.test(listed) && listed.includes('Command palette'), listed);
+    check('the overview lists it with the defaults', /Alt\s*\+\s*M\s*Microphone on/.test(listed) && listed.includes('Command palette') && /Enter\s*While recording/.test(listed), listed);
 }

@@ -12,7 +12,7 @@ const folder = path.resolve(import.meta.dirname, '..', '..');
 process.env.ALLOWED_ROOTS = folder;
 // A bot session or a git hook hands its own GIT_CONFIG_* down; the git sign-in from the vault numbers its keys from 0
 for (const name of Object.keys(process.env)) if (/^GIT_CONFIG_(COUNT|KEY_\d+|VALUE_\d+)$/.test(name)) delete process.env[name];
-const { deleteVaultEntry, nameProblem, redact, resetVaultCache, saveVaultEntry, vaultEntries, vaultEnv, vaultErrorText, vaultForSync, vaultGitFor, vaultNames, vaultViews, VaultError } = await import('./vault.ts');
+const { deleteVaultEntry, forgetOld, nameProblem, redact, resetVaultCache, saveVaultEntry, vaultEntries, vaultEnv, vaultErrorText, vaultForSync, vaultGitFor, vaultNames, vaultViews, VaultError } = await import('./vault.ts');
 const { inAccount, tombstones, accountPath, dataPath } = await import('./store.ts');
 const { persona } = await import('./session.ts');
 const { merge, snapshot } = await import('./sync.ts');
@@ -83,7 +83,9 @@ inAccount('main', () => {
 
     // ---- deleting
     check('deleted with a tombstone', deleteVaultEntry(b.id) && vaultEntries().length === 1 && typeof tombstones()[`vault:${b.id}`] === 'string' && !deleteVaultEntry(b.id));
-    check('the redactor follows the change', redact('pw-abcdef') === 'pw-abcdef');
+    check('a deleted value stays blacked out while the history keeps it', redact('pw-abcdef') === '[vault:MAIL_PASSWORD]');
+    forgetOld();
+    check('… and no longer once it is deleted there', redact('pw-abcdef') === 'pw-abcdef');
 
     // ---- sync
     const mine = vaultForSync()!;
@@ -124,7 +126,8 @@ check('shell: printing the whole environment asks, using a variable does not', s
     && shellRisk('curl -H "Authorization: Bearer $HETZNER_API_TOKEN" https://api.hetzner.cloud/v1/servers', folder) === null && shellRisk('env FOO=1 node x.js', folder) === null
     && shellRisk('export FOO=1', folder) === null && shellRisk('set -e', folder) === null);
 check('reads: the vault\'s files are secrets', secretRead('Read', { file_path: 'C:/x/local/data/accounts/main/vault.json' }) !== null && secretRead('Read', { file_path: '/srv/data/vault-key' }) !== null
-    && secretRead('Read', { file_path: '/srv/my-vaults.json' }) === null && shellRisk('cat local/data/vault-key', folder) === 'sensitiveFile');
+    && ['vault-history.json', 'vault-locked-20261231.json', 'vault-history-locked-20261231.json', 'vault-key-locked-20261231', 'vault-key.tmp'].every((f) => secretRead('Read', { file_path: `/srv/data/${f}` }) !== null && shellRisk(`cat ${f}`, folder) === 'sensitiveFile')
+    && secretRead('Read', { file_path: '/srv/my-vaults.json' }) === null && secretRead('Read', { file_path: '/srv/vault-key-notes.md' }) === null && shellRisk('cat local/data/vault-key', folder) === 'sensitiveFile');
 
 console.log(failures ? `\n${failures} FAILED` : '\nall ok');
 process.exit(failures ? 1 : 0);

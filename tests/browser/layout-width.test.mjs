@@ -13,6 +13,11 @@ export default async function ({ start, check }) {
     await web.page.setViewportSize({ width: 1900, height: 900 });
     check('browser: marked as web', await web.page.evaluate(() => document.documentElement.dataset.platform) === 'web');
     check('browser: layout fills the window', await appWidth(web.page) === 1900, await appWidth(web.page));
+    const off = await web.page.evaluate(() => {
+        const mid = (s) => { const r = document.querySelector(s).getBoundingClientRect(); return r.left + r.width / 2; };
+        return Math.round(Math.abs(mid('#chat-empty p') - mid('#chat')));
+    });
+    check('browser: without an open chat the hint stands in the middle of the space beside the list', off <= 1, off);
     await web.page.click('.tab-bar [data-tab="settings"]');
     await web.wait(300);
     const block = await web.page.evaluate(() => Math.round(document.querySelector('#settings > .dialog > :not([hidden])').getBoundingClientRect().width));

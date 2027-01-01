@@ -15,7 +15,7 @@ const bots = await import('./bots.ts');
 const { appendEntry, readHistory } = await import('./history.ts');
 const { loadSeen, applySeen } = await import('./seen.ts');
 const { readJson, writeJson } = await import('./store.ts');
-const { merge } = await import('./sync.ts');
+const { merge, mergeChatHistory } = await import('./sync.ts');
 const { BotManager } = await import('./agent.ts');
 
 let failures = 0;
@@ -65,6 +65,7 @@ check('old entries of the main chat from another machine stay away', !readHistor
 const later = { id: 'u9', role: 'user' as const, text: 'new', ts: new Date(Date.now() + 1000).toISOString(), from: 'me' };
 merge({ bots: [], groups: [], routines: [], deleted: {}, push: [], history: { notes: [later] } });
 check('new entries of the main chat do arrive', readHistory('notes').some((e) => e.id === 'u9'));
+check('the same for a single entry the other machine records', !mergeChatHistory('notes', [{ ...before, id: 'u1' }]) && !readHistory('notes').some((e) => e.id === 'u1'));
 
 // ---- This machine as the other one: the bot with mainClearedAt arrives, the old entries go
 const other = bots.findBot('notes')!;

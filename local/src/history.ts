@@ -144,8 +144,68 @@ export function allChats(): string[] {
     }
 }
 
-/** Changes an entry (the file is rewritten); `change` returns false if there is nothing to do. */
+/** How far from the end of a file an entry is looked for before the whole file is read. */
+const NEAR_END_BYTES = 1024 * 1024;
+
+interface Near { entry: HistoryEntry; /** where its line starts in the file */ at: number; /** what follows its line, as it is in the file */ rest: Buffer }
+
+/**
+ * An entry among the last ones of a chat, found without reading the whole file: a mark goes on a message just written
+ * and a tool's output is asked for in the answer on screen, and reading, parsing and (for a mark) writing back a long
+ * chat of many MB for each held up the backend (2027-01-01). Undefined for an older entry and for one whose id is not
+ * in its line (withId makes it from the content): the caller then reads the file whole, as before.
+ */
+function nearEnd(fd: number, id: string): Near | undefined {
+    const size = fs.fstatSync(fd).size;
+    const start = Math.max(0, size - NEAR_END_BYTES);
+    const buffer = Buffer.alloc(size - start);
+    const read = fs.readSync(fd, buffer, 0, buffer.length, start);
+    const needle = Buffer.from(JSON.stringify(id).slice(1, -1));
+    // from the middle of a line on: the first whole line starts after the next line end
+    let from = start ? buffer.indexOf(10) + 1 : 0;
+    if (start && !from) return undefined;
+    while (from < read) {
+        const nl = buffer.indexOf(10, from);
+        const end = nl < 0 || nl >= read ? read : nl;
+        const line = buffer.subarray(from, end);
+        if (line.includes(needle)) {
+            try {
+                const entry = JSON.parse(line.toString('utf8')) as HistoryEntry;
+                // the id also stands in the lines of replies to the message
+                if (entry.id === id) return { entry, at: start + from, rest: buffer.subarray(Math.min(end + 1, read), read) };
+            } catch {
+                // a broken line (e.g. crash while writing)
+            }
+        }
+        from = end + 1;
+    }
+    return undefined;
+}
+
+/**
+ * Changes an entry; `change` returns false if there is nothing to do. One of the last entries is written in place with
+ * what follows it (nearEnd), any other by rewriting the file. In place is not the atomic exchange of the whole file:
+ * like appending, a crash in the middle leaves a broken line at the end, which reading skips.
+ */
 function changeEntry(chatId: string, id: string, change: (e: HistoryEntry) => boolean): HistoryEntry | undefined {
+    let fd: number;
+    try {
+        fd = fs.openSync(file(chatId), 'r+');
+    } catch {
+        return undefined;
+    }
+    try {
+        const near = nearEnd(fd, id);
+        if (near) {
+            if (!change(near.entry)) return undefined;
+            const tail = Buffer.concat([Buffer.from(JSON.stringify(near.entry) + '\n'), near.rest]);
+            fs.writeSync(fd, tail, 0, tail.length, near.at);
+            fs.ftruncateSync(fd, near.at + tail.length);
+            return near.entry;
+        }
+    } finally {
+        fs.closeSync(fd);
+    }
     const all = readAll(chatId);
     const e = all.find((x) => x.id === id);
     if (!e || !change(e)) return undefined;
@@ -240,6 +300,46 @@ export function markDeleted(chatId: string, id: string, ts: string): boolean {
     });
 }
 
+/** Empties an entry for good and deletes its files kept in the chat's uploads; what stays is the marker for syncing. */
+function empty(chatId: string, e: HistoryEntry, ts: string): void {
+    const uploads = accountPath('uploads', chatId.replace(/[^a-z0-9-]/gi, '_'));
+    for (const a of e.attachments ?? []) {
+        // another machine's file has the same kind of path; that machine deletes it when the marker reaches it
+        if (path.dirname(path.resolve(a.path)) === path.resolve(uploads)) fs.rmSync(a.path, { force: true });
+    }
+    for (const k of Object.keys(e) as (keyof HistoryEntry)[]) if (!['id', 'cid', 'role', 'from', 'ts', 'readAt'].includes(k)) delete e[k];
+    e.text = '';
+    e.deletedAt = ts;
+}
+
+/** Entries emptied by eraseMessage, as opposed to those deleted from the queue, which keep their text in the file. */
+const isEmptied = (e: HistoryEntry) => Boolean(e.deletedAt) && !e.text && !e.attachments?.length;
+
+/** Takes the text out of the quotes of emptied messages; returns the entries changed. */
+function emptyQuotes(all: HistoryEntry[]): HistoryEntry[] {
+    const gone = new Set(all.filter(isEmptied).map((e) => e.id));
+    const quoting = all.filter((e) => e.replyTo?.text && !e.replyTo.originChat && gone.has(e.replyTo.id));
+    for (const e of quoting) e.replyTo = { ...e.replyTo!, text: '' };
+    return quoting;
+}
+
+/**
+ * Deletes a message for good, also one already read: its text, its files and its text in replies to it. Returns the
+ * emptied entry; undefined if there was nothing to do.
+ */
+export function eraseMessage(chatId: string, id: string, ts: string): HistoryEntry | undefined {
+    const all = readAll(chatId);
+    const e = all.find((x) => x.id === id);
+    if (!e || isEmptied(e)) return undefined;
+    empty(chatId, e, ts);
+    emptyQuotes(all);
+    const p = file(chatId);
+    const tmp = p + '.tmp';
+    fs.writeFileSync(tmp, all.map((x) => JSON.stringify(x)).join('\n') + '\n', { mode: PRIVATE });
+    fs.renameSync(tmp, p);
+    return e;
+}
+
 /** Notes that the waiting message was discarded (only while the bot has not read it). */
 export function markDiscarded(chatId: string, id: string, ts: string): boolean {
     return !!changeEntry(chatId, id, (e) => {
@@ -251,6 +351,18 @@ export function markDiscarded(chatId: string, id: string, ts: string): boolean {
 
 /** Read an entry for checks, e.g. whether a message has been read already. */
 export function readEntry(chatId: string, id: string): HistoryEntry | undefined {
+    let fd: number;
+    try {
+        fd = fs.openSync(file(chatId), 'r');
+    } catch {
+        return undefined;
+    }
+    try {
+        const near = nearEnd(fd, id);
+        if (near) return near.entry;
+    } finally {
+        fs.closeSync(fd);
+    }
     return readAll(chatId).find((e) => e.id === id);
 }
 
@@ -271,7 +383,30 @@ export function withoutToolOutput(entries: HistoryEntry[]): HistoryEntry[] {
 }
 
 export function toolOutput(chatId: string, entryId: string, toolId: string): string | undefined {
-    return readAll(chatId).find((e) => e.id === entryId)?.tools?.find((t) => t.id === toolId)?.result;
+    return readEntry(chatId, entryId)?.tools?.find((t) => t.id === toolId)?.result;
+}
+
+/** So many of the last entries say whether entries of another machine are new and newer than all here (appendNewer). */
+const APPEND_CHECK = 50;
+
+/**
+ * The usual case of mergeHistory while two machines are awake: every entry the other one records arrives here at once,
+ * new and newer than all this file has. Those are appended; reading, sorting and rewriting the whole chat for each held
+ * up the backend on every message (2027-01-01). False for everything else (known entries with new marks, older ones,
+ * deleted ones, replies, whose quotes mergeHistory may have to empty): mergeHistory then goes the whole way.
+ */
+function appendNewer(chatId: string, others: HistoryEntry[]): boolean {
+    if (!others.length || others.some((o) => !o.id || typeof o.ts !== 'string' || o.deletedAt || o.replyTo)) return false;
+    const last = readLast(chatId, APPEND_CHECK);
+    // an empty or missing file: the whole way creates it, as before
+    if (!last.length) return false;
+    const ids = new Set(last.map((e) => e.id));
+    const newest = last.reduce((max, e) => (e.ts > max ? e.ts : max), '');
+    if (others.some((o) => ids.has(o.id) || o.ts <= newest)) return false;
+    if (new Set(others.map((o) => o.id)).size !== others.length) return false;
+    const sorted = [...others].sort((a, b) => a.ts.localeCompare(b.ts));
+    fs.appendFileSync(file(chatId), sorted.map((e) => JSON.stringify(e) + '\n').join(''), { mode: PRIVATE });
+    return true;
 }
 
 /** Marks set once on a message (read, moved, deleted, discarded): a machine that missed them takes them over. */
@@ -283,6 +418,7 @@ export const MARKS = ['readAt', 'movedTo', 'deletedAt', 'discardedAt'] as const;
  * the app showed long done ones as waiting (2026-12-06). Returns the number of new or changed entries.
  */
 export function mergeHistory(chatId: string, others: HistoryEntry[]): number {
+    if (appendNewer(chatId, others)) return others.length;
     const own = readAll(chatId);
     const known = new Map(own.map((e) => [e.id, e]));
     const fresh: HistoryEntry[] = [];
@@ -290,6 +426,13 @@ export function mergeHistory(chatId: string, others: HistoryEntry[]): number {
     for (const o of others.map(withId)) {
         const e = known.get(o.id);
         if (!e) { fresh.push(o); continue; }
+        // deleted for good: nothing of an older copy comes back, and a copy here is emptied as well
+        if (isEmptied(e)) continue;
+        if (isEmptied(o)) {
+            empty(chatId, e, o.deletedAt!);
+            changed++;
+            continue;
+        }
         if (o.like && typeof o.like.at === 'string' && (!e.like || o.like.at > e.like.at)) {
             e.like = { on: o.like.on === true, at: o.like.at };
             changed++;
@@ -317,6 +460,7 @@ export function mergeHistory(chatId: string, others: HistoryEntry[]): number {
     }
     if (fresh.length + changed === 0) return 0;
     const all = [...own, ...fresh].sort((a, b) => a.ts.localeCompare(b.ts));
+    emptyQuotes(all);
     const p = file(chatId);
     fs.mkdirSync(path.dirname(p), { recursive: true });
     const tmp = p + '.tmp';

@@ -172,6 +172,10 @@ that rewrites the `Host` header set `RELAY_PUBLIC_HOST` (`bot.example.com`) on t
 the chats across relays off for good; an admin can also do it in Setup. The proxy has to pass `/.well-known/openfolk/`,
 `/federation/` and `/u/` to the relay, with bodies up to 24 MB.
 
+**A mailbox of your own** gives addresses to relays nobody can reach from outside, as `chat.openfolk.app` does: a relay with
+`MAILBOX=on` and `RELAY_PUBLIC_HOST`, and `MAILBOX_HOST=<its name>` where the others run. Its `mailbox.json` holds who has
+which name: back it up. `/federation/mailbox` is a WebSocket.
+
 **Updating, in this order:** the relay first, then the backends, the apps last (the desktop app updates itself,
 the mobile apps come through the stores). A newer relay serves older backends and apps; the other way round
 fails: a relay before 0.2.0 refuses the desktop app's address `openfolk://app`, and the person chats of 0.3.0 need the

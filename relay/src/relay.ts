@@ -13,14 +13,18 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { promisify } from 'node:util';
+import zlib from 'node:zlib';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { HOOK_BODY_MAX, REACHES, isAccountAvatar, type MessageCode, type PairBox, type Reach, type RelayFrame, type RelayRequest, type ServerFrame } from '../../shared/protocol.ts';
+import { HOOK_BODY_MAX, MCP_BODY_MAX, REACHES, isAccountAvatar, type MailboxError, type MessageCode, type PairBox, type Reach, type RelayFrame, type RelayRequest, type ServerFrame } from '../../shared/protocol.ts';
 import { Accounts, MAIN, isMachineList } from './accounts.ts';
 import { Bridge, type ClientContext } from './bridge.ts';
 import {
     clientAddress, ipAllowed, isBlocked, isGloballyBlocked, originAllowed, pendingDone, pendingLogin, recordFailure, recordSuccess, tokenMatches,
 } from './auth.ts';
 import { DELIVER_MAX, Federation, readRaw } from './federation.ts';
+import { MAILBOX_PATH, Mailbox } from './mailbox.ts';
+import { MailboxClient } from './mailbox-client.ts';
 import { Devices, newTotpSecret, TotpStore, totpUri, totpVerify, totpVerifyOnce } from './devices.ts';
 import { nextBacklog, type Backlog } from './heartbeat.ts';
 import { MachinesSeen } from './machines-seen.ts';
@@ -29,6 +33,7 @@ import { MachineTokens, MIN_TOKEN_LENGTH, Owner, UNCLAIMED_PAGE, type Credential
 import { acceptWakeAgent, handleWakeRequest, setWakeConfig, wake, wakeConfig, wakeConfigured, wakeSummary, wakeableMachines, type WakeConfig } from './wakeup.ts';
 import { WakeScheduler } from './wake-schedule.ts';
 import { HOOK_SENDER_WINDOWS, HOOK_WINDOWS, HookRegistry, hookCall, readBody } from './hooks.ts';
+import { AssistantRegistry, asleepAnswer, MCP_SENDER_WINDOWS, MCP_WAIT_MS, MCP_WINDOWS, mcpCall, mcpPath } from './assistants.ts';
 import { nativeChannels, sendNative } from '../../shared/push-native.ts';
 import { RELAY_VERSION } from './version.ts';
 import { DEVICE_WINDOWS, handlePushRequest, handleReportRequest, Limiter, REPORT_WINDOWS, SENDER_WINDOWS } from './push-service.ts';
@@ -40,6 +45,12 @@ export interface RelayOptions {
      * on this machine counts as its public name.
      */
     federation?: { host?: string; off?: boolean; insecure?: boolean };
+    /**
+     * Addresses for relays without a public name. `on`: this relay is a mailbox (MAILBOX=on, mailbox.ts); `booked`: relays
+     * under this domain get its larger limits (MAILBOX_BOOKED). `host`: the mailbox this relay's accounts get addresses
+     * at (MAILBOX_HOST, mailbox-client.ts), 'off' for none.
+     */
+    mailbox?: { on?: boolean; booked?: string; host?: string };
     /** 0 picks a free port (tests). */
     port: number;
     /** Address to listen on; default all interfaces. The embedded relay listens on 127.0.0.1 only. */
@@ -108,10 +119,58 @@ const mime: Record<string, string> = {
     '.png': 'image/png',
     '.svg': 'image/svg+xml',
     '.ico': 'image/x-icon',
+    '.txt': 'text/plain; charset=utf-8',
 };
+
+/**
+ * The web app compressed by the relay itself: nothing in front of the relay inside the backend, or of one hosted
+ * plainly, does it. A proxy that compresses leaves an answer with Content-Encoding alone.
+ */
+const COMPRESSIBLE = new Set(['.html', '.css', '.js', '.json', '.svg', '.webmanifest', '.txt']);
+/** Below this the headers outweigh the gain. */
+const COMPRESS_MIN = 1024;
+type Encoding = 'br' | 'gzip';
+const brotli = promisify(zlib.brotliCompress);
+const gzip = promisify(zlib.gzip);
+/**
+ * Each file compressed once per encoding, until it changes (`version`: size and modification time). Keyed by
+ * encoding and path, so a changed file replaces its entry; only files that exist get one, the limit is for a web app
+ * folder that is replaced under a running relay.
+ */
+const compressed = new Map<string, { version: string; body: Promise<Buffer> }>();
+const COMPRESSED_MAX = 1000;
+
+/** What the client takes, brotli first; null without Accept-Encoding or when it refuses both (`q=0`). */
+function encodingFor(accept: string | string[] | undefined): Encoding | null {
+    const taken = new Set<string>();
+    for (const part of String(accept ?? '').toLowerCase().split(',')) {
+        const [name, ...params] = part.split(';').map((x) => x.trim());
+        const q = params.find((x) => x.startsWith('q='));
+        if (name && !(q && Number(q.slice(2)) === 0)) taken.add(name);
+    }
+    return taken.has('br') ? 'br' : taken.has('gzip') ? 'gzip' : null;
+}
+
+function compressedFile(file: string, version: string, encoding: Encoding): Promise<Buffer> {
+    const key = `${encoding}:${file}`;
+    const known = compressed.get(key);
+    if (known?.version === version) return known.body;
+    const body = fs.promises.readFile(file).then((content) => encoding === 'br'
+        ? brotli(content, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 5, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: content.length } })
+        : gzip(content, { level: 6 }));
+    compressed.delete(key);
+    if (compressed.size >= COMPRESSED_MAX) compressed.delete(compressed.keys().next().value!);
+    const entry = { version, body };
+    compressed.set(key, entry);
+    // a failure is not kept: the next request tries again
+    body.catch(() => { if (compressed.get(key) === entry) compressed.delete(key); });
+    return body;
+}
 
 /** What a browser may send before it has signed in: the auth frame (key, token, name, code). */
 const PRE_AUTH_BYTES = 16 * 1024;
+/** What a guest of the mailbox may send before it has a name: the greeting and a few tries with a picture. */
+const GUEST_BYTES = 1024 * 1024;
 /** How long a device showing a QR code waits for its approval, and how many may wait at once. */
 const PAIR_WAIT_MS = 10 * 60_000;
 const MAX_PAIR_WAITING = 200;
@@ -123,7 +182,8 @@ export const HTML_FRAME_CSP = "default-src 'none'; script-src 'unsafe-inline' 'u
 /**
  * Security headers for everything the relay serves. The web app loads only its own files (including subfolders
  * such as js/ and i18n/); images and recordings come as data:/blob:, the WebSocket connects to the same origin. A PDF
- * attachment shows in a frame of its blob:, an HTML page a bot sent in html-frame.html (media.js); nothing else is framed.
+ * attachment shows in a frame of its blob:, an HTML page a bot sent in html-frame.html (media.js). A bot's dashboard (dashboard.js) is a page of
+ * another server, hence https: in frame-src; the app sandboxes that frame without top navigation, and scripts stay 'self'.
  */
 function securityHeaders(req: http.IncomingMessage, res: http.ServerResponse): void {
     // the frame of a bot's HTML page: sandboxed without allow-same-origin by the app, so its looser policy reaches
@@ -135,7 +195,7 @@ function securityHeaders(req: http.IncomingMessage, res: http.ServerResponse): v
         return;
     }
     res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; "
-        + "media-src 'self' blob:; frame-src 'self' blob:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; font-src 'self'; "
+        + "media-src 'self' blob:; frame-src 'self' blob: https:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; font-src 'self'; "
         + "form-action 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'");
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
@@ -204,6 +264,10 @@ export async function startRelay(o: RelayOptions): Promise<RelayHandle> {
     const devices = new Devices(dataDir);
     const accounts = new Accounts(dataDir);
     let federation: Federation;
+    let mailbox: Mailbox | null = null;
+    let mailboxClient: MailboxClient | null = null;
+    /** Who is behind a name of this relay: of a mailbox's guests, then its own accounts. */
+    const addressee = (handle: string) => mailbox?.user(handle.toLowerCase()) ?? accounts.federationUser(handle);
     const demoAccounts = o.demoAccounts ?? [];
     if (demoAccounts.length && (o.demoPassword ?? '').length < MIN_TOKEN_LENGTH) throw new Error(`DEMO_ACCOUNTS needs DEMO_PASSWORD with at least ${MIN_TOKEN_LENGTH} characters.`);
     for (const id of accounts.ensureDemo(demoAccounts, o.demoPassword ?? '')) log(`Demo account ${id} created`);
@@ -223,6 +287,8 @@ export async function startRelay(o: RelayOptions): Promise<RelayHandle> {
     const pushLimits = { devices: new Limiter(DEVICE_WINDOWS), senders: new Limiter(SENDER_WINDOWS) };
     const reportLimit = new Limiter(REPORT_WINDOWS);
     const hooks = new HookRegistry(dataDir, log);
+    const assistants = new AssistantRegistry(dataDir, log);
+    const mcpLimits = { connectors: new Limiter(MCP_WINDOWS), senders: new Limiter(MCP_SENDER_WINDOWS) };
     const hookLimits = { hooks: new Limiter(HOOK_WINDOWS), senders: new Limiter(HOOK_SENDER_WINDOWS) };
     const server = http.createServer((req, res) => {
         const url = new URL(req.url ?? '/', 'http://x');
@@ -419,6 +485,15 @@ export async function startRelay(o: RelayOptions): Promise<RelayHandle> {
             });
             return;
         }
+        // The connector of an account for voice assistants (assistants.ts): the backend answers, the relay passes it on
+        const mcp = mcpPath(url.pathname);
+        if (mcp && creds()) {
+            void handleMcp(req, res, mcp, url.search).catch((e: Error) => {
+                log(`Voice assistant: call failed: ${e.message}`);
+                if (!res.headersSent) res.writeHead(500).end();
+            });
+            return;
+        }
         // Chats across relays: other relays deliver and ask here (federation.ts); unknown while the bridge is off
         if (url.pathname.startsWith('/federation/') || url.pathname.startsWith('/.well-known/openfolk/')) {
             const ip = clientIp(req);
@@ -452,7 +527,7 @@ export async function startRelay(o: RelayOptions): Promise<RelayHandle> {
         if (contact) {
             const domain = federation.addressDomain;
             const readable = federation.mayRead(clientIp(req));
-            const user = readable && domain ? accounts.federationUser(contact[1]) : null;
+            const user = readable && domain ? addressee(contact[1]) : null;
             if (!user) {
                 res.writeHead(readable ? 404 : 429).end(readable ? 'not found' : 'too many requests');
                 return;
@@ -483,23 +558,37 @@ export async function startRelay(o: RelayOptions): Promise<RelayHandle> {
             }
             // no-cache means "ask first": with the ETag the answer is a 304 without the file as long as nothing changed
             const etag = `W/"${st.size.toString(36)}-${Math.floor(st.mtimeMs).toString(36)}"`;
+            const ext = path.extname(file!);
+            const compressible = COMPRESSIBLE.has(ext) && st.size >= COMPRESS_MIN;
             const headers = {
-                'content-type': mime[path.extname(file!)] ?? 'application/octet-stream',
+                'content-type': mime[ext] ?? 'application/octet-stream',
                 'cache-control': url.pathname.startsWith('/vendor/') ? 'public, max-age=86400' : 'no-cache',
                 etag,
+                // also on the 304 and the plain answer: a cache in between must not hand brotli to a client without it
+                ...(compressible ? { vary: 'Accept-Encoding' } : {}),
             };
             if (req.headers['if-none-match'] === etag) {
                 res.writeHead(304, headers).end();
                 return;
             }
-            fs.readFile(file!, (readErr, content) => {
+            const send = (body: Buffer, encoding?: Encoding) => {
+                res.writeHead(200, { ...headers, ...(encoding ? { 'content-encoding': encoding } : {}), 'content-length': body.length });
+                res.end(req.method === 'HEAD' ? undefined : body);
+            };
+            const plain = () => fs.readFile(file!, (readErr, content) => {
                 if (readErr) {
                     res.writeHead(404).end('not found');
                     return;
                 }
-                res.writeHead(200, headers);
-                res.end(req.method === 'HEAD' ? undefined : content);
+                send(content);
             });
+            const encoding = compressible ? encodingFor(req.headers['accept-encoding']) : null;
+            if (!encoding) {
+                plain();
+                return;
+            }
+            // The ETag is weak and the same for every encoding: the content is the same
+            compressedFile(file!, etag, encoding).then((body) => send(body, encoding), plain);
         });
     });
 
@@ -553,12 +642,30 @@ export async function startRelay(o: RelayOptions): Promise<RelayHandle> {
             reply({ type: 'machine_own', kind: context.account === MAIN ? 'join' : 'setup', ...invite });
             return;
         }
-        if (request.type === 'federation' || request.type === 'federation_set') {
+        if (request.type === 'federation' || request.type === 'federation_set' || request.type === 'mailbox_set') {
             const admin = accounts.isAdmin(context.account);
-            const answer = (error?: 'invalid' | 'domain_unverified') => {
+            const answer = (error?: 'invalid' | 'domain_unverified', mailboxError?: MailboxError) => {
                 const s = federation.status();
-                reply({ type: 'federation', enabled: s.enabled, host: s.host, domain: s.domain, ...(admin ? { blocked: s.blocked } : {}), ...(error ? { error } : {}) });
+                reply({
+                    type: 'federation', enabled: s.enabled, host: s.host, domain: s.domain, ...(admin ? { blocked: s.blocked } : {}), ...(error ? { error } : {}),
+                    ...(mailboxClient ? { mailbox: { available: mailboxFor(context.account), ...mailboxClient.stateOf(context.account), ...(mailboxError ? { error: mailboxError } : {}) } } : {}),
+                });
             };
+            if (request.type === 'mailbox_set') {
+                const { name, recovery, on } = request;
+                if (!mailboxClient || !mailboxFor(context.account)) answer(undefined, 'unavailable');
+                else if (typeof on === 'boolean') {
+                    mailboxClient.set(context.account, on);
+                    answer();
+                } else if (typeof name !== 'string' || name.length > 64 || (recovery !== undefined && (typeof recovery !== 'string' || recovery.length > 64))) answer(undefined, 'invalid');
+                else {
+                    void mailboxClient.claim(context.account, name.trim().toLowerCase(), recovery).then((r) => {
+                        if (r === 'ok') log(`Account ${context.account}: user name at the mailbox ${mailboxClient!.stateOf(context.account).host}`);
+                        answer(undefined, r === 'ok' ? undefined : r);
+                    });
+                }
+                return;
+            }
             if (request.type === 'federation') {
                 answer();
                 return;
@@ -576,7 +683,8 @@ export async function startRelay(o: RelayOptions): Promise<RelayHandle> {
             void federation.set({ enabled: request.enabled, domain: request.domain, blocked }).then((r) => {
                 log(`Chats across relays: settings changed (by account ${context.account})${r === 'ok' ? '' : `, refused: ${r}`}`);
                 federation.forget();
-                bridge.toFederated({ type: 'federation', domain: federation.addressDomain });
+                mailboxClient?.refresh();
+                bridge.federationChanged();
                 answer(r === 'ok' ? undefined : r);
             });
             return;
@@ -599,22 +707,66 @@ export async function startRelay(o: RelayOptions): Promise<RelayHandle> {
     const fedOptions = o.federation ?? {};
     const newFederation = (host?: string) => new Federation({
         dataDir, host, off: fedOptions.off, insecure: fedOptions.insecure, log,
-        user: (handle) => accounts.federationUser(handle),
-        toAccount: (account, from, id, envelope) => bridge.remoteInbound(account, from, id, envelope),
-        awake: (relay, ids) => bridge.toFederated({ type: 'remote_awake', host: relay }, ids),
+        user: addressee, mailbox: o.mailbox?.on,
+        toAccount: (account, from, id, envelope) => (mailbox && Mailbox.isGuest(account) ? mailbox.toGuest(account, from, id, envelope) : bridge.remoteInbound(account, from, id, envelope)),
+        awake: (relay, ids) => {
+            mailbox?.remoteAwake(relay, ids.filter(Mailbox.isGuest));
+            bridge.toFederated({ type: 'remote_awake', host: relay }, ids.filter((id) => !Mailbox.isGuest(id)));
+        },
     });
     federation = newFederation(fedOptions.host);
+    if (o.mailbox?.on) {
+        mailbox = new Mailbox({
+            dataDir, log, booked: o.mailbox.booked, host: () => federation.host, domain: () => federation.addressDomain,
+            keyOf: (host) => federation.keyOf(host), ownAccount: (name) => !!accounts.byHandle(name),
+            deliver: (name, to, id, envelope) => federation.deliver(name, to, id, envelope),
+            lookup: (address) => federation.lookup(address),
+            awake: (account) => void federation.accountAwake(account),
+        });
+    } else if (o.mailbox?.host && o.mailbox.host !== 'off') {
+        mailboxClient = new MailboxClient({
+            dataDir, log, host: o.mailbox.host, insecure: fedOptions.insecure,
+            enabled: () => federation.enabled, publicKey: () => federation.publicKey, sign: (data) => federation.sign(data),
+            booked: () => (bookedRelay() ? federation.host : null),
+            person: (account) => {
+                const u = accounts.federationUser(accounts.handleOf(account) ?? '');
+                return u?.identity && u.account === account ? { name: u.name, ...(u.avatar ? { avatar: u.avatar } : {}), identity: u.identity } : null;
+            },
+            toAccount: (account, from, id, envelope) => (federation.blocked(from.split('@')[1] ?? '') ? 'refused' : bridge.remoteInbound(account, from, id, envelope)),
+            online: (account) => bridge.servedBy(account).size > 0,
+            awake: (host, ids) => bridge.toFederated({ type: 'remote_awake', host }, ids),
+            changed: () => bridge.federationChanged(),
+        });
+    }
+    /** A relay from the subscription: reachable by itself, but its name is a random one, so it gets the short address too. */
+    const bookedRelay = () => !!federation.host && !!o.mailbox?.booked && federation.host.endsWith(`.${o.mailbox.booked}`);
+    /** Whether the account may take a name at the mailbox: with a public name of its own the relay needs none. */
+    const mailboxFor = (account: string) => !!mailboxClient && federation.enabled && accounts.mayHaveAddress(account) && (!federation.host || bookedRelay());
+    bridge.federationFrame = (serves) => {
+        const addresses = Object.fromEntries(Object.entries(mailboxClient?.addresses() ?? {}).filter(([id]) => serves(id)));
+        const filesMax = mailboxClient?.limit;
+        return { type: 'federation', domain: federation.addressDomain, ...(Object.keys(addresses).length ? { addresses, ...(filesMax ? { filesMax } : {}) } : {}), ...(mailboxClient && federation.enabled ? { mailbox: true } : {}) };
+    };
     bridge.identityChanged = (account, identity) => {
-        if (accounts.setIdentity(account, identity)) log(`Account ${account}: keys for chats across relays received`);
+        if (!accounts.setIdentity(account, identity)) return;
+        log(`Account ${account}: keys for chats across relays received`);
+        mailboxClient?.tell(account);
+        mailboxClient?.refresh();
     };
     bridge.remoteDeliver = (account, to, id, envelope) => {
+        if (mailboxClient && envelope.from === mailboxClient.addressOf(account)) {
+            return federation.blocked(to.split('@')[1] ?? '') ? Promise.resolve('refused') : mailboxClient.deliver(account, to, id, envelope);
+        }
         const handle = accounts.handleOf(account);
         return handle && accounts.federationUser(handle)?.account === account ? federation.deliver(handle, to, id, envelope) : Promise.resolve('refused');
     };
-    bridge.remoteLookup = (address) => federation.lookup(address);
-    bridge.addressDomain = () => federation.addressDomain;
+    bridge.remoteLookup = (address) => (federation.host || !mailboxClient ? federation.lookup(address) : mailboxClient.lookup(address));
     bridge.agentReady = (machine) => {
-        for (const id of accounts.ids()) if (bridge.servedBy(id).has(machine)) void federation.accountAwake(id);
+        for (const id of accounts.ids()) {
+            if (!bridge.servedBy(id).has(machine)) continue;
+            void federation.accountAwake(id);
+            mailboxClient?.accountAwake(id);
+        }
     };
 
     const isReach = (x: unknown): x is Reach => (REACHES as readonly unknown[]).includes(x);
@@ -684,6 +836,12 @@ export async function startRelay(o: RelayOptions): Promise<RelayHandle> {
                 log(`Account ${id} changed (by account ${own})${request.machines === undefined ? '' : `, runs on ${request.machines ? request.machines.join(', ') || 'no machine of the relay' : 'every machine'}`}`);
                 if (request.machines !== undefined) bridge.accountMachinesChanged(id, before);
                 if (request.name !== undefined || request.handle !== undefined || request.admin !== undefined || request.reach !== undefined || contacts !== undefined || request.avatar !== undefined || request.manageBots !== undefined) bridge.peopleChanged(accounts.people());
+                // a new name or picture for those who know the account by its address; a customer has none any more
+                mailboxClient?.tell(id);
+                if (request.reach !== undefined || request.admin !== undefined) {
+                    mailboxClient?.refresh();
+                    if (mailboxClient) bridge.federationChanged();
+                }
                 list();
                 return;
             }
@@ -698,6 +856,8 @@ export async function startRelay(o: RelayOptions): Promise<RelayHandle> {
                 list();
                 bridge.accountDeleted(id);
                 hooks.drop(id);
+                mailboxClient?.forget(id);
+                assistants.set(id, null);
                 for (const m of machines) bridge.disconnectAgent(m);
                 // A reviewer tried "Delete my account": the next review needs the account again, under a new id
                 for (const again of accounts.ensureDemo(demoAccounts, o.demoPassword ?? '')) {
@@ -851,6 +1011,45 @@ export async function startRelay(o: RelayOptions): Promise<RelayHandle> {
         return answer(503, { error: 'The machine is off' });
     }
 
+    /** When a machine was last woken for a voice assistant: its next questions wait for it instead of waking it again. */
+    const wokenForAssistant = new Map<string, number>();
+
+    async function handleMcp(req: http.IncomingMessage, res: http.ServerResponse, at: NonNullable<ReturnType<typeof mcpPath>>, query: string): Promise<void> {
+        const answer = (status: number, body: string, headers: Record<string, string> = {}) => {
+            res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers }).end(body);
+        };
+        const error = (status: number, text: string, headers: Record<string, string> = {}) => {
+            req.resume();
+            answer(status, JSON.stringify({ error: text }), headers);
+        };
+        if (!mcpLimits.senders.take(clientIp(req))) return error(429, 'Too many calls', { 'retry-after': '60' });
+        const found = assistants.find(at.token);
+        if (!found) return error(404, 'Unknown address');
+        if (!mcpLimits.connectors.take(found.entry.hash)) return error(429, 'Too many calls', { 'retry-after': '60' });
+        const body = await readBody(req, MCP_BODY_MAX);
+        if (!body) return error(413, `Body over ${MCP_BODY_MAX} bytes`);
+        const call = mcpCall(req, at.part, query, body);
+        const { machine } = found.entry;
+        const known = bridge.online();
+        const back = await bridge.askAssistant(found.account, machine, found.entry.hash, call, MCP_WAIT_MS);
+        if (back) return answer(back.status, back.body, back.headers);
+        // Off: only a question of a signed-in assistant wakes the machine, never a stranger's look at the address
+        const asleep = machine && !known.includes(machine) && call.headers.authorization && wakeConfigured() ? asleepAnswer(call) : null;
+        if (!asleep) return answer(503, JSON.stringify({ error: 'The machine is off or does not answer' }), { 'retry-after': '60' });
+        if (Date.now() - (wokenForAssistant.get(machine) ?? 0) > 2 * 60_000) {
+            wokenForAssistant.set(machine, Date.now());
+            try {
+                await wake(machine);
+                log(`Voice assistant: waking ${machine}`);
+            } catch (e) {
+                wokenForAssistant.delete(machine);
+                log(`Voice assistant: could not wake ${machine}: ${(e as Error).message}`);
+                return answer(503, JSON.stringify({ error: 'The machine is off' }));
+            }
+        }
+        answer(200, asleep);
+    }
+
     timers.push(setInterval(() => bridge.recordSeen(), 60_000));
 
     // Push to the apps for backends without APNs/FCM credentials of their own (APNS_* / FCM_* on the relay)
@@ -877,13 +1076,36 @@ export async function startRelay(o: RelayOptions): Promise<RelayHandle> {
     }, log);
     bridge.onWakeSchedule = (schedule) => wakeScheduler.set(schedule);
     bridge.onHooks = (account, entries) => hooks.set(account, entries);
+    bridge.onAssistants = (account, entry) => assistants.set(account, entry);
     if (wakeConfigured()) timers.push(setInterval(() => void wakeScheduler.check(), 30_000));
 
     const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 * 1024 });
+    /** The mailbox's guests: anyone may be one, so their messages are capped at one envelope. */
+    const guests = new WebSocketServer({ noServer: true, maxPayload: DELIVER_MAX + 1024 * 1024 });
+    const connections = () => [...wss.clients, ...guests.clients];
 
     server.on('upgrade', (req, socket, head) => {
         const url = new URL(req.url ?? '/', 'http://x');
         const ip = clientIp(req);
+        // Guests of the mailbox (mailbox.ts); they prove themselves with their first message
+        if (url.pathname === MAILBOX_PATH) {
+            if (!mailbox || !federation.host || isBlocked(ip)) {
+                socket.write('HTTP/1.1 404 Not Found\r\n\r\n');
+                socket.destroy();
+                return;
+            }
+            let bytes = head.length;
+            const guard = (chunk: Buffer) => {
+                bytes += chunk.length;
+                if (bytes > GUEST_BYTES) socket.destroy();
+            };
+            socket.on('data', guard);
+            guests.handleUpgrade(req, socket, head, (ws) => {
+                wss.emit('connection', ws, req);
+                mailbox!.connect({ ws, ip, trusted: () => socket.off('data', guard) });
+            });
+            return;
+        }
         const c = creds();
         if (!c) {
             socket.write('HTTP/1.1 503 Service Unavailable\r\n\r\n');
@@ -998,7 +1220,7 @@ export async function startRelay(o: RelayOptions): Promise<RelayHandle> {
         };
         /** The relay's public name for chats across relays: the one an admin's device signed in under. */
         const learnHost = (account: string) => {
-            if (accounts.isAdmin(account) && federation.seenHost(reached.host, reached.https)) bridge.toFederated({ type: 'federation', domain: federation.addressDomain });
+            if (accounts.isAdmin(account) && federation.seenHost(reached.host, reached.https)) bridge.federationChanged();
         };
         const welcome = (created: ReturnType<typeof devices.create>, name: string, how: string) => {
             recordSuccess(ip);
@@ -1115,7 +1337,7 @@ export async function startRelay(o: RelayOptions): Promise<RelayHandle> {
         ws.on('pong', () => alive.set(ws, true));
     });
     timers.push(setInterval(() => {
-        for (const ws of wss.clients) {
+        for (const ws of connections()) {
             const backlog = nextBacklog(backlogs.get(ws), ws.bufferedAmount);
             backlogs.set(ws, backlog);
             if (alive.get(ws) === false && !backlog.reading) {
@@ -1139,6 +1361,7 @@ export async function startRelay(o: RelayOptions): Promise<RelayHandle> {
     });
     const port = (server.address() as { port: number }).port;
     if (fedOptions.insecure && !fedOptions.host) federation = newFederation(`127.0.0.1:${port}`);
+    mailboxClient?.refresh();
     log(`Relay listening on ${o.host ?? 'port'}${o.host ? `:${port}` : ` ${port}`}, web app from ${webappDir}`
         + (agentAllowedFrom.length ? `, agents only from ${agentAllowedFrom.join(', ')}` : '')
         + `, ${wakeSummary()}` + (totp.secret ? ', TOTP active' : '') + `, data in ${dataDir}`);
@@ -1154,11 +1377,12 @@ export async function startRelay(o: RelayOptions): Promise<RelayHandle> {
         close() {
             closing ??= new Promise((resolve) => {
                 for (const t of timers) clearInterval(t);
-                for (const ws of wss.clients) ws.close(1012, 'Relay restarting');
+                mailboxClient?.close();
+                for (const ws of connections()) ws.close(1012, 'Relay restarting');
                 server.close(() => resolve());
                 // Sockets that do not answer the close keep server.close() waiting
                 setTimeout(() => {
-                    for (const ws of wss.clients) ws.terminate();
+                    for (const ws of connections()) ws.terminate();
                     server.closeAllConnections();
                 }, 1000).unref();
             });

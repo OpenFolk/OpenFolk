@@ -112,11 +112,17 @@ export default async function ({ start, check }) {
 
     check('rules: what needs approval now at level 2', (await p.textContent('.mission-facts')).includes('Outside effects') && !(await p.textContent('.mission-facts')).includes('Delegating'));
 
-    await p.fill('.mission-approval input', 'Only to customers who agreed');
-    await p.click('.mission-approval button:has-text("Allow")');
+    // the same card as in the chat and on "Tasks" (wish of the user, 2026-12-30)
+    const ask = p.locator('#missions-page .approval[data-approval="a1"]');
+    check('the approval: the whole text, the answers as a list, each explained', (await ask.locator('pre').textContent()) === 'Costs nothing, reaches people'
+        && (await ask.locator('.option strong').allTextContents()).join('|') === 'Allow|Deny' && (await ask.locator('.option-hint').count()) === 2, await ask.textContent());
+    await ask.locator('input.free').fill('Only to customers who agreed');
+    if (process.env.SHOT) await ask.screenshot({ path: process.env.SHOT });
+    await ask.locator('.option', { hasText: 'Allow' }).click();
     await h.wait(100);
     const reply = h.sent.find((f) => f.type === 'mission_approval_reply');
     check('allowing goes to the mission\'s machine with the note', reply?.allow === true && reply.id === 'a1' && reply.missionId === 'm1' && reply.message === 'Only to customers who agreed' && reply.machine === 'desk', reply);
+    check('the card says it is being sent', (await ask.getAttribute('class')).includes('sent') && (await ask.locator('.approval-sending').count()) === 1);
 
     await p.click('.mission-actions button:has-text("Kill switch")');
     await h.wait(200);

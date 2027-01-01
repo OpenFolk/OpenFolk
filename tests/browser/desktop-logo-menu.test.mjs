@@ -1,6 +1,6 @@
 // The logo's menu in the desktop app: below a line "New window" and the app's update ("Check for updates", once a
 // version is downloaded "Restart and update"). The bridge (desktop/preload.js) is a stub here; the browser shows
-// neither entry nor the line.
+// neither entry.
 
 export default async function ({ start, check }) {
     const desk = await start({
@@ -61,6 +61,6 @@ export default async function ({ start, check }) {
     const web = await start({});
     await web.page.click('#brand');
     await web.wait(100);
-    check('browser: neither the line nor the desktop entries', !(await web.page.$(`${menu} .menu-sep`)) && !(await web.page.$(`${menu} [data-account-action=window]`)));
+    check('browser: no desktop entries', !(await web.page.$(`${menu} [data-account-action=window]`)));
     await web.close();
 }

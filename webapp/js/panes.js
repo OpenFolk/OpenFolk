@@ -83,6 +83,7 @@ import { $, PANES_KEY, el, storage } from './core.js';
  * @property {HTMLButtonElement} btnSend
  * @property {HTMLButtonElement} btnMic
  * @property {HTMLButtonElement} btnTalk
+ * @property {HTMLButtonElement} btnMictest
  * @property {HTMLButtonElement} btnLater
  * @property {HTMLButtonElement} btnSuggest
  * @property {HTMLElement} kept
@@ -103,7 +104,7 @@ import { $, PANES_KEY, el, storage } from './core.js';
  * @property {PaneElements} el
  * @property {string | null} chatId
  * @property {string | null} [emptyOf] the bot of an empty split side waiting for one of its tabs (chat.js openEmptySide)
- * @property {boolean} [talkOffered]  a long press on the microphone showed the voice conversation (touch screens)
+ * @property {boolean} [talkOffered]  a long press on the microphone showed the voice conversation and the microphone test (touch screens)
  * @property {boolean} [later]       the next message goes after the running job, not into it
  * @property {boolean} follow          follows new content until the user scrolls up
  * @property {boolean} queueOpen
@@ -135,6 +136,8 @@ export const SIDEBAR_PX = 360;
 export const SIDEBAR_MIN_PX = 260;
 export const SIDEBAR_MAX_PX = 640;
 export const INFO_PX = 400;
+/** The same panel unpinned, over the chat. */
+export const PANEL_PX = 440;
 const SIDE_MIN_PX = 300;
 const SIDE_MAX_PX = 900;
 /** The docked column's width: 400 px, or what the user dragged it to (desktop apps). */
@@ -169,6 +172,35 @@ let active = null;
 
 const camel = (s) => s.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
 
+/**
+ * Marks what has been laid out once as `settled`: out of view the browser then skips it (chat.css content-visibility),
+ * otherwise every key and every chunk of an answer costs a pass over the whole chat. Only once its size is known, so
+ * nothing moves and the way to the end or to a message stays exact; after a change of the width it is measured anew.
+ * @param {HTMLElement} messages @returns {() => void} stops it
+ */
+function settle(messages) {
+    let width = 0;
+    const sizes = new ResizeObserver((list) => {
+        const done = list.filter((e) => e.target !== messages && e.contentRect.height > 0).map((e) => e.target);
+        for (const n of done) sizes.unobserve(n);
+        // the browser notes the size at the end of this frame
+        if (done.length) requestAnimationFrame(() => { for (const n of done) n.classList.add('settled'); });
+        const own = list.find((e) => e.target === messages)?.contentRect.width;
+        if (!own || own === width) return;
+        if (width) for (const n of messages.children) { n.classList.remove('settled'); sizes.observe(n); }
+        width = own;
+    });
+    sizes.observe(messages);
+    const added = new MutationObserver((records) => {
+        for (const r of records) {
+            for (const n of r.addedNodes) if (n instanceof Element) sizes.observe(n);
+            for (const n of r.removedNodes) if (n instanceof Element && !n.isConnected) sizes.unobserve(n);
+        }
+    });
+    added.observe(messages, { childList: true });
+    return () => { sizes.disconnect(); added.disconnect(); };
+}
+
 /** @returns {Pane} */
 export function createPane() {
     const template = /** @type {HTMLTemplateElement} */ ($('pane-template'));
@@ -192,7 +224,8 @@ export function createPane() {
     const resize = new ResizeObserver(stick);
     resize.observe(m);
     m.addEventListener('load', stick, true);
-    p.dispose = () => { mutations.disconnect(); resize.disconnect(); };
+    const unsettle = settle(m);
+    p.dispose = () => { mutations.disconnect(); resize.disconnect(); unsettle(); };
     // the settings stay the first column (placeSettings)
     el.panes.appendChild(root);
     panes.push(p);
@@ -225,7 +258,7 @@ export function paneOf(target) {
 /** Room for two chats side by side next to the sidebar (and the docked column, when one is open). */
 export const canSplit = () => window.innerWidth > NARROW_PX && window.innerWidth >= sidebarSpace() + 2 * MIN_SPLIT_PX + (sideDocked() ? Math.min(sidePx, INFO_PX) : 0);
 /** One of the panels docks as a column next to the chats right now. */
-const sideDocked = () => [infoDocked, filesDocked, changesDocked, terminalDocked, browserDocked, knowledgeDocked, vaultDocked, chatsDocked, explainDocked, personDocked, todosDocked, setupDocked].some((f) => f());
+const sideDocked = () => [infoDocked, filesDocked, changesDocked, terminalDocked, browserDocked, dashboardDocked, knowledgeDocked, vaultDocked, chatsDocked, explainDocked, personDocked, todosDocked, setupDocked].some((f) => f());
 
 /** Takes a pane away (closing a split); the other one becomes the active one. @param {Pane} p */
 export function removePane(p) {
@@ -246,6 +279,14 @@ export function setSideWidth(px, dragged = false) {
     sidePx = Math.round(Math.min(most, Math.max(SIDE_MIN_PX, px)));
     el.app.style.setProperty('--side-width', sidePx + 'px');
     return sidePx;
+}
+
+/** Sets the width of the unpinned panel over the chat and returns the width it got; the style sheet keeps it inside the window. */
+export function setPanelWidth(px, dragged = false) {
+    const most = dragged ? Math.max(SIDE_MIN_PX, window.innerWidth - 80) : Infinity;
+    const width = Math.round(Math.min(most, Math.max(SIDE_MIN_PX, px)));
+    el.app.style.setProperty('--panel-width', width + 'px');
+    return width;
 }
 
 /** Pinned by the user (side.js): only then the three dock; unpinned they are a panel over the chat. */
@@ -277,6 +318,11 @@ function terminalDocked() {
 /** A bot's browser (browser-view.js) docks the same way. */
 function browserDocked() {
     return !el.browser.hidden && sidePinned && canDockInfo();
+}
+
+/** A bot's dashboard (dashboard.js) docks the same way. */
+function dashboardDocked() {
+    return !el.dashboard.hidden && sidePinned && canDockInfo();
 }
 
 /** A bot's knowledge (knowledge.js) docks the same way. */
@@ -321,6 +367,8 @@ function placeSettings() {
     // a panel of the chat menu (settings.js openSettingsInSide) stands where its other panels do
     if (el.settings.classList.contains('in-side')) {
         if (el.settings.parentElement !== el.app) el.app.appendChild(el.settings);
+        // the handle of its left edge lies on it, as on the other panels
+        if (el.settings.nextElementSibling !== el.sideResize) el.settings.after(el.sideResize);
         if (el.app.lastElementChild !== el.tabBar) el.app.appendChild(el.tabBar);
         return;
     }
@@ -397,16 +445,19 @@ export function layoutPanes() {
         // the x that closes the split, in the head of each pane while two stand side by side
         p.el.splitClose.hidden = shown.length < 2;
     }
-    el.panes.hidden = !el.gitPage.hidden;
     el.chatEmpty.hidden = !el.gitPage.hidden || !!panes[0].chatId || settings;
+    // both are columns of equal width: left in place, the empty panes would push the hint out of the middle
+    el.panes.hidden = !el.gitPage.hidden || !el.chatEmpty.hidden;
     el.app.classList.toggle('chat-open', !el.gitPage.hidden || !!(active && active.chatId));
     el.app.classList.toggle('multi', shown.length + (settings ? 1 : 0) > 1);
+    el.app.classList.toggle('side-docked', sideDocked());
     el.app.classList.toggle('info-docked', infoDocked());
     el.app.classList.toggle('files-docked', filesDocked());
     el.app.classList.toggle('todos-docked', todosDocked());
     el.app.classList.toggle('changes-docked', changesDocked());
     el.app.classList.toggle('terminal-docked', terminalDocked());
     el.app.classList.toggle('browser-docked', browserDocked());
+    el.app.classList.toggle('dashboard-docked', dashboardDocked());
     el.app.classList.toggle('vault-docked', vaultDocked());
     el.app.classList.toggle('knowledge-docked', knowledgeDocked());
     el.app.classList.toggle('explain-docked', explainDocked());

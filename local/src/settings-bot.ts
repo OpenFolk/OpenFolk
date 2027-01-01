@@ -18,7 +18,7 @@ import { KEY_ENGINES, REGISTRATION_FIELDS, SHARED_API_KEYS, type KeyEngine, type
     type SharedSettingsInput } from '../../shared/protocol.ts';
 
 /** Account settings saved at once. */
-const ACCOUNT_DIRECT = ['language', 'avatarModel', 'voiceLanguage', 'speechTerms', 'tasksAutoTick', 'routineDigest', 'celebrate', 'jobQueue', 'restStay', 'pauseHintTokens', 'readAloud', 'talkMode', 'explain', 'rulesOff', 'catalog',
+const ACCOUNT_DIRECT = ['language', 'avatarModel', 'voiceLanguage', 'speechTerms', 'tasksAutoTick', 'routineDigest', 'celebrate', 'jobQueue', 'closeQuietDays', 'restStay', 'pauseHintTokens', 'readAloud', 'talkMode', 'explain', 'rulesOff', 'catalog',
     'registrationProfile', 'machineOrder', 'machineLabels', 'lead'] as const;
 /** Account settings behind the card: approval levels, push content, pulls into every repo, commands for the terminal. */
 const ACCOUNT_CARD = ['botApproval', 'pushPreview', 'gitAutoPull', 'terminalCommands', 'terminalCommandsByBot'] as const;
@@ -29,7 +29,7 @@ const MACHINE_DIRECT = ['idleMinutes', 'handoverIde', 'handoverTerminal', 'hando
     'shutdownDelaySeconds', 'afterWakeSeconds', 'afterWakeWaitMinutes', 'botBrowser', 'botBrowserHidden'] as const;
 /** Behind the card: sign-ins, engines, shutting the machine down, the claude.ai connectors, git pushes and folders. */
 const MACHINE_CARD = ['claudeAuth', 'claudeFallback', 'claudeKeyBudgetUsd', 'claudeKeyBudgetMonthUsd', 'engineAuth', 'disabledEngines', 'shutdown', 'afterWake',
-    'gitPushUser', 'gitPushHost', 'claudeAiConnectors', 'botFolder', 'knowledgeFolder', 'endpointUrl', 'endpointModels'] as const;
+    'gitPushUser', 'gitPushHost', 'claudeAiConnectors', 'botFolder', 'knowledgeFolder', 'documentsFolder', 'endpointUrl', 'endpointModels'] as const;
 export const MACHINE_FIELDS: readonly string[] = [...MACHINE_DIRECT, ...MACHINE_CARD];
 
 /** The keys a bot may store, always behind the card: the machine's sign-ins and the account's keys for pictures and voices. */

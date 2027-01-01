@@ -246,6 +246,12 @@ const far = history('kunde', 'p:main').find((e) => e.id === theirId)?.like;
 check('arriving there it is stored, a time from the future cut to now', far?.on === true && far.at < '2999', far);
 inAccount('kunde', () => managers.kunde.personInbound('main', { kind: 'person_like', entryId: reply.id!, on: true, at: new Date().toISOString() }));
 check('… but not on a message the other person wrote themselves', !history('kunde', 'p:main').find((e) => e.id === reply.id)?.like);
+// Deleting across machines: only what the sender wrote themselves, and only the own messages
+const lastText = (account: string, chat: string, id: string) => history(account, chat).find((e) => e.id === id)?.text;
+inAccount('main', () => managers.main.personInbound('kunde', { kind: 'person_delete', entryId: reply.id! }));
+check('the other person cannot delete what this account wrote', lastText('main', 'p:kunde', reply.id!) !== '');
+handle('main', { type: 'message_delete', chatId: 'p:kunde', entryId: theirId });
+check('nor can the user delete what the other person wrote', lastText('main', 'p:kunde', theirId) === 'Von meinem Rechner');
 // Read receipt: Marco opens the chat, the customer's ticks turn read, only on what the customer wrote
 const readAt = new Date(Date.now() + 1000).toISOString();
 handle('main', { type: 'seen', state: { 'p:kunde': { updatedAt: readAt, until: readAt } } });
@@ -268,7 +274,7 @@ const { putContact, findContact: contactOf } = await import('./remote-contacts.t
 const { newIdentity, publicIdentity: pub } = await import('./identity.ts');
 frames.main.length = 0;
 setPeople([{ id: 'main', name: 'Marco', admin: true, reach: 'all', handle: 'marco' }]);
-setAddressDomain('a.example');
+setAddressDomain({ domain: 'a.example' });
 const remoteSent: { to: string; data: { kind: string } }[] = [];
 const m = managers.main;
 m.toRemote = (to, data) => { remoteSent.push({ to, data }); };
@@ -307,6 +313,9 @@ const others = inAccount('main', () => snapshot(true));
 check('remote chat: it goes to the account\'s other machines', !!others.history?.['p:felix@b.example'] && others.remoteContacts?.length === 1);
 const mine2 = inAccount('kunde', () => merge({ ...others, bots: [], groups: [], routines: [], push: [] }));
 check('… and is taken in there', mine2.remoteContacts && mine2.history.includes('p:felix@b.example') && history('kunde', 'p:felix@b.example').length === history('main', 'p:felix@b.example').length, mine2.history);
+const ownLast = history('main', 'p:felix@b.example').findLast((e) => e.from === 'me')!;
+handle('main', { type: 'message_delete', chatId: 'p:felix@b.example', entryId: ownLast.id! });
+check('remote chat: deleting a message goes over', remoteSent.at(-1)?.data.kind === 'person_delete' && !history('main', 'p:felix@b.example').find((e) => e.id === ownLast.id)?.text, remoteSent.at(-1));
 handle('main', { type: 'person_chat_delete', account: 'felix@b.example' });
 check('remote chat: deleted on this side', history('main', 'p:felix@b.example').length === 0);
 

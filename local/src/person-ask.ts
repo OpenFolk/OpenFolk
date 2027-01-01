@@ -9,7 +9,7 @@ import { PERSON_ASK_LIMITS as MAX, type HistoryEntry, type PersonAsk, type Perso
 import { t } from './i18n.ts';
 
 /** A card as a bot writes it (ask_person). */
-export interface AskInput { title: string; text?: string; options: { label: string; hint?: string; instruction?: string; bot?: string }[] }
+export interface AskInput { title: string; text?: string; info?: string; options: { label: string; hint?: string; instruction?: string; bot?: string }[] }
 
 /** Without control characters or ones that turn the reading direction around; `lines` keeps line breaks and tabs. */
 function clean(v: unknown, max: number, lines = false): string {
@@ -36,7 +36,8 @@ export function cleanAsk(v: unknown): PersonAsk | undefined {
     }
     if (!title || options.length < 2) return undefined;
     const text = clean(a.text, MAX.text, true);
-    return { title, ...(text ? { text } : {}), options };
+    const info = clean(a.info, MAX.info, true);
+    return { title, ...(text ? { text } : {}), ...(info ? { info } : {}), options };
 }
 
 /** Why a card a bot wrote is refused (for the bot), before anything is cut off in silence. */
@@ -45,6 +46,7 @@ export function askProblem(a: AskInput): string {
     if (!a.title?.trim()) return 'The card needs a title.';
     if (long(a.title, MAX.title)) return `The title is longer than ${MAX.title} characters.`;
     if (long(a.text, MAX.text)) return `The text is longer than ${MAX.text} characters.`;
+    if (long(a.info, MAX.info)) return `The info is longer than ${MAX.info} characters.`;
     const options = a.options ?? [];
     if (options.length < 2 || options.length > MAX.options) return `The card needs 2 to ${MAX.options} options.`;
     for (const o of options) {
@@ -60,7 +62,7 @@ export function askProblem(a: AskInput): string {
 /** The whole card as text: on the sender's approval card, where nothing of it may be missing. */
 export function askDetail(a: PersonAsk): string {
     return [
-        a.title, ...(a.text ? ['', a.text] : []),
+        a.title, ...(a.text ? ['', a.text] : []), ...(a.info ? ['', a.info] : []),
         ...a.options.flatMap((o) => [
             '', `${o.id}) ${o.label}`, ...(o.hint ? [o.hint] : []),
             ...(o.instruction ? [o.bot ? t('ask.instructionFor', { bot: o.bot }) : t('ask.instruction'), o.instruction] : []),

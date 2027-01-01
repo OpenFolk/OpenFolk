@@ -109,13 +109,19 @@ async function request(req: http.IncomingMessage, res: http.ServerResponse): Pro
         return respond(res, 400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Invalid JSON' } });
     }
     const list = (Array.isArray(body) ? body : [body]) as RpcRequest[];
-    const answers = (await Promise.all(list.map((n) => handle(n, tools)))).filter((a) => a !== null);
+    // the agent gave up waiting (its own time limit) or ended: a tool still waiting for the user hears of it
+    const gone = new AbortController();
+    res.on('close', () => { if (!res.writableFinished) gone.abort(); });
+    const answers = (await Promise.all(list.map((n) => handle(n, tools, undefined, gone.signal)))).filter((a) => a !== null);
     if (!answers.length) return respond(res, 202);
     respond(res, 200, Array.isArray(body) ? answers : answers[0]);
 }
 
-/** One JSON-RPC message; null for notifications without id (notifications/initialized etc.). */
-export async function handle(n: RpcRequest, tools: EngineTool[]): Promise<Record<string, unknown> | null> {
+/**
+ * One JSON-RPC message; null for notifications without id (notifications/initialized etc.). `instructions`: what the
+ * client's model is told. `about`: what a client shows of the server beside its name (title, icons, websiteUrl).
+ */
+export async function handle(n: RpcRequest, tools: EngineTool[], instructions?: string, signal?: AbortSignal, about?: Record<string, unknown>): Promise<Record<string, unknown> | null> {
     if (n.id === undefined || n.id === null) return null;
     const result = (r: unknown) => ({ jsonrpc: '2.0', id: n.id, result: r });
     const error = (code: number, message: string) => ({ jsonrpc: '2.0', id: n.id, error: { code, message } });
@@ -125,18 +131,19 @@ export async function handle(n: RpcRequest, tools: EngineTool[]): Promise<Record
             return result({
                 protocolVersion: VERSIONS.includes(wanted) ? wanted : VERSIONS[0],
                 capabilities: { tools: { listChanged: false } },
-                serverInfo: { name: 'openfolk', version: '1.7.0' },
+                serverInfo: { name: 'openfolk', version: '1.7.0', ...about },
+                ...(instructions ? { instructions } : {}),
             });
         }
         case 'ping':
             return result({});
         case 'tools/list':
-            return result({ tools: tools.map((w) => ({ name: w.name, description: w.description, inputSchema: w.schema })) });
+            return result({ tools: tools.map((w) => ({ name: w.name, ...(typeof w.annotations?.title === 'string' ? { title: w.annotations.title } : {}), description: w.description, inputSchema: w.schema, ...(w.annotations ? { annotations: w.annotations } : {}) })) });
         case 'tools/call': {
             const w = tools.find((x) => x.name === n.params?.name);
             if (!w) return error(-32602, `Tool ${String(n.params?.name)} does not exist`);
             try {
-                const r = await w.run((n.params?.arguments ?? {}) as Record<string, unknown>);
+                const r = await w.run((n.params?.arguments ?? {}) as Record<string, unknown>, signal);
                 return result({ content: [{ type: 'text', text: r.text }], isError: !!r.error });
             } catch (e) {
                 return result({ content: [{ type: 'text', text: (e as Error).message }], isError: true });

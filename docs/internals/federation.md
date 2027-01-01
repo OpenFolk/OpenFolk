@@ -4,7 +4,8 @@ People on different relays write to each other: `marco@relay-a.example` adds `li
 request. The relays talk to each other directly, like mail servers, but keep nothing. The code: `shared/address.ts`
 (addresses), `relay/src/federation.ts` and `relay/src/safe-request.ts` (the bridge), `local/src/identity.ts` (keys and
 envelopes), `local/src/remote-contacts.ts`, `local/src/remote-chat.ts` (contacts and rules), `local/src/person-route.ts`
-(the outbox), `webapp/js/contacts.js` and `webapp/js/relay-chats.js`.
+(the outbox), `webapp/js/contacts.js` and `webapp/js/relay-chats.js`; the mailbox: `relay/src/mailbox.ts` and
+`relay/src/mailbox-client.ts`.
 
 ## Why the relays store nothing
 
@@ -106,11 +107,38 @@ across two. An instruction on it is someone else's text aimed at a bot with tool
 
 An answer to a card the machine does not know is not acknowledged: another machine of the account may have it.
 
+## Relays without a public name
+
+The relay inside the desktop app cannot be reached from outside. It becomes the **guest** of a mailbox: it keeps a
+WebSocket open to a public relay with `MAILBOX=on` (`chat.openfolk.app`, free; `MAILBOX_HOST` names another one, `off`
+none) and its accounts take user names there, `lisa@chat.openfolk.app`, which the app shows as `@lisa`. To every other
+relay the mailbox is an ordinary relay, so older ones can write to its people too.
+
+- **Still no store.** The mailbox passes an envelope through the open connection and says "delivered" only once the guest
+  says that a machine took it. With the guest away the sender hears "asleep" and waits. What it keeps is the directory
+  (`mailbox.json`): name, display name, picture, public keys, the guest's key, a hash of the recovery code.
+- **Nothing connects before the user chose a name.** A name is a decision and tells openfolk.app that this installation
+  exists; so no default, and Setup says what the mailbox sees.
+- **The guest is its signing key**, the one of "Who is calling". The proof contains the mailbox's own name, or a false
+  mailbox could pass the real one's question on.
+- **A name is given once and for good.** Never to someone else, or an address would come to mean another person; not
+  changed either, as everyone who knows the old one would meet a stranger. A lost computer gets it back with the recovery
+  code, which counts once: the mailbox gives a new one with it.
+- **Two addresses.** A booked relay (`*.relay.openfolk.app`, `MAILBOX_BOOKED`) is reachable by itself, but under a random
+  name, so it takes names at the mailbox as well; it proves itself by publishing the same key under its host. A contact
+  hears from the address it wrote to (`RemoteContact.me`): from the other one this account would be a stranger to it.
+- **Limits:** three new names a day per address, five per guest, 300 envelopes an hour and 3000 a day per name (every
+  acknowledgement and read receipt is one), files of 6 MB per message; booked relays have those of any relay. A limit on
+  the envelopes held in memory protects the process, as a slow receiver holds them for up to a minute.
+- **The weak moment is the same**, but here one operator has that role for many people: whoever runs the mailbox could
+  hand out false keys at the very first contact. The contact link and the safety number guard against it.
+- Blocking a name or a guest: `"blocked": ["name", "<key>"]` in `mailbox.json`, then a restart. A damaged file stops the
+  start; an empty directory would give every name away again. Back it up.
+
 ## What this stage leaves out
 
 - Files are not split: together at most 12 MB per message (`REMOTE_FILES_MAX`).
 - A message from another relay wakes no machine.
-- A relay without a public address takes no part. Planned: a mailbox relay in between.
 - A user name changed later makes a new address: messages still find the way (former names resolve), but contacts on
   other relays see a new person.
 - Rooms with several people.

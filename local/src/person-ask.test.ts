@@ -106,6 +106,20 @@ check('a card is answered once', errors('anna') === before + 1 && cardOf('main')
 handle('anna', { type: 'person_ask_result', chatId: 'p:main', entryId: id, send: true });
 check('nothing to send before the bot is done', !history('main', 'p:anna').some((e) => e.askResult));
 
+// an instruction may ask for the receiver's own name (set_account): the card comes up in that account and is about it
+{
+    const turn = ran.anna[0].turn;
+    const { toolHost } = managers.anna as unknown as { toolHost: never };
+    const session = { bot: { id: 'sales', name: 'Sales', folder: dir, approval: 'never' }, key: 'sales', currentTurn: turn, state: 'thinking', setState() { /* not shown here */ } };
+    const done = inAccount('anna', () => botTools(session as never, toolHost).find((x) => x.name === 'set_account')!.handler({ name: 'Anna B.' } as never, undefined)) as Promise<{ content: { text: string }[]; isError?: boolean }>;
+    const asked = frames.anna.findLast((f) => f.type === 'approval') as { approval: { id: string; chatId: string; accountChange?: object } } | undefined;
+    check('set_account from an instruction: a card for the receiver, about their own account', asked?.approval.chatId === 'sales' && JSON.stringify(asked.approval.accountChange) === '{"id":"anna","name":"Anna B."}', asked);
+    check('… and none for the sender', !frames.main.some((f) => f.type === 'approval'));
+    if (asked) handle('anna', { type: 'approval_reply', id: asked.approval.id, allow: true, answers: { account: 'anna' } });
+    const r = await done;
+    check('… applied: the bot hears it', !r.isError && r.content[0].text.includes('Anna B.'), r);
+}
+
 inAccount('anna', () => ran.anna[0].done!({ text: 'All three have a mail.', tools: [], attachments: [], durationMs: 1, costUsd: 0 }));
 check('done: the result waits on the receiver\'s card', cardOf('anna').run?.state === 'done' && cardOf('anna').run?.result === 'All three have a mail.', cardOf('anna'));
 check('… and nowhere else', !JSON.stringify(history('main', 'p:anna')).includes('All three') && pushed.anna.at(-1)?.title === 'Follow-up?');
@@ -167,7 +181,7 @@ const { setAddressDomain } = await import('./people.ts');
 const { putContact } = await import('./remote-contacts.ts');
 const { loadIdentity, publicIdentity, seal } = await import('./identity.ts');
 setPeople([{ id: 'main', name: 'Marco', admin: true, reach: 'all', handle: 'marco' }, { id: 'anna', name: 'Anna', admin: false, reach: 'all', handle: 'anna' }]);
-setAddressDomain('a.example');
+setAddressDomain({ domain: 'a.example' });
 const address: Record<string, string> = { main: 'marco@a.example', anna: 'anna@a.example' };
 const identity = (account: string) => inAccount(account, () => publicIdentity(loadIdentity()));
 let envelopes = '';

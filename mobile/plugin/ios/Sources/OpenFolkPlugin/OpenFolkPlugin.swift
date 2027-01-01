@@ -5,7 +5,7 @@ import UIKit
 import UserNotifications
 
 /// OpenFolk's own plugin (JavaScript name "OpenFolk", used by webapp/js/platform.js): the end-to-end key in the
-/// Keychain and the number on the app icon.
+/// Keychain, the number on the app icon and the screen that stays on while recording.
 @objc(OpenFolkPlugin)
 public class OpenFolkPlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "OpenFolkPlugin"
@@ -14,7 +14,8 @@ public class OpenFolkPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "secureGet", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "secureSet", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "secureRemove", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "setBadge", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "setBadge", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "keepScreenOn", returnType: CAPPluginReturnPromise)
     ]
 
     private var service: String { (Bundle.main.bundleIdentifier ?? "io.openfolk.app") + ".secure" }
@@ -58,6 +59,15 @@ public class OpenFolkPlugin: CAPPlugin, CAPBridgedPlugin {
         guard let key = call.getString("key"), !key.isEmpty else { return call.reject("key missing") }
         let status = SecItemDelete(query(key) as CFDictionary)
         if status == errSecSuccess || status == errSecItemNotFound { call.resolve() } else { call.reject("Keychain delete failed (\(status))") }
+    }
+
+    /// Applies only while the app is in front; UIApplication may be changed on the main thread only.
+    @objc func keepScreenOn(_ call: CAPPluginCall) {
+        let on = call.getBool("on") ?? false
+        DispatchQueue.main.async {
+            UIApplication.shared.isIdleTimerDisabled = on
+            call.resolve()
+        }
     }
 
     @objc func setBadge(_ call: CAPPluginCall) {

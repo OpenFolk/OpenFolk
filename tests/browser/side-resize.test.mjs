@@ -1,5 +1,6 @@
 // The desktop apps: the left edge of the docked column next to the chat is dragged like the sidebar's right edge; the
 // width stays across a reload, a double click restores 400 px. The web app with a mouse the same, a touch screen not.
+// Unpinned, the panel over the chat is dragged at the same edge and keeps a width of its own.
 import { bot } from './harness.mjs';
 
 /** Runs in the page before the app: the user agent of the Electron shell. */
@@ -42,7 +43,55 @@ export default async function ({ start, check }) {
     await web.openChat('PDF');
     await web.page.$eval('.pane:not([hidden]) [data-el=chat-files]', (b) => b.click());
     await web.wait(200);
+    // ---- unpinned: over the chat, a width of its own
+    const w = web.page;
+    const panel = async (id) => Math.round((await w.locator(id).boundingBox()).width);
+    const near2 = (a, want) => Math.abs(a - want) <= 4;
+    const drag = async (by) => {
+        const b = await w.locator('#side-resize').boundingBox();
+        await w.mouse.move(b.x + 4, 300);
+        await w.mouse.down();
+        await w.mouse.move(b.x + 4 - by, 300, { steps: 5 });
+        await w.mouse.up();
+        await web.wait(200);
+    };
+    await web.wait(400);
+    check('unpinned: 440 px with the handle', near2(await panel('#files-panel'), 440) && await w.isVisible('#side-resize'), await panel('#files-panel'));
+    await drag(300);
+    check('unpinned, dragged: wider and still open', near2(await panel('#files-panel'), 740), await panel('#files-panel'));
+    await w.click('#side-tabs [data-side=setup]');
+    await web.wait(300);
+    await drag(-100);
+    const pad = await w.evaluate(() => innerWidth - parseFloat(getComputedStyle(document.getElementById('settings')).paddingLeft));
+    check('Setup in the panel: the same width, dragged too', near2(pad, 640), pad);
+    await w.click('#side-tabs [data-side=files]');
+    await web.wait(300);
+    await w.setViewportSize({ width: 800, height: 800 });
+    await web.wait(300);
+    await drag(400);
+    check('a narrow window keeps a strip of the backdrop', near2(await panel('#files-panel'), 720), await panel('#files-panel'));
+    await w.mouse.click(30, 400);
+    await web.wait(200);
+    check('a click beside it closes it, the handle goes', await w.isHidden('#files') && await w.isHidden('#side-resize'));
+    await w.setViewportSize({ width: 1600, height: 800 });
+    await w.reload();
+    await web.wait(900);
+    await w.$eval('.pane:not([hidden]) [data-el=chat-files]', (b) => b.click());
+    await web.wait(400);
+    check('unpinned: the width stays after a reload', near2(await panel('#files-panel'), 720), await panel('#files-panel'));
+    await w.setViewportSize({ width: 390, height: 800 });
+    await web.wait(200);
+    check('phone width: the whole page, no handle', near2(await panel('#files-panel'), 390) && await w.isHidden('#side-resize'), await panel('#files-panel'));
+    await w.setViewportSize({ width: 1600, height: 800 });
+    await web.wait(200);
+    await w.dblclick('#side-resize');
+    await web.wait(200);
+    check('unpinned: a double click restores 440 px', near2(await panel('#files-panel'), 440), await panel('#files-panel'));
+    await drag(200);
     await web.page.click('#files .side-pin');
+    await web.wait(200);
+    check('pinned it has its own 400 px', near2(await panel('#files'), 400), await panel('#files'));
+    check('no errors in the browser', web.errors.length === 0, web.errors);
     await web.wait(200);
     check('browser with a mouse: the handle too', await web.page.isVisible('#side-resize'));
     await web.close();

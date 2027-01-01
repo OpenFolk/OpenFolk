@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 const { shellParts, shellRisk, words } = await import('./shell-policy.ts');
-const { needsApproval } = await import('./policy.ts');
+const { approvalRisk, needsApproval } = await import('./policy.ts');
 
 let failures = 0;
 const check = (name: string, ok: boolean, info?: unknown) => { console.log(`${ok ? 'ok    ' : 'FAILED'} ${name}${ok || info === undefined ? '' : ` (is ${JSON.stringify(info)})`}`); if (!ok) failures++; };
@@ -146,7 +146,7 @@ const viaPolicy = needsApproval('risky', 'Bash', { command: 'curl -s https://x.e
 check('policy: risky asks with the reason', viaPolicy.ask && !!viaPolicy.reason && !viaPolicy.deny, viaPolicy);
 check('policy: old list still asks (git push)', needsApproval('risky', 'Bash', { command: 'git push origin main' }, folder).ask);
 check('policy: never never asks', !needsApproval('never', 'Bash', { command: 'cat .env' }, folder).ask);
-check('policy: write asks for everything', needsApproval('write', 'Bash', { command: 'git status' }, folder).ask);
+check('policy: write asks for a change, not for a look', needsApproval('write', 'Bash', { command: 'git add .' }, folder).ask && !needsApproval('write', 'Bash', { command: 'git status' }, folder).ask);
 check('policy: PowerShell tool too', needsApproval('risky', 'PowerShell', { command: `Remove-Item ${process.platform === 'win32' ? 'C:\\elsewhere\\x' : '/elsewhere/x'}` }, folder).ask);
 // A command that only looks passes the word list, whatever words its paths and patterns hold; doubt still asks
 const asks = (command: string, tool = 'Bash') => needsApproval('risky', tool, { command }, folder).ask;
@@ -156,12 +156,35 @@ for (const c of ['git push', 'ls deploy && git push', 'ls deploy; ssh host x', '
     'grep a\\" ; ssh host ; echo \\"', 'cat <<A\n\'\nA\nssh host\ncat <<B\n\'\nB', 'ls # it\'s\nssh host\n# \'', 'rg --pre deploy x', 'sort -o deploy a', 'git grep -O./deploy x', 'find deploy "-delete"',
     'ls $(ssh host)', 'git log\ngit push']) check(`policy: still asks: ${JSON.stringify(c)}`, asks(c));
 for (const c of ['Get-ChildItem | Where-Object { ssh host }', 'Get-Content (ssh host)', 'ls | ?{ssh host}']) check(`policy: PowerShell still asks: ${c}`, asks(c, 'PowerShell'));
+// "deploy" and the other words count where something runs, not in a message, a path or a search (feedback of a user, 2026-12-31)
+const heredoc = (text: string) => `git commit -m "$(cat <<'EOF'\n${text}\nEOF\n)"`;
+for (const c of ['git commit -m "fix deploy script"', 'git add deploy.sh && git commit -m "drop table users, ssh in docs"', heredoc('Fix deploy\n\ngit push comes later'), 'wsl -d Debian -- cat /home/x/deploy.sh',
+    'bash -n scripts/deploy.sh', 'git branch --list | grep deploy; wsl docker ps', 'docker compose -f deploy/x.yml up -d', 'mkdir -p deploy && cp a.yml deploy/', 'git add . && git commit -m "deploy docs" && npm test',
+    'wsl -d Debian -- bash -c "cd /home/x/app && npm test"', 'docker exec app php artisan migrate', 'docker compose down', 'docker run --rm app ls']) check(`policy: free: ${JSON.stringify(c)}`, !asks(c));
+// an arrow in a message is no redirect; writing inside WSL or a container is not writing outside the folder
+for (const c of [heredoc('Map a -> /b/c\n\nCo-Authored-By: X <noreply@example.com>'), 'git commit -m "a -> /b/c"', 'echo "a -> /b/c"', 'wsl -d Debian -- bash -c "echo x > /home/x/a.txt"', 'docker exec app sh -c "echo x > /app/a"']) check(`policy: free: ${JSON.stringify(c)}`, !asks(c));
+for (const c of [`echo "a" > "${elsewhere}"`, `git log > ${elsewhere}`, `git commit -m "a" > "${elsewhere}"`, `bash -c "echo x > ${elsewhere}"`, `wsl ls > ${elsewhere}`, `${heredoc('a')} > ${elsewhere}`, `echo "$(ls > ${elsewhere})"`, `eval "echo x > ${elsewhere}"`])
+    check(`policy: writes outside, asks: ${JSON.stringify(c)}`, asks(c));
+check('policy: a PowerShell here-string as message is free', !asks("git commit -m @'\nfix deploy\n'@", 'PowerShell'));
+for (const c of ['npm run deploy', 'bash scripts/deploy.sh', './deploy.sh --prod', 'docker stack deploy app', 'wsl -- ./deploy.sh', 'wsl bash -c "npm run deploy"', 'git commit -m "x" && npm run deploy', 'git commit -m "x" && git push',
+    heredoc('a\nEOF\nssh host\ncat <<EOF'), `${heredoc('a')} && git push`, `echo '" ; git commit -m "$(cat <<'EOF'\nssh host\nEOF\n)"'`, 'git commit -m "$(ssh host)"', 'git commit -m x > ../out.txt',
+    'wsl git push', 'wsl ssh host']) check(`policy: asks: ${JSON.stringify(c)}`, asks(c));
+// deleting in WSL and containers, whole databases and volumes, changing files in place
+for (const c of ['wsl rm -rf /home/x/app', 'wsl -d Debian -- rm -rf /home/x/app', 'wsl bash -c "cd /home/x && rm -rf app"', 'wsl --cd /home/x rm -rf app', 'wsl ~ rm -rf app', 'wsl sudo rm -rf /var/lib/x', 'wsl find /home -delete',
+    'wsl bash -c "ls | xargs rm"', 'wsl rm -rf /tmp', 'wsl docker exec app rm -rf /data', 'docker exec app rm -rf /data', 'docker compose exec -T app sh -c "rm -rf data"', 'bash -c "rm -rf ../other"', 'docker compose down -v', 'docker compose -f a.yml down --volumes',
+    'docker volume prune -f', 'docker system prune', 'docker exec db dropdb x', 'wsl --unregister Debian', 'redis-cli flushall']) check(`policy: deletes, asks: ${c}`, asks(c) && approvalRisk('Bash', { command: c }, folder) === 'irreversible');
+for (const c of ['wsl rm -rf /tmp/run1', 'wsl rm -rf build', 'docker exec app rm -f /tmp/a', 'bash -c "rm -rf build"', "sed -i 's/a/b/' src/a.ts", "sed -i -e 's/a/b/' a.ts", "sed -n '1,5p' /etc/hosts"]) check(`policy: free: ${c}`, !asks(c));
+for (const c of [`sed -i 's/a/b/' ${elsewhere}`, `sed -i.bak -e 's/a/b/' ${elsewhere}`, `perl -pi -e 's/a/b/' ${elsewhere}`]) check(`policy: changes a file outside: ${c}`, asks(c));
+if (process.platform === 'win32') {
+    const inWsl = '\\\\wsl.localhost\\Debian\\home\\x\\app';
+    const wsl = (command: string) => needsApproval('risky', 'Bash', { command }, inWsl).ask;
+    check('policy: a bot folder inside WSL is its own', !wsl('wsl rm -rf /home/x/app/dist') && !wsl('wsl rm -rf dist') && wsl('wsl rm -rf /home/x/app') && wsl('wsl rm -rf /home/x/other'));
+}
 // /tmp in Git Bash is the user's temp folder, on Windows too; PowerShell there takes it for C:\tmp
 for (const c of ["cat > /tmp/ed.py <<'E'\nimport sys\np='tools/a.py'; s=open(p,encoding='utf-8').read()\nE\npython /tmp/ed.py", 'echo x >> "/tmp/a b.txt"', 'cp build/app.js /tmp/', 'cd /tmp && echo x > a.txt', 'rm -f /tmp/ed.py', 'rm -rf /tmp/run1/*']) check(`policy: Bash, temp folder free: ${JSON.stringify(c)}`, !asks(c));
 for (const c of ['echo x > /tmpfoo/a', 'echo x > /tmp/../a', 'rm -rf /tmp/../a', 'rm -rf /tmp', 'rm -rf /tmp/', 'rm -rf /tmp/*', 'cd /tmp && rm -rf *', 'find /tmp -delete']) check(`policy: Bash still asks: ${c}`, asks(c));
 if (process.platform === 'win32') for (const c of ['"x" > /tmp/a.txt', 'Remove-Item /tmp/a.txt']) check(`policy: PowerShell still asks: ${c}`, asks(c, 'PowerShell'));
 // Format-Table and its like only lay out what is shown; formatting a drive asks and warns
-const { approvalRisk } = await import('./policy.ts');
 const warns = (command: string) => approvalRisk('PowerShell', { command }, folder);
 for (const c of ["git status --short; Get-ChildItem config,docs | Where-Object { $_.Name -match 'invest|^7' } | Select-Object FullName,Length | Format-Table -AutoSize -Wrap",
     'Get-Process | Where-Object { $_.CPU -gt 5 } | format-list', 'gci | % { $_ } | Format-Wide', 'gci | % { $_ } | Format-Custom', 'gci | % { $_ } | Format-Hex']) check(`policy: layout only, free: ${c}`, !asks(c, 'PowerShell') && !warns(c), warns(c));

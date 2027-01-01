@@ -35,7 +35,7 @@ export default async function ({ start, check }) {
     // After the page's start, so it counts as unread (seen._since)
     const fresh = new Date(NOW.getTime() + 60e3).toISOString();
     await h.push({ type: 'done', chatId: 'carl', botId: 'carl', entry: { id: 'c1', role: 'assistant', botId: 'carl', text: 'Fresh', ts: fresh }, durationMs: 1 });
-    await h.wait(150);
+    await h.waitList();
     const n = await rows();
     check('new answer: Carl moves to the top, with the time', n[0] === `Carl ${await clock(fresh)}`, n);
     check('unread: time highlighted', await p.evaluate(() => document.querySelector('#chat-list li[data-chat="carl"]').classList.contains('unread')

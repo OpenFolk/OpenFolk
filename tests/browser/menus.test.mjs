@@ -20,7 +20,7 @@ export default async function ({ start, check }) {
     check('one "+ New" button: icon, then label', (await p.locator('#new-bar .btn:not([hidden])').count()) === 1
         && await p.evaluate(() => [...document.querySelectorAll('#new-bar .btn:not([hidden])')].every((b) => b.firstElementChild?.tagName === 'svg' && b.lastElementChild?.tagName === 'SPAN')));
     await p.click('#new-bar [data-new="menu"]');
-    check('its menu: chat, bot, team, section, sessions, each with its icon', JSON.stringify(await p.locator('#new-menu [data-new]').evaluateAll((k) => k.map((x) => x.dataset.new))) === '["conversation","bot","group","category","vscode"]'
+    check('its menu: chat, bot, team, section, sessions, person, each with its icon', JSON.stringify(await p.locator('#new-menu [data-new]').evaluateAll((k) => k.map((x) => x.dataset.new))) === '["conversation","bot","group","category","vscode","person"]'
         && await p.evaluate(() => [...document.querySelectorAll('#new-menu [data-new]')].every((b) => b.firstElementChild?.tagName === 'svg')));
     await p.click('#new-menu [data-new="bot"]');
     check('a tap on the label opens the editor', await p.evaluate(() => !document.getElementById('editor').hidden));

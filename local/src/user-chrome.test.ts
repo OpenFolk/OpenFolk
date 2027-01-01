@@ -104,13 +104,13 @@ wss.on('connection', (ws: WebSocket) => {
 });
 const ws = `ws://127.0.0.1:${port}/devtools/browser/test`;
 const values = { user: 'anna@example.com', password: 'secret-"quote\'-1234' };
-check('filled into the page of the entry\'s site', await fillLogin('https://shop.example.com', values, '', ws) === 'filled');
+check('filled into the page of the entry\'s site', (await fillLogin('https://shop.example.com', values, '', ws)).result === 'filled');
 check('the foreign tab got nothing', evaluated.every((e) => e.target === 'T2'), evaluated.map((e) => e.target));
 check('the values reach the page safely encoded', evaluated.some((e) => e.expression.includes(JSON.stringify(values.password)) && e.expression.includes(JSON.stringify(values.user))));
 evaluated.length = 0;
-check('no tab of the site: no_page, nothing evaluated', await fillLogin('https://other.example.com', values, '', ws) === 'no_page' && evaluated.length === 0);
+check('no tab of the site: no_page, nothing evaluated', (await fillLogin('https://other.example.com', values, '', ws)).result === 'no_page' && evaluated.length === 0);
 form = false;
-check('a page without a sign-in form: no_form', await fillLogin('https://shop.example.com', values, '', ws) === 'no_form');
+check('a page without a sign-in form: no_form', (await fillLogin('https://shop.example.com', values, '', ws)).result === 'no_form');
 // the page navigated away between the list and the attach
 pages[1].url = 'https://shop.example.com/login';
 const moved = pages[1];
@@ -130,9 +130,66 @@ wss.on('connection', (sock: WebSocket) => {
     });
 });
 evaluated.length = 0;
-check('a page that left the site meanwhile gets nothing', await fillLogin('https://shop.example.com', values, '', ws) === 'no_page' && evaluated.length === 0);
-check('switch off (no address): off', await fillLogin('https://shop.example.com', values, '', '') === 'off');
+check('a page that left the site meanwhile gets nothing', (await fillLogin('https://shop.example.com', values, '', ws)).result === 'no_page' && evaluated.length === 0);
+check('switch off (no address): off', (await fillLogin('https://shop.example.com', values, '', '')).result === 'off');
 wss.close();
+
+// ---- real pages in a real browser: which fields are found and filled
+const { findBrowser, startBotBrowser } = await import('./bot-browser.ts');
+const { SIGN_IN_SCRIPT } = await import('./user-chrome.ts');
+const { connectCdp } = await import('./cdp.ts');
+const exe = findBrowser(process.env);
+if (!exe || process.env.CI) console.log('ok     skipped: no browser here (or CI)');
+else {
+    const html: Record<string, string> = {
+        '/login': '<input type=search name=q><form><input name=user><input type=password name=pw></form>',
+        '/2fa': '<form><input name=otp inputmode=numeric></form>',
+        '/boxes': `<form>${'<input maxlength=1>'.repeat(6)}</form>`,
+        '/masked': '<form><input type=password autocomplete=one-time-code></form>',
+        '/all': '<form><input name=mail type=email><input type=password name=pw><input name=totp></form>',
+        '/signin/first': '<form><input type=email name=email></form>',
+        '/shop': '<form><input name=q><input name=coupon_code><input type=email name=email></form>',
+    };
+    const http = await import('node:http');
+    const srv = http.createServer((req, res) => { res.setHeader('content-type', 'text/html'); res.end(html[req.url ?? ''] ?? ''); });
+    await new Promise<void>((r) => srv.listen(0, '127.0.0.1', () => r()));
+    const site = `http://127.0.0.1:${(srv.address() as { port: number }).port}`;
+    const b = await startBotBrowser(path.join(dir, 'bot'), { exe, headless: true });
+    const cdp = await connectCdp(b.wsUrl);
+    const { targetInfos } = await cdp.call<{ targetInfos: { targetId: string; type: string }[] }>('Target.getTargets');
+    const { sessionId } = await cdp.call<{ sessionId: string }>('Target.attachToTarget', { targetId: targetInfos.find((x) => x.type === 'page')!.targetId, flatten: true });
+    const evaluate = async (expression: string) => (await cdp.call<{ result: { value: unknown } }>('Runtime.evaluate', { expression, returnByValue: true }, sessionId)).result.value;
+    let asked = 0;
+    const go = async (page: string, code = '482913') => {
+        await cdp.call('Page.navigate', { url: site + page }, sessionId);
+        for (let i = 0; i < 50 && await evaluate('location.pathname + document.readyState') !== `${page}complete`; i++) await new Promise((r) => setTimeout(r, 50));
+        const offered = await evaluate(SIGN_IN_SCRIPT);
+        asked = 0;
+        const r = await fillLogin(site, { user: 'anna', password: 'pw-123456', code: async () => { asked++; return code; } }, '', b.wsUrl);
+        return { offered, ...r, fields: await evaluate('[...document.querySelectorAll("input")].map((e) => e.value).join("|")') };
+    };
+    const login = await go('/login');
+    check('real page: user name and password, the search field stays empty, no code asked for', login.offered === true && login.result === 'filled' && !login.code && login.fields === '|anna|pw-123456' && asked === 0, login);
+    const otp = await go('/2fa');
+    check('real page: the code alone, no user name typed into it', otp.offered === true && otp.result === 'filled' && otp.code === true && otp.fields === '482913' && asked === 1, otp);
+    const boxes = await go('/boxes');
+    check('real page: a box per digit', boxes.offered === true && boxes.code === true && boxes.fields === '4|8|2|9|1|3', boxes);
+    const masked = await go('/masked');
+    check('real page: a masked code field gets the code, not the password', masked.fields === '482913', masked);
+    const all = await go('/all');
+    check('real page: all three at once', all.fields === 'anna|pw-123456|482913', all);
+    const none = await go('/2fa', '');
+    check('real page: a code wanted and none there: said so, nothing typed', none.result === 'no_form' && none.code === true && none.fields === '', none);
+    const first = await go('/signin/first');
+    check('real page: a user name asked for first', first.offered === true && first.fields === 'anna', first);
+    await cdp.call('Page.navigate', { url: `${site}/shop` }, sessionId);
+    await new Promise((r) => setTimeout(r, 400));
+    check('real page: a newsletter and a coupon code are no sign-in', await evaluate(SIGN_IN_SCRIPT) === false);
+    await cdp.call('Browser.close').catch(() => undefined);
+    cdp.close();
+    srv.close();
+    await new Promise((r) => setTimeout(r, 800));
+}
 
 removeTree(dir);
 if (failures) {

@@ -32,4 +32,25 @@ export default async function ({ start, check }) {
     await p.evaluate(() => openChat('fresh'));
     await h.wait(200);
     check('… the other bots keep the machine\'s', (await badge()) === 'Fable / Fable 5.2', await badge());
+
+    // a chat's own session reported another model than its bot's default
+    await p.evaluate(() => { state.defaultModelsPerMachine.desk = { shop: 'claude-sonnet-5-5', 'shop~c1': 'claude-opus-5-5' }; });
+    const inChat = await p.evaluate(async () => { const { modelsOfChat } = await import('./js/e2e.js'); return ['shop', 'shop~c1'].map((id) => modelsOfChat(id).find((m) => m.value === 'default').resolvedModel); });
+    check('a chat whose session reported a model: that one, only there', inChat.join() === 'claude-sonnet-5-5,claude-opus-5-5', inChat);
+
+    // the Pro plan has no Fable (decided by the user, 2026-12-30): shown, not to be chosen; a bot set to it runs on Opus
+    await p.evaluate(() => { state.defaultModelsPerMachine.desk = {}; state.bots.find((b) => b.id === 'fresh').model = 'fable'; });
+    await h.push({ type: 'models', machine: 'desk', models: MODELS.map((m) => (m.value === 'fable' ? { ...m, locked: 'pro' } : m.value === 'default' ? { ...m, resolvedModel: 'claude-opus-5-5' } : m)) });
+    await h.wait(150);
+    check('Pro: a bot set to Fable shows Opus', (await badge()) === 'Opus / Opus 5.5', await badge());
+    await p.click('.pane:not([hidden]) [data-el=chat-model]');
+    await h.wait(150);
+    const chips = await p.evaluate(() => [...document.querySelectorAll('[data-el=header-menu] .model-switch .model-group .chip')].map((k) => `${k.textContent}${k.disabled ? ' off' : ''}${k.classList.contains('on') ? ' on' : ''}`));
+    check('… Fable is grey in the switch, Opus marked', chips.join() === 'Fable 5.2 off,Opus 5.5 on,Sonnet 5.5', chips);
+    check('… and the reason stands below', /not included in your Pro plan/.test(await p.locator('[data-el=header-menu] .model-locked').innerText()));
+    if (process.env.LOCK_SHOT) await p.screenshot({ path: process.env.LOCK_SHOT });
+    await p.click('.pane:not([hidden]) [data-el=chat-model]');
+    await h.push({ type: 'models', machine: 'desk', models: MODELS });
+    await h.wait(150);
+    check('after the upgrade the bot is on Fable again', (await badge()) === 'Fable / Fable 5.2', await badge());
 }

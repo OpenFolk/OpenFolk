@@ -10,10 +10,20 @@ export default async function ({ start, check }) {
         { id: 'bitwarden', installed: false, hasSecret: false, connected: false },
         { id: 'keepassxc', installed: true, version: '2.7.9', hasSecret: false, connected: false, error: 'Invalid credentials' },
     ];
+    let logins = [
+        { id: 'i1', vaultId: 'v', vault: 'Bots', title: 'Hoster', url: 'https://hoster.example/', user: 'deploy', taken: true, linked: true },
+        { id: 'i2', vaultId: 'v', vault: 'Bots', title: 'Shop', url: 'https://shop.example/login', user: 'anna' },
+        { id: 'i3', vaultId: 'v', vault: 'Bots', title: 'Router', url: '', user: '' },
+    ];
     const h = await start({
         bots: [bot('chief', 'Charlotte', { machine: 'desk', folder: 'C:/www' }), bot('anna', 'Anna', { machine: 'desk', folder: 'C:/www/shop' })],
         async onSend(f, push) {
             if (f.type === 'password_managers') await push({ type: 'password_managers', machine: 'desk', managers: status });
+            if (f.type === 'password_manager_items') await push({ type: 'password_manager_items', machine: 'desk', items: logins });
+            if (f.type === 'password_manager_import') {
+                logins = logins.map((i) => (f.ids.includes(i.id) ? { ...i, taken: true, linked: !f.copy } : i));
+                await push({ type: 'password_manager_items', machine: 'desk', items: logins, added: f.ids.length, ...(f.copy ? { failed: ['Broken'] } : {}) });
+            }
             if (f.type === 'password_manager_save') {
                 status = status.map((s) => (s.id === f.manager ? { ...s, ...(f.secret !== undefined ? { hasSecret: f.secret !== '', connected: f.secret !== '' && s.installed } : {}), ...(f.database !== undefined ? { database: f.database } : {}) } : s));
                 await push({ type: 'password_managers', machine: 'desk', managers: status });
@@ -54,6 +64,54 @@ export default async function ({ start, check }) {
     await p.keyboard.press('Escape');
     await h.wait(150);
 
+    // a one-time password: a field of its own, without a variable to name
+    await p.click('#settings-vault-list li[data-id=v1] .vault-edit');
+    await h.wait(200);
+    await p.click('#settings-vault-otp-add');
+    const otpRow = '#settings-vault-fields .vault-field.otp';
+    check('"Add one-time password": label and value only, offered once', await p.isVisible(`${otpRow} .vf-value`) && await p.isHidden(`${otpRow} .vault-field-name`) && await p.isHidden(`${otpRow} .check`) && await p.isHidden('#settings-vault-otp-add'));
+    await p.screenshot({ path: '.shots/vault-otp.png' }).catch(() => {});
+    await p.fill(`${otpRow} .vf-value`, 'gezd gnbv gy3t qojq');
+    await p.press(`${otpRow} .vf-value`, 'Tab');
+    await h.wait(1500);
+    const otp = h.sent.findLast((f) => f.type === 'vault_save')?.entry.fields.at(-1);
+    check('… sent as one, named after the entry', otp?.otp === true && otp.name === 'HOSTER_OTP' && otp.secret === true && otp.value === 'gezd gnbv gy3t qojq', otp);
+    await p.keyboard.press('Escape');
+    await h.wait(150);
+
+    // 1Password's page: its logins, to take over
+    await p.click('#settings-tools-list li[data-manager="1password"] .pm-open');
+    await h.wait(200);
+    check('the logins only when asked for', await p.isVisible('#settings-pm-items-open') && await p.isHidden('#settings-pm-items') && !h.sent.some((f) => f.type === 'password_manager_items'));
+    await p.click('#settings-pm-items-open');
+    await h.wait(200);
+    const rowsOf = () => p.$$eval('#settings-pm-item-list label', (n) => n.map((l) => `${l.textContent}${l.querySelector('input').disabled ? '*' : ''}`));
+    const listed = await rowsOf();
+    check('each with website, user name and vault; the one in the vault is marked', listed.length === 3 && listed[0].endsWith('in the vault as a reference') && listed[1] === 'Shopshop.example · anna · Bots' && listed[2].includes('no website'), listed);
+    check('nothing ticked: nothing to take over; no bot may use them at first', await p.isDisabled('#settings-pm-items-take') && (await p.inputValue('#settings-pm-items-bots')) === '');
+    await p.click('#settings-pm-items-all');
+    check('"Select all" ticks every login, a copy also of those the vault refers to', (await p.textContent('#settings-pm-items-take')) === 'Take over (3)');
+    await p.selectOption('#settings-pm-items-how', 'ref');
+    check('as references: what the vault refers to already is out', (await p.textContent('#settings-pm-items-take')) === 'Take over (2)' && (await rowsOf())[0].endsWith('*'));
+    await p.click('#settings-pm-items-all');
+    check('… and off again', await p.isDisabled('#settings-pm-items-take'));
+    await p.click('#settings-pm-item-list input[value=i2]');
+    await p.selectOption('#settings-pm-items-bots', 'anna');
+    await p.screenshot({ path: '.shots/pm-items.png' }).catch(() => {});
+    await p.click('#settings-pm-items-take');
+    await h.wait(200);
+    const taken = h.sent.findLast((f) => f.type === 'password_manager_import');
+    check('taken over by id, for the bot chosen', taken?.ids.join() === 'i2' && taken.bots?.join() === 'anna' && !taken.copy && taken.machine === 'desk', taken);
+    check('… then marked as in the vault, with how many', (await rowsOf())[1].endsWith('*') && (await p.textContent('#settings-pm-items-note')).includes('Taken over: 1'));
+    await p.selectOption('#settings-pm-items-how', 'copy');
+    await p.click('#settings-pm-item-list input[value=i2]');
+    await p.click('#settings-pm-items-take');
+    await h.wait(200);
+    const copied = h.sent.findLast((f) => f.type === 'password_manager_import');
+    check('a reference can be copied in later; what failed is named', copied.copy === true && copied.ids.join() === 'i2' && (await rowsOf())[1].endsWith('*') && (await p.textContent('#settings-pm-items-note')).includes('Broken'), copied);
+    await p.keyboard.press('Escape');
+    await h.wait(150);
+
     // Bitwarden's page by "Add": steps, the token write-only
     await p.click('#settings-ai-add');
     await h.wait(150);
@@ -63,6 +121,7 @@ export default async function ({ start, check }) {
     check('… then listed while being set up', (await rows()).some((r) => r.includes('Bitwarden')));
     check('a page of its own: the name, the state, three steps, the reference', (await p.textContent('#settings-dialog-title')) === 'Bitwarden Secrets Manager'
         && (await p.textContent('#settings-pm-status')).includes('DESK: not installed') && (await p.$$('#settings-pm-steps li')).length === 3 && (await p.textContent('#settings-pm-ref')).includes('bws://'));
+    check('taking logins over is 1Password\'s only', await p.isHidden('#settings-pm-items-open') && await p.isHidden('#settings-pm-items'));
     check('one machine: no choice of machines; no database fields for Bitwarden', await p.isHidden('#settings-pm-machine-row') && await p.isHidden('#settings-pm-database-row'));
     await p.fill('#settings-pm-secret', 'bws-access-token-123');
     await p.press('#settings-pm-secret', 'Enter');

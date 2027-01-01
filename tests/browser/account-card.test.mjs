@@ -18,14 +18,14 @@ export default async function ({ start, check }) {
     const replies = () => h.sent.filter((f) => f.type === 'approval_reply');
     const created = () => h.sent.filter((f) => f.type === 'account_create');
     const press = async (id, text) => {
-        await p.locator(`.approval[data-approval=${id}] .actions button`, { hasText: text }).click();
+        await p.locator(`.approval[data-approval=${id}] .option`, { hasText: text }).click();
         await h.wait(200);
     };
     await h.openChat('Dev');
 
     await h.push(card('no', { name: 'Workshop' }));
     await h.wait(200);
-    check('the card has "Not now" and "Apply"', (await p.locator('.approval[data-approval=no] .actions button').allTextContents()).join('|') === 'Not now|Apply');
+    check('the card has "Apply" and "Not now"', (await p.locator('.approval[data-approval=no] .option strong').allTextContents()).join('|') === 'Apply|Not now');
     await press('no', 'Not now');
     check('"Not now": refused, no account', replies().at(-1)?.allow === false && created().length === 0, replies());
 

@@ -148,6 +148,52 @@ else {
         inAccount('erik', () => erik.close());
     }
 
+    // ---- the servers of a bot's folder (.mcp.json): signed in to on the bot's page, without an approval first
+    {
+        const { BotManager } = await import('./agent.ts');
+        const { saveBot } = await import('./bots.ts');
+        const folder = path.join(dir, 'shop-bot');
+        fs.mkdirSync(path.join(folder, '.claude'), { recursive: true });
+        const file = JSON.stringify({ mcpServers: { shop: { type: 'http', url: `${url}?of=shop` }, broken: { type: 'http', url: 'http://localhost:1/mcp' } } });
+        fs.writeFileSync(path.join(folder, '.mcp.json'), file);
+        // a hook of the project must not run for a look at its servers
+        fs.writeFileSync(path.join(folder, '.claude', 'settings.json'), JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: 'command', command: 'echo x > hook-ran' }] }] } }));
+        const bot = inAccount('main', () => saveBot({ name: 'Shop', folder, engine: 'claude' } as never));
+        type Sent = { type: string; request?: string; message?: string; botId?: string; state?: McpServersState };
+        const got: Sent[] = [];
+        const manager = inAccount('main', () => new BotManager((f) => { got.push(f as never); }));
+        const ask = (change: Record<string, string>) => { got.length = 0; inAccount('main', () => manager.handle({ type: 'mcp_servers', botId: bot.id, ...change } as never, 'c1')); };
+        const now = () => got.findLast((f) => f.type === 'mcp_servers');
+        const done = async (ok: (s: McpServersState) => boolean) => until(() => { const s = now()?.state; return Boolean(s && !s.busy && ok(s)); });
+        const of = (s: McpServersState | undefined, name: string) => s?.servers.find((x) => x.name === name)?.status;
+        await inAccount('main', () => m.add('mine', url));
+        ask({ action: 'list' });
+        check('folder: its servers with their state, not the account\'s own', await done((s) => of(s, 'shop') === 'needs-auth') && now()!.botId === bot.id && now()!.state!.servers.map((x) => x.name).sort().join() === 'broken,shop', now());
+        ask({ action: 'sign_in', name: 'mine' });
+        check('… a server from elsewhere is not signed in to there', await done((s) => Boolean(s.error)) && !now()!.state!.signIn, now());
+        for (const action of ['add', 'remove']) {
+            ask({ action, name: 'shop', url });
+            check(`… "${action}" leaves its file alone`, await done((s) => Boolean(s.error)) && fs.readFileSync(path.join(folder, '.mcp.json'), 'utf8') === file, now());
+        }
+        ask({ action: 'sign_in', name: 'shop' });
+        check('… signing in gives the page to open', await done((s) => s.signIn?.name === 'shop'), now());
+        states.push(now()!.state!);
+        ask({ action: 'callback', callback: ended() });
+        check('… the pasted address signs in', await done((s) => !s.signIn && of(s, 'shop') === 'connected'), now());
+        const again = inAccount('main', () => new BotManager((f) => { got.push(f as never); }));
+        got.length = 0;
+        inAccount('main', () => again.handle({ type: 'mcp_servers', botId: bot.id, action: 'list' } as never, 'c1'));
+        check('… a fresh Claude Code in the folder is signed in too', await done((s) => of(s, 'shop') === 'connected'), now());
+        ask({ action: 'sign_out', name: 'shop' });
+        check('… signed out', await done((s) => of(s, 'shop') === 'needs-auth' && !s.error), now());
+        check('… the project\'s hooks did not run', !fs.existsSync(path.join(folder, 'hook-ran')));
+        got.length = 0;
+        inAccount('main', () => manager.handle({ type: 'mcp_servers', botId: 'nobody', action: 'list' } as never, 'c1'));
+        check('a bot that is not here: said so', got.at(-1)?.type === 'error' && got.at(-1)?.request === 'mcp_servers', got.at(-1));
+        await inAccount('main', () => m.remove('mine'));
+        inAccount('main', () => { manager.close(); again.close(); });
+    }
+
     // ---- another account has servers of its own
     const other: McpServersState[] = [];
     const guest = inAccount('guest', () => new McpServers((s) => { other.push(s); }, () => undefined));

@@ -78,18 +78,23 @@ async function launch(config) {
     return { app, profile, config: () => readJson(path.join(profile, 'config.json')), env: () => { try { return fs.readFileSync(path.join(profile, '.env'), 'utf8'); } catch { return ''; } } };
 }
 
+/** `p`, or undefined once it fails or takes longer than `ms`. */
+const within = (p, ms) => Promise.race([p.catch(() => undefined), new Promise((r) => setTimeout(() => r(undefined), ms))]);
+
 /** Quits like the user: the app asks its backend to end and waits for it. */
 async function quit(run) {
     const started = Date.now();
     // A backend slow to stop makes the app ask "wait or quit now" after 12 s; nobody answers a native dialog here, so
     // the question is answered with "wait", as a patient user would, and noted: the app must still quit by itself
-    await run.app.evaluate(({ app: a, dialog }) => {
+    // An app without a backend of its own (the task's) is gone at once, and a question to an app just ending may never be
+    // answered: the quit comes after this call has returned, and none of them waits without a limit
+    await within(run.app.evaluate(({ app: a, dialog }) => {
         globalThis.smokeAsked = 0;
         dialog.showMessageBox = async () => { globalThis.smokeAsked = Date.now(); return { response: 0, checkboxChecked: false }; };
-        a.quit();
-    }).catch(() => undefined);
+        setTimeout(() => a.quit(), 100);
+    }), 10_000);
     await new Promise((r) => setTimeout(r, 15_000));
-    const asked = await run.app.evaluate(() => globalThis.smokeAsked).catch(() => 0);
+    const asked = await within(run.app.evaluate(() => globalThis.smokeAsked), 5_000);
     const closed = await Promise.race([run.app.close().then(() => true, () => true), new Promise((r) => setTimeout(() => r(false), 30_000))]);
     if (!closed) {
         check(`the app quits by itself (${asked ? `asked to wait after ${Math.round((asked - started) / 1000)} s, ` : ''}still open after ${Math.round((Date.now() - started) / 1000)} s; the backend's log follows)`, false);

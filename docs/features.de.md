@@ -14,8 +14,8 @@ Die Bots stehen in einer Liste wie die Chats eines Messengers. Du siehst auf ein
 wer eine Antwort hat, die du noch nicht gelesen hast. Diese beiden Gruppen rücken in der Liste nach oben, sodass du
 zuerst die Bots siehst, die dich brauchen.
 
-Was auf dich wartet, trägt eine Sanduhr: eine Freigabe, eine Rückfrage und auch die Nachricht einer Person, auf die du
-noch nicht geantwortet hast. Ein Chip mit Sanduhr oben in der Liste zählt diese Chats, auch auf dem Handy, und ein Tipp
+Was auf dich wartet, trägt eine Sanduhr: eine Freigabe oder die Rückfrage eines Bots. Die Nachricht einer Person ist
+nur als ungelesen markiert. Ein Chip mit Sanduhr oben in der Liste zählt diese Chats, auch auf dem Handy, und ein Tipp
 öffnet den ältesten davon. Ein Bot, der einem anderen Bot einen Auftrag gegeben hat und auf die Antwort wartet, sagt
 leise „wartet auf“ und den Namen. Die Favoriten oben zeigen unter dem Namen jedes Bots sein Aufgabenfeld.
 
@@ -84,7 +84,7 @@ Freigeben einen Hinweis dazu, liest ihn der Bot direkt nach dem Schritt. Ohne An
 Nachricht, schließen sich die offenen Karten, nichts von dem Gefragten passiert, und deine Nachricht ist die nächste
 Anweisung des Bots.
 
-Eine Rückfrage mit Antworten zur Auswahl bleibt offen, bis du sie beantwortest oder abbrichst, egal was dazwischen
+Eine Rückfrage mit Antworten zur Auswahl bleibt offen, bis du sie beantwortest oder verwirfst, egal was dazwischen
 passiert: eine neue Nachricht, „Stopp“, ein Neustart. Stellt eine Routine eine, zieht ihr Lauf in einen eigenen Chat um;
 so hat jede offene Entscheidung ihren Platz.
 
@@ -104,7 +104,7 @@ Für Bots mit Claude schaltet „Plan“ oben in der Modellwahl einen Chat in de
 Modell-Knopf zeigt „Plan“, und der Plan kommt als Karte „Diesen Plan umsetzen?“. Bestätigen beendet den Planmodus, und
 der Bot legt los; Ablehnen mit Begründung lässt ihn weiter planen.
 
-Zwei weitere Stufen decken die Ränder ab: Die eine fragt vor jeder einzelnen Änderung, die andere fragt nie. Deine
+Zwei weitere Stufen decken die Ränder ab: Die eine fragt vor jeder einzelnen Änderung, die andere fragt nie. Reines Lesen fragt in keiner. Deine
 geheimen Dateien und Schlüssel bekommt ein Bot in keiner Stufe zu lesen.
 
 ## 5. Rückfragen
@@ -114,7 +114,33 @@ der offenen Punkte zuerst. Er fragt mit einer Karte im Chat, die die Optionen al
 
 Ein Tipp antwortet. Passt keine der Optionen, hat die Karte ein Freitextfeld, und mit dem Mikrofon daneben sprichst
 du die Antwort ein, statt sie am Handy zu tippen. Die Rückfrage kommt wie eine Freigabe
-als Benachrichtigung, damit kein Bot stundenlang stillsteht wegen einer Entscheidung, die dich fünf Sekunden kostet.
+als Benachrichtigung, damit kein Bot stundenlang stillsteht wegen einer Entscheidung, die dich fünf Sekunden kostet. Im
+Browser trägt die Benachrichtigung einer einzelnen Rückfrage ihre Optionen als Knöpfe: Ein Tipp öffnet OpenFolk und
+antwortet sofort.
+
+Dieselbe Karte steht für alles, was ein Bot von dir will: eine Auswahl, einen Text, den du freigibst oder änderst, bevor
+er rausgeht, oder etwas, das nur du tun kannst, etwa ein Token eintragen. Sie sieht im Chat, oben im Reiter „Tasks“ und
+auf dem Board gleich aus und funktioniert überall gleich; was du an einer Stelle gewählt hast, ist an den anderen gewählt.
+
+Jede Karte hat höchstens einen Hauptknopf: „Antworten“, oder „Erledigt“ bei etwas, das du selbst tust. **Mehr Infos** unter
+der Frage klappt den Hintergrund auf: warum der Bot fragt, was aus jeder Option folgt, wie sie aussähe. Alles andere steht
+hinter **Mehr** neben dem Hauptknopf, jeweils mit einem Satz dazu:
+
+- **Nachfragen** schickt deine Frage an den Bot. Er erklärt es im Chat, die Karte bleibt offen.
+- **Später** legt die Rückfrage mit einem Tipp beiseite, ohne Erinnerung.
+  Im Chat schrumpft sie auf eine Zeile, unter „Tasks“ wartet sie bei „Zurückgestellt“, und der Bot macht mit allem
+  weiter, was nicht daran hängt.
+- **Weitergeben** holt Rat von der Leitung deiner Bots oder einer Person. Du siehst den ganzen Text, bevor er rausgeht.
+  Der Rat erscheint mit Begründung auf der Karte; die Entscheidung bleibt bei dir.
+- **Immer so entscheiden** macht deine Antwort zur Regel für den Bot. Sie steht bei seinem Wissen, dort kannst du sie
+  lesen und löschen.
+- **Zur Stelle im Chat** und **In neuem Chat** gibt es unter „Tasks“: dorthin, wo der Bot gefragt hat, oder in einen
+  neuen Chat, in dem nur diese Karte steht.
+- **Verwerfen** schließt die Karte ohne Antwort. Wartet der Bot noch darauf, steht dort, dass er den Auftrag abbricht.
+
+Was ein Bot empfiehlt, markiert er. „Empfehlungen übernehmen“ füllt das auf einer Karte mit mehreren Fragen aus; raus geht
+nichts, bevor du auf „Antworten“ tippst, und ein Text zum Freigeben ist nie dabei. „Durchgehen“ unter „Tasks“ zeigt eine
+offene Rückfrage nach der anderen, wartende Bots zuerst.
 
 ## 6. Benachrichtigungen
 
@@ -159,7 +185,12 @@ Aufgabe wartet auf deine Antwort. Solange dieser Chat besteht, führt der Knopf 
 Der Tab „Tasks“ zeigt die Aufgaben aller Bots auf einem Board: Offen, In Arbeit, Prüfen und Erledigt. Du schiebst keine
 Karten, um es aktuell zu halten; sie wandern mit der Arbeit von selbst. Eine Karte zeigt Nummer, Priorität und
 Fälligkeit der Aufgabe. Sortiere das Board nach Priorität oder Fälligkeit, oder eine Spalte für sich, und filtere es
-auf einen Bot. Eine Karte lässt sich einer Person zuordnen, dir selbst, einem Mitarbeiter oder einem Kunden, den du als Konto angelegt
+auf einen Bot. Über dem Board stehen deine Ziele: je Ziel Soll und Ist für Jahr und Quartal, ein Balken und der Tag des
+Stands. Sie kommen aus einer goals.md im Ordner eines Bots, die deine Bots aktuell halten. Ordne eine Karte einem Ziel zu
+und tippe das Ziel an, dann siehst du nur seine Karten; „Ohne Ziel“ zeigt offene Arbeit, die auf keines einzahlt.
+Die Ansicht „Matrix“ ordnet die offenen Karten nach den Eisenhower-Quadranten, wichtig und dringend. Zieh eine Karte hinein
+oder wähle den Quadranten in der Karte; was noch keinen hat, steht für sich.
+Eine Karte lässt sich einer Person zuordnen, dir selbst, einem Mitarbeiter oder einem Kunden, den du als Konto angelegt
 hast: Ihr Avatar steht auf der Karte, und der Filter zeigt die Karten einer Person über alle Bots. Was in Prüfen wartet,
 gehört dir, solange nichts anderes dasteht.
 Noch unsicher? „Evaluieren“ öffnet den Chat der Aufgabe, in dem der Bot erklärt, was sie bedeutet, wie er vorgehen würde
@@ -239,7 +270,8 @@ du die halb geschriebene Nachricht nicht vergisst.
 
 Einen Chat zu schließen, der noch arbeitet oder auf deine Antwort wartet, fragt vorher nach. Chats, in denen seit zwei
 Wochen nichts passiert ist, sagen das in der Liste der Chats des Bots, „Am längsten still“ stellt sie nach vorn, und ein
-Knopf schließt sie nach Rückfrage alle; markierte, ungelesene und arbeitende bleiben.
+Knopf schließt sie nach Rückfrage alle; markierte, ungelesene und arbeitende bleiben. Unter Setup › Bots ›
+Mehr lassen sie sich auch nach 7, 14 oder 30 Tagen von selbst schließen; das ist aus, bis du es wählst.
 
 ## 10. Gruppenchats
 
@@ -257,8 +289,12 @@ an (kein Ordner auf der Platte; das ist der Arbeitsordner des Bots); Bots und Gr
 oder indem du sie auf die Überschrift des Bereichs ziehst. Ein Tipp auf die Überschrift klappt den Bereich zu, und
 Bereiche lassen sich umbenennen, verschieben und löschen. Der Name eines Bereichs steht so da, wie du ihn getippt hast.
 Ein zugeklappter Bereich zeigt neben seiner Zahl als einen Punkt, was darin los ist: ein Chat wartet auf dich, ein Bot
-arbeitet oder etwas ist ungelesen. „Ohne Bereich“ klappt wie die anderen zu. „Neuer Bot hier“ im Menü einer
+arbeitet oder etwas ist ungelesen. „Ohne Bereich“ klappt wie die anderen zu, ebenso „Läuft gerade“,
+„Fertig, ungelesen“ und „Markiert“; der Knopf im Kopf der Liste klappt alles auf einmal zu oder auf. „Neuer Bot hier“ im Menü einer
 Überschrift legt einen Bot an, der gleich in diesem Bereich landet.
+
+Chats mit Personen sortieren sich selbst: Solange du einen nicht woanders ablegst, steht er unter „Personen“, in deinem
+eigenen Bereich dieses Namens, wenn du einen hast. Ganz ohne Bereiche bleibt es bei einer Liste.
 
 Bots, die arbeiten oder eine ungelesene Antwort haben, rücken in der Liste nach oben, egal in welchem Bereich sie
 stehen. Für einen Bereich, bei dem du das nicht willst, gibt es „Bots bleiben im Bereich“.
@@ -296,6 +332,10 @@ Auftrag gegeben hat, egal wie lange es dauert; der Bot macht dort damit weiter, 
 Benachrichtigung. Eine Leiste über dem Eingabefeld zeigt, auf wen der Chat seit wann wartet, mit „Nicht mehr warten“
 und „Auftrag abbrechen“; mehrere Aufträge stehen in einer Zeile, die aufklappt; die Liste sagt „wartet auf“ und den Namen des anderen Bots.
 Aufträge und Antworten zwischen Bots stehen in beiden Chats als je eine farbige Zeile; ein Tipp zeigt den Text.
+
+Arbeitet ein Bot an einem Auftrag, stehen seine Freigaben und Rückfragen in seinem eigenen Chat und unter „Tasks“. Mit
+„Freigaben und Rückfragen aus seinen Aufträgen hier zeigen“ in den Einstellungen des Auftraggebers erscheinen sie auch in
+dessen Chat: So hat ein Projektbot alles beisammen, was sein Projekt von dir braucht. Entscheiden musst immer du.
 
 Offene Aufträge überstehen einen Neustart. Ein Auftrag für einen schlafenden Rechner geht hinaus, sobald er
 aufwacht. Schleifen werden abgelehnt, und in den Einstellungen jedes Bots legst du fest, wem er Aufträge geben darf:
@@ -341,13 +381,15 @@ Engine sie meldet. „Im Chat zeigen“ springt zur Antwort.
 
 Eine Routine kann mit einem eigenen Modell laufen, etwa Sonnet oder Haiku für einen kurzen Tagesbericht, während der
 Bot selbst mit Opus arbeitet. Zur Wahl stehen nur Modelle der Engine des Bots, so bleibt die Routine in seiner
-Sitzung; die nächste Nachricht an den Bot läuft wieder mit seinem Modell. Mit API-Schlüssel spart das Geld, im Abo
+Sitzung; die nächste Nachricht an den Bot läuft wieder mit seinem Modell, auch in dem Chat, in dem ein Lauf nach einer
+Rückfrage weitergeht; „Nach dem Lauf zurück zum Modell des Bots“ im Editor schaltet das ab. Mit API-Schlüssel spart das Geld, im Abo
 schont es das Kontingent.
 
 Jede Routine läuft jedes Mal in einer eigenen, leeren Sitzung, ohne den Verlauf des Hauptchats; eine tägliche
-Prüfung schleppt so kein langes Gespräch mit. Ihre Nachrichten erscheinen trotzdem im Hauptchat oder, mit „In einem
-eigenen Chat berichten“, in einem Chat mit dem Namen der Routine. Antwortest du dort, macht der Bot beim letzten Lauf
-weiter.
+Prüfung schleppt so kein langes Gespräch mit. Ihre Nachrichten erscheinen trotzdem im Hauptchat oder, mit „Berichtet
+in“, in einem Chat mit dem Namen der Routine oder in einem bestehenden Chat des Bots. Antwortest du dort, macht der Bot
+beim letzten Lauf weiter; ein bestehender Chat behält sein Gedächtnis und bekommt den letzten Bericht mit deiner nächsten
+Nachricht.
 
 Ein Lauf, der nichts ergibt, was du wissen musst, endet still: Der Bot entscheidet das selbst, im Chat steht eine kleine
 Zeile, und dein Handy bleibt ruhig. Verlangt die Anweisung jedes Mal einen Bericht, kommt er weiterhin.
@@ -395,6 +437,8 @@ weitergeben“ bekommt er das Ereignis selbst, etwa welches Issue eröffnet wurd
 können ihre Aufrufe mit dem Schlüssel der Routine signieren, und „Nur signierte Aufrufe“ weist den Rest ab. Zehn
 Ereignisse hintereinander starten einen Lauf, nicht zehn. Der Bot kann das auch selbst einrichten: Bitte ihn,
 „neue Issues zu beantworten“, und er legt die Routine an und trägt, mit Zugang zum Repository, die Adresse bei GitHub ein.
+„In den Tresor legen“ bringt Adresse und Schlüssel direkt in einen Tresoreintrag, für die Bots, die du dabei anhakst.
+Ein Bot kann dich auch per Karte darum bitten: Ein Tipp speichert, und er sieht die Werte nie.
 
 Der Weg zurück: Unter „Ergebnis senden an“ bekommt eine Routine eine Adresse, und jeder fertige Lauf geht als JSON
 dorthin, mit seinem Status und der Antwort des Bots oder der Ausgabe des Befehls. So nutzen n8n, Make oder ein eigenes
@@ -425,6 +469,13 @@ viele Tokens ihre Zeile kostet, so wie Claude sie beim letzten Sitzungsstart des
 zeigt die Skill-Liste als Teil der Grundlast mit den größten Skills. Skills von Codex stehen dort ebenfalls, und sein Play-Knopf bittet Codex in einem Satz um
 den Skill.
 
+„Skill hinzufügen“ unter der Liste richtet mit einem Knopf einen geprüften Skill ein, für alle Bots des Rechners mit
+Claude oder Codex. Der erste ist für PDFs: lesen, Text und Tabellen herausholen, zusammenfügen und teilen, Formulare
+ausfüllen, neue erstellen. Er bringt eine eigene Python-Umgebung mit und lässt deine in Ruhe; was ein weiteres Programm
+zusätzlich könnte, steht auf der Karte. OpenFolk hat jede Datei in der Version geprüft, die installiert wird, und bietet
+eine neuere erst an, wenn auch sie geprüft ist. Einen gleichnamigen Skill, den du schon hast, oder einen, den du geändert
+hast, überschreibt und löscht es nie. Dieselben Karten stehen im Katalog unter „Aus Paket installieren …“. Für Admins.
+
 Die „/“-Liste im Chat gibt es für Bots mit Claude und für Cursor und die anderen Agenten, die ihre Befehle für die laufende Sitzung melden.
 
 ## 16. Dateien, Bilder und Videos
@@ -433,7 +484,7 @@ Dateien anhängen, einfügen oder in den Chat ziehen. Bilder und PDFs gehen dire
 Fehlers ist deshalb oft die schnellste Fehlermeldung. Bots schicken Dateien zurück: den fertigen Export, das
 erzeugte Bild, den Plan.
 
-Bilder stehen im Chat und öffnen sich mit einem Tipp groß, Videos laufen in der App, und Markdown-Dateien wie ein
+Bilder stehen im Chat und öffnen sich mit einem Tipp groß, Videos und Audiodateien wie MP3 laufen in der App, und Markdown-Dateien wie ein
 Plan, den ein Bot geschrieben hat, öffnen sich formatiert zum Lesen, mit „Speichern“ für die Datei.
 
 Das Ordner-Icon im Kopf eines Bots öffnet seinen Arbeitsordner als Baum: Ordner klappen auf, eine Datei öffnet sich
@@ -542,6 +593,9 @@ des Bots als Hinweise.
 Welches Mikrofon aufnimmt, bestimmst du je Gerät: „Mikrofon“ unter Setup › Stimme. Ist es nicht angeschlossen, springt das
 Standardmikrofon des Systems ein.
 
+In der Desktop-App unter Windows hält „Musik pausieren, während ich spreche“ an derselben Stelle an, was auf dem Rechner
+läuft, solange du aufnimmst, und lässt es danach weiterlaufen.
+
 ## 20. Antworten vorlesen
 
 Jede Antwort lässt sich vorlesen, über das Menü der Nachricht oder von selbst, wenn du mit einer Sprachnachricht
@@ -561,6 +615,9 @@ Antwort wird Satz für Satz vorgelesen, während der Bot noch schreibt. Danach g
 Damit sich das wie ein Gespräch anfühlt, läuft der Dialog auf einem schnellen Modell, und der Bot wird gebeten, kurz
 und in gesprochener Sprache zu antworten. Schwere Arbeit, Code, längere Recherchen, „denk gründlich nach“, geht an
 den Hauptchat des Bots auf seinem eigenen Modell, und was gesagt wurde, kommt dort ebenfalls an.
+
+Versteht dich ein Bot nicht, halte am Handy das Mikrofon gedrückt und öffne den Mikrofontest: Er zeigt, wie laut du bist und
+was von einem Satz verstanden wurde, ohne dass etwas an einen Bot geht.
 
 Mit einem OpenAI-Schlüssel kann der Dialog stattdessen wie der Sprachmodus von ChatGPT laufen: Er erkennt das Ende
 deines Satzes und lässt sich unterbrechen. Deine Stimme geht dann an OpenAI und kostet einige Cent pro Minute.
@@ -615,7 +672,7 @@ Ein zweiter Tipp auf das Symbol im Kopf des Chats klappt die angeheftete Spalte 
 Anheften und Wahl merkt sich die App auf dem Gerät. Auf dem Tablet öffnen sich die drei als Panel über dem Chat, auf
 dem Handy als Seite.
 
-Der Reiter „Werkzeuge“ enthält Terminal und Browser, eine Zeile unter den Reitern schaltet um; er öffnet sich mit dem
+Der Reiter „Werkzeuge“ enthält Terminal und Browser, dazu das Dashboard eines Bots, der eins hat; eine Zeile unter den Reitern schaltet um; er öffnet sich mit dem
 zuletzt benutzten. „Terminal“ gibt einem Admin eine Kommandozeile im Ordner des Bots auf seinem Rechner, für ein schnelles
 `git status` oder `npm test`, ohne den Bot zu fragen. Die Ausgabe läuft mit, „Stopp“ beendet einen langen Befehl, und
 ein `cd` gilt für den nächsten. Befehle, die du oft brauchst, speicherst du mit einem Tipp; sie stehen als Chips über
@@ -636,6 +693,14 @@ Windows und macOS: Kein Fenster springt auf dem Desktop auf, du siehst ihn nur h
 Rechners teilen sich einen Browser, jeder in eigenen Tabs, in einem Fenster statt eines je Bot: Jeder Bot sieht und steuert nur seine
 eigenen Tabs, der Tab vorn wechselt nur, wenn du den Browser eines Bots öffnest, und die Bots teilen sich die
 Anmeldungen; ein Bot mit „Behält einen eigenen Browser“ bleibt für sich.
+
+„Dashboard“ erscheint als dritter Teil bei einem Bot, der eins hat: eine Seite im Netz, etwa das Cockpit, das ein Bot
+für einen Kunden baut, direkt in der App. Es ist die echte Seite, kein Bild, geladen direkt von ihrem Server; sie
+scrollt und tippt sich wie gewohnt, auch am Handy. Angemeldet bist du ohne Passwort: Der Rechner des Bots signiert die
+Adresse für einen Aufruf mit einem Geheimnis aus dem Tresor des Ordners (`AUTH_SSO_SECRET`, dieselbe Zeile, die das
+Dashboard liest). „Neu laden“ lädt es frisch, „Im Browser öffnen“ öffnet es im Browser deines Geräts, ebenfalls
+angemeldet. Die Adresse steht in den Einstellungen des Bots unter „Dashboard“ (nur https), oder der Bot trägt sie
+selbst ein, sobald sein Dashboard online ist. Nur für Admins.
 
 ## 25. Befehlspalette und Tastenkürzel
 
@@ -671,7 +736,9 @@ die Commits noch einmal.
 
 Arbeiten mehrere Chats im selben Ordner, zeigt die Liste, welcher Chat welche Datei geändert hat, und „Alle committen &
 pushen“ lässt die Repositorys aus, in denen gerade ein Bot arbeitet. Will ein Claude-Bot eine Datei anfassen, die ein
-anderer Chat offen gelassen hat, erfährt er das vorher.
+anderer Chat offen gelassen hat, erfährt er das vorher. Hat inzwischen ein anderer Rechner in dasselbe Repository
+gepusht, werden dessen Commits erst zusammengeführt und dann wird erneut gepusht; nur wenn beide dieselbe Stelle geändert
+haben, bricht es ab und nennt dir die Dateien.
 
 Arbeitest du mit jemandem am selben Projekt? Schalte in den Einstellungen des Bots „GIT Branches aktivieren“ ein.
 „Eigener Zweig“ legt dann einen Git-Zweig vom aktuellen Hauptzweig an, deine offenen Änderungen kommen mit. Die
@@ -929,6 +996,11 @@ Benutzername bleibt lesbar; ein geheimes Feld (ein Passwort, ein Token) wird in 
 ersetzt oder gelöscht, und er wird in allem geschwärzt, was ein Bot sagt und tut. Er kann so nicht in
 einer Antwort oder im Verlauf landen. Auf der Festplatte liegt der Tresor verschlüsselt.
 
+„Verlauf“ hält überschriebene und gelöschte Werte 30 Tage lang und holt sie mit einem Tipp zurück, auch wenn ein Bot sie
+ersetzt hat. „Schlüssel“ übergibt den Schlüssel des Tresors an Windows oder den Schlüsselbund des Macs: Eine Kopie des
+Datenordners nützt dann niemandem auf einem anderen Computer. Den Wiederherstellungsschlüssel bewahrst du vorher woanders
+auf, etwa in deinem Passwortmanager; er öffnet den Tresor nach einer Neuinstallation wieder.
+
 Jeder Bot-Ordner hat einen eigenen Tresor: seine `.env`. Das Setup listet jeden Ordner; seine Seite zeigt die
 Variablen der Datei und schreibt jede Änderung direkt hinein, sodass die Skripte des Projekts und die Bots immer
 dasselbe sehen. Gibt es noch keine `.env`, legt die erste Variable sie an und hält sie aus Git heraus.
@@ -947,6 +1019,15 @@ Secrets Manager oder KeePassXC. Ein Feld im Tresor hält dann statt des Passwort
 `op://Tresor/Eintrag/Feld`), und der Rechner holt den Wert erst, wenn ein Bot ihn braucht. Das Passwort liegt nur noch
 im Passwortmanager, mit dessen Backup und Verlauf. Die Seite zeigt die Schritte, oder die Leitung deiner Bots richtet es
 mit dir im Chat ein.
+
+Bei 1Password holt „Logins übernehmen“ auf dessen Seite deine Logins in den Tresor: als Kopie mit Passwort und
+Einmalpasswort, die danach ohne 1Password funktioniert, oder als Verweis. Zuerst darf sie kein Bot nutzen, wer darf,
+wählst du dabei. Verweise lassen sich später auf demselben Weg in Kopien umwandeln.
+
+Fragt eine Website nach einem Einmalcode (2FA), tippt OpenFolk den aktuellen Code selbst ein. Dafür trägst du im Eintrag
+unter „Einmalpasswort (2FA) hinzufügen“ den Schlüssel ein, den die Website beim Einrichten zeigt, oder der Eintrag
+verweist auf ein Login in 1Password oder KeePassXC, das ihn hat. Die Bots bekommen den Schlüssel nicht. Damit liegen beide
+Faktoren an einer Stelle: Gib den Bots nur die Logins, die sie brauchen.
 
 ## 40. Ende-zu-Ende-Verschlüsselung
 
@@ -981,7 +1062,9 @@ Dienstes fragt in der Standard-Stufe vorher nach einer Freigabe, und „Immer f�
 Antwort.
 
 Auch Server für weitere Werkzeuge (MCP) verwaltest du in der App: Setup › KI › Claude › „Ändern“ listet die des Rechners mit
-ihrem Stand, fügt einen mit Name und Adresse hinzu und meldet dich dort an oder ab.
+ihrem Stand, fügt einen mit Name und Adresse hinzu und meldet dich dort an oder ab. Bei einem Server aus der `.mcp.json`
+im Ordner eines Bots meldest du dich auf der Seite des Bots an: „Konnektoren“, den Server antippen, „Anmelden“. Das geht
+auch vom Handy.
 
 ## 43. Melden
 
@@ -1087,4 +1170,4 @@ Chrome steuern; die Seite des Bots sagt das.
 
 Auf einer Seite, die zu einem Eintrag deines Tresors gehört, bietet die Seitenleiste „Mit Tresor anmelden“: OpenFolk
 tippt Benutzername und Passwort selbst ins Formular, nur auf genau dieser Website, und das Passwort geht nie durch die
-Extension, die App oder das Relay. Bots melden sich genauso mit `vault_login` an, ohne das Passwort je zu sehen.
+Extension, die App oder das Relay. In der Ansicht des Bot-Browsers erscheint derselbe Knopf über der Anmeldeseite. Bots melden sich genauso mit `vault_login` an, ohne das Passwort je zu sehen.

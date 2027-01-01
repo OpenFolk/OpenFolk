@@ -114,5 +114,13 @@ check('… without a value: an empty line the user fills in, a line that is ther
     && (await run(carlo, { name: 'PROJECT_TOKEN', place: 'folder' })).text.includes('nothing changed') && env().includes('PROJECT_TOKEN=folder-token-new\n'), env());
 check('… a reserved name: refused, the file unchanged', (await run(carlo, { name: 'OPENAI_API_KEY', value: 'sk-1234567', place: 'folder' })).error && !env().includes('OPENAI'));
 
+// a one-time password of the entry's own: the backend works out the code for a sign-in form
+const twofa = await run(carlo, { name: 'SITE_OTP', title: 'Site', url: 'https://site.example', label: 'One-time password', value: 'otpauth://totp/x?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ' }); // gitleaks:allow (the RFC 6238 test secret)
+await run(carlo, { name: 'SITE_PASSWORD', title: 'Site', label: 'Password', value: 'site-password-1' });
+const site = vaultEntries().find((x) => x.title === 'Site')!;
+const signIn = (m as unknown as { loginOf(e: unknown): { user: string; password: string; code?: () => Promise<string> } }).loginOf(site);
+check('a one-time password: its code for the form, not taken for the password, no variable of the bot', !twofa.error && signIn.password === 'site-password-1' && /^\d{6}$/.test(await signIn.code!())
+    && !('SITE_OTP' in vaultEnv('cloud')) && vaultEnv('cloud').SITE_PASSWORD === 'site-password-1', Object.keys(signIn));
+
 console.log(failures ? `\n${failures} FAILED` : '\nall ok');
 process.exit(failures ? 1 : 0);

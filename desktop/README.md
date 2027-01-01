@@ -127,7 +127,9 @@ and Linux the app lives in the tray, on the Mac in the Dock and the menu bar; ev
   access. External links open in the default browser.
 - **Handing chats over:** a backend on the same machine that runs without a desktop (a Windows task in session 0, a
   Linux service) leaves "open this chat in the IDE / in a terminal" as a job in `~/.openfolk/handover`; the app runs
-  it in the signed-in session, in either mode (`handover.js`).
+  it in the signed-in session, in either mode (`handover.js`). While it runs, `desktop-app.alive` in that folder holds
+  its process id and the seconds since the last mouse or keyboard input; it stays on the computer, and OpenFolk's own
+  test runners read it to take fewer slots while somebody works there (`scripts/test-slots.mjs`).
 - **Language:** menus, tray and setup page follow the system language (German for German, English otherwise). The
   web app itself has its own language setting.
 - **Push:** Electron does not support the Web Push API; the notification settings in the app apply to phones and

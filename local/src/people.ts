@@ -9,7 +9,7 @@
 import { findContact } from './remote-contacts.ts';
 import { readJson, writeJson } from './store.ts';
 import { isHandle } from '../../shared/address.ts';
-import { isAccountAvatar, reaches, type Person, type PersonChat } from '../../shared/protocol.ts';
+import { REMOTE_FILES_MAX, isAccountAvatar, reaches, type Person, type PersonChat, type RemoteContact } from '../../shared/protocol.ts';
 
 const FILE = 'person-chats.json';
 
@@ -87,8 +87,8 @@ export function mergePersonChats(others: PersonChat[] | undefined): { changed: b
         const own = list.find((x) => x.id === o.id);
         if (own && own.updatedAt >= o.updatedAt) continue;
         if (o.cleared && o.cleared !== own?.cleared) cleared.push(o.id);
-        if (own) Object.assign(own, { favorite: o.favorite, muted: o.muted, cleared: o.cleared, blocked: o.blocked, updatedAt: o.updatedAt });
-        else list.push({ id: o.id, favorite: o.favorite, muted: o.muted, cleared: o.cleared, blocked: o.blocked, updatedAt: o.updatedAt });
+        if (own) Object.assign(own, { favorite: o.favorite, muted: o.muted, category: o.category, cleared: o.cleared, blocked: o.blocked, updatedAt: o.updatedAt });
+        else list.push({ id: o.id, favorite: o.favorite, muted: o.muted, category: o.category, cleared: o.cleared, blocked: o.blocked, updatedAt: o.updatedAt });
         changed = true;
     }
     if (changed) savePersonChats(list);
@@ -132,16 +132,69 @@ export function personName(id: string): string {
 
 /** What stands behind the @ of this relay's addresses, as the relay said last; null = no chats across relays. */
 let addressDomain: string | null = null;
+/** Addresses at the mailbox by account, for a relay nobody can reach from outside (relay/src/mailbox-client.ts). */
+let mailboxAddresses: Record<string, string> = {};
+let mailboxOffered = false;
+let filesMax = REMOTE_FILES_MAX;
 
-export function setAddressDomain(domain: string | null): void {
-    addressDomain = domain;
+export interface AddressInfo {
+    domain: string | null;
+    addresses?: Record<string, string>;
+    filesMax?: number;
+    mailbox?: boolean;
+}
+
+export function setAddressDomain(info: AddressInfo): void {
+    addressDomain = info.domain;
+    mailboxAddresses = info.addresses ?? {};
+    mailboxOffered = info.mailbox === true;
+    filesMax = Math.min(REMOTE_FILES_MAX, info.filesMax ?? REMOTE_FILES_MAX);
+}
+
+/** All files of one message to another relay together. */
+export const remoteFilesMax = (): number => filesMax;
+
+/**
+ * Whether people on other relays may know the account. As the relay decides it (Accounts.mayHaveAddress): an account
+ * that reaches only the admins or chosen contacts, and a demo one, stays inside.
+ */
+function mayHaveAddress(p: Person | undefined): p is Person & { handle: string } {
+    return !!p?.handle && !p.demo && (p.id === 'main' || p.admin || p.reach === 'all');
+}
+
+/** The account's address under this relay's own name. */
+function relayAddressOf(account: string): string | null {
+    const p = everyone.find((x) => x.id === account);
+    return mayHaveAddress(p) && addressDomain ? `${p.handle}@${addressDomain}` : null;
+}
+
+function mailboxAddressOf(account: string): string | null {
+    return mayHaveAddress(everyone.find((x) => x.id === account)) && Object.hasOwn(mailboxAddresses, account) ? mailboxAddresses[account] : null;
+}
+
+/** The address of an account of this relay to pass on to people on other relays, the short one at the mailbox first; null if it has none. */
+export function addressOf(account: string): string | null {
+    return mailboxAddressOf(account) ?? relayAddressOf(account);
+}
+
+export function isMailboxAddress(account: string, address: string): boolean {
+    return mailboxAddressOf(account) === address;
+}
+
+/** Whether `address` leads to the account. The relay routed by the user name, so the domain may be its host or its own domain. */
+export function isAddressOf(account: string, address: string): boolean {
+    return isMailboxAddress(account, address) || (!!relayAddressOf(account) && relayAddressOf(account)!.split('@')[0] === address.split('@')[0]);
 }
 
 /**
- * The address of an account of this relay for people on other relays; null if it has none. As the relay decides it
- * (Accounts.federationUser): an account that reaches only the admins or chosen contacts, and a demo one, stays inside.
+ * The address this account writes to a contact from: the one the contact knows it by. From another one it would be a
+ * stranger there, although the relay gave the account a second address (a booked relay and the mailbox).
  */
-export function addressOf(account: string): string | null {
-    const p = everyone.find((x) => x.id === account);
-    return p?.handle && addressDomain && !p.demo && (p.id === 'main' || p.admin || p.reach === 'all') ? `${p.handle}@${addressDomain}` : null;
+export function addressFor(account: string, contact: RemoteContact): string | null {
+    return contact.me && isMailboxAddress(account, contact.me) ? contact.me : relayAddressOf(account) ?? mailboxAddressOf(account);
+}
+
+/** Whether the relay should have the account's public keys: it has an address, or could get one at the mailbox. */
+export function tellsKeys(account: string): boolean {
+    return !!addressOf(account) || (mailboxOffered && mayHaveAddress(everyone.find((x) => x.id === account)));
 }

@@ -3,7 +3,7 @@
    second copy by its `cid`. A relay restarting (a deploy) or a dropped connection lost such messages, photos included,
    without a word. Only in memory: a reload of the page ends the attempts. */
 import { t } from './i18n.js';
-import { node, state } from './core.js';
+import { linkedText, node, state } from './core.js';
 import { send } from './e2e.js';
 import { paneFor } from './panes.js';
 
@@ -105,7 +105,7 @@ export function renderOutbox(chatId) {
             b.appendChild(row);
         }
         const others = files.filter((f) => !f.thumb && !(f.type || '').startsWith('audio/'));
-        if (x.frame.text || others.length) b.appendChild(node('div', 'text', [x.frame.text, ...others.map((f) => '📄 ' + f.name)].filter(Boolean).join('\n')));
+        if (x.frame.text || others.length) b.appendChild(linkedText('text', [x.frame.text, ...others.map((f) => '📄 ' + f.name)].filter(Boolean).join('\n')));
         const line = node('div', 'outbox-line', x.failed ? t('outbox.failed') : t('outbox.sending'));
         if (x.failed) {
             const k = node('button', 'link', t('outbox.retry'));

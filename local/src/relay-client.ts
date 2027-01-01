@@ -20,9 +20,11 @@ import { migratePeerData } from './migrate.ts';
 import { DEFAULT_ACCOUNT, inAccount } from './store.ts';
 import { cleanRelayVersion, relayInfo } from './relay-info.ts';
 import type {
-    AgentFrame, AgentInbound, AgentOutbound, ClientFrame, E2eFrame, HookEntry, NativePushChannel, NativePushMessage, NativePushSubscription, PairBox, PeerData, Person,
+    AgentFrame, AgentInbound, AgentOutbound, ClientFrame, E2eFrame, HookEntry, McpAnswer, McpCall, McpEntry, NativePushChannel, NativePushMessage, NativePushSubscription, PairBox, PeerData, Person,
     WakeEntry,
 } from '../../shared/protocol.ts';
+import { parseAddress } from '../../shared/address.ts';
+import type { AddressInfo } from './people.ts';
 import { isEnvelope, isPublicIdentity, type DeliverResult, type Envelope, type PublicIdentity, type RemoteUser } from '../../shared/protocol.ts';
 
 export type WarningCode = Extract<AgentInbound, { type: 'warning' }>['code'];
@@ -37,6 +39,8 @@ export interface RelayHandler {
     woken(routines?: { id: string; at: string }[]): void;
     /** A routine's webhook was called (hooks.ts). */
     hook(call: Extract<AgentInbound, { type: 'hook' }>): void;
+    /** A voice assistant calls the account's connector (remote-mcp.ts). */
+    assistantCall(hash: string, call: McpCall): Promise<McpAnswer>;
     warning(code: WarningCode, params: Record<string, string>): void;
     /** The relay reports app device tokens the push services no longer know. */
     pushGone(gone: NativePushSubscription[]): void;
@@ -52,6 +56,7 @@ export function accountHandler(account: string, h: RelayHandler): RelayHandler {
         peerInbound: (from, data) => inAccount(account, () => h.peerInbound(from, data)),
         woken: (routines) => inAccount(account, () => h.woken(routines)),
         hook: (call) => inAccount(account, () => h.hook(call)),
+        assistantCall: (hash, call) => inAccount(account, () => h.assistantCall(hash, call)),
         warning: (code, params) => inAccount(account, () => h.warning(code, params)),
         pushGone: (gone) => inAccount(account, () => h.pushGone(gone)),
     };
@@ -79,7 +84,7 @@ export interface AccountRouter {
     /** An envelope from the address `from` on another relay for account `to` here. */
     remote(from: string, to: string, id: string, envelope: Envelope): void;
     /** What stands behind the @ of this relay's addresses; null = no chats across relays. */
-    federation(domain: string | null): void;
+    federation(info: AddressInfo): void;
 }
 
 /** This long an answer to a browser is kept across a connection gap. */
@@ -108,6 +113,8 @@ export class RelayClient {
     private schedules = new Map<string, WakeEntry[]>();
     /** The webhooks per account, sent again after every reconnect. */
     private hookLists = new Map<string, HookEntry[]>();
+    /** The connector for voice assistants per account, sent again after every reconnect. */
+    private connectors = new Map<string, McpEntry | null>();
     /** Answers to browsers that came up during a connection gap. */
     private waiting: { data: AgentOutbound; until: number }[] = [];
     /** Bulk peer data waiting for the socket to drain (sendBulk); dropped with the connection, a new one sends anew. */
@@ -115,6 +122,12 @@ export class RelayClient {
     private bulkTimer: NodeJS.Timeout | null = null;
     /** Browsers whose frames without a replay guard or with a wrong clock were reported already (`cid:reason`). */
     private reported = new Set<string>();
+    /**
+     * The browsers connected to the relay, per account, as it reports them (all of them again after each connect). With
+     * none, a frame to everyone has nobody to reach: it is not built, encrypted and sent at all. A night of routines
+     * sent every piece of every answer and the whole bot list with its pictures to a relay that dropped them (2027-01-01).
+     */
+    private browsers = new Map<string, Set<string>>();
     /** App push channels the relay delivers to for us (from its hello); empty until connected or for old relays. */
     relayPushChannels: NativePushChannel[] = [];
     /** Called on every successful connection (index.ts: the first one prints the pairing link). */
@@ -221,6 +234,7 @@ export class RelayClient {
     }
 
     send(frame: AgentFrame, cid: string | undefined, account: string): void {
+        if (!cid && !this.browsers.get(account)?.size) return;
         const f: AgentFrame = e2eEnabled && !withoutKey(account) ? { type: 'e2e', ...encrypt(frame, 'b2c') } : frame;
         const data: AgentOutbound = { frame: f, ...(cid ? { cid } : {}), ...(account === DEFAULT_ACCOUNT ? {} : { account }) };
         if (cid && this.ws?.readyState !== WebSocket.OPEN) {
@@ -262,6 +276,18 @@ export class RelayClient {
 
     private transmitHooks(account: string, list: HookEntry[]): void {
         this.transmit({ hooks: list, ...(account === DEFAULT_ACCOUNT ? {} : { account }) });
+    }
+
+    /** The connector of an account for voice assistants; null = off. */
+    assistants(entry: McpEntry | null, account: string): void {
+        const known = this.connectors.has(account);
+        const old = this.connectors.get(account);
+        this.connectors.set(account, entry);
+        if (!known || JSON.stringify(old) !== JSON.stringify(entry)) this.transmitConnector(account, entry);
+    }
+
+    private transmitConnector(account: string, entry: McpEntry | null): void {
+        this.transmit({ mcp: entry, ...(account === DEFAULT_ACCOUNT ? {} : { account }) });
     }
 
     private allSchedules(): WakeEntry[] {
@@ -425,6 +451,7 @@ export class RelayClient {
             maxPayload: 64 * 1024 * 1024,
         });
         this.ws = ws;
+        this.browsers.clear();
 
         let pongSince = Date.now();
         const heard = () => { pongSince = Date.now(); };
@@ -432,6 +459,7 @@ export class RelayClient {
             this.log(`connected to ${config.relayUrl} as ${config.machine}`);
             // A relay before relay_hello's version (or before relay_hello) tells none: nothing left over from the last one
             relayInfo.version = '';
+            relayInfo.assistants = false;
             // Detect a dead line (network change, router): without a pong for two pings reconnect instead of
             // sending for minutes into a connection nobody reads any more
             heard();
@@ -447,6 +475,7 @@ export class RelayClient {
             this.sendWaiting();
             if (this.schedules.size) this.transmit({ wakeSchedule: this.allSchedules() });
             for (const [account, list] of this.hookLists) this.transmitHooks(account, list);
+            for (const [account, entry] of this.connectors) this.transmitConnector(account, entry);
             this.unclaimedReported = false;
             this.onConnected();
         });
@@ -473,8 +502,15 @@ export class RelayClient {
                 return;
             }
             switch (e.type) {
-                case 'client_open': of(e.account)?.greet(e.cid); break;
+                case 'client_open': {
+                    const account = typeof e.account === 'string' ? e.account : DEFAULT_ACCOUNT;
+                    if (!this.browsers.has(account)) this.browsers.set(account, new Set());
+                    this.browsers.get(account)!.add(e.cid);
+                    of(e.account)?.greet(e.cid);
+                    break;
+                }
                 case 'client_close':
+                    this.browsers.get(typeof e.account === 'string' ? e.account : DEFAULT_ACCOUNT)?.delete(e.cid);
                     this.reported.delete(`${e.cid}:missing`);
                     this.reported.delete(`${e.cid}:stale`);
                     of(e.account)?.leave(e.cid);
@@ -492,9 +528,21 @@ export class RelayClient {
                 // Routine ids are unique across accounts; each account takes its own
                 case 'woken': for (const h of r.all()) h.woken(e.routines); break;
                 case 'hook': if (typeof e.routineId === 'string' && typeof e.hash === 'string') of(e.account)?.hook(e); break;
+                case 'mcp': {
+                    if (typeof e.id !== 'string' || typeof e.hash !== 'string' || !e.call) break;
+                    const { id } = e;
+                    const h = of(e.account);
+                    const failed = (status: number, error: string): McpAnswer => ({ status, headers: {}, body: JSON.stringify({ error }) });
+                    void (h ? h.assistantCall(e.hash, e.call) : Promise.resolve(failed(404, 'Unknown address'))).catch((err: Error) => {
+                        this.log(`voice assistant: ${err.message}`);
+                        return failed(500, 'Failed');
+                    }).then((mcpAnswer) => this.transmit({ mcpAnswer, id }));
+                    break;
+                }
                 case 'warning': of(e.account)?.warning(e.code, e.params ?? {}); break;
                 case 'relay_hello':
                     relayInfo.version = cleanRelayVersion(e.version);
+                    relayInfo.assistants = e.assistants === true;
                     this.relayPushChannels = Array.isArray(e.pushChannels) ? e.pushChannels.filter((c) => c === 'apns' || c === 'fcm') : [];
                     if (this.relayPushChannels.length) this.log(`relay delivers app push over ${this.relayPushChannels.join(', ')}`);
                     r.hello(Array.isArray(e.accounts) ? e.accounts.filter((a) => typeof a === 'string') : null,
@@ -502,12 +550,18 @@ export class RelayClient {
                         typeof e.bound === 'string' ? { account: e.bound, ...(typeof e.setupBy === 'string' ? { setupBy: e.setupBy } : {}) } : undefined,
                         Array.isArray(e.people) ? e.people : []);
                     // a relay without chats across relays sends no "federation" after this
-                    r.federation(null);
+                    r.federation({ domain: null });
                     this.onAgents();
                     // After hello: the accounts are served by now, so each one hears of its contacts
                     r.people(Array.isArray(e.people) ? e.people : []);
                     break;
-                case 'federation': r.federation(typeof e.domain === 'string' ? e.domain : null); break;
+                case 'federation':
+                    r.federation({
+                        domain: typeof e.domain === 'string' ? e.domain : null, mailbox: e.mailbox === true,
+                        ...(typeof e.filesMax === 'number' && e.filesMax > 0 ? { filesMax: e.filesMax } : {}),
+                        addresses: Object.fromEntries(Object.entries(e.addresses ?? {}).filter(([, a]) => typeof a === 'string' && parseAddress(a, true) !== null)),
+                    });
+                    break;
                 case 'remote':
                     if (typeof e.from === 'string' && typeof e.to === 'string' && typeof e.id === 'string' && isEnvelope(e.envelope)) r.remote(e.from, e.to, e.id, e.envelope);
                     break;

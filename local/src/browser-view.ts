@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { BROWSER_TEXT_MAX, type BrowserDownload, type BrowserField, type BrowserInput, type BrowserTab, type UploadInput } from '../../shared/protocol.ts';
 import type { Cdp } from './cdp.ts';
+import { SIGN_IN_SCRIPT } from './user-chrome.ts';
 
 export type BrowserViewEnd = 'closed' | 'browser' | 'idle';
 
@@ -18,7 +19,7 @@ export type ViewOut =
     /** The text selected on the page, for "Copy". */
     | { type: 'copied'; text: string }
     /** Where the page has fields to type into, as [x, y, width, height] shares of the picture: a tap there opens the keyboard. */
-    | { type: 'fields'; rects: number[][] }
+    | { type: 'fields'; rects: number[][]; signIn?: boolean }
     /** The mouse pointer's shape over the page (CSS cursor). */
     | { type: 'cursor'; cursor: string }
     /** The page asks for a file (a file input): the app lets the user pick one on their device. */
@@ -178,12 +179,14 @@ export async function openBrowserView(cdp: Cdp, opts: {
         fieldsTimer = setTimeout(() => {
             fieldsTimer = null;
             if (ended || !session) return;
-            quiet(cdp.call<{ result?: { value?: unknown } }>('Runtime.evaluate', { expression: FIELDS_SCRIPT, returnByValue: true }, session).then((r) => {
-                const rects = Array.isArray(r.result?.value) ? (r.result.value as number[][]) : [];
-                const json = JSON.stringify(rects);
+            quiet(cdp.call<{ result?: { value?: unknown } }>('Runtime.evaluate', { expression: `({ rects: ${FIELDS_SCRIPT}, signIn: ${SIGN_IN_SCRIPT} })`, returnByValue: true }, session).then((r) => {
+                const found = r.result?.value as { rects?: number[][]; signIn?: boolean } | undefined;
+                const rects = Array.isArray(found?.rects) ? found.rects : [];
+                const signIn = found?.signIn === true;
+                const json = JSON.stringify([rects, signIn]);
                 if (ended || json === lastFields) return;
                 lastFields = json;
-                opts.send({ type: 'fields', rects });
+                opts.send({ type: 'fields', rects, ...(signIn ? { signIn } : {}) });
             }));
         }, delay);
     };

@@ -50,6 +50,19 @@ await render(path.join(ROOT, 'desktop', 'build', 'tray.png'), await png(mark, 19
 await render(path.join(ROOT, 'desktop', 'build', 'icon.png'), await png(mark, 1024));
 // The extension's toolbar button, transparent like the favicon (the store icon keeps the tile: icon-192.png)
 await render(path.join(ROOT, 'webapp', 'icons', 'mark-64.png'), await png(mark, 64));
+// /favicon.ico of a relay: who only knows the domain asks for it there, like the favicon services the assistants take a
+// connector's picture from (remote-mcp.ts). An .ico with the one PNG in it.
+const small = fs.readFileSync(path.join(ROOT, 'webapp', 'icons', 'mark-64.png'));
+const ico = Buffer.alloc(22);
+ico.writeUInt16LE(1, 2);
+ico.writeUInt16LE(1, 4);
+ico.writeUInt8(64, 6);
+ico.writeUInt8(64, 7);
+ico.writeUInt16LE(1, 10);
+ico.writeUInt16LE(32, 12);
+ico.writeUInt32LE(small.length, 14);
+ico.writeUInt32LE(22, 18);
+fs.writeFileSync(path.join(ROOT, 'webapp', 'favicon.ico'), Buffer.concat([ico, small]));
 // Monochrome white on transparent where the system only takes the shape: the badge of web push notifications and the
 // status bar icon of Android pushes (both tinted by the system)
 const mono = mark.replace(/#(e8674a|3b82f6|f2b01e)/gi, '#ffffff');

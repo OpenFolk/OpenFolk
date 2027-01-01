@@ -89,7 +89,8 @@ and end-to-end key; a tap loads the page with `?relay=`, as does a notification 
 microphone and no voice of its own. What would be easy to get wrong:
 
 - **Silence is decided from the recorder's meter.** `voice.js` keeps a level per 100 ms for the bars; the page
-  reads the last three and ends the turn after 1.5 s of quiet following speech. There is no voice-activity model
+  reads the last three and ends the turn after 1.5 s of quiet following speech. What counts as speech follows the
+  room's noise: phones differ widely in level, and a fixed threshold left quiet ones listening forever. There is no voice-activity model
   and no server round trip for it, so a noisy room needs the tap on the picture, which sends at once.
 - **The bot's state, not a frame, says the answer is not coming.** An answer may be tools only or fail; the page
   then falls back to listening when the chat has been idle for five seconds. That grace also covers the moment
@@ -110,6 +111,40 @@ microphone and no voice of its own. What would be easy to get wrong:
   with the stored key to OpenAI (`local/src/realtime.ts`). A browser could not reach OpenAI anyway (the relay's
   `connect-src 'self'`), and the key never leaves the machine. Audio then flows between the device and OpenAI
   directly; the relay sees neither.
+
+## One card for every question
+
+A bot's question (`Approval`, kind `question`), its point of `ask_user` (`Todo`) and the card of a person (`PersonAsk`)
+stay three things in the backend: they live in different places (`late-questions.json`, the folder's `tasks.md` with
+`todo-items.json`, the chat with the person) for reasons of their own. What is one is the card (`webapp/js/ask-card.js`,
+`ask-tools.js`) and what the user can do with it.
+
+- **What was done with a question lies beside it** (`local/src/asks.ts`, `asks.json` by the question's id): put off,
+  advice, the background of a point. So one frame each (`ask_defer`, `ask_more`, `ask_pass`) serves all of them, a card
+  of a person under `p:<id>/<entry id>`. It does not travel to other machines; the app takes these fields from whichever
+  machine has them (todos.js `unite`).
+- **Picks belong to the question, not to the element.** The same card can be in the chat, on "Tasks" and on the board at
+  once; every copy is painted from one draft, and a card whose question changed is replaced with its focus kept.
+- **One main button, the rest behind "More" beside it** (`cardTools`, decided by the user, 2027-01-01): with four equal buttons it was not clear
+  which one to tap. Whatever a card gains goes into that menu with a sentence, not beside the button.
+- **Putting off or asking back releases the waiting tool call** with a word to the bot; the question itself stays as one
+  answered late. A bot that kept waiting would hold its turn for days.
+  Putting off never comes with a reminder: the user wanted one tap and no times to choose (2026-12-30).
+- **A card taken to a new chat moves, it is not copied** (`ask_move`, 2027-01-01): two open copies could be answered twice, each
+  waking another session. A bot still waiting is released as with putting off. The new session knows nothing, so its first
+  message carries what was asked and where (`movedNote`, from the history entry `askMoved`). The task of the old chat goes
+  along, else `autoTick` would tick it off when that chat ends without its question.
+- **Advice never answers.** The lead or a person is asked for one question; what they say lands on the card with the option
+  they name. The user wanted the lead to advise only (2026-12-30).
+- **"Take the recommendations" fills in choices and stops there.** Nothing goes out, and a wording to release is never among
+  them: texts leave in the user's name.
+- **Only questions can be answered from a notification**, one with a single choice, never an approval: `sw.js` adds the
+  question's random id and the option to the app's address, `push-answer.js` answers once the machine lists it as open. The
+  options are in the browser's push only, which is encrypted to it; Apple's and Google's services get none.
+- **An approval looks like a question but is not one** (`approval-card.js`): same head and list of answers, in the chat, on
+  "Tasks" and on a mission's page. It is a security prompt, so the step and its warning are never folded away, no answer is marked as
+  recommended, and there is no putting off, passing on or "always decide like this".
+- **`asks` in the `bots` frame** says that a machine knows all this; for one without it the card shows no tools.
 
 ## The tasks.md in the panel
 
@@ -172,6 +207,16 @@ The panel of a bot's points also shows the `tasks.md` of its folder (`local/src/
   `tasks_archive_get` answers `tasks_archive` (at most 500 tasks, texts cut at 2000 characters); the board asks only
   when "Include archive" is on and shows them in Done, to read only. Package folders ignore an untracked
   `tasks-done.md` like the `tasks.md`.
+- **Goals** (`goals.md`, `goals-file.ts`, `goals.js`, wish of the user 2026-12-30): a file beside the tasks.md, sent with
+  the same `tasks` frame; bots write it, the app only shows it. A section counts only with a key, because folders have a
+  `goals.md` of other kinds. A value that cannot be read is shown as such and never counts as 0. `🎯 key` counts only
+  behind a title, so a 🎯 that is part of one stays; the backend writes it itself (`task_goals`), like the box. The
+  `[tag]` in front of a title is no goal: files use it for areas. `goals` missing in the frame means an older backend.
+- **Quadrants** (`🧭 A` to `D`, wish of the user 2026-12-30): the Eisenhower matrix, a view of the board's open cards. A
+  quadrant and a priority could contradict each other, so only one speaks: with a quadrant, its badge, colour and rank
+  (A = 1 to D = 4, `rankOf` in `todos.js`) stand in for the priority's, which only orders cards within the quadrant. The
+  file keeps both, setting one never rewrites the other. A priority is never turned into a quadrant: such cards are
+  "Not sorted in". Letters, because "Q1" is a quarter in the goals. Written by `task_quadrant`, offered with `goals`.
 - **People** ("👤 Name[, Name]" in a task's first line, `TaskItem.who`, wish of the user 2026-12-05): set with the
   job `assign` like the due date. Names, not account ids, so the file stays readable and works without accounts; the
   board matches them to the account's people for the avatar. A card in Review without one counts as the signed-in

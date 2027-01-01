@@ -33,7 +33,7 @@ export default async function ({ start, check }) {
     check('Anton\'s icon counts them', (await p.textContent('.pane:not([hidden]) [data-el="chat-todos"] .badge')) === '2');
 
     // answered in the panel: gone from both at once, and think's stale list arriving afterwards does not bring it back
-    await p.click('#todo-list .task-item[data-todo="t-d"] input.task-check');
+    await p.click('#todo-list .task-item[data-todo="t-d"] .todo-actions .primary');
     await h.wait(100);
     await h.push({ type: 'todos', machine: 'think', list: [c, b, a, d] });
     await h.wait(100);
@@ -46,7 +46,7 @@ export default async function ({ start, check }) {
     await h.wait(100);
 
     // ticked on the tasks page: gone from the bot's panel and its icon
-    await p.click('#notice-todo-list .task-item[data-todo="t-b"] .task-check');
+    await p.click('#notice-todo-list .task-item[data-todo="t-b"] .todo-actions .primary');
     await h.wait(100);
     check('ticked on the tasks page: sent to the machine', h.sent.some((f) => f.type === 'todo_resolve' && f.id === 't-b' && f.state === 'done'));
     check('ticked on the tasks page: only Carlo\'s left there', JSON.stringify(await notices()) === '["t-c"]', await notices());

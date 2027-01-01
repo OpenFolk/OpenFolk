@@ -86,12 +86,12 @@ export default async function ({ start, check }) {
     await h.wait(100);
     check('expanded again', (await list()).filter((x) => x.startsWith('↳')).length === 2 && await p.evaluate(() => localStorage.getItem('openfolk-collapsed') === '[]'), await list());
 
-    // the button in the list's head folds every bot's conversations at once and unfolds them again
+    // the button in the list's head folds every heading and every bot's conversations at once and unfolds them again
     const foldAll = p.locator('#btn-fold');
     check('fold-all button visible while a bot has conversations', await foldAll.isVisible());
     await foldAll.click();
     await h.wait(100);
-    check('fold all: conversations hidden', (await list()).filter((x) => x.startsWith('↳')).length === 0 && await p.evaluate(() => localStorage.getItem('openfolk-collapsed') === '["skool"]'), await list());
+    check('fold all: conversations hidden', (await list()).filter((x) => x.startsWith('↳')).length === 0 && await p.evaluate(() => JSON.parse(localStorage.getItem('openfolk-collapsed')).includes('skool')), await list());
     await foldAll.click();
     await h.wait(100);
     check('unfold all: conversations back', (await list()).filter((x) => x.startsWith('↳')).length === 2, await list());

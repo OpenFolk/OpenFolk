@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { DEVICE_IDLE_MS, Devices, INVITATION_TTL_MS, PAIRING_TTL_MS, totpCode, totpVerify, totpVerifyOnce } from './devices.ts';
+import { DEVICE_IDLE_MS, Devices, INVITATION_TTL_MS, LAST_SEEN_SAVE_MS, PAIRING_TTL_MS, totpCode, totpVerify, totpVerifyOnce } from './devices.ts';
 
 let failed = 0;
 const check = (name: string, ok: boolean) => { console.log(`${ok ? 'ok    ' : 'FAIL  '} ${name}`); if (!ok) failed++; };
@@ -83,6 +83,33 @@ const active = idle.create('Laptop', '203.0.113.10');
 check('device in use stays', idle.verify(active.token, '203.0.113.10', Date.now() + DEVICE_IDLE_MS / 2) !== null
     && idle.verify(active.token, '203.0.113.10', Date.now() + DEVICE_IDLE_MS) !== null);
 fs.rmSync(idleDir, { recursive: true, force: true });
+
+// Every reconnect signs in: the file is written when it matters, not each time
+const seenDir = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-devices-seen-'));
+const seenFile = path.join(seenDir, 'devices.json');
+const inFile = () => (JSON.parse(fs.readFileSync(seenFile, 'utf8')) as { lastSeen: string; ip: string; used?: boolean }[])[0];
+const seen = new Devices(seenDir);
+const phone = seen.create('Phone', '203.0.113.20');
+const t0 = Date.now() + 60_000;
+const iso = (ms: number) => new Date(ms).toISOString();
+seen.verify(phone.token, '203.0.113.20', t0);
+check('last seen: the first use of a key is written', inFile().used === true && inFile().lastSeen === iso(t0));
+seen.verify(phone.token, '203.0.113.20', t0 + 60_000);
+check('last seen: a reconnect a minute later leaves the file alone', inFile().lastSeen === iso(t0));
+check('… while the list in memory is current', seen.all()[0].lastSeen === iso(t0 + 60_000));
+seen.verify(phone.token, '203.0.113.21', t0 + 2 * 60_000);
+check('last seen: another address is written at once', inFile().ip === '203.0.113.21' && inFile().lastSeen === iso(t0 + 2 * 60_000));
+seen.verify(phone.token, '203.0.113.21', t0 + 2 * 60_000 + LAST_SEEN_SAVE_MS - 1);
+check('last seen: not yet written just before the threshold', inFile().lastSeen === iso(t0 + 2 * 60_000));
+seen.verify(phone.token, '203.0.113.21', t0 + 2 * 60_000 + LAST_SEEN_SAVE_MS);
+check('last seen: written once the file is too far behind', inFile().lastSeen === iso(t0 + 2 * 60_000 + LAST_SEEN_SAVE_MS));
+const restarted = new Devices(seenDir);
+const t1 = t0 + 2 * 60_000 + LAST_SEEN_SAVE_MS + 1000;
+restarted.verify(phone.token, '203.0.113.21', t1);
+check('last seen: written on the first sign-in after a restart of the relay', inFile().lastSeen === iso(t1));
+restarted.verify(phone.token, '203.0.113.21', t1 + 1000);
+check('… and not again right after it', inFile().lastSeen === iso(t1));
+fs.rmSync(seenDir, { recursive: true, force: true });
 
 if (failed) process.exit(1);
 console.log('all tests passed');

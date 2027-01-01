@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { dataPath, PRIVATE, readMachineJson, secureDataDir, writeMachineJson } from './store.ts';
-import { PASSWORD_MANAGERS, refManager, type PasswordManager, type PasswordManagerStatus } from '../../shared/protocol.ts';
+import { PASSWORD_MANAGERS, refManager, type PasswordManager, type PasswordManagerItem, type PasswordManagerStatus } from '../../shared/protocol.ts';
 
 const FILE = 'password-managers.json';
 /** A value fetched is used this long before it is fetched again (a session keeps its environment anyway). */
@@ -199,6 +199,72 @@ export async function warmRefs(refs: readonly string[]): Promise<void> {
         }
     }));
 }
+
+// ---- One-time codes
+
+/** The call that prints the current one-time code of the item a reference points into; null where there is none to ask for. */
+export function codeCall(ref: string): Call | null {
+    const m = refManager(ref);
+    if (m === '1password') {
+        const [vault, item] = ref.slice('op://'.length).split('/');
+        return { cmd: CLI[m], args: ['item', 'get', '--otp', '--vault', vault, '--', item], env: { OP_SERVICE_ACCOUNT_TOKEN: secret(m) } };
+    }
+    if (m !== 'keepassxc') return null;
+    const parts = ref.slice('keepass://'.length).split('/').filter(Boolean).slice(0, -1);
+    const open = keepassOpen();
+    return parts.length && open.database ? { cmd: CLI[m], args: ['show', '-q', '-t', ...open.args, open.database, parts.join('/')], input: open.input } : null;
+}
+
+/**
+ * The current one-time code of the first of these references whose item has one, '' without any. Never kept: it is
+ * over after seconds, and as a known value six digits would black out harmless numbers in the chats.
+ */
+export async function oneTimeCode(refs: readonly string[]): Promise<string> {
+    const asked = new Set<string>();
+    for (const call of refs.map(codeCall)) {
+        if (!call || asked.has(call.args.join('\n'))) continue;
+        asked.add(call.args.join('\n'));
+        const r = await run(call);
+        const code = r.stdout.trim();
+        if (r.ok && /^[A-Za-z0-9]{5,10}$/.test(code)) return code;
+    }
+    return '';
+}
+
+// ---- The logins of 1Password, to take over into the vault
+
+/**
+ * The logins the access of this machine may read: title, website and user name, never a password (the list of `op`
+ * holds none). By ids, so a renamed item or one with a slash in its name keeps working.
+ */
+export async function listItems(): Promise<PasswordManagerItem[]> {
+    const r = await run({ cmd: CLI['1password'], args: ['item', 'list', '--categories', 'Login', '--format', 'json'], env: { OP_SERVICE_ACCOUNT_TOKEN: secret('1password') } });
+    if (!r.ok) throw new Error(reason(r.stderr, 'the command failed'));
+    const list = JSON.parse(r.stdout || '[]') as { id: string; title?: string; vault?: { id?: string; name?: string }; additional_information?: string; urls?: { primary?: boolean; href?: string }[] }[];
+    return list.filter((x) => x.id && x.vault?.id).map((x) => {
+        const user = (x.additional_information ?? '').trim();
+        return {
+            id: x.id, vaultId: x.vault!.id!, vault: x.vault!.name ?? '', title: (x.title ?? '').trim() || x.id,
+            url: (x.urls?.find((u) => u.primary) ?? x.urls?.[0])?.href ?? '',
+            // the list shows a dash for a login without a user name
+            user: user === '\u2014' ? '' : user,
+        };
+    }).sort((a, b) => a.title.localeCompare(b.title));
+}
+
+/** What a login holds, to copy it into the vault: password and one-time password ('' = none). Only for the vault, never logged. */
+export async function readItem(i: Pick<PasswordManagerItem, 'id' | 'vaultId'>): Promise<{ password: string; otp: string }> {
+    const r = await run({ cmd: CLI['1password'], args: ['item', 'get', '--vault', i.vaultId, '--format', 'json', '--reveal', '--', i.id], env: { OP_SERVICE_ACCOUNT_TOKEN: secret('1password') } });
+    if (!r.ok) throw new Error(reason(r.stderr, 'the command failed'));
+    const fields = (JSON.parse(r.stdout) as { fields?: { id?: string; type?: string; purpose?: string; value?: string }[] }).fields ?? [];
+    return {
+        password: (fields.find((f) => f.purpose === 'PASSWORD') ?? fields.find((f) => f.id === 'password'))?.value ?? '',
+        otp: fields.find((f) => f.type === 'OTP' && f.value)?.value ?? '',
+    };
+}
+
+/** The reference to an item's password. */
+export const itemRef = (i: Pick<PasswordManagerItem, 'id' | 'vaultId'>): string => `op://${i.vaultId}/${i.id}/password`;
 
 // ---- What the app shows
 

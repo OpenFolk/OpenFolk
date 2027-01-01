@@ -12,13 +12,14 @@ process.env.MACHINE_NAME = 'workstation';
 const folder = path.resolve(import.meta.dirname, '..', '..');
 process.env.ALLOWED_ROOTS = folder;
 const bots = await import('./bots.ts');
-const { loadRoutines, saveRoutine, saveRoutines, copyRoutines } = await import('./routines.ts');
+const { loadRoutines, saveRoutine, saveRoutines, copyRoutines, deleteRoutine } = await import('./routines.ts');
 const { BotManager } = await import('./agent.ts');
 const { BotSession, newTurn } = await import('./session.ts');
 const { botTools } = await import('./bot-tools.ts');
 const { checkClientFrame } = await import('./frames.ts');
 const { renderRoutinesFile, takeRoutinesFile } = await import('./routines-file.ts');
 const { digestOf, inQuietHours, quietHoursEnded } = await import('./routine-digest.ts');
+const { routineNote } = await import('./todos.ts');
 const { loadNotifications } = await import('./notifications.ts');
 const { readVisible } = await import('./history.ts');
 const { loadSettings, saveSettings } = await import('./settings.ts');
@@ -139,10 +140,69 @@ x = start(routine(own.id));
 void m.approval(x.s, x.turn, 'AskUserQuestion', { questions: [{ question: 'Send?', header: 'S', multiSelect: false, options: [{ label: 'Yes', description: '' }, { label: 'No', description: '' }] }] }, new AbortController().signal);
 check('a question moves the run into another chat', x.turn.chatId !== chatId && x.s.key === x.turn.chatId && !m.sessions.has(chatId), x.turn.chatId);
 check('… and is news', !(await toolHostNothing(x)));
+// ---- the model of the chat a run leaves behind: the bot's again, or the routine's with `keepModel`
+const ask = (r: typeof x) => void m.approval(r.s, r.turn, 'AskUserQuestion', { questions: [{ question: 'Send?', header: 'S', multiSelect: false, options: [{ label: 'Yes', description: '' }, { label: 'No', description: '' }] }] }, new AbortController().signal);
+const modelOfChat = (id: string) => bots.findBot('ada')!.conversations?.find((c) => `ada~${c.id}` === id)?.model;
+const small = saveRoutine({ ...input, name: 'Small', model: 'sonnet' });
+x = start(routine(small.id));
+ask(x);
+check('after a question: the run goes on with its model, the chat is on the bot\'s', x.turn.model === 'sonnet' && x.turn.chatId !== 'ada' && modelOfChat(x.turn.chatId) === undefined, modelOfChat(x.turn.chatId));
+saveRoutine({ ...input, id: small.id, name: 'Small', keepModel: true });
+check('keepModel: saved, kept by a save without it, copied', saveRoutine({ ...input, id: small.id, name: 'Small' }).keepModel === true && copyRoutines('ada', 'cleo').some((r) => r.name === 'Small' && r.keepModel)
+    && checkClientFrame({ type: 'routine_save', routine: { ...input, keepModel: true } }).ok);
+const keepFile = renderRoutinesFile([routine(small.id)], [ada], 'de');
+check('… routines.md carries it', keepFile.includes('- Modell behalten: ja') && takeRoutinesFile(keepFile, [routine(small.id)], [ada]).routines[0].keepModel === true, keepFile);
+x = start(routine(small.id));
+ask(x);
+check('… the chat stays on the routine\'s model', modelOfChat(x.turn.chatId) === 'sonnet', modelOfChat(x.turn.chatId));
+saveRoutine({ ...input, id: small.id, name: 'Small', ownChat: true });
+x = start(routine(small.id));
+const smallChat = x.turn.chatId;
+end(x);
+check('… its own chat too', modelOfChat(smallChat) === 'sonnet' && bots.findBot('ada')!.model === 'opus', modelOfChat(smallChat));
+saveRoutine({ ...input, id: small.id, name: 'Small', keepModel: false });
+end(start(routine(small.id)));
+check('switched off again: the chat is back on the bot\'s', modelOfChat(smallChat) === undefined, modelOfChat(smallChat));
+bots.setModel(smallChat, 'haiku');
+end(start(routine(small.id)));
+check('a model the user chose there stays', modelOfChat(smallChat) === 'haiku', modelOfChat(smallChat));
 async function toolHostNothing(r: typeof x) { return (m.toolHost as { nothingNew: (s: unknown, n: string) => { isError?: boolean } }).nothingNew(r.s, '').isError !== true; }
 end(x);
 bots.saveBot({ ...ada, id: 'bea', name: 'Bea' });
 check('a copied routine keeps the setting', copyRoutines('ada', 'bea').some((r) => r.name === 'Inbox' && r.ownChat));
+
+// ---- an existing chat of the user's
+const talk = bots.createConversation('ada');
+bots.renameConversation(talk, 'Applications');
+bots.setSessionId(talk, 'users-session');
+let linked = saveRoutine({ ...input, name: 'Linked', ownChat: true, chat: talk });
+check('an existing chat: saved, kept by a save without it', linked.chat === talk && saveRoutine({ ...input, id: linked.id, name: 'Linked' }).chat === talk
+    && checkClientFrame({ type: 'routine_save', routine: { ...input, ownChat: true, chat: talk } }).ok);
+const refused = (chat: string) => { try { saveRoutine({ ...input, ownChat: true, chat }); return false; } catch { return true; } };
+check('… another routine\'s chat, an unknown one and the main chat are refused', refused(chatId) && refused('ada~00000000') && refused('ada'));
+const linkedFile = renderRoutinesFile([linked], [bots.findBot('ada')!], 'de');
+const linkedBack = takeRoutinesFile(linkedFile, [linked], [bots.findBot('ada')!]);
+check('… routines.md carries it', linkedFile.includes(talk) && !linkedBack.problems.length && linkedBack.routines[0].chat === talk, linkedFile);
+const chats = bots.findBot('ada')!.conversations!.length;
+x = start(linked);
+check('… the run works beside the chat, whose session stays', x.turn.chatId === talk && bots.isFreshKey(x.s.key) && bots.readSessionId(talk) === 'users-session', x.s.key);
+end(x, { text: 'Three new applications.' });
+check('… the report is there and no further chat was made', readVisible(talk).at(-1)?.text === 'Three new applications.' && bots.findBot('ada')!.conversations!.length === chats, readVisible(talk));
+const say = (text: string) => {
+    const e = { id: `u-${text}`, role: 'user' as const, text, from: 'me', ts: new Date(Date.now() + 5).toISOString() };
+    return routineNote([...readVisible(talk), e], e.id, [routine(linked.id)]);
+};
+check('… the next message there brings the report along', say('Invite the second').includes('Three new applications.'));
+const asked = { id: 'u1', role: 'user' as const, text: 'a', from: 'me', ts: new Date(Date.now() + 1).toISOString() };
+check('… but only once', routineNote([...readVisible(talk), asked, { ...asked, id: 'u2', ts: new Date(Date.now() + 9).toISOString() }], 'u2', [routine(linked.id)]) === '');
+check('… a copy for another bot reports in a chat of its own', copyRoutines('ada', 'bea').some((r) => r.name === 'Linked' && r.ownChat && !r.chat));
+check('… "" sets it back to its own', saveRoutine({ ...input, id: linked.id, name: 'Linked', ownChat: true, chat: '' }).chat === undefined);
+linked = saveRoutine({ ...input, id: linked.id, name: 'Linked', ownChat: true, chat: talk });
+bots.removeConversation(talk);
+x = start(linked);
+check('… the chat deleted: the routine makes its own', x.turn.chatId !== talk && bots.findBot('ada')!.conversations!.some((c) => c.routine === linked.id));
+end(x);
+deleteRoutine(linked.id);
 
 // ---- the quiet hours
 const at = (day: number, h: number, min = 0) => new Date(2026, 11, day, h, min);

@@ -8,6 +8,7 @@
 import { latestTag, MANIFEST_FILE, parseManifest, semver, type Manifest } from './agent-package.ts';
 import { git } from './git.ts';
 import { readFact, saveFact } from './knowledge.ts';
+import { fromMarket, marketUpdate } from './market.ts';
 import { ACTIVE_CONFIG, PackageError } from './package-source.ts';
 import { stricter } from './package-install.ts';
 import { loadRoutines, saveRoutine } from './routines.ts';
@@ -28,8 +29,9 @@ const newer = (a: string, b: string): boolean => {
 
 /** Fetches the tags and returns a tag newer than the installed one, or null. */
 export async function findUpdate(bot: Bot): Promise<string | null> {
-    // a test copy from the workshop has no repository to ask
+    // a test copy from the workshop has no repository to ask; the marketplace names its versions in the catalog
     if (!bot.package || bot.package.source.startsWith('workshop:')) return null;
+    if (fromMarket(bot)) return marketUpdate(bot);
     await gitq(bot.folder, ['fetch', '--quiet', '--tags', '--no-recurse-submodules', 'origin'], 120_000);
     const tags = (await gitq(bot.folder, ['tag', '--list'])).split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
     const top = latestTag(tags);

@@ -87,6 +87,25 @@ export default async function ({ start, check }) {
     await h.wait(300);
     check('tap while it speaks: voice stopped, listening', (await phase()) === 'Listening …' && await recording() && await p.evaluate(() => document.getElementById('speech-bar').hidden), await phase());
 
+    // a quiet microphone: a level of 0.1 is speech too, in a quiet room
+    await p.evaluate(() => { window.__gain.gain.value = 0.035; });
+    await h.wait(700);
+    await p.evaluate(() => { window.__gain.gain.value = 0; });
+    await h.wait(2500);
+    check('a quiet voice is heard and sent', sends().length === 3 && !(await recording()), { sends: sends().length, phase: await phase() });
+    await answer('a4', 'Heard you.');
+    await h.wait(200);
+    await endSpeaking();
+    await h.wait(8800);
+    check('nothing comes in: the page says so', (await phase()).startsWith('I can’t hear you yet') && await recording(), await phase());
+    await p.click('#talk-avatar-button');
+    await h.wait(300);
+    check('tap: sent although no speech was recognized', sends().length === 4 && !(await recording()), sends().length);
+    await answer('a5', 'Got it.');
+    await h.wait(200);
+    await endSpeaking();
+    await h.wait(300);
+
     // microphone off and on
     await p.click('#talk-mic');
     await h.wait(200);

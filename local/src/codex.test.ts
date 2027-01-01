@@ -135,7 +135,11 @@ check('exit code 1 is an error', log.at(-1) === 'result c1 false fatal', log.at(
     approvalAnswer = { behavior: 'allow', updatedInput: {} };
     const r = await l.request('item/fileChange/requestApproval', { itemId: 'f1' }, 3) as { decision: string };
     const f = approvals.at(-1)!;
-    check('patch approval with all files', r.decision === 'accept' && f.tool === 'Write' && JSON.stringify(f.input.files) === '["C:/p/a.ts","C:/p/b.ts"]' && String(f.input.content).includes('+x'), f);
+    check('patch approval with all files', r.decision === 'accept' && f.tool === 'Write' && JSON.stringify(f.input.files) === '["C:/p/a.ts","C:/p/b.ts"]' && String(f.input.content).includes('+x') && !('deleted' in f.input), f);
+    // what a patch takes away is named, so the documents folder can ask about it (documents.ts)
+    l.notification('item/started', { threadId: 't1', item: { type: 'fileChange', id: 'f2', changes: [{ path: 'C:/p/a.ts', diff: '+x', kind: { type: 'update', move_path: null } }, { path: 'C:/p/b.ts', diff: '', kind: { type: 'delete' } }, { path: 'C:/p/c.ts', diff: '', kind: { type: 'update', move_path: 'C:/q/c.ts' } }] } });
+    await l.request('item/fileChange/requestApproval', { itemId: 'f2' }, 31);
+    check('patch approval names deleted and moved files', JSON.stringify(approvals.at(-1)!.input.deleted) === '["C:/p/b.ts","C:/p/c.ts"]', approvals.at(-1));
 }
 
 {

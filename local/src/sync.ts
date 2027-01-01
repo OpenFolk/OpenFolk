@@ -4,9 +4,10 @@
 
 import { loadActivity, mergeActivity } from './activity.ts';
 import { loadBots, loadGroups, saveBots, saveGroups, loadCategories, saveCategories } from './bots.ts';
+import { e2eEnabled } from './e2e.ts';
 import { allChats, deleteHistory, dropUntil, mergeHistory, readHistory } from './history.ts';
 import { allFacts, mergeKnowledge } from './knowledge.ts';
-import { migrateSnapshot } from './migrate.ts';
+import { migrateEntries, migrateSnapshot } from './migrate.ts';
 import { clearedAt, loadPersonChats, mergePersonChats } from './people.ts';
 import { identityForSync, mergeIdentity } from './identity.ts';
 import { loadPinned, mergePinned } from './pinned.ts';
@@ -19,6 +20,7 @@ import { keysForSync, loadSettings, mergeApiKeys, mergeSettings } from './settin
 import { saveTombstones, tombstones } from './store.ts';
 import { loadNotifications, saveNotifications } from './notifications.ts';
 import { loadOrders, loadTargets, saveOrders, saveTargets } from './hosting.ts';
+import { connectorForSync, mergeConnector } from './remote-mcp.ts';
 import { mergeVault, vaultForSync } from './vault.ts';
 import { loadChatHomes, saveChatHomes } from './chat-homes.ts';
 import { botIdOf, isPerson, personOf, type Bot, type Category, type ChatHome, type Group, type HistoryEntry, type KnowledgeLocation, type Mission, type HostingOrder, type HostingTarget, type Routine, type Snapshot, type AppNotification } from '../../shared/protocol.ts';
@@ -78,6 +80,7 @@ export function snapshot(withHistory: boolean): Snapshot {
         hosting: loadTargets(),
         hostingOrders: loadOrders(),
         vault: vaultForSync(),
+        assistants: e2eEnabled ? connectorForSync() : undefined,
         missions: loadMissions(),
         chatHomes: loadChatHomes(),
     };
@@ -122,6 +125,8 @@ export interface MergeResult {
     remoteContacts: boolean;
     /** vault entries taken over from the other machine (the sessions get a new environment) */
     vault: boolean;
+    /** the connector for voice assistants taken over from the other machine */
+    assistants?: boolean;
     /** points "for you to do" taken over from the other machine */
     todos: boolean;
     /** notifications (new ones or newer reads) taken over from the other machine */
@@ -280,6 +285,7 @@ export function merge(incoming: Snapshot): MergeResult {
     if (s.knowledge || deadChanged) result.knowledge = mergeKnowledge(s.knowledge ?? {}, dead);
 
     result.vault = mergeVault(s.vault, dead);
+    result.assistants = mergeConnector(s.assistants);
 
     mergeActivity(s.activity, dead);
 
@@ -299,17 +305,30 @@ export function merge(incoming: Snapshot): MergeResult {
 
     const botsNow = s.history ? loadBots() : [];
     for (const [chatId, entries] of Object.entries(s.history ?? {})) {
-        if (!/^([gp]:[a-z0-9-]+|p:[a-z0-9._-]+@[a-z0-9.:-]+|[a-z0-9-]+(~[a-z0-9]+)?)$/.test(chatId)) continue;
-        if (isPerson(chatId)) {
-            // Deleted here: what another machine still has from before stays away
-            const cleared = clearedAt(personOf(chatId));
-            if (mergeHistory(chatId, cleared ? entries.filter((e) => e.ts > cleared) : entries) > 0) result.history.push(chatId);
-            continue;
-        }
-        if (dead[`bot:${botIdOf(chatId)}`] || dead[`chat:${chatId}`] || (chatId.startsWith('g:') && dead[`group:${chatId.slice(2)}`])) continue;
-        // A main chat moved into a conversation: what a machine still sends from before stays away
-        const cleared = /^[a-z0-9-]+$/.test(chatId) ? botsNow.find((b) => b.id === chatId)?.mainClearedAt : undefined;
-        if (mergeHistory(chatId, cleared ? entries.filter((e) => e.ts > cleared) : entries) > 0) result.history.push(chatId);
+        if (mergeChat(chatId, entries, dead, botsNow)) result.history.push(chatId);
     }
     return result;
+}
+
+/** A chat's entries of another machine into its history here, unless the chat is deleted; whether anything was new. */
+function mergeChat(chatId: string, entries: HistoryEntry[], dead: Record<string, string>, botsNow: Bot[]): boolean {
+    if (!/^([gp]:[a-z0-9-]+|p:[a-z0-9._-]+@[a-z0-9.:-]+|[a-z0-9-]+(~[a-z0-9]+)?)$/.test(chatId)) return false;
+    if (isPerson(chatId)) {
+        // Deleted here: what another machine still has from before stays away
+        const cleared = clearedAt(personOf(chatId));
+        return mergeHistory(chatId, cleared ? entries.filter((e) => e.ts > cleared) : entries) > 0;
+    }
+    if (dead[`bot:${botIdOf(chatId)}`] || dead[`chat:${chatId}`] || (chatId.startsWith('g:') && dead[`group:${chatId.slice(2)}`])) return false;
+    // A main chat moved into a conversation: what a machine still sends from before stays away
+    const cleared = /^[a-z0-9-]+$/.test(chatId) ? botsNow.find((b) => b.id === chatId)?.mainClearedAt : undefined;
+    return mergeHistory(chatId, cleared ? entries.filter((e) => e.ts > cleared) : entries) > 0;
+}
+
+/**
+ * Entries of one chat from another machine (every entry it records while both are awake, and the parts of the history
+ * sync): the history part of merge() alone. The whole merge loads and compares every other store of the account for
+ * each of them, with nothing to merge there (2027-01-01).
+ */
+export function mergeChatHistory(chatId: string, entries: unknown): boolean {
+    return mergeChat(chatId, migrateEntries(entries), tombstones(), loadBots());
 }

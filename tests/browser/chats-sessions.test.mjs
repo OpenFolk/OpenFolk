@@ -43,7 +43,9 @@ export default async function ({ start, check }) {
     await h.wait(100);
     check('a second tap folds it', (await p.locator('#chats-list > .chats-list:last-child .chats-preview').count()) === 0);
     await p.click('.chats-open[data-chat="skool~old1"]');
-    await h.wait(300);
+    // the harness answers the request too, with an empty history first: the text of the second answer comes with the
+    // list's next drawing
+    await h.waitList();
     check('a closed chat unfolds its last message, fetched from the machine', h.sent.some((f) => f.type === 'history' && f.chatId === 'skool~old1' && f.limit === 1)
         && ((await p.evaluate(() => document.querySelector('.chats-open[data-chat="skool~old1"]').parentElement.nextElementSibling?.textContent)) || '').includes('docs/notes.md'));
     // a long message: a few lines, below them "Show the whole text" and the bin (wish of the user, 2026-12-11)

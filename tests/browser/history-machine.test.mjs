@@ -5,7 +5,7 @@ import { bot } from './harness.mjs';
 export default async function ({ start, check }) {
     const h = await start({ online: ['desk', 'laptop'], bots: [bot('anna', 'Anna', { machine: 'laptop', conversations: [{ id: 'aa11', title: 'Side', createdAt: '' }] })] });
     const p = h.page;
-    const asked = (chatId) => h.sent.filter((f) => f.type === 'history' && f.chatId === chatId && !f.limit).map((f) => f.machine ?? '-');
+    const asked = (chatId) => h.sent.filter((f) => f.type === 'history' && f.chatId === chatId && f.limit !== 1).map((f) => f.machine ?? '-');
     await p.evaluate(() => openChat('anna'));
     await h.wait(200);
     check('the main chat: from the bot\'s machine', asked('anna').at(-1) === 'laptop', asked('anna'));

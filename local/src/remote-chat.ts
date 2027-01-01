@@ -28,8 +28,8 @@ const MAX_LOOKUPS = 5;
 /** Text of one message; the app itself sends far less. */
 const TEXT_MAX = 200_000;
 const MAX_FILES = 20;
-/** A contact's keys, name and picture are asked for again after this long, when this account writes. */
-const REFRESH_MS = 60 * 60_000;
+/** A contact's keys, name and picture are asked for again at most this often: an app opened, a message either way. */
+const REFRESH_MS = 10 * 60_000;
 
 export type AddResult = 'ok' | 'invalid' | 'self' | 'unknown' | 'unreachable' | 'unsupported' | 'fingerprint' | 'off';
 /** Why a message may not go out; null = it may. The keys of `contacts.*` in i18n.ts. */
@@ -40,6 +40,9 @@ export interface RemoteHost {
     address: () => string | null;
     /** The account's contact link without the fingerprint (https://<relay>/u/<handle>). */
     link: () => string | null;
+    /** Whether an address leads to this account; it can have two, its relay's and one at the mailbox. */
+    mine: (address: string) => boolean;
+    atMailbox: (address: string) => boolean;
     /** To this account's browsers. */
     send: (frame: Extract<AgentFrame, { type: 'contacts' | 'contact_added' }>, cid?: string) => void;
     lookup: (address: string) => Promise<RemoteUser | 'unknown' | 'unreachable' | 'unsupported'>;
@@ -65,6 +68,7 @@ export interface RemoteHost {
     /** Into this account's half of the chat, with a push; `request`: a contact request. */
     fromPerson: (from: string, entry: HistoryEntry, files: Record<string, string> | undefined, request: boolean) => void;
     likeFromPerson: (from: string, entryId: string, on: boolean, at: string) => void;
+    deleteFromPerson: (from: string, entryId: string) => void;
     readByPerson: (from: string, until: string) => void;
     /** The contact answered a card of this account. */
     askAnswered: (from: string, entryId: string, option: string | null) => void;
@@ -82,7 +86,7 @@ export class RemoteChat {
         this.h = host;
     }
 
-    /** The list and this account's own address for its browsers. */
+    /** The list and this account's own address for its browsers; one that just opened (`cid`) has the contacts asked about again. */
     sendContacts(cid?: string): void {
         const address = this.h.address();
         const mine = address ? publicIdentity(loadIdentity()) : null;
@@ -91,6 +95,8 @@ export class RemoteChat {
             type: 'contacts', list: mine ? listContacts().map((c) => viewOf(c, mine)) : [],
             me: { address, link, fingerprint: mine ? fingerprint(mine) : null, policy: contactPolicy() },
         }, cid);
+        // a new name or picture shows without a message to them (2026-12-31: "Main" stayed after the change)
+        if (cid && mine) for (const c of listContacts()) if (c.state === 'accepted' || c.state === 'asked') void this.refresh(c).catch(() => undefined);
     }
 
     private changed(): void {
@@ -115,7 +121,7 @@ export class RemoteChat {
             const me = this.h.address();
             if (!me) return 'off';
             if (!typed) return 'invalid';
-            if (address === me) return 'self';
+            if (address === me || this.h.atMailbox(address)) return 'self';
             const known = findContact(address);
             if (known && known.state !== 'declined') {
                 // adding someone who asked is the answer to their request
@@ -125,12 +131,12 @@ export class RemoteChat {
             }
             const u = await this.h.lookup(address);
             if (typeof u === 'string') return u;
-            if (u.address === me) return 'self';
+            if (u.address === me || this.h.atMailbox(u.address)) return 'self';
             if (print && fingerprint(u.identity) !== print) return 'fingerprint';
             address = u.address;
             const again = findContact(address);
             if (!again || again.state === 'declined') {
-                putContact({ address, name: u.name, ...(u.avatar ? { avatar: u.avatar } : {}), identity: u.identity, state: 'asked', ...(print ? { verified: true } : {}) });
+                putContact({ address, name: u.name, ...(u.avatar ? { avatar: u.avatar } : {}), identity: u.identity, state: 'asked', ...(print ? { verified: true } : {}), ...(this.h.atMailbox(me) ? { me } : {}) });
             }
             return 'ok';
         };
@@ -248,7 +254,7 @@ export class RemoteChat {
         const sender = parseAddress(from, true);
         if (!me || !sender || e.from !== from || e.id !== id) return;
         // the relay routed by the handle; the envelope may name this account under its relay's host instead of its domain
-        if (parseAddress(e.to, true)?.handle !== me.split('@')[0]) return;
+        if (!this.h.mine(e.to)) return;
         const age = Date.now() - Date.parse(e.ts);
         if (!Number.isFinite(age) || age > MAX_AGE_MS || age < -10 * 60_000) return;
 
@@ -286,6 +292,12 @@ export class RemoteChat {
         }
         const checked = checkPeerData(data);
         if (!checked.ok) return;
+        // answers go out from the address the contact wrote to, the one it knows
+        const known = this.h.atMailbox(e.to) ? e.to : undefined;
+        if (c && c.me !== known) {
+            c = changeContact(c.address, (x) => { if (known) x.me = known; else delete x.me; });
+            this.h.share();
+        }
 
         if (data.kind === 'person_ack') {
             if (c && Array.isArray(data.ids)) this.h.acknowledged(c.address, data.ids.filter((i) => typeof i === 'string').slice(0, 100));
@@ -296,7 +308,7 @@ export class RemoteChat {
             if (data.kind !== 'person_message' || !this.plainRequest(data.entry) || data.files) return;
             // answered before (a request declined a while ago, a contact removed): a recording played again is no new one
             if (this.h.repeated(id)) return;
-            c = putContact({ address: from, name: stranger!.name, ...(stranger!.avatar ? { avatar: stranger!.avatar } : {}), identity: stranger!.identity, state: 'request' });
+            c = putContact({ address: from, name: stranger!.name, ...(stranger!.avatar ? { avatar: stranger!.avatar } : {}), identity: stranger!.identity, state: 'request', ...(this.h.atMailbox(e.to) ? { me: e.to } : {}) });
             this.h.fromPerson(c.address, this.cleanEntry(data.entry, id).entry, undefined, true);
             this.h.ack(c.address, id);
             this.changed();
@@ -317,6 +329,7 @@ export class RemoteChat {
                     this.changed();
                 }
                 this.h.fromPerson(c.address, message.entry, message.files, false);
+                void this.refresh(c).catch(() => undefined);
             }
             this.h.ack(c.address, id);
             return;
@@ -336,6 +349,9 @@ export class RemoteChat {
                 return;
             case 'person_like':
                 if (c.state === 'accepted') this.h.likeFromPerson(c.address, data.entryId, data.on, data.at);
+                return;
+            case 'person_delete':
+                if (c.state === 'accepted') this.h.deleteFromPerson(c.address, data.entryId);
                 return;
             case 'person_ask_answer':
                 if (c.state === 'accepted') this.h.askAnswered(c.address, data.entryId, data.option);
@@ -405,8 +421,8 @@ export class RemoteChat {
 
     /**
      * Asks the contact's relay again: a new name or picture is taken over, other keys never without the user. `now`: an
-     * envelope did not open; otherwise at most once an hour, when this account writes (someone who set their OpenFolk up
-     * anew has other keys, and what is sealed for the old ones never arrives).
+     * envelope did not open; otherwise when an app opens and with a message either way, at most every REFRESH_MS (someone
+     * who set their OpenFolk up anew has other keys, and what is sealed for the old ones never arrives).
      */
     private async refresh(c: RemoteContact, now = false): Promise<void> {
         const wait = now ? 60_000 : REFRESH_MS;

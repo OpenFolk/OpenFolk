@@ -292,6 +292,8 @@ export interface PushMessage {
     url: string;
     /** The same tag replaces an older notification of the same chat. */
     tag?: string;
+    /** The choices of a question, for buttons on the notification (a browser's only, webapp/sw.js). */
+    answers?: { id: string; labels: string[] };
 }
 
 /** The web app's address as the apps store it: APP_URL, otherwise the relay's own (pairing.ts has the same rule). */
@@ -353,6 +355,7 @@ async function deliver(list: StoredSubscription[], n: PushMessage, priority: Exc
     keys();
     const body = n.body.length > 240 ? n.body.slice(0, 239) + '…' : n.body;
     // `prio` carries the same value for service workers that still read the old field name
+    // the browser's push is encrypted to it end to end, so the choices may stand there whatever the preview says
     const payload = JSON.stringify({ ...n, priority, prio: priority, body });
     // An app can be signed in to several relays (one per customer): its notification names the relay to open, and the
     // same chat id on two relays does not replace the other's notification. A browser's push is per origin anyway.

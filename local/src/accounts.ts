@@ -14,7 +14,7 @@ import path from 'node:path';
 import { accountFolder, dataPath, DEFAULT_ACCOUNT, inAccount, isAccountId, isRetired, machineBinding, ownerAccount, retireAccount, setMachineBinding } from './store.ts';
 import { removeTree } from './remove-tree.ts';
 import { accountHandler, type AccountRouter, type RelayHandler } from './relay-client.ts';
-import { setAddressDomain, setPeople } from './people.ts';
+import { setAddressDomain, setPeople, type AddressInfo } from './people.ts';
 import type { PersonRoute } from './person-route.ts';
 import type { McpServersFrame } from './mcp-servers.ts';
 import type { Envelope, HistoryEntry, McpServersState, PeerData, Person, PublicIdentity, RemoteUser } from '../../shared/protocol.ts';
@@ -27,6 +27,7 @@ export interface PersonInbox {
     mcpServersFor(frame: McpServersFrame, tell: (state: McpServersState) => void): void;
     fromPerson(from: string, entry: HistoryEntry, kind?: 'message' | 'handover'): void;
     likeFromPerson(from: string, entryId: string, on: boolean, at: string): void;
+    deleteFromPerson(from: string, entryId: string): void;
     readByPerson(from: string, until: string): void;
     askAnswered(from: string, entryId: string, option: string | null): void;
 }
@@ -64,6 +65,7 @@ export interface AccountManager extends RelayHandler {
     mcpServersFor(frame: McpServersFrame, tell: (state: McpServersState) => void): void;
     fromPerson(from: string, entry: HistoryEntry, kind?: 'message' | 'handover'): void;
     likeFromPerson(from: string, entryId: string, on: boolean, at: string): void;
+    deleteFromPerson(from: string, entryId: string): void;
     readByPerson(from: string, until: string): void;
     askAnswered(from: string, entryId: string, option: string | null): void;
 }
@@ -250,8 +252,8 @@ export class Accounts implements AccountRouter {
     }
 
     /** The relay's address domain (null = no chats across relays): every account tells its keys and its browsers. */
-    federation(domain: string | null): void {
-        setAddressDomain(domain);
+    federation(info: AddressInfo): void {
+        setAddressDomain(info);
         for (const [id, m] of this.managers) inAccount(id, () => m.manager.addressChanged());
     }
 

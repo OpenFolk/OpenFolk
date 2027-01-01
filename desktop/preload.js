@@ -57,5 +57,7 @@ if (location.protocol === 'file:') {
         pickFolder: (start) => ipcRenderer.invoke('folder-pick', start),
         // "New window" in the logo's menu: a further window with the same web app (main.js newWindow)
         newWindow: () => ipcRenderer.invoke('new-window'),
+        // Pauses what plays on this computer while the user speaks (main.js, media.js); Windows only
+        ...(process.platform === 'win32' ? { pauseMusic: (on) => ipcRenderer.invoke('pause-music', on) } : {}),
     });
 }

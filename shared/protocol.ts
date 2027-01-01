@@ -170,10 +170,20 @@ export interface Bot {
      */
     branches?: boolean;
     /**
+     * What the bots working on its jobs ask the user (approvals and questions) shows in its chat as well (wish of a user,
+     * 2026-12-31: one place per project). The user answers there; this bot neither sees nor answers the cards.
+     */
+    gatherAsks?: boolean;
+    /**
      * Works in its own folder only (wish of the user, 2026-12-14, e.g. a bot in an Obsidian vault): file tools,
      * searches and paths in shell commands outside the folder are refused in every level (folder-only.ts).
      */
     ownFolderOnly?: boolean;
+    /**
+     * What it may do in the machine's documents folder (MachineSettings.documentsFolder, documents.ts): read, or write too;
+     * missing = nothing, a call into it is refused. Deleting there asks in every level.
+     */
+    documents?: DocumentsAccess;
     /** The account's cloud agent (hosting.ts): puts things online with the hosting skills; at most one per account. */
     cloudAgent?: boolean;
     /**
@@ -181,6 +191,11 @@ export interface Bot {
      * missing = found by itself (a dev server of the folder, a built site; bot-website.ts).
      */
     website?: string;
+    /**
+     * Its dashboard: an https address the app shows in a frame, the part "Dashboard" of the tab "Tools"
+     * (bot-dashboard.ts); missing = none, and no such part.
+     */
+    dashboard?: string;
     /**
      * Which browser tools it gets (plan 2026-12-10-token-management.md, B2): 'playwright' only Playwright, 'none' none
      * (and no paragraph about them in its prompt); missing = what the machine has set up. Their tool descriptions
@@ -273,6 +288,11 @@ export interface BotPackage {
     license: string;
     /** A newer tag found by the update check, until it is taken over or the package changes. */
     update?: string;
+    /**
+     * From the marketplace (local/src/market.ts): the machine whose key has the access, and why the bot pauses: access
+     * ended, or could not be checked for too long. A paused bot takes no jobs and runs no routines.
+     */
+    market?: { machine: string; paused?: 'ended' | 'unchecked' };
 }
 
 /**
@@ -369,6 +389,52 @@ export interface CatalogEntry {
     engines: Engine[];
 }
 
+/** The texts of an agent's CV in the marketplace, in one language. */
+export interface MarketText {
+    category: string;
+    role: string;
+    headline: string;
+    letter: string[];
+    tasks: string[];
+    /** What it needs to start, and what for. */
+    needs: [string, string][];
+    tools: string[];
+}
+
+/** An agent of the marketplace (local/src/market.ts). */
+export interface MarketAgent {
+    slug: string;
+    id: string;
+    name: string;
+    version: string;
+    /** data: URL, or '' */
+    avatar: string;
+    publisher: string;
+    license: string;
+    engines: Engine[];
+    /** Net per month, in cents; null = only with a code. */
+    price: { amount: number; currency: string } | null;
+    de: MarketText;
+    en: MarketText;
+    access: { granted: boolean; source?: 'code' | 'subscription'; group?: string; /** ISO */ until?: string; /** The booking is cancelled and runs out at `until`. */ ending?: true };
+}
+
+/** The marketplace as the account sees it on one machine. */
+export interface MarketView {
+    /** `closed`: the app shows its preview of examples. */
+    state: 'open' | 'closed';
+    can: { redeem: boolean; buy: boolean };
+    /** The groups whose codes the account redeemed. */
+    groups: string[];
+    agents: MarketAgent[];
+    /** The service's address, for its pages (terms, privacy, the customer's account). */
+    web?: string;
+    /** This machine has the account's key: codes and bookings belong to it. */
+    member?: true;
+    /** The agents need this version of OpenFolk, which this machine does not have yet. */
+    needsVersion?: string;
+}
+
 export interface PackageInstallInput {
     stagingId: string;
     folder?: string;
@@ -438,6 +504,8 @@ export interface Conversation {
     thrifty?: boolean;
     /** Archived since: hidden from the overview; history and session stay for restoring. */
     archived?: string;
+    /** Opened again since: such a chat is the user's, a finished job does not close it, and its quiet time starts anew. */
+    reopened?: string;
     /** The bot's voice conversation (talk_start): one per bot, on TALK_MODEL, every dialog starts with fresh context. */
     talk?: boolean;
     /** The conversation the bot writes the user's changes of its tasks.md in (task_change): one per bot, each job with fresh context. */
@@ -447,11 +515,14 @@ export interface Conversation {
     /** Opened with "Evaluate" (task_work evaluate): the bot explains and weighs the task and answers questions, nothing is
      * implemented until "Implement" in this chat starts it; never ticked off on its own meanwhile. */
     taskEval?: boolean;
-    /** A second opinion (second_opinion): the answer it reviews; such a conversation only reads (policy.ts reviewApproval). */
+    /** A second opinion (second_opinion): the answer it reviews; such a conversation only reads (policy.ts reviewApproval) and
+     * is archived by itself like one made for a job. */
     review?: { chatId: string; entryId: string };
     /** The chat of a routine with `ownChat`: the routine's id. */
     routine?: string;
-    /** Made for a job of another bot (message_bot): archived by itself once its result went back, unless the user wrote in it. */
+    /** The lead's chat with the user's voice assistants outside OpenFolk (local/src/remote-mcp.ts): one per bot. */
+    assistant?: boolean;
+    /** Made for a job of another bot (message_bot): archived by itself once the last job in it is done, unless the user wrote in it. */
     job?: string;
     createdAt: string;
 }
@@ -486,7 +557,7 @@ export interface BrowserTab {
 /** How "Sign in with the vault" went (vault_login). */
 export type VaultLoginResult = 'filled' | 'off' | 'no_page' | 'no_form' | 'failed' | 'not_allowed';
 
-export type BotInput = Omit<Bot, 'sessionId' | 'createdAt' | 'updatedAt' | 'conversations' | 'canMessage' | 'allowedTools' | 'contact' | 'place' | 'managed' | 'browserTools' | 'connectors'> & { canMessage?: string[] | null; allowedTools?: string[]; /** '' = none */ contact?: string | null; /** '' = what the machine has */ browserTools?: BotBrowserTools | '' };
+export type BotInput = Omit<Bot, 'sessionId' | 'createdAt' | 'updatedAt' | 'conversations' | 'canMessage' | 'allowedTools' | 'contact' | 'place' | 'managed' | 'browserTools' | 'connectors' | 'documents'> & { /** '' = nothing */ documents?: DocumentsAccess | ''; canMessage?: string[] | null; allowedTools?: string[]; /** '' = none */ contact?: string | null; /** '' = what the machine has */ browserTools?: BotBrowserTools | '' };
 
 /** Bot id for a chatId (main chat or conversation). */
 export function botIdOf(chatId: string): string {
@@ -631,6 +702,49 @@ const PASSWORD_MANAGER_REF: Record<PasswordManager, RegExp> = {
 export function refManager(value: string): PasswordManager | null {
     return PASSWORD_MANAGERS.find((m) => PASSWORD_MANAGER_REF[m].test(value)) ?? null;
 }
+/** Where a machine's operating system keeps the vault's key: Windows' DPAPI or the Mac's keychain. */
+export type VaultKeyStore = 'dpapi' | 'keychain';
+
+/** How a machine keeps the key its vault is encrypted with (key-store.ts). */
+export interface VaultKeyState {
+    /** What its operating system offers; null = the key stays a file in the data folder */
+    store: VaultKeyStore | null;
+    protected: boolean;
+    /** The vault does not open: this machine's key does not (`key`), or the vault was encrypted with another one (`vault`) */
+    locked?: 'key' | 'vault';
+    /** The key is the whole machine's: only the owner's app protects and shows it */
+    owner: boolean;
+}
+
+/** A value of the vault that was written over or deleted, kept for 30 days on the machine; never the value itself. */
+export interface VaultOldValue {
+    id: string;
+    at: string;
+    kind: 'replaced' | 'removed' | 'deleted';
+    /** The entry's title, or its variable */
+    title: string;
+    /** Label or variable of the field; missing = the whole entry was deleted */
+    field?: string;
+    /** The bot that did it; missing = the user, or with `sync` another machine */
+    by?: string;
+    sync?: true;
+}
+
+/** A login of 1Password that can be taken over into the vault: what its list shows, never the password. */
+export interface PasswordManagerItem {
+    id: string;
+    vaultId: string;
+    /** The name of its 1Password vault */
+    vault: string;
+    title: string;
+    /** '' = none, then nobody can sign in with it */
+    url: string;
+    user: string;
+    /** It is in the vault already */
+    taken?: boolean;
+    /** ... as a reference: it can still be copied in with its values */
+    linked?: boolean;
+}
 /** A password manager on one machine, for Setup › Vault. */
 export interface PasswordManagerStatus {
     id: PasswordManager;
@@ -657,6 +771,8 @@ export interface VaultFieldView {
     ref?: string;
     /** Only for a field that is no secret */
     value?: string;
+    /** A one-time password: its setup secret (local/src/otp.ts), from which the backend works out the codes; no variable of the bots */
+    otp?: true;
     /** No value yet: a bot prepared the field (vault_add without a value), the user types the value in */
     missing?: true;
 }
@@ -667,6 +783,8 @@ export interface VaultFieldInput {
     name: string;
     secret: boolean;
     value?: string;
+    /** `value` is the setup secret of a one-time password, as the website shows it */
+    otp?: boolean;
 }
 /**
  * What a browser learns of an entry: everything but the secret values. An entry is a login as in a password manager:
@@ -888,6 +1006,8 @@ export interface SharedSettings {
      * of starting in a new conversation of its own without it (wish of a user, 2026-12-10); default false.
      */
     jobQueue?: boolean;
+    /** Further chats without a message for this many days close by themselves (quiet-chats.ts); 0 = never, the default. */
+    closeQuietDays?: number;
     /** "No section" keeps its bots in place, as a section with `stay` does (#113); default false. */
     restStay?: boolean;
     /**
@@ -937,7 +1057,7 @@ export interface SharedSettings {
 }
 
 /** What a browser may change of the shared settings. */
-export type SharedSettingsInput = Partial<Pick<SharedSettings, 'language' | 'avatarModel' | 'voiceLanguage' | 'speechTerms' | 'gitAutoPull' | 'tasksAutoTick' | 'celebrate' | 'jobQueue' | 'restStay' | 'pauseHintTokens' | 'pushPreview' | 'readAloud' | 'talkMode' | 'botApproval' | 'explain' | 'rulesOff' | 'catalog' | 'registrationProfile' | 'terminalCommands' | 'terminalCommandsByBot' | 'machineOrder' | 'machineLabels' | 'lead'>> & { routineDigest?: QuietHours | null };
+export type SharedSettingsInput = Partial<Pick<SharedSettings, 'language' | 'avatarModel' | 'voiceLanguage' | 'speechTerms' | 'gitAutoPull' | 'tasksAutoTick' | 'celebrate' | 'jobQueue' | 'closeQuietDays' | 'restStay' | 'pauseHintTokens' | 'pushPreview' | 'readAloud' | 'talkMode' | 'botApproval' | 'explain' | 'rulesOff' | 'catalog' | 'registrationProfile' | 'terminalCommands' | 'terminalCommandsByBot' | 'machineOrder' | 'machineLabels' | 'lead'>> & { routineDigest?: QuietHours | null };
 
 /** How many commands the terminal keeps, and the longest one (also of "terminal_run"). */
 export const TERMINAL_COMMANDS_MAX = 50;
@@ -1069,13 +1189,33 @@ export interface MachineSettings {
      */
     knowledgeFolder: string;
     /**
+     * The user's documents on this machine: a local folder their own cloud service keeps in sync, '' = none. Only bots with
+     * the right (Bot.documents) reach it. May lie outside the allowed folders. Missing from older backends.
+     */
+    documentsFolder: string;
+    /**
      * The engine 'endpoint': base address of an OpenAI-compatible API (Ollama, LiteLLM, DeepSeek …), '' = none; plain
      * http only to a private host. Its key is stored apart (KEY_ENGINES). Missing from older backends.
      */
     endpointUrl: string;
     /** Its models by name, separated by commas; '' = the ones it lists itself. */
     endpointModels: string;
+    /**
+     * What the first steps of a new installation still ask to set up, until it is there or the user says "Later". Empty
+     * on machines from before the question. Missing from older backends.
+     */
+    setupQuestions: SetupQuestion[];
 }
+
+/** A bot's right in the documents folder of its machine. */
+export const DOCUMENTS_ACCESS = ['read', 'write'] as const;
+export type DocumentsAccess = (typeof DOCUMENTS_ACCESS)[number];
+/** The documents folder now: none set, there, gone (renamed, a drive not mounted), or there without the right to read it. */
+export type DocumentsState = 'none' | 'ready' | 'missing' | 'unreadable';
+
+/** The questions of the first steps: Node.js with npm, voice messages, the bots' browser automation. */
+export const SETUP_QUESTIONS = ['node', 'voice', 'browser'] as const;
+export type SetupQuestion = (typeof SETUP_QUESTIONS)[number];
 
 /** Longest text of one "browser_view_input" (a pasted password, a URL). */
 export const BROWSER_TEXT_MAX = 4000;
@@ -1126,7 +1266,7 @@ export function gitHostOf(text: string): string {
 export const MACHINE_SETTINGS_DEFAULT: MachineSettings = {
     claudeAuth: 'subscription', claudeFallback: 'limit', claudeKeyBudgetUsd: 0, claudeKeyBudgetMonthUsd: 0, engineAuth: {}, disabledEngines: [], shutdown: true, shutdownDelaySeconds: 60, afterWake: 'ifIdle', afterWakeSeconds: 300,
     afterWakeWaitMinutes: 60, idleMinutes: 15, handoverIde: true, handoverTerminal: true, handoverDesktop: true, handoverIdeApp: 'vscode', voiceModel: '', voiceDevice: 'auto',
-    voicePreload: true, voiceElsewhere: true, gitPushUser: '', gitPushHost: '', claudeAiConnectors: false, botFolder: '', botBrowser: true, botBrowserHidden: false, botBrowserShared: true, knowledgeFolder: '', endpointUrl: '', endpointModels: '',
+    voicePreload: true, voiceElsewhere: true, gitPushUser: '', gitPushHost: '', claudeAiConnectors: false, botFolder: '', botBrowser: true, botBrowserHidden: false, botBrowserShared: true, knowledgeFolder: '', documentsFolder: '', endpointUrl: '', endpointModels: '', setupQuestions: [],
 };
 
 /**
@@ -1160,6 +1300,15 @@ export interface BrowserAutomationSetup {
     state: 'ready' | 'missing' | 'installing' | 'failed';
     detail?: string;
     versions?: { playwright: string; devtools: string };
+}
+
+/**
+ * Node.js with npm on a machine (local/src/system-packages.ts). detail of 'failed': 'no_manager' = no winget or Homebrew
+ * there to install it with, else the last line of the error.
+ */
+export interface NodeSetup {
+    state: 'ready' | 'missing' | 'installing' | 'failed';
+    detail?: string;
 }
 
 export type MoveAction = 'use' | 'clone' | 'create';
@@ -1331,13 +1480,18 @@ export interface HistoryEntry {
     attachments?: Attachment[];
     /** true = voice message; `text` is the transcript, the recording is in `attachments`. */
     voice?: boolean;
+    /** user: said to this voice assistant outside OpenFolk (Claude, ChatGPT), which passed it on in its own words. */
+    via?: string;
     /** user: the app's id of the message (`send` cid), so a copy sent again after a dropped connection is known. */
     cid?: string;
     /** user: when a bot started working on the message (blue ticks). */
     readAt?: string;
     /** user: moved from the queue into this conversation (chatId); runs there instead. */
     movedTo?: string;
-    /** user: deleted from the queue before the bot read it; kept as a marker for syncing, not shown. */
+    /**
+     * user: deleted from the queue before the bot read it, or deleted for good by `message_delete` (then without text and
+     * files); kept as a marker for syncing, not shown.
+     */
     deletedAt?: string;
     /** user: still waiting when the queue was cleared (stop, new session); the bot never got it. */
     discardedAt?: string;
@@ -1372,6 +1526,11 @@ export interface HistoryEntry {
     result?: ResultCard;
     /** event: a point "for you to do" was made or answered (its id; the text is the plain fallback). */
     todo?: string;
+    /**
+     * event: an open question was taken to a chat of its own (ask_move). In the chat it left: where `to`; in the new one:
+     * the chat and entry it comes `from` and what it is `about`, which the bot gets with the first message there.
+     */
+    askMoved?: { to: string } | { from: string; entryId?: string; about: string };
     /** event: the point has this many items to decide one by one; the app offers to open the card. */
     todoItems?: number;
     /** event: the point `todo` was dropped without a word and woke no bot; the chat's next message tells it (local/src/todos.ts droppedNote). */
@@ -1603,6 +1762,10 @@ export interface TaskItem {
     you?: boolean;
     /** The people it is assigned to, by name ("👤 Sven, Anna" in its first line). */
     who?: string[];
+    /** The goals it pays into, by the key in a goals.md ("🎯 SaaS" or "🎯 SaaS, Reach" after the title). */
+    goals?: string[];
+    /** Its quadrant of the Eisenhower matrix ("🧭 A" after the title); missing: not sorted in. Where set, it outranks `prio`. */
+    quadrant?: Quadrant;
     /** A point of ask_user: the id of its Todo (in a hidden comment of the line). */
     todo?: string;
     /** The day it was ticked off, `YYYY-MM-DD` ("✅ 2026-12-06"); after 14 days it moves to the tasks-done.md. */
@@ -1622,6 +1785,34 @@ export interface PlanItem {
     done: boolean;
 }
 
+/** A important and urgent, B important, C urgent, D neither. */
+export const QUADRANTS = ['A', 'B', 'C', 'D'] as const;
+export type Quadrant = (typeof QUADRANTS)[number];
+
+/** What a goal aims at and where it stands, for the year or one quarter alone; missing: not given. */
+export interface GoalValue {
+    target?: number;
+    actual?: number;
+}
+
+/** A goal of the goals.md in a bot's folder (local/src/goals-file.ts), above the tasks on the tab "Tasks". */
+export interface GoalItem extends GoalValue {
+    /** One word; a task names it with "🎯 key", upper and lower case alike. */
+    key: string;
+    name: string;
+    year?: number;
+    unit?: string;
+    /** Less is better: reached while the actual value is not above the target. */
+    atMost?: boolean;
+    /** Q1 to Q4. */
+    quarters: GoalValue[];
+    /** The day the actual values are from, `YYYY-MM-DD`. */
+    asOf?: string;
+    note?: string;
+    /** Labels of fields whose value could not be read. */
+    problems?: string[];
+}
+
 export interface TaskBlock {
     name: string;
     done: boolean;
@@ -1632,7 +1823,7 @@ export interface TaskBlock {
 
 /** A change the user asked for; the bot writes it into the file in a conversation of its own. */
 export type TaskChange = { id: string } & (
-    | { action: 'add'; title: string; text?: string; block: string; /** `YYYY-MM-DD` */ due?: string }
+    | { action: 'add'; title: string; text?: string; block: string; /** `YYYY-MM-DD` */ due?: string; /** Key of a goal it pays into. */ goal?: string; quadrant?: Quadrant }
     | { action: 'delete'; key: string; title: string }
     | { action: 'move'; key: string; title: string; block: string }
     /** Set the due date (`YYYY-MM-DD`) or, with '', take it away. */
@@ -1645,7 +1836,7 @@ export type TaskChange = { id: string } & (
 );
 
 /** Bounds of a card with items (ask_user): characters each, `total` for all items of a card together. */
-export const PERSON_ASK_LIMITS = { title: 200, text: 2000, options: 6, label: 200, hint: 300, instruction: 4000, bot: 60, result: 20_000 };
+export const PERSON_ASK_LIMITS = { title: 200, text: 2000, info: 4000, options: 6, label: 200, hint: 300, instruction: 4000, bot: 60, result: 20_000 };
 
 export interface PersonAskOption {
     /** A, B, C … */
@@ -1665,20 +1856,22 @@ export interface PersonAskOption {
 export interface PersonAsk {
     title: string;
     text?: string;
+    /** Background for whoever is unsure, folded away; travels like the text. */
+    info?: string;
     options: PersonAskOption[];
     /** Once only; `option` null = declined. */
     answer?: { option: string | null; at: string };
     /** Receiver: the bot working on the chosen instruction. `done`: its `result` waits for the receiver's release. */
     run?: { botId: string; chatId: string; job: string; state: 'working' | 'done' | 'sent' | 'kept' | 'failed'; result?: string };
-    /** Sender: the bot's chat the card came from; answer and result go on there. */
-    source?: { botId: string; chatId: string };
+    /** Sender: the bot's chat the card came from; answer and result go on there. `card`: the user passed on a question, the answer is advice on it. */
+    source?: { botId: string; chatId: string; card?: { id: string; question: string } };
     /** Sender: when the result came. */
     resultAt?: string;
     /** The last change of the fields above; between an account's machines the newer one wins. */
     at?: string;
 }
 
-export const TODO_ITEM_LIMITS = { items: 40, id: 60, title: 200, context: 2000, text: 5000, options: 6, option: 200, hint: 300, total: 100_000, note: 2000 };
+export const TODO_ITEM_LIMITS = { items: 40, id: 60, title: 200, context: 2000, info: 4000, text: 5000, options: 6, option: 200, hint: 300, total: 100_000, note: 2000 };
 
 /** One thing to decide on a card of ask_user: a wording to release (`text`) or a choice (`options`), never both. */
 export interface TodoItem {
@@ -1695,6 +1888,8 @@ export interface TodoItem {
     options?: { id: string; label: string; hint?: string }[];
     /** The option the bot recommends. */
     recommended?: string;
+    /** Background and consequences for whoever is unsure, folded away (Markdown). */
+    info?: string;
 }
 
 /** The person's decision on an item: `text` with "changed" (the whole new wording), `option` with "chosen". */
@@ -1717,6 +1912,8 @@ export interface Todo {
     link?: string;
     /** The job that made it waits for it and goes on once it is done. */
     blocks?: boolean;
+    /** The chat that asked, once the user took the card to a chat of its own (ask_move); `chatId` is that one then. */
+    askedIn?: string;
     /** Made in a job of another bot: that bot hears of the answer too. */
     origin?: { botId: string; chatId: string };
     state: 'open' | 'done' | 'dropped';
@@ -1729,6 +1926,10 @@ export interface Todo {
     itemCount?: number;
     /** The ids of the bot's earlier cards this one took the place of: an app showing one of them goes on here. */
     replaced?: string[];
+    /** Background for whoever is unsure, folded away (Markdown); only on the machine that made the point. */
+    info?: string;
+    deferred?: AskDeferred;
+    advice?: AskAdvice[];
     createdAt: string;
     updatedAt: string;
     resolvedAt?: string;
@@ -1822,6 +2023,8 @@ export const FORWARD_TEXT_MAX = 20000;
 export interface QuestionOption {
     label: string;
     description: string;
+    /** What the choice would look like (Markdown), below "More". */
+    preview?: string;
 }
 
 export interface Question {
@@ -1829,6 +2032,31 @@ export interface Question {
     header: string;
     multiSelect: boolean;
     options: QuestionOption[];
+    /** What it is about, shown with the question (Markdown). */
+    context?: string;
+    /** Background and consequences for whoever is unsure, folded away (Markdown). */
+    info?: string;
+    /** The label of the option the bot recommends. */
+    recommended?: string;
+}
+
+/** An open question the user put off (local/src/asks.ts); nothing reminds of it. */
+export interface AskDeferred { at: string }
+
+/** Advice on an open question the user passed on; only they decide. */
+export interface AskAdvice {
+    /** A bot's id or a person chat (`p:<id>`). */
+    from: string;
+    /** Which question of the card: its text, or the id of an item. */
+    question: string;
+    /** Asked, no answer yet. */
+    pending?: boolean;
+    /** The job of the bot asked. */
+    job?: string;
+    text?: string;
+    /** The letter of the option advised. */
+    option?: string;
+    at: string;
 }
 
 /** Open request of a bot: tool approval or multiple-choice questions. */
@@ -1855,12 +2083,25 @@ export interface Approval {
      */
     account?: { name: string; reach?: Reach; machines?: string[] };
     /**
+     * A bot proposes a new name or picture ('' = none) for the account it works in (set_account): "Apply" sends
+     * "account_update" from the user's own device, and the answer carries the account's id as `answers.account`. Not
+     * in `account`, from which an older app would make a new account.
+     */
+    accountChange?: { id: string; name?: string; avatar?: string };
+    /**
      * A question the bot no longer waits for (time limit, stop, a new message, a restart): the card stays open until the
      * user answers or cancels it (wish of the user, 2026-12-14 and 2026-12-26); an answer then reaches the bot as a new message.
      */
     late?: boolean;
     /** The card of a routine that waits for approval (Routine.pending), for its schedule in words. */
     routineId?: string;
+    /** Asked during a job of another bot: the chats waiting for it, the first giver first (JobOrigin.chats; Bot.gatherAsks). */
+    jobChats?: string[];
+    /** Questions only: as on Todo. */
+    askedIn?: string;
+    /** Questions only (local/src/asks.ts). */
+    deferred?: AskDeferred;
+    advice?: AskAdvice[];
 }
 
 /** What an approval card warns about: cannot be undone, leaves this machine, changes sign-in or security. */
@@ -1943,6 +2184,11 @@ export interface Routine {
      */
     model?: string;
     /**
+     * With `model`: the chat a run leaves behind (its own after a question, or that of `ownChat`) stays on the routine's
+     * model. Missing = it goes on with the bot's model after the run (wish of the user, 2027-01-01). Never the main chat's.
+     */
+    keepModel?: boolean;
+    /**
      * Command run in the bot's folder before each run, without a model (local/src/routine-check.ts): exit 0 = run, its
      * output goes into the prompt; exit 1 = nothing to do, no run; else an error. A bot sets it only after an approval card.
      */
@@ -1973,6 +2219,12 @@ export interface Routine {
      * user, 2026-12-27). Each run starts that chat's session anew, so a message there goes on from the last run.
      */
     ownChat?: boolean;
+    /**
+     * With `ownChat`: an existing chat of the bot (chatId) the runs report in instead of one made for the routine (wish of
+     * the user, 2027-01-01). Its session is the user's: each run works beside it, and the next message there brings the
+     * last report along (routineNote). Deleted, the routine makes a chat of its own. '' in a routine_save = none.
+     */
+    chat?: string;
     /** A failed run is tried once more after a few minutes. Missing = not: a run may have done half of its work. */
     retry?: boolean;
     /**
@@ -2107,6 +2359,59 @@ export interface HookCall {
     body: string;
 }
 
+/**
+ * The account's connector for voice assistants (Claude, ChatGPT) as a backend reports it to the relay: the address
+ * `<relay>/mcp/<token>` only as the token's hash, and the machine of the lead of all bots ('' = any awake one).
+ */
+export interface McpEntry {
+    hash: string;
+    machine: string;
+}
+
+/** What of the connector is called: the MCP server itself, a step of its OAuth sign-in, or one of its two descriptions. */
+export type McpPart = 'mcp' | 'authorize' | 'token' | 'register' | 'resource' | 'server';
+
+/** A call to the connector as the relay passes it on; the relay sees it in the clear and keeps nothing (docs/internals/remote-mcp.md). */
+export interface McpCall {
+    part: McpPart;
+    method: string;
+    /** Without the "?". */
+    query: string;
+    /** Lower-case names, only the ones the backend needs (relay/src/assistants.ts). */
+    headers: Record<string, string>;
+    body: string;
+}
+
+/** The backend's answer; the relay passes on only the headers it knows. */
+export interface McpAnswer {
+    status: number;
+    headers: Record<string, string>;
+    body: string;
+}
+
+/** Largest body the relay takes for a call to the connector. */
+export const MCP_BODY_MAX = 128 * 1024;
+
+/** A voice assistant connected to the account, without its tokens. */
+export interface AssistantView {
+    id: string;
+    /** What it calls itself; `host` is where its sign-in went, which it cannot make up. */
+    name: string;
+    host: string;
+    createdAt: string;
+    lastUsed?: string;
+    /** May answer approval cards; missing = yes. */
+    approvals?: boolean;
+}
+
+/** Setup › App › "OpenFolk as an MCP server". `reach`: 'local' = the relay cannot be reached from the internet, 'old' = it does not know connectors yet. */
+export interface AssistantsView {
+    /** The connector's address; missing = switched off. */
+    url?: string;
+    reach: 'ok' | 'local' | 'old';
+    list: AssistantView[];
+}
+
 /** Largest body the relay takes for a webhook. */
 export const HOOK_BODY_MAX = 64 * 1024;
 
@@ -2213,6 +2518,37 @@ export interface SkillEntry {
     tokens?: number;
 }
 
+/** What the app asks of a skill of the catalog; `install` also completes one that lacks a part. */
+export type SkillOfferAction = 'install' | 'update' | 'remove';
+
+/**
+ * A skill of the catalog (local/src/skill-catalog.ts) and where it stands for the account on one machine. It is
+ * installed for every bot of the account there, per engine in its user folder.
+ */
+export interface SkillOffer {
+    id: string;
+    texts: Record<Language, { title: string; summary: string }>;
+    license: string;
+    /** Page of the checked state on GitHub, and its commit. */
+    source: string;
+    commit: string;
+    /**
+     * available: nowhere yet; incomplete: ours, but an engine or the Python environment is missing; update: ours in an
+     * older state; changed: ours, changed by somebody and therefore left alone; taken: another skill has the name.
+     */
+    state: 'available' | 'working' | 'installed' | 'incomplete' | 'update' | 'changed' | 'taken';
+    /** What runs right now (working). */
+    step?: 'python' | 'packages' | 'files' | 'remove';
+    /** Why the last action failed, until the next one. */
+    error?: string;
+    /** Per engine: free, ours, ours but changed, or another skill of that name (`path`). */
+    places: { engine: 'claude' | 'codex'; state: 'free' | 'ours' | 'changed' | 'other'; path: string }[];
+    /** Whether the skills' own Python environment is set up. */
+    python: boolean;
+    /** Programs that add something, with the command that installs each on this machine. */
+    programs: { name: 'tesseract' | 'poppler'; found: boolean; command: string }[];
+}
+
 /**
  * A connector (MCP server) of a bot's Claude sessions with where it comes from (files.ts connectorListFor): OpenFolk's
  * own tools, the bot's browser, the folder's .mcp.json, Claude Code's user config for this folder or for every folder,
@@ -2236,6 +2572,8 @@ export interface BotInfo {
      * plugin. Missing before 2026-12-10, then `skills` alone.
      */
     skillList?: SkillEntry[];
+    /** The skills of the catalog for "Add skill" (admins only); missing from older backends. */
+    skillOffers?: SkillOffer[];
     /** The connectors (MCP servers) its Claude sessions get, by name (files.ts connectorsFor); missing before 2026-12-10. */
     connectors?: string[];
     /** The same with their sources, for the block "Connectors" of the bot's page (2026-12-16); missing before, then `connectors`. */
@@ -2368,6 +2706,20 @@ export interface ModelInfo {
      * default); for the setup's "As Claude Code (medium)". Missing = not known yet.
      */
     effortOwn?: EffortLevel;
+    /** The plan of the machine's Claude sign-in does not include the model: shown, not to be chosen (modelInPlan). */
+    locked?: 'pro';
+}
+
+/** What a Claude model the plan does not include runs on instead. */
+export const PLAN_MODEL = 'opus';
+
+/**
+ * The model a setting really runs on under the plan: Anthropic's Pro plan has no Fable, only on paid usage credits, and
+ * the user decided to lock it there altogether (2026-12-30). A version of it the list does not name counts too.
+ */
+export function modelInPlan(model: string, list: ModelInfo[]): string {
+    if (engineOf(model) !== 'claude' || !list.some((m) => m.locked)) return model;
+    return /fable/i.test(list.find((m) => m.value === model)?.resolvedModel ?? model) ? PLAN_MODEL : model;
 }
 
 /**
@@ -2515,6 +2867,16 @@ export type ClientFrame =
         catalogId?: string }
     /** The agents of the catalog (catalog_listed); `refresh` skips the cache of an hour. */
     | { type: 'catalog'; refresh?: boolean }
+    /** Installs, updates, completes or removes a skill of the catalog on this machine (admins only); answered with skill_offers. */
+    | { type: 'skill_offer'; id: string; action: SkillOfferAction }
+    /** The marketplace (market_listed); `refresh` skips the cache of an hour. */
+    | { type: 'market'; refresh?: boolean }
+    /** Redeem a code of a community (market_redeemed); the first step that needs one makes the account's key. */
+    | { type: 'market_redeem'; code: string }
+    /** Ask for the checkout of an agent (market_checkout_ready). */
+    | { type: 'market_checkout'; agent: string; locale: 'de' | 'en' }
+    /** Fetch an agent the account has access to (market_staged), installed with package_install. */
+    | { type: 'market_preview'; agent: string }
     /** The agents of this machine's workshop (workshop_listed); the machine's owner only, as the two below. */
     | { type: 'workshop' }
     /** Stage a copy of an agent of the workshop for a test bot (workshop_staged), installed with package_install. */
@@ -2640,6 +3002,11 @@ export type ClientFrame =
     | { type: 'queue_to_conversation'; chatId: string; entryId: string }
     /** Delete a waiting message from the queue (only while the bot has not started it). */
     | { type: 'queue_delete'; chatId: string; entryId: string }
+    /**
+     * Delete a message of the user for good, also one already read: text, files, quotes and pin go, in a person chat on
+     * the other side too. What a bot has read stays in its session. Answer "deleted" to all browsers.
+     */
+    | { type: 'message_delete'; chatId: string; entryId: string }
     /** Put a waiting message into the bot's running turn after all (Claude, the user's own chat); answer an error if not. */
     | { type: 'queue_fold'; chatId: string; entryId: string }
     /**
@@ -2697,6 +3064,18 @@ export type ClientFrame =
     | { type: 'git_show'; botId: string; path: string; commit: string; file?: string }
     /** The account's webhook for pushes (SharedSettings.gitHook): make one, a new address, or remove it; answers "settings". */
     | { type: 'git_hook'; action: 'create' | 'remove' }
+    /** The connector for voice assistants (local/src/remote-mcp.ts): what is set up; every one of these answers "assistants". */
+    | { type: 'assistants' }
+    /** Switch the connector on (a new address) or off, which signs every assistant out. */
+    | { type: 'assistant_connector'; on: boolean }
+    /** Sign one assistant out. */
+    | { type: 'assistant_remove'; id: string }
+    /** Whether one assistant may answer approval cards. */
+    | { type: 'assistant_approvals'; id: string; on: boolean }
+    /** Who asks to be let in (the page was opened with ?assistant=<id>); answers "assistant_request". */
+    | { type: 'assistant_request'; id: string }
+    /** The user's answer to that; answers "assistant_decided" with the address to go back to. */
+    | { type: 'assistant_decide'; id: string; allow: boolean }
     /**
      * Run a shell command in the bot's folder, or in `cwd` (where the last one ended); admins only. `id` is the
      * browser's own; answers "terminal_output" while it runs and "terminal_done" once.
@@ -2721,6 +3100,11 @@ export type ClientFrame =
      */
     | { type: 'browser_show'; botId: string }
     /**
+     * The address of the bot's dashboard to open now (admins only), signed for one use where the folder's vault holds
+     * the dashboard's secret. `external`: for the device's own browser, not the app's frame. Answer "dashboard_link".
+     */
+    | { type: 'dashboard_open'; botId: string; external?: boolean }
+    /**
      * An HTML file of the bot's folder (`path` relative to it) as a new tab of the bot's browser, served from the folder
      * on 127.0.0.1 (wish of the user, 2026-12-21: an HTML page always opens in the browser); starts the browser if
      * needed, admins only. Answer "browser_file_opened"; the app then shows the browser (view or window).
@@ -2729,7 +3113,16 @@ export type ClientFrame =
     /** Restart this machine's backend once no bot is working; answer "backend_status". `now`: at once, aborting what runs. */
     | { type: 'backend_restart'; now?: boolean }
     /** `remember`: the tool for this bot for good (Bot.allowedTools); with `server` every tool of its MCP server (`mcp__<server>__*`). */
-    | { type: 'approval_reply'; id: string; allow: boolean; always?: boolean; remember?: boolean; server?: boolean; answers?: Record<string, string>; message?: string }
+    | { type: 'approval_reply'; id: string; allow: boolean; always?: boolean; remember?: boolean; server?: boolean; answers?: Record<string, string>; message?: string;
+        /** The questions whose answer the bot keeps as a decision for good (a fact of its own). */ keep?: string[] }
+    /** Puts an open question (of a chat, a point, or `p:<id>/<entry id>` a card of a person) off, or brings it back. */
+    | { type: 'ask_defer'; id: string; on: boolean }
+    /** The user wants to know more before answering: the bot explains in its chat, the question stays open. */
+    | { type: 'ask_more'; id: string; text: string }
+    /** Asks the lead of the bots ('lead') or a person (`p:<id>`) for advice on one question of a card. */
+    | { type: 'ask_pass'; id: string; question: string; to: string }
+    /** Takes an open question or point to a new chat of its bot, which starts only with the answer; answered with "ask_moved". */
+    | { type: 'ask_move'; id: string }
     | { type: 'routines' }
     | { type: 'routine_save'; routine: RoutineInput }
     | { type: 'routine_delete'; id: string }
@@ -2881,13 +3274,17 @@ export type ClientFrame =
      * The MCP servers of the account's Claude Code on this machine (admins only; answered with mcp_servers): list, add by
      * name and address, remove, open a sign-in, finish it with the address its page ended at (`callback`), cancel, sign out.
      * `account`: another account this machine serves instead of the own one; the machine's owner only.
+     * `botId`: the servers of this bot's folder instead (.mcp.json and Claude Code's user config for the folder); their
+     * files stay as they are, so only list, sign_in, callback, cancel and sign_out.
      */
-    | { type: 'mcp_servers'; account?: string; action: 'list' | 'add' | 'remove' | 'sign_in' | 'callback' | 'cancel' | 'sign_out'; name?: string; url?: string; callback?: string }
+    | { type: 'mcp_servers'; account?: string; botId?: string; action: 'list' | 'add' | 'remove' | 'sign_in' | 'callback' | 'cancel' | 'sign_out'; name?: string; url?: string; callback?: string }
     | { type: 'machine_settings_save'; settings: Partial<MachineSettings>; anthropicKey?: string; gitPushToken?: string; engineKeys?: Partial<Record<KeyEngine, string>> }
     /** Set up voice messages on the machine (`machine`): Python environment and packages; progress in "machine_settings". */
     | { type: 'voice_setup' }
     /** Installs the browser automation of the bots on this machine (MachineSettings' page, main account only). */
     | { type: 'browser_automation_setup' }
+    /** Install Node.js with npm on the machine (main account only); the steps come as machine_settings. */
+    | { type: 'node_setup' }
     /** An invitation for one more machine (npm run join); answer "machine_join_link" to the asking browser only. */
     | { type: 'machine_join_link' }
     /** The setups of accounts this admin account set up; answer "setups". */
@@ -2946,6 +3343,10 @@ export type ClientFrame =
     | { type: 'task_tick'; botId: string; key: string; done: boolean }
     /** Marks an open task as begun (`[/]`) or open again (`[ ]`) in the file itself. */
     | { type: 'task_doing'; botId: string; key: string; doing: boolean }
+    /** Sets the goals a task pays into ("🎯 key" in its first line), written by the backend itself; [] takes them away. */
+    | { type: 'task_goals'; botId: string; key: string; goals: string[] }
+    /** Sets a task's quadrant ("🧭 A" in its first line), written by the backend itself; '' takes it away. */
+    | { type: 'task_quadrant'; botId: string; key: string; quadrant: Quadrant | '' }
     /** Hand a task of the tasks.md to its bot to implement, in a new conversation; answer "task_work" to this browser. */
     | { type: 'task_work'; botId: string; key: string; /** Only explain and weigh it, in that conversation; no implementing yet. */ evaluate?: boolean;
         /** With evaluate: what the user wants looked at, added to the job (wish of the user, 2026-12-07). */ note?: string }
@@ -2955,14 +3356,39 @@ export type ClientFrame =
     | { type: 'vault' }
     /** Create or change a vault entry (admins only); answer "vault" to all browsers of the account, an error to the asking one. */
     | { type: 'vault_save'; entry: VaultEntryInput }
+    /**
+     * A routine's webhook address and, with content, its signing key go into a vault entry (admins only). The backend copies
+     * them, the frame only names where: `entryId` '' makes an entry called `title`. A field of the entry with that name is
+     * filled, a missing one added; one that holds another value is only written over with `replace`. Answer of the same type
+     * to the asking browser, "vault" to all.
+     */
+    | { type: 'routine_hook_vault'; id: string; routineId: string; entryId: string; title?: string; urlName: string; keyName?: string; bots: string[] | null; replace?: boolean }
     /** Delete a vault entry; answer "vault". */
     | { type: 'vault_delete'; id: string }
+    /** What a machine keeps of values written over or deleted (admins only), to that machine; answer "vault_history". */
+    | { type: 'vault_history' }
+    /** Bring one back; answer "vault" and "vault_history". */
+    | { type: 'vault_history_restore'; id: string }
+    /** Delete one for good, without `id` all; answer "vault_history". */
+    | { type: 'vault_history_delete'; id?: string }
+    /** How a machine keeps the vault's key, to that machine; answer "vault_key". */
+    | { type: 'vault_key' }
+    /** Put the key into the key store of the operating system, or back into the file; answer "vault_key". */
+    | { type: 'vault_key_protect'; on: boolean }
+    /** The recovery key, to the asking browser only; answer "vault_key" with `key`. */
+    | { type: 'vault_key_show' }
+    /** Open a locked vault with the recovery key; answer "vault" and "vault_key". */
+    | { type: 'vault_key_restore'; key: string }
+    /** Start a locked vault anew, empty; the old files are kept. Answer "vault" and "vault_key". */
+    | { type: 'vault_key_reset' }
     /**
      * "Sign in with the vault" from the browser extension (admins only), to the machine the browser runs on: types the
      * entry's user name and password into the sign-in form of the user's Chrome tab at `url`, only when that address
-     * has the entry's origin (user-chrome.ts). The values stay on the machine. Answer "vault_login".
+     * has the entry's origin (user-chrome.ts). With `botId` from the browser view: into the browser of that bot instead.
+     * A page that asks for a one-time code gets the current one of the entry's password manager. The values stay on the
+     * machine. Answer "vault_login".
      */
-    | { type: 'vault_login'; id: string; url: string }
+    | { type: 'vault_login'; id: string; url: string; botId?: string }
     /** Asks the machine again whether its Chrome can be driven (the switch may have changed); answer "machine_capabilities". */
     | { type: 'user_chrome_check' }
     /** The vault of a bot's folder, its .env (admins only), to the bot's machine; answer "vault_folder". */
@@ -2998,6 +3424,15 @@ export type ClientFrame =
     | { type: 'password_manager_save'; manager: PasswordManager; secret?: string; database?: string; keyFile?: string }
     /** The lead of all bots sets a password manager up with the user in its chat, to the lead's machine. */
     | { type: 'password_manager_setup'; manager: PasswordManager; machine: string }
+    /** The logins 1Password lets a machine read (admins only), to that machine; answer "password_manager_items". */
+    | { type: 'password_manager_items' }
+    /**
+     * Take logins of 1Password over into the vault, by their ids: each becomes an entry with its website, the user name
+     * and a reference to its password. With `copy` password and one-time password are copied into the vault instead, and
+     * entries that refer to such a login get the values in place of their references (their `bots` stay). `bots` as in
+     * an entry. Answer "vault" and "password_manager_items".
+     */
+    | { type: 'password_manager_import'; ids: string[]; bots: string[] | null; copy?: boolean }
     | { type: 'ping' }
     /** Ask the plan's usage endpoint for the Claude limits now, without a turn; answer "usage" or "usage_refresh_failed". */
     | { type: 'usage_refresh' }
@@ -3057,6 +3492,8 @@ export type RelayRequest =
     | { type: 'federation' }
     /** An admin changes them; `domain`: null takes the domain away. */
     | { type: 'federation_set'; enabled?: boolean; domain?: string | null; blocked?: string[] }
+    /** The own account's name at the mailbox (relay/src/mailbox-client.ts): take one, `recovery` for one of a former computer, or switch it. */
+    | { type: 'mailbox_set'; name?: string; recovery?: string; on?: boolean }
     | { type: 'wake_status' }
     | { type: 'wake'; host: string }
     | { type: 'devices' }
@@ -3269,6 +3706,8 @@ export interface RemoteContact {
     requestSent?: boolean;
     /** 'declined': a new request counts again after this time. */
     until?: string;
+    /** This account's address the contact knows, if it is one at the mailbox; missing = the one of the relay. */
+    me?: string;
     updatedAt: string;
 }
 
@@ -3295,6 +3734,23 @@ export const CONTACT_ACTIONS: readonly ContactAction[] = ['accept', 'decline', '
 export const REQUEST_TEXT_MAX = 1000;
 /** All files of one message to another relay together (no splitting yet). */
 export const REMOTE_FILES_MAX = 12 * 1024 * 1024;
+
+/** Why a name at the mailbox was not given. */
+export type MailboxError = 'invalid' | 'reserved' | 'taken' | 'limit' | 'recovery' | 'offline' | 'not_ready' | 'unavailable';
+
+/** The signed-in account and the mailbox, which gives addresses to relays nobody can reach from outside. */
+export interface MailboxState {
+    /** What stands behind the @ of its addresses. */
+    host: string;
+    /** Whether this account may take a name there. */
+    available: boolean;
+    name?: string;
+    /** Brings the name back on another computer. */
+    recovery?: string;
+    on: boolean;
+    connected: boolean;
+    error?: MailboxError;
+}
 
 /** An account as a contact for person chats: what the relay tells backends and backends tell browsers. */
 export interface Person {
@@ -3373,6 +3829,10 @@ export type MessageCode =
 
 export type AgentFrame =
     | { type: 'bots'; bots: Bot[]; groups: Group[]; states: Record<string, BotState>; activity: Record<string, string>; activeChats: Record<string, string>; approvals: Approval[];
+        /** This backend knows ask_defer, ask_more and ask_pass; missing from backends before them */
+        asks?: boolean;
+        /** This backend knows ask_move */
+        askMove?: boolean;
         /** Conversations that run on another machine than their bot, also those back home (newest per chat wins); missing from backends before chat_move */
         chatHomes?: ChatHome[];
         /** By bot of another machine with conversations working here: its folder on this machine */
@@ -3385,7 +3845,8 @@ export type AgentFrame =
         contextMax?: Record<string, number>;
         /**
          * Per bot of this machine whose folder's Claude settings name a model of their own: what its 'default' resolves
-         * to there, instead of the machine's (local/src/engine-default.ts); missing from backends before it
+         * to there, instead of the machine's (local/src/engine-default.ts); missing from backends before it. Also per
+         * session key, where a running session reported another model than the settings let expect
          */
         defaultModels?: Record<string, string>;
         /** Waiting jobs per session key and chat, on this machine */
@@ -3440,7 +3901,9 @@ export type AgentFrame =
     /** Answer to the input "copy": the text selected on the page ('' = none). */
     | { type: 'browser_view_copied'; botId: string; id: string; text: string }
     /** Where the page has fields to type into, [x, y, width, height] as shares of the picture: a tap there opens the keyboard at once (iOS wants that inside the tap). */
-    | { type: 'browser_view_fields'; botId: string; id: string; rects: number[][] }
+    | { type: 'browser_view_fields'; botId: string; id: string; rects: number[][];
+        /** Among them those of a sign-in: "Sign in with the vault" is offered. */
+        signIn?: boolean }
     /** The mouse pointer's shape over the page (a CSS cursor name). */
     | { type: 'browser_view_cursor'; botId: string; id: string; cursor: string }
     /** The page asks for a file: the app offers to pick one on the device, sent back as the input "files". */
@@ -3454,6 +3917,11 @@ export type AgentFrame =
      * the bot is at work in a browser it started out of sight); the app shows the view instead.
      */
     | { type: 'browser_shown'; botId: string; window: boolean }
+    /**
+     * Answer to "dashboard_open": the address to load, good for a minute and once when `signedIn` (it then carries a
+     * token that signs the user in; without, the dashboard asks for its own sign-in).
+     */
+    | { type: 'dashboard_link'; botId: string; url: string; signedIn: boolean; external?: boolean }
     /** Answer to "browser_open_file": the tab is open. */
     | { type: 'browser_file_opened'; botId: string; path: string }
     /** Open repos per bot, for all bots running on this machine (replaces the machine's previous state); sent on every change. */
@@ -3473,6 +3941,8 @@ export type AgentFrame =
         ide?: string;
         /** The file manager "Show in folder" opens on this machine, for the account of the machine; missing where there is none. */
         reveal?: RevealTarget;
+        /** This machine can ask the marketplace (`market`); missing = switched off or an older backend. */
+        market?: true;
         /** This machine has a workshop (WorkshopAgent) and the account is its owner. */
         workshop?: true;
         /** Version of OpenFolk the backend runs (local/package.json); missing = backend before 0.2.1. */
@@ -3560,8 +4030,15 @@ export type AgentFrame =
     | { type: 'folder_cloned'; url: string; ok: boolean; folder?: string; push?: false; message?: string; refused?: FolderRefusal; credentials?: true }
     /** `errors`: what is wrong with the manifest, one line each; `credentials`: a private repository wants a token. */
     /** The catalog's agents; `source` names it, missing when this machine has no catalog set (CATALOG_URL). */
-    | { type: 'catalog_listed'; ok: boolean; source?: string; entries?: CatalogEntry[]; message?: string }
+    | { type: 'catalog_listed'; ok: boolean; source?: string; entries?: CatalogEntry[]; message?: string; /** The checked skills that ship with OpenFolk, for admins; there with ok false too */ skills?: SkillOffer[] }
+    /** The skills of the catalog after a change, to every app of the account. */
+    | { type: 'skill_offers'; offers: SkillOffer[] }
     | { type: 'package_previewed'; url: string; ok: boolean; preview?: PackagePreview; message?: string; errors?: string[]; credentials?: true }
+    /** `view` missing: the service is switched off or cannot be reached (`message`). */
+    | { type: 'market_listed'; ok: boolean; view?: MarketView; message?: string }
+    | { type: 'market_redeemed'; ok: boolean; group?: string; message?: string }
+    | { type: 'market_checkout_ready'; agent: string; ok: boolean; url?: string; message?: string }
+    | { type: 'market_staged'; agent: string; ok: boolean; preview?: PackagePreview; message?: string; errors?: string[] }
     /** `message`: why the workshop cannot be shown, or why a decision was not taken. */
     | { type: 'workshop_listed'; ok: boolean; folder?: string; agents?: WorkshopAgent[]; message?: string }
     | { type: 'workshop_staged'; agent: string; ok: boolean; preview?: PackagePreview; message?: string; errors?: string[] }
@@ -3580,8 +4057,8 @@ export type AgentFrame =
      * asked one is missing; `parent`: one level up ('' = the list of roots, missing at the top); `folders`: full paths.
      */
     | { type: 'folder_listed'; asked: string; ok: boolean; folder?: string; parent?: string; folders?: string[]; message?: string }
-    /** `account`: whose servers, when the machine's owner asked for another account's. */
-    | { type: 'mcp_servers'; account?: string; state: McpServersState }
+    /** `account`: whose servers, when the machine's owner asked for another account's. `botId`: those of its folder. */
+    | { type: 'mcp_servers'; account?: string; botId?: string; state: McpServersState }
     /** The folders of the machine that sends it an account is limited to; null = every allowed one. */
     | { type: 'account_folders'; account: string; folders: string[] | null }
     /** `folder`: the folder created (or the empty one of that name that was there), as this machine stores it. */
@@ -3641,7 +4118,9 @@ export type AgentFrame =
         /** Takes over single conversations (chat_move); missing from older backends */
         chatMove?: boolean }
     /** How "Sign in with the vault" went (vault_login); `id` the entry. */
-    | { type: 'vault_login'; id: string; result: VaultLoginResult }
+    | { type: 'vault_login'; id: string; result: VaultLoginResult;
+        /** The page asked for a one-time code: typed in ("filled"), or the entry has none ("no_form"). */
+        code?: boolean }
     /**
      * The invitation for one more machine: the link (relay, one-time token, end-to-end key behind '#') and the command
      * to run there. Carries the key, so it only travels encrypted, like "pair_link".
@@ -3671,6 +4150,10 @@ export type AgentFrame =
     | { type: 'todo_answers'; id: string; answers: TodoItemAnswer[] }
     /** The card is not open any more, without what an app may have sent just now: withdrawn, replaced or answered before. */
     | { type: 'todo_gone'; id: string }
+    /** Answer to ask_move to the requesting browser: the chat the card is in now. */
+    | { type: 'ask_moved'; id: string; chatId: string }
+    /** The cards of other people this account has not answered yet, for the list of questions. */
+    | { type: 'person_asks'; list: { chatId: string; entryId: string; ts: string; ask: PersonAsk; deferred?: AskDeferred }[] }
     /**
      * A bot's tasks.md, on tasks_get and when the file or the pending changes change. `file` missing: there is none.
      * `pending`: changes asked for that the bot is still writing; `chatId`: the conversation it writes them in.
@@ -3681,7 +4164,10 @@ export type AgentFrame =
         /** Keys of `work` whose conversation only evaluates the task so far ("Evaluate"). */
         evaluating?: string[];
         /** The plans of the bot's folder, newest first; missing where the bot runs on another machine or has none. */
-        plans?: PlanItem[] }
+        plans?: PlanItem[];
+        /** The goals of the folder's goals.md in its order, [] without any; missing from a backend that knows no goals. */
+        goals?: GoalItem[];
+        goalsFile?: string }
     /** The conversation a task_work of this browser started (or the one that had it already). */
     | { type: 'task_work'; botId: string; key: string; chatId: string }
     | { type: 'task_detail'; botId: string; key: string; text: string }
@@ -3693,12 +4179,26 @@ export type AgentFrame =
     | ({ type: 'vault_folder'; error?: string } & VaultFolderView)
     /** The .env sync of the sending machine, asked for or after a change, to the admin's browsers. */
     | { type: 'env_sync'; view: EnvSyncView }
+    | { type: 'assistants'; view: AssistantsView }
+    /** `asks` missing: the request is unknown or too old. */
+    | { type: 'assistant_request'; id: string; asks?: { name: string; host: string } }
+    | { type: 'assistant_decided'; id: string; url?: string }
     /** After a secret of a folder was replaced: these places on the machine still hold the value it had. */
     | { type: 'env_same'; id: string; name: string; places: { folder: string; name: string }[] }
     /** The vault's entries without their values, to the admin's browsers on connect and after every change. */
     | { type: 'vault'; entries: VaultEntryView[] }
+    /** Answer to routine_hook_vault: saved as this entry, or why not. */
+    | { type: 'routine_hook_vault'; id: string; ok: boolean; entry?: string; message?: string }
+    /** Values of the vault written over or deleted on the sending machine, newest first, without the values. */
+    | { type: 'vault_history'; items: VaultOldValue[] }
+    /** `key`: the recovery key, only as the answer to "vault_key_show" and only to the browser that asked. */
+    | { type: 'vault_key'; state: VaultKeyState; key?: string }
     /** The password managers of the sending machine, asked for or after a change, to the admin's browsers. */
     | { type: 'password_managers'; managers: PasswordManagerStatus[] }
+    /** The logins of 1Password on the sending machine; `added`: so many were just taken over, `error`: why there is no list. */
+    | { type: 'password_manager_items'; items: PasswordManagerItem[]; added?: number; error?: string;
+        /** Titles of the logins that could not be taken over (no password, too short) */
+        failed?: string[] }
     /** The chat the voice conversation runs in (talk_start). */
     | { type: 'talk_started'; botId: string; chatId: string }
     /**
@@ -3717,10 +4217,14 @@ export type AgentFrame =
             /** The Claude Desktop app was used on this machine (handover.ts). Missing from older backends. */
             desktop?: boolean;
         }; shutdownMethod: string;
+        /** Whether the documents folder can be reached. Missing from backends before it. */
+        documents?: DocumentsState;
         /** Missing from backends before the setup button. */
         voice?: VoiceSetup;
         /** Missing from backends before the setup of the browser automation. */
         browserAutomation?: BrowserAutomationSetup;
+        /** Missing from backends before the setup of Node.js. */
+        node?: NodeSetup;
         /** Missing from backends before keys for the other engines. */
         engineKeys?: Partial<Record<KeyEngine, boolean>>;
         /**
@@ -3852,7 +4356,8 @@ export interface MachineClash {
 
 export type RelayFrame =
     | { type: 'federation'; enabled: boolean; host: string | null; domain: string | null; /** admins only */ blocked?: string[];
-        /** why a change was not taken */ error?: 'invalid' | 'domain_unverified' }
+        /** why a change was not taken */ error?: 'invalid' | 'domain_unverified';
+        /** Missing on relays before the mailbox or with MAILBOX_HOST=off. */ mailbox?: MailboxState }
     /**
      * `gone`: machines not connected, with the time (ISO) their backend was last connected. `clashes`: computers whose
      * backend the relay turns away because it signs in under the name of a machine already connected (a .env copied
@@ -3990,6 +4495,8 @@ export interface Snapshot {
     push: unknown[];
     pushSettings?: PushSettings;
     settings?: SharedSettings;
+    /** The connector for voice assistants (local/src/remote-mcp.ts); only in encrypted sync (E2E). Missing from backends before it. */
+    assistants?: unknown;
     /** The shared API keys; only in encrypted sync (E2E), never otherwise. */
     apiKeys?: { keys: Partial<Record<SharedApiKey, string>>; updatedAt: string };
     /** History per chat (the last entries); missing for pure configuration changes */
@@ -4515,6 +5022,8 @@ export type PeerData =
         files?: Record<string, string> }
     /** Person route: account `from` likes a message this account wrote to it (the same entry id in both halves), or no longer. */
     | { kind: 'person_like'; entryId: string; on: boolean; at: string }
+    /** Person route: account `from` deleted a message it wrote to this account (the same entry id in both halves). */
+    | { kind: 'person_delete'; entryId: string }
     /** Person route: account `from` answered the card this account sent it (the same entry id in both halves); null = declined. */
     | { kind: 'person_ask_answer'; entryId: string; option: string | null; at: string }
     /** Person route: account `from` opened the chat and has read what this account wrote to it up to `until` (ISO). */
@@ -4565,7 +5074,15 @@ export type AgentInbound =
     /** The relay `host` has a machine awake again: what waits for its addresses goes out again. */
     | { type: 'remote_awake'; host: string }
     /** What stands behind the @ of this relay's addresses; null = no chats across relays here. Sent after the hello and when it changes. */
-    | { type: 'federation'; domain: string | null }
+    | {
+        type: 'federation'; domain: string | null;
+        /** Addresses at the mailbox by account; they go before the one of this relay. */
+        addresses?: Record<string, string>;
+        /** Files of one message through the mailbox together; missing = REMOTE_FILES_MAX. */
+        filesMax?: number;
+        /** This relay can get addresses at a mailbox: the backend tells its accounts' keys although they have none yet. */
+        mailbox?: boolean;
+    }
     | { cid: string; frame: ClientFrame | E2eFrame; account?: string }
     | { type: 'client_open' | 'client_close'; cid: string; account?: string }
     | { type: 'agents'; online: string[] }
@@ -4577,12 +5094,16 @@ export type AgentInbound =
      * hook with `payload`. `woken`: the relay woke this machine for the call, it shuts down again afterwards.
      */
     | { type: 'hook'; routineId: string; hash: string; at: string; call?: HookCall; woken?: boolean; account?: string }
+    /** A call to the account's connector for voice assistants, answered by `mcpAnswer` with the same id. */
+    | { type: 'mcp'; id: string; hash: string; call: McpCall; account?: string }
     /** Security warning of the relay (new device, rejected duplicate sign-in): pass on as push. */
     | { type: 'warning'; code: 'new_device' | 'duplicate_agent'; params: Record<string, string>; account?: string }
     /** First message after connecting: what the relay can do for this backend. Older relays send none. */
     | { type: 'relay_hello'; /** app push channels the relay can deliver to (APNS_* / FCM_* set on the relay) */ pushChannels: NativePushChannel[];
         /** the version of OpenFolk the relay runs (relay/package.json); missing = relay before 1.1.0 */
         version?: string;
+        /** the relay passes calls of voice assistants on (`mcp`); missing = relay from before them */
+        assistants?: boolean;
         /** the accounts there are and the ones deleted (their data goes); missing = relay without accounts, only 'main' */
         accounts?: string[]; deletedAccounts?: string[];
         /** the accounts with name and reach, for person chats; missing = relay from before them */
@@ -4661,6 +5182,9 @@ export type AgentOutbound =
     | { wakeSchedule: WakeEntry[] }
     /** The webhooks of an account's routines (replaces the relay's previous list for that account). */
     | { hooks: HookEntry[]; account?: string }
+    /** The account's connector for voice assistants (null = off), and the answer to a call of one. */
+    | { mcp: McpEntry | null; account?: string }
+    | { mcpAnswer: McpAnswer; id: string }
     /**
      * Deliver a notification to apps through the relay's APNs/FCM credentials (a backend without its own). The relay
      * forwards it as it is and stores nothing; it sees what Apple and Google see.

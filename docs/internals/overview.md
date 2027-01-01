@@ -79,8 +79,8 @@ list, so a connector added to the account later stays out too (`claude-connector
 connectors by address only and would drop the bot's other servers). This covers the bot's own session: a `claude` a bot
 starts in its shell reads the login's connectors by itself.
 
-**Push** is one place where contents leave this model, see [push.md](./push.md); the other is a routine's webhook
-that passes its call on, see [webhooks.md](./webhooks.md).
+**Push** is one place where contents leave this model, see [push.md](./push.md); the others are a routine's webhook
+that passes its call on, see [webhooks.md](./webhooks.md), and the connector for voice assistants, see [remote-mcp.md](./remote-mcp.md).
 
 ## Pairing
 
@@ -419,7 +419,7 @@ restarts. Nothing can assume a coordinated release:
   (`relay/src/migrate.ts`, `wake-schedule.ts`) and a backend ignores relay messages it does not know.
 
 See [web-app.md](./web-app.md) for the web app's structure, [push.md](./push.md) for notifications,
-[webhooks.md](./webhooks.md) for routines started from outside and [missions.md](./missions.md) for Mission Control.
+[webhooks.md](./webhooks.md) for routines started from outside, [remote-mcp.md](./remote-mcp.md) for voice assistants and [missions.md](./missions.md) for Mission Control.
 
 ## The bots' numbers (activity.json)
 

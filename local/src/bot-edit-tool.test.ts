@@ -99,6 +99,32 @@ check('own folder only on: at once, without a card', !r12.error && asked.length 
 const r13 = await call({ own_folder_only: false });
 check('… off again: behind a card, a bot does not lift its own fence', !r13.error && asked.length === 1 && bot('ada').ownFolderOnly === undefined, { r13, ada: bot('ada') });
 
+// ---- the right in the documents folder: more behind a card, less at once; the folder itself on a card, checked
+asked.length = 0;
+const rd1 = await call({ documents: 'read' });
+check('documents: reading behind a card', !rd1.error && asked.length === 1 && bot('ada').documents === 'read' && rd1.text.includes('"documents":"read"'), { rd1, asked });
+answer = { behavior: 'deny', message: 'no' };
+const rd2 = await call({ documents: 'write' });
+check('… "Not now": the right stays', rd2.error && asked.length === 2 && bot('ada').documents === 'read', rd2);
+const rd3 = await call({ documents: '' });
+check('… taken away at once', !rd3.error && asked.length === 2 && bot('ada').documents === undefined, rd3);
+answer = { behavior: 'allow' };
+const cloud = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-bot-edit-cloud-')).replace(/\\/g, '/');
+const rd4 = await run('set_settings', { machine: { documentsFolder: cloud } });
+check('documents folder: behind a card, saved', !rd4.error && asked.length === 3 && machine.machineSettings().documentsFolder === cloud, { rd4, now: machine.machineSettings().documentsFolder });
+const rd5 = await run('set_settings', { machine: { documentsFolder: os.homedir() } });
+check('… the home folder is refused, the old one stays', rd5.error && machine.machineSettings().documentsFolder === cloud, rd5);
+const rd6 = await run('set_settings', { machine: { documentsFolder: '' } });
+check('… and taken off again', !rd6.error && machine.machineSettings().documentsFolder === '', rd6);
+fs.rmdirSync(cloud);
+asked.length = 1; // as before this block
+
+// ---- approvals and questions from its jobs in its chat (Bot.gatherAsks): saved at once, stored only when on
+const ga1 = await call({ bot: 'Ada', gather_asks: true });
+check('gathering switched on: saved at once', !ga1.error && bot('ada').gatherAsks === true, { ga1, ada: bot('ada') });
+const ga2 = await call({ bot: 'Ada', gather_asks: false });
+check('… and off again: the field is gone', !ga2.error && bot('ada').gatherAsks === undefined, { ga2, ada: bot('ada') });
+
 // ---- all skills of Claude Code instead of its own only (Bot.allSkills): saved at once, stored only when on
 const rs1 = await call({ all_skills: true });
 check('all skills switched on: saved at once', !rs1.error && bot('ada').allSkills === true, { rs1, ada: bot('ada') });

@@ -5,10 +5,11 @@
 // the browser view of the app shows what they do. Playwright drives pages (clicks, forms, snapshots of the page as
 // text); DevTools adds the console, the network, performance traces and Lighthouse.
 
-import { execFile, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { config } from './config.ts';
+import { setupNode } from './system-packages.ts';
 import type { Bot, BrowserAutomationSetup } from '../../shared/protocol.ts';
 
 const PACKAGES = { playwright: '@playwright/mcp', devtools: 'chrome-devtools-mcp' } as const;
@@ -118,16 +119,10 @@ const npm = (args: string[], timeout: number): Promise<{ ok: boolean; out: strin
     }
 });
 
-/** Whether npm answers at all (a desktop app without Node.js has none). */
-function hasNpm(): Promise<boolean> {
-    return new Promise((resolve) => {
-        execFile(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['--version'], { timeout: 30_000, windowsHide: true, shell: process.platform === 'win32' }, (e) => resolve(!e));
-    });
-}
-
 /**
  * Installs (or updates) both packages to their newest versions. `report` gets every change of state. One at a time;
- * the sessions started afterwards get the tools, running ones keep what they had.
+ * the sessions started afterwards get the tools, running ones keep what they had. A machine without npm (a desktop app
+ * without Node.js) gets that first.
  */
 export async function setupAutomation(report: (s: BrowserAutomationSetup) => void): Promise<void> {
     if (installing) return;
@@ -145,7 +140,7 @@ export async function setupAutomation(report: (s: BrowserAutomationSetup) => voi
         fs.mkdirSync(automationDir(), { recursive: true });
         const manifest = path.join(automationDir(), 'package.json');
         if (!fs.existsSync(manifest)) fs.writeFileSync(manifest, JSON.stringify({ name: 'openfolk-browser-automation', private: true }, null, 2) + '\n');
-        if (!(await hasNpm())) { fail('no_npm'); return; }
+        if (!(await setupNode(() => report(automationStatus())))) { fail('no_npm'); return; }
         log(`installing ${Object.values(PACKAGES).join(' and ')} into ${automationDir()}`);
         const r = await npm(['install', '--no-audit', '--no-fund', '--save', ...Object.values(PACKAGES).map((p) => `${p}@latest`)], INSTALL_TIMEOUT_MS);
         if (!r.ok || !entry(PACKAGES.playwright) || !entry(PACKAGES.devtools)) { fail(lastLine(r.out) || 'npm install'); return; }

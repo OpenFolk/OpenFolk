@@ -1,12 +1,14 @@
 /* OpenFolk web app: connection to the relay and handling of incoming frames. */
+import { hookVaultDone } from './hook-vault.js';
 import { t, tn } from './i18n.js';
 import { receivePackageExported, receivePackageInstalled, receiveCatalog, receivePackagePreviewed, receivePackageTelemetry, receivePackageUpdated } from './packages.js';
 import { saveAnswered } from './field-saved.js';
 import { COLLAPSED_KEY, DEVICE_KEY, SIGNED_OUT_KEY, TOKEN_KEY, el, peopleWithPictures, state, storage, toast } from './core.js';
 import { activePane, canDockInfo, canSplit, paneFor, panes, rememberedChat, rememberedChats, visibleChats } from './panes.js';
-import { askForKey, askHistory, bot, botIdOf, decrypt, e2e, fillKeptPictures, group, imageOriginal, isGroup, isPerson, isRemotePerson, mergeStates, plain, send, senderName, upper } from './e2e.js';
+import { askForKey, askHistory, askOlderHistory, historyArrived, bot, botIdOf, decrypt, e2e, fillKeptPictures, gathererOf, group, imageOriginal, isGroup, isPerson, isRemotePerson, mergeStates, plain, send, senderName, upper } from './e2e.js';
 import { jumpToEntry, listTap, renderChatList, renderSearchResult, scheduleChatList, renderPlanMeter, renderUsage, setSearchMarks, usageRefreshDone } from './list.js';
 import { cachedLast, saveListCache } from './list-cache.js';
+import { presentable, presenting } from './presentation.js';
 import { BRIEFLY_GONE_MS, closeChat, splitChat, conversationCreated, keepNewChats, loadingBar, openChat, renderChatHeader, renderHeaders, updateSendAllowed } from './chat.js';
 import { BACKEND_GONE_MS, refreshMachinesPage, renderMachines, scheduleWakePoll } from './machines.js';
 import { renderExtension, vaultLoginDone } from './extension.js';
@@ -14,6 +16,9 @@ import { renderPersonSide } from './person-side.js';
 import { syncSide } from './side.js';
 import { contactListed, contactOf, contactRequests, contactsArrived, remoteChatIds } from './contacts.js';
 import { receiveAsk } from './person-ask.js';
+import { noteAskMove, noteAskTools } from './ask-tools.js';
+import { answerFromPush } from './push-answer.js';
+import { assistantAsks, assistantDecided, receiveAssistants, takeAssistantLink } from './assistants.js';
 import { federationArrived, renderRelayChats } from './relay-chats.js';
 import { topNotice } from './top-notice.js';
 import { autoMarkOpen, historyUnchanged, markSeen, receiveCommands, noteIncoming, receiveRewindResult, receiveSeen, renderEntry, renderHistory, renderPinned, reportFailed, reportSent, scroll, setDelivery, setLike, setRead, setTranscript } from './chat-features.js';
@@ -22,6 +27,7 @@ import { takeSignIns } from './claude-signins.js';
 import { accountFoldersFailed, takeAccountFolders } from './account-folders.js';
 import { takeCodexSignIns } from './codex-signins.js';
 import { takeMcpServers } from './mcp-servers.js';
+import { receiveSkillOffers } from './skill-offers.js';
 import { showLiveChecklist } from './checklist.js';
 import { approvalsToBottom, attachmentBar, composerButtons, dropStaleLive, expireApprovalCard, finishLiveText, getLive, isQueued, dropPauseHint, offerPauseHint, liveWrap, receiveToolOutput, renderApprovals, renderJobs, renderLiveText, renderQueue, setDeleted, setDiscarded, setMoved, setSuggestion, showEvent, toolRow } from './queue.js';
 import { dictationDone, dictationRefused, imageRequested, playback, rec, removeVoicePending, startPlayback } from './voice.js';
@@ -34,7 +40,7 @@ import { importError, knowledgeError, receiveImported, receiveKnowledge } from '
 import { receiveVscodeHistory, receiveVscodeSessions, vs, vscodeError, vscodeReconnected, vscodeShown } from './vscode.js';
 import {
     continueMove, fillInfo, folderRequestUnknown, moveRequestFailed, openInfo, pickerFailed, receiveCloned, receiveFolderChecked, receiveFolderCreated, receiveFolderListed, receiveFolderProposed, receiveFolderReposListed, receiveMoved, refreshInfo, rulesError,
-    receiveSuggestion, refreshRoutineEditor, renderRoutines, suggestButton, browserToolsMissing,
+    receiveSuggestion, refreshRoutineEditor, renderRoutines, suggestButton, browserToolsMissing, documentsMissing,
     refreshBotSettings, chatMoveFailed, receiveChatMoved,
 } from './editors.js';
 import { groupAvatarPending, receiveGroupAvatar } from './group-members.js';
@@ -45,19 +51,23 @@ import {
     autologonReported, machineJoinError, settingsSaveFailed, settingsSaved, receiveMachineTokens, receiveSettings, renderDevices, renderMachineJoin, refreshAgentLines, renderAbout, renderPairLink, renderSettings, renderTotp,
     renderTotpSetup, showNotesAfterUpdate, totpError,
 } from './settings.js';
-import { accountError, dropCurrentAccount, newAccountFailed, receiveAccountCreated, receiveInvite, rememberAccount, renderAccountList, renderAccounts, renderChooser } from './accounts.js';
+import { accountError, cardChangeFailed, dropCurrentAccount, newAccountFailed, receiveAccountCreated, receiveInvite, rememberAccount, renderAccountList, renderAccounts, renderChooser } from './accounts.js';
 import { receiveSetupLink, receiveSetups, setRelayMachines } from './setups.js';
-import { receivePasswordManagers } from './password-managers.js';
+import { receivePasswordManagerItems, receivePasswordManagers } from './password-managers.js';
 import { envSyncError, receiveEnvSame, receiveEnvSync } from './env-sync.js';
+import { receiveVaultHistory, receiveVaultKey, vaultHistoryError, vaultKeyError } from './vault-care.js';
 import { receiveVault, receiveVaultFolder, renderVault, vaultError, vaultFolderError } from './vault.js';
 import { receiveUsage, weekReport } from './usage.js';
-import { receiveNotifications, receiveTaskDetail, receiveTaskWork, receiveTasks, receiveTasksArchive, receiveTodos, renderTodos } from './todos.js';
+import { receiveAskMoved, receiveNotifications, receivePersonAsks, receiveTaskDetail, receiveTaskWork, receiveTasks, receiveTasksArchive, receiveTodos, renderTodos } from './todos.js';
 import { receiveTodoAnswers, receiveTodoGone } from './todo-items.js';
+import { dropDraft } from './ask-card.js';
+import { dropNote } from './approval-card.js';
 import { receiveHosting, renderHosting } from './hosting.js';
 import { connectOthers } from './others.js';
 import { signInTerminalAnswer } from './welcome.js';
 import { claudeTerminalFrame } from './claude-terminal.js';
 import { receiveWorkshop, receiveWorkshopStaged } from './workshop.js';
+import { receiveMarket, receiveMarketCheckout, receiveMarketRedeemed, receiveMarketStaged } from './market-live.js';
 import { announceMove, relayClaimed, relayClaimFailed } from './relay-claim.js';
 import { bookedRelayClaimed, relayLeaveFailed, relayLeft, relayOrderFailed, relayOrderState } from './relay-order.js';
 import { approvalError, approvalLink, approvalWaiting, receivePairApproved, receivePairRequest, startApproval, startQrLogin, stopQrLogin } from './qr-login.js';
@@ -75,7 +85,8 @@ import { refused, resendWaiting, stored } from './outbox.js';
 import { checkAnswers, forget } from './answers.js';
 import { filesAfterTurn, filesBotsChanged, fileForShare, filesError, receiveFileContent, receiveFilesFound, receiveFilesListed, receiveFileWritten } from './files.js';
 import { terminalDone, terminalError, terminalOutput } from './terminal.js';
-import { browserChooser, browserClosed, browserCopied, browserCursor, browserDownload, browserFields, browserFocus, browserError, browserFileFailed, browserFileOpened, browserFrame, browserOnline, browserShowFailed, browserShown, browserState } from './browser-view.js';
+import { browserChooser, browserClosed, browserCopied, browserCursor, browserDownload, browserFields, browserFocus, browserLoginDone, browserError, browserFileFailed, browserFileOpened, browserFrame, browserOnline, browserShowFailed, browserShown, browserState } from './browser-view.js';
+import { dashboardFailed, dashboardLink } from './dashboard.js';
 
 // ================================================================ Connection
 
@@ -360,6 +371,8 @@ export function setAgentStatus(online, text) {
 }
 
 function receive(f) {
+    f = presentable(f);
+    if (!f) return;
     switch (f.type) {
         case 'auth':
             if (f.ok) {
@@ -434,6 +447,9 @@ function receive(f) {
         case 'todo_answers':
             receiveTodoAnswers(f);
             break;
+        case 'ask_moved':
+            receiveAskMoved(f);
+            break;
         case 'todo_gone':
             receiveTodoGone(f);
             break;
@@ -461,6 +477,15 @@ function receive(f) {
         case 'vault':
             receiveVault(f.entries);
             break;
+        case 'routine_hook_vault':
+            hookVaultDone(f);
+            break;
+        case 'vault_history':
+            receiveVaultHistory(f);
+            break;
+        case 'vault_key':
+            receiveVaultKey(f);
+            break;
         case 'vault_folder':
             receiveVaultFolder(f);
             break;
@@ -472,6 +497,9 @@ function receive(f) {
             break;
         case 'password_managers':
             receivePasswordManagers(f);
+            break;
+        case 'password_manager_items':
+            receivePasswordManagerItems(f);
             break;
         case 'setup_link':
             receiveSetupLink(f);
@@ -597,14 +625,14 @@ function receive(f) {
             break;
         }
         case 'vault_login':
-            vaultLoginDone(f.id, f.result);
+            if (!browserLoginDone(f)) vaultLoginDone(f.id, f.result, f.code);
             break;
         case 'claude_signins':
             takeSignIns(f.machine || '?', f.state);
             refreshAgentLines();
             break;
         case 'mcp_servers':
-            takeMcpServers(f.machine || '?', f.state, f.account);
+            takeMcpServers(f.machine || '?', f.state, f.account, f.botId);
             break;
         case 'codex_signins':
             takeCodexSignIns(f.machine || '?', f.state);
@@ -612,9 +640,10 @@ function receive(f) {
             break;
         case 'machine_settings': {
             const r = f.machine || '?';
+            const asked = state.machineSettings[r]?.settings?.setupQuestions?.length;
             state.machineSettings[r] = {
                 settings: f.settings, anthropicKey: f.anthropicKey, gitPushToken: f.gitPushToken, engineKeys: f.engineKeys, keyFallback: f.keyFallback, offers: f.offers, shutdownMethod: f.shutdownMethod, voice: f.voice,
-                roots: f.roots, browserAutomation: f.browserAutomation, engineDefaults: f.engineDefaults, engineEfforts: f.engineEfforts,
+                roots: f.roots, documents: f.documents, browserAutomation: f.browserAutomation, node: f.node, engineDefaults: f.engineDefaults, engineEfforts: f.engineEfforts,
             };
             settingsSaved(r);
             if (!el.settings.hidden) renderSettings();
@@ -624,8 +653,10 @@ function receive(f) {
             for (const x of panes) composerButtons(x);
             // the bot's form warns while its machine has no browser automation (#115)
             browserToolsMissing();
+            documentsMissing();
             // The first steps offer the choice of engines only to whoever receives the machine settings
-            if (!state.bots.length) renderChatList();
+            // and its questions what else to set up stay there with bots too (setup-questions.js)
+            if (!state.bots.length || asked || f.settings?.setupQuestions?.length) renderChatList();
             break;
         }
         case 'machine_autologon_status': {
@@ -665,6 +696,8 @@ function receive(f) {
                 if (back && (back.parent || '') !== parentAsked.parent) toast(t('category.stayNeedsBackend', { machine: upper(f.machine || '') }), 6000);
                 if (back) state.categoryParentPending = null;
             }
+            noteAskTools(f.machine, f.asks);
+            noteAskMove(f.machine, f.askMove);
             state.categories = f.categories || [];
             Object.assign(state.context, f.context || {});
             Object.assign(state.contextMax, f.contextMax || {});
@@ -678,6 +711,7 @@ function receive(f) {
             mergeStates();
             for (const a of f.approvals || []) state.approvals[a.id] = Object.assign({ machine: f.machine }, a);
             checkAnswers(f.machine);
+            answerFromPush();
             renderTodos();
             // a preview from the cache (list-cache.js) is asked for once more, it may be old
             for (const id of allChats()) if (!(id in state.last) || cachedLast.delete(id)) send({ type: 'history', chatId: id, limit: 1 });
@@ -740,6 +774,7 @@ function receive(f) {
             for (const p of panes) if (p.chatId && isRemotePerson(p.chatId)) renderChatHeader(p);
             renderPersonSide();
             renderRelayChats();
+            document.dispatchEvent(new CustomEvent('openfolk:mailbox'));
             // a tapped notification: a request opens too, its answers stand above the composer
             if (state.openAfterBots && contactOf(state.openAfterBots)) {
                 openChat(state.openAfterBots);
@@ -753,6 +788,15 @@ function receive(f) {
             break;
         case 'delivery':
             setDelivery(f.chatId, f.id, f.state);
+            break;
+        case 'assistants':
+            receiveAssistants(f);
+            break;
+        case 'assistant_request':
+            void assistantAsks(f);
+            break;
+        case 'assistant_decided':
+            assistantDecided(f);
             break;
         case 'federation':
             federationArrived(f);
@@ -779,8 +823,13 @@ function receive(f) {
                 // History re-rendered: set the marks of the chat search or of the global search again
                 if (!p.el.chatSearch.hidden || p.globalSearch) setSearchMarks(p);
                 if (p.jumpTo) jumpToEntry(p);
+                // so few messages that there is nothing to scroll to their top: the older ones at once
+                historyArrived(f.chatId);
+                if (p.el.messages.scrollHeight < p.el.messages.clientHeight * 2 && askOlderHistory(f.chatId)) loadingBar(p, true);
             }
-            renderChatList();
+            // the previews of all chats come one frame each after connecting: one drawing for the burst, not one each
+            if (p) renderChatList();
+            else scheduleChatList();
             break;
         }
         case 'user':
@@ -819,6 +868,9 @@ function receive(f) {
             break;
         case 'ask':
             receiveAsk(f);
+            break;
+        case 'person_asks':
+            receivePersonAsks(f);
             break;
         case 'liked':
             setLike(f.chatId, f.entryId, f.on);
@@ -933,6 +985,9 @@ function receive(f) {
             break;
         case 'browser_shown':
             browserShown(f);
+            break;
+        case 'dashboard_link':
+            dashboardLink(f);
             break;
         case 'browser_file_opened':
             browserFileOpened(f);
@@ -1132,18 +1187,23 @@ function receive(f) {
             // Seen on screen: the backend need not remind a phone of it later
             if (!document.hidden && visibleChats().includes(f.approval.chatId)) markSeen(f.approval.chatId);
             renderChatList();
-            renderApprovals(paneFor(f.approval.chatId));
+            for (const p of panes) if (p.chatId === f.approval.chatId || p.chatId === gathererOf(f.approval)) renderApprovals(p);
+            // put off, the chat waits for the user no more
+            for (const p of panes) if (p.chatId === f.approval.chatId) { renderChatHeader(p); renderQueue(p); }
             renderTodos();
             break;
         case 'approval_done': {
             const done = state.approvals[f.id];
             delete state.approvals[f.id];
             forget(f.id);
-            const card = document.querySelector(`[data-approval="${f.id}"]`);
+            // the card in the chat; copies in the lists go with the lists (renderTodos)
+            const cards = document.querySelectorAll(`.messages [data-approval="${f.id}"]`);
+            dropDraft(f.id);
+            dropNote(f.id);
             // Expired: the card stays where the user would look for it, without its buttons, saying nothing happened
-            if (card && f.expired) expireApprovalCard(card, f.result, done);
+            if (cards.length && f.expired) cards.forEach((card) => expireApprovalCard(card, f.result, done));
             else {
-                if (card) card.remove();
+                cards.forEach((card) => card.remove());
                 showEvent(`${f.result}`, false, f.chatId);
             }
             renderChatList();
@@ -1166,6 +1226,14 @@ function receive(f) {
                 vaultFolderError(message);
                 break;
             }
+            if (typeof f.request === 'string' && f.request.startsWith('vault_history')) {
+                vaultHistoryError(message);
+                break;
+            }
+            if (typeof f.request === 'string' && f.request.startsWith('vault_key')) {
+                vaultKeyError(message);
+                break;
+            }
             if (typeof f.request === 'string' && f.request.startsWith('env_s')) {
                 envSyncError(message);
                 break;
@@ -1184,6 +1252,11 @@ function receive(f) {
                 browserShowFailed(message);
                 break;
             }
+            // in the dashboard panel, in place of the page
+            if (f.request === 'dashboard_open') {
+                dashboardFailed(message);
+                break;
+            }
             if (f.request === 'browser_open_file') {
                 browserFileFailed(message);
                 break;
@@ -1200,7 +1273,7 @@ function receive(f) {
             // Another account, or a relay from before invitations: no "Add machine"
             if (f.request === 'machine_tokens') break;
             // A relay from before chats across relays passes the question on to a backend
-            if (f.request === 'federation' || f.request === 'federation_set') break;
+            if (f.request === 'federation' || f.request === 'federation_set' || f.request === 'mailbox_set') break;
             if (f.request === 'machine_join_link' || f.request === 'machine_token_remove') {
                 machineJoinError(message);
                 break;
@@ -1213,6 +1286,7 @@ function receive(f) {
                 break;
             }
             if (f.request && f.request.startsWith('account_')) {
+                if (f.request === 'account_update' && cardChangeFailed(message)) break;
                 el.accountsCreate.disabled = false;
                 if (!newAccountFailed(message)) accountError(message);
                 break;
@@ -1329,6 +1403,18 @@ function receive(f) {
         case 'package_previewed':
             receivePackagePreviewed(f);
             break;
+        case 'market_listed':
+            receiveMarket(f);
+            break;
+        case 'market_redeemed':
+            receiveMarketRedeemed(f);
+            break;
+        case 'market_checkout_ready':
+            receiveMarketCheckout(f);
+            break;
+        case 'market_staged':
+            receiveMarketStaged(f);
+            break;
         case 'workshop_listed':
             receiveWorkshop(f);
             break;
@@ -1337,6 +1423,9 @@ function receive(f) {
             break;
         case 'catalog_listed':
             receiveCatalog(f);
+            break;
+        case 'skill_offers':
+            receiveSkillOffers(f.machine || '', f.offers);
             break;
         case 'package_installed':
             receivePackageInstalled(f);
@@ -1629,26 +1718,24 @@ export function archivedOf(b) {
         .sort((x, y) => y.archived.localeCompare(x.archived)).map((c) => `${b.id}~${c.id}`);
 }
 
-// Bots whose further conversations are collapsed in the overview (remembered per device)
+// What is collapsed in the overview (remembered per device): a bot's further conversations by its id, a folder by
+// 'c:<id>', a built-in heading ("Running now" …) by 's:<name>'
 export const collapsed = new Set((() => { try { return JSON.parse(storage.get(COLLAPSED_KEY) || '[]'); } catch { return []; } })());
 
 export function toggleConversations(botId) {
     toggleCollapsed(botId);
 }
 
-/** Folds the conversations of all these bots, or unfolds them all when every one is folded already. */
-export function toggleAllConversations(botIds) {
-    const fold = botIds.some((id) => !collapsed.has(id));
-    for (const id of botIds) {
-        if (fold) collapsed.add(id);
-        else collapsed.delete(id);
-    }
+/** Folds all these entries of the overview; null unfolds everything, also what is not listed right now. @param {string[] | null} keys */
+export function foldAll(keys) {
+    if (keys) for (const k of keys) collapsed.add(k);
+    else collapsed.clear();
     storage.set(COLLAPSED_KEY, JSON.stringify([...collapsed]));
     listTap.active = false;
     renderChatList();
 }
 
-/** Folds or unfolds an entry of the overview (a bot's conversations by its id, a folder by 'c:<id>'). */
+/** Folds or unfolds an entry of the overview (its key in `collapsed`). */
 export function toggleCollapsed(key) {
     if (!collapsed.delete(key)) collapsed.add(key);
     storage.set(COLLAPSED_KEY, JSON.stringify([...collapsed]));
@@ -1703,17 +1790,32 @@ export function setCategoryParent(id, parent) {
 
 /** Moves a folder to `index` among the folders (drag and drop, or up/down in its menu); shown at once. */
 export function moveCategory(id, index) {
+    // the order is sent as a whole, and the presentation mode leaves sections out of it
+    if (presenting()) return;
     const ids = sortedCategories().map((c) => c.id).filter((x) => x !== id);
     ids.splice(Math.max(0, Math.min(index, ids.length)), 0, id);
     ids.forEach((x, order) => { const c = state.categories.find((y) => y.id === x); if (c) c.order = order; });
     send({ type: 'category_order', ids });
 }
 
-/** The folder of a bot or group in the list ('' = none, or one that no longer exists). */
+/**
+ * The user's own section for people, by its id (made from its first name, so it survives renaming) or its name; '' = none.
+ * The backend finds it the same way (peopleCategory in bots.ts).
+ */
+export function peopleCategory() {
+    const named = (/** @type {string} */ x) => ['personen', 'people'].includes(x.trim().toLowerCase());
+    return (state.categories.find((c) => named(c.name)) || state.categories.find((c) => named(c.id)))?.id || '';
+}
+
+/**
+ * The folder of a chat in the list ('' = none, or one that no longer exists). A person chat put nowhere else is in the
+ * section for people (wish of the user, 2026-12-31).
+ */
 export function categoryOf(chatId) {
     const o = flagsOf(chatId);
     const id = o && o.category;
-    return id && state.categories.some((c) => c.id === id) ? id : '';
+    if (id && state.categories.some((c) => c.id === id)) return id;
+    return isPerson(chatId) && chatId.length > 2 ? peopleCategory() : '';
 }
 
 /** Into a folder ('' = out of it) in the list right away; the backend stores it and syncs it with the other machines. */
@@ -1747,6 +1849,7 @@ export function openChats() {
  */
 function restorePanes() {
     state.panesRestored = true;
+    takeAssistantLink();
     const param = new URLSearchParams(location.search);
     const wanted = param.get('chat');
     const remembered = canDockInfo() ? rememberedChat() : '';
@@ -1772,9 +1875,6 @@ function restorePanes() {
 /** Preview and time of the last message of a chat for the overview (without entry: empty). */
 export function setLast(chatId, e) {
     state.last[chatId] = e ? preview(chatId, e) : '';
-    // a person chat waits for you while the other side (or a bot handing a chat over) said the last word (#58)
-    if (isPerson(chatId) && e && ((e.role === 'user' && typeof e.from === 'string' && e.from.startsWith('person:')) || (e.role === 'event' && e.from))) state.theirTurn[chatId] = true;
-    else delete state.theirTurn[chatId];
     saveListCache();
     if (e && e.ts) state.lastTs[chatId] = e.ts;
     else if (!e) delete state.lastTs[chatId];

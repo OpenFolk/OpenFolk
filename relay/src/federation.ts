@@ -56,7 +56,9 @@ export interface FederationDeps {
     /** The account behind a handle, if it may be written to from other relays and its backend told its keys. */
     user: (handle: string) => { account: string; handle: string; name: string; avatar?: string; identity?: PublicIdentity } | null;
     /** Hands an envelope to an awake machine of the account; false if none is, 'busy' if it still has too much to read. */
-    toAccount: (account: string, from: string, id: string, envelope: Envelope) => boolean | 'busy';
+    toAccount: (account: string, from: string, id: string, envelope: Envelope) => Handed | Promise<Handed>;
+    /** A mailbox (mailbox.ts): its names belong to different people, who write to each other through it as well. */
+    mailbox?: boolean;
     /** The relay `host` has a machine awake again for someone these accounts wrote to. */
     awake: (host: string, accounts: string[]) => void;
     request?: (address: string, o?: SafeOptions) => Promise<SafeResponse>;
@@ -69,6 +71,7 @@ export interface FederationStatus {
     blocked: string[];
 }
 
+type Handed = boolean | 'busy' | 'refused';
 type Answer = { status: number; body: Record<string, unknown> };
 type Headers = Record<string, string | string[] | undefined>;
 
@@ -142,6 +145,11 @@ export class Federation {
         return h && this.okHost(h) ? h : null;
     }
 
+    /** Not switched off, whether or not the relay has a public name. */
+    get enabled(): boolean {
+        return !this.deps.off && this.state.enabled !== false;
+    }
+
     /** What stands behind the @ of this relay's addresses. */
     get addressDomain(): string | null {
         return this.host ? this.state.domain ?? this.host : null;
@@ -162,7 +170,7 @@ export class Federation {
 
     status(): FederationStatus {
         const h = (this.deps.host || this.state.host || '').toLowerCase();
-        return { enabled: !this.deps.off && this.state.enabled !== false, host: h || null, domain: this.state.domain ?? null, blocked: this.state.blocked ?? [] };
+        return { enabled: this.enabled, host: h || null, domain: this.state.domain ?? null, blocked: this.state.blocked ?? [] };
     }
 
     /** An admin's change. A domain counts only if its own file names this relay. */
@@ -205,6 +213,19 @@ export class Federation {
 
     // ------------------------------------------------------------------ signing
 
+    get publicKey(): string {
+        return this.state.key.publicKey;
+    }
+
+    sign(data: Buffer): string {
+        return sign(null, data, createPrivateKey({ key: Buffer.from(this.state.key.privateKey, 'base64'), format: 'der', type: 'pkcs8' })).toString('base64');
+    }
+
+    /** The key a relay publishes under its own name, asked now: a mailbox checks a booked relay with it. */
+    async keyOf(host: string): Promise<string | null> {
+        return this.okHost(host) ? (await this.relayOf(host, true))?.key ?? null : null;
+    }
+
     /** `to`: the relay a call is for, or that one could pass it on to a third in the caller's name. */
     private toSign(method: string, pathname: string, to: string, time: string, sum: string): Buffer {
         return Buffer.from(['openfolk-relay-v1', method, pathname, to, time, sum].join('\n'));
@@ -213,10 +234,9 @@ export class Federation {
     /** The headers of a call to the relay `to`. `now`: tests. */
     signature(method: string, pathname: string, body: Buffer, to: string, now = Date.now()): Record<string, string> {
         const time = String(now);
-        const key = createPrivateKey({ key: Buffer.from(this.state.key.privateKey, 'base64'), format: 'der', type: 'pkcs8' });
         return {
             'x-openfolk-relay': this.host ?? '', 'x-openfolk-time': time, 'x-openfolk-digest': digest(body),
-            'x-openfolk-signature': sign(null, this.toSign(method, pathname, to, time, digest(body)), key).toString('base64'),
+            'x-openfolk-signature': this.sign(this.toSign(method, pathname, to, time, digest(body))),
         };
     }
 
@@ -341,6 +361,7 @@ export class Federation {
         try {
             const host = await this.resolve(target.domain);
             if (!host) return 'unsupported';
+            if (host === this.host && this.deps.mailbox) return await this.within(fromHandle, target.handle, id, envelope);
             if (host === this.host || this.blocked(host) || this.blocked(target.domain)) return 'refused';
             const body = Buffer.from(JSON.stringify({ from: envelope.from, to, id, envelope }));
             if (body.length > DELIVER_MAX) return 'refused';
@@ -362,6 +383,30 @@ export class Federation {
         }
     }
 
+    /** From one name of a mailbox to another. */
+    private async within(fromHandle: string, handle: string, id: string, envelope: Envelope): Promise<DeliverResult> {
+        const sender = this.deps.user(fromHandle);
+        const user = this.deps.user(handle);
+        if (!sender || !user || !isPublicIdentity(user.identity) || envelope.id !== id) return 'refused';
+        if (!this.perSender.take(envelope.from)) return 'unreachable';
+        const handed = await this.deps.toAccount(user.account, envelope.from, id, envelope);
+        if (handed === true) return 'delivered';
+        if (handed) return handed === 'busy' ? 'unreachable' : 'refused';
+        this.knocked(this.host!, user.account);
+        keep(this.waiting, this.host!, (this.waiting.get(this.host!) ?? new Set()).add(sender.account), MAX_KNOCKS);
+        return 'asleep';
+    }
+
+    /** The relay `host` has something for an account nobody is awake for. */
+    private knocked(host: string, account: string): void {
+        let accounts = this.knocks.get(host);
+        if (!accounts) {
+            accounts = new Map();
+            keep(this.knocks, host, accounts, MAX_KNOCKS);
+        }
+        accounts.set(account, Date.now());
+    }
+
     /** A machine of `account` is awake: the relays that knocked for it hear of it, once. */
     async accountAwake(account: string): Promise<void> {
         const now = Date.now();
@@ -371,6 +416,12 @@ export class Federation {
             accounts.delete(account);
             if (!accounts.size) this.knocks.delete(host);
             if (now - since > KNOCK_MS || !this.host) continue;
+            if (host === this.host) {
+                const senders = this.waiting.get(host);
+                this.waiting.delete(host);
+                if (senders) this.deps.awake(host, [...senders]);
+                continue;
+            }
             const body = Buffer.from('{}');
             await this.request(`${this.scheme()}://${host}/federation/awake`, {
                 method: 'POST', body, headers: { 'content-type': 'application/json', ...this.signature('POST', '/federation/awake', body, host) },
@@ -380,7 +431,7 @@ export class Federation {
 
     // ------------------------------------------------------------------ in
 
-    private blocked(host: string): boolean {
+    blocked(host: string): boolean {
         const list = this.state.blocked ?? [];
         const plain = host.split(':')[0];
         return list.some((b) => b === host || b === plain || plain.endsWith('.' + b));
@@ -460,15 +511,11 @@ export class Federation {
         // an unknown handle answers like one that takes nothing, so handles cannot be told apart from outside
         const user = this.deps.user(to.handle);
         if (!user || !isPublicIdentity(user.identity)) return refused;
-        const handed = this.deps.toAccount(user.account, formatAddress(from), m.id, m.envelope);
+        const handed = await this.deps.toAccount(user.account, formatAddress(from), m.id, m.envelope);
         if (handed === 'busy') return { status: 503, body: { error: 'busy' } };
+        if (handed === 'refused') return refused;
         if (handed) return { status: 200, body: { result: 'delivered' } };
-        let accounts = this.knocks.get(relay);
-        if (!accounts) {
-            accounts = new Map();
-            keep(this.knocks, relay, accounts, MAX_KNOCKS);
-        }
-        accounts.set(user.account, Date.now());
+        this.knocked(relay, user.account);
         return { status: 202, body: { result: 'asleep' } };
     }
 }

@@ -9,8 +9,8 @@ export default async function ({ start, check }) {
     const h = await start({
         ownHistory: true,
         onSend: async (f, push) => {
-            // at first only the last 10, with limit 5000 everything
-            if (f.type === 'history') await push({ type: 'history', chatId: f.chatId, entries: f.limit && f.limit < 10 ? all.slice(-f.limit) : f.limit ? all : all.slice(-10), live: [] });
+            // the previews with limit 1, on opening only the last 10, with limit 5000 everything
+            if (f.type === 'history') await push({ type: 'history', chatId: f.chatId, entries: f.limit === 5000 ? all : f.limit < 10 ? all.slice(-f.limit) : all.slice(-10), live: [] });
             if (f.type === 'search' && f.chatId) {
                 await push({ type: 'search_result', text: f.text, chatId: f.chatId, hits: f.text.toLowerCase() === 'deploy' ? [
                     { chatId: 'pdf', id: 'e35', ts: all[35].ts, from: 'pdf', excerpt: all[35].text },

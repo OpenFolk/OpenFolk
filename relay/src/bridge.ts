@@ -22,10 +22,11 @@
 import { randomUUID } from 'node:crypto';
 import type WebSocket from 'ws';
 import { MAIN } from './accounts.ts';
+import { cleanAnswer } from './assistants.ts';
 import { cleanPush } from './push-service.ts';
 import type { MachinesSeen } from './machines-seen.ts';
 import {
-    reaches, type AgentInbound, type AgentOutbound, type ClientFrame, type ClientMessage, type E2eFrame, type MachineClash, type NativePushChannel,
+    reaches, type AgentInbound, type AgentOutbound, type ClientFrame, type ClientMessage, type E2eFrame, type MachineClash, type McpAnswer, type McpCall, type NativePushChannel,
     type NativePushMessage, type NativePushSubscription, type PairBox, type Person, type RelayRequest, type ServerFrame, type WakeEntry,
     isEnvelope, isPublicIdentity, type DeliverResult, type Envelope, type PublicIdentity, type RemoteUser,
 } from '../../shared/protocol.ts';
@@ -39,7 +40,7 @@ const DUPLICATE_CHECK_MS = 5_000;
 /** The same security warning at most this often as a push. */
 const WARNING_INTERVAL_MS = 10 * 60_000;
 
-const RELAY_REQUESTS = new Set<string>(['wake_status', 'wake', 'devices', 'device_logout', 'accounts', 'account_create', 'account_update', 'account_delete', 'account_invite', 'pair_request', 'pair_approve', 'totp_status', 'totp_begin', 'totp_confirm', 'totp_off', 'machine_tokens', 'machine_token_remove', 'machine_own', 'federation', 'federation_set']);
+const RELAY_REQUESTS = new Set<string>(['wake_status', 'wake', 'devices', 'device_logout', 'accounts', 'account_create', 'account_update', 'account_delete', 'account_invite', 'pair_request', 'pair_approve', 'totp_status', 'totp_begin', 'totp_confirm', 'totp_off', 'machine_tokens', 'machine_token_remove', 'machine_own', 'federation', 'federation_set', 'mailbox_set']);
 
 export type WarningCode = Extract<AgentInbound, { type: 'warning' }>['code'];
 
@@ -87,6 +88,12 @@ const MAX_BUFFERED_REMOTE = 12 * 1024 * 1024;
 /** Bytes waiting for a client before the relay gives up on it: a few file downloads (20 MB each, base64). */
 const MAX_BUFFERED = 96 * 1024 * 1024;
 
+/** A broadcast serializes its frame once, and not at all when nobody takes it. */
+function once(make: () => string): () => string {
+    let text: string | undefined;
+    return () => text ??= make();
+}
+
 export class Bridge {
     private clients = new Map<string, Client>();
     private agents = new Map<string, Agent>();
@@ -120,8 +127,8 @@ export class Bridge {
     identityChanged: (account: string, identity: PublicIdentity) => void = () => undefined;
     remoteDeliver: (account: string, to: string, id: string, envelope: Envelope) => Promise<DeliverResult> = () => Promise.resolve('unsupported');
     remoteLookup: (address: string) => Promise<RemoteUser | 'unknown' | 'unreachable' | 'unsupported'> = () => Promise.resolve('unsupported');
-    /** What stands behind the @ of this relay's addresses; null = off. */
-    addressDomain: () => string | null = () => null;
+    /** What a backend hears about the addresses of the accounts it serves. */
+    federationFrame: (serves: (account: string) => boolean) => Extract<AgentInbound, { type: 'federation' }> = () => ({ type: 'federation', domain: null });
     /** A backend connected: the accounts it serves may have envelopes waiting at other relays. */
     agentReady: (machine: string) => void = () => undefined;
     /** Machines bound to an account, also those not connected: name -> account. */
@@ -174,6 +181,31 @@ export class Bridge {
         const frames = [...(fresh?.frames ?? []).filter((f) => f.routineId !== frame.routineId), { ...frame, woken: true }].slice(-20);
         this.heldHooks.set(machine, { since: fresh?.since ?? Date.now(), frames });
         return !!fresh;
+    }
+
+    /** The connector of an account for voice assistants, from one of its backends (assistants.ts); null = off. */
+    onAssistants: (account: string, entry: unknown) => void = () => undefined;
+    /** Calls of voice assistants waiting for their backend's answer, in memory only. */
+    private mcpCalls = new Map<string, { agent: Agent; done: (answer: McpAnswer | null) => void }>();
+
+    /**
+     * A call to an account's connector, to the machine `machine` (empty: any awake one of the account), and its answer;
+     * null when that machine is off or goes away, or does not answer within `ms`.
+     */
+    askAssistant(account: string, machine: string, hash: string, call: McpCall, ms: number): Promise<McpAnswer | null> {
+        const agent = machine ? this.agents.get(machine) : [...this.agents.values()].sort((a, b) => a.name.localeCompare(b.name)).find((a) => this.serves(a, account));
+        if (!agent || !this.serves(agent, account) || (account !== MAIN && !agent.accounts)) return Promise.resolve(null);
+        const id = randomUUID();
+        return new Promise((resolve) => {
+            const timer = setTimeout(() => done(null), ms);
+            const done = (answer: McpAnswer | null) => {
+                clearTimeout(timer);
+                this.mcpCalls.delete(id);
+                resolve(answer);
+            };
+            this.mcpCalls.set(id, { agent, done });
+            this.toAgent(agent.ws, { type: 'mcp', id, hash, call, ...(account === MAIN ? {} : { account }) });
+        });
     }
 
     get agentOnline(): boolean {
@@ -238,9 +270,14 @@ export class Bridge {
         return true;
     }
 
-    /** To the backends that serve one of these accounts, without them to every one that knows accounts. */
-    toFederated(frame: Extract<AgentInbound, { type: 'remote_awake' | 'federation' }>, accounts?: string[]): void {
-        for (const a of this.agents.values()) if (a.accounts && (!accounts || accounts.some((id) => this.serves(a, id)))) this.toAgent(a.ws, frame);
+    /** To the backends that serve one of these accounts. */
+    toFederated(frame: Extract<AgentInbound, { type: 'remote_awake' }>, accounts: string[]): void {
+        for (const a of this.agents.values()) if (a.accounts && accounts.some((id) => this.serves(a, id))) this.toAgent(a.ws, frame);
+    }
+
+    /** The addresses of this relay's accounts changed: every backend hears those of the accounts it serves. */
+    federationChanged(): void {
+        for (const a of this.agents.values()) if (a.accounts) this.toAgent(a.ws, this.federationFrame((id) => this.serves(a, id)));
     }
 
     /** The machines awake that serve the account, to compare with after a change (accountMachinesChanged). */
@@ -337,6 +374,11 @@ export class Bridge {
     }
 
     private toClient(ws: WebSocket, frame: ServerFrame): void {
+        this.sendClient(ws, () => JSON.stringify(frame));
+    }
+
+    /** `text` is asked only when the frame is really sent; a broadcast hands in one that serializes once. */
+    private sendClient(ws: WebSocket, text: () => string): void {
         if (ws.readyState !== ws.OPEN) return;
         // A client that does not read (phone in a dead spot) would let the send buffer grow without end; it reconnects
         // and gets the current state again
@@ -345,10 +387,14 @@ export class Bridge {
             ws.terminate();
             return;
         }
-        ws.send(JSON.stringify(frame));
+        ws.send(text());
     }
 
     private toAgent(ws: WebSocket | undefined, data: AgentInbound): void {
+        this.sendAgent(ws, () => JSON.stringify(data));
+    }
+
+    private sendAgent(ws: WebSocket | undefined, text: () => string): void {
         if (!ws || ws.readyState !== ws.OPEN) return;
         if (ws.bufferedAmount > MAX_BUFFERED_AGENT) {
             const name = [...this.agents.values()].find((a) => a.ws === ws)?.name ?? '?';
@@ -356,16 +402,18 @@ export class Bridge {
             ws.terminate();
             return;
         }
-        ws.send(JSON.stringify(data));
+        ws.send(text());
     }
 
     private toAllClients(frame: ServerFrame, account?: string): void {
-        for (const c of this.clients.values()) if (account === undefined || c.account === account) this.toClient(c.ws, frame);
+        const text = once(() => JSON.stringify(frame));
+        for (const c of this.clients.values()) if (account === undefined || c.account === account) this.sendClient(c.ws, text);
     }
 
     /** To every other backend that serves the account; without one to all. */
     private toAllAgents(data: AgentInbound, except?: string, account?: string): void {
-        for (const [name, a] of this.agents) if (name !== except && (account === undefined || this.serves(a, account))) this.toAgent(a.ws, data);
+        const text = once(() => JSON.stringify(data));
+        for (const [name, a] of this.agents) if (name !== except && (account === undefined || this.serves(a, account))) this.sendAgent(a.ws, text);
     }
 
     private announceOnline(): void {
@@ -436,7 +484,7 @@ export class Bridge {
         this.log(`Agent ${machine} connected from ${ip}${accounts ? '' : ' (without accounts, serves main only)'}${bound ? ` (bound to account ${bound})` : ''} (${this.online().join(', ')})`);
         const list = this.accountList();
         const setupBy = bound ? this.setupBy(bound) : undefined;
-        const ver = this.version ? { version: this.version } : {};
+        const ver = { ...(this.version ? { version: this.version } : {}), assistants: true };
         this.toAgent(ws, !accounts
             ? { type: 'relay_hello', pushChannels: this.pushChannels, ...ver }
             : bound
@@ -445,7 +493,7 @@ export class Bridge {
                     type: 'relay_hello', pushChannels: this.pushChannels, ...ver, accounts: list.ids.filter((id) => this.serves(agent, id)), deletedAccounts: list.deleted,
                     people: list.people,
                 });
-        if (agent.accounts) this.toAgent(ws, { type: 'federation', domain: this.addressDomain() });
+        if (agent.accounts) this.toAgent(ws, this.federationFrame((id) => this.serves(agent, id)));
         this.agentReady(machine);
         this.announceOnline();
         for (const [cid, c] of this.clients) if (this.serves(agent, c.account)) this.toAgent(ws, { type: 'client_open', cid, account: c.account });
@@ -479,6 +527,17 @@ export class Bridge {
             if ('hooks' in a) {
                 const account = accounts && typeof a.account === 'string' ? a.account : MAIN;
                 if (this.serves(agent, account)) this.onHooks(account, a.hooks);
+                return;
+            }
+            if ('mcp' in a) {
+                const account = accounts && typeof a.account === 'string' ? a.account : MAIN;
+                if (this.serves(agent, account)) this.onAssistants(account, a.mcp);
+                return;
+            }
+            if ('mcpAnswer' in a) {
+                // only the machine that was asked answers
+                const waiting = typeof a.id === 'string' ? this.mcpCalls.get(a.id) : undefined;
+                if (waiting?.agent === agent) waiting.done(cleanAnswer(a.mcpAnswer));
                 return;
             }
             if ('person' in a) {
@@ -540,6 +599,7 @@ export class Bridge {
             }
         });
         ws.on('close', (code) => {
+            for (const c of this.mcpCalls.values()) if (c.agent === agent) c.done(null);
             if (this.agents.get(machine) !== agent) return;
             this.agents.delete(machine);
             this.seen?.record([machine]);

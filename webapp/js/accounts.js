@@ -1,5 +1,6 @@
 /* OpenFolk web app: accounts – everything that is a sign-in. Where this device is signed in (accounts and relays, one
    list), adding one with any link or an address, switching, one's own account, and managing the accounts of the relay. */
+import { presentationReady, presenting } from './presentation.js';
 import { locale, t } from './i18n.js';
 import { ACCOUNTS_KEY, DEVICE_KEY, SIGNED_OUT_KEY, deviceAccounts, deviceRelays, el, loadedAccount, node, relayEntry, state, storage, toast } from './core.js';
 import { dropListCache } from './list-cache.js';
@@ -15,6 +16,7 @@ import { accountsOf, openOtherChat, showAllAccounts } from './others.js';
 import { confirmDialog } from './dialogs.js';
 import { accountAvatarField, hasSetup, inviteWithSetup, machinePicker, needsSetup, openSetup, setupAccountsChanged, takeSetupLink } from './setups.js';
 import { renderPersonSide } from './person-side.js';
+import { atMailbox, hostOf } from './contacts.js';
 import { approvalFor, approvalLink, scanForAccount, startApproval, takeApproval } from './qr-login.js';
 import { chooseMethod, focusMethod } from './login-method.js';
 
@@ -282,6 +284,39 @@ export function applyAccountCard(a, answer) {
     createForCard(a.account, (r) => answer({ type: 'approval_reply', id: a.id, ...('id' in r ? { allow: true, answers: { account: r.id } } : { allow: false, message: r.error }) }));
 }
 
+/** The change of this account a bot proposed on a card (set_account), until the relay answers. @type {{ change: { name?: string, avatar?: string }, done: (error?: string) => void } | null} */
+let cardChange = null;
+
+/**
+ * "Apply" on the card of set_account: this device changes the account it is signed in to, never another one, and
+ * answers the backend once the relay has it.
+ * @param {{ id: string, accountChange: { id: string, name?: string, avatar?: string } }} a
+ * @param {(frame: object) => void} answer
+ */
+export function applyAccountChange(a, answer) {
+    const { id, name, avatar } = a.accountChange;
+    const done = (/** @type {string | undefined} */ error) => {
+        clearTimeout(timer);
+        cardChange = null;
+        if (error) toast(error);
+        answer({ type: 'approval_reply', id: a.id, ...(error ? { allow: false, message: error } : { allow: true, answers: { account: id } }) });
+    };
+    /** @type {number | undefined} */
+    let timer;
+    if (id !== state.account?.id) return done(t('accounts.cardOtherAccount'));
+    if (cardChange) cardChange.done(t('accounts.cardChangeNoAnswer'));
+    timer = window.setTimeout(() => done(t('accounts.cardChangeNoAnswer')), 15_000);
+    cardChange = { change: { ...(name ? { name } : {}), ...(avatar === undefined ? {} : { avatar }) }, done };
+    send({ type: 'account_update', id, ...(name ? { name } : {}), ...(avatar === undefined ? {} : { avatar: avatar || null }) });
+}
+
+/** The relay refused an account_update: whether it was the one of that card. @param {string} message */
+export function cardChangeFailed(message) {
+    if (!cardChange) return false;
+    cardChange.done(message);
+    return true;
+}
+
 /**
  * A refused account_create of createForThisDevice: a toast, since the settings' error line may not be in sight.
  * @param {string} message
@@ -518,8 +553,11 @@ export function renderAccountSwitch() {
     el.brand.title = name ? t(relay ? 'relays.switchTitle' : 'accounts.switchTitle', { name }) : t('accounts.title');
 }
 
-/** The same rows as the list in the settings, and "Accounts …" to get there. */
-export function openAccountMenu() {
+/**
+ * The same rows as the list in the settings, what "+ New" starts, and "Accounts …" to get to the settings.
+ * @param {HTMLElement[]} [starters] the entries of the "+" menu (start.js newEntries)
+ */
+export function openAccountMenu(starters = []) {
     const device = storage.get(DEVICE_KEY);
     const entries = deviceAccounts().map((a) => {
         const current = !!a.device && a.device === device;
@@ -547,8 +585,22 @@ export function openAccountMenu() {
         pairEntry.dataset.accountAction = 'device';
         extra.push(pairEntry);
     }
-    el.accountMenu.replaceChildren(...entries, ...extra, manage, ...desktopEntries());
+    // On and off from here once something is chosen in Setup
+    if (presentationReady()) {
+        const b = menuButton('monitor', t(presenting() ? 'presentation.end' : 'presentation.start'));
+        b.dataset.accountAction = 'presentation';
+        extra.push(b);
+    }
+    const groups = [entries, starters, [...extra, manage], desktopEntries()].filter((g) => g.length);
+    el.accountMenu.replaceChildren(...groups.flatMap((g, i) => (i ? [menuLine(), ...g] : g)));
     el.accountMenu.hidden = false;
+}
+
+/** The line between two groups of the logo's menu. */
+function menuLine() {
+    const line = node('div', 'menu-sep');
+    line.setAttribute('role', 'separator');
+    return line;
 }
 
 /** The desktop app's update as it last reported it, for the logo's menu; null until it has answered. */
@@ -578,10 +630,7 @@ function desktopEntries() {
         b.disabled = busy;
         items.push(b);
     }
-    if (!items.length) return [];
-    const line = node('div', 'menu-sep');
-    line.setAttribute('role', 'separator');
-    return [line, ...items];
+    return items;
 }
 
 /** An entry of desktopEntries chosen; false when the action is none of them. */
@@ -663,6 +712,9 @@ export function renderAccounts(list, current) {
         save(deviceAccounts().map((a) => (a.id === own.id ? { ...a, name: own.name, admin: own.admin } : a)));
         renderAccountSwitch();
         if (document.activeElement !== el.accountsOwnName) el.accountsOwnName.value = own.name;
+        // a list asked for before the change does not have it yet
+        const c = cardChange?.change;
+        if (c && (c.name === undefined || c.name === own.name) && (c.avatar === undefined || c.avatar === (own.avatar || ''))) cardChange?.done();
     }
     el.settingsSignOut.hidden = false;
     renderSignedIn();
@@ -674,8 +726,8 @@ export function renderAccounts(list, current) {
         if (deviceAccounts().some((a) => a.id === id)) forgetAccount(id);
     }
     relayAccounts = list;
-    // a relay that names the user names knows chats across relays: an admin's settings of it (relay-chats.js)
-    if (own?.handle && own.admin) send({ type: 'federation' });
+    // a relay that names the user names knows chats across relays: its settings, and this account's name at the mailbox (relay-chats.js)
+    if (own?.handle) send({ type: 'federation' });
     if (own?.handle && document.activeElement !== el.accountsOwnHandle) el.accountsOwnHandle.value = own.handle;
     showHandle(own);
     showCustomerChoice();
@@ -709,12 +761,20 @@ export function accountError(message) {
 function showHandle(own) {
     el.accountsHandleField.hidden = !own?.handle;
     el.accountsOwnHandle.readOnly = !!own?.demo;
-    el.accountsHandleHint.hidden = !own?.handle || !state.myAddress;
-    el.accountsHandleHint.textContent = own?.handle && state.myAddress ? t('accounts.addressLine', { address: addressWith(own.handle) }) : '';
+    const address = own?.handle ? addressWith(own.handle) : '';
+    el.accountsHandleHint.hidden = !address;
+    el.accountsHandleHint.textContent = address ? t('accounts.addressLine', { address }) : '';
 }
 
-/** The address a user name makes on this relay; its domain is the own address's. @param {string} handle */
-export const addressWith = (handle) => `${handle}@${String(state.myAddress?.address || '').split('@')[1] || ''}`;
+/**
+ * The address a user name makes on this relay, or '' if it makes none. An address at the mailbox has a name of its own,
+ * so its domain says nothing about this one. @param {string} handle
+ */
+export function addressWith(handle) {
+    const own = state.myAddress && !atMailbox(state.myAddress.address) ? hostOf(state.myAddress.address) : '';
+    const domain = own || (state.myAddress && (state.federation?.domain || state.federation?.host)) || '';
+    return domain ? `${handle}@${domain}` : '';
+}
 
 /** What is typed into a user name field, as the relay takes it (shared/address.ts isHandle), or '' if it is none. @param {string} text */
 export function handleTyped(text) {

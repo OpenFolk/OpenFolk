@@ -175,9 +175,16 @@ export default async function ({ start, check }) {
     await p.selectOption('#routine-model', 'haiku');
     await h.wait(200);
     check('choosing one saves it with the routine', h.sent.findLast((f) => f.type === 'routine_save')?.routine.model === 'haiku', h.sent.findLast((f) => f.type === 'routine_save'));
+    check('with a model: "back to the bot\'s model" shows, on by default', await p.isVisible('#routine-model-back') && await p.isChecked('#routine-model-back')
+        && h.sent.findLast((f) => f.type === 'routine_save')?.routine.keepModel === false);
+    await p.uncheck('#routine-model-back');
+    await h.wait(1000);
+    check('switched off it is saved', h.sent.findLast((f) => f.type === 'routine_save')?.routine.keepModel === true);
+    await p.check('#routine-model-back');
     await p.selectOption('#routine-model', '');
     await h.wait(200);
     check('"as the bot" sends "" to clear it', h.sent.findLast((f) => f.type === 'routine_save')?.routine.model === '');
+    check('… and hides "back to the bot\'s model"', !(await p.isVisible('#routine-model-back')));
     // the trigger of the subscription's limit: chosen in the editor, saved with the routine, removed with null
     check('trigger: none by default', (await p.inputValue('#routine-trigger')) === '');
     await p.selectOption('#routine-trigger', 'claude-reset');

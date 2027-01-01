@@ -7,6 +7,7 @@ import { isNative } from './platform.js';
 import { renderChatList } from './list.js';
 import { openSignInBrowser } from './browser-view.js';
 import { claudeTerminal } from './claude-terminal.js';
+import { setupQuestionsCard } from './setup-questions.js';
 
 /** Engines the web app can sign in with a device code (DEVICE_LOGIN_ENGINES in shared/protocol.ts). */
 const DEVICE_LOGIN = ['codex', 'copilot'];
@@ -431,11 +432,14 @@ export function signInLost() {
     return state.online.length > 0 && Boolean(signInStep().lost);
 }
 
-/** The start view's copy of the sign-in (setupCard), or nothing. */
+/** The card of the first steps: the sign-in, then what the bots need besides (setup-questions.js); null when neither is open. */
+export const startCard = () => setupCard() || (setupLoading() ? null : setupQuestionsCard());
+
+/** The start view's copy of the first steps (startCard), or nothing. */
 export function renderStartSetup() {
     const box = el.chatSetup;
     if (!box) return;
-    const card = setupCard();
+    const card = startCard();
     box.replaceChildren(...(card ? [card] : []));
     box.hidden = !card;
 }

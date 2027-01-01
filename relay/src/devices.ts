@@ -26,6 +26,11 @@ const accountOf = (d: Device) => d.account ?? MAIN;
 const MAX_DEVICES = 50;
 /** A device key unused for this long expires (and with it the stored address of the device). */
 export const DEVICE_IDLE_MS = 90 * 24 * 60 * 60_000;
+/**
+ * How far the `lastSeen` in the file may lag behind: a device signs in on every reconnect, and the file is only
+ * needed after a restart of the relay, where minutes do not matter (the app shows the time, expiry counts days).
+ */
+export const LAST_SEEN_SAVE_MS = 5 * 60_000;
 /** A pairing link can be redeemed this long after it was created. */
 export const PAIRING_TTL_MS = 15 * 60_000;
 const MAX_PAIRINGS = 20;
@@ -51,6 +56,8 @@ export class Devices {
      */
     private invitations = new Map<string, Pairing>();
     private invitationsFile: string;
+    /** `lastSeen` per device as the file has it (ms); the list in memory is ahead by up to LAST_SEEN_SAVE_MS. */
+    private savedSeen = new Map<string, number>();
 
     constructor(dir: string) {
         fs.mkdirSync(dir, { recursive: true });
@@ -87,6 +94,7 @@ export class Devices {
         const tmp = this.file + '.tmp';
         fs.writeFileSync(tmp, JSON.stringify(this.list, null, 2), { mode: 0o600 });
         fs.renameSync(tmp, this.file);
+        this.savedSeen = new Map(this.list.map((d) => [d.id, Date.parse(d.lastSeen)]));
     }
 
     /** Creates a new device; returns its key once (`<id>.<secret>`). */
@@ -110,7 +118,10 @@ export class Devices {
         return { device: toPublic(d), token: `${id}.${secret}`, account };
     }
 
-    /** Checks a device key; on success `lastSeen` is updated. A key unused for DEVICE_IDLE_MS no longer counts. */
+    /**
+     * Checks a device key; on success `lastSeen` is updated, in the file only when the address changed, the key was
+     * used for the first time or the file is LAST_SEEN_SAVE_MS behind. A key unused for DEVICE_IDLE_MS no longer counts.
+     */
     verify(token: string, ip: string, now = Date.now()): (DeviceInfo & { account: string }) | null {
         const [id, secret] = token.split('.');
         if (!id || !secret) return null;
@@ -120,10 +131,12 @@ export class Devices {
         const a = Buffer.from(d.hash, 'hex');
         const b = Buffer.from(hashOf(secret), 'hex');
         if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
+        const changed = d.ip !== ip || !d.used;
         d.lastSeen = new Date(now).toISOString();
         d.ip = ip;
         d.used = true;
-        this.save();
+        // negated so that a device the file does not know yet (read at the start, unreadable time) is written
+        if (changed || !(now - this.savedSeen.get(id)! < LAST_SEEN_SAVE_MS)) this.save();
         return { ...toPublic(d), account: accountOf(d) };
     }
 

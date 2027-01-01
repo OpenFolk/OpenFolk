@@ -7,13 +7,14 @@ import { focusFirst } from './platform.js';
 import { t } from './i18n.js';
 import { responsibleMachine, send } from './e2e.js';
 import { alertDialog, confirmDialog } from './dialogs.js';
+import { showCatalogSkills } from './skill-offers.js';
 import { openChat } from './chat.js';
 
 const $ = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
 const input = (id) => /** @type {HTMLInputElement} */ (document.getElementById(id));
 
 const RANK = { never: 0, risky: 1, write: 2, read: 3 };
-const ENGINE_NAMES = { claude: 'Claude', codex: 'Codex', cursor: 'Cursor', copilot: 'Copilot', antigravity: 'Antigravity', opencode: 'OpenCode', hermes: 'Hermes', qwen: 'Qwen Code', goose: 'Goose', langdock: 'Langdock', get endpoint() { return t('ai.endpointName'); } };
+export const ENGINE_NAMES = { claude: 'Claude', codex: 'Codex', cursor: 'Cursor', copilot: 'Copilot', antigravity: 'Antigravity', opencode: 'OpenCode', hermes: 'Hermes', qwen: 'Qwen Code', goose: 'Goose', langdock: 'Langdock', get endpoint() { return t('ai.endpointName'); } };
 
 /** The preview shown, and the machine that fetched it. */
 let shown = null;
@@ -45,7 +46,7 @@ export function openPackagePage() {
     input('package-token').value = '';
     page.hidden = false;
     // the checked agents of the catalog, from the machine that would install (catalog_listed)
-    $('package-catalog').hidden = true;
+    $('package-catalog').hidden = $('package-skills').hidden = $('package-or').hidden = true;
     const from = select.value || awakeMachines()[0] || '';
     if (from) send({ type: 'catalog' }, from);
     focusFirst(input('package-url'));
@@ -56,6 +57,9 @@ export function receiveCatalog(f) {
     const list = $('package-catalog-list');
     const entries = f.ok ? f.entries || [] : [];
     $('package-catalog').hidden = $('package').hidden || !entries.length;
+    // the skills ship with the machine's OpenFolk: there without the catalog's file too
+    showCatalogSkills(f.machine || awakeMachines()[0] || '', f.skills);
+    $('package-or').hidden = $('package-catalog').hidden && $('package-skills').hidden;
     list.replaceChildren(...entries.map((e) => {
         const k = node('button', 'pkg-entry');
         k.type = 'button';
@@ -76,8 +80,8 @@ export function receiveCatalog(f) {
     }));
 }
 
-/** The preview of a copy from the workshop (workshop.js): the same page, without the address before it. */
-export function showWorkshopPreview(preview, from) {
+/** The preview of a copy from the workshop (workshop.js) or an agent of the marketplace (market-live.js): the same page, without the address before it. */
+export function showStagedPreview(preview, from) {
     machine = from;
     shown = preview;
     error('');
@@ -86,6 +90,7 @@ export function showWorkshopPreview(preview, from) {
 }
 
 const fromWorkshop = (p) => p.url.startsWith('workshop:');
+const fromMarket = (p) => p.url.startsWith('market:');
 
 function closePackagePage(cancel = true) {
     if (cancel && shown) send({ type: 'package_cancel', stagingId: shown.stagingId }, machine);
@@ -184,9 +189,9 @@ function renderPreview(p) {
     // checked at this commit for the catalog, or a free address nobody checked
     const badge = $('package-curated');
     badge.hidden = false;
-    badge.classList.toggle('curated', !!p.curated);
-    badge.textContent = p.curated ? t('catalog.curated', { host: hostOf(p.curated.catalog) }) : fromWorkshop(p) ? t('workshop.source') : t('catalog.notCurated');
-    $('package-foreign').hidden = !p.foreign || fromWorkshop(p);
+    badge.classList.toggle('curated', !!p.curated || fromMarket(p));
+    badge.textContent = p.curated ? t('catalog.curated', { host: hostOf(p.curated.catalog) }) : fromMarket(p) ? t('market.source') : fromWorkshop(p) ? t('workshop.source') : t('catalog.notCurated');
+    $('package-foreign').hidden = !p.foreign || fromWorkshop(p) || fromMarket(p);
 
     const perm = p.permissions || {};
     const body = [
@@ -379,7 +384,7 @@ export function setupPackagePage() {
     $('package-fetch').addEventListener('click', fetchPreview);
     $('package-install').addEventListener('click', install);
     $('package-back').addEventListener('click', () => {
-        if (shown && fromWorkshop(shown)) return closePackagePage();
+        if (shown && (fromWorkshop(shown) || fromMarket(shown))) return closePackagePage();
         if (shown) send({ type: 'package_cancel', stagingId: shown.stagingId }, machine);
         shown = null;
         $('package-preview').hidden = true;

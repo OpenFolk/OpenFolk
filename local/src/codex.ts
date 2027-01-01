@@ -362,13 +362,18 @@ export interface EngineTool {
     name: string;
     description: string;
     schema: Record<string, unknown>;
-    run(args: Record<string, unknown>): Promise<{ text: string; error?: boolean }>;
+    /** MCP hints for a client that asks before some tools (remote-mcp.ts). */
+    annotations?: Record<string, unknown>;
+    /** `signal`: the engine waits no longer for the result. */
+    run(args: Record<string, unknown>, signal?: AbortSignal): Promise<{ text: string; error?: boolean }>;
 }
 
 /** Feedback of another engine (Codex, ACP) to the BotSession. */
 export interface EngineTarget {
     threadId(id: string): void;
     account(k: EngineAccount): void;
+    /** The id of the model the engine says it runs on ('' = not told); `insteadOf`: it fell back from that one. */
+    model?(id: string, insteadOf?: string): void;
     /** `signIn`: the account's sign-in the process runs on (codex-signins.ts). */
     limits(l: CodexLimits, signIn: string): void;
     notice(text: string): void;
@@ -422,6 +427,8 @@ const QUESTION_SCHEMA = {
                         items: { type: 'object', properties: { label: { type: 'string' }, description: { type: 'string' } }, required: ['label', 'description'] },
                     },
                     multiSelect: { type: 'boolean' },
+                    info: { type: 'string', description: 'Background and what each option leads to, for whoever is unsure; folded away, Markdown' },
+                    recommended: { type: 'string', description: 'The label of the option you recommend' },
                 },
                 required: ['question', 'header', 'options'],
             },
@@ -439,8 +446,11 @@ export class CodexRun {
     private starting: Promise<void> | null = null;
     private thread: string | null = null;
     private turnId: string | null = null;
+    /** The thread's model as Codex reports it, and whether the running turn was moved to another one. */
+    private threadModel = '';
+    private rerouted = false;
     private errorMessage: string | null = null;
-    private changes = new Map<string, { path: string; diff: string }[]>();
+    private changes = new Map<string, { path: string; diff: string; gone: boolean }[]>();
     private toolStart = new Map<string, number>();
     private requests = new Map<string, AbortController>();
     private tools = new Map<string, EngineTool>();
@@ -562,6 +572,9 @@ export class CodexRun {
         this.thread = r.thread.id;
         this.z.threadId(r.thread.id);
         this.z.account({ plan: account.account.planType ?? null, version: v.version, model: r.model });
+        this.threadModel = r.model;
+        this.rerouted = false;
+        this.z.model?.(r.model);
     }
 
     private reportLimits(l: CodexLimits | undefined): void {
@@ -577,6 +590,20 @@ export class CodexRun {
         switch (method) {
             case 'turn/started':
                 this.turnId = (p.turn as { id: string }).id;
+                // a move to another model holds for its turn only
+                if (this.rerouted) this.z.model?.(this.threadModel);
+                this.rerouted = false;
+                break;
+            case 'thread/settings/updated': {
+                const model = (p.threadSettings as { model?: string } | undefined)?.model;
+                if (!model) break;
+                this.threadModel = model;
+                if (!this.rerouted) this.z.model?.(model);
+                break;
+            }
+            case 'model/rerouted':
+                this.rerouted = true;
+                this.z.model?.(String(p.toModel ?? ''), String(p.fromModel ?? ''));
                 break;
             case 'item/agentMessage/delta':
                 this.z.delta(String(p.delta ?? ''));
@@ -632,7 +659,7 @@ export class CodexRun {
             this.z.textStarts();
             return;
         }
-        if (item.type === 'fileChange') this.changes.set(item.id, (item.changes ?? []).map((c) => ({ path: c.path, diff: c.diff })));
+        if (item.type === 'fileChange') this.changes.set(item.id, (item.changes ?? []).map((c) => ({ path: c.path, diff: c.diff, gone: goneBy(c) })));
         const call = toolFrom(item);
         if (!call) return;
         this.toolStart.set(item.id, Date.now());
@@ -665,6 +692,7 @@ export class CodexRun {
                     const r = await this.z.approval('Write', {
                         file_path: files.join(', ') || String(p.grantRoot ?? ''),
                         files,
+                        ...(changes.some((a) => a.gone) ? { deleted: changes.filter((a) => a.gone).map((a) => a.path) } : {}),
                         content: changes.map((a) => `${a.path}\n${a.diff}`).join('\n\n'),
                     }, abort.signal, SESSION_ALWAYS);
                     return { decision: decision(r) };
@@ -694,7 +722,7 @@ export class CodexRun {
         const w = this.tools.get(name);
         if (!w) return answer(`Tool ${name} does not exist.`, false);
         try {
-            const r = await w.run(args);
+            const r = await w.run(args, signal);
             return answer(r.text, !r.error);
         } catch (e) {
             return answer((e as Error).message, false);
@@ -735,6 +763,10 @@ export class CodexRun {
 
 // ------------------------------------------------------------------ Mapping the items
 
+/** Whether a change of a patch takes the file away from its path: deleted or moved. */
+const goneBy = (c: { kind?: string | { type?: string; move_path?: string | null } }): boolean =>
+    (typeof c.kind === 'string' ? c.kind === 'delete' : c.kind?.type === 'delete' || Boolean(c.kind?.move_path));
+
 export interface Item {
     type: string;
     id: string;
@@ -743,7 +775,8 @@ export interface Item {
     exitCode?: number | null;
     status?: string;
     durationMs?: number | null;
-    changes?: { path: string; diff: string }[];
+    /** `kind`: add, delete or update, with move_path where the file goes elsewhere. */
+    changes?: { path: string; diff: string; kind?: string | { type?: string; move_path?: string | null } }[];
     server?: string;
     tool?: string;
     arguments?: unknown;

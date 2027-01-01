@@ -19,6 +19,7 @@ export default async function ({ start, check }) {
                 { id: 'j1', role: 'user', text: 'Add the index', ts, from: 'lena' },
                 { id: 'a1', role: 'assistant', botId: 'tom', text: '**Index** added.', ts, answerTo: { botId: 'lena', chatId: 'lena' } },
                 { id: 'a2', role: 'assistant', botId: 'tom', text: 'For you.', ts },
+                { id: 'a3', role: 'assistant', botId: 'tom', text: 'Three ways.\n\n| Way | State here | Effect in the apps that read it |\n|---|---|---|\n| `serverInfo.icons.somewhere` | notavailableanywhere | ' + 'Neverconfirmedbyanyonesofar and so on. '.repeat(8) + '|\n\n`' + 'a/long/path/'.repeat(20) + '`', ts, answerTo: { botId: 'lena', chatId: 'lena' } },
             ],
             tom: [
                 { id: 'q0', role: 'event', text: 'Something before.', ts },
@@ -69,6 +70,17 @@ export default async function ({ start, check }) {
     check('an answer to the user stays a normal bubble', a2 && !a2.who && a2.bg !== a1.bg, look);
     await p.click(line('a1'));
     check('a tap shows the answer', await seen('.pane:not([hidden]) .bubble[data-eid=a1] .content'));
+    // a wide table in it scrolls within itself; it widened the whole answer beyond the screen before
+    await p.setViewportSize({ width: 390, height: 800 });
+    await p.click(line('a3'));
+    const wide = await p.evaluate(() => {
+        const b = document.querySelector('.pane:not([hidden]) .bubble[data-eid=a3]');
+        const box = b.closest('.messages').getBoundingClientRect();
+        const r = (x) => Math.round(x.getBoundingClientRect().right);
+        const table = b.querySelector('table');
+        return { bubble: r(b), content: r(b.querySelector('.content')), text: r(b.querySelector('.content > p')), messages: Math.round(box.right), scrolls: table.scrollWidth > table.clientWidth };
+    });
+    check('an answer with a wide table stays inside the chat, the table scrolls', wide.bubble <= wide.messages && wide.content <= wide.bubble && wide.text <= wide.bubble && wide.scrolls, wide);
     await p.click('.pane:not([hidden]) .bubble[data-eid=a1] .open-other-chat');
     await h.wait(300);
     check('its button opens the chat that asked', await p.evaluate(() => activePane().chatId) === 'lena');

@@ -17,13 +17,15 @@ import { openChat, swipeBack } from './chat.js';
 import { archiveConversation, closeGitPage, showPage } from './menus.js';
 import { confirmDialog } from './dialogs.js';
 import {
-    askBot, blockOf, closeTodos, pendingApprovals, renderApprovalBlock, stuckRepos, itemOf, loadArchive, loadTasks, open as openPoints, renderNoticeTodos, requestText, taskArchives, taskBadges, taskFiles, taskText,
-    tasksSection, todoBody, workOn,
+    QUADRANTS, rankOf, askBot, blockOf, closeTodos, pendingApprovals, renderApprovalBlock, stuckRepos, itemOf, loadArchive, loadTasks, open as openPoints, openAsks, renderNoticeTodos, requestText, taskArchives, taskBadges, taskFiles, taskText,
+    tasksSection, workOn,
 } from './todos.js';
 import { openItems } from './todo-items.js';
+import { avatarButton, headOf, pointTools, questionCard, todoBody } from './ask-card.js';
+import { NO_GOAL, goalFilter, goalKeys, goalOptions, inGoal, renderGoals, setGoalFilter, withoutGoal } from './goals.js';
 
 /** @typedef {import('./todos.js').TasksFile} TasksFile */
-/** @typedef {{ key: string, line: number, checked: boolean, doing?: boolean, num?: number, tag?: string, marks?: string[], title: string, prio?: number, due?: string, you?: boolean, todo?: string, who?: string[], doneAt?: string }} TaskItem */
+/** @typedef {{ key: string, line: number, checked: boolean, doing?: boolean, num?: number, tag?: string, marks?: string[], title: string, prio?: number, due?: string, you?: boolean, todo?: string, who?: string[], goals?: string[], quadrant?: string, doneAt?: string }} TaskItem */
 /** @typedef {{ name: string, done: boolean, prio?: number, tasks: TaskItem[] }} TaskBlock */
 /**
  * One card: the task, the bot whose file it is (or the one working on it), the bots of its folder, its place in the
@@ -63,7 +65,7 @@ function unfiltered(fn) {
     query = '';
     syncFilter();
     try {
-        return fn();
+        return withoutGoal(fn);
     } finally {
         for (const id of /** @type {Set<string>} */ (keep[0])) picked.add(id);
         for (const n of /** @type {Set<string>} */ (keep[1])) persons.add(n);
@@ -80,6 +82,9 @@ function inFilter(c) {
 }
 /** The column on a phone, '' = the one that matters most right now. */
 let phoneCol = '';
+/** The quadrant on a phone, '' = the first one with cards; NO_QUADRANT for the cards without one. */
+let phoneQuad = '';
+const NO_QUADRANT = '-';
 /** Columns showing all their cards. */
 const expanded = new Set();
 /** Bots whose tasks were asked for, with the machine asked (a machine waking up is asked again). */
@@ -89,7 +94,8 @@ let dragging = null;
 let frame = 0;
 
 const shown = () => !el.gitPage.hidden && el.gitPage.dataset.page === 'tasks';
-const view = () => (storage.get(VIEW_KEY) === 'list' ? 'list' : 'board');
+const VIEWS = ['board', 'matrix', 'list'];
+const view = () => (VIEWS.includes(storage.get(VIEW_KEY)) ? storage.get(VIEW_KEY) : 'board');
 const boardSort = () => (SORTS.includes(storage.get(SORT_KEY)) ? storage.get(SORT_KEY) : 'prio');
 
 /** The board's order for every column (one order for all, wish of the user 2026-12-05); the done ones keep the file's (newest on top). */
@@ -133,7 +139,7 @@ let searchField = null;
 function matches(x, b, bots) {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     if (!words.length) return true;
-    const hay = [x.num ? `#${x.num}` : '', x.title, x.tag || '', b.name, x.due || '', ...(x.who || []), ...bots.map((id) => bot(id)?.name || id)].join(' ').toLowerCase();
+    const hay = [x.num ? `#${x.num}` : '', x.title, x.tag || '', b.name, x.due || '', ...(x.who || []), ...(x.goals || []), ...bots.map((id) => bot(id)?.name || id)].join(' ').toLowerCase();
     return words.every((w) => hay.includes(w));
 }
 
@@ -199,10 +205,12 @@ export function openTasksPage(botId) {
     if (typeof botId === 'string') {
         picked.clear();
         persons.clear();
+        setGoalFilter('');
         if (botId) picked.add(botId);
     }
     for (const id of picked) if (!bot(id)) picked.delete(id);
     syncFilter();
+    if (other) phoneQuad = '';
     if (other) [phoneCol, pageScroll, bodyScroll, colScroll] = ['', 0, 0, {}];
     showPage('tasks', false);
     loadAll(true);
@@ -253,12 +261,13 @@ function cards() {
     /** @type {Card[]} */
     const out = [];
     let base = 0;
+    const goals = goalKeys();
     for (const ids of groups()) {
         const owner = ids.find((id) => taskFiles.get(id)?.file);
         const f = owner ? taskFiles.get(owner) : undefined;
         if (!f || !owner) continue;
         let i = 0;
-        const fits = (/** @type {Card} */ c) => matches(c.item, c.block, ids) && inFilter(c);
+        const fits = (/** @type {Card} */ c) => matches(c.item, c.block, ids) && inFilter(c) && inGoal(c.item, goals);
         for (const b of f.blocks) for (const x of b.tasks) {
             const c = cardOf(ids, owner, f, b, x, base + i++, todos);
             if (c && fits(c)) out.push(c);
@@ -299,7 +308,7 @@ function cardOf(ids, owner, f, b, x, index, todos) {
     if (x.todo || x.you) {
         const point = x.todo ? todos.find((p) => p.id === x.todo) : undefined;
         if (point && ids.some((id) => Object.entries(taskFiles.get(id)?.work || {}).some(([k, chat]) => chat === point.chatId && k !== x.key))) return null;
-        Object.assign(c, { col: 'review', note: '', ...(point ? { todo: point, chatId: point.chatId, botId: point.botId } : {}) });
+        Object.assign(c, { col: 'review', note: point?.deferred ? t('question.off') : '', ...(point ? { todo: point, chatId: point.chatId, botId: point.botId } : {}) });
         return c;
     }
     // begun by hand ("- [/]" in the file, wish of the user 2026-12-06): in progress without a chat of its own
@@ -318,6 +327,8 @@ function cardOf(ids, owner, f, b, x, index, todos) {
     if (openApprovals(c.chatId).length) [c.col, c.note] = ['review', t('board.approval')];
     else if (todo) [c.col, c.note, c.todo] = ['review', todo.title, todo];
     else if (status.state === 'thinking') [c.col, c.note] = ['work', status.activity];
+    // only a question put off is left: not stopped, waiting for later
+    else if (openApprovals(c.chatId, true).length) [c.col, c.note] = ['review', t('question.off')];
     else [c.col, c.note] = ['review', t(status.state === 'error' ? 'board.failed' : 'board.stopped')];
     return c;
 }
@@ -348,18 +359,18 @@ export function openCardsOf(botId) {
 /** @param {Card[]} list @param {string} how */
 function sorted(list, how) {
     const due = (/** @type {Card} */ a, /** @type {Card} */ b) => (a.item.due || '9999').localeCompare(b.item.due || '9999');
-    const prio = (/** @type {Card} */ a, /** @type {Card} */ b) => (a.item.prio || 9) - (b.item.prio || 9);
+    const prio = (/** @type {Card} */ a, /** @type {Card} */ b) => rankOf(a.item) - rankOf(b.item) || (a.item.prio || 9) - (b.item.prio || 9);
     return [...list].sort((a, b) => how === 'prio' ? prio(a, b) || due(a, b) || a.index - b.index
         : how === 'due' ? due(a, b) || prio(a, b) || a.index - b.index : a.index - b.index);
 }
 
 /**
- * The tab's badge: what waits for the user there, the block "Approvals" (missions, bots, stuck repos), the open points
- * of every bot and the cards in "Review" that neither stands for (an error, a stop).
+ * The tab's badge: what waits for the user there, the block "Approvals" (missions, bots, stuck repos), the open questions
+ * (without the ones put off) and the cards in "Review" that neither stands for (an error, a stop).
  */
 export function renderTasksBadge() {
-    const extra = unfiltered(() => cards().filter((c) => c.col === 'review' && !c.todo && !(c.chatId && openApprovals(c.chatId).length)).length);
-    const n = pendingApprovals().length + stuckRepos().length + openPoints().length + extra;
+    const extra = unfiltered(() => cards().filter((c) => c.col === 'review' && !c.todo && !(c.chatId && openApprovals(c.chatId, true).length)).length);
+    const n = pendingApprovals().filter((x) => x.mission || x.a.kind !== 'question').length + openAsks().filter((x) => !x.deferred).length + stuckRepos().length + extra;
     el.tabTasksBadge.textContent = String(n);
     el.tabTasksBadge.hidden = n === 0;
     el.tabTasks.title = n ? tn('board.waiting', n) : t('tabs.tasks');
@@ -380,9 +391,12 @@ export function renderTasksPage() {
     }
     renderApprovalBlock();
     renderNoticeTodos();
-    el.tasksPage.classList.toggle('board-view', view() === 'board');
+    el.tasksPage.classList.toggle('board-view', view() !== 'list');
     el.tasksTools.replaceChildren(...tools());
-    const body = view() === 'board' ? boardOf() : listOf();
+    // a goal taken out of its file filters no more
+    if (goalFilter() && goalFilter() !== NO_GOAL && !goalKeys().has(goalFilter())) setGoalFilter('');
+    renderGoals(withoutGoal(cards), () => { phoneCol = phoneQuad = ''; expanded.clear(); renderTasksPage(); });
+    const body = view() === 'board' ? boardOf() : view() === 'matrix' ? matrixOf() : listOf();
     el.tasksBody.replaceChildren(...body);
     keepScroll();
     if (detailId) renderDetail();
@@ -574,7 +588,7 @@ function choose(members, how) {
         }
     }
     syncFilter();
-    phoneCol = '';
+    phoneCol = phoneQuad = '';
     expanded.clear();
 }
 
@@ -603,7 +617,7 @@ function pickedRow() {
 function tools() {
     const who = agentPicker();
     const views = node('div', 'segmented tasks-view');
-    for (const v of ['board', 'list']) {
+    for (const v of VIEWS) {
         const b = button(t(`board.view.${v}`), 'seg' + (view() === v ? ' on' : ''), () => {
             storage.set(VIEW_KEY, v);
             renderTasksPage();
@@ -629,7 +643,8 @@ function tools() {
     add.appendChild(node('span', '', t('tasks.foot.new')));
     add.title = t('tasks.new');
     add.setAttribute('aria-haspopup', 'dialog');
-    return [who, views, order, archive, add];
+    // the matrix shows no done cards, so no archive either
+    return [who, views, order, ...(view() === 'matrix' ? [] : [archive]), add];
 }
 
 /** Bots whose machine sleeps and, for one bot, a folder without tasks.md: a line each instead of cards. */
@@ -657,13 +672,14 @@ function boardOf() {
     /** @type {Record<string, Card[]>} */
     const by = { open: [], work: [], review: [], done: [] };
     for (const c of all) by[c.col].push(c);
-    const pendingNew = pendingAdds();
-    const current = phoneCol || (by.review.length ? 'review' : by.work.length ? 'work' : 'open');
+    const pendingNew = pendingAdds().filter((c) => !goalFilter() || (c.goal || NO_GOAL).toLowerCase() === goalFilter());
+    // plans pay into no goal: filtered by one, their column goes
+    const plans = goalFilter() ? [] : plansShown();
+    const cols = plans.length || (!goalFilter() && plansAny()) ? [...COLS, 'plans'] : COLS;
+    const current = (cols.includes(phoneCol) && phoneCol) || (by.review.length ? 'review' : by.work.length ? 'work' : 'open');
     const tabs = node('nav', 'conv-tabs board-tabs');
     tabs.setAttribute('aria-label', t('board.columns'));
     // the plans of the folders as a fifth column, where there are any (wish of the user, 2026-12-10)
-    const plans = plansShown();
-    const cols = plans.length || plansAny() ? [...COLS, 'plans'] : COLS;
     for (const col of cols) {
         const b = button('', 'conv-tab' + (col === current ? ' on' : ''), () => {
             phoneCol = col;
@@ -678,18 +694,79 @@ function boardOf() {
     }
     const board = node('div', 'board' + (cols.length > 4 ? ' with-plans' : ''));
     board.dataset.col = current;
-    const cleared = reviewCleared(JSON.stringify([[...picked].sort(), [...persons].sort(), query]), by.review.length);
+    const cleared = reviewCleared(JSON.stringify([[...picked].sort(), [...persons].sort(), query, goalFilter()]), by.review.length);
     for (const col of COLS) board.appendChild(columnOf(col, by[col], col === current, col === 'open' ? pendingNew : [], col === 'review' && cleared));
     if (cols.length > 4) board.appendChild(plansColumn(plans, current === 'plans'));
-    swipe(board, current, cols);
-    const empty = !all.length && !pendingNew.length;
-    const none = query.trim() ? (empty ? [node('p', 'empty-small', t('board.searchNone'))] : [])
-        : empty && !filter ? [node('p', 'empty-small', t(state.online.length ? 'board.empty' : 'board.offline'))] : [];
-    return [tabs, ...notes(), ...none, board];
+    swipe(board, current, cols, (col) => { phoneCol = col; });
+    return [tabs, ...notes(), ...emptyLine(!all.length && !pendingNew.length), board];
 }
 
-/** On a phone a swipe sideways goes to the next or the previous column. @param {HTMLElement} board @param {string} current */
-function swipe(board, current, cols = COLS) {
+/** The line over a board without a card: why there is none. @param {boolean} empty */
+function emptyLine(empty) {
+    return goalFilter() && !query.trim() ? (empty ? [node('p', 'empty-small', t('goals.noCards'))] : [])
+        : query.trim() ? (empty ? [node('p', 'empty-small', t('board.searchNone'))] : [])
+        : empty && !filter ? [node('p', 'empty-small', t(state.online.length ? 'board.empty' : 'board.offline'))] : [];
+}
+
+/**
+ * The Eisenhower matrix (wish of the user, 2026-12-30): the open cards of the board by their quadrant ("🧭 A" in the
+ * tasks.md), the ones without in a place of their own, never guessed from the priority. Dropping a card into a quadrant
+ * writes it; on a phone tabs, one quadrant at a time, and the choice in the card's window.
+ */
+function matrixOf() {
+    const all = cards().filter((c) => c.col !== 'done');
+    const pendingNew = pendingAdds().filter((c) => !goalFilter() || (c.goal || NO_GOAL).toLowerCase() === goalFilter());
+    const places = [...QUADRANTS, NO_QUADRANT];
+    const of = (/** @type {string} */ q) => all.filter((c) => (c.item.quadrant || NO_QUADRANT) === q);
+    const adds = (/** @type {string} */ q) => pendingNew.filter((c) => (c.quadrant || NO_QUADRANT) === q);
+    const current = phoneQuad || places.find((q) => of(q).length) || 'A';
+    const tabs = node('nav', 'conv-tabs board-tabs');
+    tabs.setAttribute('aria-label', t('board.view.matrix'));
+    const board = node('div', 'board matrix');
+    for (const q of places) {
+        const name = t(q === NO_QUADRANT ? 'matrix.none' : `matrix.${q}`);
+        const list = sorted(of(q), boardSort());
+        const waiting = adds(q);
+        const count = String(list.length + waiting.length);
+        const tab = button('', 'conv-tab' + (q === current ? ' on' : ''), () => { phoneQuad = q; renderTasksPage(); });
+        tab.append(node('span', '', q === NO_QUADRANT ? name : q), node('span', 'board-tab-count', count));
+        tab.dataset.quadrant = q;
+        tab.title = name;
+        tab.setAttribute('aria-label', `${name}: ${count}`);
+        tab.setAttribute('aria-pressed', String(q === current));
+        tabs.appendChild(tab);
+
+        const box = node('section', `board-col quad-${q === NO_QUADRANT ? 'none' : q}` + (q === current ? ' on' : ''));
+        box.dataset.col = `quad${q}`;
+        box.dataset.quadrant = q;
+        const head = node('div', 'board-col-head');
+        head.append(node('h3', '', q === NO_QUADRANT ? name : `${q} · ${name}`), node('span', 'board-col-count', count));
+        const ul = node('ul', 'board-list');
+        for (const c of waiting) ul.appendChild(pendingCard(c));
+        const limit = expanded.has(box.dataset.col) ? Infinity : OPEN_SHOWN;
+        for (const c of list.slice(0, limit)) ul.appendChild(cardEl(c));
+        if (!list.length && !waiting.length) ul.appendChild(node('li', 'board-empty', t(q === NO_QUADRANT ? 'matrix.allSorted' : 'matrix.empty')));
+        box.append(head, node('p', 'quad-hint', t(q === NO_QUADRANT ? 'matrix.hint.none' : `matrix.hint.${q}`)), ul);
+        if (list.length > limit) box.appendChild(button(t('board.more', { n: list.length - limit }), 'link board-more', () => { expanded.add(box.dataset.col); renderTasksPage(); }));
+        dropTarget(box, (c) => !c.pending && (c.item.quadrant || NO_QUADRANT) !== q && canSort(c), (c) => setQuadrant(c, q === NO_QUADRANT ? '' : q));
+        board.appendChild(box);
+    }
+    swipe(board, current, places, (q) => { phoneQuad = q; });
+    return [tabs, ...notes(), ...emptyLine(!all.length && !pendingNew.length), board];
+}
+
+/** Whether the card's backend can write a quadrant: it came with the goals. @param {Card} c */
+const canSort = (c) => !!taskFiles.get(c.botId)?.goals;
+
+/** Writes the quadrant into the card's line, '' takes it away. @param {Card} c @param {string} quadrant */
+function setQuadrant(c, quadrant) {
+    const b = bot(c.botId);
+    if (!b || !state.online.length) return;
+    send({ type: 'task_quadrant', botId: c.botId, key: c.key, quadrant }, responsibleMachine(b) || undefined);
+}
+
+/** On a phone a swipe sideways goes to the next or the previous column. @param {HTMLElement} board @param {string} current @param {string[]} cols @param {(col: string) => void} go */
+function swipe(board, current, cols, go) {
     let x0 = 0, y0 = 0;
     board.addEventListener('touchstart', (ev) => { x0 = ev.touches[0].clientX; y0 = ev.touches[0].clientY; }, { passive: true });
     board.addEventListener('touchend', (ev) => {
@@ -697,7 +774,7 @@ function swipe(board, current, cols = COLS) {
         if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
         const i = cols.indexOf(current) + (dx < 0 ? 1 : -1);
         if (i < 0 || i >= cols.length) return;
-        phoneCol = cols[i];
+        go(cols[i]);
         renderTasksPage();
     }, { passive: true });
 }
@@ -757,6 +834,21 @@ function plansColumn(list, current) {
     return box;
 }
 
+/**
+ * A card's head; where the bot stands at its foot, its picture leads to the bot (wish of the user, 2027-01-01): a button
+ * over the picture, since one cannot lie inside the head's own.
+ * @param {HTMLElement} head @param {string} botId @param {boolean} foot
+ */
+function cardMain(head, botId, foot) {
+    const main = node('div', 'board-card-main');
+    main.appendChild(head);
+    if (!foot || !bot(botId)) return main;
+    const b = button('', 'board-card-to-bot', () => goToChat(botId));
+    b.title = b.ariaLabel = t('todo.openBot', { name: bot(botId)?.name || botId });
+    main.appendChild(b);
+    return main;
+}
+
 /** @param {PlanCard} p */
 function planCardEl(p) {
     const li = node('li', 'board-card plan-card' + (p.plan.done ? ' done' : ''));
@@ -773,12 +865,13 @@ function planCardEl(p) {
         top.appendChild(node('span', 'task-num', d.toLocaleDateString(locale(), { day: 'numeric', month: 'numeric', ...(d.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) })));
     }
     open.append(top, node('div', 'board-card-title', p.plan.title));
-    if (!filter || p.bots.length > 1) {
+    const named = !filter || p.bots.length > 1;
+    if (named) {
         const foot = agentRow(bot(p.botId) || { id: p.botId, name: p.botId });
         foot.classList.add('board-card-agent');
         open.appendChild(foot);
     }
-    li.appendChild(open);
+    li.appendChild(cardMain(open, p.botId, named));
     const mark = button(t(p.plan.done ? 'tasks.reopen' : 'tasks.done'), 'btn small plan-done', () => {
         const b = bot(p.botId);
         if (b) send({ type: 'plan_done', botId: p.botId, file: p.plan.file, done: !p.plan.done }, responsibleMachine(b) || undefined);
@@ -798,11 +891,7 @@ function columnOf(col, list, current, adds, cleared = false) {
     head.append(node('h3', '', t(`board.col.${col}`)), node('span', 'board-col-count', String(list.length + adds.length)));
     box.appendChild(head);
     const ul = node('ul', 'board-list');
-    for (const c of adds) {
-        const li = node('li', 'board-card pending');
-        li.append(node('div', 'board-card-title', c.title || ''), node('div', 'board-card-note', t('tasks.pending')));
-        ul.appendChild(li);
-    }
+    for (const c of adds) ul.appendChild(pendingCard(c));
     const all = sorted(list, sortOf(col));
     const limit = col === 'done' ? DONE_SHOWN : col === 'open' && !filter ? OPEN_SHOWN : Infinity;
     const cut = expanded.has(col) ? all : all.slice(0, limit);
@@ -811,22 +900,32 @@ function columnOf(col, list, current, adds, cleared = false) {
     box.appendChild(ul);
     if (all.length > cut.length) box.appendChild(button(t('board.more', { n: all.length - cut.length }), 'link board-more', () => { expanded.add(col); renderTasksPage(); }));
     // dropping a card does what the column stands for; "Review" is no target, it waits for the user
-    if (col !== 'review') {
-        box.addEventListener('dragover', (ev) => {
-            if (!dragging || !dropAllowed(dragging, col)) return;
-            ev.preventDefault();
-            box.classList.add('drop');
-        });
-        box.addEventListener('dragleave', (ev) => { if (!box.contains(/** @type {Node} */ (ev.relatedTarget))) box.classList.remove('drop'); });
-        box.addEventListener('drop', (ev) => {
-            ev.preventDefault();
-            box.classList.remove('drop');
-            const c = dragging;
-            dragging = null;
-            if (c && dropAllowed(c, col)) void moveTo(c, col);
-        });
-    }
+    if (col !== 'review') dropTarget(box, (c) => dropAllowed(c, col), (c) => void moveTo(c, col));
     return box;
+}
+
+/** A new task its bot is still entering. @param {import('./todos.js').TaskChange} c */
+function pendingCard(c) {
+    const li = node('li', 'board-card pending');
+    li.append(node('div', 'board-card-title', c.title || ''), node('div', 'board-card-note', t('tasks.pending')));
+    return li;
+}
+
+/** Lets a dragged card be dropped on `box`. @param {HTMLElement} box @param {(c: Card) => boolean} allowed @param {(c: Card) => void} drop */
+function dropTarget(box, allowed, drop) {
+    box.addEventListener('dragover', (ev) => {
+        if (!dragging || !allowed(dragging)) return;
+        ev.preventDefault();
+        box.classList.add('drop');
+    });
+    box.addEventListener('dragleave', (ev) => { if (!box.contains(/** @type {Node} */ (ev.relatedTarget))) box.classList.remove('drop'); });
+    box.addEventListener('drop', (ev) => {
+        ev.preventDefault();
+        box.classList.remove('drop');
+        const c = dragging;
+        dragging = null;
+        if (c && allowed(c)) drop(c);
+    });
 }
 
 /** @param {Card} c @param {string} col */
@@ -846,7 +945,7 @@ async function moveTo(c, col) {
     // dragged to "In progress": marked as begun in the file ("- [/]"), no chat starts (wish of the user, 2026-12-06)
     if (col === 'work') markDoing(c, true);
     // a card with items is decided item by item, not ticked off
-    else if (col === 'done' && c.item.todo && c.todo?.items?.length) openItems(c.todo.id);
+    else if (col === 'done' && c.item.todo && c.todo?.items?.length) openItems(c.todo.id, () => goToChat(c.todo.chatId));
     else if (col === 'done') tick(c, true);
     else if (c.col === 'done') tick(c, false);
     else await backToOpen(c);
@@ -890,12 +989,12 @@ async function backToOpen(c) {
     refreshBoard();
 }
 
-/** To the task's chat: the page goes, as from the status page. @param {string} chatId */
-function goToChat(chatId) {
+/** To the task's chat: the page goes, as from the status page. @param {string} chatId @param {string} [at] an entry or an open card there */
+function goToChat(chatId, at) {
     // the task's window lies over everything (body): left open it covered the chat and took every tap
     closeDetail();
     closeGitPage();
-    openChat(chatId);
+    openChat(chatId, at);
 }
 
 /** The card's task under each bot of its folder: whose list told of it varies. @param {Card} c */
@@ -904,7 +1003,7 @@ const idsOf = (c) => c.bots.map((id) => `${id}|${c.key}`);
 /** @param {Card} c */
 function cardEl(c) {
     const id = `${c.botId}|${c.key}`;
-    const li = node('li', `board-card col-${c.col}` + (c.item.prio ? ` p${c.item.prio}` : '') + (c.pending ? ' pending' : ''));
+    const li = node('li', `board-card col-${c.col}` + (rankOf(c.item) < 9 ? ` p${rankOf(c.item)}` : '') + (c.pending ? ' pending' : ''));
     li.dataset.task = c.key;
     li.dataset.bot = c.botId;
     if (c.archived) li.classList.add('archived');
@@ -941,6 +1040,11 @@ function cardEl(c) {
     head.appendChild(top);
     head.appendChild(node('div', 'board-card-title', c.item.title));
     const badges = taskBadges(c.item, c.block);
+    if (view() === 'matrix') {
+        // the place says the quadrant; what the columns of the board say stands on the card
+        if (c.item.quadrant) badges.shift();
+        if (c.col !== 'open') badges.unshift(node('span', 'task-badge', t(`board.col.${c.col}`)));
+    }
     if (badges.length) {
         const row = node('div', 'board-card-badges');
         row.append(...badges);
@@ -954,12 +1058,13 @@ function cardEl(c) {
         head.appendChild(note);
     }
     // the bot at the foot of the card, as in the picker: avatar, name and role (not when the board shows one bot only)
-    if (!filter || c.bots.length > 1) {
+    const named = !filter || c.bots.length > 1;
+    if (named) {
         const foot = agentRow(bot(c.botId) || { id: c.botId, name: c.botId });
         foot.classList.add('board-card-agent');
         head.appendChild(foot);
     }
-    li.appendChild(head);
+    li.appendChild(cardMain(head, c.botId, named));
     if (c.col === 'done') markJustDone(li, idsOf(c));
     return li;
 }
@@ -987,7 +1092,10 @@ let detailScroll = 0;
  */
 function leadOf(first, title) {
     let s = first.replace(/^ ?[-*+]\s+\[[ xX/~]\]\s*/, '').replace(/<a\s+id="[^"]*"\s*>\s*<\/a>/gi, ' ').replace(/<!--[\s\S]*?-->/g, ' ');
-    s = s.replace(/(^|\s)@(?:du|you)(?=\s|$)/gi, ' ').replace(/\s*✅\s*\d{4}-\d{2}-\d{2}/gu, ' ')
+    s = s.replace(/(^|\s)@(?:du|you)(?=\s|$)/gi, ' ')
+        .replace(/(\p{L}.*?)\s+🎯\s*[\p{L}\p{N}][\p{L}\p{N}_-]{0,23}(?:\s*,\s*[\p{L}\p{N}][\p{L}\p{N}_-]{0,23}){0,4}(?=\s*(?:$|📅|✅|👤|🧭|fällig\b|due\b|(?:—|--)\s))/iu, '$1 ')
+        .replace(/(\p{L}.*?)\s+🧭\s*[A-D](?=\s*(?:$|📅|✅|👤|fällig\b|due\b|(?:—|--)\s))/iu, '$1 ')
+        .replace(/\s*✅\s*\d{4}-\d{2}-\d{2}/gu, ' ')
         .replace(/👤\s*[^📅✅<\n]+?\s*(?=📅|✅|<!--|$)/u, ' ')
         .replace(/(?:📅\s*|(?:fällig(?:\s+(?:bis|am))?|due(?:\s+(?:by|on))?)\s*:?\s*)(?:\d{4}-\d{2}-\d{2}|\d{1,2}\.\d{1,2}\.\d{4})/iu, ' ');
     const plain = (x) => x.replace(/\*\*|__|`/g, '').replace(/^\[[^\]]{1,24}\](?!\()\s*/, '').trim();
@@ -1118,9 +1226,15 @@ export function openNewTask(forBot = '') {
     due.className = 'board-due';
     due.setAttribute('aria-label', t('board.dueLabel'));
     row(t('board.dueLabel'), due);
+    // on a board filtered to a goal the new task pays into it, unless changed here
+    let goal = goalOptions().find(([k]) => k.toLowerCase() === goalFilter())?.[0] || '';
+    const goalField = taskFiles.get(botId)?.goals ? goalSelect(goal ? [goal] : [], (v) => { goal = v[0] || ''; }) : null;
+    if (goalField) row(t('goals.goal'), goalField);
+    let quadrant = '';
+    if (taskFiles.get(botId)?.goals) row(t('matrix.quadrant'), quadrantSelect('', (v) => { quadrant = v; }));
     const submit = () => {
         if (!title.value.trim()) { title.focus(); return; }
-        askBot(botId, { action: 'add', title: title.value.trim(), ...(text.value.trim() ? { text: text.value.trim() } : {}), block: block.value, ...(due.value ? { due: due.value } : {}) });
+        askBot(botId, { action: 'add', title: title.value.trim(), ...(text.value.trim() ? { text: text.value.trim() } : {}), block: block.value, ...(due.value ? { due: due.value } : {}), ...(goal && taskFiles.get(botId)?.goals ? { goal } : {}), ...(quadrant && taskFiles.get(botId)?.goals ? { quadrant } : {}) });
         closeDetail();
         refreshBoard();
     };
@@ -1191,7 +1305,10 @@ function renderDetail(first = false) {
     close.innerHTML = '<svg class="x" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg><svg class="back" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>';
     const meta = node('div', 'board-detail-meta');
     if (c.item.num) meta.appendChild(node('span', 'task-num', `#${c.item.num}`));
-    meta.append(node('span', `board-detail-col col-${c.col}`, c.archived ? t('board.archived') : t(`board.col.${c.col}`)), node('span', 'board-card-bot', bot(c.botId)?.name || c.botId));
+    const who = node('span', 'board-card-bot');
+    if (bot(c.botId)) who.appendChild(avatarButton(c.botId, () => goToChat(c.botId)));
+    who.appendChild(node('span', '', bot(c.botId)?.name || c.botId));
+    meta.append(node('span', `board-detail-col col-${c.col}`, c.archived ? t('board.archived') : t(`board.col.${c.col}`)), who);
     head.append(meta, close);
     if (keepHead) {
         keepHead.querySelector('.board-detail-meta')?.replaceWith(meta);
@@ -1276,9 +1393,14 @@ function renderDetail(first = false) {
     box.append(title, view, text);
     if (c.todo) {
         const body = node('div', 'board-todo');
-        body.append(...todoBody(c.todo));
+        const go = () => goToChat(c.todo.chatId);
+        body.append(headOf(c.todo.botId, undefined, { toBot: (id) => goToChat(id), ts: c.todo.createdAt }),
+            ...pointTools(todoBody(c.todo, go), c.todo, { toChat: go, toCard: () => goToChat(c.todo.chatId, c.todo.id) }));
         box.appendChild(body);
     }
+    // what the task's chat asks is answered here too, with the same card as there
+    const go = () => goToChat(c.chatId);
+    if (c.chatId && c.col !== 'done') for (const a of openApprovals(c.chatId, true)) if (a.kind === 'question') box.appendChild(questionCard(a, { toChat: go, answered: go, toBot: (id) => goToChat(id), toCard: () => goToChat(c.chatId, a.id) }));
     if (c.pending) box.appendChild(node('p', 'board-card-note', t('tasks.pending')));
     else if (c.note && !c.todo) box.appendChild(node('p', 'board-card-note', c.note));
     if (props) box.appendChild(props);
@@ -1329,9 +1451,9 @@ function actionsOf(c) {
     } else if (c.col === 'done') {
         if (!c.archived) box.append(button(t('tasks.reopen'), 'btn small', () => tick(c, false)));
     } else if (forYou(c)) {
-        // a point is answered with its own buttons (todoBody); the chat it came from, if any
+        // a point is answered with its own buttons (todoBody) and has its ways to the chat (pointTools)
         // "Evaluate" also in progress and in review (wish of the user, 2026-12-11): the chat says where the task stands
-        if (c.chatId) box.append(button(t('todo.openChat'), c.todo ? 'btn small' : 'primary small', () => goToChat(c.chatId)));
+        if (c.chatId && !c.todo) box.append(button(t('todo.openChat'), 'primary small', () => goToChat(c.chatId)));
         if (!c.todo) withEvaluate();
         if (!c.todo) box.append(button(t('tasks.done'), 'btn small', () => tick(c, true)));
     } else {
@@ -1361,6 +1483,7 @@ function propsOf(c) {
         value.append(...controls);
         grid.append(node('span', 'board-detail-label', label), value);
     };
+    if (canSort(c)) row(t('matrix.quadrant'), quadrantSelect(c.item.quadrant || '', (v) => setQuadrant(c, v)));
     const levels = (taskFiles.get(c.botId)?.blocks || []).filter((b) => b.prio && !b.done);
     const now = c.block?.prio ? t(`board.prio${c.block.prio}`) : '';
     if (levels.length) {
@@ -1372,6 +1495,7 @@ function propsOf(c) {
         s.className = 'board-prio';
         row(t('board.prio'), s);
     } else if (now) row(t('board.prio'), node('span', '', now));
+    if (c.item.quadrant && (levels.length || now)) grid.appendChild(node('p', 'board-prio-note', t('matrix.prioNote')));
     const due = /** @type {HTMLInputElement} */ (document.createElement('input'));
     due.type = 'date';
     due.className = 'board-due';
@@ -1392,7 +1516,41 @@ function propsOf(c) {
     }
     row(t('board.dueLabel'), ...dueControls);
     row(t('board.assignee'), assignOf(c));
+    const goal = goalSelect(c.item.goals || [], (v) => {
+        const b = bot(c.botId);
+        if (b && state.online.length) send({ type: 'task_goals', botId: c.botId, key: c.key, goals: v }, responsibleMachine(b) || undefined);
+    });
+    // a backend that knows no goals cannot write them
+    if (goal && taskFiles.get(c.botId)?.goals) row(t('goals.goal'), goal);
     return grid;
+}
+
+/** The quadrant of a task, or none. @param {string} now @param {(quadrant: string) => void} onChange */
+function quadrantSelect(now, onChange) {
+    const s = select(t('matrix.quadrant'), [['', t('matrix.none')], ...QUADRANTS.map((q) => /** @type {[string, string]} */ ([q, `${q} · ${t(`matrix.${q}`)}`]))], now, onChange);
+    s.classList.add('board-quadrant');
+    return s;
+}
+
+/**
+ * The goal a task pays into; null while there are no goals. Several, written by hand, stand as one choice of their own.
+ * @param {string[]} now @param {(goals: string[]) => void} onChange
+ */
+function goalSelect(now, onChange) {
+    const goals = goalOptions();
+    if (!goals.length) return null;
+    const options = /** @type {[string, string][]} */ ([['', t('goals.none')], ...goals]);
+    let value = now.join(', ');
+    const same = now.length === 1 && goals.find(([k]) => k.toLowerCase() === now[0].toLowerCase());
+    if (same) value = same[0];
+    else if (value) options.push([value, value]);
+    const s = select(t('goals.goal'), options, value, (v) => {
+        if (v === value) return;
+        value = v;
+        onChange(v ? v.split(', ') : []);
+    });
+    s.classList.add('board-goal');
+    return s;
 }
 
 /**
@@ -1441,30 +1599,32 @@ function assignOf(c) {
 function listOf() {
     const out = [...notes()];
     const how = boardSort();
+    const goals = goalKeys();
+    const narrowed = !!query.trim() || !!goalFilter();
     for (const ids of groups()) {
         const owner = ids.find((id) => taskFiles.get(id)?.file);
         const f = owner ? taskFiles.get(owner) : undefined;
         if (!f || !owner) continue;
         const section = node('section', 'tasks-list-bot');
         if (!filter) section.appendChild(node('h3', '', ids.map((id) => bot(id)?.name || id).join(', ')));
-        if (how === 'file' && !query.trim()) {
+        if (how === 'file' && !narrowed) {
             const s = tasksSection(owner);
             if (s) section.appendChild(s);
         } else {
             const items = node('ul', 'task-items');
-            const open = f.blocks.flatMap((b, bi) => b.done ? [] : b.tasks.filter((x) => !x.checked && matches(x, b, ids)).map((x, i) => ({ b, x, index: bi * 10_000 + i })));
+            const open = f.blocks.flatMap((b, bi) => b.done ? [] : b.tasks.filter((x) => !x.checked && matches(x, b, ids) && inGoal(x, goals)).map((x, i) => ({ b, x, index: bi * 10_000 + i })));
             const list = sorted(open.map((o) => /** @type {Card} */ ({ item: o.x, block: o.b, index: o.index })), how);
             for (const c of list) items.appendChild(itemOf(f, c.block, c.item, true));
             const box = node('div', 'tasks-file');
             box.appendChild(items);
-            if (query.trim() && !list.length) continue;
-            if (!query.trim()) for (const b of f.blocks) if (b.done) box.appendChild(blockOf(f, b));
+            if (narrowed && !list.length) continue;
+            if (!narrowed) for (const b of f.blocks) if (b.done) box.appendChild(blockOf(f, b));
             section.appendChild(box);
         }
         out.push(section);
     }
     // the plans of the folders below the tasks (wish of the user, 2026-12-10)
-    const plans = plansShown();
+    const plans = goalFilter() ? [] : plansShown();
     if (plans.length) {
         const section = node('section', 'tasks-list-bot tasks-plans');
         section.appendChild(node('h3', '', t('board.col.plans')));
@@ -1473,6 +1633,6 @@ function listOf() {
         section.appendChild(ul);
         out.push(section);
     }
-    if (!out.length) out.push(node('p', 'empty-small', t(query.trim() ? 'board.searchNone' : state.online.length ? 'board.empty' : 'board.offline')));
+    if (!out.length) out.push(node('p', 'empty-small', t(query.trim() ? 'board.searchNone' : goalFilter() ? 'goals.noCards' : state.online.length ? 'board.empty' : 'board.offline')));
     return out;
 }

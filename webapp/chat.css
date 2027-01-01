@@ -134,6 +134,9 @@ pre { white-space: pre-wrap; word-break: break-word; }
 .app.browser-docked { grid-template-columns: var(--sidebar-width) 1fr var(--side-width, 400px); max-width: none; }
 .app.browser-docked > #browser { position: static; z-index: auto; background: none; display: flex; border-left: 1px solid var(--line); min-width: 0; min-height: 0; }
 .app.browser-docked > #browser > .dialog.panel { max-width: none; width: 100%; box-shadow: none; }
+.app.dashboard-docked { grid-template-columns: var(--sidebar-width) 1fr var(--side-width, 400px); max-width: none; }
+.app.dashboard-docked > #dashboard { position: static; z-index: auto; background: none; display: flex; border-left: 1px solid var(--line); min-width: 0; min-height: 0; }
+.app.dashboard-docked > #dashboard > .dialog.panel { max-width: none; width: 100%; box-shadow: none; }
 .app.vault-docked { grid-template-columns: var(--sidebar-width) 1fr var(--side-width, 400px); max-width: none; }
 .app.vault-docked > #vault-side { position: static; z-index: auto; background: none; display: flex; border-left: 1px solid var(--line); min-width: 0; min-height: 0; }
 .app.vault-docked > #vault-side > .dialog.panel { max-width: none; width: 100%; box-shadow: none; }
@@ -156,7 +159,7 @@ pre { white-space: pre-wrap; word-break: break-word; }
 /* over the whole window like the other panels (.overlay.side): the dimmed backdrop left of the column is its own padding,
    so a click there hits #settings itself and closes it (start.js), the column keeps its line on the left */
 #settings.in-side {
-    --setup-w: min(440px, 100%);
+    --setup-w: min(var(--panel-width, 440px), 100% - 80px);
     position: fixed; inset: 0; width: auto; height: var(--app-height, 100dvh); z-index: 20; display: flex;
     padding-left: calc(100% - var(--setup-w));
     background: linear-gradient(to right, rgba(0, 0, 0, .45) calc(100% - var(--setup-w)), var(--line) 0 calc(100% - var(--setup-w) + 1px), var(--surface) 0);
@@ -215,7 +218,7 @@ pre { white-space: pre-wrap; word-break: break-word; }
 /* with the head, the panel's own heading would say it twice */
 .panel-top:has(> .side-tabs:not([hidden])) #todos-title, .panel-top:has(> .side-tabs:not([hidden])) #changes .panel-head,
 #changes .panel-top:has(> .side-tabs:not([hidden])) .panel-head, #explain .panel-top:has(> .side-tabs:not([hidden])) .panel-head,
-#terminal .panel-top:has(> .side-tabs:not([hidden])) .panel-head, #browser .panel-top:has(> .side-tabs:not([hidden])) .panel-head, #vault-side .panel-top:has(> .side-tabs:not([hidden])) .panel-head, #knowledge .panel-top:has(> .side-tabs:not([hidden])) .panel-head, #chats .panel-top:has(> .side-tabs:not([hidden])) .panel-head,
+#terminal .panel-top:has(> .side-tabs:not([hidden])) .panel-head, #browser .panel-top:has(> .side-tabs:not([hidden])) .panel-head, #dashboard .panel-top:has(> .side-tabs:not([hidden])) .panel-head, #vault-side .panel-top:has(> .side-tabs:not([hidden])) .panel-head, #knowledge .panel-top:has(> .side-tabs:not([hidden])) .panel-head, #chats .panel-top:has(> .side-tabs:not([hidden])) .panel-head,
 #todos .panel-top:has(> .side-tabs:not([hidden])) .panel-head { display: none; }
 /* the pin sits in the panel's top left corner, above the tabs (.panel-top is sticky, so it anchors it) */
 .side-tabs .side-pin { flex: 0 0 auto; width: 32px; height: 32px; margin-left: -6px; color: var(--muted); }
@@ -232,9 +235,9 @@ pre { white-space: pre-wrap; word-break: break-word; }
 .side-tabs[hidden] { display: none; }
 /* The panels of the chat menu keep the chat head's 12px to the edge, and their lines (below the head, above the foot)
    run through to both edges like the chat's (wish of the user, 2026-12-01) */
-:is(#chats, #files, #vault-side, #todos, #knowledge, #changes, #terminal, #browser, #explain, #person-side, #info) > .dialog.panel { padding-left: 12px; padding-right: 12px; }
-:is(#chats, #files, #vault-side, #todos, #knowledge, #changes, #terminal, #browser, #explain, #person-side, #info) .side-head,
-:is(#chats, #files, #vault-side, #todos, #knowledge, #changes, #terminal, #browser, #explain, #person-side, #info) > .dialog.panel > .panel-foot { margin-left: -12px; margin-right: -12px; padding-left: 12px; padding-right: 12px; }
+:is(#chats, #files, #vault-side, #todos, #knowledge, #changes, #terminal, #browser, #dashboard, #explain, #person-side, #info) > .dialog.panel { padding-left: 12px; padding-right: 12px; }
+:is(#chats, #files, #vault-side, #todos, #knowledge, #changes, #terminal, #browser, #dashboard, #explain, #person-side, #info) .side-head,
+:is(#chats, #files, #vault-side, #todos, #knowledge, #changes, #terminal, #browser, #dashboard, #explain, #person-side, #info) > .dialog.panel > .panel-foot { margin-left: -12px; margin-right: -12px; padding-left: 12px; padding-right: 12px; }
 /* a row of tabs like the conversations' above a chat, not buttons (wish of the user, 2026-11-29): no frame, the open one underlined */
 .side-tabs .tab { display: inline-flex; align-items: center; gap: 5px; padding: 8px 4px 6px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; font-size: 13px; cursor: pointer; color: var(--muted); }
 .side-tabs .tab:hover:not(.on) { color: var(--text); }
@@ -381,11 +384,21 @@ pre { white-space: pre-wrap; word-break: break-word; }
 /* The desktop apps: the docked column's left edge changes its width too, like the sidebar's right edge (start.js) */
 /* fixed at the column's edge, not a grid cell: a cell of its own would push the docked panel out of its place */
 .side-resize { display: none; position: fixed; top: 0; bottom: 0; right: calc(var(--side-width, 400px) - 4px); width: 8px; z-index: 5; cursor: col-resize; touch-action: none; }
-:root[data-platform="desktop"] .app:is(.info-docked, .files-docked, .todos-docked, .changes-docked, .terminal-docked, .browser-docked, .vault-docked, .knowledge-docked, .explain-docked, .person-docked, .chats-docked, .setup-docked) > .side-resize { display: block; }
+:root[data-platform="desktop"] .app.side-docked > .side-resize { display: block; }
 /* the web app with a mouse drags both edges as well (wish of the user, 2026-11-30); a touch screen keeps the fixed widths */
 @media (hover: hover) and (pointer: fine) {
     .sidebar-resize { display: block; }
-    .app:is(.info-docked, .files-docked, .todos-docked, .changes-docked, .terminal-docked, .browser-docked, .vault-docked, .knowledge-docked, .explain-docked, .person-docked, .chats-docked, .setup-docked) > .side-resize { display: block; }
+    .app.side-docked > .side-resize { display: block; }
+}
+/* Unpinned, the panel over the chat has a width of its own, dragged at the same edge (wish of the user, 2026-12-30); a
+   strip of the backdrop always stays to click on. Same z-index as the panels: the handle comes after them in the DOM */
+@media (min-width: 761px) {
+    .app > .overlay.side > .dialog.panel { max-width: min(var(--panel-width, 440px), 100% - 80px); }
+    .app:not(.side-docked):has(> .overlay.side:not([hidden]), > #settings.in-side:not([hidden])) > .side-resize { z-index: 20; right: calc(min(var(--panel-width, 440px), 100vw - 80px) - 4px); }
+    :root[data-platform="desktop"] .app:not(.side-docked):has(> .overlay.side:not([hidden]), > #settings.in-side:not([hidden])) > .side-resize { display: block; }
+}
+@media (min-width: 761px) and (hover: hover) and (pointer: fine) {
+    .app:not(.side-docked):has(> .overlay.side:not([hidden]), > #settings.in-side:not([hidden])) > .side-resize { display: block; }
 }
 .side-resize:hover, .side-resize:focus-visible, .side-resize.dragging { outline: none; background: linear-gradient(to right, transparent 3px, var(--accent) 3px, var(--accent) 5px, transparent 5px); }
 .sidebar-resize:hover, .sidebar-resize:focus-visible, .sidebar-resize.dragging { outline: none; background: linear-gradient(to right, transparent 3px, var(--accent) 3px, var(--accent) 5px, transparent 5px); }
@@ -665,7 +678,7 @@ pre { white-space: pre-wrap; word-break: break-word; }
 .chat-list li.section.category .count { margin-left: auto; font-variant-numeric: tabular-nums; }
 /* a section inside another (#139) stands further in, its chats keep the full width */
 .chat-list li.section.category { padding-left: calc(14px + var(--depth, 0) * 14px); }
-/* "No section" folds like a section (#91) but stays a built-in heading: in capitals */
+/* "No section" (#91), "Running now", "Flagged" … fold like a section but stay built-in headings: in capitals */
 .chat-list li.section.category.built-in { text-transform: uppercase; letter-spacing: .04em; font-size: 11.5px; }
 .menu-head .avatar.category-avatar { background: var(--bar-bg); color: var(--muted); }
 .menu-head .avatar.category-avatar svg { width: 22px; height: 22px; }
@@ -883,8 +896,8 @@ pre { white-space: pre-wrap; word-break: break-word; }
 .bar .title .brand-account { font-size: inherit; color: inherit; font-weight: 500; }
 .brand-account::before { content: " · "; }
 .brand-account[hidden] { display: none; }
-.account-menu { left: 10px; right: auto; }
-/* The line above the desktop app's own entries (new window, update) */
+.account-menu { left: 10px; right: auto; max-height: calc(var(--app-height, 100dvh) - 80px); overflow-y: auto; }
+/* The lines between the groups of the logo's menu */
 .menu .menu-sep { height: 1px; margin: 6px 4px; background: var(--line); }
 /* The plans in the head: a row per limit chosen in the settings, its short name, a thin bar and the share
    (list.js renderPlanMeter); a tap opens the status page */
@@ -960,6 +973,8 @@ pre { white-space: pre-wrap; word-break: break-word; }
 .model-chip.planning, .model-chip.thrifty { color: var(--accent); }
 .model-group-title { color: var(--muted); font-size: 12px; font-weight: 600; margin-bottom: 5px; }
 .model-group-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+.model-group-buttons .chip:disabled { opacity: .45; cursor: not-allowed; }
+.model-locked { margin: 6px 0 0; color: var(--muted); font-size: 12px; }
 .menu .model-switch button.chip { width: auto; display: inline-block; padding: 5px 11px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); font-size: 13px; }
 /* icon and text on one line, centered: the rule above made it inline-block, the icon sat high and touched the text */
 .menu .model-switch button.chip.model-plan, .menu .model-switch button.chip.model-thrifty { display: inline-flex; align-items: center; gap: 6px; }
@@ -1071,7 +1086,7 @@ mark.search-mark.current { background: #ff9f1a; box-shadow: 0 0 0 2px #ff9f1a; }
 .fx-text .fx-count { flex: 0 0 auto; color: var(--muted); font-size: 12px; }
 .fx-unpin { width: 32px; height: 32px; }
 .fx-unpin svg { width: 16px; height: 16px; }
-.bubble.highlighted, .mission-approval.highlighted { animation: highlight 1.6s ease-out; }
+.bubble.highlighted, .approval.highlighted { animation: highlight 1.6s ease-out; }
 @keyframes highlight { 0%, 40% { box-shadow: 0 0 0 3px var(--accent); } 100% { box-shadow: var(--shadow); } }
 /* Menu of a message (long press, right click) */
 .menu.message-menu { position: fixed; right: auto; top: 0; min-width: 190px; z-index: 30; max-height: calc(100vh - 16px); overflow-y: auto; }
@@ -1181,6 +1196,14 @@ mark.search-mark.current { background: #ff9f1a; box-shadow: 0 0 0 2px #ff9f1a; }
     display: flex; flex-direction: column; gap: 4px;
     background-image: radial-gradient(var(--pattern) 1px, transparent 1px);
     background-size: 22px 22px;
+    /* what changes around the chat (the input with every key) does not lay out the chat, and the other way round */
+    contain: strict;
+}
+/* Out of view: skipped until it comes near (panes.js settle). The margin keeps shadows and hearts at the edge; a browser
+   without it would cut them off and draws everything as before. Skipped ones would shrink to fit the column. */
+.messages > * { contain-intrinsic-size: auto 120px; flex-shrink: 0; }
+@supports (overflow-clip-margin: 1px) {
+    .messages > .settled:not(.live) { content-visibility: auto; overflow-clip-margin: 24px; }
 }
 /* Jump marks (jump-marks.js): a line per own message in a gutter at the left edge, dark for what is on screen. The
    gutter is always there, so nothing moves when the second message brings the marks */
@@ -1221,7 +1244,7 @@ mark.search-mark.current { background: #ff9f1a; box-shadow: 0 0 0 2px #ff9f1a; }
 /* Time, ticks and the menu dots follow the text color of the bubble when the color brings its own (white on orange) */
 .bubble.me .time, .bubble.me .more { color: var(--bubble-me-sub, var(--muted)); }
 .bubble.me .read-ticks.read { color: var(--bubble-me-sub, #53bdeb); }
-.bubble.me .content a { color: var(--bubble-me-sub, var(--link)); }
+.bubble.me :is(.content, .text, .transcript) a { color: var(--bubble-me-sub, var(--link)); }
 /* plain text keeps its line breaks; rendered Markdown (a person chat) not, or every break between its blocks shows as
    an empty line */
 .bubble.me .text:not(.content) { white-space: pre-wrap; }
@@ -1234,6 +1257,9 @@ mark.search-mark.current { background: #ff9f1a; box-shadow: 0 0 0 2px #ff9f1a; }
 .bubble.job { min-width: 0; }
 /* head, quote, text and time one below the other, the time not beside a list */
 .bubble.job:has(> .content) { display: flex; flex-direction: column; align-items: stretch; }
+/* in this column the text would be as wide as its widest table (whose cells keep words whole) and leave the bubble,
+   taking head and time with it; limited to the bubble, the table scrolls within itself as in every other answer */
+.bubble.job > .content { max-width: 100%; }
 /* a job or a result between bots: one line, the message on a tap (job-fold.js); open, only the arrow stays, at the top right */
 .job-line { display: flex; align-items: baseline; gap: 6px; width: 100%; min-width: 0; border: 0; background: none; padding: 2px 0; color: inherit; font: inherit; font-size: 12.5px; text-align: start; cursor: pointer; }
 .job-line-arrow { flex: none; align-self: center; width: 6px; height: 6px; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
@@ -1351,6 +1377,15 @@ html[data-marks="off"] .bubble.marked-done > :not(.time) { opacity: 1; }
 .talk-mic.off .slash { display: block; }
 .talk-mic.off { color: var(--danger); }
 .talk-actions .talk-end { background: var(--danger); color: #fff; }
+/* The microphone test (mic-test.js): the bar is the level, the line the mark from which it counts as speech */
+.mictest-meter { display: flex; align-items: center; gap: 10px; width: min(100%, 320px); }
+.mictest-meter span { width: 3.5em; text-align: right; font-variant-numeric: tabular-nums; }
+.mictest-level { position: relative; flex: 1; height: 18px; border-radius: 9px; overflow: hidden; background: var(--line); }
+.mictest-level::before { content: ''; position: absolute; inset: 0 auto 0 0; width: var(--level, 0%); background: var(--muted); }
+.mictest-level[data-loud="true"]::before { background: var(--accent); }
+.mictest-level::after { content: ''; position: absolute; top: 0; bottom: 0; left: var(--mark, 5%); width: 2px; background: var(--text); }
+.mictest-heard { margin: 0; max-height: 9em; overflow-y: auto; }
+#mictest-play { width: min(100%, 320px); }
 .read-ticks { display: inline-block; vertical-align: -1px; margin-left: 4px; }
 .read-ticks svg { width: 16px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 /* own message to another relay not there yet: a small clock, or that it was given up */
@@ -1392,7 +1427,7 @@ html[data-marks="off"] .bubble.marked-done > :not(.time) { opacity: 1; }
 .bubble .content td, .bubble .content th {
     border: 1px solid var(--line); padding: 3px 7px; text-align: left; vertical-align: top; overflow-wrap: break-word;
 }
-.bubble .content a { color: var(--link); }
+.bubble :is(.content, .text, .transcript) a { color: var(--link); }
 /* a file of the bot's folder named in an answer (file-links.js): opens it in the tree */
 .bubble .content a.file-link { text-decoration: underline dotted; text-underline-offset: 2px; cursor: pointer; }
 /* No system link preview on a long press: iOS loads the target page for it, which took the app down with heavy pages
@@ -1464,9 +1499,11 @@ html[data-marks="off"] .bubble.marked-done > :not(.time) { opacity: 1; }
 .attachment.image { padding: 0; overflow: hidden; border: 0; }
 .attachment.image img { display: block; max-width: 220px; max-height: 220px; border-radius: 10px; }
 .attachment.image.failed { display: none; }
-.attachment.video .play svg { width: 18px; height: 18px; fill: currentColor; stroke: none; }
+.attachment.video .play svg, .attachment.audio .play svg { width: 18px; height: 18px; fill: currentColor; stroke: none; }
 .attachment.loading { opacity: .6; cursor: progress; }
 .video-view video { width: 96vw; max-height: calc(100dvh - 72px - env(safe-area-inset-top)); background: #000; border-radius: 6px; cursor: auto; }
+.video-view audio { width: min(480px, calc(100vw - 32px)); cursor: auto; }
+.video-view video[hidden], .video-view audio[hidden] { display: none; }
 /* The row of buttons above a picture or video shown large (view-bar.js, wish of the user, 2026-12-16): the name, then
    copy, share, download and close, the round buttons of the file page's head, light on the dark backdrop */
 .view-bar {
@@ -1482,7 +1519,7 @@ html[data-marks="off"] .bubble.marked-done > :not(.time) { opacity: 1; }
 
 /* Approval and question cards */
 .approval {
-    align-self: stretch; margin: 8px 0; width: 100%;
+    align-self: stretch; margin: 8px 0; width: 100%; color: var(--text);
     background: var(--surface); border: 2px solid var(--warning); border-radius: 14px; padding: 12px 14px;
     display: flex; flex-direction: column; gap: 8px; box-shadow: 0 4px 16px rgba(0, 0, 0, .12);
 }
@@ -1526,10 +1563,15 @@ html[data-bot-accent="off"] .approval[data-accent-bot] { border-left: 2px solid 
 .ask-card .actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
 .ask-card .primary:disabled { opacity: .45; cursor: default; }
 .approval-head { display: flex; align-items: center; gap: 8px; }
+/* a picture that leads to its bot; the area to tap is larger than the picture */
+.avatar-link { position: relative; flex: none; display: inline-flex; padding: 0; background: none; border: 0; border-radius: 50%; color: inherit; cursor: pointer; }
+.avatar-link::after { content: ''; position: absolute; inset: -8px; }
+.avatar-link:hover, .avatar-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .approval-what { margin: 0; font-weight: 600; }
 .approval-browser { align-self: flex-start; margin-top: 6px; }
+.approval-picture { align-self: flex-start; }
 .approval pre { margin: 0; max-height: 220px; overflow: auto; background: var(--bar-bg); padding: 8px 10px; border-radius: 8px; font: 12.5px/1.4 var(--mono); }
-/* the own answer with its microphone (queue.js speakable): pulsing while it records, dimmed while the transcript is awaited */
+/* the own answer with its microphone (ask-card.js speakable): pulsing while it records, dimmed while the transcript is awaited */
 .approval .free-row { display: flex; align-items: center; gap: 6px; }
 .approval .free-row .free { flex: 1; min-width: 0; }
 .approval .free-mic { flex: none; width: 36px; height: 36px; color: var(--muted); }
@@ -1539,8 +1581,88 @@ html[data-bot-accent="off"] .approval[data-accent-bot] { border-left: 2px solid 
 .approval .free { font: inherit; color: var(--text); background: var(--bar-bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; width: 100%; }
 .question-text { margin: 0 0 6px; font-weight: 600; }
 .options { display: flex; flex-direction: column; gap: 6px; margin-bottom: 6px; }
-.option { text-align: left; border: 1px solid var(--line); background: var(--bar-bg); border-radius: 10px; padding: 8px 12px; cursor: pointer; display: flex; flex-direction: column; gap: 2px; }
-.option span { font-size: 13px; color: var(--muted); }
+.option { font: inherit; color: var(--text); text-align: left; border: 1px solid var(--line); background: var(--bar-bg); border-radius: 10px; min-height: 44px; padding: 8px 12px; cursor: pointer; display: flex; align-items: center; gap: 10px; }
+.option-words { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+.option.danger strong { color: var(--danger); }
+.option-hint { font-size: 13px; color: var(--muted); }
+.option-letter { flex: none; width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; background: var(--surface); border: 1px solid var(--line); font-size: 13px; font-weight: 700; }
+.option.selected .option-letter { background: var(--accent); border-color: var(--accent); color: #fff; }
+.option-recommended { flex: none; font-size: 12px; font-weight: 600; color: var(--accent); }
+/* What can no longer be chosen on a card between people (person-ask.js) has no letter: words below each other */
+.ask-card .option.fixed { flex-direction: column; align-items: stretch; gap: 2px; }
+.ask-card .option.fixed > span { font-size: 13px; color: var(--muted); }
+/* Question cards (ask-card.js): on a phone one question at a time */
+.question { min-width: 0; }
+.question-step { flex: 1; align-self: center; font-size: 13px; color: var(--muted); }
+.question-card :is(.question-step, .question-back, .question-next) { display: none; }
+@media (max-width: 700px) {
+    .steps > .question.step-off { display: none; }
+    .question-card.steps .question-step { display: block; }
+    .question-card.steps:not(.first-step) .question-back, .question-card.steps:not(.last-step) .question-next { display: inline-flex; }
+    .question-card.steps:not(.last-step) > .actions > .primary { display: none; }
+}
+.approval-head strong { min-width: 0; overflow-wrap: anywhere; }
+.asked-at { flex: none; color: var(--muted); font-size: 12px; font-weight: 400; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.approval-head .task-work { margin-left: auto; }
+.approval-head > .btn { margin-left: auto; }
+/* What a card offers besides its answers (ask-tools.js): behind "More", a plain button left of the main one (wish of the user, 2027-01-01) */
+.ask-context > :first-child, .ask-info-text > :first-child, .ask-advice-text > :first-child, .ask-pass-text > :first-child { margin-top: 0; }
+.ask-context > :last-child, .ask-info-text > :last-child, .ask-advice-text > :last-child, .ask-pass-text > :last-child { margin-bottom: 0; }
+.ask-context { margin-bottom: 8px; font-size: 14px; }
+.ask-info { margin-bottom: 8px; font-size: 14px; }
+.ask-info summary { cursor: pointer; padding: 4px 0; font-size: 13.5px; font-weight: 600; color: var(--accent); }
+.ask-info-text { padding: 8px 10px; border-radius: 8px; background: var(--bar-bg); overflow-x: auto; overflow-wrap: anywhere; }
+.ask-info-option { margin: 8px 0 4px; font-size: 13px; font-weight: 600; }
+.ask-advice { margin-bottom: 8px; padding: 6px 10px; border-left: 3px solid var(--accent); background: color-mix(in srgb, var(--accent) 7%, transparent); font-size: 14px; overflow-wrap: anywhere; }
+.ask-advice-head { margin: 0; font-weight: 600; }
+.ask-advice.pending { border-left-color: var(--line); background: none; }
+.ask-advice.pending .ask-advice-head { font-weight: 400; color: var(--muted); }
+.ask-advice-text { margin-top: 4px; }
+.ask-keep { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; margin-top: 4px; font-size: 13.5px; color: var(--muted); cursor: pointer; }
+.ask-keep input { margin: 0; }
+.person-card .ask-card :is(.ask-text, .ask-info) { margin: 0; }
+.ask-card .content > :first-child { margin-top: 0; }
+.approval.point-card > .todo-actions { padding: 0; }
+.ask-tools:empty { display: none; }
+.ask-entries { display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--line); border-radius: 10px; }
+.ask-entry { display: flex; flex-direction: column; gap: 1px; padding: 8px 12px; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.ask-entry + .ask-entry { border-top: 1px solid var(--line); }
+.ask-entry:hover, .ask-entry:focus-visible { background: var(--hover); }
+.ask-entry-name { font-size: 14.5px; font-weight: 600; }
+.ask-entry-hint { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.ask-entry[data-tool=drop] .ask-entry-name { color: var(--danger); }
+.ask-tool { min-height: 32px; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: 13.5px; cursor: pointer; }
+.ask-tool:hover, .ask-tool[aria-expanded=true] { text-decoration: underline; }
+.ask-tool[hidden] { display: none; }
+.question-take { align-self: flex-start; }
+.ask-panel { display: flex; flex-direction: column; align-items: stretch; gap: 8px; margin-top: 4px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; }
+.ask-panel > .primary { align-self: flex-end; }
+.ask-panel .ask-note { margin: 0; }
+.ask-choices { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ask-choices .btn[aria-pressed=true] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--surface)); }
+.ask-panel :is(select, input) { min-width: 0; max-width: 100%; box-sizing: border-box; font: inherit; color: var(--text); background: var(--bar-bg); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; }
+.ask-pass-text { max-height: 40vh; overflow: auto; padding: 8px 10px; border-radius: 8px; background: var(--bar-bg); font-size: 14px; overflow-wrap: anywhere; }
+.ask-pass-title { margin: 0 0 4px; font-weight: 600; }
+.ask-pass-text ul { margin: 6px 0 0; padding-left: 18px; }
+.approval :is(textarea.todo-answer) { color: var(--text); background: var(--bar-bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+/* Put off: a line, in the chat instead of the card */
+.ask-off { display: flex; align-items: center; gap: 10px; }
+.ask-off-words { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: var(--muted); }
+.ask-off-words strong { color: var(--text); font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ask-off .btn { flex: none; }
+.approval.put-off { padding-block: 8px; }
+/* "Go through" and the list of the ones put off, on "Tasks" */
+#notice-todo-head:not([hidden]) { display: flex; align-items: center; gap: 10px; }
+#notice-todo-head .task-block-head { flex: 1; width: auto; }
+.ask-walk { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.ask-walk-left { flex: 1; font-size: 13px; color: var(--muted); }
+.ask-later { margin-top: 10px; }
+.todo-place { align-self: stretch; width: 100%; display: flex; flex-direction: column; }
+.todo-items-end { display: flex; flex-direction: column; gap: 10px; }
+/* On "Tasks" and in its panel each question is its card, without a frame of the list around it */
+.ask-list { display: flex; flex-direction: column; gap: 10px; }
+.ask-list .ask-item.shown, #todo-list .ask-item.shown { border: 0; background: none; padding: 0; }
+.ask-item .approval { margin: 0; box-shadow: none; box-sizing: border-box; }
 .option:hover { border-color: var(--accent); }
 .option.selected { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--surface)); }
 
@@ -1761,7 +1883,11 @@ html:not([data-platform="extension"]) .ext-only { display: none; }
 .composer textarea {
     flex: 1 0 100%; resize: none; border: 0; padding: 8px 8px 4px; max-height: 40dvh;
     font: inherit; background: none; color: var(--text); outline: none; min-width: 0;
+    /* grows with the text without a script measuring it on every key (queue.js textHeight) */
+    field-sizing: content;
 }
+/* empty: one line, however long the placeholder */
+.composer textarea:placeholder-shown { field-sizing: fixed; }
 .composer-box .round { width: 36px; height: 36px; }
 /* Claude's guess for the next message: one greyed line in the empty box, the arrow on its right takes it */
 .composer textarea.suggested { padding-right: 44px; }
@@ -1843,14 +1969,6 @@ button.todo-title { cursor: pointer; }
 .todo-item-editor { display: flex; flex-direction: column; gap: 8px; }
 .todo-item-editor textarea { width: 100%; box-sizing: border-box; min-height: 6em; font: inherit; font-size: 16px; line-height: 1.5; resize: none; overflow: hidden; }
 .todo-item-options { display: flex; flex-direction: column; gap: 8px; }
-.todo-item-option { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.todo-item-option:hover { background: var(--hover); }
-.todo-item-option[aria-pressed="true"] { border-color: var(--ok); box-shadow: inset 0 0 0 1px var(--ok); }
-.todo-item-option-letter { flex: none; width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; background: var(--bar-bg); font-size: 13px; font-weight: 700; }
-.todo-item-option[aria-pressed="true"] .todo-item-option-letter { background: var(--ok); color: #fff; }
-.todo-item-option-words { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
-.todo-item-option-hint { font-size: 13px; color: var(--muted); }
-.todo-item-recommended { flex: none; font-size: 12px; font-weight: 600; color: var(--accent); }
 .todo-items-foot { align-items: center; }
 .todo-items-count { margin: 0; font-size: 13.5px; color: var(--muted); }
 .todo-items-foot .todo-items-count { flex: 1; min-width: 0; }
@@ -1980,11 +2098,47 @@ button.task-row:hover { background: var(--hover, var(--bar-bg)); }
 .segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .segmented .seg { padding: 5px 12px; border: 0; background: none; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
 .segmented .seg.on { background: var(--accent); color: var(--accent-text); }
+/* The goals above the board (goals.js): a head that folds, a card per goal with a bar for the year and the quarter */
+.goals-block { color: var(--text); }
+.goals-block[hidden] { display: none; }
+.goals-head { display: flex; align-items: center; gap: 10px; }
+.goals-body { margin-top: 6px; }
+.goals-head .task-block-head { flex: 1; width: auto; min-width: 0; align-items: center; justify-content: flex-start; min-height: 32px; padding: 4px 0; }
+.goals-head .task-block-head[aria-expanded=true] .agent-chevron { transform: rotate(180deg); }
+.goal-clear { display: inline-flex; align-items: center; gap: 4px; max-width: 60%; min-height: 32px; padding: 0 8px 0 12px; border: 0; border-radius: 999px; background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.goal-clear svg { flex: none; width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.5; stroke-linecap: round; }
+.goals-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
+.goal-card { display: flex; flex-direction: column; gap: 5px; min-width: 0; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--text); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.goal-card:hover { border-color: color-mix(in srgb, var(--line) 50%, var(--muted)); }
+.goal-card.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
+.goal-card:focus-visible, .goal-clear:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.goal-none { border-style: dashed; }
+.goal-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.goal-name { min-width: 0; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.goal-line { display: grid; grid-template-columns: 2.6em minmax(40px, 1fr) auto; align-items: center; gap: 8px; }
+.goal-label { color: var(--muted); font-size: 12px; }
+.goal-bar { height: 6px; border-radius: 3px; overflow: hidden; background: color-mix(in srgb, var(--muted) 22%, transparent); }
+.goal-bar i { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
+.goal-bar i.reached { background: var(--ok); }
+.goal-bar i.over { background: var(--danger); }
+.goal-value { font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.goal-foot { display: flex; justify-content: space-between; gap: 8px; margin-top: auto; color: var(--muted); font-size: 12px; }
+.goal-problem { color: var(--danger); font-size: 12px; overflow-wrap: anywhere; }
+.goal-detail { display: flex; flex-direction: column; gap: 6px; max-width: 560px; margin-top: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; font-size: 13px; }
+.goal-detail p { margin: 0; overflow-wrap: anywhere; }
+.goal-file { align-self: flex-start; min-height: 32px; padding: 0; }
+.task-badge.goal { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
+.task-badge.goal.unknown { background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); }
 .tasks-body { display: flex; flex-direction: column; gap: 10px; color: var(--text); container-type: inline-size; }
 .tasks-list-bot h3 { margin: 6px 0 0; font-size: 14px; color: var(--text); }
 .board-tabs { display: none; }
 .board { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; align-items: start; }
 .board.with-plans { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+/* The Eisenhower matrix: two by two, the cards without a quadrant in a column beside them over both rows */
+.board.matrix { grid-template-columns: 3fr 3fr 2fr; align-items: stretch; }
+.matrix .quad-none { grid-column: 3; grid-row: 1 / 3; border-style: dashed; }
+.quad-hint { margin: 0; font-size: 12px; color: var(--muted); }
+.board-prio-note { grid-column: 1 / -1; margin: 0; font-size: 12px; color: var(--muted); }
 .plan-card .board-actions { padding: 0 10px 8px; }
 .plan-card.done .board-card-title { text-decoration: line-through; color: var(--muted); }
 .tasks-plans .board-list { gap: 6px; }
@@ -2049,7 +2203,13 @@ button.task-row:hover { background: var(--hover, var(--bar-bg)); }
 .board-card-agent .agent-text { flex-direction: row; align-items: baseline; gap: 6px; }
 .board-card-agent .agent-name { font-size: 12px; }
 .board-card-agent .agent-role { font-size: 11px; }
-.board-card-bot { margin-left: auto; color: var(--muted); font-size: 12px; }
+/* over the bot's picture at the foot of the card (22px, 10px from the left and 8px from the bottom), larger to tap */
+.board-card-main { position: relative; }
+.board-card-to-bot { position: absolute; left: 2px; bottom: 0; width: 38px; height: 38px; padding: 0; background: none; border: 0; cursor: pointer; }
+.board-card-to-bot::after { content: ''; position: absolute; inset: 6px; border: 2px solid transparent; border-radius: 50%; }
+.board-card-to-bot:focus-visible { outline: none; }
+.board-card-to-bot:hover::after, .board-card-to-bot:focus-visible::after { border-color: var(--accent); }
+.board-card-bot { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; color: var(--muted); font-size: 12px; }
 .board-card-title { font-size: 14px; line-height: 1.35; overflow-wrap: anywhere; }
 .board-card.col-done .board-card-title { color: var(--muted); text-decoration: line-through; }
 .board-card-badges { display: flex; flex-wrap: wrap; gap: 4px; }
@@ -2163,16 +2323,26 @@ body:has(> .download-progress) .top-notice { top: calc(84px + env(safe-area-inse
     .board-card.just-done { animation-timing-function: step-end; }
 }
 .board-more { align-self: flex-start; padding: 2px; }
-@container (max-width: 900px) and (min-width: 561px) { .board, .board.with-plans { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container (max-width: 900px) and (min-width: 561px) {
+    .board, .board.with-plans, .board.matrix { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .matrix .quad-none { grid-column: 1 / -1; grid-row: auto; }
+}
 /* Wider than a phone, the board stands still and each column scrolls on its own (wish of the user, 2026-12-07): the
-   page does not scroll, the body takes the rest of its height, four columns side by side fill it */
+   body takes the rest of the page's height, four columns side by side fill it. Only where the cards above leave it too
+   little does the page scroll, down to a board of a useful height */
 @media (min-width: 761px) {
-    .git-page-content.tasks-page.board-view { overflow: hidden; }
-    .tasks-page.board-view .tasks-body { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; }
+    .git-page-content.tasks-page.board-view { overflow-x: hidden; }
+    .tasks-page.board-view > :not(.tasks-body) { flex-shrink: 0; }
+    /* the page stands still, so many goals scroll in their own box and leave the board its room */
+    .tasks-page.board-view .goals-body { max-height: 34vh; overflow-y: auto; }
+    .tasks-page.board-view .goals-block { flex: none; }
+    .tasks-page.board-view .tasks-body { flex: 1; min-height: min(320px, 40vh); overflow-y: auto; overflow-x: hidden; }
+    .tasks-page.board-view:has(> :is(.notice-tasks-list, .approval-block):not([hidden])) .tasks-body { min-height: 60vh; }
     .tasks-page.board-view .tasks-body > .board { flex: 1; min-height: 0; }
 }
 @container (min-width: 901px) {
     .board { grid-template-rows: minmax(0, 1fr); }
+    .board.matrix { grid-template-rows: repeat(2, minmax(160px, 1fr)); }
     .board-col { max-height: 100%; min-height: 0; }
     /* overflow-y alone lets the cards pan sideways on a touch screen: they stay fixed, dragging to another column
        still works (wish of the user, 2026-12-12) */
@@ -2181,7 +2351,10 @@ body:has(> .download-progress) .top-notice { top: calc(84px + env(safe-area-inse
 @container (max-width: 560px) {
     .board-tabs { display: flex; margin: 0 -16px; }
     .board-tabs .board-tab-count { margin-left: 4px; color: var(--muted); font-variant-numeric: tabular-nums; }
-    .board, .board.with-plans { grid-template-columns: minmax(0, 1fr); }
+    .board, .board.with-plans, .board.matrix { grid-template-columns: minmax(0, 1fr); }
+    .matrix .quad-none { grid-column: 1; grid-row: auto; }
+    /* the tabs only say the letter: the quadrant's name stays above its cards */
+    .matrix .board-col-head h3 { display: block; }
     .board-col { padding: 0; border: 0; background: none; }
     .board-col:not(.on) { display: none; }
     .board-col-head h3, .board-col-head .board-col-count { display: none; }
@@ -2287,11 +2460,16 @@ body:has(> .download-progress) .top-notice { top: calc(84px + env(safe-area-inse
    for the logos of the engines and AI providers in the setup (icons/brands, settings.js brandLogo) */
 .vault-logo, .brand-logo { flex: 0 0 auto; width: 32px; height: 32px; border-radius: 8px; object-fit: contain; background: #fff; border: 1px solid var(--line); }
 .vault-missing { color: var(--warning); font-weight: 600; }
+.vault-locked:not([hidden]), .vault-key-part:not([hidden]) { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
+.vault-locked .btn { align-self: flex-start; }
+#vault-key-shown { font-family: var(--mono); font-size: 13px; }
 span.vault-logo { display: inline-flex; align-items: center; justify-content: center; background: var(--bar-bg); color: var(--muted); font-weight: 600; font-size: 15px; }
 .vault-fields { display: flex; flex-direction: column; gap: 10px; }
 .vault-field { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto; gap: 6px 8px; align-items: end; padding: 10px; border: 1px solid var(--line); border-radius: 10px; }
 .vault-field label { margin: 0; }
 .vault-field .vault-field-name { grid-column: 1 / 3; }
+.vault-field .vault-otp-hint { grid-column: 1 / -1; margin: 0; }
+.vault-field [hidden] { display: none; }
 .vault-field .vault-field-name input { font-family: var(--mono); font-size: 13px; }
 .vault-field .check { grid-column: 1 / 3; font-size: 13px; }
 .vault-field .round { grid-row: 1; grid-column: 3; }
@@ -2322,6 +2500,12 @@ span.vault-logo { display: inline-flex; align-items: center; justify-content: ce
 /* a password manager's page: the steps to set it up, its state green once it works */
 .pm-steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; font-size: 13.5px; }
 .pm-status.pm-ok { color: var(--ok, #1a7f37); }
+.pm-items { display: flex; flex-direction: column; gap: 10px; }
+.pm-items[hidden] { display: none; }
+.pm-item-list { display: flex; flex-direction: column; gap: 8px; max-height: 45vh; overflow-y: auto; }
+.pm-item-list .check { display: flex; align-items: flex-start; gap: 8px; }
+.pm-item-list .d-text { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.pm-item-list .hint { margin: 0; }
 .vault-move:hover:not(:disabled) { color: var(--accent); }
 .vault-side-head { margin: 6px 0 0; font-size: 15px; }
 .vault-side-global { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
@@ -2347,6 +2531,14 @@ span.vault-logo { display: inline-flex; align-items: center; justify-content: ce
 @media (max-width: 760px) { .vault-field { grid-template-columns: minmax(0, 1fr) auto; } .vault-field .vault-field-value, .vault-field .vault-field-name, .vault-field .check { grid-column: 1 / 2; } .vault-field .round { grid-column: 2; } }
 /* Setup › "Chats with other relays" (relay-chats.js) */
 .relay-chats-address { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-height: var(--setup-row, 40px); overflow-wrap: anywhere; }
+.mailbox-form { display: grid; gap: 8px; padding: 4px 0; }
+.menu .mailbox-form { padding: 4px 12px 10px; max-width: 360px; }
+.mailbox-form p { margin: 0; }
+.mailbox-line { display: flex; align-items: center; gap: 6px; }
+.mailbox-at { color: var(--muted); }
+.mailbox-form input { flex: 1; min-width: 0; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-size: 16px; }
+.menu .mailbox-form button.primary.small { flex: 0 0 auto; width: auto; padding: 8px 12px; background: var(--accent); color: #fff; font-weight: 600; }
+.mailbox-code { user-select: all; }
 .relay-chats-file { display: block; margin-top: 4px; user-select: all; color: var(--text); }
 #federation-blocked .d-text { flex: 1; min-width: 0; }
 .device-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
@@ -2400,6 +2592,10 @@ a.primary, a.btn { text-decoration: none; }
 /* Notifications: priority per kind, muted chats */
 .push-kinds { display: grid; grid-template-columns: 1fr auto; gap: 8px 12px; align-items: center; }
 .dialog .push-kinds select { width: auto; min-width: 120px; }
+.push-group { grid-column: 1 / -1; margin-top: 4px; color: var(--muted); font-size: 13px; }
+.push-muted { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.push-muted li { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.push-muted span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Settings: autologin per machine, entry to the other dialogs */
 .settings-machines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .settings-machines li { display: flex; flex-direction: column; gap: 2px; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
@@ -2652,7 +2848,7 @@ dl.facts.info-card { display: grid; }
 .dialog.panel { max-width: 440px; height: var(--app-height, 100dvh); max-height: var(--app-height, 100dvh); border-radius: 0; padding-top: calc(18px + env(safe-area-inset-top)); }
 .panel-head { display: grid; grid-template-columns: auto 1fr; grid-auto-flow: column; grid-auto-columns: auto; gap: 14px; align-items: center; }
 /* The bot's page: head with the back arrow stays at the top, the rest scrolls. The padding sits in the head, so it can stick to the edge. */
-#info-panel, #person-panel, #changes-panel, #explain-panel, #terminal-panel, #browser-panel, #chats-panel, #vault-side-panel, #knowledge-panel { padding-top: 0; }
+#info-panel, #person-panel, #changes-panel, #explain-panel, #terminal-panel, #browser-panel, #dashboard-panel, #chats-panel, #vault-side-panel, #knowledge-panel { padding-top: 0; }
 /* The terminal (terminal.js): the output fills the panel and scrolls, chips, folder and field stay below it */
 /* the whole height (wish of the user, 2026-11-30): only the output scrolls, not the panel */
 #terminal-panel { display: flex; flex-direction: column; overflow: hidden; }
@@ -2666,6 +2862,11 @@ dl.facts.info-card { display: grid; }
 .term-out .term-note { color: var(--muted); font-style: italic; }
 /* A bot's browser (browser-view.js): the picture fills the panel; address bar, tabs and the field to type stay around it */
 #browser-panel { display: flex; flex-direction: column; overflow: hidden; }
+/* A bot's dashboard: the frame takes what the bar and a hint leave; white behind it, as pages expect */
+#dashboard-panel { display: flex; flex-direction: column; overflow: hidden; }
+.dashboard-host { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 13px; }
+.dashboard-frame { flex: 1; min-height: 0; width: 100%; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.dashboard-frame[hidden] { display: none; }
 .browser-bar { display: flex; gap: 4px; align-items: center; padding: 8px 0 6px; }
 .browser-bar .round { flex: none; }
 .browser-url { flex: 1; min-width: 0; }
@@ -2900,6 +3101,12 @@ dl.facts.info-card { display: grid; }
 .welcome-engines { display: flex; flex-direction: column; gap: 6px; }
 .welcome-engines label.check { display: flex; align-items: center; gap: 8px; }
 .welcome-engines label.check span { color: var(--text); }
+.setup-questions .welcome-steps { margin-top: 8px; }
+/* on a phone the card stands in the chat list, whose rows have a line and a padding of their own */
+#chat-list .setup-questions li { padding: 0; border: 0; cursor: default; }
+#chat-list .setup-questions li:hover { background: none; }
+.setup-question-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
+.setup-questions .welcome-body .setup-question-state { color: var(--text); }
 .welcome-docs { margin: 16px 0 0; font-size: 12.5px; color: var(--muted); }
 .welcome-docs a { color: var(--accent); }
 .error { color: var(--danger) !important; font-size: 13px; }
@@ -2976,6 +3183,10 @@ dl.facts.info-card { display: grid; }
 .hint.warn { color: var(--warning); }
 .routine-hook { display: flex; flex-direction: column; gap: 6px; padding-left: 26px; }
 .routine-hook .hint { margin: 0; }
+.hook-vault-body { display: flex; flex-direction: column; gap: 12px; }
+.hook-vault-body p { margin: 0; }
+.hook-vault-names { white-space: pre-line; overflow-wrap: anywhere; }
+.hook-vault-done { font-weight: 600; }
 .r-run.st-ok .r-status { color: var(--ok); }
 .r-run.st-error .r-status { color: var(--danger); font-weight: 600; }
 .r-run.st-running .r-status { color: var(--muted); }
@@ -3115,7 +3326,7 @@ details summary { cursor: pointer; }
     /* in the chat menu the arrow back and the menu's label share one line (wish of the user, 2026-12-01); the head is
        the arrow's 40px high above its 10px padding */
     .overlay.page .panel-top:has(> .side-tabs:not([hidden])) > .page-back { position: absolute; top: calc(8px + env(safe-area-inset-top)); left: -10px; margin: 0; z-index: 1; }
-    :is(#chats, #files, #vault-side, #todos, #knowledge, #changes, #terminal, #browser, #explain, #person-side, #info).page .panel-top > .side-tabs:not([hidden]) .side-head { min-height: 50px; padding-left: 44px; }
+    :is(#chats, #files, #vault-side, #todos, #knowledge, #changes, #terminal, #browser, #dashboard, #explain, #person-side, #info).page .panel-top > .side-tabs:not([hidden]) .side-head { min-height: 50px; padding-left: 44px; }
     .overlay.page .panel-head > [data-close], .overlay.page .vs-head > [data-close], .overlay.page #vs-back, .settings-dialog-close { display: none; }
     /* a page on the phone: the title scrolls with it, as "Back" above it does */
     #settings-dialog-title { position: static; margin: 0; padding: 0; background: none; }
@@ -3492,6 +3703,13 @@ button.team-group-name:hover { color: var(--text); }
 .market-actions { display: flex; flex-direction: column; align-items: stretch; gap: 7px; min-width: 200px; }
 .market-actions button:disabled { cursor: not-allowed; opacity: .6; }
 .market-actions .market-soon { align-self: center; }
+.market-actions .hint { margin: 0; color: var(--muted); max-width: 260px; }
+.market-actions a.btn { text-align: center; }
+.market-legal a { color: inherit; }
+.market-badge { align-self: flex-start; margin-top: 6px; border-radius: 999px; padding: 2px 9px; font-size: 11.5px; font-weight: 600; background: color-mix(in srgb, var(--muted) 18%, transparent); }
+.market-badge.granted { background: rgba(31, 157, 107, .18); color: #1f9d6b; }
+.market-code { display: flex; gap: 8px; margin-top: 10px; max-width: 420px; }
+.market-code input { flex: 1; min-width: 0; padding: 8px 11px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--text); font: inherit; font-size: 16px; }
 /* the workshop above the examples (workshop.js) */
 .workshop { display: flex; flex-direction: column; gap: 10px; }
 .workshop .hint, .workshop-detail .hint { margin: 0; color: var(--muted); }
@@ -3583,12 +3801,7 @@ button.team-group-name:hover { color: var(--text); }
 .mission-head { display: flex; flex-direction: column; gap: 6px; }
 .mission-section { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
 .mission-kill { margin-left: auto; }
-.mission-approval {
-    display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: var(--radius);
-    border: 1px solid color-mix(in srgb, var(--warning) 60%, var(--line)); background: color-mix(in srgb, var(--warning) 8%, var(--surface));
-}
-.mission-approval p { color: var(--text); white-space: pre-wrap; }
-.mission-approval.sent { opacity: .5; pointer-events: none; }
+.mission-section > .approval { margin: 0; box-shadow: none; box-sizing: border-box; }
 .mission-chart { display: flex; flex-direction: column; gap: 2px; }
 .chart { width: 100%; height: auto; max-height: 180px; }
 .chart .line { fill: none; stroke: var(--accent); stroke-width: 1.8; stroke-linejoin: round; }
@@ -3794,6 +4007,12 @@ button.team-group-name:hover { color: var(--text); }
 .pkg-entry-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .pkg-entry-text .hint { font-size: 13px; }
 .pkg-or { margin-top: 16px; }
+.skill-offer { display: flex; flex-direction: column; gap: 6px; padding: 12px; margin-top: 10px; border: 1px solid var(--line); border-radius: 10px; }
+.skill-offer > p, .skill-offer-programs { margin: 0; }
+.skill-offer .hint, .skill-offer-programs { overflow-wrap: anywhere; }
+.skill-offer-state { font-weight: 600; }
+.skill-offer-programs { padding-left: 18px; font-size: 13px; color: var(--muted); }
+.skill-offer-programs code { user-select: all; }
 /* checked for the catalog or not: the first thing below the head of the preview */
 .pkg-badge { border-left: 3px solid var(--warning); padding: 6px 10px; font-size: 13.5px; }
 .pkg-badge.curated { border-left-color: var(--ok, #2e9d58); }
@@ -3809,6 +4028,7 @@ button.team-group-name:hover { color: var(--text); }
 
 /* The block "Approvals" on top of the tab "Tasks" (todos.js renderApprovalBlock) */
 .approval-block { margin-bottom: 12px; }
+.ask-list + .repo-list { margin-top: 10px; }
 .approval-item .task-line { gap: 6px; flex-wrap: wrap; }
 .approval-item .task-row { flex: 1 1 200px; min-width: 0; flex-direction: column; align-items: stretch; gap: 2px; }
 /* the tag (mission · bot) above the title: side by side a long tag squeezed the title to one letter per line on a phone */
@@ -3816,7 +4036,6 @@ button.team-group-name:hover { color: var(--text); }
 .approval-item .task-line > .btn { flex: none; }
 /* phone: title over the full width, the buttons together on the line below */
 @media (max-width: 600px) { .approval-item .task-row { flex-basis: 100%; } .approval-item .task-row + .btn { margin-left: auto; } }
-.approval-item.sent { opacity: .5; pointer-events: none; }
 .approval-detail { margin: 2px 0 6px 8px; font-size: 12px; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 6em; overflow: hidden; }
 
 /* Setup › AI services › Claude/Codex › Change: the own sign-ins (claude-signins.js, codex-signins.js) */

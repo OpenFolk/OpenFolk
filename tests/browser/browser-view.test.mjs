@@ -117,6 +117,28 @@ export default async function ({ start, check }) {
     await p.waitForTimeout(500);
     check('a tap beside the fields puts the keyboard away', (await tap(0.8, 0.2)) !== 'browser-text');
 
+    // "Sign in with the vault" over a sign-in page of a vault entry
+    const now = new Date().toISOString();
+    const entry = (id, title, url) => ({ id, name: `${id.toUpperCase()}_PASSWORD`, title, url, note: '', bots: [], createdAt: now, updatedAt: now });
+    await h.push({ type: 'vault', entries: [entry('v1', 'Login', 'https://login.example/'), entry('v2', 'Other', 'https://other.example/')] });
+    const fields = (signIn) => h.push({ type: 'browser_view_fields', machine: 'desk', botId: 'skool', id: open.id, rects: [[0.1, 0.7, 0.5, 0.1]], ...(signIn ? { signIn } : {}) });
+    await fields(false);
+    await h.wait(50);
+    check('no sign-in on the page: no offer', await p.isHidden('#browser-login'));
+    await fields(true);
+    await h.wait(50);
+    check('a sign-in page: the entry of exactly this website is offered', (await p.$$eval('#browser-login button', (n) => n.map((x) => x.textContent))).join() === 'Sign in with the vault: Login');
+    await p.click('#browser-login button');
+    await h.wait(50);
+    const login = h.sent.findLast((f) => f.type === 'vault_login');
+    check('… typed in by the bot\'s machine, for its browser', login?.id === 'v1' && login.botId === 'skool' && login.url === 'https://login.example/in' && login.machine === 'desk' && await p.isDisabled('#browser-login button'), login);
+    await h.push({ type: 'vault_login', machine: 'desk', id: 'v1', result: 'filled', code: true });
+    await h.wait(50);
+    check('… the answer names the one-time code, the button is back', (await p.textContent('body')).includes('The one-time code is in the field') && !(await p.isDisabled('#browser-login button')));
+    await fields(false);
+    await h.wait(50);
+    check('past the sign-in the offer is gone', await p.isHidden('#browser-login'));
+
     // the pointer's shape follows the page
     await h.push({ type: 'browser_view_cursor', machine: 'desk', botId: 'skool', id: open.id, cursor: 'pointer' });
     await h.wait(50);

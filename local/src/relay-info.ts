@@ -1,7 +1,7 @@
 // What the relay told this backend about itself in relay_hello, for the status the web app shows (backend_status).
 
 /** The relay's version as its last relay_hello said; '' before the first one and for a relay before 1.1.0. */
-export const relayInfo = { version: '' };
+export const relayInfo = { version: '', /** It passes calls of voice assistants on (remote-mcp.ts). */ assistants: false };
 
 /** A version of the form `1.2.3` (optionally with `-beta.1` and the like) from a frame, or '' for anything else. */
 export function cleanRelayVersion(v: unknown): string {

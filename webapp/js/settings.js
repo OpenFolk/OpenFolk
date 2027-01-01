@@ -6,6 +6,7 @@ import { renderKeySettings } from './shortcuts.js';
 import { PAUSE_HINT_CHOICES, PAUSE_HINT_TOKENS } from './pause-hint.js';
 import { $, BUBBLE_DEFAULT, BUBBLE_KEY, PROTOCOL_VERSION, SUPPORT_MAIL, THEME_KEY, el, md, node, sortMachines, state, storage, toast } from './core.js';
 import { botAccentOn } from './bot-accent.js';
+import { renderPresentation } from './presentation.js';
 import { marksAutoOn, marksOn } from './chat-features.js';
 import { clockTime, e2e, knowsEngine, modelsOf, responsibleMachine, send, upper, wearLevels } from './e2e.js';
 import { openChat } from './chat.js';
@@ -18,16 +19,17 @@ import { askSignIns, renderSignIns, signInCount, signInsPart } from './claude-si
 import { mcpServersPart } from './mcp-servers.js';
 import { askCodexSignIns, codexSignInCount, codexSignInsPart, renderCodexSignIns } from './codex-signins.js';
 import { layoutPanes } from './panes.js';
-import { desktopUpdates, desktopVersion, focusFirst, iosBrowserTab, platformKind, relayAddress, relayHost } from './platform.js';
+import { desktopPauseMusic, desktopUpdates, desktopVersion, focusFirst, iosBrowserTab, platformKind, relayAddress, relayHost } from './platform.js';
 import { loadPushSettings } from './push.js';
 import { loadAccounts } from './accounts.js';
 import { relayClaimForm } from './relay-claim.js';
 import { relayLeaveBlock, relayOrderBlock } from './relay-order.js';
+import { askAssistants, renderAssistants } from './assistants.js';
 import { closeSettingsDialog, openSettingsDialog, rowButton, rowTrash, withoutVersion } from './menus.js';
 import { copyRow, pickFolderOn } from './editors.js';
 import { autoReadOn, cloudProvider, readAloudChoice } from './read-aloud.js';
-import { canRecord, chosenMicrophone, dictationOn, microphones, setMicrophone } from './voice.js';
-import { RELEASES, VERSION } from './release.js';
+import { canRecord, chosenMicrophone, dictationOn, microphones, pauseMusicOn, setMicrophone } from './voice.js';
+import { VERSION } from './release.js';
 import { alertDialog, confirmDialog } from './dialogs.js';
 import { renderVault } from './vault.js';
 import { loadUsage } from './usage.js';
@@ -35,7 +37,7 @@ import { loadHosting } from './hosting.js';
 import { renderPlanMeterChoice } from './list.js';
 import { refreshTeamMap } from './team-map.js';
 import { explainChanged } from './explain.js';
-import { resetClampLists } from './clamp-list.js';
+import { foldListsNow, resetClampLists } from './clamp-list.js';
 import { terminalSettingsChanged } from './terminal.js';
 import { claudeSignInNote, serverLogin, startClaudeSignIn } from './welcome.js';
 
@@ -98,6 +100,7 @@ export function openSettings() {
     // Only an iPhone or iPad in a Safari tab needs the notes on the home screen app
     for (const note of el.settings.querySelectorAll('.ios-hint')) /** @type {HTMLElement} */ (note).hidden = !iosBrowserTab();
     renderBubbleChoice();
+    renderPresentation();
     /** @type {HTMLInputElement} */ (document.getElementById('settings-bot-accent')).checked = botAccentOn();
     /** @type {HTMLInputElement} */ (document.getElementById('settings-marks')).checked = marksOn();
     const auto = /** @type {HTMLInputElement} */ (document.getElementById('settings-marks-auto'));
@@ -105,9 +108,12 @@ export function openSettings() {
     auto.disabled = !marksOn();
     renderPlanMeterChoice();
     renderKeySettings();
+    askAssistants();
     el.settingsTheme.value = storage.get(THEME_KEY) || 'auto';
     el.settingsAutoRead.checked = autoReadOn();
     el.settingsDictation.checked = dictationOn();
+    el.settingsPauseMusic.checked = pauseMusicOn();
+    /** @type {HTMLElement} */ (document.getElementById('settings-pause-music-row')).hidden = !desktopPauseMusic;
     void renderMicrophones();
     el.settingsLanguage.value = readSetting(LANGUAGE_KEY);
     // Query the state fresh: the backend caches it for up to a minute, a password stored just now would be missing
@@ -263,7 +269,7 @@ export const openGitSettings = (host) => openMachineSettingsAt(host, '.settings-
  * list offers to ask for it. A chosen one that is not plugged in stays chosen and says so.
  */
 export async function renderMicrophones(ask = false) {
-    el.settingsMicrophoneRow.hidden = !canRecord();
+    el.settingsMicrophoneRow.hidden = el.settingsMictestRow.hidden = !canRecord();
     if (!canRecord()) return;
     let list = [];
     try {
@@ -354,6 +360,9 @@ function keepingPlace(draw) {
         .filter(({ host, r }) => r.height && (r.top >= top || (host && r.bottom > top)))
         .sort((a, b) => a.r.top - b.r.top);
     draw();
+    // a long list drawn anew is whole until its observer folds it: fold it before measuring, or the page moves by the
+    // folded rows with every drawing (more than four machines, a browser that does not hold the place itself)
+    foldListsNow(el.settings);
     for (const { e, list, host, r } of marks) {
         // the entries of the machines are new elements after drawing
         const now = e.isConnected ? e : list ? [...(document.getElementById(list)?.children || [])].find((c) => /** @type {HTMLElement} */ (c).dataset.host === host) : null;
@@ -918,8 +927,9 @@ function startReleaseTour() {
  * versions: another one replaces the whole content (wish of the user, 2026-12-10). The call to join in stays at the
  * bottom of the pop-up, whichever version is shown.
  */
-export function openReleaseNotes() {
+export async function openReleaseNotes() {
     const box = el.releaseNotes;
+    const RELEASES = await releases();
     const current = RELEASES.find((r) => r.version === VERSION);
     /** @param {string} date */
     const day = (date) => new Date(`${date}T12:00:00Z`).toLocaleDateString(locale());
@@ -997,6 +1007,15 @@ function newer(a, b) {
 let notesChecked = false;
 
 /**
+ * The notes of all versions (release-notes.js, generated): loaded when someone opens them, not with the app, which
+ * needs only its version (release.js); they are several hundred KB that every start downloaded and parsed.
+ * @returns {Promise<Release[]>}
+ */
+async function releases() {
+    return (await import('./release-notes.js')).RELEASES;
+}
+
+/**
  * The desktop app's first start after an update shows the notes of the new version by themselves, once per version
  * (wish of the user, 2026-12-10). A new installation shows nothing, it only remembers its version: being signed in says
  * nothing about an update, a new one is signed in too by the time this runs. Called once the app has its bots.
@@ -1006,10 +1025,12 @@ export function showNotesAfterUpdate() {
     notesChecked = true;
     const seen = storage.get(NOTES_SEEN_KEY);
     storage.set(NOTES_SEEN_KEY, VERSION);
-    if (!seen || !newer(VERSION, seen) || !RELEASES.some((r) => r.version === VERSION)) return;
-    // Not over a dialog or a page the user has already opened
-    if (!el.settingsDialog.hidden) return;
-    openReleaseNotes();
+    if (!seen || !newer(VERSION, seen)) return;
+    void releases().then((all) => {
+        // Not over a dialog or a page the user has already opened
+        if (!all.some((r) => r.version === VERSION) || !el.settingsDialog.hidden) return;
+        void openReleaseNotes();
+    });
 }
 
 // ---------------------------------------------------------------- Machines joined by invitation
@@ -1382,6 +1403,12 @@ function defaultModelField(host, ms, engine) {
     }
     if (current && !options.some(([v]) => v === current)) options.push([current, current]);
     const select = selectOf(options, current);
+    // the plan does not include it: named, not to be chosen; one Claude's settings hold already stays shown
+    for (const o of select.options) {
+        if (!list.some((m) => m.locked && value(m) === o.value)) continue;
+        o.disabled = true;
+        o.textContent = t('model.lockedOption', { name: o.textContent });
+    }
     select.addEventListener('change', () => send({ type: 'engine_default_model', engine, model: select.value }, host));
     const label = node('label', 'settings-default-model');
     label.append(node('span', '', t('settings.defaultModel')), select);
@@ -1502,6 +1529,23 @@ function machineForm(host, ms) {
         details.appendChild(row);
     }
 
+    // The user's documents, a folder their cloud service keeps in sync (documents.ts); older backends lack it. What makes a
+    // cloud service a safe one and where read documents go stands there in the open, not behind a tooltip.
+    if ('documentsFolder' in s) {
+        details.append(tipHead('h4', 'settings.documentsFolder', 'settings.documentsFolderTip'), node('p', 'hint', t('settings.documentsCloud')));
+        const field = textField('settings.documentsFolderField', s.documentsFolder, (v) => set({ documentsFolder: v }));
+        /** @type {HTMLInputElement} */ (field.querySelector('input')).placeholder = t('settings.documentsFolderNone');
+        const choose = node('button', 'btn small', t('settings.botFolderChoose'));
+        choose.type = 'button';
+        choose.disabled = !state.online.includes(host);
+        choose.addEventListener('click', () => pickFolderOn(host, s.documentsFolder || ms.roots?.[0] || '', (folder) => { if (folder !== s.documentsFolder) set({ documentsFolder: folder }); }));
+        const row = node('div', 'settings-folder settings-documents-folder');
+        row.append(field, choose);
+        details.appendChild(row);
+        if (ms.documents === 'missing' || ms.documents === 'unreadable') details.appendChild(node('p', 'hint warn settings-documents-gone', t(`settings.documents.${ms.documents}`, { folder: s.documentsFolder })));
+        details.appendChild(node('p', 'hint', t('settings.documentsProvider')));
+    }
+
     details.appendChild(tipHead('h4', 'settings.shutdown', 'settings.shutdownTip'));
     const noShutdown = !ms.offers.shutdown;
     details.appendChild(checkField('settings.shutdownAllowed', s.shutdown && !noShutdown, (v) => set({ shutdown: v }), noShutdown));
@@ -1516,6 +1560,12 @@ function machineForm(host, ms) {
         numberField('settings.shutdownDelay', s.shutdownDelaySeconds, 3600, (v) => set({ shutdownDelaySeconds: v }), off),
         numberField('settings.idleMinutes', s.idleMinutes, 1440, (v) => set({ idleMinutes: v }), afterOff || s.afterWake !== 'ifIdle'),
     ]));
+
+    // Node.js with npm for the bots and the browser automation below; missing from older backends
+    if (ms.node) {
+        details.appendChild(tipHead('h4', 'settings.node', 'settings.nodeTip'));
+        details.appendChild(nodeSetupRow(host, ms.node));
+    }
 
     // The bots' browser (tab "Browser"): only where the backend knows it; locked without a browser on the machine
     if ('botBrowser' in s) {
@@ -1597,6 +1647,32 @@ const HANDOVER_IDES = ['vscode', 'cursor', 'windsurf', 'vscode-insiders', 'vscod
 /** Download sizes of the speech models, for the setup's progress line. */
 const MODEL_SIZES = { 'large-v3-turbo': '1.6 GB', medium: '1.5 GB', small: '0.5 GB', base: '0.15 GB' };
 
+/** @param {{ state: string, detail?: string }} n where Node.js with npm stands on a machine, as a line */
+export const nodeText = (n) => (n.state === 'ready' ? t('settings.nodeReady') : n.state === 'installing' ? t('settings.nodeInstalling')
+    : n.state === 'failed' ? (n.detail === 'no_manager' ? t('settings.nodeNoManager') : t('settings.nodeFailed', { error: n.detail || '' })) : t('settings.nodeMissing'));
+
+/** Whether Node.js with npm is on the machine, and the button that installs it. */
+function nodeSetupRow(host, n) {
+    const row = node('div', 'settings-voice-setup settings-node-setup');
+    row.appendChild(node('span', 'settings-hint', nodeText(n)));
+    if (n.state === 'missing' || n.state === 'failed') {
+        const b = node('button', 'btn small', t(n.state === 'failed' ? 'settings.voiceRetry' : 'settings.nodeSetup'));
+        b.type = 'button';
+        b.addEventListener('click', () => {
+            b.disabled = true;
+            send({ type: 'node_setup' }, host);
+        });
+        row.appendChild(b);
+    }
+    return row;
+}
+
+/** @param {{ state: string, detail?: string, versions?: { playwright: string, devtools: string } }} a */
+export const automationText = (a) => (a.state === 'ready' ? t('settings.automationReady', { playwright: a.versions?.playwright || '?', devtools: a.versions?.devtools || '?' })
+    : a.state === 'installing' ? t('settings.automationInstalling')
+        : a.state === 'failed' ? (a.detail === 'no_npm' ? t('settings.automationNoNpm') : t('settings.automationFailed', { error: a.detail || '' }))
+            : t('settings.automationMissing'));
+
 /**
  * Whether the browser automation (Playwright MCP, Chrome DevTools MCP) is set up on the machine, and the button that
  * sets it up or brings it to the newest versions. It works only while the bots' browser is on.
@@ -1608,11 +1684,7 @@ function automationSetupRow(host, a, browserOn) {
     const box = node('div', 'settings-automation');
     box.appendChild(tipHead('h5', 'settings.automation', 'settings.automationTip'));
     const row = node('div', 'settings-voice-setup settings-automation-setup');
-    const text = a.state === 'ready' ? t('settings.automationReady', { playwright: a.versions?.playwright || '?', devtools: a.versions?.devtools || '?' })
-        : a.state === 'installing' ? t('settings.automationInstalling')
-            : a.state === 'failed' ? (a.detail === 'no_npm' ? t('settings.automationNoNpm') : t('settings.automationFailed', { error: a.detail || '' }))
-                : t('settings.automationMissing');
-    row.appendChild(node('span', 'settings-hint', text));
+    row.appendChild(node('span', 'settings-hint', automationText(a)));
     if (a.state !== 'installing') {
         const label = a.state === 'ready' ? 'settings.automationUpdate' : a.state === 'failed' ? 'settings.voiceRetry' : 'settings.automationSetup';
         const b = node('button', 'btn small', t(label));
@@ -1628,18 +1700,22 @@ function automationSetupRow(host, a, browserOn) {
     return box;
 }
 
-/** Whether voice messages work on the machine, and the button that sets them up. */
-function voiceSetupRow(host, voice) {
-    const row = node('div', 'settings-voice-setup');
+/** @param {{ state: string, detail?: string, speech?: boolean }} voice where the voice messages stand on a machine, as a line */
+export function voiceText(voice) {
     const detail = voice.detail === 'no_python' ? t('settings.voiceNoPython') : voice.detail || '';
     const model = voice.state === 'installing' && voice.detail?.startsWith('model:') ? voice.detail.slice(6) : '';
     // ready without `speech`: an environment from before the voice for reading aloud, or a Python of one's own without it
-    const text = voice.state === 'ready' ? t(voice.speech === false ? 'settings.voiceReadyNoSpeech' : 'settings.voiceReady')
+    return voice.state === 'ready' ? t(voice.speech === false ? 'settings.voiceReadyNoSpeech' : 'settings.voiceReady')
         : model ? t('settings.voiceInstallingModel', { model: withoutVersion(model), size: MODEL_SIZES[model] || '?' })
         : voice.state === 'installing' ? t(voice.detail === 'packages' ? 'settings.voiceInstallingPackages' : voice.detail === 'voices' ? 'settings.voiceInstallingVoices' : 'settings.voiceInstalling')
             : voice.state === 'failed' ? t('settings.voiceFailed', { error: detail })
                 : voice.state === 'unavailable' ? t('settings.voiceUnavailable') : t('settings.voiceMissing');
-    row.appendChild(node('span', 'settings-hint', text));
+}
+
+/** Whether voice messages work on the machine, and the button that sets them up. */
+function voiceSetupRow(host, voice) {
+    const row = node('div', 'settings-voice-setup');
+    row.appendChild(node('span', 'settings-hint', voiceText(voice)));
     if (voice.state === 'missing' || voice.state === 'failed') {
         const b = node('button', 'btn small', t(voice.state === 'failed' ? 'settings.voiceRetry' : 'settings.voiceSetup'));
         b.type = 'button';
@@ -1688,8 +1764,10 @@ export function renderSharedSettings() {
     el.settingsTasksAutoTick.checked = s.tasksAutoTick !== false;
     el.settingsCelebrate.checked = s.celebrate !== false;
     el.settingsJobQueue.checked = s.jobQueue === true;
+    renderCloseQuietChoice(s.closeQuietDays ?? 0, asleep);
     renderPauseHintChoice(s.pauseHintTokens ?? PAUSE_HINT_TOKENS);
     renderGitHook(s, asleep);
+    renderAssistants();
     renderRegistration(s.registrationProfile || {}, asleep);
     renderAiServices();
 }
@@ -1916,6 +1994,25 @@ const SPEECH_TERMS_START = ['OpenFolk', 'Claude Code', 'Codex', 'Cursor', 'Copil
 export function saveSpeechTerms() {
     const terms = [...new Set(el.settingsSpeechTerms.value.split(/[,\n;]/).map((x) => x.replace(/\s+/g, ' ').trim().slice(0, 40)).filter(Boolean))].slice(0, 40);
     sendShared({ speechTerms: terms });
+}
+
+/** After how many quiet days further chats close by themselves (SharedSettings.closeQuietDays); 0 = never. */
+const CLOSE_QUIET_CHOICES = [0, 7, 14, 30];
+
+/** "Close quiet chats": never or after how many days. @param {number} value @param {boolean} asleep */
+function renderCloseQuietChoice(value, asleep) {
+    const pick = /** @type {HTMLSelectElement | null} */ (document.getElementById('settings-close-quiet'));
+    if (!pick) return;
+    // a bot may have set another number of days
+    const values = [...new Set([...CLOSE_QUIET_CHOICES, value])].sort((a, b) => a - b);
+    pick.replaceChildren(...values.map((v) => {
+        const o = /** @type {HTMLOptionElement} */ (node('option', '', v ? tn('settings.closeQuietAfter', v) : t('settings.closeQuietOff')));
+        o.value = String(v);
+        return o;
+    }));
+    pick.value = String(value);
+    pick.disabled = asleep;
+    pick.onchange = () => chooseShared('closeQuietDays', Number(pick.value));
 }
 
 /** "Offer to compact after a pause": off or from how many tokens of context. @param {number} value */

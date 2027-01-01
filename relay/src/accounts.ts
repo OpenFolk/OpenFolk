@@ -100,8 +100,14 @@ export class Accounts {
     federationUser(handle: string): { account: string; handle: string; name: string; avatar?: string; identity?: PublicIdentity } | null {
         const h = handle.toLowerCase();
         const a = this.list.find((x) => x.handle === h) ?? this.list.find((x) => x.formerHandles?.includes(h));
-        if (!a || a.demo || !a.handle || !(a.id === MAIN || a.admin || reachOf(a) === 'all')) return null;
+        if (!a?.handle || !this.mayHaveAddress(a.id)) return null;
         return a.identity ? { account: a.id, handle: a.handle, name: a.name, ...(a.avatar ? { avatar: a.avatar } : {}), identity: a.identity } : null;
+    }
+
+    /** Whether people on other relays may know the account at all. */
+    mayHaveAddress(id: string): boolean {
+        const a = this.list.find((x) => x.id === id);
+        return !!a && !a.demo && (a.id === MAIN || a.admin || reachOf(a) === 'all');
     }
 
     handleOf(id: string): string | undefined {

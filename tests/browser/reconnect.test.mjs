@@ -7,7 +7,7 @@ export default async function ({ start, check }) {
     const p = h.page;
     await h.openChat('Anna');
     await h.wait(200);
-    const history = (id, withLimit) => h.sent.filter((f) => f.type === 'history' && f.chatId === id && Boolean(f.limit) === withLimit).length;
+    const history = (id, withLimit) => h.sent.filter((f) => f.type === 'history' && f.chatId === id && (f.limit === 1) === withLimit).length;
     const auth = () => h.sent.filter((f) => f.type === 'auth').length;
     const before = { anna: history('anna', false), bert: history('bert', true), auth: auth() };
 

@@ -108,6 +108,17 @@ export const desktopMachineNames = (() => {
     return Promise.resolve(d.machineNames()).then((r) => (Array.isArray(r) ? r.filter((s) => typeof s === 'string') : []), () => []);
 })();
 
+/**
+ * Pauses what plays on the computer the desktop app runs on, or lets it go on (desktop/media.js); null in the browser,
+ * the mobile apps, on Linux and macOS and in a desktop app before this bridge.
+ * @type {((on: boolean) => void) | null}
+ */
+export const desktopPauseMusic = (() => {
+    const d = /** @type {any} */ (window).openfolkDesktop;
+    if (platformKind !== 'desktop' || !d || typeof d.pauseMusic !== 'function') return null;
+    return (on) => { void Promise.resolve(d.pauseMusic(on)).catch(() => {}); };
+})();
+
 /** Tells the desktop app the keys of the commands, for its menu "Go" (desktop/preload.js); nothing elsewhere. */
 export function desktopPageKeys(/** @type {Record<string, string[]>} */ map) {
     const d = /** @type {any} */ (window).openfolkDesktop;
@@ -528,7 +539,7 @@ export function onNotificationOpen(open) {
     }
 }
 
-/** The apps' own plugin (mobile/native/): Keychain/Keystore and the icon badge. */
+/** The apps' own plugin (mobile/plugin/): Keychain/Keystore, the icon badge and the screen that stays on. */
 const ownPlugin = () => plugin('OpenFolk');
 
 let lastBadge = -1;
@@ -546,6 +557,53 @@ export function setBadge(count) {
     if (typeof nav.setAppBadge !== 'function') return;
     (count ? nav.setAppBadge(count) : nav.clearAppBadge()).catch(() => undefined);
 }
+
+// ================================================================ Screen stays on
+
+/** Who needs the screen on right now ('recording', 'talk'): when it goes off, phones take the microphone from the app. */
+const screenHolders = new Set();
+/** The browser's wake lock, and whether one is being asked for. */
+let screenLock = /** @type {any} */ (null);
+let screenAsking = false;
+
+/**
+ * Keeps the screen on while at least one holder needs it: the apps through their own plugin, everything else through
+ * the browser's wake lock, where there is one.
+ * @param {string} who @param {boolean} on
+ */
+export function keepScreenOn(who, on) {
+    const before = screenHolders.size > 0;
+    if (on) screenHolders.add(who); else screenHolders.delete(who);
+    const now = screenHolders.size > 0;
+    const own = ownPlugin();
+    if (own) {
+        if (now !== before) own.keepScreenOn({ on: now }).catch(() => undefined);
+        return;
+    }
+    if (now) void lockScreenOn();
+    else if (screenLock) {
+        screenLock.release().catch(() => undefined);
+        screenLock = null;
+    }
+}
+
+async function lockScreenOn() {
+    const wakeLock = /** @type {any} */ (navigator).wakeLock;
+    if (!wakeLock || screenLock || screenAsking || document.hidden) return;
+    screenAsking = true;
+    try {
+        const lock = await wakeLock.request('screen');
+        // no longer needed by the time it came
+        if (!screenHolders.size) { lock.release().catch(() => undefined); return; }
+        screenLock = lock;
+        lock.addEventListener('release', () => { if (screenLock === lock) screenLock = null; });
+    } catch { /* refused, e.g. to save power: the screen goes off as usual */ } finally { screenAsking = false; }
+}
+
+// The app keeps its setting when the page loads anew, the recording it was for is gone then
+void ownPlugin()?.keepScreenOn?.({ on: false })?.catch(() => undefined);
+// The browser drops the lock when the page hides
+document.addEventListener('visibilitychange', () => { if (!document.hidden && screenHolders.size && !ownPlugin()) void lockScreenOn(); });
 
 // ================================================================ Secure storage
 

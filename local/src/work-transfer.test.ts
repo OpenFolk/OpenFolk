@@ -176,6 +176,6 @@ check('shared repo: work sent, changes stay, nothing stashed', workSent().length
 check('… and the chat names the repo and the bot staying', !!keptNote && keptNote.text.includes('shared') && keptNote.text.includes('Mate') && keptNote.text.includes('WORKSTATION') && keptNote.text.includes('copied, not moved'), keptNote?.text);
 
 m.close();
-removeTree(tmp);
+removeTree(tmp, 25); // git may still hold a file
 console.log(failures ? `\n${failures} failures` : '\nall ok');
 process.exit(failures ? 1 : 0);

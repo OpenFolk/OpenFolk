@@ -40,6 +40,7 @@ function clean(s: Omit<Partial<SharedSettings>, 'routineDigest'> & Pick<SharedSe
     if (clock(s.routineDigest?.from) && clock(s.routineDigest?.to)) r.routineDigest = { from: s.routineDigest.from, to: s.routineDigest.to };
     if (typeof s.celebrate === 'boolean') r.celebrate = s.celebrate;
     if (typeof s.jobQueue === 'boolean') r.jobQueue = s.jobQueue;
+    if (typeof s.closeQuietDays === 'number' && Number.isInteger(s.closeQuietDays) && s.closeQuietDays >= 0 && s.closeQuietDays <= 365) r.closeQuietDays = s.closeQuietDays;
     if (typeof s.restStay === 'boolean') r.restStay = s.restStay;
     if (typeof s.pauseHintTokens === 'number' && Number.isInteger(s.pauseHintTokens) && s.pauseHintTokens >= 0 && s.pauseHintTokens <= 2_000_000) r.pauseHintTokens = s.pauseHintTokens;
     if (oneOf(PUSH_PREVIEWS, s.pushPreview)) r.pushPreview = s.pushPreview;
@@ -195,6 +196,8 @@ export const gitAutoPull = (): boolean => loadSettings().gitAutoPull ?? true;
 export const tasksAutoTick = (): boolean => loadSettings().tasksAutoTick ?? true;
 /** A job for a busy bot waits in its main chat instead of a new conversation (SharedSettings.jobQueue). */
 export const jobQueue = (): boolean => loadSettings().jobQueue ?? false;
+/** After how many days without a message further chats close by themselves; 0 = never (SharedSettings.closeQuietDays). */
+export const closeQuietDays = (): number => loadSettings().closeQuietDays ?? 0;
 export const pushPreview = (): PushPreview => loadSettings().pushPreview ?? 'title';
 export const readAloudVoice = (): ReadAloudVoice => loadSettings().readAloud ?? 'auto';
 

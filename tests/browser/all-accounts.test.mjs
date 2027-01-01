@@ -31,8 +31,10 @@ export default async function ({ start, check }) {
     check('one list with the bots of both accounts', rows.some((r) => r.chat === 'pdf' && !r.account) && !!offer, rows);
     check('the other account\'s bot carries its badge, the own ones none', offer?.badge === 'Work' && rows.filter((r) => r.badge).length === 1, rows);
     check('its last message and that it is new', offer?.last === 'The offer is ready' && offer?.unread === true, offer);
-    check('the other account signs in with its own key, nothing else of it is asked', h.sent.some((f) => f.type === 'auth' && f.device === 'w.key')
-        && !h.sent.some((f) => f.type === 'presence' && h.sent.indexOf(f) > h.sent.findIndex((x) => x.device === 'w.key')));
+    // by connection, not by order: the own account's frames may come after the other one's sign-in
+    const other = h.sentOn[h.sent.findIndex((f) => f.type === 'auth' && f.device === 'w.key')];
+    check('the other account signs in with its own key, nothing else of it is asked', other !== undefined
+        && !h.sent.some((f, i) => f.type === 'presence' && h.sentOn[i] === other), h.sent.map((f, i) => [f.type, h.sentOn[i]]));
     check('the badge counts the other account\'s unread too', await p.evaluate(() => otherUnreadCount() === 1));
 
     // What that account's backend reports arrives in the row

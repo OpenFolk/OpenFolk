@@ -68,6 +68,15 @@ const people = await run('set_folder', { folder: 'Personen', chats: ['Erik'] });
 check('a person by name into a new folder', !people.error && loadPersonChats().find((c) => c.id === 'erik')?.category === bots.loadCategories().find((c) => c.name === 'Personen')?.id, people);
 check('… list_folders names the person', (await run('list_folders', {})).text.includes('Personen: Erik (person p:erik)'));
 
+await run('set_folder', { folder: '', chats: ['Erik'] });
+check('a person put nowhere else is in the section for people', loadPersonChats().find((c) => c.id === 'erik')?.category === undefined && (await run('list_folders', {})).text.includes('Personen: Erik (person p:erik)'));
+await run('set_folder', { folder: 'Agenten', chats: ['Erik'] });
+check('… put into another one it is there', /Agenten: .*Erik/.test((await run('list_folders', {})).text));
+const { mergePersonChats } = await import('./people.ts');
+const later = new Date(Date.now() + 1000).toISOString();
+mergePersonChats([{ id: 'erik', category: 'delivery', updatedAt: later }, { id: 'lea', category: 'delivery', updatedAt: later }]);
+check('… and its section comes along from another machine', ['erik', 'lea'].every((id) => loadPersonChats().find((c) => c.id === id)?.category === 'delivery'));
+
 await run('set_folder', { folder: '', chats: ['cloud'] });
 check('an empty folder takes it out', categoryOf('cloud') === '' && (await run('list_folders', {})).text.includes('In no section: Carlo (cloud)'));
 

@@ -196,6 +196,7 @@ export function overviewRows() {
         const c = keysOf(a.id);
         if (c) rows.push({ keys: c, text: t(`shortcuts.${a.id}`) });
     }
+    rows.push({ keys: ['Enter'], text: t('shortcuts.recSend') }, { keys: ['Esc'], text: t('shortcuts.recDiscard') });
     rows.push({ keys: ['Esc'], text: t('shortcuts.close') });
     return rows;
 }

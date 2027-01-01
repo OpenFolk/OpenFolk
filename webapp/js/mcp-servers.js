@@ -1,7 +1,8 @@
 /* OpenFolk web app: Setup › AI › Claude › Change: the MCP servers of Claude Code on this machine (#122, wish from
    GitHub), and those of another account in its dialog: their state, a new one by name and address, signing in, signing out, removing (local/src/mcp-servers.ts).
    Signing in opens the service's page; it ends at an address on the machine. In a browser on the machine itself that is
-   all, on another device the page does not load there and its address is pasted here. */
+   all, on another device the page does not load there and its address is pasted here. A server of a bot's folder
+   (.mcp.json) is signed in to on the card of that connector on the bot's page (botMcpPart). */
 import { confirmDialog } from './dialogs.js';
 import { node, state } from './core.js';
 import { send, upper } from './e2e.js';
@@ -20,20 +21,23 @@ const adding = Object.create(null);
 const pasted = Object.create(null);
 const ASK_AGAIN_MS = 60_000;
 
-/** Whose servers: "host" for the own ones, "host account" for another account's (the machine's owner only). @param {string} host @param {string} [account] */
-const placeOf = (host, account) => (account ? `${host} ${account}` : host);
+/**
+ * Whose servers: "host" for the own ones, "host account" for another account's (the machine's owner only), "host bot id"
+ * for those of a bot's folder. @param {string} host @param {string} [account] @param {string} [botId]
+ */
+const placeOf = (host, account, botId) => (botId ? `${host} bot ${botId}` : account ? `${host} ${account}` : host);
 /** @param {string} place */
 const awake = (place) => state.online.includes(place.split(' ')[0]);
 
 /** @param {string} place @param {Record<string, string>} change */
 function act(place, change) {
-    const [host, account] = place.split(' ');
-    send({ type: 'mcp_servers', ...(account ? { account } : {}), ...change }, host);
+    const [host, account, botId] = place.split(' ');
+    send({ type: 'mcp_servers', ...(botId ? { botId } : account ? { account } : {}), ...change }, host);
 }
 
-/** The frame from a backend. @param {string} host @param {McpState} s @param {string} [account] whose, when not the own ones */
-export function takeMcpServers(host, s, account) {
-    const place = placeOf(host, account);
+/** The frame from a backend. @param {string} host @param {McpState} s @param {string} [account] whose, when not the own ones @param {string} [botId] of whose folder */
+export function takeMcpServers(host, s, account, botId) {
+    const place = placeOf(host, account, botId);
     if (!s.signIn) delete pasted[place];
     states[place] = s;
     const form = adding[place];
@@ -65,8 +69,8 @@ function field(label, value, placeholder, change, cls) {
     return l;
 }
 
-/** @param {string} place @param {Server} x @param {boolean} busy */
-function row(place, x, busy) {
+/** @param {string} place @param {Server} x @param {boolean} busy @param {boolean} [fixed] stands in a folder's file: not removed here */
+function row(place, x, busy, fixed = false) {
     const li = node('li', 'signin-row mcp-server');
     li.dataset.server = x.name;
     const known = ['connected', 'needs-auth', 'failed', 'pending', 'disabled'].includes(x.status);
@@ -78,7 +82,7 @@ function row(place, x, busy) {
     li.appendChild(text);
     if (x.status === 'needs-auth') li.appendChild(button(t('mcpServers.signIn'), 'btn small mcp-sign-in', () => act(place, { action: 'sign_in', name: x.name }), busy));
     if (x.status === 'connected' && x.url) li.appendChild(button(t('mcpServers.signOut'), 'btn small mcp-sign-out', () => act(place, { action: 'sign_out', name: x.name }), busy));
-    li.appendChild(button(t('mcpServers.remove'), 'btn small mcp-remove', async () => {
+    if (!fixed) li.appendChild(button(t('mcpServers.remove'), 'btn small mcp-remove', async () => {
         if (await confirmDialog(t('mcpServers.removeConfirm', { name: x.name }))) act(place, { action: 'remove', name: x.name });
     }, busy));
     return li;
@@ -123,10 +127,17 @@ function addForm(place, form, busy) {
  */
 export const mcpServersPart = (host) => partOf(host);
 
-/** Asks the machine unless it said so lately; the part shows what is known. @param {string} place */
-function partOf(place) {
+/**
+ * One server of a bot's folder, for the card of that connector on the bot's page: its state, signing in and out. Hidden
+ * like the others until the machine answered. @param {string} host @param {string} botId @param {string} name
+ */
+export const botMcpPart = (host, botId, name) => partOf(placeOf(host, undefined, botId), name);
+
+/** Asks the machine unless it said so lately; the part shows what is known. @param {string} place @param {string} [only] this server alone */
+function partOf(place, only) {
     const part = node('div', 'signin-machine mcp-servers');
     part.dataset.place = place;
+    if (only) part.dataset.only = only;
     if (awake(place) && Date.now() - (asked[place] || 0) > ASK_AGAIN_MS) {
         asked[place] = Date.now();
         act(place, { action: 'list' });
@@ -163,6 +174,15 @@ function fill(part, place) {
     part.hidden = !s;
     if (!s) return;
     const busy = Boolean(s.busy);
+    const only = part.dataset.only;
+    if (only) {
+        const x = s.servers.find((y) => y.name === only);
+        const list = node('ul', 'device-list signin-list');
+        if (x) list.appendChild(row(place, x, busy || Boolean(s.signIn), true));
+        part.replaceChildren(...(x ? [list] : []), ...(busy ? [node('p', 'hint mcp-busy', t('mcpServers.busy'))] : []),
+            ...(s.error ? [node('p', 'error mcp-error', s.error)] : []), ...(s.signIn?.name === only ? [signInBox(place, s.signIn)] : []));
+        return;
+    }
     const out = [];
     // in an account's dialog the heading stands above all machines
     if (!place.includes(' ')) {

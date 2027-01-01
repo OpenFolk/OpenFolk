@@ -1,6 +1,6 @@
 /* OpenFolk web app: VS Code sessions. */
 import { t } from './i18n.js';
-import { el, md, node, sortMachines, state } from './core.js';
+import { el, linkedText, md, node, sortMachines, state } from './core.js';
 import { codeBlocks } from './code-blocks.js';
 import { paneFor } from './panes.js';
 import { bot, clockTime, fileSize, modelOf, responsibleMachine, send, shortFolder, upper, machineOfChat } from './e2e.js';
@@ -368,7 +368,7 @@ function vscodeEntry(e, index) {
         n = node('div', 'event', e.text);
     } else if (e.role === 'user') {
         n = node('div', 'bubble me');
-        n.append(node('div', 'text', e.text), node('span', 'time', clockTime(e.ts)));
+        n.append(linkedText('text', e.text || ''), node('span', 'time', clockTime(e.ts)));
     } else {
         n = node('div', 'answer');
         const running = vs.working && index === vs.base + vs.entries.length - 1;

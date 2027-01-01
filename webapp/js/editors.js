@@ -1,4 +1,5 @@
 /* OpenFolk web app: bot, group and routine editors, info panel. */
+import { hiddenTicks } from './presentation.js';
 import { hideCareer, renderCareer } from './career.js';
 import { makePageFind } from './settings-search.js';
 import { noteField } from './field-saved.js';
@@ -10,7 +11,7 @@ import { AVATAR_EDGE, COLORS, ROUTINE_SORT_KEY, TEMPLATES, el, node, sortMachine
 import { avatarGround, avatarSvg, femaleName } from './agent-figure.js';
 import { initialOf, namesWith } from './names.js';
 import { activePane, layoutPanes, paneFor, panes } from './panes.js';
-import { bot, clockTime, colorOf, duration, fillAvatar, knowsEngine, modelOf, modelsOf, modelsOfChat, responsibleMachine, send, upper, botAt, botPlace } from './e2e.js';
+import { bot, clockTime, colorOf, conversation, conversationTitle, duration, fillAvatar, knowsEngine, modelOf, modelsOf, modelsOfChat, responsibleMachine, send, upper, botAt, botPlace } from './e2e.js';
 import { hereMachine, openChat, startConversation } from './chat.js';
 import { sendMessage } from './queue.js';
 import { shrinkImage } from './voice.js';
@@ -21,13 +22,16 @@ import { chatMenuButtons, closeDialog, engineOfModel, gitOpenOf, leaveInfo, menu
 import { closeSideExcept } from './side.js';
 import { categoryPath, sortedCategories } from './connection.js';
 import { alertDialog, confirmDialog, dangerDialog } from './dialogs.js';
+import { showSkillAdd } from './skill-offers.js';
 import { askFolderVars, credentialsOf, mayManageVault } from './vault.js';
 import { openGitSettings, openSettingsAt } from './settings.js';
 import { autosaved } from './autosave.js';
 import { openFileOf } from './files.js';
 import { showKnowledgeOf } from './knowledge.js';
 import { resetClampLists } from './clamp-list.js';
+import { openHookVault } from './hook-vault.js';
 import { closeDetail, openDetail, refreshDetail } from './detail.js';
+import { botMcpPart } from './mcp-servers.js';
 import { renderGroupMembers } from './group-members.js';
 
 /** The check of the weekly token report, run by the backend without a command (local/src/usage-report.ts). */
@@ -68,8 +72,8 @@ const formOrder = [...el.editorForm.children];
  */
 /** @type {[string, string[], string[]?][]} */
 const PAGE_BLOCKS = [
-    ['info.blockWork', ['editor-approval', 'editor-folder', 'editor-repo', 'editor-repo-hint', 'editor-folder-hint', 'editor-own-folder-field', 'editor-own-folder-hint', 'editor-can-message', 'editor-can-message-bots', 'editor-contact-block', 'editor-browser-tools-missing'],
-        ['editor-website', 'editor-browser-tools', 'editor-browser-tools-hint', 'editor-all-skills-field', 'editor-all-skills-hint', 'editor-own-browser', 'editor-own-browser-hint', 'editor-user-chrome', 'editor-user-chrome-sites', 'editor-user-chrome-hint', 'editor-branches-field', 'editor-branches-hint', 'editor-allowed-tools']],
+    ['info.blockWork', ['editor-approval', 'editor-folder', 'editor-repo', 'editor-repo-hint', 'editor-folder-hint', 'editor-own-folder-field', 'editor-own-folder-hint', 'editor-documents', 'editor-documents-hint', 'editor-documents-missing', 'editor-can-message', 'editor-can-message-bots', 'editor-gather-asks-field', 'editor-gather-asks-hint', 'editor-contact-block', 'editor-browser-tools-missing'],
+        ['editor-website', 'editor-dashboard', 'editor-browser-tools', 'editor-browser-tools-hint', 'editor-all-skills-field', 'editor-all-skills-hint', 'editor-own-browser', 'editor-own-browser-hint', 'editor-user-chrome', 'editor-user-chrome-sites', 'editor-user-chrome-hint', 'editor-branches-field', 'editor-branches-hint', 'editor-allowed-tools']],
     ['info.blockProfile', ['.avatar-picker', 'editor-name', 'editor-name-suggestions', 'editor-area', 'editor-role', 'editor-role-suggestions', 'editor-category', 'editor-tone', 'editor-tone-hint', 'editor-voice', 'editor-talk-fast', 'editor-voice-choice', 'editor-voice-hint', 'editor-voice-talk', 'editor-market']],
 ];
 /** Whether "More" of the way of working is unfolded: kept while the app runs, the page regroups the form often. */
@@ -81,6 +85,8 @@ const ownBrowserField = () => /** @type {HTMLInputElement} */ (document.getEleme
 const userChromeField = () => /** @type {HTMLInputElement} */ (document.getElementById('editor-user-chrome'));
 const branchesField = () => /** @type {HTMLInputElement} */ (document.getElementById('editor-branches'));
 const ownFolderField = () => /** @type {HTMLInputElement} */ (document.getElementById('editor-own-folder'));
+const documentsField = () => /** @type {HTMLSelectElement} */ (document.getElementById('editor-documents'));
+const gatherAsksField = () => /** @type {HTMLInputElement} */ (document.getElementById('editor-gather-asks'));
 const allSkillsField = () => /** @type {HTMLInputElement} */ (document.getElementById('editor-all-skills'));
 const userChromeSitesField = () => /** @type {HTMLTextAreaElement} */ (document.getElementById('editor-user-chrome-sites'));
 /** The list of websites shows only while the switch is on. */
@@ -303,11 +309,14 @@ export function editorValues(v) {
     el.editorVoice.value = v.voice || '';
     el.editorTalkFast.checked = v.talkFast !== false;
     el.editorWebsite.value = v.website || '';
+    el.editorDashboard.value = v.dashboard || '';
     el.editorBrowserTools.value = v.browserTools || '';
     ownBrowserField().checked = v.ownBrowser === true;
     userChromeField().checked = v.userChrome === true;
     branchesField().checked = v.branches === true;
+    gatherAsksField().checked = v.gatherAsks === true;
     ownFolderField().checked = v.ownFolderOnly === true;
+    documentsField().value = v.documents || '';
     allSkillsField().checked = v.allSkills === true;
     userChromeSitesField().value = (v.userChromeSites || []).join('\n');
     syncUserChromeSites();
@@ -320,6 +329,7 @@ export function editorValues(v) {
     engineOptions(model);
     renderVoiceChoice();
     browserToolsMissing();
+    documentsMissing();
 }
 
 /**
@@ -334,6 +344,20 @@ export function browserToolsMissing() {
     const missing = Boolean(setup) && setup.state !== 'ready' && setup.state !== 'installing' && el.editorBrowserTools.value !== 'none';
     box.hidden = !missing;
     box.textContent = missing ? t('editor.browserToolsMissing', { machine: upper(machine) }) : '';
+}
+
+/**
+ * A right to the documents, but the bot's machine has no documents folder or cannot reach it: the form says so. Unknown
+ * (an older backend, no machine settings): nothing.
+ */
+export function documentsMissing() {
+    const box = document.getElementById('editor-documents-missing');
+    if (!box) return;
+    const machine = el.editorMachine.value;
+    const there = machine && state.machineSettings[machine]?.documents;
+    const missing = Boolean(there) && there !== 'ready' && documentsField().value !== '';
+    box.hidden = !missing;
+    box.textContent = missing ? t(there === 'none' ? 'editor.documentsNoFolder' : 'editor.documentsGone', { machine: upper(machine) }) : '';
 }
 
 /**
@@ -375,6 +399,7 @@ function canMessageValues(v) {
         l.append(cb, document.createTextNode(` ${b.name}${b.area || b.role ? ' – ' + (b.area || b.role) : ''}`));
         el.editorCanMessageBots.appendChild(l);
     }
+    el.editorCanMessageBots.append(...hiddenTicks(list));
     canMessageChanged();
 }
 
@@ -456,6 +481,11 @@ function engineOptions(model = state.editorBot?.model || 'default') {
     for (const engine of ['codex', 'cursor', 'copilot', 'antigravity', 'opencode', 'hermes', 'qwen', 'goose', 'langdock', 'endpoint']) {
         const option = /** @type {HTMLOptionElement | null} */ (el.editorModel.querySelector(`option[value="${engine}"]`));
         if (option) option.hidden = models.length > 0 && !models.some((m) => m.value === engine) && model !== engine;
+    }
+    const fable = /** @type {HTMLOptionElement | null} */ (el.editorModel.querySelector('option[value="fable"]'));
+    if (fable) {
+        fable.disabled = models.some((m) => m.value === 'fable' && m.locked);
+        fable.textContent = fable.disabled ? t('model.lockedOption', { name: 'Fable' }) : 'Fable';
     }
 }
 
@@ -844,7 +874,7 @@ function saveBot(folder, to) {
             id: b ? b.id : '',
             name: el.editorName.value.trim(), area: el.editorArea.value.trim(), role: el.editorRole.value.trim(), folder,
             model, tone: el.editorTone.value.trim(), avatar: state.editorAvatar, approval: el.editorApproval.value, machine: el.editorMachine.value,
-            voice: el.editorVoice.value, voices: { ...editorVoices }, talkFast: el.editorTalkFast.checked, website: el.editorWebsite.value.trim(), browserTools: el.editorBrowserTools.value, ownBrowser: ownBrowserField().checked, userChrome: userChromeField().checked, userChromeSites: userChromeSitesInput(), branches: branchesField().checked, ownFolderOnly: ownFolderField().checked, allSkills: allSkillsField().checked, category: el.editorCategory.value, canMessage: canMessageInput(), allowedTools: allowedToolsInput(), contact: contactInput(),
+            voice: el.editorVoice.value, voices: { ...editorVoices }, talkFast: el.editorTalkFast.checked, website: el.editorWebsite.value.trim(), dashboard: el.editorDashboard.value.trim(), browserTools: el.editorBrowserTools.value, ownBrowser: ownBrowserField().checked, userChrome: userChromeField().checked, userChromeSites: userChromeSitesInput(), branches: branchesField().checked, gatherAsks: gatherAsksField().checked, ownFolderOnly: ownFolderField().checked, documents: documentsField().value, allSkills: allSkillsField().checked, category: el.editorCategory.value, canMessage: canMessageInput(), allowedTools: allowedToolsInput(), contact: contactInput(),
         },
     }, to);
     if (!b) saveRepoBots(model, to);
@@ -1591,6 +1621,7 @@ export function openInfo(chatId) {
     if (skillSearchBot !== botId) {
         skillSearchBot = botId;
         skillQuery = connectorQuery = '';
+        showSkillAdd(undefined);
         for (const [input, box, button] of /** @type {[HTMLInputElement, HTMLElement, HTMLButtonElement][]} */ ([[el.skillSearch, el.skillSearchBox, el.skillSearchButton], [el.connectorSearch, el.connectorSearchBox, el.connectorSearchButton]])) {
             input.value = '';
             box.hidden = true;
@@ -1819,7 +1850,12 @@ function renderConnectors() {
     el.infoConnectorList.toggleAttribute('data-clamp-off', connectorQuery.trim() !== '');
     el.infoConnectorList.replaceChildren(...(shown.length ? shown.map((c) => infoCard('connector' + (c.on === false ? ' off' : ''), c.name, where(c), () => openDetail({
         key: `connector:${c.source || ''}:${c.name}`, title: c.name, sub: where(c),
-        fill: (body) => body.append(node('p', 'r-prompt', c.source ? t(`info.connectorAbout.${c.source}`) : c.name)),
+        fill: (body) => {
+            body.append(node('p', 'r-prompt', c.source ? t(`info.connectorAbout.${c.source}`) : c.name));
+            // a server of the bot's folder is signed in to here; those for every folder in the setup (mcp-servers.js)
+            const host = state.infoBot && responsibleMachine(state.infoBot);
+            if (host && (c.source === 'folder' || c.source === 'userProject') && mayManageVault()) body.append(botMcpPart(host, state.infoBot, c.name));
+        },
     }), connectorSwitch(c, all))) : [node('li', 'empty-small', t(all.length ? 'knowledge.noHits' : 'info.none'))]));
 }
 
@@ -1914,6 +1950,7 @@ export function fillInfo(info) {
     renderCareer(info.career);
     // the skills again too: after one was deleted
     skillInfo.list = info.skillList;
+    showSkillAdd(info.skillOffers);
     // the connectors too: after one was switched on or off
     skillInfo.connectors = info.connectorList || info.connectors?.map((name) => ({ name }));
     renderConnectors();
@@ -2298,6 +2335,19 @@ function routineDetail(r) {
 /** "after the Claude limit is reset" and the like, for the routine's row. */
 export const triggerText = (tr) => t(`routine.trigger.${tr.engine}${tr.event === 'reset' ? 'Reset' : 'Limit'}`);
 
+/** The chat a routine reports in besides the main chat: the chosen one, else its own once a run made it; '' = none yet. */
+function routineChatOf(r) {
+    if (!r?.ownChat) return '';
+    if (r.chat && conversation(r.chat)) return r.chat;
+    const own = (bot(r.botId)?.conversations || []).find((c) => c.routine === r.id);
+    return own ? `${r.botId}~${own.id}` : '';
+}
+
+function openRoutineChat(chatId) {
+    leaveInfo();
+    openChat(chatId);
+}
+
 /** What an opened routine shows: instruction, actions, the last runs. */
 function routineDetails(r) {
     const body = node('div', 'r-body');
@@ -2308,7 +2358,19 @@ function routineDetails(r) {
     if (r.wake) body.append(node('p', 'hint', t('routine.wakesMachine')));
     if (r.catchUp) body.append(node('p', 'hint', t('routine.catchUpOn')));
     if (r.retry) body.append(node('p', 'hint', t('routine.retryOn')));
-    if (r.ownChat) body.append(node('p', 'hint', t('routine.ownChatOn')));
+    if (r.ownChat) {
+        const chatId = routineChatOf(r);
+        const line = node('p', 'hint', chatId ? `${t('routine.reportsIn')} ` : t('routine.ownChatOn'));
+        if (chatId) {
+            const go = node('button', 'link', conversationTitle(chatId));
+            go.type = 'button';
+            go.dataset.action = 'routine-chat';
+            go.addEventListener('click', () => openRoutineChat(chatId));
+            line.append(go);
+        }
+        body.append(line);
+    }
+    if (r.model && r.keepModel) body.append(node('p', 'hint', t('routine.keepModelOn')));
     if (r.hook) body.append(node('div', 'r-label', t('routine.hookTitle')), ...hookAddress(r));
     const actions = node('div', 'r-actions');
     const button = (text, run) => {
@@ -2414,7 +2476,8 @@ export function openRoutineEditor(r, hook = false, template = null) {
     el.rNotify.checked = !!r?.notifySkipped;
     el.rCatchUp.checked = !!r?.catchUp;
     el.rRetry.checked = !!r?.retry;
-    el.rOwnChat.checked = !!r?.ownChat;
+    fillRoutineChats(r);
+    el.rModelBack.checked = !r?.keepModel;
     el.rCommandOnly.checked = !!r?.commandOnly;
     el.rResultUrl.value = r?.resultUrl || '';
     el.rTrigger.value = r && r.trigger ? `${r.trigger.engine}-${r.trigger.event}` : '';
@@ -2476,15 +2539,51 @@ export function renderRoutineVault() {
 /** The choice as routine_save takes it: null = all, undefined = not to be seen here and left as it is. */
 export const routineVaultChoice = () => (el.rVaultField.hidden ? undefined : el.rVault.value === 'some' ? [...routineVault].sort() : null);
 
+/**
+ * Where the runs report: 'main', 'own' (with the chat's name once it exists) or one of the bot's further chats. Chats that
+ * are there for something else are left out, as in the backend (takesRoutine).
+ */
+function fillRoutineChats(r) {
+    const b = bot(routineBot);
+    const own = (b?.conversations || []).find((c) => r && c.routine === r.id);
+    const chosen = r?.ownChat && r.chat && conversation(r.chat) ? r.chat : '';
+    const option = (value, text) => {
+        const o = /** @type {HTMLOptionElement} */ (node('option', '', text));
+        o.value = value;
+        return o;
+    };
+    const others = (b?.conversations || []).map((c) => ({ c, id: `${b.id}~${c.id}` }))
+        .filter(({ c, id }) => id === chosen || !(c.archived || c.talk || c.assistant || c.tasks || c.task || c.review || c.job || c.routine));
+    const group = document.createElement('optgroup');
+    group.label = t('routine.chatExisting');
+    group.append(...others.map(({ id }) => option(id, conversationTitle(id))));
+    el.rChat.replaceChildren(option('main', t('routine.chatMain')),
+        option('own', own ? t('routine.chatOwnNamed', { chat: conversationTitle(`${b.id}~${own.id}`) }) : t('routine.chatOwn')), ...(others.length ? [group] : []));
+    el.rChat.value = !r?.ownChat ? 'main' : chosen || 'own';
+}
+
+/** The link under the choice that opens the chosen chat; none for the main chat or one the first run has yet to make. */
+function renderRoutineChatLink() {
+    const v = el.rChat.value;
+    const chatId = v === 'main' ? '' : routineChatOf({ id: state.routineEdit?.id, botId: routineBot, ownChat: true, chat: v === 'own' ? '' : v });
+    el.rChatOpen.hidden = !chatId;
+    el.rChatOpen.textContent = chatId ? t('routine.chatOpen', { chat: conversationTitle(chatId) }) : '';
+    el.rChatOpen.onclick = () => {
+        closeDialog(el.rEditor);
+        openRoutineChat(chatId);
+    };
+}
+
 /** The models of the bot's engine, "as the bot" first; a routine's model the machine does not list stays choosable. */
 function fillRoutineModels(r, preset = '') {
     const botId = routineBot;
     const own = (r && r.model) || preset || '';
     const options = [['', t('routine.modelBot', { model: modelDisplay(modelOf(botId), modelsOfChat(botId), true) })],
-        ...routineModels(botId, own).map((m) => [m.value, m.text])];
-    el.rModel.replaceChildren(...options.map(([value, text]) => {
+        ...routineModels(botId, own).map((m) => [m.value, m.locked ? t('model.lockedOption', { name: m.text }) : m.text, m.locked ? 'locked' : ''])];
+    el.rModel.replaceChildren(...options.map(([value, text, locked]) => {
         const o = /** @type {HTMLOptionElement} */ (node('option', '', text));
         o.value = value;
+        o.disabled = Boolean(locked);
         return o;
     }));
     el.rModel.value = options.some(([value]) => value === own) ? own : '';
@@ -2496,6 +2595,8 @@ export function routineFields() {
     const builtIn = el.rCheck.value.trim() === USAGE_WEEK_CHECK;
     const checkHint = el.rCheck.parentElement?.querySelector('small');
     if (checkHint) checkHint.textContent = t(builtIn ? 'routine.checkUsageWeek' : 'routine.checkHint');
+    el.rModelBackField.hidden = !el.rModel.value;
+    renderRoutineChatLink();
     // the note and "only the command" only matter with a check
     const checkOn = !!el.rCheck.value.trim();
     el.rNotifyField.hidden = !checkOn;
@@ -2536,7 +2637,7 @@ export function routineFromForm(renew = false) {
     return {
         id: state.routineEdit ? state.routineEdit.id : '', botId: routineBot, name: el.rName.value.trim(), cron, prompt: el.rPrompt.value.trim(),
         enabled: el.rEnabled.checked, wake: el.rWake.checked, model: el.rModel.value, check: el.rCheck.value.trim(), notifySkipped: el.rNotify.checked,
-        commandOnly, resultUrl, catchUp: el.rCatchUp.checked, retry: el.rRetry.checked, ownChat: el.rOwnChat.checked,
+        commandOnly, resultUrl, catchUp: el.rCatchUp.checked, retry: el.rRetry.checked, ownChat: el.rChat.value !== 'main', chat: ['main', 'own'].includes(el.rChat.value) ? '' : el.rChat.value, keepModel: !el.rModelBack.checked,
         ...(routineVaultChoice() !== undefined ? { checkVault: routineVaultChoice() } : {}),
         hook: el.rHook.checked ? { payload, signed: payload && el.rHookSigned.checked, ...(renew ? { renew: true } : {}) } : null,
         trigger: el.rTrigger.value ? { engine: el.rTrigger.value.split('-')[0], event: el.rTrigger.value.split('-')[1] } : null,
@@ -2578,6 +2679,13 @@ function hookAddress(r) {
     try { local = /^(localhost|127\.|\[::1\])/.test(new URL(r.hookUrl).hostname); } catch { /* no address */ }
     if (local) out.push(node('p', 'hint warn', t('routine.hookLocal')));
     if (r.hook.payload) out.push(node('div', 'r-label', t('routine.hookSecret')), copyRow(r.hook.secret, 'routine.copySecret'));
+    if (mayManageVault()) {
+        const keep = node('button', 'btn small', t('routine.hookVault'));
+        keep.type = 'button';
+        keep.dataset.action = 'hook-vault';
+        keep.addEventListener('click', () => openHookVault(r));
+        out.push(keep);
+    }
     out.push(node('p', 'hint', t(r.hook.payload ? 'routine.hookHowContent' : 'routine.hookHowBell')));
     return out;
 }

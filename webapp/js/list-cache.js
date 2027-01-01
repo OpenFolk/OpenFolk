@@ -2,6 +2,7 @@
    desktop app, the phone app) draws it at once from here, before the relay and the machines answer; their frames then
    replace it. Only what the list shows: bots, team chats, sections, the last message of each chat and its time, and
    the plans' quota of the head (with the subscription, which picks its bars). */
+import { presenting } from './presentation.js';
 import { DEVICE_KEY, SIGNED_OUT_KEY, relayScope, state, storage } from './core.js';
 
 /** Small pictures stay in the cache; one larger than this is left out (the list shows the initial until the frame). */
@@ -28,7 +29,8 @@ export const cachedLast = new Set();
 /** Fills the state from the cache, if this device is signed in; true when there was one. */
 export function loadListCache() {
     const device = storage.get(DEVICE_KEY);
-    if (!device || storage.get(SIGNED_OUT_KEY)) return false;
+    // the cache holds the whole list, also what the presentation mode hides
+    if (!device || storage.get(SIGNED_OUT_KEY) || presenting()) return false;
     let c = null;
     try { c = JSON.parse(storage.get(listCacheKey(device)) || 'null'); } catch { /* an old or broken entry: none */ }
     if (!c || !Array.isArray(c.bots)) return false;
@@ -53,7 +55,7 @@ export function saveListCache() {
     timer = window.setTimeout(() => {
         timer = 0;
         const device = storage.get(DEVICE_KEY);
-        if (!device || !state.botsKnown) return;
+        if (!device || !state.botsKnown || presenting()) return;
         // avatarPending: the list shows the initials, not the drawn figure of a bot without a picture
         const small = (b) => (b.avatar && b.avatar.length > AVATAR_MAX ? { ...b, avatar: '', avatarPending: true } : b);
         const entry = {

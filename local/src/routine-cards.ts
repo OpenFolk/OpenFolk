@@ -20,6 +20,8 @@ export function approvalVersion(r: Routine): string {
         !!r.ownChat, r.resultUrl ?? '', r.trigger ? `${r.trigger.engine}-${r.trigger.event}` : '', r.hook ? `hook:${!!r.hook.payload}:${!!r.hook.signed}` : '',
         // only where set, so the cards that wait already keep their id
         ...(r.checkVault ? [`vault:${r.checkVault.join()}`] : []),
+        ...(r.keepModel ? ['keepModel'] : []),
+        ...(r.chat ? [`chat:${r.chat}`] : []),
     ];
     return createHash('sha256').update(JSON.stringify(what)).digest('hex').slice(0, 16);
 }

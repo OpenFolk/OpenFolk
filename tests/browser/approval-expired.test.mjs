@@ -17,7 +17,7 @@ export default async function ({ start, check }) {
     check('the expired card stays, marked', (await expired.count()) === 1 && await expired.evaluate((k) => k.classList.contains('expired')));
     check('… without buttons or fields, with the note', (await expired.locator('button, input').count()) === 0
         && (await expired.locator('.approval-expired').textContent()).includes('nothing happened'));
-    check('the other card still asks', (await p.locator('.approval[data-approval=ap2] .actions button').count()) > 0);
+    check('the other card still asks', (await p.locator('.approval[data-approval=ap2] .option').count()) > 0);
 
     await h.push(card('ap3'));
     await h.wait(200);
@@ -39,7 +39,7 @@ export default async function ({ start, check }) {
     check('nothing typed: no word about the note', !(await noted.locator('.approval-late').isVisible()));
     await noted.locator('input.free').fill('also in English');
     check('something typed: the card says the bot reads it after the step', /reads your note right after/.test(await noted.locator('.approval-late').textContent()) && await noted.locator('.approval-late').isVisible());
-    await noted.locator('.actions button.primary').click();
+    await noted.locator('.option', { hasText: 'Just this once' }).click();
     await h.wait(100);
     const withNote = h.sent.findLast((f) => f.type === 'approval_reply');
     check('"Allow" sends the note', withNote?.id === 'ap4' && withNote.allow === true && withNote.message === 'also in English', withNote);
@@ -61,12 +61,12 @@ export default async function ({ start, check }) {
     check('… the backend\'s word replaces the line, no buttons left', (await mcp.locator('button').count()) === 0
         && (await mcp.locator('.approval-expired').allTextContents()).join('|').startsWith('expired; from now on'));
 
-    // #62: a bot proposing new working instructions: the text, "Not now" and "Apply", no field and no "always"
+    // #62: a bot proposing new working instructions: the text, "Apply" and "Not now", no field and no "always"
     await h.push({ type: 'approval', machine: 'desk', approval: { id: 'ap6', chatId: 'dev', botId: 'dev', kind: 'tool', tool: 'openfolk_profile_proposal', summary: 'Dev proposes new working instructions', detail: 'Report every evening.', ts: new Date().toISOString() } });
     await h.wait(200);
     const prop = p.locator('.approval[data-approval=ap6]');
-    check('proposal: the text, "Not now" and "Apply" only', (await prop.locator('pre').textContent()) === 'Report every evening.'
-        && (await prop.locator('.actions button').allTextContents()).join('|') === 'Not now|Apply' && (await prop.locator('input').count()) === 0);
+    check('proposal: the text, "Apply" and "Not now" only', (await prop.locator('pre').textContent()) === 'Report every evening.'
+        && (await prop.locator('.option strong').allTextContents()).join('|') === 'Apply|Not now' && (await prop.locator('input').count()) === 0);
     await prop.locator('button', { hasText: 'Apply' }).click();
     await h.wait(100);
     const applied = h.sent.findLast((f) => f.type === 'approval_reply');
@@ -94,7 +94,7 @@ export default async function ({ start, check }) {
     await two.locator('input[data-question="Which size?"]').fill('XL');
     await h.push({ type: 'approval', machine: 'desk', approval: { ...q, id: 'ap9' } });
     await h.wait(200);
-    check('redraw: the pick and the typed answer stay', (await two.locator('.option.selected').allTextContents()).join('|') === 'Blue'
+    check('redraw: the pick and the typed answer stay', (await two.locator('.option.selected strong').allTextContents()).join('|') === 'Blue'
         && (await two.locator('input[data-question="Which size?"]').inputValue()) === 'XL');
     await two.locator('button', { hasText: 'Answer' }).click();
     await h.wait(100);

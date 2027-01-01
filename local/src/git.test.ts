@@ -282,5 +282,47 @@ check('push access: another host still without', await pushAccess('https://other
     check('diff: a long one is cut', 'diff' in big && big.cut && big.diff.length === 100_000);
 }
 
+// ---- The remote is ahead when the button pushes: two machines worked in the same repo
+{
+    const dir = path.join(tmp, 'ahead');
+    fs.mkdirSync(dir);
+    const run = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+    run(dir, 'init', '-q', '--bare', '-b', 'main', 'origin.git');
+    const [pc, laptop] = [path.join(dir, 'pc'), path.join(dir, 'laptop')];
+    run(dir, 'clone', '-q', 'origin.git', 'pc');
+    run(pc, 'checkout', '-q', '-B', 'main');
+    fs.writeFileSync(path.join(pc, 'one.txt'), 'start\n');
+    run(pc, 'add', '.');
+    run(pc, 'commit', '-q', '-m', 'start');
+    run(pc, 'push', '-q', '-u', 'origin', 'main');
+    run(dir, 'clone', '-q', 'origin.git', 'laptop');
+    const tip = () => run(path.join(dir, 'origin.git'), 'rev-parse', 'main');
+
+    fs.writeFileSync(path.join(pc, 'one.txt'), 'pc\n');
+    await commitAndPush(dir, 'pc', 'from the pc');
+    fs.writeFileSync(path.join(laptop, 'two.txt'), 'laptop\n');
+    const merged = await commitAndPush(dir, 'laptop', 'from the laptop').catch((e: Error) => e.message);
+    check('remote ahead: merged and pushed', /^laptop: Commit [0-9a-f]+, 1 new from the remote merged, pushed$/.test(merged) && tip() === run(laptop, 'rev-parse', 'HEAD'), merged);
+    check('remote ahead: both changes are there', fs.readFileSync(path.join(laptop, 'one.txt'), 'utf8').trim() === 'pc' && run(laptop, 'ls-files') === 'one.txt\ntwo.txt');
+
+    // the same line on both sides
+    await fastForward(pc);
+    fs.writeFileSync(path.join(pc, 'one.txt'), 'pc again\n');
+    await commitAndPush(dir, 'pc', 'pc again');
+    const before = tip();
+    fs.writeFileSync(path.join(laptop, 'one.txt'), 'laptop too\n');
+    const conflict = await commitAndPush(dir, 'laptop', 'laptop too').then(() => '', (e: Error) => e.message);
+    check('conflict: the message names the file', conflict.includes('both sides changed') && conflict.includes('one.txt') && !conflict.includes('rejected'), conflict);
+    check('conflict: commit kept, nothing half merged, remote untouched', run(laptop, 'log', '-1', '--format=%s') === 'laptop too' && run(laptop, 'status', '--porcelain') === ''
+        && !fs.existsSync(path.join(laptop, '.git', 'MERGE_HEAD')) && fs.readFileSync(path.join(laptop, 'one.txt'), 'utf8').trim() === 'laptop too' && tip() === before);
+
+    // a branch that tracks main does not get main merged by a push
+    run(pc, 'checkout', '-q', '-b', 'topic', '--track', 'origin/main');
+    run(pc, 'reset', '-q', '--hard', 'HEAD~1');
+    const topicHead = run(pc, 'rev-parse', 'HEAD');
+    await commitAndPush(dir, 'pc', '').catch(() => undefined);
+    check('branch with another upstream: left alone', run(pc, 'rev-parse', 'HEAD') === topicHead && tip() === before);
+}
+
 fs.rmSync(tmp, { recursive: true, force: true });
 if (failures) process.exit(1);

@@ -50,9 +50,11 @@ Optional schränkt Tailscale die Verbindung des Backends weiter ein (`docs/tails
 | System | Download | Hinweis |
 | --- | --- | --- |
 | Windows 10 und 11 | [Installer (.exe)](https://openfolk.app/download.php?os=windows) | Signiert („Flowdesk GmbH“) |
-| macOS, Apple Silicon | [Disk-Image (.dmg)](https://openfolk.app/download.php?os=mac) | Von Apple signiert und notarisiert |
-| macOS, Intel | [Disk-Image (.dmg)](https://openfolk.app/download.php?os=mac-intel) | Von Apple signiert und notarisiert |
+| macOS ab 13, Apple-Chip (M1 und neuer) | [Disk-Image (.dmg)](https://openfolk.app/download.php?os=mac) | Von Apple signiert und notarisiert |
+| macOS ab 13, Intel | [Disk-Image (.dmg)](https://openfolk.app/download.php?os=mac-intel) | Von Apple signiert und notarisiert |
 | Linux | [AppImage](https://openfolk.app/download.php?os=linux) · [.deb](https://openfolk.app/download.php?os=linux-deb) | AppImage: `chmod +x` |
+
+Welcher Mac es ist, steht im Apple-Menü › „Über diesen Mac“; beim falschen Image streicht macOS das Symbol der App durch und öffnet sie nicht.
 
 Die Links führen immer zum neuesten [Release](https://github.com/OpenFolk/OpenFolk/releases); dessen `SHA256SUMS`
 enthält die Prüfsumme jedes Pakets (`sha256sum -c SHA256SUMS --ignore-missing`). Installierte Apps aktualisieren sich
@@ -130,7 +132,9 @@ Wo die Bots arbeiten und wer mitliest, im Vergleich zu anderen Bot-Apps: [Schaub
   ausführen, erhöhten Rechten, jedem Aufruf eines externen MCP-Dienstes, auch lesenden; jeder Teil eines
   Shell-Befehls wird einzeln geprüft), *bei jeder Änderung* oder *nie*. *Riskant* ist ein sorgfältiger Filter, keine
   Mauer: Ein Skript, das der Bot schreibt und dann ausführt, wird nicht durchleuchtet. Wer jeden Befehl bestätigen
-  will, nimmt *bei jeder Änderung*. `.env`-Dateien und Schlüssel bekommen lesende Werkzeuge in keiner Stufe. Die Karte
+  will, der etwas ändern kann, nimmt *bei jeder Änderung*. Befehle, die nur lesen (`git log`, `ls`, `docker ps`, auch über
+  `wsl`), fragen in keiner Stufe; ein Wort wie „deploy“ zählt nur, wo etwas läuft, nicht in einer Commit-Nachricht oder
+  einem Pfad. Löschen in WSL oder einem Container fragt, außer im Bot-Ordner und in `/tmp`. `.env`-Dateien und Schlüssel bekommen lesende Werkzeuge in keiner Stufe. Die Karte
   bietet Freigeben, Immer erlauben (für die Session), Immer für diesen Bot (externe MCP-Werkzeuge; die Einstellungen auf der Bot-Seite
   listen sie und nehmen sie wieder weg) und Ablehnen mit Begründung. Ohne Antwort wird nach 30 Minuten abgelehnt; die Karte bleibt als abgelaufen im Chat stehen.
   Eine neue Nachricht im Chat statt einer Antwort schließt die offenen Karten des Bots: Nichts von dem Gefragten
@@ -142,16 +146,23 @@ Wo die Bots arbeiten und wer mitliest, im Vergleich zu anderen Bot-Apps: [Schaub
   einzeln eingeschaltet sind. Selbst eingerichtete MCP-Server (`.mcp.json`, `claude mcp add`) betrifft das nicht. Entfernte Server lassen sich auch in der App
   hinzufügen, anmelden und entfernen: Setup › KI › Claude › Ändern › MCP-Server (nur Admins). Für ein weiteres
   Konto macht das der Besitzer des Rechners im Dialog dieses Kontos.
-- **Rückfragen** eines Bots mit Optionen erscheinen als Karte mit Knöpfen und Freitext; das Mikrofon neben
-  dem Feld spricht die eigene Antwort ein (der Text kommt vom Rechner ins Feld).
-- **Push-Benachrichtigungen** je Art (Bot fertig, Routine fertig, Freigabe/Rückfrage, Rechner wach, Abo-Limit, Nachricht einer Person, Übergabe)
-  aus, leise, normal oder hoch, für alle Geräte; einzelne Bots und Gruppenchats schaltet man auf ihrer Seite oder im Menü der Liste stumm.
+- **Rückfragen:** Was ein Bot von dir will, kommt auf einer Karte, im Chat, unter „Tasks“ und auf dem Board gleich und
+  überall dort zu beantworten: eine Auswahl mit Knöpfen und Freitext (AskUserQuestion oder `ask_user` mit `wait`), ein
+  Wortlaut zum Freigeben, etwas, das nur du tun kannst. Das Mikrofon neben dem Feld spricht die eigene Antwort ein (der
+  Text kommt vom Rechner ins Feld). „Mehr Infos“ klappt den Hintergrund auf; bei „Nachfragen“ erklärt der Bot im Chat,
+  und die Karte bleibt offen; „Zurückstellen“ legt sie mit einem Tipp beiseite, ohne Erinnerung (sie wartet dann unter „Tasks“ bei „Zurückgestellt“, der Bot macht mit dem Rest weiter); „Weitergeben“
+  holt Rat von der Leitung deiner Bots oder einer Person, er erscheint auf der Karte, entscheiden musst du.
+  „Empfehlungen übernehmen“ füllt aus, was der Bot empfiehlt, schickt nichts ab und gibt keinen Wortlaut frei; „Immer so
+  entscheiden“ hält die Antwort als Fakt des Bots fest; „Durchgehen“ unter „Tasks“ zeigt eine offene Rückfrage nach der
+  anderen. Im Browser lässt sich eine einzelne Auswahl direkt aus der Benachrichtigung beantworten.
+- **Push-Benachrichtigungen** aus, leise oder an, für alle Geräte: Nachrichten von Personen; ein Bot braucht dich (Freigabe, Rückfrage,
+  Übergabe) oder ist fertig, eine Routine ist fertig; Rechner wach und Abo-Limit. Einzelne Chats, auch mit Personen, schaltet man in ihrem Menü stumm; das Setup listet sie auf.
   Solange du einen Computer benutzt (Desktop-App oder Browser auf breitem Bildschirm, sichtbar, Eingabe in den letzten
   zwei Minuten), bleibt das Handy still: keine Antworten, Routine-Ergebnisse oder Nachrichten, und Freigaben, Rückfragen
   und Übergaben erst nach drei Minuten, wenn bis dahin niemand den Chat geöffnet oder geantwortet hat; „Rechner wach“
   und Limits kommen wie immer. „Auf diesem Gerät immer benachrichtigen“ in den Benachrichtigungen des Handys schaltet
-  das für dieses Handy ab. Was auf deine Entscheidung wartet, steht im Block „Freigaben“ oben im Reiter „Tasks“ und
-  zählt in seinem Badge: Freigaben der Missionen und der Bots, die in ihrem Chat warten, mit Erlauben und Ablehnen, und
+  das für dieses Handy ab. Was auf deine Entscheidung wartet, steht oben im Reiter „Tasks“ und zählt in
+  seinem Badge: die offenen Rückfragen als Karten und im Block „Freigaben“ die Freigaben der Missionen und der Bots, die in ihrem Chat warten, mit denselben Karten wie dort, und
   Repos, die ein Rechner nicht einfach aktualisieren konnte. Eine eigene Liste von Meldungen gibt es nicht mehr;
   „Rechner wach“ und Limits kommen nur als Push. Was ein
   Bot von dir braucht (ask_user), ist eine Aufgabe mit `@du` (auf Englisch `@you`) in der `tasks.md` seines Ordners,
@@ -166,6 +177,16 @@ Wo die Bots arbeiten und wer mitliest, im Vergleich zu anderen Bot-Apps: [Schaub
   nach Priorität, Fälligkeit oder wie die Datei; was auf dich wartet, steht in Prüfen. Eine angefangene, nicht fertige
   Aufgabe steht als `- [/]` in der Datei (gelesen wird auch `- [~]`) und im Board unter In Arbeit, ohne eigenen Chat;
   eine Karte dorthin ziehen markiert sie so.
+  Über dem Board stehen Ziele, sobald im Ordner eines Bots eine `goals.md` liegt: je Ziel ein Abschnitt `## Name` mit
+  `- Kürzel: SaaS` (ein Wort), `- Einheit: €`, `- Soll: 100.000` und `- Soll Q1: 20.000` bis Q4, `- Ist Q1: 5.000`,
+  `- Stand: 2027-01-31`, bei Bedarf `- Zählweise: Stand` (ein Bestand: das Jahr ist das letzte Quartal, nicht die
+  Summe), `- Richtung: höchstens` und `- Notiz: …`; das Jahr kommt aus dem Titel (`# Ziele 2027`). Eine Aufgabe zahlt
+  mit `🎯 SaaS` hinter dem Titel auf ein Ziel ein (mehrere mit Komma), gesetzt im Fenster der Aufgabe oder in der Datei;
+  ein Tipp auf ein Ziel filtert das Board, „Ohne Ziel“ zeigt den Rest.
+  Die Ansicht „Matrix“ zeigt die offenen Karten nach dem Eisenhower-Quadranten hinter dem Titel: `🧭 A` wichtig und
+  dringend, `🧭 B` wichtig, `🧭 C` dringend, `🧭 D` weder noch; gesetzt durch Ziehen, im Fenster der Aufgabe oder in der
+  Datei. Karten ohne stehen unter „Nicht eingeordnet“. Ein Quadrant geht der Priorität vor, sie ordnet dann nur noch die
+  Karten innerhalb des Quadranten.
   Einen Chat öffnen liest seine Mitteilungen; eine Art auf „aus“ erzeugt keine. Browser
   bekommen Web Push (Ende-zu-Ende-verschlüsselt), die Mobile-Apps APNs bzw. FCM; dort sehen Apple und Google den
   Inhalt, deshalb zeigt eine App-Benachrichtigung standardmäßig nur den Titel (einstellbar in den Einstellungen).
@@ -189,8 +210,17 @@ Wo die Bots arbeiten und wer mitliest, im Vergleich zu anderen Bot-Apps: [Schaub
   „Nicht jetzt“. Ein Schlüssel geht nie durch das Modell: Der Bot nennt einen Wert seines Tresors oder eine `.env`- oder
   Schlüsseldatei in seinem Ordner. Ebenfalls mit Karte: einen freigegebenen
   Ordner seines Rechners eintragen oder entfernen (`allowed_folders`, steht dann in `ALLOWED_ROOTS` und gilt sofort) und
-  ein neues Konto (`create_account`; dein Gerät legt es beim Übernehmen an, nie als Admin). Personen, Geräte und
-  vorhandene Konten bleiben bei dir.
+  ein neues Konto (`create_account`; dein Gerät legt es beim Übernehmen an, nie als Admin) sowie Name und Bild
+  des Kontos, in dem der Bot arbeitet (`set_account`; die Karte zeigt beides, dein Gerät ändert es). Benutzername,
+  Personen, Geräte und andere Konten bleiben bei dir.
+- **OpenFolk als MCP-Server, für Sprachassistenten:** Claude und ChatGPT können in ihrem eigenen Sprachmodus mit der
+  Leitung deiner Bots sprechen: Setup › App › „OpenFolk als MCP-Server“ gibt dir eine Adresse, die du dort als eigenen
+  Konnektor einträgst; bei der Anmeldung fragt OpenFolk, ob der Assistent darf. Er kann der Leitung Aufträge geben,
+  Neues abholen, sagen, wer arbeitet, einen Bot stoppen und deine Antworten auf Freigaben, Rückfragen und Punkte für
+  dich weitergeben. Per Stimme gilt eine Freigabe nur für diesen einen Schritt, und „Freigaben per Stimme“ schaltet sie
+  je Assistent ab; Änderungen an Einstellungen und Konten bleiben in der App. Das Gespräch steht mit jeder so
+  getroffenen Entscheidung in einem eigenen Chat der Leitung. Von Anfang an aus, braucht ein Relay auf einem Server; die
+  Aufrufe gehen unverschlüsselt hindurch (`docs/internals/remote-mcp.md`).
 - **Webhooks:** Eine Routine kann auch von außen starten: Im Editor eingeschaltet, bekommt sie eine Adresse
   `<relay>/hook/<token>` zum Kopieren, und ein POST dorthin (GitHub, Forgejo, n8n, ein Skript) startet sie, mit oder
   ohne Zeitplan. Standardmäßig erfährt der Bot nur, dass der Webhook aufgerufen wurde, und holt sich die Einzelheiten
@@ -278,7 +308,7 @@ Wo die Bots arbeiten und wer mitliest, im Vergleich zu anderen Bot-Apps: [Schaub
   Einstellungen › Über) ist der zweite Weg.
 - **Dateien** anhängen, einfügen oder hineinziehen; Bots schicken Dateien mit `send_file` und erzeugen Bilder mit `make_image` (Bildmodell der gemeinsamen Einstellungen, eigener Schlüssel). Bilder
   stehen direkt im Chat (auch die eines Bots, vom Rechner geholt) und öffnen sich mit einem Tipp groß; Videos (MP4,
-  WebM, MOV) laufen in der App. Bis 20 MB je Datei, Ende-zu-Ende verschlüsselt über das Relay. Das
+  WebM, MOV) und Audiodateien wie MP3 laufen in der App. Bis 20 MB je Datei, Ende-zu-Ende verschlüsselt über das Relay. Das
   Ordner-Icon im Kopf eines Bot-Chats zeigt seinen Arbeitsordner als Baum (auf dem Handy eine Seite, auf dem Tablet ein
   Panel, auf breiten Bildschirmen eine Spalte neben dem Chat); eine Datei öffnet sich im Hauptbereich, Text und
   Markdown werden dort bearbeitet und speichern sich selbst, das Zeilenmenü legt an, benennt um, löscht und lädt hoch.
@@ -309,6 +339,10 @@ Wo die Bots arbeiten und wer mitliest, im Vergleich zu anderen Bot-Apps: [Schaub
   schon hat, wird so genommen. Dieselbe Umgebung liest Antworten mit Piper vor (`local/tools/speak.py`): kostenlos
   und offline, je Sprache eine männliche und eine weibliche Stimme (Deutsch: Thorsten und Kerstin), geladen von der
   Einrichtung oder beim ersten Gebrauch; etwas flacher als die Cloud-Stimmen.
+- **Mikrofontest.** Am Handy zeigt langes Drücken auf das Mikrofon zwei Knöpfe: den Sprachdialog und den Mikrofontest (mit
+  der Maus: Setup › Stimme). Der Test zeigt den Pegel live mit dem Strich, ab dem du als sprechend giltst, sagt, ob du zu
+  leise oder zu laut bist, und zeigt, was die Spracherkennung auf dem Rechner des Bots verstanden hat, samt Aufnahme zum
+  Anhören. An einen Bot oder in einen Chat geht nichts.
 - **Sprachdialog.** Der Knopf neben dem Mikrofon öffnet eine Seite, auf der du freihändig mit einem Bot sprichst: Die
   Aufnahme geht nach einer Sprechpause von selbst raus, der verstandene Text und die Arbeit des Bots sind zu sehen,
   die Antwort wird Satz für Satz vorgelesen, während der Bot noch schreibt (ein Codeblock, sobald er geschlossen ist) und das Mikrofon geht wieder auf. Ein
@@ -336,7 +370,7 @@ Wo die Bots arbeiten und wer mitliest, im Vergleich zu anderen Bot-Apps: [Schaub
   Ordnerbaum, seine Tasks und seine offenen Änderungen als Panel über dem Chat; ein Klick daneben schließt es. Die Stecknadel
   oben heftet es als Spalte neben dem Chat an, die bleibt, dem Chat folgt, den du öffnest, und über die Reiter oder die
   Symbole im Kopf des Chats umschaltet; ein zweiter Tipp auf das Symbol klappt sie ein. Schmaler öffnen sich die drei als Panel über dem Chat
-  (Tablet) oder als Seite (Handy). Sein Reiter „Werkzeuge“ (nur Admins) enthält Terminal und Browser. „Terminal“ führt Befehle im Ordner des Bots auf seinem
+  (Tablet) oder als Seite (Handy). Sein Reiter „Werkzeuge“ (nur Admins) enthält Terminal und Browser, dazu bei einem Bot mit Dashboard im Netz (https-Adresse in seinen Einstellungen) diese Seite in einem Rahmen, angemeldet über einen Einmal-Link vom Rechner des Bots. „Terminal“ führt Befehle im Ordner des Bots auf seinem
   Rechner aus: PowerShell unter Windows, sonst die Shell, ein Befehl nach dem anderen ohne Eingabe dorthin, die Ausgabe
   läuft mit, Tresorwerte geschwärzt; ein `cd` gilt für den nächsten Befehl. Gespeicherte Befehle stehen als Chips über
   dem Feld, auf allen Geräten des Kontos.
@@ -354,7 +388,7 @@ Wo die Bots arbeiten und wer mitliest, im Vergleich zu anderen Bot-Apps: [Schaub
   weiter zurück) und angehängte Dateien nach Namen; ein Treffer öffnet den Chat an der Stelle. Weitere Kürzel: Strg+N
   neuer Bot, Strg+Umschalt+N neuer Gruppenchat, Strg+F im Chat suchen, Strg+1 bis 9 der n-te Chat der Liste, Alt+↑/↓
   voriger oder nächster, Strg+[ und Strg+] zurück und vor durch die geöffneten Chats, Strg+I Eingabefeld, Strg+Enter
-  senden von überall, Strg+B Liste ausblenden, Strg+, Einstellungen, Strg+/ Übersicht aller Kürzel; unter Einstellungen › Tastenkürzel lässt sich jeder Befehl frei belegen, auch Mikrofon, Vorlesen, Bot anhalten und die Tabs des Chat-Menüs. Im Browser-Tab
+  senden von überall, Strg+B Liste ausblenden, Strg+, Einstellungen, Strg+/ Übersicht aller Kürzel; während eine Sprachnachricht aufnimmt, sendet Enter und verwirft Esc; unter Einstellungen › Tastenkürzel lässt sich jeder Befehl frei belegen, auch Mikrofon, Vorlesen, Bot anhalten und die Tabs des Chat-Menüs. Im Browser-Tab
   behält der Browser Strg+N, Strg+Umschalt+N und Strg+1 bis 9; die Desktop-App kennt alle und zeigt sie im Menü
   „Gehe zu“. Die Suche über der Liste leistet auf jedem Bildschirm dasselbe: ein Feld findet Agenten,
   Nachrichten, Dateien und Routinen auf einmal, nach Art gruppiert, die Agenten zuerst; Nachrichten auch dort erst aus
@@ -406,6 +440,15 @@ Wo die Bots arbeiten und wer mitliest, im Vergleich zu anderen Bot-Apps: [Schaub
   auch allein umziehen („Nur dieser Chat“ am Rechner-Knopf des Eingabefelds): Der Bot arbeitet dann auf zwei Rechnern
   zugleich, Hauptchat, Routinen und Aufgaben bleiben, wo sie sind. Dafür braucht der Ordner ein Repository mit origin;
   nicht committete Änderungen bleiben zurück.
+- **Dokumente:** Ein Rechner kann einen Dokumentenordner haben (Setup › Rechner): einen lokalen Ordner, den dein Cloud-Dienst
+  abgleicht; so geht jeder Dienst, und OpenFolk braucht keine Zugangsdaten. Ein Bot erreicht ihn nur mit eigenem Recht in seinen
+  Einstellungen, „Lesen“ oder „Lesen und schreiben“; Löschen fragt immer nach. Befehle finden ihn als `$OPENFOLK_DOCUMENTS`. Was ein
+  Bot liest, geht an seinen KI-Anbieter. Kein harter Schutz: Ein Programm, das der Bot selbst schreibt, läuft mit deinen Rechten.
+- **Nachricht löschen:** „Nachricht löschen“ im Menü einer eigenen Nachricht entfernt Text und Anhänge endgültig, auf allen deinen Geräten
+  und Rechnern und im Chat mit einer Person auch auf deren Seite. Was ein Bot gelesen hat, bleibt in seiner Sitzung; ein Passwort oder
+  Token darin also trotzdem ändern.
+- **Präsentationsmodus:** Für Bildschirmaufnahmen blendet Setup → App → „Präsentation“ ausgewählte Bereiche, einzelne Bots und Gruppenchats
+  sowie die Personen auf diesem Gerät überall in der App aus; das Menü hinter dem Logo schaltet ihn. Andere Bots können die Namen in ihren Chats weiter nennen, und Benachrichtigungen kommen weiter an.
 - **Einstellungen:** Sprache, Darstellung, Benachrichtigungen, Geräte und Sicherheit; je Gerät, ob das Mikrofon Sprachnachrichten
   sendet (Standard) oder ins Eingabefeld diktiert und ob die Antwort auf eine Sprachnachricht von selbst vorgelesen wird, sobald sie fertig ist (Standard: an). Für alle Rechner: die
   KI-Dienste (API-Schlüssel von OpenAI, Google Gemini, ElevenLabs und Inworld als Liste; die letzten beiden nur zum Vorlesen), der Tresor (Zugangsdaten für die Arbeit der Bots, siehe „Sicherheit“), das Bildmodell für Profilbilder, wie der Sprachdialog läuft (in der App oder über OpenAI Realtime), die Stimme zum
@@ -559,7 +602,10 @@ Anmeldungen bei den KI-Anbietern verlassen die Rechner nie. Einzelheiten stehen 
 - Optional: ein Host für das Relay mit HTTPS, für das Handy von überall und mehrere Rechner. Ohne läuft das Relay
   im Backend. Das Relay allein passt auf den kleinsten VPS; mit einem Backend im Container daneben mindestens 2 GB
   Arbeitsspeicher und 10 GB Platte (`docs/running.md`, „Server size“).
-- Optional: Python 3 für die Spracherkennung; Android Studio bzw. Xcode für die Mobile-Apps
+- Optional: Node.js mit npm für die Bots und ihre Browser-Automatisierung, Python 3.9 oder neuer für die
+  Spracherkennung. Eine neue Installation fragt in den ersten Schritten danach; die Einstellungen des Rechners
+  installieren beides mit winget (Windows) oder Homebrew (Mac), unter Linux nimmst du deine Paketverwaltung.
+- Optional: Android Studio bzw. Xcode für die Mobile-Apps
   (`mobile/README.md`, englisch, auch zur Einrichtung von APNs und FCM).
 
 ## Loslegen
@@ -849,7 +895,7 @@ eingerichtet hat, besitzt das Hauptkonto; solange es kein zweites gibt, ändert 
   Personen, denen es schreiben kann. Die kennen die Rechner: Ist keiner davon an, sieht so ein Konto einen Hinweis darauf. Jede Seite hat ihre eigene Kopie: Wer den Chat löscht, löscht nur seine.
   Der Supportbot eines Kunden übergibt an dich, wenn in seinen Einstellungen unter „Übergabe an“ dein Konto steht.
 - **Chats mit Personen auf anderen Relays:** Jedes Konto, das alle erreicht, hat eine Adresse, `name@relay`, aus seinem
-  Benutzernamen (Setup → App → Konten → „Bearbeiten“) und dem öffentlichen Namen des Relays. Unter „+“ → „Person“ gibst du die
+  Benutzernamen (Setup → App → Konten → „Bearbeiten“) und dem öffentlichen Namen des Relays. Unter „+“ → „Person“ (oder „Person hinzufügen“ im Menü hinter dem Logo) gibst du die
   Adresse von jemandem ein oder fügst den Kontaktlink ein; deiner steht unter Setup → App → „Chats mit anderen
   Relays“. Die erste Nachricht eines Fremden ist eine Kontaktanfrage, ein kurzer Text, den die andere Person annimmt,
   ablehnt oder blockiert. Die Nachrichten sind zwischen euren Rechnern verschlüsselt, kein Relay kann sie lesen oder
@@ -861,7 +907,11 @@ eingerichtet hat, besitzt das Hauptkonto; solange es kein zweites gibt, ändert 
   Relay, gesperrte Relays und eine eigene Domain für die Adressen, die eine Datei `{"relay":"<dein Relay>"}` unter
   `https://<Domain>/.well-known/openfolk` braucht. Seinen öffentlichen Namen lernt das Relay, wenn sich ein Admin über https
   anmeldet; `RELAY_PUBLIC_HOST` legt ihn fest, `FEDERATION=off` schaltet alles ab. Das Relay in der Desktop-App hat keine
-  öffentliche Adresse und nimmt nicht teil.
+  öffentliche Adresse: Dort bietet „Person“ einen kostenlosen Benutzernamen bei `chat.openfolk.app` an, etwa `@lisa`, dem
+  andere schreiben können wie jeder Adresse. Er lässt sich später nicht ändern; bewahre den Wiederherstellungscode aus dem
+  Setup auf, er bringt den Namen auf einem neuen Rechner zurück. `chat.openfolk.app` sieht, wer wem wann schreibt, kann
+  Nachrichten aber nicht lesen und speichert keine; Dateien dürfen je Nachricht 6 MB haben. Verbunden wird erst, wenn du
+  einen Namen wählst, und `MAILBOX_HOST=off` nimmt das Angebot weg.
 
 ### Eine Person auf ihrem eigenen Computer einrichten
 
@@ -931,7 +981,14 @@ Was der Betreiber des Relays kann und was nicht, mit Ende-zu-Ende-Verschlüsselu
   vor (`vault_add`): Der Tresor zeigt ihn mit „Wert fehlt“, du trägst nur noch den Wert ein. Ein Wert ist in der App write-only (ersetzen oder löschen, nie
   anzeigen) und wird als `[vault:NAME]` aus allem geschwärzt, was ein Bot sagt, aus seinen Werkzeugaufrufen und
   -ergebnissen, Freigabekarten und dem Verlauf. Auf der Platte ist der Tresor mit einem Schlüssel des Rechners
-  verschlüsselt (`local/data/vault-key`); zu den anderen Rechnern reist er nur in der verschlüsselten Synchronisation,
+  verschlüsselt (`local/data/vault-key`). Setup › Tresor › „Schlüssel“ zeigt den Wiederherstellungsschlüssel und übergibt
+  den Schlüssel auf Wunsch dem Betriebssystem (Windows-DPAPI, an den Rechner gebunden, oder der Schlüsselbund des Macs;
+  Linux und Container behalten die Datei): Eine Kopie des Datenordners öffnet sich dann auf keinem anderen Computer. Vor
+  einem Programm, das auf diesem Rechner unter deinem Benutzer läuft, schützt das nicht. Nach einer Neuinstallation oder
+  einem Umzug des Ordners ist der Tresor gesperrt: Es wird nichts überschrieben, der Wiederherstellungsschlüssel oder ein
+  anderer Rechner bringt ihn zurück. „Verlauf“ hält überschriebene und gelöschte Werte 30 Tage (`vault-history.json`,
+  verschlüsselt, je Rechner) und holt sie zurück, ohne sie zu zeigen; so lange bleiben sie auch geschwärzt. Zu den
+  anderen Rechnern reist der Tresor nur in der verschlüsselten Synchronisation,
   wie die API-Schlüssel. Namen, mit denen sich die Engines anmelden (`ANTHROPIC_*`, `OPENAI_API_KEY`, `GH_TOKEN`, …),
   werden abgelehnt, ein Eintrag kann also nie ändern, auf wessen Abo ein Bot läuft. In der Freigabestufe „riskant“
   fragt ein Befehl, der die ganze Umgebung ausgibt (`printenv`, `env`, `Get-ChildItem Env:`), vorher nach. Grenzen: Die

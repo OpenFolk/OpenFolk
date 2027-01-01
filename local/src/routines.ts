@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { countActivity } from './activity.ts';
 import { nextRun, parseCron, runs } from './cron.ts';
 import { t } from './i18n.ts';
-import { findBot, validModel } from './bots.ts';
+import { findBot, takesRoutine, validModel } from './bots.ts';
 import { readJson, setTombstone, writeJson } from './store.ts';
 import { makeHook } from './hooks.ts';
 import { resultAddress } from './routine-result.ts';
@@ -82,6 +82,16 @@ export function saveRoutine(input: RoutineInput): Routine {
     const catchUp = input.catchUp ?? existing?.catchUp;
     const retry = input.retry ?? existing?.retry;
     const ownChat = input.ownChat ?? existing?.ownChat;
+    let chat = ownChat ? input.chat ?? existing?.chat : undefined;
+    if (chat && (chat !== existing?.chat || input.botId !== existing?.botId)) {
+        const bot = findBot(input.botId);
+        if (!bot || !takesRoutine(bot, chat)) {
+            // the routine went to another bot: the old one's chat is not its own
+            if (chat !== existing?.chat) throw new Error(t('routines.chatInvalid'));
+            chat = undefined;
+        }
+    }
+    const keepModel = input.keepModel ?? existing?.keepModel;
     const commandOnly = (input.commandOnly ?? existing?.commandOnly) && !!check;
     if ((input.commandOnly ?? existing?.commandOnly) && !check) throw new Error(t('routines.commandMissing'));
     // a routine that only runs its command needs no instruction: without one, a failed command only fails the run
@@ -112,6 +122,8 @@ export function saveRoutine(input: RoutineInput): Routine {
         ...(catchUp ? { catchUp: true } : {}),
         ...(retry ? { retry: true } : {}),
         ...(ownChat ? { ownChat: true } : {}),
+        ...(chat ? { chat } : {}),
+        ...(keepModel ? { keepModel: true } : {}),
         ...(resultUrl ? { resultUrl } : {}),
         modelHintOff: existing?.modelHintOff,
         // a save from the app or the bot does not approve what came from the file: only routine_approve does
@@ -181,6 +193,7 @@ export function copyRoutines(fromBot: string, toBot: string): Routine[] {
             ...(r.catchUp ? { catchUp: true } : {}),
             ...(r.retry ? { retry: true } : {}),
             ...(r.ownChat ? { ownChat: true } : {}),
+            ...(r.keepModel ? { keepModel: true } : {}),
             ...(r.resultUrl ? { resultUrl: r.resultUrl } : {}),
             ...(r.hook ? { hook: { payload: !!r.hook.payload, signed: !!r.hook.signed } } : {}),
             ...(r.trigger ? { trigger: r.trigger } : {}),

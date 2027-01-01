@@ -95,9 +95,9 @@ function originOf(url) {
     } catch { return ''; }
 }
 
-/** Vault entries for the active tab's website (same origin), admins only (only they get the vault). */
-function entriesForTab() {
-    const here = tab ? originOf(tab.url) : '';
+/** Vault entries for a page's website (same origin), admins only (only they get the vault). @param {string} url */
+export function entriesFor(url) {
+    const here = originOf(url);
     if (!here) return [];
     return (state.vault || []).filter((e) => !e.gate && e.url && originOf(e.url) === here);
 }
@@ -118,10 +118,16 @@ function signIn(entry, machine) {
     renderExtension();
 }
 
-/** The machine's answer to vault_login (connection.js). */
-export function vaultLoginDone(id, result) {
+/** How a sign-in with the vault went, in words; `code`: the page asked for a one-time code. @param {string} result @param {boolean} [code] */
+export function loginText(result, code) {
+    if (code && result === 'filled') return t('extension.login.code');
+    return t(code && result === 'no_form' ? 'extension.login.noCode' : `extension.login.${result}`);
+}
+
+/** The machine's answer to vault_login (connection.js). @param {string} id @param {string} result @param {boolean} [code] */
+export function vaultLoginDone(id, result, code) {
     if (signingIn === id) signingIn = '';
-    toast(t(`extension.login.${result}`), result === 'filled' ? 3000 : 6000);
+    toast(loginText(result, code), result === 'filled' ? 3000 : 6000);
     renderExtension();
 }
 
@@ -169,7 +175,7 @@ function renderBar(p) {
             rows.push(row);
         }
     }
-    const entries = entriesForTab();
+    const entries = entriesFor(tab ? tab.url : '');
     const machine = entries.length ? chromeMachine(b) : null;
     for (const e of entries.slice(0, 3)) {
         const row = document.createElement('div');

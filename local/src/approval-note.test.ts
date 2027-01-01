@@ -13,7 +13,7 @@ process.env.MACHINE_NAME = 'workstation';
 process.env.ALLOWED_ROOTS = root;
 const { BotSession, newTurn } = await import('./session.ts');
 const { BotManager } = await import('./agent.ts');
-const { findBot, freshKey, saveBots } = await import('./bots.ts');
+const { findBot, freshKey, loadBots, saveBots } = await import('./bots.ts');
 const { saveRoutine } = await import('./routines.ts');
 const { removeTree } = await import('./remove-tree.ts');
 
@@ -63,6 +63,23 @@ for (const [name, tool, reply] of [['"always allow"', 'Bash', { always: true }],
     const w = working(true, { from: 'cloud', job: { id: 'j1' }, onDone: () => undefined });
     await answer(w, 'Bash', { allow: true, message: NOTE });
     check('a job of another bot: into that job, not after it', w.i.inbox.length === 1 && w.i.pending.length === 0);
+}
+{
+    // the card names the chats waiting for the job, the notification leads to the one that gathers (Bot.gatherAsks)
+    const pushes: { url: string }[] = [];
+    (m as unknown as { pushRequest: (x: { url: string }) => void }).pushRequest = (x) => { pushes.push(x); };
+    const chats = ['boss', 'boss~aa11', 'dev'];
+    const old = loadBots();
+    for (const on of [false, true]) {
+        saveBots([...old, { ...old[0], id: 'boss', name: 'Boss', ...(on ? { gatherAsks: true } : {}) }, { ...old[0], id: 'dev', name: 'Dev' }] as never);
+        await answer(working(true, { from: 'dev', job: { id: 'j2', chats }, onDone: () => undefined }), 'Bash', { allow: true });
+        const card = frames.find((f) => f.type === 'approval')?.approval as { jobChats?: string[]; chatId: string };
+        check(`a job's card names the waiting chats, gathering ${on ? 'on' : 'off'}`, card.chatId === 'fred' && JSON.stringify(card.jobChats) === JSON.stringify(chats), card);
+        check('… the notification leads to the nearest chat that gathers, else to its own', pushes.at(-1)?.url === `/?chat=${encodeURIComponent(on ? 'boss~aa11' : 'fred')}`, pushes.at(-1));
+    }
+    saveBots(old);
+    await answer(working(true), 'Bash', { allow: true });
+    check('no job, no chats on the card', !('jobChats' in JSON.parse(JSON.stringify(frames.find((f) => f.type === 'approval')?.approval))));
 }
 {
     const w = working(true);

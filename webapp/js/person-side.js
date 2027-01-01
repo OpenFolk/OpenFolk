@@ -7,7 +7,7 @@ import { el, node, state } from './core.js';
 import { clockTime, fillAvatar, isPerson, person } from './e2e.js';
 import { categoryOf, isBlocked, isFavorite, isMuted } from './connection.js';
 import { chatMenuAction, chatMenuButtons } from './menus.js';
-import { hostOf } from './contacts.js';
+import { relayLabel } from './contacts.js';
 import { closeSideExcept } from './side.js';
 import { layoutPanes } from './panes.js';
 import { listedAccounts } from './accounts.js';
@@ -42,7 +42,7 @@ export function closePersonSide() {
 
 /** The person's role as Setup names it: admin, customer (reaches only the admins), chosen contacts, or the team. */
 function roleOf(p) {
-    if (p.remote) return p.gone ? t('contacts.composer.unknown') : t('contacts.role', { host: hostOf(p.id) });
+    if (p.remote) return p.gone ? t('contacts.composer.unknown') : t('contacts.role', { host: relayLabel(p.id) });
     if (p.gone) return t('people.unreachableShort');
     if (p.admin) return t('person.roleAdmin');
     if (p.reach === 'admins') return t('person.roleCustomer');

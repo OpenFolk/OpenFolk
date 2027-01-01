@@ -5,9 +5,11 @@
 import { t } from './i18n.js';
 import { mdCached, node, state } from './core.js';
 import { codeBlocks } from './code-blocks.js';
-import { paneFor } from './panes.js';
 import { bot, isPerson, person, send, senderName } from './e2e.js';
 import { openChat } from './chat.js';
+import { optionButton } from './ask-card.js';
+import { beside, cardTools, infoBlock, offLine } from './ask-tools.js';
+import { leaveTodos, renderTodos, walking } from './todos.js';
 
 /** @typedef {{ id: string, label: string, hint?: string, instruction?: string, bot?: string }} Option */
 
@@ -15,6 +17,8 @@ import { openChat } from './chat.js';
 const drafts = new Map();
 /** Cards whose answer is on its way to the backend. @type {Set<string>} */
 const sending = new Set();
+/** Those of them answered on "Tasks": the answer leads to the chat that goes on with it. @type {Set<string>} */
+const fromTasks = new Set();
 /** After this long without the backend's word a card can be used again (it refused, or never got the answer). */
 const SEND_MS = 8000;
 
@@ -57,7 +61,7 @@ function answer(chatId, e, frame) {
     sending.add(e.id);
     send({ ...frame, chatId, entryId: e.id });
     redraw(chatId, e);
-    setTimeout(() => { if (sending.delete(e.id)) redraw(chatId, e); }, SEND_MS);
+    setTimeout(() => { fromTasks.delete(e.id); if (sending.delete(e.id)) redraw(chatId, e); }, SEND_MS);
 }
 
 /** The options to choose from and, below the chosen one, its instruction and the bot. @param {string} chatId @param {any} e */
@@ -66,22 +70,22 @@ function choices(chatId, e) {
     const out = [];
     const list = node('div', 'options');
     for (const o of /** @type {Option[]} */ (e.ask.options)) {
-        const b = button('', 'option', () => {
+        const b = optionButton(o, '', () => {
             drafts.set(e.id, { option: o.id, botId: o.instruction ? suggested(o.bot) : '' });
             redraw(chatId, e);
         });
         b.dataset.option = o.id;
         b.setAttribute('aria-pressed', String(draft?.option === o.id));
         b.classList.toggle('selected', draft?.option === o.id);
-        b.append(node('strong', '', o.label));
-        if (o.hint) b.append(node('span', '', o.hint));
-        if (o.instruction) b.append(node('span', 'ask-has', t('ask.hasInstruction')));
+        if (o.instruction) b.querySelector('.option-words')?.append(node('span', 'option-hint ask-has', t('ask.hasInstruction')));
         list.append(b);
     }
     out.push(list);
     const chosen = draft && e.ask.options.find((/** @type {Option} */ o) => o.id === draft.option);
     const go = button(t(chosen?.instruction ? 'ask.approve' : 'ask.choose'), 'primary', () => {
-        if (draft) answer(chatId, e, { type: 'person_ask_answer', option: draft.option, ...(draft.botId ? { botId: draft.botId } : {}) });
+        if (!draft) return;
+        if (go.closest('.ask-list') && !walking()) fromTasks.add(e.id);
+        answer(chatId, e, { type: 'person_ask_answer', option: draft.option, ...(draft.botId ? { botId: draft.botId } : {}) });
     });
     if (chosen?.instruction) {
         out.push(instruction(chosen, true));
@@ -100,7 +104,7 @@ function choices(chatId, e) {
     }
     go.disabled = !chosen || (!!chosen.instruction && !draft.botId);
     const actions = node('div', 'actions');
-    actions.append(button(t('ask.decline'), 'btn', () => answer(chatId, e, { type: 'person_ask_answer', option: null })), go);
+    actions.append(go);
     out.push(actions);
     return out;
 }
@@ -138,17 +142,31 @@ function run(chatId, e) {
     return out;
 }
 
-/** The card of an entry. @param {string} chatId @param {any} e */
-export function askCard(chatId, e) {
+/** On "Tasks", the way from a card to its place in the chat; a card drawn again keeps it. @type {WeakMap<Element, () => void>} */
+const places = new WeakMap();
+
+/** The card of an entry. `toCard` as on questionCard. @param {string} chatId @param {any} e @param {() => void} [toCard] */
+export function askCard(chatId, e, toCard) {
     const { ask } = e;
     const mine = !e.from || e.from === 'me';
     const name = person(chatId).name;
     const k = node('div', 'ask-card');
+    k.dataset.entry = e.id;
     k.classList.toggle('sent', sending.has(e.id));
+    if (toCard) places.set(k, toCard);
     k.append(node('p', 'ask-title', ask.title));
     if (ask.text) k.append(prose('ask-text', ask.text));
+    const more = infoBlock(e.id, ask.info);
+    if (more) k.append(more);
     if (!mine && !ask.answer) {
-        k.append(...choices(chatId, e));
+        const listedAs = personAsk(e.id);
+        /** @type {import('./ask-tools.js').Target} */
+        const target = { id: `${chatId}/${e.id}`, machine: listedAs?.machine, deferred: listedAs?.deferred, questions: [] };
+        if (target.deferred) k.prepend(offLine(target));
+        // one main button here too, the rest behind "More" beside it
+        const tools = cardTools(target, { toCard, only: target.deferred ? [] : ['later'], drop: { label: t('ask.decline'), hint: t('ask.declineWhat', { name }),
+            run: () => answer(chatId, e, { type: 'person_ask_answer', option: null }) } });
+        k.append(...beside(choices(chatId, e), tools.menu), tools.box);
         return k;
     }
     k.append(listed(e));
@@ -163,14 +181,55 @@ export function askCard(chatId, e) {
 
 /** @param {string} chatId @param {any} e */
 function redraw(chatId, e) {
-    const p = paneFor(chatId);
-    p?.el.messages.querySelector(`.bubble[data-eid="${CSS.escape(e.id)}"] > .ask-card`)?.replaceWith(askCard(chatId, e));
+    for (const k of document.querySelectorAll(`.ask-card[data-entry="${CSS.escape(e.id)}"]`)) k.replaceWith(askCard(chatId, e, places.get(k)));
 }
+
+/** The cards of other people waiting for an answer here, as every machine has them. @typedef {{ chatId: string, entryId: string, ts: string, ask: any, deferred?: { at: string, until?: string }, machine?: string }} Listed */
+/** @type {Map<string, Listed[]>} */
+const byMachine = new Map();
+
+/** Every one once; put off on any machine is put off. @returns {Listed[]} */
+export function personAsks() {
+    /** @type {Map<string, Listed>} */
+    const all = new Map();
+    for (const list of byMachine.values()) for (const x of list) if (!all.get(x.entryId)?.deferred) all.set(x.entryId, x);
+    return [...all.values()].filter((x) => !answered.has(x.entryId));
+}
+
+/** Answered already as the chat has it; another machine's list may still have them. @type {Set<string>} */
+const answered = new Set();
+
+/** @param {string} id */
+const personAsk = (id) => personAsks().find((x) => x.entryId === id);
+
+/** @param {{ machine?: string, list: Listed[] }} f */
+export function takePersonAsks(f) {
+    const had = new Map(personAsks().map((x) => [x.entryId, JSON.stringify(x.deferred)]));
+    byMachine.set(f.machine || '?', (Array.isArray(f.list) ? f.list : []).map((x) => ({ ...x, machine: f.machine })));
+    for (const x of personAsks()) {
+        if (had.has(x.entryId) && had.get(x.entryId) === JSON.stringify(x.deferred)) continue;
+        redraw(x.chatId, (state.history[x.chatId] || []).find((e) => e.id === x.entryId) || entryOf(x));
+    }
+}
+
+/** The entry of a listed card, as its chat would have it. @param {Listed} x */
+export const entryOf = (x) => ({ id: x.entryId, from: `person:${x.chatId.slice(2)}`, ts: x.ts, ask: x.ask });
 
 /** The backend's "ask": a card changed, here or by the other person. @param {{ chatId: string, entryId: string, ask: any }} f */
 export function receiveAsk(f) {
     sending.delete(f.entryId);
-    if (f.ask.answer) drafts.delete(f.entryId);
+    if (f.ask.answer) {
+        drafts.delete(f.entryId);
+        answered.add(f.entryId);
+        // before the lists are drawn without the card: still on "Tasks" only if it is on screen there
+        const lead = fromTasks.delete(f.entryId) && !!document.querySelector(`.ask-list .ask-card[data-entry="${CSS.escape(f.entryId)}"]`)?.checkVisibility();
+        renderTodos();
+        if (lead) {
+            leaveTodos();
+            // the bot that got the instruction works in its own chat, often a new one; without one the chat with the person
+            openChat(f.ask.run?.chatId || f.chatId);
+        }
+    }
     const e = isPerson(f.chatId) && (state.history[f.chatId] || []).find((x) => x.id === f.entryId);
     if (!e) return;
     e.ask = f.ask;

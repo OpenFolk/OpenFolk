@@ -8,7 +8,7 @@ process.env.ROUTINES_FILE ??= 'off';
 process.env.ALLOWED_ROOTS = path.resolve(import.meta.dirname, '..', '..');
 const bots = await import('./bots.ts');
 const { allChats, readHistory, appendEntry } = await import('./history.ts');
-const { merge } = await import('./sync.ts');
+const { merge, mergeChatHistory } = await import('./sync.ts');
 const { titleFrom } = await import('./agent.ts');
 const { botIdOf, isConversation } = await import('../../shared/protocol.ts');
 
@@ -56,6 +56,23 @@ bots.setModel(chatId, 'haiku');
 check('conversation with its own model', sessionOf(chatId).model === 'haiku' && bots.findBot('test')!.model === 'fable');
 bots.setModel('test', 'default');
 check('default means: no setting for the CLI', sessionOf('test').model === undefined && sessionOf(chatId).model === 'haiku');
+// the Pro plan has no Fable (2026-12-30): a chat set to it starts on Opus, and so does a default of Claude's settings
+{
+    const { writeJson } = await import('./store.ts');
+    const list = [{ value: 'opus', resolvedModel: 'claude-opus-5-6', displayName: 'Opus 5.6' }, { value: 'fable', resolvedModel: 'claude-fable-5-2', displayName: 'Fable 5.2' }];
+    const claudeDir = process.env.CLAUDE_CONFIG_DIR;
+    process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'openfolk-pro-'));
+    fs.writeFileSync(path.join(process.env.CLAUDE_CONFIG_DIR, 'settings.json'), JSON.stringify({ model: 'fable' }));
+    writeJson('models.json', list.map((m) => (m.value === 'fable' ? { ...m, locked: 'pro' } : m)));
+    check('Pro: a default of Claude\'s settings on Fable starts on Opus', sessionOf('test').model === 'opus');
+    bots.setModel('test', 'fable');
+    check('Pro: a bot set to Fable starts on Opus, another model stays', sessionOf('test').model === 'opus' && sessionOf(chatId).model === 'haiku');
+    writeJson('models.json', list);
+    check('after the upgrade it is Fable', sessionOf('test').model === 'fable');
+    bots.setModel('test', 'default');
+    if (claudeDir === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+    else process.env.CLAUDE_CONFIG_DIR = claudeDir;
+}
 // Claude switched off on this machine (the desktop setup's "start for free"): a chat set to Claude runs on the engine that is on
 const machine = await import('./machine-settings.ts');
 machine.saveMachineSettings({ disabledEngines: ['claude', 'codex', 'cursor', 'copilot', 'antigravity'] });
@@ -142,6 +159,11 @@ check('deleted conversation does not come back', readHistory(chatId).length === 
 const alive = bots.createConversation(bot.id);
 merge({ bots: [], groups: [], routines: [], deleted: {}, push: [], history: { [alive]: [{ id: 'y', role: 'user', text: 'new', ts: '2026-10-08T05:00:00Z' }] } });
 check('history of a conversation is synced', readHistory(alive).length === 1);
+// a single entry the other machine records comes without the rest of a snapshot (mergeChatHistory): the same rules
+check('an entry for the deleted conversation does not bring it back either', !mergeChatHistory(chatId, [{ id: 'x2', role: 'user', text: 'old', ts: '2026-10-08T05:01:00Z' }]) && readHistory(chatId).length === 0);
+check('an entry for a conversation arrives, once', mergeChatHistory(alive, [{ id: 'y2', role: 'user', text: 'newer', ts: '2026-10-08T05:01:00Z' }]) && !mergeChatHistory(alive, [{ id: 'y2', role: 'user', text: 'newer', ts: '2026-10-08T05:01:00Z' }])
+    && readHistory(alive).map((e) => e.id).join() === 'y,y2');
+check('an entry for something that is no chat is left out', !mergeChatHistory('../evil', [{ id: 'z', role: 'user', text: 'x', ts: '2026-10-08T05:01:00Z' }]) && !mergeChatHistory(alive, 'nonsense'));
 
 // The app chooses the id to open the new chat at once; the machine takes it, a second request gives the same chat
 const own = bots.saveBot({ id: 'own', name: 'Own', role: '', folder: path.resolve(import.meta.dirname, '..', '..'), model: 'default', tone: '', avatar: '', approval: 'never', machine: '' });

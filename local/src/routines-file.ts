@@ -16,7 +16,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { config } from './config.ts';
 import { parseCron } from './cron.ts';
-import { loadBots, validModel } from './bots.ts';
+import { loadBots, takesRoutine, validModel } from './bots.ts';
 import { makeHook } from './hooks.ts';
 import { resultAddress } from './routine-result.ts';
 import { language, t } from './i18n.ts';
@@ -29,12 +29,12 @@ export const ROUTINES_FILE = 'routines.md';
 const STATE_FILE = 'routines-files.json';
 const MAX_BYTES = 1024 * 1024;
 
-type Field = 'bot' | 'cron' | 'trigger' | 'model' | 'session' | 'enabled' | 'wake' | 'webhook' | 'check' | 'vault' | 'command' | 'notify' | 'result' | 'catchup' | 'retry' | 'ownchat';
+type Field = 'bot' | 'cron' | 'trigger' | 'model' | 'session' | 'enabled' | 'wake' | 'webhook' | 'check' | 'vault' | 'command' | 'notify' | 'result' | 'catchup' | 'retry' | 'ownchat' | 'keepmodel';
 
 /** The field names as written, per language; reading takes those of both and a few more. */
 const LABELS: Record<Language, Record<Field, string>> = {
-    de: { bot: 'Bot', cron: 'Zeitplan', trigger: 'Auslöser', model: 'Modell', session: 'Sitzung', enabled: 'Aktiv', wake: 'Wecken', webhook: 'Webhook', check: 'Vorprüfung', vault: 'Vorprüfung-Tresor', command: 'Nur Befehl', notify: 'Leermeldung', result: 'Ergebnis an', catchup: 'Nachholen', retry: 'Wiederholen', ownchat: 'Eigener Chat' },
-    en: { bot: 'Bot', cron: 'Schedule', trigger: 'Trigger', model: 'Model', session: 'Session', enabled: 'Active', wake: 'Wake', webhook: 'Webhook', check: 'Check', vault: 'Check vault', command: 'Command only', notify: 'Skip note', result: 'Result to', catchup: 'Catch up', retry: 'Retry', ownchat: 'Own chat' },
+    de: { bot: 'Bot', cron: 'Zeitplan', trigger: 'Auslöser', model: 'Modell', session: 'Sitzung', enabled: 'Aktiv', wake: 'Wecken', webhook: 'Webhook', check: 'Vorprüfung', vault: 'Vorprüfung-Tresor', command: 'Nur Befehl', notify: 'Leermeldung', result: 'Ergebnis an', catchup: 'Nachholen', retry: 'Wiederholen', ownchat: 'Eigener Chat', keepmodel: 'Modell behalten' },
+    en: { bot: 'Bot', cron: 'Schedule', trigger: 'Trigger', model: 'Model', session: 'Session', enabled: 'Active', wake: 'Wake', webhook: 'Webhook', check: 'Check', vault: 'Check vault', command: 'Command only', notify: 'Skip note', result: 'Result to', catchup: 'Catch up', retry: 'Retry', ownchat: 'Own chat', keepmodel: 'Keep model' },
 };
 const ALIASES: Record<string, Field> = {
     bot: 'bot', auslöser: 'trigger', ausloeser: 'trigger', trigger: 'trigger', zeitplan: 'cron', schedule: 'cron', cron: 'cron', modell: 'model', model: 'model', sitzung: 'session', session: 'session', chat: 'session', aktiv: 'enabled', active: 'enabled',
@@ -44,6 +44,7 @@ const ALIASES: Record<string, Field> = {
     'nur befehl': 'command', 'command only': 'command', commandonly: 'command',
     nachholen: 'catchup', 'catch up': 'catchup', catchup: 'catchup', wiederholen: 'retry', retry: 'retry',
     'eigener chat': 'ownchat', 'own chat': 'ownchat', ownchat: 'ownchat',
+    'modell behalten': 'keepmodel', 'keep model': 'keepmodel', keepmodel: 'keepmodel',
     'ergebnis an': 'result', 'result to': 'result', ergebnis: 'result', result: 'result', resulturl: 'result',
 };
 const WORDS: Record<Language, { yes: string; no: string; none: string; content: string; signed: string; limit: string; reset: string}> = {
@@ -113,7 +114,8 @@ export function renderRoutinesFile(routines: Routine[], bots: Bot[], lang: Langu
         if (r.notifySkipped) out.push(`- ${L.notify}: ${W.yes}`);
         if (r.catchUp) out.push(`- ${L.catchup}: ${W.yes}`);
         if (r.retry) out.push(`- ${L.retry}: ${W.yes}`);
-        if (r.ownChat) out.push(`- ${L.ownchat}: ${W.yes}`);
+        if (r.ownChat) out.push(`- ${L.ownchat}: ${r.chat ? code(r.chat) : W.yes}`);
+        if (r.keepModel) out.push(`- ${L.keepmodel}: ${W.yes}`);
         if (r.resultUrl) out.push(`- ${L.result}: ${code(r.resultUrl)}`);
         out.push('', escapePrompt(r.prompt.trim()));
     }
@@ -182,7 +184,7 @@ const yesNo = (v: string | undefined, fallback: boolean): boolean | null => {
 };
 
 /** The definition of a routine as the file holds it, to tell whether anything changed. */
-const definition = (r: Routine) => JSON.stringify([r.botId, r.name, r.cron, r.prompt, r.enabled, !!r.wake, r.model ?? '', r.check ?? '', !!r.notifySkipped, !!r.commandOnly, !!r.catchUp, !!r.retry, !!r.ownChat, r.resultUrl ?? '', r.checkVault ?? null,
+const definition = (r: Routine) => JSON.stringify([r.botId, r.name, r.cron, r.prompt, r.enabled, !!r.wake, r.model ?? '', r.check ?? '', !!r.notifySkipped, !!r.commandOnly, !!r.catchUp, !!r.retry, !!r.ownChat, r.chat ?? '', !!r.keepModel, r.resultUrl ?? '', r.checkVault ?? null,
     r.hook ? [!!r.hook.payload, !!r.hook.signed] : null, r.trigger ? [r.trigger.event, r.trigger.engine] : null]);
 
 /** Whether a check would get credentials it did not get before: that waits for the user like a new command. */
@@ -254,10 +256,14 @@ export function takeRoutinesFile(text: string, own: Routine[], bots: Bot[], now 
         const notify = yesNo(s.fields.notify, false);
         const catchUp = yesNo(s.fields.catchup, false);
         const retry = yesNo(s.fields.retry, false);
-        const ownChat = yesNo(s.fields.ownchat, false);
-        if (enabled === null || wake === null || notify === null || command === null || catchUp === null || retry === null || ownChat === null) {
+        // "yes" or the id of an existing chat of the bot; one deleted since stays, the routine then makes its own
+        const chatRaw = s.fields.ownchat === undefined ? '' : unquote(s.fields.ownchat);
+        const chat = chatRaw.startsWith(`${bot.id}~`) && (chatRaw === existing?.chat || takesRoutine(bot, chatRaw)) ? chatRaw : undefined;
+        const ownChat = chat ? true : yesNo(s.fields.ownchat, false);
+        const keepModel = yesNo(s.fields.keepmodel, false);
+        if (enabled === null || wake === null || notify === null || command === null || catchUp === null || retry === null || ownChat === null || keepModel === null) {
             const bad = enabled === null ? s.fields.enabled : wake === null ? s.fields.wake : notify === null ? s.fields.notify
-                : command === null ? s.fields.command : catchUp === null ? s.fields.catchup : retry === null ? s.fields.retry : s.fields.ownchat;
+                : command === null ? s.fields.command : catchUp === null ? s.fields.catchup : retry === null ? s.fields.retry : ownChat === null ? s.fields.ownchat : s.fields.keepmodel;
             problem(s, 'routinesFile.badValue', { value: unquote(bad ?? '') });
             keep();
             continue;
@@ -308,7 +314,7 @@ export function takeRoutinesFile(text: string, own: Routine[], bots: Bot[], now 
             ...existing,
             id, botId: bot.id, name: s.name || 'Routine', cron, prompt: s.prompt, enabled, updatedAt: existing?.updatedAt ?? now.toISOString(),
         };
-        for (const k of ['wake', 'hook', 'trigger', 'model', 'check', 'checkVault', 'pending', 'fresh', 'notifySkipped', 'commandOnly', 'catchUp', 'retry', 'ownChat', 'resultUrl'] as const) delete r[k];
+        for (const k of ['wake', 'hook', 'trigger', 'model', 'check', 'checkVault', 'pending', 'fresh', 'notifySkipped', 'commandOnly', 'catchUp', 'retry', 'ownChat', 'chat', 'keepModel', 'resultUrl'] as const) delete r[k];
         if (wake) r.wake = true;
         if (hook) r.hook = hook;
         if (trigger) r.trigger = trigger;
@@ -320,6 +326,8 @@ export function takeRoutinesFile(text: string, own: Routine[], bots: Bot[], now 
         if (catchUp) r.catchUp = true;
         if (retry) r.retry = true;
         if (ownChat) r.ownChat = true;
+        if (chat) r.chat = chat;
+        if (keepModel) r.keepModel = true;
         if (resultUrl) r.resultUrl = resultUrl;
         if (pending) r.pending = pending;
         if (!existing || definition(existing) !== definition(r) || existing.pending !== r.pending) r.updatedAt = now.toISOString();

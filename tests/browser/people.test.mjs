@@ -120,7 +120,33 @@ export default async function ({ start, check }) {
     await h.wait(300);
     const line = await p.evaluate(() => document.querySelector('.pane:not([hidden]) [data-el=working]').hidden);
     check('no working line in a person chat, also after a working bot in the same pane', busy && line, { busy, line });
+    // Nothing to choose about bots stays in the composer either: model, machine and context of the bot before
+    await h.push({ type: 'machine_status', configured: true, hosts: { desk: { active: true }, laptop: { active: true } } });
+    const chips = () => p.evaluate(() => [...document.querySelectorAll('.pane:not([hidden]) :is([data-el=chat-model], [data-el=chat-machine], [data-el=context-ring])')].filter((x) => !x.hidden).map((x) => x.dataset.el));
+    await p.evaluate(() => openChat('anna'));
+    await h.wait(200);
+    const ofBot = await chips();
+    await p.evaluate(() => openChat('p:kunde'));
+    await h.wait(200);
+    check('no model, machine or context in the composer of a person chat', ofBot.includes('chat-model') && ofBot.includes('chat-machine') && !(await chips()).length, { ofBot, person: await chips() });
     await h.push({ type: 'state', machine: 'desk', botId: 'anna', state: 'idle' });
+    // "@" offers people too: first in a person chat, after the bots in a bot's (wish of the user, 2026-12-31)
+    const offered = async (chat, typed) => {
+        await p.evaluate((c) => openChat(c), chat);
+        await h.wait(200);
+        await p.fill('.pane:not([hidden]) [data-el=text]', '');
+        await p.click('.pane:not([hidden]) [data-el=text]');
+        await p.keyboard.type(typed);
+        await h.wait(100);
+        return (await p.locator('[data-el=mention]:visible .match .who').allTextContents()).join('|');
+    };
+    const inBot = await offered('anna', '@');
+    const inPerson = await offered('p:kunde', '@');
+    check('"@" offers people in a bot\'s chat and in a person chat', inBot === 'Kunde MüllerPerson' && inPerson.startsWith('Kunde MüllerPerson|Anna · @anna'), { inBot, inPerson });
+    await offered('p:kunde', '@mül');
+    await p.keyboard.press('Enter');
+    check('… chosen: the name in one word, not the id', (await p.inputValue('.pane:not([hidden]) [data-el=text]')) === '@KundeMüller ', await p.inputValue('.pane:not([hidden]) [data-el=text]'));
+    await p.fill('.pane:not([hidden]) [data-el=text]', '');
 
     await p.click('[data-el=btn-back]');
     await h.wait(300);
@@ -155,6 +181,25 @@ export default async function ({ start, check }) {
     await h.wait(100);
     const assign = h.sent.findLast((f) => f.type === 'category_assign');
     check('… the chosen folder goes to the backend for the person chat', assign?.chatId === 'p:kunde' && assign.categoryId === 'personen', assign);
+    // Put nowhere, a person chat is in the section for people: the user's own, renamed too, else a built-in one
+    const sectionOf = (categories, category) => p.evaluate(([cats, cat]) => {
+        state.categories = cats.map(([id, name]) => ({ id, name, createdAt: '', updatedAt: '' }));
+        for (const c of state.personChats) if (c.id === 'kunde') c.category = cat || undefined;
+        state.lastRead = { ...state.lastRead, 'p:kunde': new Date(Date.now() + 60_000).toISOString() };
+        renderChatList();
+        let l = document.querySelector('#chat-list li[data-chat="p:kunde"]');
+        while (l && !l.classList.contains('section')) l = l.previousElementSibling;
+        return l ? l.dataset.category ?? l.dataset.fold : null;
+    }, [categories, category]);
+    const placed = [await sectionOf([['a', 'Agenten'], ['personen', 'Personen']]), await sectionOf([['a', 'Agenten'], ['personen', 'Leute']]), await sectionOf([['x', 'People']]),
+        await sectionOf([['a', 'Agenten']]), await sectionOf([['a', 'Agenten'], ['personen', 'Personen']], 'a')];
+    check('a person chat put nowhere else stands under "People"', placed.join() === 'personen,personen,x,s:people,a', placed);
+    await sectionOf([['a', 'Agenten']]);
+    await p.evaluate(() => openRowMenu('p:kunde', 50, 50));
+    await p.locator('#row-menu button', { hasText: 'Section' }).click();
+    await h.wait(100);
+    const choice = (await p.locator('#row-menu button').allTextContents()).filter(Boolean);
+    check('… and the chooser says so instead of "No section"', choice.join('|') === 'People|Agenten|New section …', choice);
     await p.evaluate(() => openRowMenu('p:kunde', 50, 50));
     await p.locator('#row-menu button', { hasText: 'Delete chat' }).click();
     await h.wait(200);

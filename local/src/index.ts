@@ -103,8 +103,10 @@ async function startEmbedded(port: number): Promise<void> {
     const { agentToken, clientToken } = await import('./tokens.ts');
     const { dataPath } = await import('./store.ts');
     let startRelay: typeof import('../../relay/src/relay.ts').startRelay;
+    let mailboxOptions: typeof import('../../relay/src/mailbox-options.ts').mailboxOptions;
     try {
         ({ startRelay } = await import('../../relay/src/relay.ts'));
+        ({ mailboxOptions } = await import('../../relay/src/mailbox-options.ts'));
     } catch (e) {
         // The backend image has no relay/: there RELAY_URL is required
         throw new Error(`RELAY_URL is not set and this installation has no relay (${(e as Error).message}). Set RELAY_URL in the .env.`, { cause: e });
@@ -112,7 +114,7 @@ async function startEmbedded(port: number): Promise<void> {
     try {
         embedded = await startRelay({
             port, host: process.env.RELAY_LISTEN?.trim() || '127.0.0.1',
-            clientToken: clientToken(), agentToken: agentToken(), dataDir: dataPath('relay'), totpSecret: process.env.TOTP_SECRET ?? '',
+            clientToken: clientToken(), agentToken: agentToken(), dataDir: dataPath('relay'), totpSecret: process.env.TOTP_SECRET ?? '', mailbox: { ...mailboxOptions(process.env), on: false },
             log: (text) => console.log(`${new Date().toLocaleTimeString('en-GB')} relay: ${text}`),
         });
     } catch (e) {
@@ -197,7 +199,8 @@ async function announcePairing(): Promise<void> {
 }
 // One BotManager per account, each created and started in its account (accounts.ts)
 const accounts = new Accounts((account) => new BotManager(
-    (frame, cid) => relay.send(frame, cid, account), (data, to, bulk) => relay.peer(data, to, account, bulk), (schedule) => relay.wakeSchedule(schedule, account), (hooks) => relay.hooks(hooks, account)));
+    (frame, cid) => relay.send(frame, cid, account), (data, to, bulk) => relay.peer(data, to, account, bulk), (schedule) => relay.wakeSchedule(schedule, account), (hooks) => relay.hooks(hooks, account),
+    (entry) => relay.assistants(entry, account)));
 relay.setRouter(accounts);
 // Person chats and setups with accounts on other machines (person-route.ts)
 const { PersonRoute } = await import('./person-route.ts');
@@ -207,10 +210,10 @@ relay.onPersonResult = (id, ok) => personRoute.result(id, ok);
 // Messages to people on other relays (remote-chat.ts): an outbox of its own, sealed per message for the contact's keys
 const { seal } = await import('./identity.ts');
 const { findContact } = await import('./remote-contacts.ts');
-const { addressOf } = await import('./people.ts');
+const { addressFor } = await import('./people.ts');
 const remoteRoute = new PersonRoute((data, from, to, id) => inAccount(from, () => {
     const contact = findContact(to);
-    const me = addressOf(from);
+    const me = contact ? addressFor(from, contact) : null;
     // a contact removed or blocked meanwhile, other keys the user has not taken, no chats across relays: nothing goes out, the week runs
     if (!contact || !me || contact.changed || (data.kind === 'person_ack' ? contact.state === 'blocked' : contact.state !== 'accepted' && contact.state !== 'asked')) return false;
     return relay.remote(seal(data, { from: me, to, id }, contact.identity), from, to, id);
