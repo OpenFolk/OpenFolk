@@ -128,6 +128,9 @@ jobs:
           codesign -d --entitlements - --xml "$RUNNER_TEMP/ipa/Payload/App.app" > "$RUNNER_TEMP/entitlements.plist"
           APS=$(plutil -extract aps-environment raw -o - "$RUNNER_TEMP/entitlements.plist" || true)
           if [ "$APS" != production ]; then echo "::error::The signed app has no push entitlement (aps-environment: $APS)"; exit 1; fi
+          # The dots belong to the key, plutil would read them as a path
+          AGE=$(plutil -extract 'com\.apple\.developer\.declared-age-range' raw -o - "$RUNNER_TEMP/entitlements.plist" || true)
+          if [ "$AGE" != true ]; then echo "::error::The signed app has no age range entitlement: switch Declared Age Range on for the App ID"; exit 1; fi
           echo "Signed for the store, aps-environment: $APS"
           if [ "$UPLOAD" = true ]; then export_archive upload; fi
       - uses: actions/upload-artifact@v4
