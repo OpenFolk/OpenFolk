@@ -82,6 +82,10 @@ inAccount('main', () => {
         && (v.resetVaultCache(), v.vaultEntries()[0]?.value === 'newer-secret') && v.vaultHistory().length === 1);
 
     // ---- brought back by another machine, or started anew
+    // the clock stands still: two files put aside in the same millisecond are both kept (2027-01-02, seen on a fast runner)
+    const clock = Date.now;
+    const still = clock();
+    Date.now = () => still;
     fs.writeFileSync(dataPath('vault-key'), randomBytes(32).toString('base64url'));
     v.resetVaultCache();
     check('another machine\'s vault takes the place of one that does not open, the file is kept', v.mergeVault({ entries: [{ ...mine, value: 'from-there' }], updatedAt: mine.updatedAt }, {})
@@ -90,6 +94,7 @@ inAccount('main', () => {
     v.resetVaultCache();
     check('started anew: empty, usable, nothing deleted', v.vaultKeyState().locked === 'key' && v.resetLockedVault() && v.vaultEntries().length === 0 && !v.vaultKeyState().locked
         && v.saveVaultEntry({ id: '', name: 'B_TOKEN', note: '', bots: null, value: 'second-secret' }).name === 'B_TOKEN' && files().filter((f) => f.startsWith('vault-locked-')).length === 2);
+    Date.now = clock;
     check('a vault that opens is not started anew', !v.resetLockedVault() && v.vaultEntries().length === 1);
 });
 

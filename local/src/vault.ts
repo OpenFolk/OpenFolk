@@ -223,7 +223,11 @@ export function resetLockedVault(): boolean {
 function setAside(file: string): void {
     if (!fs.existsSync(file)) return;
     const ext = path.extname(file);
-    fs.renameSync(file, `${file.slice(0, file.length - ext.length)}-locked-${new Date().toISOString().replace(/\D/g, '')}${ext}`);
+    // two in the same millisecond must not share a name: the second would write over the first
+    const kept = (at: number) => `${file.slice(0, file.length - ext.length)}-locked-${new Date(at).toISOString().replace(/\D/g, '')}${ext}`;
+    let at = Date.now();
+    while (fs.existsSync(kept(at))) at++;
+    fs.renameSync(file, kept(at));
 }
 
 function setVaultAside(): void {
