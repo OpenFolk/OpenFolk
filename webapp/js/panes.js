@@ -176,18 +176,22 @@ const camel = (s) => s.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
  * Marks what has been laid out once as `settled`: out of view the browser then skips it (chat.css content-visibility),
  * otherwise every key and every chunk of an answer costs a pass over the whole chat. Only once its size is known, so
  * nothing moves and the way to the end or to a message stays exact; after a change of the width it is measured anew.
+ * A message waits for its pictures too: one that loads in a message just skipped kept the width 0 in Chromium.
  * @param {HTMLElement} messages @returns {() => void} stops it
  */
 function settle(messages) {
     let width = 0;
+    /** @param {Element} n a picture to come: without an address yet (media.js loadWhenVisible) or loading */
+    const waits = (n) => [...n.querySelectorAll('img')].some((i) => !i.getAttribute('src') || !i.complete);
+    const again = (/** @type {Element} */ n) => { n.classList.remove('settled'); sizes.unobserve(n); sizes.observe(n); };
     const sizes = new ResizeObserver((list) => {
-        const done = list.filter((e) => e.target !== messages && e.contentRect.height > 0).map((e) => e.target);
+        const done = list.filter((e) => e.target !== messages && e.contentRect.height > 0 && !waits(e.target)).map((e) => e.target);
         for (const n of done) sizes.unobserve(n);
         // the browser notes the size at the end of this frame
-        if (done.length) requestAnimationFrame(() => { for (const n of done) n.classList.add('settled'); });
+        if (done.length) requestAnimationFrame(() => { for (const n of done) if (waits(n)) sizes.observe(n); else n.classList.add('settled'); });
         const own = list.find((e) => e.target === messages)?.contentRect.width;
         if (!own || own === width) return;
-        if (width) for (const n of messages.children) { n.classList.remove('settled'); sizes.observe(n); }
+        if (width) for (const n of messages.children) again(n);
         width = own;
     });
     sizes.observe(messages);
@@ -198,7 +202,18 @@ function settle(messages) {
         }
     });
     added.observe(messages, { childList: true });
-    return () => { sizes.disconnect(); added.disconnect(); };
+    /** A picture is there, or will not come: its message is measured with it. @param {Event} e */
+    const loaded = (e) => {
+        let n = /** @type {Element | null} */ (e.target);
+        while (n && n.parentElement !== messages) n = n.parentElement;
+        if (n && e.target instanceof HTMLImageElement) again(n);
+    };
+    for (const event of ['load', 'error']) messages.addEventListener(event, loaded, true);
+    return () => {
+        sizes.disconnect();
+        added.disconnect();
+        for (const event of ['load', 'error']) messages.removeEventListener(event, loaded, true);
+    };
 }
 
 /** @returns {Pane} */

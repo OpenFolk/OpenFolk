@@ -36,7 +36,10 @@ function loadMedia(runs) {
         }
         return load.call(this, request, ...rest);
     };
-    try { return createRequire(import.meta.url)(MEDIA); } finally { Module._load = load; }
+    const require = createRequire(import.meta.url);
+    // the tests of the desktop app's main process loaded it before, with their own stand-ins
+    delete require.cache[MEDIA];
+    try { return require(MEDIA); } finally { Module._load = load; }
 }
 
 export default async function ({ start, check }) {

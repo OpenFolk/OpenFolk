@@ -63,4 +63,26 @@ export default async function ({ start, check }) {
     await field.fill('');
     check('emptied: one line again', (await height()) === one, await height());
     check('no errors', h.errors.length === 0, h.errors);
+    await h.close();
+
+    // A picture that loaded in a message just skipped kept the width 0 and stayed out of sight (2027-01-02)
+    const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC';
+    let send = async () => undefined;
+    const g = await start({
+        bots: [bot('max', 'Max', { machine: 'desk' })],
+        history: { max: [{ id: 'a1', role: 'assistant', botId: 'max', text: 'The picture', ts: ts(1), attachments: [{ name: 'shot.png', type: 'image/png', size: 70, path: 'C:/www/max/shot.png', machine: 'desk' }] }] },
+        onSend: async (f, push) => { if (f.type === 'file_get') send = () => push({ type: 'file', machine: 'desk', path: f.path, name: 'shot.png', mime: 'image/png', data: PNG }); },
+    });
+    await g.openChat('Max');
+    await g.wait(400);
+    const row = (/** @type {string} */ img) => g.page.$eval(img, (i) => ({ settled: !!i.closest('.messages > .settled'), width: i.getBoundingClientRect().width }));
+    const shot = '.bubble[data-eid="a1"] .attachment.image img';
+    check('a message waits for its picture before it may be skipped', !(await row(shot)).settled);
+    await send();
+    await g.wait(300);
+    check('… the picture is there: it shows, and the message may be skipped', JSON.stringify(await row(shot)) === '{"settled":true,"width":1}', await row(shot));
+    await g.page.$eval('.bubble[data-eid="a1"]', (b, data) => { const i = new Image(); i.id = 'late'; i.src = `data:image/png;base64,${data}`; i.style.display = 'block'; b.append(i); }, PNG);
+    await g.wait(300);
+    check('… a further one in a message measured already shows too', JSON.stringify(await row('#late')) === '{"settled":true,"width":1}', await row('#late'));
+    check('no errors with the pictures', g.errors.length === 0, g.errors);
 }
